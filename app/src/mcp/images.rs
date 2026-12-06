@@ -122,8 +122,12 @@ pub fn crop_png(bytes: &[u8], regions: &[Region]) -> Option<Vec<u8>> {
 
 /// An image as PNG, or as JPEG (quality 80) when the PNG would be large. Also the pull request comment's images.
 pub(crate) fn encode(img: &DynamicImage) -> (Vec<u8>, &'static str) {
+    if let Some(png) = png_within(img, PNG_LIMIT) {
+        return (png, "image/png");
+    }
     let mut png = std::io::Cursor::new(Vec::new());
-    if img.write_to(&mut png, ImageFormat::Png).is_ok() && png.get_ref().len() <= PNG_LIMIT {
+    let png_ok = !streamable_png(img) && img.write_to(&mut png, ImageFormat::Png).is_ok();
+    if png_ok && png.get_ref().len() <= PNG_LIMIT {
         return (png.into_inner(), "image/png");
     }
     let mut jpeg = std::io::Cursor::new(Vec::new());
@@ -132,7 +136,60 @@ pub(crate) fn encode(img: &DynamicImage) -> (Vec<u8>, &'static str) {
     if rgb.write_with_encoder(encoder).is_ok() {
         return (jpeg.into_inner(), "image/jpeg");
     }
+    if png.get_ref().is_empty() {
+        let _ = img.write_to(&mut png, ImageFormat::Png);
+    }
     (png.into_inner(), "image/png")
+}
+
+/// Whether [`png_within`] writes this image (8 bits a channel): others take the image crate's own encoder.
+fn streamable_png(img: &DynamicImage) -> bool {
+    matches!(
+        img,
+        DynamicImage::ImageRgba8(_)
+            | DynamicImage::ImageRgb8(_)
+            | DynamicImage::ImageLuma8(_)
+            | DynamicImage::ImageLumaA8(_)
+    )
+}
+
+/// The image as a PNG of at most `limit` bytes, or `None` when it's bigger (or not 8 bits a channel). Written a block
+/// at a time into a buffer that refuses to pass `limit`, so a sheet that won't fit stops early instead of first
+/// compressing all of itself in memory (a 1200 x 10000 sheet of busy pages is 40 MB or more as PNG).
+fn png_within(img: &DynamicImage, limit: usize) -> Option<Vec<u8>> {
+    use std::io::Write as _;
+
+    struct Capped(Vec<u8>, usize);
+    impl std::io::Write for Capped {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            if self.0.len() + data.len() > self.1 {
+                return Err(std::io::Error::other("past the PNG limit"));
+            }
+            self.0.extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let color = match img {
+        DynamicImage::ImageRgba8(_) => png::ColorType::Rgba,
+        DynamicImage::ImageRgb8(_) => png::ColorType::Rgb,
+        DynamicImage::ImageLuma8(_) => png::ColorType::Grayscale,
+        DynamicImage::ImageLumaA8(_) => png::ColorType::GrayscaleAlpha,
+        _ => return None,
+    };
+    let mut out = Capped(Vec::new(), limit);
+    {
+        let mut encoder = png::Encoder::new(&mut out, img.width(), img.height());
+        encoder.set_color(color);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut stream = encoder.write_header().ok()?.into_stream_writer().ok()?;
+        stream.write_all(img.as_bytes()).ok()?;
+        stream.finish().ok()?;
+    }
+    Some(out.0)
 }
 
 /// The width of each cell in a contact sheet `width` pixels wide with `columns` columns (1 to 8).
@@ -188,8 +245,9 @@ pub async fn thumbnail_off_thread(bytes: Vec<u8>, cell_w: u32, cell_h: u32) -> l
 
 /// Contact sheets made at once per process. Each holds its thumbnails (up to [`MAX_SHEET_PIXELS`], about 48 MB as RGBA)
 /// while it waits its turn for [`IMAGE_WORK`], and one file being fetched: eight worst-case sheets at once (the MCP
-/// tool slots) would hold about 400 MB before any decode, past a web pod's memory. Two at a time keep it near 100 MB;
-/// the others wait, within their tool call's deadline.
+/// tool slots) would hold about 400 MB before any decode, past a web pod's memory. Two at a time hold about 90 MB of
+/// thumbnails, plus the one sheet being laid out and encoded (under [`IMAGE_WORK`]: about 46 MB as RGBA, 34 MB as RGB
+/// for a JPEG, and the answer); the others wait, within their tool call's deadline.
 static SHEETS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 /// A contact sheet of these images (each a blob's hash, `None` for a snapshot with none), [`SHEETS`] at a time per

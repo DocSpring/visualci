@@ -152,11 +152,12 @@ fn eight_worst_case_contact_sheets_at_once_fit_a_web_pod() {
                 Some(bytes)
             }
         };
-        app::mcp::images::sheet_of(sources, fetch, 1, 1200)
+        // Only the answer's size is kept, so the peak is the sheets being made, not eight finished answers.
+        async move { app::mcp::images::sheet_of(sources, fetch, 1, 1200).await.map(|(bytes, _)| bytes.len()) }
     })));
     let peak = PEAK.load(Ordering::SeqCst) - before;
     eprintln!("8 contact sheets of 48 full cells at once: peak {} MiB", peak / MIB);
     let sheets: Vec<_> = sheets.into_iter().map(Result::unwrap).collect();
-    assert!(sheets.iter().all(|(bytes, _)| !bytes.is_empty()));
+    assert!(sheets.iter().all(|&len| len > 0));
     assert!(peak < 256 * MIB, "peak {} MiB", peak / MIB);
 }
