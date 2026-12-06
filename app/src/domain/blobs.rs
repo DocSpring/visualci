@@ -178,7 +178,8 @@ pub type ImageInfo = (String, u32, u32);
 fn decode_image(sha256: &str, bytes: &[u8]) -> Result<ImageInfo, String> {
     // Read a row at a time: eight tall screenshots at once (`VISUALCI_FINGERPRINT_CONCURRENCY`) cost a few rows each,
     // not their full size (VISUALCI-PROD-SERVER-6).
-    visualci_core::image_hash::info(bytes).map_err(|e| format!("{sha256}: {e}"))
+    use visualci_core::image_hash::{describe_error, info};
+    info(bytes).map_err(|e| format!("{sha256}: {}", describe_error(bytes, &e)))
 }
 
 /// [`decode_image`] off the async runtime's threads, so a large image (or hundreds of them) never stalls the other

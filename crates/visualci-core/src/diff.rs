@@ -1014,4 +1014,23 @@ mod tests {
         let (rb, _) = diff(&base, &b, DiffOptions::EXACT);
         assert_eq!(ra.fingerprint, rb.fingerprint);
     }
+
+    #[test]
+    fn a_very_wide_pair_is_compared_and_its_change_found() {
+        // A one-line music score (alphaTab), 24,000 x 500: a bar near its far end changed.
+        let base = white(24_000, 500);
+        let mut head = base.clone();
+        for x in 23_000..23_040 {
+            for y in 200..260 {
+                head.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+            }
+        }
+        let (result, overlay) =
+            diff_files(&png_of(&base, false), &png_of(&head, false), DiffOptions::EXACT, &Default::default()).unwrap();
+        assert_eq!((result.width, result.height, result.changed_pixels), (24_000, 500, 40 * 60));
+        let r = &result.regions[0];
+        assert!(r.x <= 23_000 && r.x + r.width >= 23_040 && r.y <= 200 && r.y + r.height >= 260, "{r:?}");
+        let overlay = image::load_from_memory(&overlay.unwrap()).unwrap();
+        assert_eq!((overlay.width(), overlay.height()), (24_000, 500));
+    }
 }

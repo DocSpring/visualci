@@ -18,6 +18,15 @@ fn a_wide_screenshot_becomes_a_640_px_webp_with_its_aspect_ratio() {
     assert_eq!((decoded.width(), decoded.height()), (640, 444));
 }
 
+#[test]
+fn a_very_wide_image_gets_a_thumbnail_a_few_pixels_tall() {
+    // A one-line music score (alphaTab): 24,000 x 500, past the old 20,000-pixel side limit.
+    let (webp, w, h) = make(&png(24_000, 500)).unwrap().unwrap();
+    assert_eq!((w, h), (640, 13));
+    let decoded = image::load_from_memory(&webp).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (640, 13));
+}
+
 /// A phone-like shot: rows of text-like noise on a plain background, which PNG keeps losslessly and WebP doesn't.
 fn busy_png(width: u32, height: u32) -> Vec<u8> {
     let img = image::RgbImage::from_fn(width, height, |x, y| {

@@ -887,11 +887,7 @@ pub fn validate_pages(render: &Render, pages: &[RenderPage]) -> Result<(), Strin
     let uploads = render.uploads.as_object();
     for (i, p) in pages.iter().enumerate() {
         let n = i + 1;
-        if p.width == 0
-            || p.height == 0
-            || p.width > visualci_core::image_hash::MAX_WIDTH
-            || p.height > visualci_core::image_hash::MAX_HEIGHT
-        {
+        if p.width == 0 || p.height == 0 || !visualci_core::image_hash::size_allowed(p.width, p.height) {
             return Err(format!("page {n}: {}x{} isn't a page size", p.width, p.height));
         }
         if !is_hex_sha256(&p.fingerprint) || !is_hex_sha256(&p.image_fingerprint) {
