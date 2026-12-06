@@ -8,6 +8,7 @@ pub mod domain;
 pub mod events;
 pub mod forge;
 pub mod heartbeat;
+pub mod held_slot;
 pub mod http;
 pub mod jobs;
 pub mod listeners;

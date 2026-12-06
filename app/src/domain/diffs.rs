@@ -83,8 +83,9 @@ pub async fn find_or_compute(
     let (base_bytes, head_bytes) = (store.get(base_image).await?, store.get(head_image).await?);
     let mask = mask.clone();
     // Read a row at a time, so a tall full-page screenshot costs a few rows of memory (VISUALCI-PROD-SERVER-6).
-    // An MCP call's slot goes with the work, so a call stopped at its deadline stays counted until the diff ends.
-    let held = crate::mcp::slot_for_blocking();
+    // The request's slot goes with the work (an MCP call, a compare): one stopped or dropped stays counted until the
+    // diff ends.
+    let held = crate::held_slot::for_blocking();
     let (outcome, overlay_png) = laravel::task::spawn_blocking(move || {
         let _held = held;
         visualci_core::diff::diff_files(&base_bytes, &head_bytes, options, &mask).map_err(|e| e.to_string())
