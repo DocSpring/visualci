@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
 install() {
-  # With no argument, rustup reads rust-toolchain.toml: its channel and its components (rustfmt, clippy).
+  # With no argument, rustup reads rust-toolchain.toml: its channel and its components (rustfmt, clippy, llvm-tools).
   rustup toolchain install || return 1
   if [ $# -gt 0 ]; then rustup target add "$@" || return 1; fi
   rustc --version && cargo --version && cargo clippy --version && cargo fmt --version

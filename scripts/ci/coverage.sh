@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# The tests, measured: runs a test suite under cargo-llvm-cov and fails when the share of lines it runs falls below
+# that suite's floor. CI's test job runs the crates' (the CLI and its libraries), its app job app/'s; each prints the
+# coverage of every file in the job's log.
+#
+#   scripts/ci/coverage.sh crates|app [cargo test args...]
+#
+# app/'s need Postgres and a blob store, as for `cargo test -p visualci-app` (AGENTS.md). cargo-llvm-cov comes from
+# mise.toml, llvm-tools from rust-toolchain.toml. llvm-cov doesn't run doctests on stable Rust, so the crates' run
+# them uninstrumented afterwards.
+#
+# A floor only goes up: when a change raises a suite's coverage a point or more past its floor, raise the floor with it.
+# Never lower one to let a change through: test the code it adds. Measured 6 Dec 2026 (sc-9611): crates 78.2%, app
+# 88.7% of lines.
+set -euo pipefail
+
+suite=${1:?which tests: crates or app}
+shift
+case $suite in
+  crates) floor=77 packages=(--workspace --exclude visualci-app) ;;
+  app) floor=87 packages=(-p visualci-app) ;;
+  *)
+    echo "coverage.sh: no suite '$suite' (crates or app)" >&2
+    exit 2
+    ;;
+esac
+
+# On a build machine (`mise run ci:test`), mise installs it on first use; CI's jobs install it with mise-action.
+cargo llvm-cov --version >/dev/null 2>&1 || mise install -q aqua:taiki-e/cargo-llvm-cov
+cargo llvm-cov --locked "${packages[@]}" --fail-under-lines "$floor" "$@"
+if [ "$suite" = crates ]; then
+  cargo test --locked --doc "${packages[@]}"
+fi

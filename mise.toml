@@ -17,6 +17,7 @@ oxlint = "1.96.0"
 lychee = "0.24.2"
 "github:sbdchd/squawk" = "2.74.0"
 "github:Boshen/cargo-shear" = "1.14.1"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.3"
 
 [tasks.fix-typos]
 description = "Fix the spelling typos is sure of, in place (the pre-commit hook and CI only check)"
@@ -58,5 +59,5 @@ description = "CI's lint job: clippy and cargo-shear, on the build machine with 
 run = "scripts/ci/build_machine.sh run scripts/ci/lint.sh"
 
 [tasks."ci:test"]
-description = "CI's test job: the CLI's crates, on the build machine with a build slot (app/'s tests need services)"
-run = "scripts/ci/build_machine.sh test"
+description = "CI's test job: the CLI's crates under their coverage floor, on the build machine with a build slot (app/'s tests need services)"
+run = "scripts/ci/build_machine.sh run scripts/ci/coverage.sh crates"
