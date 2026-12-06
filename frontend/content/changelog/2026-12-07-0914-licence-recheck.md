@@ -1,0 +1,1 @@
+Linking a project to the repository it already links checks that repository's licence and visibility again within a minute, so a changed licence file counts without waiting for the daily check. GitHub's repository edits now trigger the same check in the background.

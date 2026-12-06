@@ -9,7 +9,7 @@
 //!   builds draw from the organization's open source pool (the domain's credits read `projects.open_source`). One
 //!   that stops qualifying uses the plan's credits from then on, with a notice on the billing page and an email.
 //!
-//! GitHub's `repository` webhook applies a change at once ([`visibility_changed`]), and every linked project is
+//! GitHub's `repository` webhook applies a change at once ([`visibility_changed`], in a queued job), and every linked project is
 //! checked again once a day, in an hour of its own so the checks spread over the day ([`due_now`], from the
 //! hourly sync). When GitHub doesn't answer, nothing changes. Self-managed GitLab instances follow with sc-8634.
 
@@ -617,17 +617,15 @@ pub async fn refresh(app: &GithubApp, project_id: i64) -> laravel::Result<bool> 
 }
 
 /// GitHub's `repository` webhook: made private (GitHub's word is enough), or made public or edited (asked again).
+/// The check is a queued job ([`super::open_source_refresh`]): it makes more GitHub calls than a request may.
 #[listener]
-pub async fn visibility_changed(
-    event: Event<RepositoryVisibilityChanged>,
-    app: laravel::config::Section<GithubApp>,
-) -> laravel::Result<()> {
+pub async fn visibility_changed(event: Event<RepositoryVisibilityChanged>) -> laravel::Result<()> {
     if event.private {
         if let Some(p) = project(event.project_id).await? {
             record(&p, &Status::no(false, "Its repository is private.")).await?;
         }
     } else {
-        refresh(&app, event.project_id).await?;
+        super::open_source_refresh::RefreshOpenSource { project_id: event.project_id }.dispatch().await?;
     }
     Ok(())
 }

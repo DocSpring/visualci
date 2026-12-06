@@ -149,7 +149,7 @@ pub async fn update_project(
             let mut p = p;
             let mut project = project;
             if let Some(url) = p.repository_url.take()
-                && Some(url.trim()) != project.repository_url.as_deref()
+                && !crate::forge::open_source_refresh::same_link(&project, &url).await?
             {
                 // The forge must agree: `by` maintains the repository there, and VisualCI can reach it. Its refusals
                 // are today's 400s.

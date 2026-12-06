@@ -305,3 +305,28 @@ async fn the_bot_must_be_a_developer(_app: Application) -> laravel::Result<()> {
     assert!(e.to_string().contains("invite @visualci to acme/web as a Developer"), "{e}");
     Ok(())
 }
+
+/// Linking the repository a project already links asks for its licence and visibility to be checked again, in a
+/// queued job; another URL is linked as usual.
+#[laravel::test(app = forges)]
+async fn linking_the_same_repository_again_checks_it_again(_app: Application) -> laravel::Result<()> {
+    use app::forge::open_source_refresh::{RefreshOpenSource, same_link};
+    let (_, web) = ada_and_web().await?;
+    let id = web.id;
+    db::query!("UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web' WHERE id = {id}")
+        .update()
+        .await?;
+    let web = Project::find_or_fail(id).await?;
+    let jobs = laravel::queue::fake();
+    assert!(!same_link(&web, "https://github.com/acme/other").await?);
+    assert!(jobs.pushed::<RefreshOpenSource>().is_empty());
+    assert!(same_link(&web, " https://github.com/acme/web ").await?);
+    assert!(jobs.pushed::<RefreshOpenSource>().iter().any(|j| j.job().project_id == id));
+    // A GitLab project isn't linked again either, but its licence isn't read yet: no job.
+    db::query!("UPDATE projects SET forge = 'gitlab', repository_url = 'https://gitlab.com/acme/web' WHERE id = {id}")
+        .update()
+        .await?;
+    assert!(same_link(&Project::find_or_fail(id).await?, "https://gitlab.com/acme/web").await?);
+    assert_eq!(jobs.pushed::<RefreshOpenSource>().len(), 1);
+    Ok(())
+}
