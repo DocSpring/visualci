@@ -69,6 +69,7 @@ mod reruns;
 mod retention;
 mod rollouts;
 mod scaffold;
+mod scheduler_pool;
 mod screenshots_seed;
 mod setup;
 mod sign_in;
