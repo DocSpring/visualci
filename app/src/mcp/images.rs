@@ -186,7 +186,14 @@ pub async fn thumbnail_off_thread(bytes: Vec<u8>, cell_w: u32, cell_h: u32) -> l
     .map_err(|e| laravel::Error::msg(format!("making a thumbnail stopped: {e}")))
 }
 
-/// A contact sheet of these images (each a blob's hash, `None` for a snapshot with none), fetched one at a time with
+/// Contact sheets made at once per process. Each holds its thumbnails (up to [`MAX_SHEET_PIXELS`], about 48 MB as RGBA)
+/// while it waits its turn for [`IMAGE_WORK`], and one file being fetched: eight worst-case sheets at once (the MCP
+/// tool slots) would hold about 400 MB before any decode, past a web pod's memory. Two at a time keep it near 100 MB;
+/// the others wait, within their tool call's deadline.
+static SHEETS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+/// A contact sheet of these images (each a blob's hash, `None` for a snapshot with none), [`SHEETS`] at a time per
+/// process, fetched one at a time with
 /// `fetch` and each made into its thumbnail straight away, so it never holds more than one file and one decode
 /// ([`contact_sheet`] lays them out, also on a blocking thread). A file `fetch` can't get leaves its cell grey.
 ///
@@ -202,6 +209,8 @@ where
     F: FnMut(String) -> Fut,
     Fut: std::future::Future<Output = Option<Vec<u8>>>,
 {
+    let _sheet =
+        SHEETS.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to start a contact sheet: {e}")))?;
     let (cell_w, cell_h) = (cell_width(columns, width), cell_height(sources.len(), columns, width));
     let mut thumbs = Vec::with_capacity(sources.len());
     for sha in sources {

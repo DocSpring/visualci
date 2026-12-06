@@ -132,3 +132,31 @@ fn a_contact_sheet_holds_one_file_and_one_decode_at_a_time() {
     assert!(!sheet.is_empty());
     assert!(peak < 200 * MIB, "peak {} MiB", peak / MIB);
 }
+
+#[test]
+fn eight_worst_case_contact_sheets_at_once_fit_a_web_pod() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Pages shaped like the cells of a one-column sheet of 48 (1184 x 200), so every thumbnail fills its cell: each
+    // sheet holds about 45 MB of thumbnails. Eight at once, as the MCP tool slots allow, held ~360 MB of thumbnails
+    // alone; two at a time hold a quarter of that.
+    let file = noisy(1440, 244);
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+    let before = LIVE.load(Ordering::SeqCst);
+    PEAK.store(before, Ordering::SeqCst);
+    let sheets = runtime.block_on(futures_util::future::join_all((0..8).map(|_| {
+        let sources = (0..48).map(|i| Some(format!("{i}"))).collect();
+        let fetch = |_: String| {
+            let bytes = file.clone();
+            async move {
+                tokio::task::yield_now().await;
+                Some(bytes)
+            }
+        };
+        app::mcp::images::sheet_of(sources, fetch, 1, 1200)
+    })));
+    let peak = PEAK.load(Ordering::SeqCst) - before;
+    eprintln!("8 contact sheets of 48 full cells at once: peak {} MiB", peak / MIB);
+    let sheets: Vec<_> = sheets.into_iter().map(Result::unwrap).collect();
+    assert!(sheets.iter().all(|(bytes, _)| !bytes.is_empty()));
+    assert!(peak < 256 * MIB, "peak {} MiB", peak / MIB);
+}
