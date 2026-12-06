@@ -28,21 +28,86 @@ pub fn crop_box(regions: &[Region], width: u32, height: u32) -> Option<Region> {
     Some(Region { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
 }
 
-/// An image ready for an answer: cropped (when a box is given), scaled down to `max_width`, and encoded as PNG, or as
-/// JPEG when the PNG would be large. Returns the bytes and their media type. Bytes that don't decode go out as they
-/// are.
-pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> (Vec<u8>, &'static str) {
-    let Ok(mut img) = visualci_core::image_hash::decode(bytes) else { return (bytes.to_vec(), "image/png") };
+/// The most pixels an image in an answer has: 1200 × 20000, a tall full-page screenshot at the default width. A taller
+/// one is scaled down further to fit (narrower than `max_width`): crop to the changes to read it closely. Its RGBA copy
+/// is 96 MB, so with the decoded original an answer's image work stays near 360 MB at the very worst, inside a web pod.
+pub const MAX_OUTPUT_PIXELS: u64 = 24_000_000;
+
+/// The size an image of `width` × `height` goes out at: at most `max_width` wide (never wider than it is) and at most
+/// [`MAX_OUTPUT_PIXELS`], keeping its proportions.
+#[must_use]
+pub fn output_size(width: u32, height: u32, max_width: u32) -> (u32, u32) {
+    let (w, h) = (u64::from(width.max(1)), u64::from(height.max(1)));
+    let mut out_w = w.min(u64::from(max_width.max(1)));
+    let mut out_h = (h * out_w / w).max(1);
+    if out_w * out_h > MAX_OUTPUT_PIXELS {
+        // Scale both sides by the same factor, sqrt(limit / pixels), in integers: w × sqrt(limit / (w × h)) is
+        // sqrt(w × limit / h). Both products stay far inside u64 (at most 2³² × 24 million).
+        let (w0, h0) = (out_w, out_h);
+        out_w = (w0 * MAX_OUTPUT_PIXELS / h0).isqrt().max(1);
+        out_h = (h0 * MAX_OUTPUT_PIXELS / w0).isqrt().max(1);
+    }
+    (u32::try_from(out_w).unwrap_or(u32::MAX), u32::try_from(out_h).unwrap_or(u32::MAX))
+}
+
+/// An image ready for an answer: cropped (when a box is given), scaled down to `max_width` and at most
+/// [`MAX_OUTPUT_PIXELS`], and encoded as PNG, or as JPEG when the PNG would be large. Returns the bytes and their media
+/// type. Bytes that don't decode go out as they are.
+///
+/// It scales by averaging each output pixel's area in the image's own 8-bit pixels (`thumbnail_exact`), never through
+/// a floating-point copy: image's `resize_exact` builds an intermediate of the input's width × the output's height ×
+/// 16 bytes, 384 MB for a 1440 × 20000 screenshot at 1200 wide, and with the decode and the output one get_snapshot
+/// passed a web pod's 512 MiB (sc-10076). Blocking and memory-heavy: call it through [`prepare_off_thread`].
+pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> Prepared {
+    let Ok(mut img) = visualci_core::image_hash::decode(bytes) else {
+        return Prepared { bytes: bytes.to_vec(), media_type: "image/png", scaled_from: None };
+    };
     if let Some(regions) = crop
         && let Some(b) = crop_box(regions, img.width(), img.height())
     {
         img = img.crop_imm(b.x, b.y, b.width, b.height);
     }
-    if img.width() > max_width {
-        let height = (u64::from(img.height()) * u64::from(max_width) / u64::from(img.width())).max(1);
-        img = img.resize_exact(max_width, u32::try_from(height).unwrap_or(u32::MAX), FilterType::Triangle);
+    let (w, h) = output_size(img.width(), img.height(), max_width);
+    let mut scaled_from = None;
+    if (w, h) != (img.width(), img.height()) {
+        scaled_from = Some((img.width(), img.height()));
+        img = img.thumbnail_exact(w, h);
     }
-    encode(&img)
+    let (bytes, media_type) = encode(&img);
+    Prepared { bytes, media_type, scaled_from }
+}
+
+/// An image ready for an answer.
+#[derive(Debug)]
+pub struct Prepared {
+    pub bytes: Vec<u8>,
+    pub media_type: &'static str,
+    /// The size it had (after any crop) when it was scaled down: fine detail may be lost, and a crop to the changes
+    /// shows it at full size. `None` when it goes out at its own size.
+    pub scaled_from: Option<(u32, u32)>,
+}
+
+/// Image work for MCP answers one at a time per process: each decodes a whole image (up to 256 MiB) on a blocking
+/// thread, and two big ones at once would pass a web pod's memory. A call waits its turn.
+static IMAGE_WORK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// [`prepare`] on a blocking thread, one at a time per process ([`IMAGE_WORK`]).
+///
+/// # Errors
+/// When the blocking thread stops (a panic decoding a malformed image).
+pub async fn prepare_off_thread(
+    bytes: Vec<u8>,
+    crop: Option<Vec<Region>>,
+    max_width: u32,
+) -> laravel::Result<Prepared> {
+    let permit =
+        IMAGE_WORK.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to scale an image: {e}")))?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        prepare(&bytes, crop.as_deref(), max_width)
+    })
+    .await
+    .map_err(|e| laravel::Error::msg(format!("scaling an image stopped: {e}")))
 }
 
 /// The image cropped to its changed regions (with a margin) at full size, as PNG: a bulk download's `regions` file.
@@ -143,10 +208,14 @@ mod tests {
 
     #[test]
     fn scales_down_to_the_width() {
-        let (bytes, _) = prepare(&png(2400, 1000), None, 1200);
+        let prepared = prepare(&png(2400, 1000), None, 1200);
+        assert_eq!(prepared.scaled_from, Some((2400, 1000)), "says it was scaled, from what");
+        let bytes = prepared.bytes;
         let img = image::load_from_memory(&bytes).unwrap();
         assert_eq!((img.width(), img.height()), (1200, 500));
-        let (bytes, _) = prepare(&png(400, 100), None, 1200);
+        let prepared = prepare(&png(400, 100), None, 1200);
+        assert_eq!(prepared.scaled_from, None, "at its own size");
+        let bytes = prepared.bytes;
         assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 400, "small images aren't scaled up");
     }
 
@@ -158,7 +227,7 @@ mod tests {
         // Clamped to the image.
         let edge = [Region { x: 0, y: 990, width: 10, height: 10 }];
         assert_eq!(crop_box(&edge, 1000, 1000), Some(Region { x: 0, y: 958, width: 42, height: 42 }));
-        let (bytes, _) = prepare(&png(1000, 1000), Some(&regions), 1200);
+        let bytes = prepare(&png(1000, 1000), Some(&regions), 1200).bytes;
         let img = image::load_from_memory(&bytes).unwrap();
         assert_eq!((img.width(), img.height()), (284, 119));
     }
