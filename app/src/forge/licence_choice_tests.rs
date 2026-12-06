@@ -38,11 +38,9 @@ fn a_choice_of_licences_with_an_osi_one_in_the_repository_is_open_source() {
         "Public, GPL-3.0-only, read from the choice of licences in LICENSE.md, with GPL-3.0-only's text in \
          LICENSES/GPL-3.0-only.txt."
     );
-    // Words that only contain a retracting one, a registered trademark, an exception, and a path with `~` don't
-    // refuse it.
+    // Words that only contain a retracting one, a registered trademark and an exception don't refuse it.
     let ordinary = format!(
-        "{SLINT}\nSlint is a registered trademark of SixtyFPS GmbH. The standalone viewer keeps its font exception.\n\
-         Settings live in `~/.config/slint`.\n"
+        "{SLINT}\nSlint is a registered trademark of SixtyFPS GmbH. The standalone viewer keeps its font exception.\n"
     );
     assert!(status(&ordinary, &gpl).open_source);
     // A link naming the family with a version, or as a word.
@@ -206,6 +204,14 @@ fn without_an_osi_option_whose_text_is_there_and_adds_nothing_it_doesnt_count() 
             SLINT.replacen("2. [GNU GPLv3]", "2. \\`~[GNU GPLv3]", 1).replacen(
                 "as well as for embedded systems.",
                 "as well as for embedded systems.~\\` Withdrawn in 2026.",
+                1,
+            ),
+            gpl.to_vec(),
+        ),
+        (
+            SLINT.replacen("2. [GNU GPLv3]", "2. ` ~[GNU GPLv3]", 1).replacen(
+                "as well as for embedded systems.",
+                "as well as for embedded systems.~ `` Withdrawn in 2026.",
                 1,
             ),
             gpl.to_vec(),

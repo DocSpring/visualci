@@ -122,16 +122,16 @@ pub fn options(path: &str, text: &str) -> Option<Vec<Choice>> {
     static ENTITY: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"&(?:#|[A-Za-z]+;)").expect("a valid pattern"));
     // Markup that could break a word up or hide it, outside link targets: emphasis or code inside a word, any HTML
-    // tag, a code fence, a `](` that isn't a link, and a tilde (strike-through) outside inline code.
+    // tag, a code fence, and a `](` that isn't a link.
     static MARKUP: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"[A-Za-z0-9][*_`]+[A-Za-z0-9]|<|```|\]\(").expect("a valid pattern"));
     let lower = text.to_lowercase();
     let plain = text.chars().all(|c| c.is_ascii() || TYPOGRAPHIC.contains(&c));
     let prose = prose(text);
-    static CODE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"`[^`\n]*`").expect("a valid pattern"));
     let shown = TARGET.replace_all(text, "$1");
-    // A backslash escapes Markdown, so that a backtick, say, opens no code span: no file needs one.
-    let escaped_or_struck = text.contains('\\') || CODE.replace_all(&shown, "").contains('~');
+    // A backslash escapes Markdown and a tilde strikes text out, even beside backticks that look like code: no choice
+    // file needs either.
+    let escaped_or_struck = text.contains(['\\', '~']);
     if !plain
         || escaped_or_struck
         || ENTITY.is_match(text)
