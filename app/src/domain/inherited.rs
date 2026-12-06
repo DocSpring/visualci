@@ -208,6 +208,13 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
             for ((approved_by, review_id), group) in by_approval {
                 super::baselines::record(&fresh, &group, approved_by, review_id, "inherited").await?;
             }
+            let settled = fresh.id;
+            db::query!(
+                "UPDATE baselines SET inherited_from_build_id = {id} \
+                 WHERE build_id = {settled} AND approval = 'inherited' AND inherited_from_build_id IS NULL"
+            )
+            .update()
+            .await?;
             let review_state = "approved".to_string();
             update!(fresh { review_state }).await?;
             Ok(true)
@@ -230,24 +237,21 @@ pub async fn unsettle_on_rejection(build: &Build) -> laravel::Result<Vec<i64>> {
         return Ok(Vec::new());
     }
     let id = build.id;
-    let rows = db::query!(
-        "SELECT bl.build_id, bl.snapshot_id, bl.name, bl.platform FROM baselines bl JOIN reviews r ON r.id = bl.review_id \
-         WHERE r.build_id = {id} AND r.action = 'approve' AND bl.approval = 'inherited' AND bl.build_id <> {id}"
+    let settled: Vec<i64> = db::query!(
+        "SELECT DISTINCT build_id FROM baselines WHERE inherited_from_build_id = {id} AND approval = 'inherited'"
     )
     .select()
-    .await?;
-    let mut by_build: HashMap<i64, Vec<(String, String)>> = HashMap::new();
-    for r in rows {
-        by_build.entry(r.try_get("build_id")?).or_default().push((r.try_get("name")?, r.try_get("platform")?));
-    }
+    .await?
+    .iter()
+    .map(|r| r.try_get::<i64>("build_id"))
+    .collect::<Result<_, _>>()?;
     let mut unsettled = Vec::new();
-    for (settled, keys) in by_build {
+    for settled in settled {
         db::transaction(async |_| {
             super::processing::lock(settled).await?;
-            let names: Vec<String> = keys.iter().map(|(n, _)| n.clone()).collect();
             let rows = db::query!(
-                "DELETE FROM baselines WHERE build_id = {settled} AND approval = 'inherited' AND name IN ({...names}) \
-                 RETURNING snapshot_id"
+                "DELETE FROM baselines WHERE build_id = {settled} AND approval = 'inherited' \
+                   AND inherited_from_build_id = {id} RETURNING snapshot_id"
             )
             .select()
             .await?;

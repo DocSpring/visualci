@@ -554,6 +554,7 @@ async fn copy_merged_approvals(
                  AND NOT EXISTS (SELECT 1 FROM builds nb JOIN snapshots ns ON ns.build_id = nb.id \
                    WHERE nb.project_id = {project_id} AND nb.branch = {head_branch} AND nb.mode = 'ci' \
                      AND nb.name = bl.build_name AND nb.id > bl.build_id AND nb.id <= {upto} \
+                     AND nb.state = 'completed' AND nb.covered_by_build_id IS NULL \
                      AND ns.name = bl.name AND ns.platform = bl.platform AND ns.environment = bl.environment \
                      AND NOT ns.carried_forward AND ns.state IN ('changed', 'added', 'removed')) \
                  AND (aps.id IS NULL OR aps.source_fingerprint = '' OR COALESCE(( \

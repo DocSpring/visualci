@@ -124,3 +124,26 @@ async fn rejecting_main_after_it_settled_a_pull_request_build_unsettles_it(app: 
     assert_eq!(left, Some(0));
     Ok(())
 }
+
+/// Someone approved the settled pull request build's change there too: rejecting main's build afterwards leaves that
+/// approval alone.
+#[laravel::test]
+async fn a_change_approved_on_the_pull_request_too_stays_approved_when_main_is_rejected(
+    app: Application,
+) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    let f1 = w
+        .build_into(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)])
+        .await;
+    let m2 = w.approve(m2).await;
+    assert_eq!(inherited::settle_on_approval(&m2).await?, vec![f1.id]);
+    let f1 = w.approve(app::models::Build::find_or_fail(f1.id).await?).await;
+
+    let via = app::domain::reviews::Via::default();
+    let m2 = Box::pin(app::domain::reviews::review(m2, None, &via, "reject", None, None)).await?.unwrap();
+    assert!(inherited::unsettle_on_rejection(&m2).await?.is_empty());
+    assert_eq!(app::models::Build::find_or_fail(f1.id).await?.review_state, "approved");
+    Ok(())
+}
