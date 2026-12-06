@@ -452,14 +452,26 @@ impl VisualCi {
         )))
     }
 
-    /// Why a project token can't approve in this project (its `tokens_can_approve` is off), else `None`.
-    fn tokens_may_not_approve(rc: &RequestContext<RoleServer>, project: &Project) -> Option<String> {
-        (matches!(principal_of(rc), Some(Principal::Project { .. })) && !project.tokens_can_approve).then(|| {
-            "this project keeps approving with people: a project token can't approve, accept a variant or ignore a \
-             change (rejecting and commenting still work); a person approves in the web app, or with their own \
-             token"
-                .to_string()
-        })
+    /// Whether the caller may take this review action in the project ([`domain::approvers::may_review`]): the
+    /// project's approver lists, and whether its token may approve. The role a review needs is checked first.
+    async fn may_review(
+        rc: &RequestContext<RoleServer>,
+        project: &Project,
+        action: &str,
+    ) -> Result<Result<(), String>, ErrorData> {
+        use domain::approvers::Actor;
+        let actor = match principal_of(rc) {
+            Some(Principal::Project { .. }) => Actor::ProjectToken,
+            Some(Principal::User { user, via: crate::auth::Via::Admin { .. } }) if user.staff => Actor::Staff,
+            Some(principal @ Principal::User { .. }) => {
+                let Some(role) = principal.role_in(project).await.map_err(internal)? else {
+                    return Ok(Err("you're not a member of this project's organization".into()));
+                };
+                Actor::Person { user_id: principal.user().map_or(0, |u| u.id), role }
+            }
+            None => return Ok(Err("missing token".into())),
+        };
+        domain::approvers::may_review(project, actor, action).await.map_err(internal)
     }
 
     /// The project a tool works on: `org/project`, or the project token's own project.
@@ -1232,7 +1244,7 @@ impl VisualCi {
         Ok(structured(json!({
             "project": format!("{org}/{}", project.slug),
             "url": format!("{}/{org}/{}", app_url(), project.slug),
-            "settings": domain::projects::Settings::from(&project),
+            "settings": domain::projects::Settings::shown_to(&project, member).await.map_err(internal)?,
             // The repository its CI builds come from, when the project isn't linked yet: link it with
             // `update_project` (`repository_url`).
             "repository_seen_in_ci": domain::projects::repository_seen_in_ci(&project).await.map_err(internal)?,
@@ -1286,8 +1298,8 @@ impl VisualCi {
                 Err(e) => return Err(internal(e)),
             };
         }
-        match domain::projects::change_settings(project, change).await.map_err(internal)? {
-            Ok(p) => Ok(structured(json!({ "settings": domain::projects::Settings::from(&p) }))),
+        match domain::projects::change_settings(project, user_id(&rc), change).await.map_err(internal)? {
+            Ok(p) => Ok(structured(json!({ "settings": domain::projects::Settings::of(&p).await.map_err(internal)? }))),
             Err(m) => Ok(tool_error(m)),
         }
     }
@@ -2006,11 +2018,7 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
-        if args.action == "approve"
-            && let Some(refused) = Self::tokens_may_not_approve(&rc, &project)
-        {
-            return Ok(tool_error(refused));
-        }
+        need!(Self::may_review(&rc, &project, &args.action));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
@@ -2229,9 +2237,7 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
-        if let Some(refused) = Self::tokens_may_not_approve(&rc, &project) {
-            return Ok(tool_error(refused));
-        }
+        need!(Self::may_review(&rc, &project, &args.action));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };

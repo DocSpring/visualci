@@ -107,7 +107,8 @@ pub async fn of_build(build: &Build, project: &Project) -> laravel::Result<Optio
 /// every remaining change is exactly one of its approved changes (the same snapshot, the same new content) are approved
 /// with it, as reviewed there. Without this they stayed pending with nothing of their own to review, and blocked
 /// their pull requests' checks until someone approved each by hand (DocSpring/visualci main build #1935 and the PR builds
-/// made before its review). A build with a failed snapshot, or a change under an open comment thread, waits as usual.
+/// made before its review). A build with a failed snapshot, a change under an open comment thread, or a change whose
+/// approver may no longer approve here (`approvers::approval_settles`), waits as usual.
 /// Returns their ids, for their checks.
 ///
 /// # Errors
@@ -145,6 +146,19 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
         approval_of
             .insert((r.try_get("name")?, r.try_get("platform")?), (r.try_get("approved_by")?, r.try_get("review_id")?));
     }
+    // Only what its approver may still approve here (sc-10232): a change approved by someone the project's lists now
+    // leave out, or by a token that may no longer approve, waits for review in each pull request.
+    let Some(project) = Project::find(project_id).await? else { return Ok(Vec::new()) };
+    let mut stands: HashMap<(Option<i64>, Option<i64>), bool> = HashMap::new();
+    for approval in approval_of.values().copied().chain([(None, None)]) {
+        if let std::collections::hash_map::Entry::Vacant(e) = stands.entry(approval) {
+            e.insert(super::approvers::approval_settles(&project, approval.0, approval.1).await?);
+        }
+    }
+    let approval_stands = |s: &Snapshot| {
+        let key = (s.name.clone(), s.platform.clone());
+        stands.get(&approval_of.get(&key).copied().unwrap_or((None, None))).copied().unwrap_or(false)
+    };
     // Each branch's newest pending build only (its check is the one that matters), and at most 50: this runs in the
     // review's request.
     let candidates: Vec<i64> = db::query!(
@@ -187,7 +201,7 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
                     }
                 })
             };
-            if open.is_empty() || !open.iter().all(|s| !s.sourced && same(s)) {
+            if open.is_empty() || !open.iter().all(|s| !s.sourced && same(s) && approval_stands(s)) {
                 return Ok(false);
             }
             // An open comment thread blocks approving its snapshot (`reviews::review`).

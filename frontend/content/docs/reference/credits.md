@@ -56,6 +56,11 @@ project's credits. If a repository's licence changes, the project uses the plan'
 billing page says so. Only a project linked to a public repository can be public, so if its repository goes private,
 the project is made private too.
 
+A public project shows its builds to everyone, but only its organization's members review them. On GitHub, Maintain
+makes a VisualCI admin, so every maintainer can approve by default; to have only some of them approve (or to keep new
+maintainers read-only until someone adds them), set [who can approve](/docs/reference/access/#who-can-approve) in the
+project's settings.
+
 A large open source project that needs more can ask us (reply to any VisualCI email), and we can raise its limit.
 
 ## Credit packs

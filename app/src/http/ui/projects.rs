@@ -115,7 +115,7 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
                 || json!({ "url": format!("{}/webhooks/gitlab/{}", api_url(), project.pid), "secret": Value::Null }),
             );
             Ok(json!({
-                "project": Settings::from(project), "builds": builds, "tokens": tokens, "role": role,
+                "project": Settings::shown_to(project, member).await?, "builds": builds, "tokens": tokens, "role": role,
                 "member": member, "public": project.public,
                 "repository_seen_in_ci": seen_in_ci,
                 "has_documents": has_documents(project).await?,
@@ -167,8 +167,8 @@ pub async fn update_project(
                     Err(e) => return Err(e.into()),
                 };
             }
-            let project = projects::change_settings(project, p).await?.map_err(UiError::bad_request)?;
-            Ok(serde_json::to_value(Settings::from(&project)).unwrap_or_default())
+            let project = projects::change_settings(project, Some(user.id), p).await?.map_err(UiError::bad_request)?;
+            Ok(serde_json::to_value(Settings::of(&project).await?).unwrap_or_default())
         }
         .await,
     )

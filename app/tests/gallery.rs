@@ -353,7 +353,7 @@ async fn a_new_project_publishes_nothing_until_its_gallery_is_turned_on(app: App
 
     // Turned on, it publishes, and the warning goes.
     let change = serde_json::from_value(json!({ "gallery_enabled": true })).expect("a settings change");
-    let project = app::domain::projects::change_settings(project, change).await?.expect("a valid change");
+    let project = app::domain::projects::change_settings(project, None, change).await?.expect("a valid change");
     app.get(format!("{base}/web/home.png")).await.assert_ok();
     assert!(app::domain::build_settings::warnings_of(&project, &b).is_empty());
     Ok(())
@@ -469,7 +469,7 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     // Turned off, the gallery's thumbnails go with it.
     let project = Project::find_or_fail(w.project.id).await?;
     let change = serde_json::from_value(json!({ "gallery_enabled": false })).expect("a settings change");
-    app::domain::projects::change_settings(project, change).await?.expect("a valid change");
+    app::domain::projects::change_settings(project, None, change).await?.expect("a valid change");
     assert!(gallery::thumbs(w.project.id).await?.is_empty(), "the none-row goes too");
     Ok(())
 }

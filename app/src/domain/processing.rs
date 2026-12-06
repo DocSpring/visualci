@@ -701,6 +701,11 @@ async fn approve_merged(build: &Build, merge: &FromMerges) -> laravel::Result<()
             Some(r) => (r.try_get("approved_by")?, r.try_get("review_id")?),
             None => (None, None),
         };
+        // Only while its approver may still approve here, as for a carried approval
+        let project = crate::models::Project::find_or_fail(build.project_id).await?;
+        if !super::approvers::still_approves(&project, approved_by, review_id).await? {
+            continue;
+        }
         baselines::record(build, &[&row], approved_by, review_id, "merged").await?;
         let review = Some("approved".to_string());
         update!(row { review }).await?;

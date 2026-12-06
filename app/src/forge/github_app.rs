@@ -231,6 +231,27 @@ pub async fn organization_role(token: &str, org: &str, user_id: &str) -> laravel
     }
 }
 
+/// Whether a GitHub user (`login`) is an active member of a team (`org/team-slug`), read live with an installation's
+/// token (the App's Members: read permission). `false` when the team doesn't exist or they aren't in it.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn team_member(token: &str, team: &str, login: &str) -> laravel::Result<bool> {
+    let Some((org, slug)) = team.split_once('/') else { return Ok(false) };
+    Ok(get(token, &format!("/orgs/{org}/teams/{slug}/memberships/{login}"))
+        .await?
+        .is_some_and(|m| m["state"] == "active"))
+}
+
+/// Whether a team (`org/team-slug`) exists and the installation can see it.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn team_exists(token: &str, team: &str) -> laravel::Result<bool> {
+    let Some((org, slug)) = team.split_once('/') else { return Ok(false) };
+    Ok(get(token, &format!("/orgs/{org}/teams/{slug}")).await?.is_some())
+}
+
 /// A page of the App's webhook deliveries, newest first (`GET /app/hook/deliveries`, as the App), and the cursor of the
 /// next page from the `Link` header, if there is one.
 ///

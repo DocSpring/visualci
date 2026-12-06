@@ -28,3 +28,18 @@ pub async fn membership_changed(event: Event<MembershipChanged>) -> laravel::Res
     queue(&kind, To::User(event.user_id), Some(event.organization_id), &key).await?;
     Ok(())
 }
+
+/// An admin changed whether someone can review in a project: tell them.
+#[listener]
+pub async fn approval_changed(event: Event<crate::domain::approver_lists::ApprovalChanged>) -> laravel::Result<()> {
+    let project = crate::models::Project::find_or_fail(event.project_id).await?;
+    let by = match event.by {
+        Some(id) => crate::models::User::find(id).await?.map_or_else(|| "An admin".to_string(), |u| u.name),
+        None => "An admin".to_string(),
+    };
+    let who = crate::domain::approvers::who_approves(&crate::domain::approvers::rules(&project).await?);
+    let kind = Kind::ApprovalChanged { project: project.slug.clone(), can_review: event.can_review, by, who };
+    let key = format!("{}:{}:{}:{}", kind.name(), event.project_id, event.user_id, event.changed_at);
+    queue(&kind, To::User(event.user_id), Some(project.organization_id), &key).await?;
+    Ok(())
+}

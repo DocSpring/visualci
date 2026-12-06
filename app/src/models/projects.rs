@@ -45,8 +45,13 @@ pub struct Project {
     pub open_source_withdrawn: bool,
     pub notice: Option<String>,
     pub linked_by: Option<i64>,
+    /// Whether a project token may approve, accept a variant or ignore a change (off by default: tokens upload).
     #[default]
     pub tokens_can_approve: bool,
+    /// Who reviews: `except` (every member with Write, minus the "can't approve" list) or `only` (the approvers;
+    /// `domain::approvers`).
+    #[default]
+    pub approvers_mode: String,
     /// Whether VisualCI comments on a pull request whose builds are all unchanged (off by default).
     #[default]
     pub comment_when_unchanged: bool,

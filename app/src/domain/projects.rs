@@ -78,6 +78,13 @@ pub struct Settings {
     pub gallery_enabled: bool,
     /// Whether project tokens may approve changes over MCP; off keeps approving with people.
     pub tokens_can_approve: bool,
+    /// Who reviews (approves, rejects, accepts variants, ignores changes): `except` (every member with Write, except
+    /// `cant_approve`) or `only` (`approvers`). The lists apply to organization admins too.
+    pub approvers_mode: String,
+    /// People who can't review in this project, by login: they read and comment (`except` mode).
+    pub cant_approve: Vec<String>,
+    /// The project's approvers, by login, and GitHub teams as `@org/team` (`only` mode).
+    pub approvers: Vec<String>,
     /// Whether VisualCI comments on a pull request whose builds are all unchanged. Off by default: the VisualCI check
     /// still passes, and a comment already there (an earlier build had changes) keeps being updated.
     pub comment_when_unchanged: bool,
@@ -119,6 +126,9 @@ impl From<&Project> for Settings {
             forge_webhook_at: p.forge_webhook_at.map(|d| d.to_string()),
             gallery_enabled: p.gallery_enabled,
             tokens_can_approve: p.tokens_can_approve,
+            approvers_mode: p.approvers_mode.clone(),
+            cant_approve: Vec::new(),
+            approvers: Vec::new(),
             comment_when_unchanged: p.comment_when_unchanged,
             receive_timeout_minutes: p.receive_timeout_minutes,
             public: p.public,
@@ -136,6 +146,27 @@ impl From<&Project> for Settings {
             ignore_anti_aliasing: p.ignore_anti_aliasing,
             ignore_rules: ignore_rules(p),
         }
+    }
+}
+
+impl Settings {
+    /// The project's settings with its approver lists.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn of(p: &Project) -> laravel::Result<Self> {
+        Self::shown_to(p, true).await
+    }
+
+    /// The settings as someone sees them: a public project's approver lists are its members' business, so anyone
+    /// else gets them empty.
+    pub async fn shown_to(p: &Project, member: bool) -> laravel::Result<Self> {
+        if !member {
+            return Ok(Self::from(p));
+        }
+        let rules = super::approvers::rules(p).await?;
+        let names = |v: Vec<super::approvers::Entry>| v.into_iter().map(|e| e.name).collect();
+        Ok(Self { cant_approve: names(rules.blocked), approvers: names(rules.approvers), ..Self::from(p) })
     }
 }
 
@@ -165,8 +196,17 @@ pub struct SettingsChange {
     pub move_link: bool,
     /// `false` takes the public gallery down (visualci.yml's `gallery` decides what's in it); `true` puts it back.
     pub gallery_enabled: Option<bool>,
-    /// `false`: project tokens can't approve changes (people do); `true` lets CI's agents approve again.
+    /// `true` lets the project's tokens approve, accept variants and ignore changes (CI's agents); `false` (the
+    /// default) keeps tokens to uploading, and people approve. Rejecting works either way.
     pub tokens_can_approve: Option<bool>,
+    /// Who reviews: `except` (every member with Write except `cant_approve`; the default) or `only` (only
+    /// `approvers`). The lists apply to organization admins too; only admins change them.
+    pub approvers_mode: Option<String>,
+    /// Replaces the people who can't review in this project (by GitHub or GitLab login, admins included). They
+    /// read and comment.
+    pub cant_approve: Option<Vec<String>>,
+    /// Replaces the project's approvers: logins, and GitHub teams as `@org/team`.
+    pub approvers: Option<Vec<String>>,
     /// `true`: comment on pull requests even when nothing changed. `false` (the default): a pull request whose builds
     /// are all unchanged gets no comment, only the passing check; a comment already there keeps being updated.
     pub comment_when_unchanged: Option<bool>,
@@ -280,7 +320,11 @@ pub async fn repository_seen_in_ci(project: &Project) -> laravel::Result<Option<
 ///
 /// # Errors
 /// `Ok(Err(message))` for a value that isn't valid; `Err` on a database error.
-pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Result<Result<Project, String>> {
+pub async fn change_settings(
+    project: Project,
+    by: Option<i64>,
+    p: SettingsChange,
+) -> laravel::Result<Result<Project, String>> {
     let new_slug = p.slug.as_deref().map(str::trim).filter(|s| *s != project.slug).map(str::to_string);
     if let Some(slug) = &new_slug {
         if !valid_slug(slug) {
@@ -344,6 +388,14 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
         }
         None => None,
     };
+    let rules = super::approver_lists::Change {
+        mode: p.approvers_mode.clone(),
+        cant_approve: p.cant_approve.clone(),
+        approvers: p.approvers.clone(),
+    };
+    if let Err(refused) = super::approver_lists::change(&project, by, rules).await? {
+        return Ok(Err(refused));
+    }
     let turned_off = p.gallery_enabled == Some(false) && project.gallery_enabled;
     let renamed_from = new_slug.is_some().then(|| project.slug.clone());
     if turned_off {
@@ -353,6 +405,8 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
     let slug = new_slug.unwrap_or_else(|| project.slug.clone());
     let name = p.name.unwrap_or_else(|| project.name.clone());
     let tokens_can_approve = p.tokens_can_approve.unwrap_or(project.tokens_can_approve);
+    // Saved by approver_lists::change above; kept here so the project answered back shows the new mode
+    let approvers_mode = p.approvers_mode.unwrap_or_else(|| project.approvers_mode.clone());
     let comment_when_unchanged = p.comment_when_unchanged.unwrap_or(project.comment_when_unchanged);
     let receive_timeout_minutes = p.receive_timeout_minutes.unwrap_or(project.receive_timeout_minutes);
     let gallery_enabled = p.gallery_enabled.unwrap_or(project.gallery_enabled);
@@ -370,6 +424,7 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
         slug,
         name,
         tokens_can_approve,
+        approvers_mode,
         comment_when_unchanged,
         receive_timeout_minutes,
         gallery_enabled,

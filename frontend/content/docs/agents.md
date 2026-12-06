@@ -158,11 +158,11 @@ If a pull request merges while its changes still wait for review (the check wasn
 
 ## Keeping approval with people
 
-Some teams want agents to read builds and fix code, but leave approving changes to a person. For agents in CI,
-which use the project's token, turn off **Project tokens can approve** in the project's settings (or `update_project`
-with `tokens_can_approve: false`): a project token can then still reject changes and comment, but approving, accepting
-a variant or ignoring a change takes a person. For agents on people's machines, which use their own token, take the
-two review tools away in the agent's client:
+Some teams want agents to read builds and fix code, but leave approving changes to a person. Agents in CI, which use
+the project's token, already can't approve: a project token sends builds, comments and rejects changes, and approving,
+accepting a variant or ignoring a change takes a person unless an admin turns on **CI token can approve** in the
+project's settings (`update_project` with `tokens_can_approve: true`). For agents on people's machines, which use their
+own token, take the two review tools away in the agent's client:
 
 - **Claude Code:** deny them in `.claude/settings.json`, which the whole team shares through the repository:
 
@@ -186,7 +186,9 @@ two review tools away in the agent's client:
   ```
 
 These settings live on the agent's machine. To enforce it on VisualCI's side, give the agent its own VisualCI
-account with the Read role, which can see builds but can't approve them (see [Access](/docs/reference/access/)).
+account with the Read role, which can see builds but can't approve them, or put that account on the project's **Can't
+approve** list (see [Roles and permissions](/docs/reference/access/#who-can-approve)). An agent the project's rules
+leave out gets a refusal that names who can approve: tell that person.
 
 ## Repositories without pull requests
 

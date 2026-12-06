@@ -92,7 +92,9 @@ export function BuildPage() {
   const { build } = q.data
   // The forge's pages for the pull (merge) request and commit.
   const repo = forgeLinks(projectQ.data?.project.forge, projectQ.data?.project.repository_url)
-  const canReviewBuild = build.review_state === 'pending' && q.data.can_review !== false
+  const canReviewBuild = build.review_state === 'pending' && q.data.can_review !== false && !q.data.review_refused
+  // Each snapshot's own buttons: hidden for someone the project's approver lists leave out (review_refused says why)
+  const canReviewSnapshots = q.data.can_review !== false && !q.data.review_refused
   const unchanged = byState.get('unchanged') ?? []
   const configItems = q.data.snapshots.filter(isConfigItem)
   // Approving one kind of change at a time only helps when the build has more than one kind.
@@ -129,6 +131,7 @@ export function BuildPage() {
           </div>
         )}
         {canReviewBuild && <ReviewNoteField note={note} />}
+        {build.review_state === 'pending' && q.data.review_refused && <p className="muted review-refused">{q.data.review_refused}</p>}
       </div>
 
       <BuildMeta org={org} project={project} build={build} repo={repo} />
@@ -202,6 +205,7 @@ export function BuildPage() {
                 onExpired={onExpired}
                 review={review}
                 send={send}
+                canReview={canReviewSnapshots}
               />
             ))}
           </ul>
@@ -262,6 +266,7 @@ export function BuildPage() {
                   onExpired={onExpired}
                   review={review}
                   send={send}
+                  canReview={canReviewSnapshots}
                 />
               ))}
             </ul>
@@ -470,6 +475,7 @@ function SnapshotItem({
   onExpired,
   review,
   send,
+  canReview,
 }: {
   org: string
   project: string
@@ -478,6 +484,7 @@ function SnapshotItem({
   onExpired: () => void
   review: ReturnType<typeof useReview>
   send: (v: { action: 'approve' | 'reject'; snapshot_ids?: string[] }) => void
+  canReview: boolean
 }) {
   const KindIcon = kindIcon[s.kind] ?? FileTextIcon
   const busy = review.isPending && review.variables?.snapshot_ids?.[0] === s.id
@@ -561,7 +568,7 @@ function SnapshotItem({
         )}
         <StatePill state={s.state} />
         <ReviewPill review={s.review} />
-        {reviewable(build, s) && (
+        {canReview && reviewable(build, s) && (
           <span className="snap-review">
             <button
               type="button"

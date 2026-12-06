@@ -1,18 +1,97 @@
 ---
-title: Members and access
-description: Who can see and change an organization in VisualCI. Access follows each person's permission on the linked GitHub repositories, and invitations cover everyone else.
+title: Roles and permissions
+description: Who can see, review and change what in VisualCI. Roles follow each person's permission on the linked GitHub or GitLab repositories, a project can restrict who approves, and project tokens upload.
 ---
 
-Everyone in an organization has one of three roles:
+Everyone in an organization has one of three roles. A project can then narrow who approves its changes (see
+[Who can approve](#who-can-approve)), and project tokens, which CI uses, have their own rules.
 
 | Role | Can |
 | --- | --- |
-| Admin | Everything a member can, plus the organization's name and slug, project settings, new and deleted projects, project tokens, billing and members. |
-| Member | Send builds, review and approve changes, and comment. |
-| Read | See builds and snapshots. Changes nothing. |
+| Admin | Everything a member can, plus the organization's name and slug, project settings (who can approve included), new and deleted projects, project tokens, billing and members. |
+| Member | Send builds, comment, and review changes (approve, reject, accept a variant, ignore a change) in every project whose approval rules let them. |
+| Read | See builds and snapshots. Changes nothing, and can't comment. |
 
-A project token (`vci_...`, for CI) acts as a member of its one project: it sends builds, reviews and comments, but
-can't change settings, make tokens or see the organization's members.
+What each can do, and where it's set:
+
+| | Read | Member | Admin | Project token |
+| --- | --- | --- | --- | --- |
+| See builds, snapshots and diffs | Yes | Yes | Yes | Its project |
+| Send builds | No | Yes | Yes | Its project |
+| Comment and resolve threads | No | Yes | Yes | Its project |
+| Approve, accept a variant, ignore a change | No | Unless the project's rules say no | Unless the project's rules say no | Only with **CI token can approve** on |
+| Reject | No | Unless the project's rules say no | Unless the project's rules say no | Yes |
+| Change project settings and who can approve | No | No | Yes | No |
+| Make and delete project tokens, members, billing | No | No | Yes | No |
+
+## Who can approve
+
+By default every member with Write or Admin reviews every project's changes. An admin can narrow that per project, on
+the project's **Settings** tab under **Who can approve** (or `update_project` over MCP), with one of two modes:
+
+- **Everyone with Write** (`approvers_mode: "except"`, the default), with a **Can't approve** list (`cant_approve`):
+  everyone reviews except the people on the list. Use it to hold back a few people, such as a new maintainer during
+  their first weeks.
+- **Only approvers** (`approvers_mode: "only"`), with an **Approvers** list (`approvers`): only the people and GitHub
+  teams on it review. Use it when most of the people with access shouldn't approve, or when new maintainers should
+  start read-only until someone adds them.
+
+Each mode keeps its own list, so switching between them never turns one into the other. Lists name people by their
+GitHub or GitLab login; the approvers list also takes GitHub teams as `@org/team`, which VisualCI checks live with its
+GitHub App each time someone in the team reviews (the project must be linked to GitHub through the App). When two
+members share a login (one on GitHub, one on GitLab), VisualCI asks which one you mean: write `github:bob` or
+`gitlab:bob`. The lists are shown only to the project's members, even on a public project.
+
+Someone a project's rules leave out reads its builds and comments, as before, but can't approve, reject, accept a
+variant or ignore a change there, in the web app, the CLI or MCP. The build page says why in place of its review
+buttons, and every refusal names who can approve:
+
+```
+only the project's approvers can review: alice, bob, @acme/visual-reviewers. You can read and comment; an admin can add you
+```
+
+The rules apply to admins too. On GitHub, Maintain makes a VisualCI admin, and most open source maintainers have it, so
+a project can only narrow its approvers if admins can be left out. Admins still manage the lists, so an admin can take
+themselves off one; but VisualCI refuses any change that would leave nobody able to approve. Every change is recorded
+(who, when, before and after), and each person whose ability to approve changed gets an email.
+
+The rules belong to the project and the person, not to the membership: when GitHub or GitLab changes someone's role,
+or removes and re-adds them, they stay on whichever list they were on.
+
+An approval a branch carries forward (the same content approved on an earlier build of the branch), or that a merged
+pull request takes to its base branch, counts only while its approver may still approve there. One made by someone
+who approves through a GitHub team only doesn't carry: their change waits for a review again. The same goes for a
+project token's approvals once the project stops tokens approving.
+
+The rules decide who approves, not what a build compares. Anyone who can upload sets each snapshot's own threshold and
+ignored regions, and a build name or environment the default branch has never seen starts as its baseline, so the rules
+don't stop CI from loosening what a build compares. Review changes to your tests' VisualCI settings as you would
+changes to the tests.
+
+### Example: five maintainers, three approve
+
+An open source project has five maintainers, all with Maintain on GitHub, so all five are VisualCI admins. Only three
+of them should approve visual changes:
+
+1. Open the project's **Settings** tab, and under **Who can approve** choose **Only approvers**.
+2. List the three: `ada`, `grace` and `linus`, one per line (or a GitHub team they're in, `@acme/visual-reviewers`).
+3. Save. The other two maintainers get an email saying they can't approve there any more. They still see every build
+   and comment, and as admins they can change the list again.
+
+Over MCP, an agent with an admin's token does the same:
+
+```json
+{ "project": "acme/widgets", "approvers_mode": "only", "approvers": ["ada", "grace", "linus"] }
+```
+
+To hold back just two people instead, keep **Everyone with Write** and put those two on **Can't approve**.
+
+## Project tokens
+
+A project token (`vci_...`, for CI) belongs to one project. It sends builds, comments and rejects changes, but by
+default it can't approve, accept a variant or ignore a change: people approve, in the web app or with their own token.
+To let an agent in CI approve with the project token, an admin turns on **CI token can approve** (`tokens_can_approve`)
+in the project's settings. A project token can't change settings, make tokens or see the organization's members.
 
 ## Access follows GitHub
 
@@ -28,7 +107,26 @@ A person's role is the highest that any linked repository gives them. Members of
 
 When someone loses access on GitHub, they lose it here too. GitHub tells VisualCI when collaborators, teams or organization members change, and VisualCI rechecks everyone every hour as well.
 
-Access that comes from GitHub shows as **GitHub** in the organization's member list. To change it, change the person's permission on the repository.
+## Access follows GitLab
+
+A project linked to a GitLab repository works the same way, with GitLab's roles:
+
+| On GitLab | In VisualCI |
+| --- | --- |
+| Owner or Maintainer | Admin |
+| Developer | Member |
+| Reporter | Read |
+| Guest, Planner or Minimal access | No access |
+
+GitLab doesn't tell VisualCI when someone's access changes, so a GitLab member's role is updated each time they sign in
+to VisualCI with GitLab.
+
+## Synced and invited members
+
+Access that comes from GitHub or GitLab shows as **GitHub** or **GitLab** in the organization's member list. To change
+it, change the person's permission on the repository: VisualCI can't override it, and the next sync would put it back.
+Members who were invited, or who made the organization, keep the role an admin gave them, and GitHub or GitLab never
+changes it. Either kind can be on a project's approval lists.
 
 ## Invitations
 

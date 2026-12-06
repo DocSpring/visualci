@@ -43,6 +43,24 @@ fn can_review(role: Role) -> bool {
     role >= Role::Member
 }
 
+/// Why a member who may comment still can't review here (the project's approver lists), for the page to show in
+/// place of its review buttons; `None` when they can, or can't comment either ([`can_review`]).
+async fn review_refused(project: &Project, user: Option<&User>, role: Role) -> Result<Option<String>> {
+    let Some(user) = user.filter(|_| can_review(role)) else { return Ok(None) };
+    let actor = domain::approvers::Actor::Person { user_id: user.id, role };
+    // A GitHub team check that fails (an outage, a rate limit) hides the buttons rather than the page; reviewing itself
+    // stays refused until it can be checked.
+    match domain::approvers::may_review(project, actor, "approve").await {
+        Ok(may) => Ok(may.err()),
+        Err(e) => {
+            tracing::warn!(project = project.id, error = %e, "couldn't check whether the viewer may review");
+            Ok(Some(
+                "VisualCI couldn't check your GitHub teams just now, so reviewing is off: reload to try again".into(),
+            ))
+        }
+    }
+}
+
 /// A build's reviews, newest first: who, through which app and agent, what and when.
 async fn reviews_of(build_id: i64) -> Result<Vec<Value>> {
     let rows = db::query!(
@@ -209,6 +227,7 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
             Ok(json!({
                 "build": summary, "snapshots": rows, "reviews": reviews_of(build.id).await?,
                 "can_review": can_review(role),
+                "review_refused": review_refused(project, user.as_ref(), role).await?,
             }))
         }
         .await,
@@ -274,6 +293,7 @@ pub async fn show_snapshot(
                 "previous": previous_json,
                 "against": if against.is_some() { "previous" } else { "baseline" },
                 "can_review": can_review(role),
+                "review_refused": review_refused(project, user.as_ref(), role).await?,
                 "snapshot": {
                     "id": snapshot.pid, "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind,
                     "format": snaps::text_format(&snapshot).map(|f| f.as_str()),
@@ -321,6 +341,17 @@ async fn changed(build: &Build) -> Result<()> {
     Ok(())
 }
 
+/// A 403 unless the person may take this review action in the project: its approver lists
+/// ([`domain::approvers::may_review`]).
+async fn may_review(project: &Project, user: &User, role: Role, action: &str) -> Result<()> {
+    let actor = domain::approvers::Actor::Person { user_id: user.id, role };
+    domain::approvers::may_review(project, actor, action).await?.map_err(|description| UiError {
+        status: StatusCode::FORBIDDEN,
+        kind: "forbidden",
+        description,
+    })
+}
+
 /// `POST …/builds/{number}/review` (members, not read-only): approve or reject the build, or some of its snapshots.
 pub async fn review(
     auth: Auth<User>,
@@ -332,6 +363,7 @@ pub async fn review(
             let user = required(&auth).await?;
             let (_, project, role) = member_project(&user, &org, &project).await?;
             need(role, Role::Member, "review builds")?;
+            may_review(&project, &user, role, &p.action).await?;
             let build = build_by_number(&project, number).await?;
             // Inside the request's 30 seconds, like the MCP tools' waits.
             let build = domain::builds::wait_until_reviewable(build, crate::mcp::MAX_WAIT)
@@ -373,6 +405,7 @@ pub async fn page_action(
             let user = required(&auth).await?;
             let (_, project, role) = member_project(&user, &org, &project).await?;
             need(role, Role::Member, "review builds")?;
+            may_review(&project, &user, role, &action).await?;
             let build = build_by_number(&project, number).await?;
             let snapshot = Snapshot::query()
                 .filter(Snapshot::pid.eq(pid) & Snapshot::build_id.eq(build.id))

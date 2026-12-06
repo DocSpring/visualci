@@ -9,7 +9,7 @@ To see what a review looks like first, open the [demo build](https://app.visualc
 
 ## 1. Install the GitHub App
 
-Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, then choose **Install on GitHub** in the setup steps and install it on your account or a GitHub organization. Installed on your own account, it's set up for your personal organization; installed on a GitHub organization, for a VisualCI organization named after it, which your teammates join from their permission on the repositories when they sign in. See [Members and access](/docs/reference/access/).
+Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, then choose **Install on GitHub** in the setup steps and install it on your account or a GitHub organization. Installed on your own account, it's set up for your personal organization; installed on a GitHub organization, for a VisualCI organization named after it, which your teammates join from their permission on the repositories when they sign in. See [Roles and permissions](/docs/reference/access/), which also covers narrowing who approves a project.
 
 Back in VisualCI, pick the repositories to test: search and page through everything the App can reach, even an organization with hundreds of repositories. Each one you pick becomes a project, linked to the repository, so its pull requests get a VisualCI check. You can pick repositories you maintain or administer on GitHub; the others say why not. **Add repositories** on the organization's page picks more later. Already installed the App? The setup steps offer that installation: choose **Set it up**.
 

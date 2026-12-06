@@ -18,6 +18,8 @@
 //! - nobody rejected that content on the branch after it was approved (by when the review was made, not which
 //!   build it was in: an older pending build can be rejected after a newer one was approved).
 //!
+//! An approval carries only while its approver may still approve in the project (`approvers::still_approves`).
+//!
 //! A snapshot with an open comment thread on the branch isn't carried (a review couldn't approve it either), and a
 //! build with a failed snapshot carries nothing. A rejection doesn't carry: the snapshot waits for review as usual.
 //! Other branches' approvals stay a hint (`baselines::approved_elsewhere`).
@@ -104,7 +106,13 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
         }
     }
     let mut carried = 0;
+    let project = crate::models::Project::find_or_fail(build.project_id).await?;
     for ((approved_by, review_id), ids) in by_approval {
+        // An approver who may no longer approve here (on the "can't approve" list, no longer an approver, read-only,
+        // gone; a token once the project stopped tokens approving) carries nothing: the change waits for review.
+        if !super::approvers::still_approves(&project, approved_by, review_id).await? {
+            continue;
+        }
         db::query!("UPDATE snapshots SET review = 'approved', updated_at = now() WHERE id IN ({...ids})")
             .update()
             .await?;
