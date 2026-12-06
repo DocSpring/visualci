@@ -5442,6 +5442,7 @@ dependencies = [
  "laravel-rust-cache",
  "oauth-provider",
  "oauth-provider-laravel",
+ "png",
  "regex",
  "reqwest 0.12.28",
  "rmcp",

@@ -2,7 +2,7 @@
 //! get_snapshot scaling a 1440 x 20000 screenshot through a floating-point copy peaked near 600 MB).
 //!
 //! Its own test binary: the allocator below counts every allocation in the process, and these are its only tests,
-//! run one at a time.
+//! run one at a time ([`ONE_AT_A_TIME`]).
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -46,6 +46,9 @@ static ALLOCATOR: Counting = Counting;
 
 const MIB: usize = 1024 * 1024;
 
+/// The allocator counts the whole process, so the tests measure one at a time, whatever threads `cargo test` uses.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// A full-page screenshot: white, with lines of grey "words".
 fn page(width: u32, height: u32) -> Vec<u8> {
     let mut img = RgbImage::from_pixel(width, height, Rgb([255, 255, 255]));
@@ -74,6 +77,7 @@ fn measure(bytes: &[u8], max_width: u32) -> (usize, (u32, u32), &'static str) {
 
 #[test]
 fn scaling_tall_screenshots_stays_bounded() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // 1440 x 20000 at the default width: about 86 MB decoded, 60 MB out. Through resize_exact it was ~550 MB.
     let tall = page(1440, 20_000);
     let (peak, size, _) = measure(&tall, 1200);
@@ -89,4 +93,71 @@ fn scaling_tall_screenshots_stays_bounded() {
     assert!(u64::from(w) * u64::from(h) <= app::mcp::images::MAX_OUTPUT_PIXELS, "{w}x{h}");
     assert!(w < 1440 && h > 40_000 * w / 1440, "proportions kept: {w}x{h}");
     assert!(peak < 360 * MIB, "peak {} MiB", peak / MIB);
+}
+
+/// A screenshot that doesn't compress (noise): its file is about as big as its pixels, as a busy real page's is.
+fn noisy(width: u32, height: u32) -> Vec<u8> {
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let img = RgbImage::from_fn(width, height, |_, _| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let [r, g, b, ..] = state.to_le_bytes();
+        Rgb([r, g, b])
+    });
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+    out
+}
+
+#[test]
+fn a_contact_sheet_holds_one_file_and_one_decode_at_a_time() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // 48 files of about 13 MB each, through the tool's own loop (`sheet_of`), in one column: holding every file would
+    // be about 620 MB, every decode more. One at a time it's one file, one decode, the thumbnails and the sheet.
+    let file = noisy(1440, 3000);
+    let size = file.len();
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let before = LIVE.load(Ordering::SeqCst);
+    PEAK.store(before, Ordering::SeqCst);
+    let sources = (0..48).map(|i| Some(format!("{i}"))).collect();
+    let fetch = |_: String| {
+        let bytes = file.clone();
+        async move { Some(bytes) }
+    };
+    let (sheet, _) = runtime.block_on(app::mcp::images::sheet_of(sources, fetch, 1, 1200)).unwrap();
+    let peak = PEAK.load(Ordering::SeqCst) - before;
+    eprintln!("contact sheet of 48 x {} MB files: peak {} MiB", size / 1_000_000, peak / MIB);
+    assert!(size > 10_000_000, "the file doesn't compress: {size} bytes");
+    assert!(!sheet.is_empty());
+    assert!(peak < 200 * MIB, "peak {} MiB", peak / MIB);
+}
+
+#[test]
+fn eight_worst_case_contact_sheets_at_once_fit_a_web_pod() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Pages shaped like the cells of a one-column sheet of 48 (1184 x 200), so every thumbnail fills its cell: each
+    // sheet holds about 45 MB of thumbnails. Eight at once, as the MCP tool slots allow, held ~360 MB of thumbnails
+    // alone; two at a time hold a quarter of that.
+    let file = noisy(1440, 244);
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+    let before = LIVE.load(Ordering::SeqCst);
+    PEAK.store(before, Ordering::SeqCst);
+    let sheets = runtime.block_on(futures_util::future::join_all((0..8).map(|_| {
+        let sources = (0..48).map(|i| Some(format!("{i}"))).collect();
+        let fetch = |_: String| {
+            let bytes = file.clone();
+            async move {
+                tokio::task::yield_now().await;
+                Some(bytes)
+            }
+        };
+        // Only the answer's size is kept, so the peak is the sheets being made, not eight finished answers.
+        async move { app::mcp::images::sheet_of(sources, fetch, 1, 1200).await.map(|(bytes, _)| bytes.len()) }
+    })));
+    let peak = PEAK.load(Ordering::SeqCst) - before;
+    eprintln!("8 contact sheets of 48 full cells at once: peak {} MiB", peak / MIB);
+    let sheets: Vec<_> = sheets.into_iter().map(Result::unwrap).collect();
+    assert!(sheets.iter().all(|&len| len > 0));
+    assert!(peak < 256 * MIB, "peak {} MiB", peak / MIB);
 }
