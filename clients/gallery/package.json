@@ -5,5 +5,5 @@
     "build": "pnpm -r build",
     "test": "node scripts/check-versions.mjs && pnpm -r test"
   },
-  "packageManager": "pnpm@10.12.4"
+  "packageManager": "pnpm@10.34.5"
 }
