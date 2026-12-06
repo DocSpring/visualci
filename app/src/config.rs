@@ -489,7 +489,8 @@ const FRAMEWORK: &[Variable] = &[
     Variable::new(
         "DB_MAX_CONNECTIONS",
         "The most database connections each process holds. Keep the sum across processes within Postgres's limit. Each \
-         minute's `schedule:run` raises it to 6 when lower: its tasks run one after another, beside one daily task.",
+         minute's `schedule:run` raises it to 6 when lower: its dispatches run one after another, beside the builds sweep and one \
+         daily task.",
     )
     .kind("integer")
     .default("10"),

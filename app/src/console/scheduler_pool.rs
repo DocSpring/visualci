@@ -5,11 +5,11 @@
 //! VISUALCI-PROD-SERVER-D, once in 30 days): a slow connect or a stall held both connections, and the tasks had no
 //! spare one.
 //!
-//! So the tasks that dispatch a job, and the builds sweep, are blocking: they run one after another, each a moment
-//! (a slow sweep delays the tasks after it in that minute). Only the daily tasks run beside them, never two in one
-//! minute: the projects purge in this process, and the commands each in a process of their own, taking a connection
-//! here only for their locks. `schedule:run` raises a smaller `DB_MAX_CONNECTIONS` to [`MIN_POOL`], a ceiling: the
-//! pool opens only what it uses. `tests/scheduler_pool.rs` holds the schedule to this.
+//! So the tasks that dispatch a job are blocking: they run one after another, each a moment. Beside them run the
+//! builds sweep, every minute (it can take minutes, so it holds nothing up), and at most one daily task: the projects
+//! purge in this process, or a command in a process of its own, which takes a connection here only for its locks.
+//! `schedule:run` raises a smaller `DB_MAX_CONNECTIONS` to [`MIN_POOL`], a ceiling: the pool opens only what it uses.
+//! `tests/scheduler_pool.rs` holds the schedule to this.
 
 use std::ffi::OsString;
 
@@ -18,11 +18,11 @@ use laravel::config::database::Database;
 /// The blocking tasks, one at a time: a lock and a dispatch at once.
 pub const SERIAL: u32 = 2;
 
-/// The one daily task beside them: the projects purge's queries and its lock, or a command's lock.
-pub const ALONGSIDE: u32 = 2;
+/// The tasks beside them: the builds sweep's queries (one at a time), and the one daily task's queries and lock.
+pub const ALONGSIDE: u32 = 3;
 
-/// Connections beyond those: the run's own reads, and its cache prune.
-pub const HEADROOM: u32 = 2;
+/// A connection beyond those: the run's own reads, and its cache prune.
+pub const HEADROOM: u32 = 1;
 
 /// The smallest pool `schedule:run` runs with.
 pub const MIN_POOL: u32 = SERIAL + ALONGSIDE + HEADROOM;

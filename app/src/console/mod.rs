@@ -15,7 +15,7 @@ pub mod staff;
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
-    schedule.call(sweep_builds).name("builds-sweep").every_minute().without_overlapping().on_one_runner().blocking();
+    schedule.call(sweep_builds).name("builds-sweep").every_minute().without_overlapping().on_one_runner();
     schedule.command("retention:prune").daily_at("03:00").without_overlapping().on_one_runner();
     schedule.command("groups:check").daily_at("04:00").without_overlapping().on_one_runner();
     schedule.command("demo:reset").name("demo-reset").daily_at("05:00").without_overlapping().on_one_runner();

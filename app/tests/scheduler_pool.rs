@@ -15,25 +15,33 @@ fn matches(field: &str, value: u32) -> bool {
     field.parse::<u32>().unwrap_or_else(|_| panic!("a cron field this test reads: {field}")) == value
 }
 
-/// The tasks that run beside the blocking ones: the commands, and the projects purge.
-fn alongside(task: &serde_json::Value) -> bool {
+/// The daily tasks that run beside the blocking ones: the commands, and the projects purge.
+fn daily_alongside(task: &serde_json::Value) -> bool {
     task["command"].as_str().is_some_and(|c| c.starts_with("app ")) || task["description"] == "projects-purge"
 }
 
-/// Every `schedule.job(` and `schedule.call(` statement in `app/src`, but the projects purge's, has `.blocking()`.
-fn find_unblocked(dir: &std::path::Path, found: &mut Vec<String>) {
+/// The tasks that run beside the blocking ones, as their statements name them.
+const ALONGSIDE: [&str; 2] = ["\"projects-purge\"", "\"builds-sweep\""];
+
+/// Every `schedule.job(` and `schedule.call(` statement in `app/src`, but those [`ALONGSIDE`]: how many there are,
+/// and those without `.blocking()`.
+fn find_blocking(dir: &std::path::Path, found: &mut usize, unblocked: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).expect("app/src") {
         let path = entry.expect("an entry").path();
         if path.is_dir() {
-            find_unblocked(&path, found);
+            find_blocking(&path, found, unblocked);
         } else if path.extension().is_some_and(|e| e == "rs") {
             let text = std::fs::read_to_string(&path).expect("a source file");
             for start in ["schedule.job(", "schedule.call("].iter().flat_map(|m| text.match_indices(m).map(|(i, _)| i))
             {
                 let statement = &text[start..text[start..].find(';').map_or(text.len(), |end| start + end)];
                 let statement: String = statement.split_whitespace().collect();
-                if !statement.contains("projects-purge") && !statement.contains(".blocking()") {
-                    found.push(format!("{}: {statement}", path.display()));
+                if ALONGSIDE.iter().any(|name| statement.contains(&format!(".name({name})"))) {
+                    continue;
+                }
+                *found += 1;
+                if !statement.contains(".blocking()") {
+                    unblocked.push(format!("{}: {statement}", path.display()));
                 }
             }
         }
@@ -42,16 +50,20 @@ fn find_unblocked(dir: &std::path::Path, found: &mut Vec<String>) {
 
 #[laravel::test]
 async fn the_scheduled_tasks_fit_the_schedulers_pool(app: Application) -> laravel::Result<()> {
-    let mut unblocked = Vec::new();
-    find_unblocked(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut unblocked);
-    assert!(unblocked.is_empty(), "tasks that dispatch or sweep run one after another (.blocking()): {unblocked:#?}");
+    let (mut found, mut unblocked) = (0, Vec::new());
+    find_blocking(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found, &mut unblocked);
+    assert!(unblocked.is_empty(), "tasks that dispatch run one after another (.blocking()): {unblocked:#?}");
 
     let listed = app.command("schedule:list --json").await;
     listed.assert_successful();
     let tasks: Vec<serde_json::Value> = serde_json::from_str(listed.output())?;
+    // Every task is a daily one beside them, the builds sweep, or one the scan found: none registered where it can't
+    // see it.
+    let others = tasks.iter().filter(|t| !daily_alongside(t) && t["description"] != "builds-sweep").count();
+    assert_eq!(others, found, "the scan found every blocking task: {tasks:#?}");
     let beside: Vec<(String, Vec<String>)> = tasks
         .iter()
-        .filter(|t| alongside(t))
+        .filter(|t| daily_alongside(t))
         .map(|t| {
             let e = t["expression"].as_str().expect("an expression");
             (e.to_string(), e.split_whitespace().map(String::from).collect())
