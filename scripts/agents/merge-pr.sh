@@ -32,7 +32,28 @@ pr=${1:?usage: merge-pr.sh <pr> [--go|--release]}
 mode=${2:-}
 dir=${XDG_RUNTIME_DIR:-/tmp}/visualci-merge-pr
 fifo=$dir/$pr.fifo
+pidfile=$dir/$pr.pid
 mkdir -p "$dir"
+
+# The run holding the lock for this PR on this machine, if it's still alive: the pid it wrote beside its fifo
+holder() {
+  local pid
+  [ -p "$fifo" ] && pid=$(cat "$pidfile" 2>/dev/null) && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null &&
+    grep -q merge-pr <<<"$(ps -p "$pid" -o command= 2>/dev/null)" && echo "$pid"
+}
+
+# The fifo's inode, to tell the fifo this run made from one a later run made in its place
+inode() { stat -c %i "$1" 2>/dev/null || stat -f %i "$1" 2>/dev/null; }
+
+# A second run for a PR already held (a retry while the lease service was away) refuses before it queues, rebases or
+# touches the fifo: its exit used to delete the holder's fifo, leaving the live holder unreachable ("nothing holds the
+# lock for #N here" while it held main-merge; 6 Dec 2026, ~30 minutes of lock lost).
+refuse_if_held() {
+  local pid
+  pid=$(holder) || return 0
+  echo "#$pr is already held here by run $pid: talk to it with --go or --release, or stop that run first"
+  exit 1
+}
 
 case $mode in
   --go | --release)
@@ -49,6 +70,7 @@ case $mode in
     ;;
   --held) ;;
   "")
+    refuse_if_held
     exec fleetlayer lease run main-merge --payload "{\"repo\":\"$REPO\"}" --reason "merge PR #$pr" \
       --ttl 90m -- "$0" "$pr" --held
     ;;
@@ -56,6 +78,7 @@ case $mode in
 esac
 
 # --- Holding the lock from here, for at most MERGE_PR_HOLD (inside the lease's 90 minutes, or it ends under us)
+refuse_if_held
 hold=${MERGE_PR_HOLD:-80}
 deadline=$(( $(date +%s) + hold * 60 ))
 branch=$(git branch --show-current)
@@ -96,8 +119,18 @@ fi
 sha=$(git rev-parse HEAD)
 
 fleetlayer subscribe ci --branch "$branch" --kind github.check_run,github.workflow_run >/dev/null
+refuse_if_held
 rm -f "$fifo"; mkfifo "$fifo"
-trap 'rm -f "$fifo"; fleetlayer unsubscribe ci --branch "$branch" >/dev/null 2>&1' EXIT
+ino=$(inode "$fifo")
+echo $$ >"$pidfile"
+# On exit, remove the fifo and pid file only while they're still this run's: never another run's that replaced them
+cleanup() {
+  [ -n "$ino" ] && [ "$(inode "$fifo")" = "$ino" ] && rm -f "$fifo"
+  [ "$(cat "$pidfile" 2>/dev/null)" = "$$" ] && rm -f "$pidfile"
+  fleetlayer unsubscribe ci --branch "$branch" >/dev/null 2>&1
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 exec 3<>"$fifo"
 if [ -n "$pushed" ]; then
   echo "holding the lock for $sha: when its VisualCI check and CI workflow have both finished, run: $0 $pr --go"
