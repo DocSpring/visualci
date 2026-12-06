@@ -529,8 +529,13 @@ async fn merge_upto(project_id: i64, head_branch: &str, merge_commit: &str) -> l
 /// review, and an approval a rebase left behind (the branch's later builds match the default branch's newer version,
 /// so they read unchanged) never takes the default branch back to it (DocSpring/visualci main build #1935). That's
 /// decided by the newest later build that knew the snapshot's content, as in [`merged_snapshots`] (never one that
-/// carried it forward because CI skipped its jobs): the version it holds, or for an unchanged one the version it
-/// matched (a row it reads from an earlier build: that build's own), so noise under the threshold doesn't count. An
+/// carried it forward because CI skipped its jobs): the approval stands when that build holds the approved version, or
+/// read unchanged against it (a row it reads from an earlier build: that build's own), so noise under the threshold
+/// doesn't count; or it holds the approved version itself and read unchanged against the same base the approval was
+/// made over (it matched the approval, not its base: the reviewer saw this very change). PR #353's approvals weren't
+/// copied for that, and main's builds #2105 and #2108 waited for their review again (6 Dec 2026). Over another base
+/// (main changed that snapshot since, and the pull request kept its own version), nobody compared the two: the change
+/// waits for review on the base branch. An
 /// `inherited` approval (the default branch's own change, approved there: `inherited::settle_on_approval`) is never
 /// copied back to it. Each approval once: a second delivery copies nothing again, another pull request merged at the
 /// same commit still copies its own, and an approval made after the merge (`reach_merges`) is copied then. An
@@ -551,6 +556,7 @@ async fn copy_merged_approvals(
            approved_by, review_id, 'merged', 'ci', now() \
          FROM (SELECT DISTINCT ON (bl.build_name, bl.name, bl.platform, bl.environment) bl.* FROM baselines bl \
                LEFT JOIN snapshots aps ON aps.id = bl.snapshot_id \
+               LEFT JOIN snapshots apb ON apb.id = aps.base_snapshot_id \
                WHERE bl.project_id = {project_id} AND bl.branch = {head_branch} AND bl.mode = 'ci' \
                  AND bl.build_id <= {upto} AND bl.approval <> 'inherited' \
                  AND NOT EXISTS (SELECT 1 FROM builds nb JOIN snapshots ns ON ns.build_id = nb.id \
@@ -560,8 +566,11 @@ async fn copy_merged_approvals(
                      AND ns.name = bl.name AND ns.platform = bl.platform AND ns.environment = bl.environment \
                      AND NOT ns.carried_forward AND ns.state IN ('changed', 'added', 'removed')) \
                  AND (aps.id IS NULL OR aps.source_fingerprint = '' OR COALESCE(( \
-                   SELECT CASE WHEN NOT ns.sourced AND ns.state IN ('unchanged', 'ignored') AND nbase.source_fingerprint <> '' \
-                     THEN nbase.source_fingerprint ELSE ns.source_fingerprint END \
+                   SELECT CASE WHEN NOT ns.sourced AND ns.state IN ('unchanged', 'ignored') \
+                     THEN nbase.source_fingerprint IS NOT DISTINCT FROM aps.source_fingerprint \
+                       OR (ns.source_fingerprint = aps.source_fingerprint AND nbase.id IS NOT NULL \
+                         AND nbase.source_fingerprint IS NOT DISTINCT FROM apb.source_fingerprint) \
+                     ELSE ns.source_fingerprint = aps.source_fingerprint END \
                    FROM builds nb JOIN effective_snapshots ns ON ns.build_id = nb.id \
                    LEFT JOIN snapshots nbase ON nbase.id = ns.base_snapshot_id \
                    WHERE nb.project_id = {project_id} AND nb.branch = {head_branch} AND nb.mode = 'ci' \
@@ -574,7 +583,7 @@ async fn copy_merged_approvals(
                        ELSE NOT ns.carried_forward OR NOT nb.subset OR nb.manifest_same_as_build_id IS NOT NULL \
                          OR EXISTS (SELECT 1 FROM build_groups g WHERE g.build_id = nb.id \
                            AND g.key = ns.group_key AND g.matched) END \
-                   ORDER BY nb.id DESC LIMIT 1), aps.source_fingerprint) = aps.source_fingerprint) \
+                   ORDER BY nb.id DESC LIMIT 1), true)) \
                ORDER BY bl.build_name, bl.name, bl.platform, bl.environment, bl.build_id DESC, bl.id DESC) latest \
          WHERE NOT {lapsed}::jsonb @> jsonb_build_array(jsonb_build_array(latest.approved_by, latest.review_id)) \
            AND NOT EXISTS (SELECT 1 FROM baselines m WHERE m.project_id = {project_id} AND m.approval = 'merged' \
