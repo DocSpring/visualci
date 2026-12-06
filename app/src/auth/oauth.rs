@@ -12,20 +12,20 @@
 //!
 //! Two scopes, each for one resource: `mcp` for `<mcp url>/mcp`, and `admin` for the staff-only `<mcp url>/mcp/admin`
 //! ([`crate::mcp::admin`]). Each resource's metadata advertises only its own scope, so clients don't ask everyone for
-//! `admin`. The package's consent step grants what a client asks for, so [`consent_scopes`] (in the `web` group,
-//! after the session) decides first: the consent page asks for what's granted, and an approval asking for more is
-//! refused. What's granted is as today's server's `granted_scopes` did: `admin` alone on the admin resource and
-//! only for staff (anyone else gets a refusal page), and `mcp` alone everywhere else, whatever was asked for.
+//! `admin`. The package's consent step asks [`granted_scopes`] what to grant (its `grant_scopes` hook, with `admin`
+//! restricted so nothing else can grant it): `admin` alone on the admin resource and only for staff (anyone else gets
+//! a refusal page), and `mcp` alone everywhere else, whatever was asked for. The consent page shows what's granted,
+//! with [`admin_warning`] on the admin resource, and an approval asking for anything else is refused.
 //!
 //! The account page lists the apps connected to the person's account (`GET /api/ui/me/connections`) and disconnects
 //! one (`DELETE /api/ui/me/connections?client_id=`), which revokes every token that app holds for them.
 
-use laravel::auth::{Auth, Authenticated};
+use laravel::auth::Authenticated;
 use laravel::container::Inject;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::prelude::*;
 use laravel::rate_limit::Limit;
-use oauth_provider_laravel::{OAuth, OAuthConfig, OAuthServiceProvider, OAuthTokens};
+use oauth_provider_laravel::{OAuth, OAuthConfig, OAuthServiceProvider, OAuthTokens, ScopeGrant};
 use serde_json::{Value, json};
 
 use crate::config::HostUrls;
@@ -43,20 +43,37 @@ pub const ADMIN_SCOPE: &str = "admin";
 /// default) gets its admin endpoint (`<url>/mcp/admin`) as a resource too, each advertising only its own scope.
 #[must_use]
 pub fn provider() -> OAuthServiceProvider<Users> {
-    OAuthServiceProvider::<Users>::new().configure(|config| {
-        let mut config = config.with_service_name("VisualCI").with_scopes(&[MCP_SCOPE, ADMIN_SCOPE]).with_prefixes(
-            oauth_provider::Prefixes { access: "vca_".into(), refresh: "vcr_".into(), client_secret: "vcs_".into() },
-        );
-        let mcp: Vec<String> = config.resources.iter().filter(|r| r.ends_with("/mcp")).cloned().collect();
-        for resource in mcp {
-            let admin = format!("{resource}/admin");
-            if !config.resources.contains(&admin) {
-                config.resources.push(admin.clone());
+    OAuthServiceProvider::<Users>::new()
+        .configure(|config| {
+            let mut config = config.with_service_name("VisualCI").with_scopes(&[MCP_SCOPE, ADMIN_SCOPE]).with_prefixes(
+                oauth_provider::Prefixes {
+                    access: "vca_".into(),
+                    refresh: "vcr_".into(),
+                    client_secret: "vcs_".into(),
+                },
+            );
+            let mcp: Vec<String> = config.resources.iter().filter(|r| r.ends_with("/mcp")).cloned().collect();
+            for resource in mcp {
+                let admin = format!("{resource}/admin");
+                if !config.resources.contains(&admin) {
+                    config.resources.push(admin.clone());
+                }
+                config =
+                    config.with_resource_scopes(&resource, &[MCP_SCOPE]).with_resource_scopes(&admin, &[ADMIN_SCOPE]);
             }
-            config = config.with_resource_scopes(&resource, &[MCP_SCOPE]).with_resource_scopes(&admin, &[ADMIN_SCOPE]);
-        }
-        config
-    })
+            config
+        })
+        // Only the hook grants `admin`: without it, the consent page never would.
+        .restrict_scopes(&[ADMIN_SCOPE])
+        .grant_scopes(|user: &User, req| {
+            let scopes = granted_scopes(&req.resource, user.staff).map_err(str::to_string)?;
+            Ok(if is_admin_resource(&req.resource) {
+                // `granted_scopes` gave staff `admin` here, and no one else gets this far
+                ScopeGrant::default().and_restricted(&scopes).with_warning(admin_warning(&req.redirect_uri))
+            } else {
+                ScopeGrant::new(&scopes)
+            })
+        })
 }
 
 /// Why someone who isn't staff can't connect to the admin endpoint.
@@ -79,84 +96,6 @@ pub fn granted_scopes(resource: &str, staff: bool) -> Result<Vec<String>, &'stat
 #[must_use]
 pub fn is_admin_resource(resource: &str) -> bool {
     resource.trim_end_matches('/').ends_with("/mcp/admin")
-}
-
-/// The consent step's hook, in the `web` group after the session, on the authorization endpoint: `GET` shows the
-/// consent page with the request's `scope` replaced by what [`granted_scopes`] grants the signed-in person, so the
-/// page shows it and its form carries it; `POST` (the approval, which grants the posted `scope`) is refused unless it
-/// posts exactly that. Someone who isn't staff asking for the admin endpoint gets a `403` page saying why. Anything
-/// the package would refuse anyway (a bad request, a signed-out person) passes through untouched for it to answer.
-///
-/// The approval is checked rather than rewritten: the session middleware may have read its body already, and the
-/// package reads that copy.
-#[middleware]
-pub async fn consent_scopes(auth: Auth<User>, oauth: Inject<OAuth>, request: Request, next: Next) -> Response {
-    let endpoint = url::Url::parse(&oauth.config().authorization_endpoint)
-        .map_or_else(|_| "/oauth/authorize".to_string(), |u| u.path().to_string());
-    let get = request.method() == laravel::http::Method::GET;
-    if request.path() != endpoint || !(get || request.method() == laravel::http::Method::POST) {
-        return next.run(request).await;
-    }
-    let Ok(Some(user)) = auth.user().await else { return next.run(request).await };
-    let (mut parts, body) = request.into_http().into_parts();
-    let (raw, body) = if get {
-        (parts.uri.query().unwrap_or_default().to_string(), body)
-    } else {
-        match axum::body::to_bytes(body, 64 * 1024).await {
-            Ok(bytes) => (String::from_utf8_lossy(&bytes).into_owned(), axum::body::Body::from(bytes)),
-            Err(_) => {
-                return Response::new("The form is too large.")
-                    .with_status(laravel::http::StatusCode::PAYLOAD_TOO_LARGE);
-            }
-        }
-    };
-    let refused = |why: &str| {
-        Response::new(laravel::view("oauth::error", laravel::view::data! { message => why, status => 403 }))
-            .with_status(laravel::http::StatusCode::FORBIDDEN)
-            .with_header("cache-control", "private, no-store")
-    };
-    let granted = match oauth_provider::parse_params(&raw) {
-        Ok(params) => match oauth.provider().authorization(&params).await {
-            Ok(req) => match granted_scopes(&req.resource, user.staff) {
-                Ok(granted) => Some((granted.join(" "), req.scopes.join(" "), req.redirect_uri.clone())),
-                Err(why) => return refused(why),
-            },
-            Err(_) => None,
-        },
-        Err(_) => None,
-    };
-    let Some((granted, asked, redirect_uri)) = granted else {
-        // An approval the OAuth server can't read as a valid request grants nothing: refused here too, whatever the
-        // package would answer
-        if !get {
-            return refused("This connection request isn't valid any more. Start connecting the app again.");
-        }
-        return next.run(Request::from_http(axum::http::Request::from_parts(parts, body))).await;
-    };
-    let admin = granted == ADMIN_SCOPE;
-    if get {
-        let pairs: Vec<(String, String)> = url::form_urlencoded::parse(raw.as_bytes())
-            .filter(|(k, _)| k != "scope")
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .chain([("scope".to_string(), granted)])
-            .collect();
-        let query = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(&pairs).finish();
-        // Laravel's `Request::uri` reads the original URI when routing kept one: change both.
-        if let Ok(uri) = format!("{}?{query}", parts.uri.path()).parse::<axum::http::Uri>() {
-            parts.uri = uri;
-        }
-        if let Some(original) = parts.extensions.get_mut::<axum::extract::OriginalUri>()
-            && let Ok(uri) = format!("{}?{query}", original.0.path()).parse()
-        {
-            original.0 = uri;
-        }
-    } else if asked != granted {
-        return refused(&format!(
-            "The app asked for \"{asked}\", and this account can grant \"{granted}\" here. Start connecting it again."
-        ));
-    }
-    let response = next.run(Request::from_http(axum::http::Request::from_parts(parts, body))).await;
-    if get && admin { admin_warning(response, &redirect_uri).await } else { response }
 }
 
 /// The addresses a registration counts against: an IPv4 address; or for IPv6, its /64 (one host gets a whole /64, so
@@ -489,40 +428,18 @@ async fn make_room_for_a_client(cap: i64, ceiling: i64) -> laravel::Result<bool>
     Ok(i64::try_from(deleted).unwrap_or(0) >= excess)
 }
 
-/// The admin consent page's warning, under its heading: what admin access lets the app do, and the host the person is
-/// sent back to, so a staff member can see a client that isn't theirs before allowing it. It uses the consent page's
-/// own `warning` and `muted` styles.
-async fn admin_warning(response: Response, redirect_uri: &str) -> Response {
-    let (mut parts, body) = response.into_http().into_parts();
-    let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else {
-        return Response::new("The consent page couldn't be shown.")
-            .with_status(laravel::http::StatusCode::INTERNAL_SERVER_ERROR);
-    };
-    let html = String::from_utf8_lossy(&bytes).into_owned();
-    let page = match html.split_once("</h1>") {
-        Some((head, rest)) if parts.status.is_success() => format!("{head}</h1>\n{}{rest}", admin_notice(redirect_uri)),
-        _ => html,
-    };
-    parts.headers.remove(axum::http::header::CONTENT_LENGTH);
-    Response::from_http(axum::http::Response::from_parts(parts, axum::body::Body::from(page)))
-}
-
-/// The notice itself, escaped.
+/// The admin consent page's warning: what admin access lets the app do, and the host the person is sent back to, so a
+/// staff member can see a client that isn't theirs before allowing it. Plain text: the consent page escapes it.
 #[must_use]
-pub fn admin_notice(redirect_uri: &str) -> String {
+pub fn admin_warning(redirect_uri: &str) -> String {
     let host = url::Url::parse(redirect_uri)
         .ok()
         .and_then(|u| u.host_str().map(|h| u.port().map_or_else(|| h.to_string(), |p| format!("{h}:{p}"))))
         .unwrap_or_else(|| redirect_uri.to_string());
-    let escape = |s: &str| {
-        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
-    };
     format!(
-        "    <p class=\"warning\" role=\"alert\"><strong>Admin access.</strong> This app could read every \
-         organization's data, change plans, re-run builds and resolve customers' emails and feedback, as you. Every \
-         call is recorded.</p>\n    <p>After you allow it, you're sent to <strong><code>{}</code></strong>. Allow it \
-         only if you started this connection, from an app you run on that address.</p>\n",
-        escape(&host)
+        "Admin access. This app could read every organization's data, change plans, re-run builds and resolve \
+         customers' emails and feedback, as you. Every call is recorded. After you allow it, you're sent to {host}. \
+         Allow it only if you started this connection, from an app you run on that address."
     )
 }
 
