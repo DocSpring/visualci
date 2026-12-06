@@ -95,12 +95,15 @@ async function checkCascade(browser, css) {
 }
 
 /** On a phone, the stylesheet alone shows what the script will: each fixture whose first tab has a phone size starts
- * on it before the script runs (data-vg-narrow), so hydrating moves no card and swaps no image (no layout shift). */
+ * on it before the script runs (data-vg-narrow), so hydrating moves no card and swaps no image (no layout shift). On a
+ * wide screen the narrow marks change nothing (shared-images: one file for different themes at each size). */
 async function checkNarrow(browser, css, iife) {
-  for (const fixture of ['fleetlayer', 'dimensions', 'widths', 'thumbs', 'light-only']) {
+  for (const fixture of ['fleetlayer', 'dimensions', 'widths', 'thumbs', 'light-only', 'shared-images']) {
     const markup = await readFile(join(gallery, 'contract/fixtures', fixture, 'gallery.html'), 'utf8')
-    for (const [page, system] of [['dark', 'light'], [null, 'dark'], [null, 'light']]) {
-      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: system })
+    for (const [width, page, system] of [390, 1280].flatMap((w) =>
+      [['dark', 'light'], ['light', 'dark'], [null, 'dark'], [null, 'light']].map((t) => [w, ...t]),
+    )) {
+      const ctx = await browser.newContext({ viewport: { width, height: 844 }, colorScheme: system })
       await ctx.route('https://app.visualci.com/g/**', (route) => route.fulfill({ status: 404 }))
       const p = await ctx.newPage()
       await p.setContent(
@@ -123,7 +126,7 @@ async function checkNarrow(browser, css, iife) {
       const changed = after.filter((line, i) => line !== before[i])
       if (before.length !== after.length || changed.length) {
         throw new Error(
-          `gallery.css before the script, ${fixture} at 390 px, page ${page ?? 'unset'}, system ${system}: hydrating moved or changed ` +
+          `gallery.css before the script, ${fixture} at ${width} px, page ${page ?? 'unset'}, system ${system}: hydrating moved or changed ` +
             `cards (layout shift):\n  before ${before.join('\n         ')}\n  after  ${after.join('\n         ')}`,
         )
       }

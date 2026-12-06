@@ -410,45 +410,33 @@
 .vg[data-vg] a.vg-new:hover {
   text-decoration: underline;
 }
-/* Before the script runs: the page's <html data-theme> when it's set, else the reader's setting (for the images a
-   narrow screen shows too, below). */
+/* Before the script runs: the page's <html data-theme> when it's set, else the reader's setting. */
 :root[data-theme="light"]
   .vg:not([data-vg-theme])
   .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]),
-:root[data-theme="light"]
-  .vg:not([data-vg-theme])
-  .vg-img[data-vg-narrow]:not([data-vg-narrow=""]):not([data-vg-narrow~="light"]),
 :root[data-theme="dark"]
   .vg:not([data-vg-theme])
-  .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]),
-:root[data-theme="dark"]
-  .vg:not([data-vg-theme])
-  .vg-img[data-vg-narrow]:not([data-vg-narrow=""]):not([data-vg-narrow~="dark"]) {
+  .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]) {
   display: none;
 }
 @media not all and (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"])
     .vg:not([data-vg-theme])
-    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]),
-  :root:not([data-theme="light"]):not([data-theme="dark"])
-    .vg:not([data-vg-theme])
-    .vg-img[data-vg-narrow]:not([data-vg-narrow=""]):not([data-vg-narrow~="light"]) {
+    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]) {
     display: none;
   }
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"])
     .vg:not([data-vg-theme])
-    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]),
-  :root:not([data-theme="light"]):not([data-theme="dark"])
-    .vg:not([data-vg-theme])
-    .vg-img[data-vg-narrow]:not([data-vg-narrow=""]):not([data-vg-narrow~="dark"]) {
+    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]) {
     display: none;
   }
 }
 
 /* Before the script runs, on a narrow screen: a tab marked data-vg-narrow starts on the phone's size, as the script
-   will, so its cards take the phone's shape and show the images marked data-vg-narrow (for the theme, as above). */
+   will: the phone's card shape, and the images data-vg-narrow marks for the theme (not data-vg-shown's: an image has
+   it only in a marked tab, and these rules come later, at the same specificity, to win over those). */
 @media (max-width: 47.99rem) {
   .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--vg-phone-card-min)), 1fr));
@@ -465,8 +453,27 @@
   .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-card[data-vg-off]:not([data-vg-narrow-off]) {
     display: list-item;
   }
-  .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-img[data-vg-narrow] {
+  :root[data-theme="light"]
+    .vg[data-vg]:not([data-vg-theme])
+    .vg-img[data-vg-narrow]:is([data-vg-narrow=""], [data-vg-narrow~="light"]),
+  :root[data-theme="dark"]
+    .vg[data-vg]:not([data-vg-theme])
+    .vg-img[data-vg-narrow]:is([data-vg-narrow=""], [data-vg-narrow~="dark"]) {
     display: block;
+  }
+  @media not all and (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]):not([data-theme="dark"])
+      .vg[data-vg]:not([data-vg-theme])
+      .vg-img[data-vg-narrow]:is([data-vg-narrow=""], [data-vg-narrow~="light"]) {
+      display: block;
+    }
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]):not([data-theme="dark"])
+      .vg[data-vg]:not([data-vg-theme])
+      .vg-img[data-vg-narrow]:is([data-vg-narrow=""], [data-vg-narrow~="dark"]) {
+      display: block;
+    }
   }
 }
 

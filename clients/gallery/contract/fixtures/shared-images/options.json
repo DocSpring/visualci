@@ -1,0 +1,23 @@
+{
+  "dimensions": [
+    {
+      "key": "size",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop"
+        },
+        {
+          "key": "tablet",
+          "label": "Tablet",
+          "below": 1024
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768
+        }
+      ]
+    }
+  ]
+}

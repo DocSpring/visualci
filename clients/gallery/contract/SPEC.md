@@ -319,8 +319,8 @@ entry. Then:
   size values whose shape is `portrait`, joined with a space.
 - The narrow size `N`: the last size value whose shape is `portrait` (sizes go from the widest down, so it's the
   phone's), if any. A group's narrow start `N(g)`, for the grid: `C(g)` with its size set to `N`, when the group has
-  `N` and `C(g)`'s size isn't `N`; otherwise none. It's what the script starts the group on, on a narrow screen
-  (Behaviour), so the CSS can show it before the script runs.
+  `N` and `C(g)`'s size isn't `N`; otherwise none. When there is one, it's what the script starts the group on, on a
+  narrow screen (Behaviour), so the CSS can show it before the script runs.
 
 ```
 <section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-dims="{DIMS}"[ data-vg-portrait="{PORTRAIT}" when not empty][ data-vg-theme-source="page" when !themeSwitch][ data-vg-preload="off" when preload is "off"][ data-vg-preload="fold={fold} count={count} bytes={bytes} parallel={parallel}" when preload has caps][ data-vg-links when deepLinks][ data-vg-zoom="off" when !zoom][ data-vg-new="{newBadges}" when newBadges]>
