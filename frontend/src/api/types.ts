@@ -60,7 +60,7 @@ export type Usage = {
   reloads_paused?: boolean
   /** The open source pool: open source projects use it before the plan. */
   open_source: { pool: number; used: number; projects: number }
-  /** Staff raised the monthly credits until a date: `included_credits` is this while it applies. */
+  /** Staff raised the monthly credits, until a date or with no end date: `included_credits` is this while it applies. */
   credit_override?: CreditOverride
 }
 

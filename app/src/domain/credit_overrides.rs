@@ -1,18 +1,19 @@
-//! Per-organization credit overrides (sc-8900): staff raise an organization's monthly credits for a while, such as a
-//! big open source project that needs more than the standard 1,000,000 open source pool.
+//! Per-organization credit overrides (sc-8900): staff raise an organization's monthly credits, for a while or until they
+//! change it, such as a big open source project that needs more than the standard 1,000,000 open source pool.
 //!
 //! - **What it replaces:** the plan's monthly allowance (`Plan::included_credits`), and nothing else. While it applies
 //!   the organization's allowance is the override's `credits` (never less than the plan's: it only raises it). The open
 //!   source pool still comes first for open source projects, and pack credits still come last.
-//! - **How long:** through `until`, a UTC date, inclusive. It's read whenever the allowance is (`live`), so on the day
-//!   after, the organization is back on the plan's allowance with nothing to run. A month's credits already used
-//!   still count, so an organization over the plan's allowance then stops until the month renews or it buys a pack.
+//! - **How long:** through `until`, a UTC date, inclusive, or with no end date (`None`) until staff change or clear it.
+//!   It's read whenever the allowance is (`live`), so on the day after its end date the organization is back on the
+//!   plan's allowance with nothing to run. A month's credits already used still count, so an organization over the
+//!   plan's allowance then stops until the month renews or it buys a pack.
 //! - **What customers see:** the billing page's `label` line ("Open source sponsorship: 3,000,000 a month, until
-//!   1 June 2027"), never staff's `reason`.
+//!   1 June 2027", or "3,000,000 a month" with no end date), never staff's `reason`.
 //! - **Who sets it:** staff, through the admin MCP server or `org:set-credits`; each change writes a
 //!   `credit_override_audit` row with the allowance before and after.
 //! - **The reminder:** a week before it ends, the organization's admins get an email (`credits:override-reminders`,
-//!   daily, [`remind`]), once per end date.
+//!   daily, [`remind`]), once per end date. One with no end date sends none.
 
 use laravel::db;
 use laravel::time::{ToSpan, civil::Date};
@@ -31,7 +32,8 @@ pub const REMIND_DAYS: i64 = 7;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Override {
     pub credits: i64,
-    pub until: Date,
+    /// The last day it applies (UTC); `None`: until staff change it.
+    pub until: Option<Date>,
     pub label: String,
     pub reason: String,
 }
@@ -40,11 +42,22 @@ impl Override {
     /// What the billing page and the usage answer show.
     #[must_use]
     pub fn public(&self) -> Value {
-        json!({ "credits": self.credits, "until": self.until.to_string(), "label": self.label })
+        json!({ "credits": self.credits, "until": self.until.map(|d| d.to_string()), "label": self.label })
     }
 
     fn staff(&self) -> Value {
-        json!({ "credits": self.credits, "until": self.until.to_string(), "label": self.label, "reason": self.reason })
+        json!({
+            "credits": self.credits,
+            "until": self.until.map(|d| d.to_string()),
+            "label": self.label,
+            "reason": self.reason,
+        })
+    }
+
+    /// Whether it applies on `day`: through its end date, or always with none.
+    #[must_use]
+    pub fn applies_on(&self, day: Date) -> bool {
+        self.until.is_none_or(|until| until >= day)
     }
 }
 
@@ -80,13 +93,13 @@ pub async fn of(organization_id: i64) -> laravel::Result<Option<Override>> {
     }))
 }
 
-/// The organization's override while it applies (through its `until` date): `None` once it has ended.
+/// The organization's override while it applies (through its `until` date, or with none): `None` once it has ended.
 ///
 /// # Errors
 /// On a database error.
 pub async fn live(organization_id: i64) -> laravel::Result<Option<Override>> {
     let today = today();
-    Ok(of(organization_id).await?.filter(|o| o.until >= today))
+    Ok(of(organization_id).await?.filter(|o| o.applies_on(today)))
 }
 
 /// The monthly allowance: the plan's, or a live override's when that's more.
@@ -129,14 +142,14 @@ impl Actor<'_> {
     }
 }
 
-/// What staff ask for: raise `org`'s monthly credits to `credits` through `until`.
+/// What staff ask for: raise `org`'s monthly credits to `credits` through `until`, or with no end date.
 #[derive(Debug, Clone)]
 pub struct Change<'a> {
     /// The organization's slug.
     pub org: &'a str,
     pub credits: i64,
-    /// The last day it applies (UTC); after today.
-    pub until: Date,
+    /// The last day it applies (UTC), after today; `None`: until staff change it, with no reminder.
+    pub until: Option<Date>,
     /// What the billing page shows; [`DEFAULT_LABEL`] when `None`.
     pub label: Option<&'a str>,
     /// Why, for the audit log (a short sentence).
@@ -162,7 +175,7 @@ async fn find_org(slug: &str) -> laravel::Result<Option<Organization>> {
 /// reason. Setting the same values again records it again and changes nothing else. Answers the organization, the
 /// override, the allowance now and before (`was`).
 ///
-/// Refuses (inner `Err`) an unknown organization, a missing reason, an end date that isn't after today, credits that
+/// Refuses (inner `Err`) an unknown organization, a missing reason, an end date (when given) that isn't after today, credits that
 /// don't raise the plan's allowance, an unlimited plan and a label over 60 characters.
 ///
 /// # Errors
@@ -188,8 +201,10 @@ pub async fn set(change: Change<'_>, by: Actor<'_>) -> Outcome {
         )));
     }
     let today = today();
-    if change.until <= today {
-        return Ok(Err(format!("the end date must be after today ({today}); it was {}", change.until)));
+    if let Some(until) = change.until
+        && until <= today
+    {
+        return Ok(Err(format!("the end date must be after today ({today}); it was {until}")));
     }
     let label = change.label.map(str::trim).filter(|l| !l.is_empty()).unwrap_or(DEFAULT_LABEL).to_string();
     if label.chars().count() > 60 {
@@ -221,7 +236,7 @@ pub async fn set(change: Change<'_>, by: Actor<'_>) -> Outcome {
         Ok(())
     })
     .await?;
-    tracing::info!(org = %org.slug, credits, %until, actor = %by.name(), "credit override set");
+    tracing::info!(org = %org.slug, credits, until = ?until, actor = %by.name(), "credit override set");
     Ok(Ok(json!({
         "org": org.slug,
         "override": new.staff(),
@@ -248,7 +263,7 @@ pub async fn clear(org: &str, reason: &str, by: Actor<'_>) -> Outcome {
     };
     let plan = plan_by_id(&org.plan);
     let today = today();
-    let was = allowance(plan.included_credits, Some(&before).filter(|o| o.until >= today));
+    let was = allowance(plan.included_credits, Some(&before).filter(|o| o.applies_on(today)));
     let now_allowance = plan.included_credits;
     let (org_id, user_id, actor) = (org.id, by.user_id(), by.name());
     db::transaction(async |_| {
@@ -271,7 +286,8 @@ pub async fn clear(org: &str, reason: &str, by: Actor<'_>) -> Outcome {
     })))
 }
 
-/// Email the admins of each organization whose override ends within [`REMIND_DAYS`] days (today included): once per
+/// Email the admins of each organization whose override ends within [`REMIND_DAYS`] days (today included; one with no
+/// end date never does): once per
 /// organization and end date, so a run that's repeated sends nothing new, and an override extended to a later date is
 /// reminded again before that one. Returns how many emails were queued.
 ///
