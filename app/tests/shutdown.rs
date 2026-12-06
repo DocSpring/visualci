@@ -1,5 +1,5 @@
-//! A deploy's `SIGTERM` stops a build's run between snapshots: the run releases the build and queues it again at once,
-//! and the next run finishes the build (`domain::shutdown`). Its own binary: `SIGTERM` and the stopping
+//! A deploy's `SIGTERM` gives a build's run the time it's configured to finish, then stops it between snapshots: the
+//! run releases the build and queues it again at once, and the next run finishes the build (`domain::shutdown`). Its own binary: `SIGTERM` and the stopping
 //! flag are process-wide.
 
 use app::domain::{processing, shutdown};
@@ -86,37 +86,57 @@ async fn a_sigterm_stops_a_run_between_snapshots_and_queues_the_build_again(app:
     let base = send(&app, &auth, "c1", "c0", &shots(0)).await;
     finalize(&app, &auth, &base).await;
 
-    // The worker receives SIGTERM: the listener a ProcessBuild run starts sets the flag.
+    // The worker receives SIGTERM: the listener a ProcessBuild run starts sets the flag. Runs get an hour to finish.
+    shutdown::finish_runs_within(3600);
     shutdown::watch();
     let pid = std::process::id().to_string();
     let killed = std::process::Command::new("kill").args(["-TERM", &pid]).status().expect("kill runs");
     assert!(killed.success());
     for _ in 0..500 {
-        if shutdown::stopping() {
+        if shutdown::terminated() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert!(shutdown::stopping(), "SIGTERM sets the stopping flag");
+    assert!(shutdown::terminated(), "SIGTERM sets the flag");
+    assert!(!shutdown::stopping(), "runs go on within the time they get to finish");
 
-    // Queued jobs are held, so the run below is the worker's: finalize queues it, and the test runs it.
+    // Queued jobs are held, so the runs below are the worker's: finalize queues each, and the test runs it.
     let jobs = laravel::queue::fake();
-    let head = send(&app, &auth, "c2", "c1", &shots(200)).await;
-    finalize(&app, &auth, &head).await;
-    let build = Build::query()
-        .filter(Build::number.eq(2))
-        .filter(Build::project_id.eq(project_id))
-        .first()
-        .await?
-        .expect("build 2");
     let store = app::storage::BlobStore::current().await?;
     let version = app::http::api::builds::renderer_version();
+    let build_number = |number: i64| async move {
+        Build::query()
+            .filter(Build::number.eq(number))
+            .filter(Build::project_id.eq(project_id))
+            .first()
+            .await
+            .map(|b| b.expect("the build"))
+    };
+
+    // Within that time, a run finishes its build rather than throw its work away.
+    let first = send(&app, &auth, "c2", "c1", &shots(100)).await;
+    finalize(&app, &auth, &first).await;
+    let finished = build_number(2).await?;
+    processing::run(finished.id, &store, &version).await?;
+    let finished = Build::find_or_fail(finished.id).await?;
+    assert_ne!(finished.state, "processing", "a run within the time finishes its build");
+    assert_ne!(finished.state, "failed", "{:?}", finished.error);
+    assert_eq!(compared(finished.id).await?, 5);
+    jobs.assert_pushed_times::<ProcessBuild>(1);
+
+    // Once that time has passed, a run stops between snapshots.
+    shutdown::finish_runs_within(0);
+    assert!(shutdown::stopping(), "past the time, runs stop");
+    let head = send(&app, &auth, "c3", "c2", &shots(200)).await;
+    finalize(&app, &auth, &head).await;
+    let build = build_number(3).await?;
     processing::run(build.id, &store, &version).await?;
 
     let stopped = Build::find_or_fail(build.id).await?;
     assert_eq!(stopped.state, "processing", "a stopped run neither finishes nor fails the build: {:?}", stopped.error);
     assert_eq!(compared(build.id).await?, 0, "it stopped before the first comparison");
-    jobs.assert_pushed_times::<ProcessBuild>(2);
+    jobs.assert_pushed_times::<ProcessBuild>(3);
     jobs.assert_pushed_where::<ProcessBuild>(|job| job.job().build_id == build.id);
     // The build's lock is free for the next worker straight away, not after its hold lapses.
     processing::exclusive(build.id, 0, || async { Ok(()) }).await?;

@@ -30,7 +30,7 @@ it.
 | Workload | Image and command | Node | Resources | Probes |
 |---|---|---|---|---|
 | web | app, `serve` (port 5150) | products-1 | 250m / 512Mi | readiness and liveness `GET /up` |
-| worker (3) | app, `queue:work --queue=sign-in,default`: the sign-in listings first, then everything else but bundle unpacks | products-1 | 250m / 512Mi | none over HTTP; `/status` covers it (below) |
+| worker (3) | app, `queue:work --queue=sign-in,default`: the sign-in listings first, then everything else but bundle unpacks; `terminationGracePeriodSeconds: 300`, so a build's run finishes after `SIGTERM` (`VISUALCI_FINISH_RUNS_WITHIN_SECONDS`, below) | products-1 | 250m / 512Mi | none over HTTP; `/status` covers it (below) |
 | worker-sign-in | app, `queue:work --queue=sign-in`: only the listing after each GitHub sign-in (`SyncGithubAccess`), so a backlog of builds never holds one up | products-1 | 50m / 256Mi | `/status` `oldest_sign_in_sync_seconds`, alerted above 120 |
 | worker-bundles | app, `queue:work --queue=bundles`: only bundle unpacks (`UnpackBundle`), a few minutes each, one at a time, so they never hold the build workers | products-1 | sized from the unpack peaks | `/status` `oldest_bundle_unpack_seconds`, alerted above 600 |
 | scheduler | app, `schedule:work`: the scheduled jobs (below), each with its own heartbeat | products-1 | 250m / 512Mi | the heartbeats |
@@ -56,6 +56,7 @@ app reads is in `app/src/config.rs`, and the generated reference is
 | `VISUALCI_TRUSTED_PROXIES` | the cluster's pod networks |
 | `VISUALCI_RENDERER_TOKEN` | random, generated in the cluster (Secret `visualci-renderer-token`); the renderer reads the same variable |
 | `VISUALCI_MCP_CONCURRENCY` | optional, 8 by default: MCP tool calls one web process runs at once. A call that finds no free slot within 3 seconds is answered busy without starting, and a read-only call still running at its 25-second deadline is stopped, so this times the heaviest call bounds what MCP calls take of a web pod's memory (5 Dec 2026: retried calls OOM-killed both web pods; the build page isn't covered). The admin endpoint has 2 slots of its own, so staff tools still answer when these are full |
+| `VISUALCI_FINISH_RUNS_WITHIN_SECONDS` | the workers: 240. After `SIGTERM`, a build's run has this long to finish before it stops and queues its build again for another worker (`domain::shutdown`); 0 (the default) stops at once. The workers' `terminationGracePeriodSeconds` must be longer: 300 |
 | `VISUALCI_METRICS_TOKEN` | random, generated in the cluster (Secret `visualci-metrics-token`); never given to the renderers. Without it, metrics refuse every request |
 | `VISUALCI_S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (DocSpring Products account) |
 | `VISUALCI_S3_BUCKET` | `visualci` |

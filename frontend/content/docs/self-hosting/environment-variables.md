@@ -213,6 +213,7 @@ Processing builds (the worker), and a local run's early comparisons (web).
 | --- | --- | --- | --- |
 | `VISUALCI_FINGERPRINT_CONCURRENCY` | integer | `8` | How many new image files one build's processing downloads and fingerprints at once. Each is decoded on a thread of its own, off the threads that serve requests and keep locks alive. |
 | `VISUALCI_COMPARE_CONCURRENCY` | integer | `2` | How many early comparisons (`POST /api/v1/builds/{pid}/compare`, a local run checking each test) one web process runs at once, whatever builds they're for. Each downloads and diffs files in the request. One that finds no free slot within 8 seconds is answered 429 with `Retry-After: 10`, and the CLI asks again. |
+| `VISUALCI_FINISH_RUNS_WITHIN_SECONDS` | integer | `0` | How long a worker's build run goes on after `SIGTERM` (a rollout) before it stops between snapshots and queues its build again (`domain::shutdown`); 0 stops at once. The worker pods' `terminationGracePeriodSeconds` must be longer, by one snapshot's comparison and the queueing. |
 
 ## Laravel Rust
 
