@@ -1478,7 +1478,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix, in `groups`) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved in another build, on another branch or earlier on this one (a hint: it approves nothing; on its own branch a CI build carries an earlier approval of the same added content, or of the same change over the same base, by itself). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content differed on another run of the same commit, or flipped back and forth over the recent builds of its branch or the default branch: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`. A build whose CI client sent its suite in groups has `suite_groups`: the groups whose files were the same as their approved baselines' (`same_files_as_base`: carried forward without uploading, so unchanged) and those whose files differed (`files_changed`: uploaded and compared, and they may still compare unchanged). A group's key is by default its snapshots' names without their last two segments, so keys nest: `a/b/c/story` is in group `a/b`, while group `a/b/c` holds only names one level deeper. The snapshots' own states decide what to review. A build that failed as a whole has `error` and `error_code`; `timed_out: true` marks one closed because nothing arrived for the project's `receive_timeout_minutes` (its CI job most likely stopped before finalizing: re-run the job).",
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix, in `groups`) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved in another build, on another branch or earlier on this one (a hint: it approves nothing; on its own branch a CI build carries an earlier approval of the same added content, or of the same change over the same base, by itself). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content differed on another run of the same commit, or flipped back and forth over the recent builds of its branch or the default branch: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. `same_as_build: N` marks a change back to the content build N had: a revert, or a flip whose baseline moved in between, which the history can't tell apart: check whether the change meant to undo something. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`. A build whose CI client sent its suite in groups has `suite_groups`: the groups whose files were the same as their approved baselines' (`same_files_as_base`: carried forward without uploading, so unchanged) and those whose files differed (`files_changed`: uploaded and compared, and they may still compare unchanged). A group's key is by default its snapshots' names without their last two segments, so keys nest: `a/b/c/story` is in group `a/b`, while group `a/b/c` holds only names one level deeper. The snapshots' own states decide what to review. A build that failed as a whole has `error` and `error_code`; `timed_out: true` marks one closed because nothing arrived for the project's `receive_timeout_minutes` (its CI job most likely stopped before finalizing: re-run the job).",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -1521,7 +1521,7 @@ impl VisualCi {
                 *groups.entry((s.state.clone(), prefix)).or_default() += 1;
             }
         }
-        let flaky = domain::flaky::flaky_in(&build).await.map_err(internal)?;
+        let hints = domain::flaky::hints(&build).await.map_err(internal)?;
         let render_ids: Vec<i64> = listed.iter().skip(offset).take(limit).filter_map(|s| s.render_id).collect();
         let render_warnings = domain::renders::warnings(&render_ids).await.map_err(internal)?;
         let mut items = Vec::new();
@@ -1567,10 +1567,9 @@ impl VisualCi {
                 // `only: "matching"` approves these. A hint: it approves nothing by itself.
                 item["matches"] = json!(m);
             }
-            if snaps::is_change(&s) && flaky.contains(&(s.name.clone(), s.platform.clone())) {
-                // Its content differed between runs of the commit or flipped back and forth lately: a hint, not a verdict.
-                item["flaky"] = json!(true);
-            }
+            // `flaky`: its content differed between runs or flipped back lately; `same_as_build`: it came back to that
+            // build's content (a revert?). Hints, not verdicts.
+            domain::flaky::show(&hints, &s, &mut item);
             if let Some(format) = snaps::text_format(&s) {
                 item["format"] = json!(format.as_str());
                 if let Some(text) = review_detail.as_ref().and_then(|d| d.text.as_ref()) {
@@ -1748,9 +1747,10 @@ impl VisualCi {
             .map_err(internal)?;
         let org = Self::organization_of(&project).await?.slug;
         let url = format!("{}/{org}/{}/builds/{}/snapshots/{}", app_url(), project.slug, build.number, snapshot.pid);
+        let hints = domain::flaky::hints(&build).await.map_err(internal)?;
         // Text, JSON and HTML: the unified diff and the JSON changes by path, with no images.
         if let Some(text) = &review_detail.text {
-            let header = json!({
+            let mut header = json!({
                 "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind, "format": text.format,
                 "state": snapshot.state, "review": snapshot.review, "error": snapshot.error, "build": build.number,
                 "meta": snapshot.meta, "url": url, "note": text.note, "compared_with": compared_with,
@@ -1761,6 +1761,7 @@ impl VisualCi {
                 // The ignore rules applied to both sides, each with where it came from (file, test or project).
                 "ignore_rules": settings.applied_rules(&snapshot),
             });
+            domain::flaky::show(&hints, &snapshot, &mut header);
             let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
             let added = snapshot.state == "added";
             if !text.unified.is_empty() && !added {
@@ -1855,6 +1856,7 @@ impl VisualCi {
             "pages": summary,
             "moved_lines": moved.iter().map(|m| json!({ "text": m.text, "from_page": m.from_page + 1, "to_page": m.to_page + 1 })).collect::<Vec<_>>(),
         });
+        domain::flaky::show(&hints, &snapshot, &mut header);
         // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
         let render_ids: Vec<i64> = snapshot.render_id.into_iter().collect();
         if let Some(warning) = domain::renders::warnings(&render_ids).await.map_err(internal)?.into_values().next() {

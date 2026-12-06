@@ -230,6 +230,45 @@ async fn changing_not_flaky(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Chakra UI, 6 Dec 2026: a switch ran A on main, B (approved), then A on a pull request. That reads like a revert, so
+/// it isn't flaky, and it may be one; either way the change gets the other hint: the same as build #1.
+#[laravel::test]
+async fn a_change_back_to_an_earlier_builds_content_says_which_build(app: Application) -> laravel::Result<()> {
+    Box::pin(same_as_earlier(app)).await
+}
+
+async fn same_as_earlier(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    build(&app, &token, "main", "m1", &[], &[("web/switch", RED, 0), ("web/other", BLUE, 0)]).await;
+    // Run again: the same content, a second build that had it, and the newest one named.
+    let first = build(&app, &token, "main", "m1", &[], &[("web/switch", RED, 0), ("web/other", BLUE, 0)]).await;
+    let second = build(&app, &token, "main", "m2", &["m1"], &[("web/switch", GREEN, 0), ("web/other", BLUE, 0)]).await;
+    app::domain::reviews::review(second, None, &app::domain::reviews::Via::default(), "approve", None, None)
+        .await?
+        .unwrap();
+    let files = [("web/switch", RED, 0), ("web/other", YELLOW, 0)];
+    let pr = build(&app, &token, "feature", "f1", &["m2"], &files).await;
+    let hints = flaky::hints(&pr).await?;
+    assert!(hints.flaky.is_empty(), "{:?}", hints.flaky);
+    let same: Vec<(String, i32)> = hints.same_as.iter().map(|((name, _), n)| (name.clone(), *n)).collect();
+    assert_eq!(same, [("web/switch".to_string(), first.number)], "web/other's content is new");
+
+    // As the build page and the MCP tools show it.
+    for s in app::domain::snapshots::of_build(pr.id).await? {
+        let mut shown = json!({});
+        flaky::show(&hints, &s, &mut shown);
+        let expected = if s.name == "web/switch" { json!({ "same_as_build": first.number }) } else { json!({}) };
+        assert_eq!(shown, expected, "{}", s.name);
+    }
+
+    // The pull request's change run again, unapproved: the same content as its last build, which names nothing.
+    let again = build(&app, &token, "feature", "f2", &["f1"], &files).await;
+    let hints = flaky::hints(&again).await?;
+    let same: Vec<(String, i32)> = hints.same_as.iter().map(|((name, _), n)| (name.clone(), *n)).collect();
+    assert_eq!(same, [("web/switch".to_string(), first.number)], "web/other stayed the same: no revert");
+    Ok(())
+}
+
 /// Production, 6 Dec 2026: a group sourced by hundreds of later builds made the flaky query join one row for each of
 /// those builds (the `effective_snapshots` view repeats the source snapshot's id), and the build page ran out of
 /// memory. A snapshot's version is read once a build, however many builds source its baseline's group.

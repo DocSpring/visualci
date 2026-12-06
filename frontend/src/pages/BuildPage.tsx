@@ -583,6 +583,11 @@ function SnapshotItem({
             flaky?
           </Pill>
         )}
+        {s.same_as_build != null && (
+          <Pill tone="neutral" title="Its content is what this earlier build had: a revert, or a flip whose baseline changed in between. Check whether the change meant to undo something.">
+            Same as build #{s.same_as_build} (a revert?)
+          </Pill>
+        )}
         <StatePill state={s.state} />
         <ReviewPill review={s.review} />
         {canReview && reviewable(build, s) && (

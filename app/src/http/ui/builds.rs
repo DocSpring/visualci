@@ -148,7 +148,7 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
             let mut elsewhere = domain::baselines::approved_elsewhere(build.id).await?;
             let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
             let notes = domain::baselines::local_notes(&ids).await?;
-            let flaky = domain::flaky::flaky_in(&build).await?;
+            let hints = domain::flaky::hints(&build).await?;
             let mut matching = domain::matching::of_build(build.id).await?;
             let inherited = domain::inherited::of_build(&build, project).await?;
             let refs: Vec<&Snapshot> = list.iter().collect();
@@ -203,10 +203,12 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
                     "change": sizes.get(&s.id),
                     "approved_elsewhere": elsewhere.remove(&s.id),
                     "thumbnail_url": thumb,
-                    "flaky": snaps::is_change(s) && flaky.contains(&(s.name.clone(), s.platform.clone())),
+                    "flaky": false,
                     "matches": matching.remove(&s.id),
                     "on_main_unreviewed": inherited.as_ref().is_some_and(|i| i.snapshot_ids.contains(&s.id)),
                 });
+                // `flaky`, or `same_as_build`: the earlier build whose content it came back to.
+                domain::flaky::show(&hints, s, &mut row);
                 // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
                 if let Some(warning) = s.render_id.and_then(|id| render_warnings.get(&id)) {
                     row["warning"] = json!(warning);

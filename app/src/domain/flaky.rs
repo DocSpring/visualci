@@ -1,6 +1,8 @@
 //! The flaky hint (sc-8876): which of a build's changes look like they differ between runs rather than in the code,
 //! from other runs of the same commit and from the recent builds of its branch and the default branch. A hint for
-//! reviewers only: nothing is ignored or approved because of it.
+//! reviewers only: nothing is ignored or approved because of it. A change that isn't flaky but comes back to the
+//! content an earlier build had gets the other hint, [`Hints::same_as`]: a revert, or a flip the data can't tell from
+//! one.
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,6 +26,14 @@ pub const fn hints_flaky(changes: usize) -> bool {
 
 /// How many other builds of the same commit the flaky hint compares with.
 const SAME_COMMIT_WINDOW: i64 = 20;
+
+/// The newest build of `window` before `id` whose content was `mine` and that a build with other content followed
+/// (A, B, then A in `id`), if any. Content that stayed the same (an unapproved change run again: B, B) names none.
+fn came_back(seen: &[Seen], window: &[i64], id: i64, mine: &str) -> Option<i64> {
+    let run: Vec<&Seen> = seen.iter().filter(|s| s.build < id && window.contains(&s.build)).collect();
+    let last_other = run.iter().rposition(|s| s.version != mine)?;
+    run[..last_other].iter().rev().find(|s| s.version == mine).map(|s| s.build)
+}
 
 /// A snapshot's content in one build: its version, and the build its baseline came from (none when it had none).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +117,25 @@ pub async fn versions_in(
 /// # Errors
 /// On a database error.
 pub async fn flaky_in(build: &Build) -> laravel::Result<HashSet<(String, String)>> {
+    Ok(hints(build).await?.flaky)
+}
+
+/// A build's hints for its reviewers, by snapshot name and platform.
+#[derive(Debug, Default)]
+pub struct Hints {
+    /// Changes that look flaky ([`flaky_in`]).
+    pub flaky: HashSet<(String, String)>,
+    /// Changes that aren't flaky but whose content is what an earlier build of the windows had: that build's number,
+    /// the newest such. A revert reads this way, and so does a flip whose baseline moved in between (Chakra UI, 6 Dec
+    /// 2026: a switch 4 pixels apart ran A, B approved, A on a pull request), so it says only what's true of both.
+    pub same_as: HashMap<(String, String), i32>,
+}
+
+/// [`flaky_in`], and which other changes came back to an earlier build's content ([`Hints::same_as`]).
+///
+/// # Errors
+/// On a database error.
+pub async fn hints(build: &Build) -> laravel::Result<Hints> {
     let (project_id, name, id, environment, commit) =
         (build.project_id, build.name.as_str(), build.id, build.environment.as_str(), build.commit_sha.as_str());
     let default_branch: String =
@@ -116,6 +145,8 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<HashSet<(String, String)
         branches.push(default_branch);
     }
     let mut windows: Vec<Vec<i64>> = Vec::new();
+    // Every branch's window, however few its builds: an earlier build's content is worth naming even on a young branch.
+    let mut recent: Vec<Vec<i64>> = Vec::new();
     for branch in &branches {
         let ids: Vec<i64> = db::query!(
             "SELECT id FROM builds WHERE project_id = {project_id} AND name = {name} AND branch = {branch} \
@@ -126,6 +157,7 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<HashSet<(String, String)
         .iter()
         .filter_map(|r| r.try_get("id").ok())
         .collect();
+        recent.push(ids.clone());
         // A flip back (A, B, A) needs at least three builds.
         if ids.len() >= 3 {
             windows.push(ids);
@@ -151,15 +183,16 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<HashSet<(String, String)
             .filter_map(|r| Some((r.try_get("name").ok()?, r.try_get("platform").ok()?)))
             .collect();
     if !hints_flaky(mine.len()) {
-        return Ok(std::collections::HashSet::new());
+        return Ok(Hints::default());
     }
-    let mut all: Vec<i64> = windows.iter().flatten().copied().chain(same_commit.iter().copied()).collect();
+    let mut all: Vec<i64> = recent.iter().flatten().copied().chain(same_commit.iter().copied()).collect();
     all.push(id);
     all.sort_unstable();
     all.dedup();
     let history = versions_in(&all, &mine).await?;
 
-    let mut flaky = std::collections::HashSet::new();
+    let mut flaky = HashSet::new();
+    let mut same_as: HashMap<(String, String), i64> = HashMap::new();
     for (key, seen) in history {
         let mine = seen.iter().find(|s| s.build == id).map(|s| &s.version);
         let rerun_differs =
@@ -170,9 +203,36 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<HashSet<(String, String)
         });
         if rerun_differs || flipped {
             flaky.insert(key);
+        } else if let Some(earlier) =
+            mine.and_then(|mine| recent.iter().filter_map(|window| came_back(&seen, window, id, mine)).max())
+        {
+            same_as.insert(key, earlier);
         }
     }
-    Ok(flaky)
+    let ids: Vec<i64> = same_as.values().copied().collect();
+    let mut numbers: HashMap<i64, i32> = HashMap::new();
+    if !ids.is_empty() {
+        for r in db::query!("SELECT id, number FROM builds WHERE id IN ({...ids})").select().await? {
+            numbers.insert(r.try_get("id")?, r.try_get("number")?);
+        }
+    }
+    let same_as = same_as.into_iter().filter_map(|(k, b)| Some((k, *numbers.get(&b)?))).collect();
+    Ok(Hints { flaky, same_as })
+}
+
+/// Add a snapshot's hints to its JSON as the build page and the MCP tools show them: `flaky: true`, or
+/// `same_as_build` with the number of the earlier build whose content it came back to. Only a change gets either: an
+/// unchanged snapshot has nothing to review.
+pub fn show(hints: &Hints, s: &crate::models::Snapshot, into: &mut serde_json::Value) {
+    if !super::snapshots::is_change(s) {
+        return;
+    }
+    let key = (s.name.clone(), s.platform.clone());
+    if hints.flaky.contains(&key) {
+        into["flaky"] = true.into();
+    } else if let Some(n) = hints.same_as.get(&key) {
+        into["same_as_build"] = (*n).into();
+    }
 }
 
 #[cfg(test)]
