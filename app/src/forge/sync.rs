@@ -68,26 +68,24 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
     let run = Instant::now();
     // Everyone is rechecked below: whoever a webhook queued before now needn't wait for their own run
     let started: Option<String> = db::query!("SELECT now()::text").scalar().await?;
-    let unseen = match backfill_ids(app).await {
-        Ok(unseen) => unseen,
-        Err(e) if github_app::rate_limited(&e) => return Ok(Synced { deferred: true, ..Synced::default() }),
-        Err(e) => return Err(e),
-    };
-    took("backfill_ids", run);
-    let step = Instant::now();
-    let mut reach = match reach::reach(app, run + REACH_UNTIL, Refresh::Due).await {
-        Ok(reach) => reach,
-        Err(e) if github_app::rate_limited(&e) => return Ok(Synced { deferred: true, ..Synced::default() }),
-        Err(e) => return Err(e),
-    };
-    took("reach", step);
-    let step = Instant::now();
     let people: Vec<i64> = db::query!("SELECT DISTINCT user_id FROM identities WHERE forge = 'github' AND site = ''")
         .select()
         .await?
         .iter()
         .map(|r| r.try_get("user_id"))
         .collect::<Result<_, _>>()?;
+    let unseen = match backfill_ids(app).await {
+        Ok(unseen) => unseen,
+        Err(e) => return offline(&people, e).await,
+    };
+    took("backfill_ids", run);
+    let step = Instant::now();
+    let mut reach = match reach::reach(app, run + REACH_UNTIL, Refresh::Due).await {
+        Ok(reach) => reach,
+        Err(e) => return offline(&people, e).await,
+    };
+    took("reach", step);
+    let step = Instant::now();
     let renamed = follow_renames(&reach).await?;
     let (changed, unlinked) = if reach.unanswered == 0 {
         let changed = reach::apply_reach(&reach, &people).await?;
@@ -120,6 +118,18 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
         return Err(e);
     }
     Ok(Synced { people: people.len(), changed, renamed, unlinked, open_source, branches_closed, deferred: false })
+}
+
+/// GitHub couldn't be asked (a low rate limit, or an error): access is still applied from the stored answers, without
+/// a GitHub call, so an answer past [`reach::HARD_MAX_AGE`] stops granting access whether or not GitHub answers. Nothing
+/// is unlinked. A rate limit defers the run; another error is reported.
+async fn offline(people: &[i64], error: laravel::Error) -> laravel::Result<Synced> {
+    let reach = reach::stored_reach().await?;
+    let changed = reach::apply_reach(&reach, people).await?;
+    if github_app::rate_limited(&error) {
+        return Ok(Synced { people: people.len(), changed, deferred: true, ..Synced::default() });
+    }
+    Err(error)
 }
 
 /// Check the projects due for their daily check ([`super::open_source::due_now`]), longest unchecked first, starting

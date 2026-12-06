@@ -219,6 +219,17 @@ pub async fn reach(app: &GithubApp, until: Instant, refresh: Refresh) -> laravel
     Ok(reach)
 }
 
+/// Who can reach each linked repository from the stored answers alone, with no GitHub call (an answer past
+/// [`HARD_MAX_AGE`] grants nothing): for a run that can't ask GitHub.
+///
+/// # Errors
+/// On a database error.
+pub async fn stored_reach() -> laravel::Result<Reach> {
+    // Out of time before the first question: no installation token is asked for either
+    let no_app = GithubApp { app_id: None, private_key_base64: None, webhook_secret: None };
+    reach(&no_app, Instant::now(), Refresh::Stale).await
+}
+
 /// A repository's path and collaborators, from GitHub.
 async fn ask(token: &str, repository_id: &str) -> laravel::Result<Answer> {
     let Some(path) = github_app::repository_path(token, repository_id).await? else { return Ok(None) };

@@ -325,3 +325,41 @@ async fn an_answer_past_the_hard_maximum_age_grants_nothing(_app: Application) -
     assert_eq!(linked, Some(2));
     Ok(())
 }
+
+/// The hard maximum age doesn't wait for GitHub: a sync stopped by its rate limit still applies access from the stored
+/// answers, without a GitHub call, so an answer past it stops granting access (and nobody is unlinked).
+#[laravel::test]
+async fn a_rate_limited_sync_still_drops_access_past_the_hard_maximum_age(_app: Application) -> laravel::Result<()> {
+    let (org, ada) = linked().await?;
+    db::query!("UPDATE projects SET linked_by = {ada}").update().await?;
+    let app = github_app();
+    let github = fake_github();
+    apply_reach(&reach(&app, later(), Refresh::Due).await?, &[ada]).await?;
+    assert_eq!(role(org, ada).await?.as_deref(), Some("admin"));
+    drop(github);
+    let too_old = i64::try_from(app::forge::reach::HARD_MAX_AGE.as_secs()).unwrap() + 60;
+    db::query!("UPDATE repository_reach SET checked_at = now() - make_interval(secs => {too_old})").update().await?;
+    // Every GitHub call is rate limited, the installation token's included
+    let github = laravel::http::client::fake()
+        .with(
+            "api.github.com/*",
+            laravel::http::client::response()
+                .status(403)
+                .header("x-ratelimit-remaining", "0")
+                .json(json!({ "message": "API rate limit exceeded for installation" })),
+        )
+        .prevent_stray_requests();
+    let synced = app::forge::sync::sync_github(&app).await?;
+    assert!(synced.deferred, "{synced:?}");
+    assert_eq!(synced.changed, 1);
+    assert_eq!(role(org, ada).await?, None, "fails closed with GitHub rate limited");
+    let linked: Option<i64> =
+        db::query!("SELECT count(*) FROM projects WHERE forge_installation = '7'").scalar().await?;
+    assert_eq!(linked, Some(2), "a rate limit unlinks nobody");
+    // And applying from what's stored asks GitHub nothing
+    let sent = github.sent().len();
+    let r = app::forge::reach::stored_reach().await?;
+    assert_eq!(github.sent().len(), sent);
+    assert_eq!(r.expired.len(), 2);
+    Ok(())
+}
