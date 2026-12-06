@@ -172,15 +172,15 @@ async fn a_base_whose_pdf_was_never_uploaded_is_redrawn_from_a_stored_copy(app: 
     )
     .update()
     .await?;
-    waiting_build_of(&app, &token, "x3", Some("x3")).await;
-    draw_next(&app, 1, 3).await; // the head: its base is redrawn after it
-    let base = redraw().await?.expect("still there");
+    // As the next build's redraw asks for it: from the file its base names (x2, now the baseline, has other content).
+    let (id, project) = (base.id, base.project_id.unwrap());
+    let base = app::domain::renders::find_or_queue_as(project, &stored, "pdfbox/140dpi/1", &missing, None, true);
+    let base = base.await?;
     assert_eq!((base.state.as_str(), base.source_blob.as_str()), ("queued", stored.as_str()));
     assert_eq!(base.attempts, 0, "fresh attempts for the stored copy");
     // Another file the store never had gives no fresh attempts: it would only fail again.
     let gone = visualci_core::sha256_hex(b"also never uploaded");
     db::query!("INSERT INTO blobs (sha256, size, content_type) VALUES ({gone}, 1, 'application/pdf')").insert().await?;
-    let (id, project) = (base.id, base.project_id.unwrap());
     db::query!("UPDATE renders SET state = 'failed', attempts = 3, source_blob = {missing} WHERE id = {id}")
         .update()
         .await?;
