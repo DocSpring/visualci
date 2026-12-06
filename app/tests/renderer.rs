@@ -1247,3 +1247,43 @@ async fn unchanged_pdf_free(app: Application) -> laravel::Result<()> {
     }
     Ok(())
 }
+
+/// A base whose PDF was never uploaded (its fingerprint was already drawn, so the server skipped the upload) is redrawn
+/// after a renderer update from the stored copy an earlier render used, not from the file the store never had; and a
+/// redraw that failed on the missing file gets fresh attempts once that copy is found (incident, 6 Dec 2026).
+#[laravel::test]
+async fn a_base_whose_pdf_was_never_uploaded_is_redrawn_from_a_stored_copy(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    waiting_build_of(&app, &token, "x1", Some("x base")).await;
+    draw_next(&app, 1, 1).await;
+    let stored = visualci_core::sha256_hex(b"%PDF-1.4 renderer test x base");
+    // The baseline names a file with the same content that was never stored, and was drawn by an older renderer.
+    let missing = visualci_core::sha256_hex(b"never uploaded");
+    db::query!("INSERT INTO blobs (sha256, size, content_type) VALUES ({missing}, 1, 'application/pdf')")
+        .insert()
+        .await?;
+    db::query!("UPDATE snapshots SET source_blob = {missing} WHERE source_blob = {stored}").update().await?;
+    db::query!("UPDATE renders SET renderer = 'pdfbox/140dpi/0' WHERE source_blob = {stored}").update().await?;
+    let redraw = async || {
+        Render::query()
+            .filter(Render::source_fingerprint.eq(stored.as_str()) & Render::renderer.eq("pdfbox/140dpi/1"))
+            .first()
+            .await
+    };
+    waiting_build_of(&app, &token, "x2", Some("x2")).await;
+    draw_next(&app, 1, 2).await; // the head: its base is redrawn after it
+    let base = redraw().await?.expect("the base is queued for a redraw");
+    assert_eq!(base.source_blob, stored, "drawn from the stored copy");
+    // A redraw that failed reading the missing file, its attempts used up, is drawn again from the stored copy.
+    let id = base.id;
+    db::query!("UPDATE renders SET state = 'failed', attempts = 3, source_blob = {missing} WHERE id = {id}")
+        .update()
+        .await?;
+    waiting_build_of(&app, &token, "x3", Some("x3")).await;
+    draw_next(&app, 1, 3).await; // the head: its base is redrawn after it
+    let base = redraw().await?.expect("still there");
+    assert_eq!((base.state.as_str(), base.source_blob.as_str()), ("queued", stored.as_str()));
+    assert_eq!(base.attempts, 0, "fresh attempts for the stored copy");
+    Ok(())
+}
