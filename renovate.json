@@ -12,7 +12,7 @@
   ],
   "minimumReleaseAge": "7 days",
   "semanticCommits": "disabled",
-  "prConcurrentLimit": 10,
+  "prConcurrentLimit": 3,
   "labels": [
     "dependencies"
   ],
@@ -66,6 +66,20 @@
       "matchManagers": [
         "mise"
       ]
+    },
+    {
+      "description": "Every minor, patch, pin and digest update outside Rust in one PR a week (Tuesday's window), so updates take one main-merge turn, not one each. Majors stay a PR each (and in their group above). Rust stays on the dashboard (above).",
+      "groupName": "minor and patch updates",
+      "matchManagers": [
+        "!cargo"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
     }
-  ]
+  ],
+  "prHourlyLimit": 2
 }
