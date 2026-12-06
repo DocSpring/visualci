@@ -15,7 +15,7 @@ budget=2 # the most runs a job may pass only on a re-run in, per week
 
 since=$(date -u -v-"${days}"d +%F 2>/dev/null || date -u -d "${days} days ago" +%F)
 # The budget counts runs from the day it started, so it started green. The week before it had 38 runs that passed only
-# on a re-run (visual 14, mostly after app or visual-capture failed; journeys 7; app 6; clients 6), nearly all of them
+# on a re-run (journeys 7, visual 7 and 7 more after app or visual-capture failed, app 6, clients 6), nearly all of them
 # fixed by then. Once that day is more than a week ago, this line does nothing.
 started=2026-12-07
 [[ $since > $started ]] || since=$started
@@ -40,15 +40,32 @@ while [[ ! $day > $today ]]; do
   day=$(date -u -d "$day + 1 day" +%F 2>/dev/null || date -u -j -v+1d -f %F "$day" +%F)
 done
 
+# Jobs that fail when a job they need failed (ci.yml's visual: "Nothing to send" when app or visual-capture didn't
+# pass): "<workflow / job>" and the jobs it needs. Such a failure is counted once, against the job it needs, and listed
+# apart, so the budget points at the cause.
+declare -A needs=(["CI / visual"]="app visual-capture")
+
 # One line per job that failed in an earlier attempt of a run that ended green: "<run>\t<workflow / job>\t<branch>\t<url>".
+# A failure that followed from a needed job's, in the same attempt, goes to cascades.tsv instead.
 : >"$work/flaky.tsv"
+: >"$work/cascades.tsv"
 while IFS=$'\t' read -r run attempts workflow branch url; do
   for ((attempt = 1; attempt < attempts; attempt++)); do
-    gh api --paginate "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
-      --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name' |
-      while IFS= read -r job; do
-        [ -n "$job" ] && printf '%s\t%s / %s\t%s\t%s\n' "$run" "$workflow" "$job" "$branch" "$url"
-      done >>"$work/flaky.tsv"
+    failed=$(gh api --paginate "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
+      --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name')
+    while IFS= read -r job; do
+      [ -n "$job" ] || continue
+      line=$(printf '%s\t%s / %s\t%s\t%s' "$run" "$workflow" "$job" "$branch" "$url")
+      cascade=
+      for need in ${needs["$workflow / $job"]:-}; do
+        grep -qxF "$need" <<<"$failed" && cascade=$need
+      done
+      if [ -n "$cascade" ]; then
+        printf '%s\t%s\n' "$line" "$cascade" >>"$work/cascades.tsv"
+      else
+        printf '%s\n' "$line" >>"$work/flaky.tsv"
+      fi
+    done <<<"$failed"
   done
 done <"$work/reruns.tsv"
 
@@ -70,6 +87,14 @@ else
   out "The runs:"
   sort -u -t$'\t' -k1,2 "$work/flaky.tsv" | while IFS=$'\t' read -r _ job branch url; do
     out "- \`$job\` on $branch: $url"
+  done
+fi
+
+if [ -s "$work/cascades.tsv" ]; then
+  out ""
+  out "Not counted: these failed because a job they need failed in the same attempt, and count against that job."
+  sort -u -t$'\t' -k1,2 "$work/cascades.tsv" | while IFS=$'\t' read -r _ job branch url cause; do
+    out "- \`$job\` on $branch, after \`$cause\`: $url"
   done
 fi
 
