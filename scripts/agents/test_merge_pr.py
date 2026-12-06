@@ -52,10 +52,6 @@ esac
 """
 
 
-def git(cwd, *args):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
-
-
 class HoldingAPullRequest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -184,7 +180,7 @@ class HoldingAPullRequest(unittest.TestCase):
             ["push", "-q", "origin", "HEAD:main"],
             ["checkout", "-q", "feat"],
         ):
-            git(self.work, *args)
+            subprocess.run(["git", *args], cwd=self.work, check=True, env=self.env, capture_output=True)
         before = self.origin_head("feat")
         open(os.path.join(self.tmp.name, "no-subscribe"), "w").close()
         run = self.run_script()
