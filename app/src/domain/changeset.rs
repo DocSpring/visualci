@@ -184,6 +184,24 @@ async fn base_versions<'a>(
     Ok(versions)
 }
 
+/// The build that holds a pull request build's result: the build itself, or the one it follows
+/// (`reruns::follow`: `covered_by_build_id`), such as the push build of the same commit when a workflow runs on both
+/// push and pull_request. That build has the snapshots, the changes and the base they were compared with, so the
+/// changeset and the pull request's comment use it.
+///
+/// # Errors
+/// On a database error.
+pub async fn covering(build: Build) -> laravel::Result<Build> {
+    let mut build = build;
+    // A few hops at most: a follower of a follower (a superseded build's).
+    for _ in 0..4 {
+        let Some(id) = build.covered_by_build_id else { break };
+        let Some(earlier) = Build::find(id).await? else { break };
+        build = earlier;
+    }
+    Ok(build)
+}
+
 /// The changeset of a pull request or branch, one entry per suite (build name), suites by name. Empty when it has
 /// no CI builds.
 ///
@@ -206,9 +224,17 @@ pub async fn changeset(project: &Project, target: &Target) -> laravel::Result<Ve
                 .await?
             }
         };
+    // A build that follows another (the push build of its commit, say) stands for that one: its base and changes.
     let mut by_suite: BTreeMap<String, Vec<Build>> = BTreeMap::new();
     for b in all {
-        by_suite.entry(b.name.clone()).or_default().push(b);
+        let b = covering(b).await?;
+        let list = by_suite.entry(b.name.clone()).or_default();
+        if !list.iter().any(|seen| seen.id == b.id) {
+            list.push(b);
+        }
+    }
+    for list in by_suite.values_mut() {
+        list.sort_by_key(|b| b.id);
     }
     let mut out = Vec::new();
     for (name, list) in by_suite {
