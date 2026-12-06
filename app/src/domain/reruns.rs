@@ -492,7 +492,8 @@ pub async fn adopt(build: &Build) -> laravel::Result<Option<i64>> {
     if build.mode != "ci" || build.state != "processing" || build.covered_by_build_id.is_some() {
         return Ok(None);
     }
-    if sent(build.id).await? > 0 || covering(build).await?.is_some() {
+    // A build whose whole manifest matched holds every snapshot: it's no rerun of failed jobs, whatever it sent.
+    if sent(build.id).await? > 0 || build.manifest_same_as_build_id.is_some() || covering(build).await?.is_some() {
         // Not a rerun of this commit: the branch's unfinished build, if any (sc-9763).
         return Box::pin(adopt_on_branch(build)).await;
     }
@@ -786,7 +787,8 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
         });
         let superseded_by_build_id = earlier.superseded_by_build_id;
         let covered_by_build_id = Some(earlier.id);
-        let warnings = with_warning(&build, earlier, said_nothing(&build).await?);
+        // A twin was sent rows; a follower of its commit or branch wasn't, whether or not its groups matched.
+        let warnings = with_warning(&build, earlier, sent(build.id).await? == 0);
         let unchanged = build.state == "completed"
             && build.conclusion == conclusion
             && build.review_state == review_state
