@@ -182,7 +182,7 @@ async fn a_deleted_branchs_waiting_builds_are_closed(_app: Application) -> larav
         .await?;
     }
     let events = laravel::event::fake();
-    let _github = laravel::http::client::fake()
+    let github = laravel::http::client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
         .with("api.github.com/repositories/42/branches/still-here", json!({ "name": "still-here" }))
         .with(
@@ -192,13 +192,21 @@ async fn a_deleted_branchs_waiting_builds_are_closed(_app: Application) -> larav
         .with("api.github.com/repositories/42", json!({ "id": 42, "full_name": "acme/web" }))
         .prevent_stray_requests();
     let app = GithubApp { app_id: Some("1".into()), private_key_base64: Some(app_key().into()), webhook_secret: None };
-    assert_eq!(app::forge::sync::close_deleted_branches(&app, 500).await?, 1);
+    // Out of time before the first branch: nothing is asked, and both wait for the next run
+    let now = std::time::Instant::now();
+    assert_eq!(app::forge::sync::close_deleted_branches(&app, 500, now).await?, 0);
+    events.assert_dispatched_times::<app::forge::events::BranchClosed>(0);
+    let later = now + std::time::Duration::from_secs(60);
+    assert_eq!(app::forge::sync::close_deleted_branches(&app, 500, later).await?, 1);
+    // The repository is asked about once for its two branches
+    let repo = github.sent().iter().filter(|r| r.url() == "https://api.github.com/repositories/42").count();
+    assert_eq!(repo, 1);
     events.assert_dispatched_where::<app::forge::events::BranchClosed>(|e| {
         e.project_id == project && e.branch == "gone" && e.why == "branch_deleted"
     });
     events.assert_dispatched_times::<app::forge::events::BranchClosed>(1);
     // Both were asked about today: neither again until tomorrow
-    assert_eq!(app::forge::sync::close_deleted_branches(&app, 500).await?, 0);
+    assert_eq!(app::forge::sync::close_deleted_branches(&app, 500, later).await?, 0);
     Ok(())
 }
 
