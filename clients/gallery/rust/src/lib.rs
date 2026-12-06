@@ -22,6 +22,7 @@
 mod model;
 mod render;
 mod screenshot;
+mod switch;
 
 use std::fmt;
 

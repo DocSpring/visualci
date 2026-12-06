@@ -317,6 +317,10 @@ entry. Then:
   combination.
 - `DIMS`: for each dimension, `{key}:{missing}:{value keys joined with ","}`, joined with a space. `PORTRAIT`: the
   size values whose shape is `portrait`, joined with a space.
+- The narrow size `N`: the last size value whose shape is `portrait` (sizes go from the widest down, so it's the
+  phone's), if any. A group's narrow start `N(g)`, for the grid: `C(g)` with its size set to `N`, when the group has
+  `N` and `C(g)`'s size isn't `N`; otherwise none. When there is one, it's what the script starts the group on, on a
+  narrow screen (Behaviour), so the CSS can show it before the script runs.
 
 ```
 <section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-dims="{DIMS}"[ data-vg-portrait="{PORTRAIT}" when not empty][ data-vg-theme-source="page" when !themeSwitch][ data-vg-preload="off" when preload is "off"][ data-vg-preload="fold={fold} count={count} bytes={bytes} parallel={parallel}" when preload has caps][ data-vg-links when deepLinks][ data-vg-zoom="off" when !zoom][ data-vg-new="{newBadges}" when newBadges]>
@@ -378,10 +382,10 @@ With more than one group, the tabs:
 Then for each group, `i` its index:
 
 ```
-<div class="vg-panel" id="{id}-panel-{slug}" data-vg-shape="{the shape of C(g)'s size}"[ role="tabpanel" aria-labelledby="{id}-tab-{slug}" with tabs][ hidden when i > 0]>
+<div class="vg-panel" id="{id}-panel-{slug}" data-vg-shape="{the shape of C(g)'s size}"[ data-vg-narrow when N(g)][ role="tabpanel" aria-labelledby="{id}-tab-{slug}" with tabs][ hidden when i > 0]>
 <div class="vg-bar"><h(B) class="vg-group-title">{group title}</h(B)>[<div class="vg-controls">{SWITCHES(the group's values, panel-{slug}, C(g))}</div> when not empty]</div>
 <ul class="vg-grid">
-{CARD(screen, C(g), every variant, h(B + 1), with caption)}   (one line per screen)
+{CARD(screen, C(g), every variant, h(B + 1), with caption, N(g))}   (one line per screen)
 </ul>
 </div>
 ```
@@ -408,17 +412,17 @@ Every screen of every group, in order, that isn't off for `C`, in one row:
 
 ### A card
 
-`CARD(screen, choice, variants, heading, caption?)`: the images, one for each set of the given variants with the same
+`CARD(screen, choice, variants, heading, caption?, narrow?)`: the images, one for each set of the given variants with the same
 `url`, `url2x` and thumb `url`, in the order of each set's first variant; `first` is the card's image for `choice`.
 
 ```
-<li class="vg-card" data-vg-screen="{key}"[ data-vg-off when off for choice][ data-vg-fit="contain" when the group's fit is contain][ data-vg-since="{since}" when newBadges and since]><a class="vg-thumb" href="{first's url}" data-vg-open aria-label="{TEXT(open)}">{IMAGES}</a>[<a class="vg-new" href="{change}" aria-label="{TEXT(change)}" hidden>{TEXT(new)}</a> when newBadges and since and change][<span class="vg-new" hidden>{TEXT(new)}</span> when newBadges and since and no change]<heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
+<li class="vg-card" data-vg-screen="{key}"[ data-vg-off when off for choice][ data-vg-narrow-off when narrow and off for narrow][ data-vg-fit="contain" when the group's fit is contain][ data-vg-since="{since}" when newBadges and since]><a class="vg-thumb" href="{first's url}" data-vg-open aria-label="{TEXT(open)}">{IMAGES}</a>[<a class="vg-new" href="{change}" aria-label="{TEXT(change)}" hidden>{TEXT(new)}</a> when newBadges and since and change][<span class="vg-new" hidden>{TEXT(new)}</span> when newBadges and since and no change]<heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
 ```
 
 An image, for its variants (`v` the first of them):
 
 ```
-<img class="vg-img" data-vg-for="{COMBOS}"[ data-vg-shown="{SHOWN}"] src="{v.thumb.url, else v.url}"[ data-src-full="{v.url}" when thumb][ data-src-2x="{v.url2x}"][ data-vg-bytes="{v.thumb.bytes when thumb, else v.bytes}" when not null][ data-vg-full-bytes="{v.bytes}" when thumb and v.bytes isn't null][ data-vg-2x-bytes="{v.bytes2x}" when url2x and v.bytes2x isn't null] width="{v.width}" height="{v.height}" alt="{ALT}" loading="lazy" decoding="async">
+<img class="vg-img" data-vg-for="{COMBOS}"[ data-vg-shown="{SHOWN}"][ data-vg-narrow="{NARROW}"] src="{v.thumb.url, else v.url}"[ data-src-full="{v.url}" when thumb][ data-src-2x="{v.url2x}"][ data-vg-bytes="{v.thumb.bytes when thumb, else v.bytes}" when not null][ data-vg-full-bytes="{v.bytes}" when thumb and v.bytes isn't null][ data-vg-2x-bytes="{v.bytes2x}" when url2x and v.bytes2x isn't null] width="{v.width}" height="{v.height}" alt="{ALT}" loading="lazy" decoding="async">
 ```
 
 - `COMBOS`: each variant's values joined with `.`, in the dimensions' order; the variants' joined with a space.
@@ -427,6 +431,8 @@ An image, for its variants (`v` the first of them):
   `light`, for `dark` gets `dark`, for both
   `light dark` (the CSS follows the page, Behaviour). Otherwise the card's image for `choice` gets the empty string.
   Other images have no `data-vg-shown`.
+- `NARROW`, the images a narrow screen shows before the script runs: with `narrow`, `SHOWN` worked out for `narrow`
+  in place of `choice`. Without it, or for an image that isn't shown for `narrow`, no `data-vg-narrow`.
 - `ALT`: the screen's title, then for each dimension the group has two or more values of, `, ` and the labels of the
   image's values of it (in the dimension's order) joined with `text.and` (`Billing, Light and Dark, Desktop`).
 
@@ -528,7 +534,9 @@ punctuation character (`!` to `/`, `:` to `@`, `[` to `` ` ``, `{` to `~`) gets 
 - The first choice: `C` (The markup), except two. The theme is `<html data-theme>` when it names one of the gallery's
   themes, else `light` or `dark` by `prefers-color-scheme` when the gallery has that theme. The size, on a screen
   narrower than 48rem, is the last portrait size the gallery has (sizes go from the widest down). Before the script runs the CSS does the same for
-  the theme, between `light` and `dark` (`data-vg-shown`). With a theme switch the reader then chooses; without one
+  the theme, between `light` and `dark` (`data-vg-shown`), and for the size: on a screen narrower than 48rem, a tab
+  marked `data-vg-narrow` has the portrait shape and shows its cards and images for that size (`data-vg-narrow-off`,
+  `data-vg-narrow`), so nothing moves when the script runs. With a theme switch the reader then chooses; without one
   (`data-vg-theme-source="page"`) the gallery follows `<html data-theme>` as it changes. The section's
   `data-vg-theme` is the theme shown, once the script runs.
 - A switch sets its dimension's value. Segmented buttons are toggle buttons (`aria-pressed`). A combobox follows the

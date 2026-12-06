@@ -188,7 +188,7 @@ Every attribute the gallery reads or sets starts with `data-vg-`, so your site's
 
 The JS library's `hydrate()` (the Astro component and the server libraries include the call) adds:
 
-- One choice of each dimension's value for the whole gallery. On a screen narrower than 48rem it starts at the phone size. A tab without the chosen value shows its own first, and the next tab is back at the chosen one.
+- One choice of each dimension's value for the whole gallery. On a screen narrower than 48rem it starts at the phone size, and so does the stylesheet before the script runs, so a phone sees the phone shots from the first paint and nothing moves when the script starts. A tab without the chosen value shows its own first, and the next tab is back at the chosen one.
 - Tabs that follow the WAI-ARIA tabs pattern: arrow keys, Home and End, past the tabs a search hides.
 - The full-size view, a native `<dialog>`: the same switches (only the values the screen has), previous and next (buttons and arrow keys), Escape or a click outside to close, and focus back on the card. A screen reader hears each screen's title as previous and next change it. A shot of one screen (a desktop or phone screen, or a window in a `fit: "contain"` group) fits the view whole; a full-page capture scrolls inside it. The page behind it doesn't scroll.
 - An image that can't load shows its description in its place.

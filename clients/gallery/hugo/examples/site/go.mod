@@ -2,4 +2,4 @@ module acme.example/site
 
 go 1.22
 
-require github.com/DocSpring/visualci/clients/gallery/hugo v0.7.2
+require github.com/DocSpring/visualci/clients/gallery/hugo v0.8.0

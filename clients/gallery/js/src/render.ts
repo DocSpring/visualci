@@ -141,6 +141,7 @@ function card(
   heading: string,
   caption: boolean,
   fit: Fit,
+  narrow: Choice | null = null,
 ): string {
   const imgs: Img[] = [];
   for (const v of variants) {
@@ -156,19 +157,25 @@ function card(
   const first = imgs.find((i) => holds(i, combo)) ?? imgs[0];
   const themes = g.values.theme;
   const follows = themes.includes("light") && themes.includes("dark");
-  const shown = (i: Img): string | null => {
-    if (!follows) return holds(i, combo) ? "" : null;
-    const marks = ["light", "dark"].filter((t) => holds(i, cardCombo(model, sc, { ...choice, theme: t })));
-    return marks.length > 0 ? marks.join(" ") : null;
+  const marksFor = (c: Choice) => {
+    const at = cardCombo(model, sc, c);
+    return (i: Img): string | null => {
+      if (!follows) return holds(i, at) ? "" : null;
+      const marks = ["light", "dark"].filter((t) => holds(i, cardCombo(model, sc, { ...c, theme: t })));
+      return marks.length > 0 ? marks.join(" ") : null;
+    };
   };
+  const shown = marksFor(choice);
+  const narrowShown = narrow ? marksFor(narrow) : () => null;
   return (
     `<li class="vg-card" data-vg-screen="${escapeHtml(sc.key)}"` +
     (cardOff(model, sc, choice) ? " data-vg-off" : "") +
+    (narrow && cardOff(model, sc, narrow) ? " data-vg-narrow-off" : "") +
     (fit === "contain" ? ' data-vg-fit="contain"' : "") +
     (model.newBadges !== null && sc.since !== null ? ` data-vg-since="${escapeHtml(sc.since)}"` : "") +
     ">" +
     `<a class="vg-thumb" href="${escapeHtml(first.variants[0].url)}" data-vg-open aria-label="${fill(model.text.open, "{title}", escapeHtml(sc.title))}">` +
-    imgs.map((i) => image(model, g, sc.title, i, shown(i))).join("") +
+    imgs.map((i) => image(model, g, sc.title, i, shown(i), narrowShown(i))).join("") +
     "</a>" +
     (model.newBadges !== null && sc.since !== null
       ? sc.change !== null
@@ -182,7 +189,7 @@ function card(
 }
 
 /** An image, for the combinations its variants are; its alt text names the values that differ within the group. */
-function image(model: Model, g: Group, title: string, i: Img, shown: string | null): string {
+function image(model: Model, g: Group, title: string, i: Img, shown: string | null, narrow: string | null): string {
   const v = i.variants[0];
   const parts = [title];
   for (const d of model.dimensions) {
@@ -197,6 +204,7 @@ function image(model: Model, g: Group, title: string, i: Img, shown: string | nu
   return (
     `<img class="vg-img" data-vg-for="${i.variants.map((w) => comboOf(model, w.values)).join(" ")}"` +
     (shown !== null ? ` data-vg-shown="${shown}"` : "") +
+    (narrow !== null ? ` data-vg-narrow="${narrow}"` : "") +
     ` src="${escapeHtml(v.thumb ? v.thumb.url : v.url)}"` +
     (v.thumb ? ` data-src-full="${escapeHtml(v.url)}"` : "") +
     (v.url2x ? ` data-src-2x="${escapeHtml(v.url2x)}"` : "") +
@@ -231,6 +239,12 @@ function groupChoice(model: Model, g: Group, choice: Choice): Choice {
   for (const d of model.dimensions)
     out[d.key] = g.values[d.key].includes(choice[d.key]) ? choice[d.key] : g.values[d.key][0];
   return out;
+}
+
+/** The size a narrow screen starts on: the last portrait size (sizes go from the widest down), if any. */
+function narrowSize(model: Model): string | null {
+  const sizes = model.dimensions.find((d) => d.key === "size")!.values.filter((v) => v.shape === "portrait");
+  return sizes.length > 0 ? sizes[sizes.length - 1].key : null;
 }
 
 const shapeOf = (model: Model, size: string) =>
@@ -323,10 +337,14 @@ function grid(model: Model, id: string, choice: Choice, gh: string, ch: string, 
     });
     out.push("</div>");
   }
+  const small = narrowSize(model);
   model.groups.forEach((g, i) => {
     const start = groupChoice(model, g, choice);
+    const narrow =
+      small !== null && g.values.size.includes(small) && start.size !== small ? { ...start, size: small } : null;
     out.push(
       `<div class="vg-panel" id="${id}-panel-${g.slug}" data-vg-shape="${shapeOf(model, start.size)}"` +
+        (narrow ? " data-vg-narrow" : "") +
         (tabs ? ` role="tabpanel" aria-labelledby="${id}-tab-${g.slug}"` : "") +
         (i > 0 ? " hidden" : "") +
         ">",
@@ -338,7 +356,7 @@ function grid(model: Model, id: string, choice: Choice, gh: string, ch: string, 
         "</div>",
     );
     out.push('<ul class="vg-grid">');
-    for (const sc of g.screens) out.push(card(model, g, sc, start, sc.variants, ch, true, g.fit));
+    for (const sc of g.screens) out.push(card(model, g, sc, start, sc.variants, ch, true, g.fit, narrow));
     out.push("</ul>");
     out.push("</div>");
   });

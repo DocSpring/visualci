@@ -1,0 +1,90 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "Web",
+      "items": [
+        {
+          "name": "home-light-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/A.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-home-light-1440"
+        },
+        {
+          "name": "home-dark-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/A.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-home-dark-1440"
+        },
+        {
+          "name": "home-light-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/A.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "s-home-light-390"
+        },
+        {
+          "name": "home-dark-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/C.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "s-home-dark-390"
+        },
+        {
+          "name": "x-light-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/B.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-x-light-1440"
+        },
+        {
+          "name": "x-dark-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/D.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-x-dark-1440"
+        },
+        {
+          "name": "x-light-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/E.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "s-x-light-390"
+        },
+        {
+          "name": "x-dark-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/B.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "s-x-dark-390"
+        },
+        {
+          "name": "ph-light-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/ph-light-390.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "s-ph-light-390"
+        },
+        {
+          "name": "ph-dark-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/ph-dark-390.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "s-ph-dark-390"
+        }
+      ]
+    }
+  ]
+}
