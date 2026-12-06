@@ -158,7 +158,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   `migrations` job; both skip migrations already on main, `--all-files` too). Keep the SQL in string literals (a raw
   string, a const or straight in `tx.query(...)`), never a `format!`, so the script can read it. Start each with `SET LOCAL lock_timeout = '5s';`, and add a foreign key to an existing table
   `NOT VALID`, then `VALIDATE` it in a later migration. Silence a finding only with `-- squawk-ignore <rule>` above the
-  statement, listed with its reason in `scripts/ci/suppressions.txt`.
+  statement, listed with its reason in `scripts/ci/suppressions.txt`. An index on a big existing table needs `CREATE
+  INDEX CONCURRENTLY`, which can't run in a transaction: write that migration as `migrate(db: &AnyConnection)`, one
+  statement per query, like `2026_12_16_010001_render_queue_index.rs`. Squawk lints those without assuming a
+  transaction, so CONCURRENTLY passes; its other rules (lock_timeout, statements safe to re-run) still apply.
 - The server connects with sqlx's prepared-statement cache off (`config::without_statement_cache`): a migration that
   adds a column makes Postgres refuse an old pod's cached `SELECT table.*` ("cached plan must not change result type").
   Keep it off. `tests/rollouts.rs` fails if it comes back on. (4 Dec 2026, #178's rollout.)

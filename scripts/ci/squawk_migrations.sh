@@ -2,7 +2,8 @@
 # Squawk (.squawk.toml) on the SQL of each migration added since a base commit, or of the migrations named that main
 # doesn't have yet. The SQL lives in Rust strings (raw strings, string literals in a const, or literals passed straight
 # to tx.query), so each file's are copied into a .sql file first; a migration whose SQL can't be found that way (a
-# format! string) fails. Migrations on main aren't checked: production ran them long ago, and they're never edited, so
+# format! string) fails. A migration that takes the connection (`migrate(db: &AnyConnection)`) runs outside a
+# transaction, so its SQL is linted with --no-assume-in-transaction (.squawk.toml assumes one). Migrations on main aren't checked: production ran them long ago, and they're never edited, so
 # a finding there couldn't be fixed or silenced. That holds for --files too, so the pre-commit hook run with
 # --all-files checks what CI checks (6 Dec 2026: it read every migration and failed on one from before this check).
 # Silence one finding with `-- squawk-ignore <rule>` above the statement, listed with its reason in
@@ -29,6 +30,7 @@ if [ ${#files[@]} -eq 0 ]; then
 fi
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
+mkdir "$out/tx" "$out/connection"
 python3 - "$out" "${files[@]}" <<'PY'
 import os, re, sys
 
@@ -56,8 +58,17 @@ for path in sys.argv[2:]:
         print(f"{path}: no SQL found. Write it as a literal string, in a const or passed straight to tx.query(...), "
               "so Squawk can read it (a format! string can't be checked).", file=sys.stderr)
         failed = True
-    open(os.path.join(out, os.path.basename(path)[:-3] + ".sql"), "w").write(sql + "\n")
+    # Outside a transaction when the migration takes the connection rather than a transaction
+    kind = "connection" if re.search(r"fn migrate\(\s*\w+\s*:\s*&AnyConnection\b", source) else "tx"
+    open(os.path.join(out, kind, os.path.basename(path)[:-3] + ".sql"), "w").write(sql + "\n")
 sys.exit(1 if failed else 0)
 PY
-squawk --config .squawk.toml "$out"/*.sql
+status=0
+shopt -s nullglob
+tx=("$out"/tx/*.sql) connection=("$out"/connection/*.sql)
+if [ ${#tx[@]} -gt 0 ]; then squawk --config .squawk.toml "${tx[@]}" || status=1; fi
+if [ ${#connection[@]} -gt 0 ]; then
+  squawk --config .squawk.toml --no-assume-in-transaction "${connection[@]}" || status=1
+fi
+[ "$status" -eq 0 ] || exit 1
 echo "Squawk: ${#files[@]} new migrations clean."
