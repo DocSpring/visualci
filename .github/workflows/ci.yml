@@ -123,7 +123,11 @@ jobs:
         continue-on-error: true
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-      - run: cargo test --locked -p visualci-app
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: aqua:taiki-e/cargo-llvm-cov
+      # app/'s tests under cargo-llvm-cov, failing below their coverage floor (scripts/ci/coverage.sh)
+      - run: scripts/ci/coverage.sh app
         env:
           VISUALCI_APP_TEST_DATABASE_URL: postgres://visualci:visualci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_app_test
           VISUALCI_EMAIL_SNAPSHOTS: ${{ github.workspace }}/tmp/email-snapshots
@@ -239,7 +243,12 @@ jobs:
           manifest-key: visualci-crates-test
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
-      - run: cargo test --locked --workspace --exclude visualci-app
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: aqua:taiki-e/cargo-llvm-cov
+      # The crates' tests under cargo-llvm-cov, failing below their coverage floor, then their doctests
+      # (scripts/ci/coverage.sh)
+      - run: scripts/ci/coverage.sh crates
 
   # VisualCI tests itself: screenshots of the landing page, docs and app (against seeded data), Vitest component
   # snapshots, app/'s JSON golden files and the emails from `app`, sent as one build to the docspring/visualci project.

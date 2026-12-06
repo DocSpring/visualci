@@ -41,6 +41,12 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   unlinked-file warnings don't fail), and Knip on unused files and dependencies in `frontend/` (`knip.jsonc`,
   `clients` job; unused exports are reported only, for now).
   Delete what they find; ignore something only in their config, with the reason beside it.
+- **Coverage has a floor.** CI's test and app jobs run the tests under cargo-llvm-cov (`scripts/ci/coverage.sh`), and a
+  suite whose share of lines run falls below its floor fails. Floors only go up: raise one with a change that lifts its
+  suite a point or more past it, and test the code a change adds rather than lower one. `mise run ci:test` runs the
+  crates' on the build machine. For app/'s, name the test database as for app/'s tests (below):
+  `scripts/on-dev run env VISUALCI_APP_TEST_DATABASE_URL=postgres://...@127.0.0.1:55433/visualci_app_test_<story>
+  scripts/ci/coverage.sh app`.
 - **Links are checked** by lychee (`lychee.toml`): CI's `clients` job checks every page, file and `#anchor` the built
   site links to, offline, so a broken internal link fails the build that makes it. The Audit workflow checks every link
   on the live site, outside ones included, each night. Exclude a link in `lychee.toml` only with the reason beside it.
@@ -53,6 +59,8 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   it). Ignore a zizmor finding only inline (`# zizmor: ignore[audit]`) with the reason beside it; allow a made-up
   value in `.betterleaks.toml` only with a description of what it is. A real secret that reached a commit is revoked,
   not allowlisted.
+- **No OpenAPI spec, so no OpenAPI lint.** The CI API is documented in `frontend/content/docs/reference/api.md` and
+  pinned by the golden API tests (`app/tests/golden/api`); customers and agents use the CLI and the MCP server.
 - **Dependencies are audited** by the Audit workflow (on pull requests and daily on main): cargo-deny for the Rust
   workspaces (a `deny.toml` beside each manifest: advisories, licences, sources) and Trivy for every lockfile. Fix a
   finding by upgrading. An ignore says why it doesn't apply: in `deny.toml` with a `reason`, in `.trivyignore.yaml`
