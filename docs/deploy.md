@@ -30,8 +30,9 @@ it.
 | Workload | Image and command | Node | Resources | Probes |
 |---|---|---|---|---|
 | web | app, `serve` (port 5150) | products-1 | 250m / 512Mi | readiness and liveness `GET /up` |
-| worker (3) | app, `queue:work --queue=sign-in,default`: the sign-in listings first, then everything else | products-1 | 250m / 512Mi | none over HTTP; `/status` covers it (below) |
+| worker (3) | app, `queue:work --queue=sign-in,default`: the sign-in listings first, then everything else but bundle unpacks | products-1 | 250m / 512Mi | none over HTTP; `/status` covers it (below) |
 | worker-sign-in | app, `queue:work --queue=sign-in`: only the listing after each GitHub sign-in (`SyncGithubAccess`), so a backlog of builds never holds one up | products-1 | 50m / 256Mi | `/status` `oldest_sign_in_sync_seconds`, alerted above 120 |
+| worker-bundles | app, `queue:work --queue=bundles`: only bundle unpacks (`UnpackBundle`), a few minutes each, one at a time, so they never hold the build workers | products-1 | sized from the unpack peaks | `/status` `oldest_bundle_unpack_seconds`, alerted above 600 |
 | scheduler | app, `schedule:work`: the scheduled jobs (below), each with its own heartbeat | products-1 | 250m / 512Mi | the heartbeats |
 | renderer | renderer (no args) | render-1 only: toleration `talira.ai/untrusted=true:NoSchedule`, `runtimeClassName: gvisor`, `automountServiceAccountToken: false` | 1 CPU / 1.5Gi each, 2 replicas on the cx23 (scale with the node) | liveness: `test $(( $(date +%s) - $(stat -c %Y /tmp/heartbeat) )) -lt 60` (touched after every poll, and every 10 s while a render is in hand); `terminationGracePeriodSeconds: 330`, which covers the 300 s render timeout and the renderer's 320 s of retries after SIGTERM |
 | migrate | app, `migrate --force`, an ArgoCD Sync hook Job | products-1 | | |
@@ -130,6 +131,9 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
   the job died: check the worker pods and `queue:failed`.
 - `oldest_sign_in_sync_seconds < 120`, twice in a row: a GitHub sign-in's repository listing waiting two minutes. The
   `sign-in` queue's worker (worker-sign-in) is stuck or gone: restart it.
+- `oldest_bundle_unpack_seconds < 600`, twice in a row: an uploaded bundle waiting 10 minutes for its first unpack,
+  and its build waiting with it. The `bundles` queue's worker (worker-bundles) is stuck, gone or far behind: check
+  it, and restart it if it's stuck.
 - `oldest_deleted_project_unpurged_seconds < 691200`, every 5 minutes, twice in a row: a deleted project past 8 days
   and not purged, so its data outlives the promise. The queued purge and the daily 02:00 sweep both stopped: check
   `queue:failed` and the scheduler, then purge it.

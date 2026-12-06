@@ -19,7 +19,7 @@ Run the image four ways, with the same environment:
 | Command | What it does |
 | --- | --- |
 | `serve` | The web server, on port 5150. Health check: `GET /up`. |
-| `queue:work --queue=sign-in,default` | The worker: comparisons, checks and emails, and listing each GitHub sign-in's repositories first. Run one more with `--queue=sign-in` alone, so a long comparison never makes someone signing in wait. |
+| `queue:work --queue=sign-in,default,bundles` | The worker: comparisons, checks and emails, listing each GitHub sign-in's repositories first, and unpacking the bundles clients upload. Run one more with `--queue=sign-in` alone, so a long comparison never makes someone signing in wait, and one with `--queue=bundles` alone if you serve many bundle uploads, so a few minutes' unpacking never holds up comparisons. |
 | `schedule:work` | The scheduler: the build sweep every five minutes, and image retention daily. |
 | `migrate --force` | The migrations. Run it before each new version starts. |
 
