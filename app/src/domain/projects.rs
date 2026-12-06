@@ -184,7 +184,8 @@ pub struct SettingsChange {
     /// The repository this project tests, by URL (`https://github.com/acme/web`); an empty string unlinks it.
     /// Linking needs the forge's VisualCI app installed on the repository and you to be an admin or maintainer of
     /// it there. Its pull requests then get VisualCI's check, and people's access to this organization follows their
-    /// permission on it.
+    /// permission on it. The URL it already links checks the repository's visibility and licence again, within a
+    /// minute.
     pub repository_url: Option<String>,
     /// A project on your organization's own GitLab instance: an access token for it (a project or group access token
     /// with the `api` scope and the Developer role, or Maintainer to let VisualCI add its webhook), sent with

@@ -1277,7 +1277,7 @@ impl VisualCi {
         }
         let mut change = args.change;
         if let Some(url) = change.repository_url.take()
-            && Some(url.trim()) != project.repository_url.as_deref()
+            && !crate::forge::open_source_refresh::same_link(&project, &url).await.map_err(internal)?
         {
             let Some(Principal::User { user, .. }) = principal_of(&rc) else {
                 return Ok(tool_error(

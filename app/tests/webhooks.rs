@@ -273,6 +273,62 @@ async fn a_renamed_repository_moves_its_links_and_edits_say_whether_it_is_privat
     Ok(())
 }
 
+/// An edit to a repository whose licence GitHub can't name (OpenPDF's SPDX summary, with its licences' texts in the
+/// tree) checks it again in a queued job: reading the licence takes more GitHub calls than the webhook's request may
+/// make (6 Dec 2026: four edits went over its budget).
+#[laravel::test(app = github)]
+async fn an_edit_checks_the_licence_again_in_a_queued_job(app: Application) -> laravel::Result<()> {
+    use base64::Engine;
+    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    let (_, by_id, by_url) = linked().await?;
+    let noassertion = json!({ "key": "other", "spdx_id": "NOASSERTION" });
+    let meta_inf = "openpdf-core/src/main/resources/META-INF";
+    let _github = laravel::http::client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with(
+            "api.github.com/repositories/42/license",
+            json!({
+                "path": "LICENSE.md",
+                "content": b64(include_str!("../src/forge/licences/openpdf-LICENSE.md")),
+                "license": noassertion
+            }),
+        )
+        .with(
+            "api.github.com/repositories/42/git/trees/master?recursive=1",
+            json!({ "truncated": false, "tree": [
+                { "path": "LICENSE.md", "type": "blob", "size": 632 },
+                { "path": format!("{meta_inf}/LGPL-2.1.md"), "type": "blob", "size": 26203 },
+                { "path": format!("{meta_inf}/MPL-2.0.txt"), "type": "blob", "size": 16201 },
+            ] }),
+        )
+        .with(
+            &format!("api.github.com/repositories/42/contents/{meta_inf}/LGPL-2.1.md"),
+            json!({ "content": b64(include_str!("../src/forge/licences/openpdf-LGPL-2.1.md")) }),
+        )
+        .with(
+            &format!("api.github.com/repositories/42/contents/{meta_inf}/MPL-2.0.txt"),
+            json!({ "content": b64(include_str!("../src/forge/licences/openpdf-MPL-2.0.txt")) }),
+        )
+        .with(
+            "api.github.com/repositories/42",
+            json!({
+                "id": 42, "full_name": "acme/web", "private": false, "default_branch": "master", "license": noassertion
+            }),
+        );
+    let edited = json!({
+        "action": "edited", "installation": { "id": 7 },
+        "repository": { "id": 42, "full_name": "acme/web", "private": false },
+    });
+    // Under test a request over its budget answers 500 (`forge::calls`); the queued jobs' calls aren't its own.
+    deliver(&app, "repository", edited).await.assert_ok();
+    for id in [by_id, by_url] {
+        let open_source: bool =
+            db::query!("SELECT open_source FROM projects WHERE id = {id}").scalar().await?.unwrap_or_default();
+        assert!(open_source, "project {id}");
+    }
+    Ok(())
+}
+
 /// A CI build of `project` for `commit`, still receiving, sent by the GitHub Actions run `run`.
 async fn receiving(project_id: i64, commit: &str, run: u64) -> laravel::Result<i64> {
     let project = app::models::Project::find_or_fail(project_id).await?;

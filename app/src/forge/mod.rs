@@ -16,6 +16,7 @@ pub mod licence_choice;
 pub mod licence_parts;
 pub mod link;
 pub mod open_source;
+pub mod open_source_refresh;
 pub mod outbound;
 pub mod pr_comment;
 pub mod reach;
