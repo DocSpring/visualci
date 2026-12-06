@@ -174,6 +174,14 @@ run 1 in all; changed groups' snapshots are charged as usual. A group can be sen
   field by field with Helvetica in place of the font its `/DA` names (keeping the size and colour), and a page PDFBox
   can't draw comes out blank at the page's size while the other pages draw. Either way the render keeps a warning
   (`renders.warning`, one line each) that get_build, get_snapshot and the review UI show with the snapshot (sc-10019).
+  A page asking for more than 20,000 form XObject draws (forms shared across levels of nesting are drawn once per
+  path to them, so a small file can ask for millions) is drawn without the rest, with a warning, rather than running
+  into the timeout. Page text (mutool) gets 30 s, after which the pages have none and the render a warning: MuPDF
+  walks the same draws, and took 160 s on one such page (sc-10424).
+- An encrypted PDF the renderer can't open (a user password, or certificate encryption: `/Adobe.PubSec`) isn't a
+  failure: the render is done with no pages, `encrypted: true` and an `encrypted:` warning the UI explains, and it's
+  compared by its fingerprint: unchanged when that's the same, changed when it isn't. A PDF with only an owner
+  password opens with the empty user password and draws (sc-10424).
 - A render failure is permanent when the PDF itself can't be read or drawn (PDFBox's parse errors, MuPDF's errors, no
   page that draws, over the size limit or the pixel budget): the renderer says so, the render's attempts are used up,
   and later builds sending the PDF fail its snapshot at once. Timeouts, out-of-memory, a full disk or a page that
@@ -599,7 +607,7 @@ re-verify every 90 days; OpenAI's machine-readable list read daily (entries broa
 from any other address a share (500 a day) of one pool per platform for all such addresses (2,000 a day), outside the
 per-address limits. `/status` reports `oauth_registrations_refused_last_hour`, each platform's unverified pool used
 today and the age of OpenAI's list and by a cap on clients that never connected
-(100,000), past which the oldest over a day old are deleted, and a ceiling (150,000) past which the oldest go whatever
+(20,000), past which the oldest over a day old are deleted, and a ceiling (150,000) past which the oldest go whatever
 their age (`VISUALCI_OAUTH_UNUSED_CLIENTS*`); sign-ins are limited to 60 a minute per address; and `/status` reuses its
 numbers for 10 seconds per process (never more than a minute old), and a failure for 2.
 

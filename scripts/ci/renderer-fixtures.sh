@@ -4,7 +4,9 @@
 # `visualci-renderer draw` in the image with no network, as the renderers run. CI's images job runs it on every pull
 # request; locally: scripts/ci/renderer-fixtures.sh <image>.
 #
-# Expectations, one a line: <fixture> draws <pages> <warning substring or ->, or <fixture> fails <error substring>.
+# Expectations, one a line: <fixture> draws <pages> <warning substring or ->, <fixture> fails <error substring>, or
+# <fixture> encrypted (no pages, reported as encrypted with its warning, so the server compares it by its bytes;
+# sc-10424).
 set -euo pipefail
 
 image=${1:?usage: renderer-fixtures.sh <renderer image>}
@@ -19,6 +21,10 @@ da_missing_font.pdf draws 1 naming a font the form doesn't have
 page_2_fails.pdf draws 2 page 2 couldn't be drawn
 no_page_draws.pdf fails no page could be drawn
 not_a_pdf.pdf fails End-of-File
+nested_forms.pdf draws 1 past the 20,000 a page may ask for
+owner_password_only.pdf draws 1 -
+user_password.pdf encrypted
+public_key.pdf encrypted
 LIST
 )
 
@@ -38,7 +44,17 @@ try:
 except (IndexError, ValueError):
     sys.exit(f"{name}: no JSON from the renderer: {os.environ['OUT']!r}")
 problems = []
-if outcome == "draws":
+if outcome == "encrypted":
+    if "error" in got:
+        problems.append(f"failed: {got['error']}")
+    else:
+        if not got.get("encrypted"):
+            problems.append("not reported as encrypted")
+        if got["pages"]:
+            problems.append(f"{len(got['pages'])} pages, expected none")
+        if not any(w.startswith("encrypted:") for w in got.get("warnings", [])):
+            problems.append(f"no encrypted warning: {got.get('warnings')}")
+elif outcome == "draws":
     pages, _, warning = rest.partition(" ")
     if "error" in got:
         problems.append(f"failed: {got['error']}")

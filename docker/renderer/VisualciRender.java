@@ -7,11 +7,15 @@
 //   done again field by field. A field that fails gets Helv (in the form's default resources: PDFBox's AcroForm fixup
 //   puts it there) in place of its font, keeping the size and colour its /DA gives, then the plain fallback
 //   `/Helv 0 Tf 0 g`, and a field that still fails keeps the appearance stream it has, or shows nothing.
+// - A page asking for more than FORM_BUDGET form XObject draws is drawn with the forms past the budget left out, and a
+//   warning saying so, rather than running into the renderer's timeout (sc-10424).
 // - A page that can't be drawn comes out blank, at the size PDFBox would have drawn it, and the other pages are drawn.
 // - Failures are classified by exit code, so the renderer retries only what another attempt could fix: 4 for a PDF
 //   that can't be read (the same on every attempt), 3 for running out of memory, 5 for failing to write a page's PNG
-//   (a full disk, an unwritable directory). Anything else (an unexpected crash, a kill) the renderer treats as
-//   transient.
+//   (a full disk, an unwritable directory), 6 for an encrypted PDF it can't open without a password it doesn't have
+//   (a user password, or certificate encryption; sc-10424). Anything else (an unexpected crash, a kill) the renderer
+//   treats as transient. A PDF with only an owner password opens with the empty user password, as in any viewer, and
+//   draws.
 //
 // Each warning (a form drawn with the fallback, a blank page) goes to stdout as one line starting `visualci-warning: `,
 // which the renderer reports with the render. A document whose form refreshes cleanly and whose pages all draw takes
@@ -35,18 +39,72 @@ import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget;
 import org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm;
 import org.apache.pdfbox.pdmodel.interactive.form.PDField;
 import org.apache.pdfbox.pdmodel.interactive.form.PDTerminalField;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.pdfbox.rendering.PageDrawer;
+import org.apache.pdfbox.rendering.PageDrawerParameters;
 import org.apache.pdfbox.tools.imageio.ImageIOUtil;
 
 public final class VisualciRender {
     static final int OUT_OF_MEMORY = 3;
     static final int UNREADABLE = 4;
     static final int OUTPUT_FAILED = 5;
+    static final int ENCRYPTED = 6;
+
+    /// Form XObject draws on one page, at most. A form is drawn once for every path to it through the forms that draw
+    /// it, so forms shared across a few levels of nesting can ask for millions of draws from a small file: OpenPDF's
+    /// nested form XObject stress test (8 levels of 8 shared forms, 8^8 draws) ran past the 300 s timeout (sc-10424).
+    /// PDFBox takes about 1.5 ms a form draw there (each clips to its bounding box), so 20,000 is about 30 s: real pages
+    /// draw far fewer.
+    static final int FORM_BUDGET = 20_000;
+
+    /// PDFRenderer whose pages stop drawing form XObjects past FORM_BUDGET; `skipped` counts the ones the last page left
+    /// out. A form left out isn't opened, so the forms inside it cost nothing.
+    static final class BudgetedRenderer extends PDFRenderer {
+        long skipped;
+
+        BudgetedRenderer(PDDocument document) {
+            super(document);
+        }
+
+        @Override
+        protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
+            skipped = 0;
+            return new PageDrawer(parameters) {
+                int drawn;
+
+                boolean spend() {
+                    if (drawn >= FORM_BUDGET) {
+                        skipped++;
+                        return false;
+                    }
+                    drawn++;
+                    return true;
+                }
+
+                @Override
+                public void showForm(PDFormXObject form) throws IOException {
+                    if (spend()) {
+                        super.showForm(form);
+                    }
+                }
+
+                @Override
+                public void showTransparencyGroup(PDTransparencyGroup group) throws IOException {
+                    if (spend()) {
+                        super.showTransparencyGroup(group);
+                    }
+                }
+            };
+        }
+    }
     static final String FALLBACK_DA = "/Helv 0 Tf 0 g";
 
     /// Writing a page's PNG failed: a full disk or an unwritable directory, not the PDF.
@@ -101,6 +159,9 @@ public final class VisualciRender {
             } else if (mentions(e, "no space left on device")) {
                 System.err.println("visualci-error: " + describe(e));
                 code = OUTPUT_FAILED;
+            } else if (encrypted(e)) {
+                System.err.println("visualci-error: encrypted: " + describe(e));
+                code = ENCRYPTED;
             } else if (e instanceof Error && !(e instanceof StackOverflowError)) {
                 // Not the PDF's doing as far as we know (a JVM failure): let the renderer try again.
                 System.err.println("visualci-error: " + describe(e));
@@ -121,7 +182,7 @@ public final class VisualciRender {
             for (String warning : refreshForm(document)) {
                 warn(warning);
             }
-            PDFRenderer renderer = new PDFRenderer(document);
+            BudgetedRenderer renderer = new BudgetedRenderer(document);
             renderer.setSubsamplingAllowed(false);
             int pages = document.getNumberOfPages();
             List<String> blank = new ArrayList<>();
@@ -130,6 +191,11 @@ public final class VisualciRender {
                 BufferedImage image;
                 try {
                     image = renderer.renderImageWithDPI(i, dpi, ImageType.RGB);
+                    if (renderer.skipped > 0) {
+                        warn(String.format(Locale.ROOT, "page %d: drawn without %,d of its form XObject draws: past the "
+                                + "%,d a page may ask for (forms shared across levels of nesting are drawn once per path "
+                                + "to them)", i + 1, renderer.skipped, FORM_BUDGET));
+                    }
                 } catch (IOException | RuntimeException | StackOverflowError e) {
                     if (outOfMemory(e)) {
                         throw new OutOfMemoryError(describe(e));
@@ -197,6 +263,19 @@ public final class VisualciRender {
             }
         }
         return mentions(e, "out of memory") || mentions(e, "no more memory");
+    }
+
+    /// Whether this failure is PDFBox refusing an encrypted PDF it can't open: a user password other than the empty one
+    /// (InvalidPasswordException), or certificate encryption (/Adobe.PubSec), which needs a private key ("Provided
+    /// decryption material is not compatible with the document").
+    static boolean encrypted(Throwable e) {
+        int depth = 0;
+        for (Throwable c = e; c != null && depth++ < 32; c = c.getCause()) {
+            if (c instanceof InvalidPasswordException) {
+                return true;
+            }
+        }
+        return mentions(e, "decryption material");
     }
 
     /// Whether the message of this failure or one of its causes contains the text, ignoring case.
