@@ -5,6 +5,7 @@ pub mod baselines;
 pub mod blobs;
 pub mod build_settings;
 pub mod builds;
+pub mod bundle_store;
 pub mod bundles;
 pub mod carried_approvals;
 pub mod changeset;

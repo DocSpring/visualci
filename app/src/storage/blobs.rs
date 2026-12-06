@@ -203,7 +203,17 @@ impl BlobStore {
     pub async fn put(&self, bytes: impl Into<bytes::Bytes>, content_type: &str) -> Result<String> {
         let bytes: bytes::Bytes = bytes.into();
         let sha256 = visualci_core::sha256_hex(&bytes);
-        let url = self.bucket.put_object(Some(&self.credentials), &key(&sha256)?).sign(URL_TTL);
+        self.put_hashed(&sha256, bytes, content_type).await?;
+        Ok(sha256)
+    }
+
+    /// [`Self::put`] for bytes already checked to hash to `sha256` (a bundle's files, each checked as it's unpacked),
+    /// without hashing them again.
+    ///
+    /// # Errors
+    /// When the store can't be reached or refuses.
+    pub async fn put_hashed(&self, sha256: &str, bytes: bytes::Bytes, content_type: &str) -> Result<()> {
+        let url = self.bucket.put_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
         let response = self
             .http
             .put(url)
@@ -215,7 +225,7 @@ impl BlobStore {
         if !response.status().is_success() {
             return Err(error(format!("storing blob {sha256}: HTTP {}", response.status())));
         }
-        Ok(sha256)
+        Ok(())
     }
 
     /// Delete the blob from the store. Deleting one that isn't there succeeds.

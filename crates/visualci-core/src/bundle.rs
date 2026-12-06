@@ -161,6 +161,22 @@ pub fn for_each_file<E>(
     limits: Limits,
     mut f: impl FnMut(&str, Vec<u8>) -> Result<(), E>,
 ) -> Result<(), Result<E, Error>> {
+    for_each_wanted_file(input, limits, |_, _| Ok(Some(())), |name, bytes, ()| f(name, bytes))
+}
+
+/// [`for_each_file`], asking `want` about each file (its path and size, from its header) before its bytes are read:
+/// `Some(t)` reads it and passes `t` on to `f` with its bytes, `None` skips it unread. A caller can take room for the
+/// bytes before they exist (a share of a memory budget), or skip the files it doesn't need. The limits count every
+/// file, read or skipped.
+///
+/// # Errors
+/// As [`for_each_file`]'s, an error from `want` coming back as `Err(Ok(e))` too.
+pub fn for_each_wanted_file<T, E>(
+    input: impl Read,
+    limits: Limits,
+    mut want: impl FnMut(&str, u64) -> Result<Option<T>, E>,
+    mut f: impl FnMut(&str, Vec<u8>, T) -> Result<(), E>,
+) -> Result<(), Result<E, Error>> {
     let mut decoder = zstd::Decoder::new(input).map_err(|e| Err(e.into()))?;
     decoder.window_log_max(WINDOW_LOG_MAX).map_err(|e| Err(e.into()))?;
     let mut archive = tar::Archive::new(decoder);
@@ -187,12 +203,13 @@ pub fn for_each_file<E>(
         if total > limits.max_total_bytes {
             return Err(Err(Error::TooLarge { max: limits.max_total_bytes }));
         }
+        let Some(wanted) = want(&path, size).map_err(Ok)? else { continue };
         let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
         (&mut entry).take(size).read_to_end(&mut bytes).map_err(|e| Err(e.into()))?;
         if bytes.len() as u64 != size {
             return Err(Err(Error::Io(io::Error::new(io::ErrorKind::UnexpectedEof, format!("{path} ends early")))));
         }
-        f(&path, bytes).map_err(Ok)?;
+        f(&path, bytes, wanted).map_err(Ok)?;
     }
     Ok(())
 }
@@ -273,6 +290,38 @@ mod tests {
         })
         .map_err(|e| e.expect_err("f never fails"))?;
         Ok(seen)
+    }
+
+    #[test]
+    fn wanted_files_are_read_and_the_rest_skipped_unread_within_the_limits() {
+        let mut w = Writer::new(Vec::new()).unwrap();
+        w.add("one", b"one").unwrap();
+        w.add("two", b"twotwo").unwrap();
+        w.add("three", b"three").unwrap();
+        let bytes = w.finish().unwrap();
+        let (mut asked, mut read) = (Vec::new(), Vec::new());
+        for_each_wanted_file::<usize, ()>(
+            bytes.as_slice(),
+            ROOMY,
+            |path, size| {
+                asked.push((path.to_string(), size));
+                Ok((path != "two").then_some(asked.len()))
+            },
+            |path, b, n| {
+                read.push((path.to_string(), b, n));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(asked, vec![("one".into(), 3), ("two".into(), 6), ("three".into(), 5)]);
+        assert_eq!(read, vec![("one".into(), b"one".to_vec(), 1), ("three".into(), b"three".to_vec(), 3)]);
+        // A skipped file still counts toward the total.
+        let tight = Limits { max_total_bytes: 10, ..ROOMY };
+        let err =
+            for_each_wanted_file::<(), ()>(bytes.as_slice(), tight, |_, _| Ok(None), |_, _, ()| Ok(())).unwrap_err();
+        assert!(matches!(err, Err(Error::TooLarge { max: 10 })), "{err:?}");
+        let stopped = for_each_wanted_file::<(), _>(bytes.as_slice(), ROOMY, |_, _| Err("stop"), |_, _, ()| Ok(()));
+        assert!(matches!(stopped, Err(Ok("stop"))));
     }
 
     #[test]
