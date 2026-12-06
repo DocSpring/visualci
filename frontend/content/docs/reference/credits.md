@@ -56,9 +56,7 @@ project's credits. If a repository's licence changes, the project uses the plan'
 billing page says so. Only a project linked to a public repository can be public, so if its repository goes private,
 the project is made private too.
 
-A large open source project that needs more can ask us (reply to any VisualCI email): we can raise its
-organization's monthly credits until a date. The billing page then shows the raised allowance and when it ends, and
-the organization's admins get an email a week before. After that date it's back to the plan's credits.
+A large open source project that needs more can ask us (reply to any VisualCI email), and we can raise its limit.
 
 ## Credit packs
 
