@@ -3,14 +3,14 @@
 //! Foundation, either version 2.1 of the License, or (at your option) any later version", with the licence's text in
 //! LICENSE-LGPL-2.1.txt beside it). GitHub says NOASSERTION for such a file, and it isn't any licence word for word.
 //!
-//! It counts as that GNU licence when the notice's grant is the FSF's own wording ([`grant`]) and the repository's
-//! root has the licence's text word for word ([`resolve`]). Other sentences in the notice aren't read: the GNU
-//! licences forbid further restrictions (GPL-2.0 section 6, LGPL-2.1 section 10, GPL-3.0 and AGPL-3.0 section 7 let a
-//! recipient remove them), so a restriction written beside the grant can't take it back.
+//! It counts as that GNU licence when the notice grants it in the FSF's own words ([`grant`]) and a file in the
+//! repository's root is the licence's terms word for word ([`same_terms`]). Other sentences in the notice aren't read:
+//! the GNU licences forbid further restrictions (GPL-2.0 section 6, LGPL-2.1 section 10, GPL-3.0 and AGPL-3.0 section 7
+//! let a recipient remove them), so a restriction written beside the grant can't take it back.
 
 use std::sync::LazyLock;
 
-use super::open_source::{LicenceFile, detect};
+use super::open_source::LicenceFile;
 
 /// The GNU licence a notice grants: its SPDX id (`LGPL-2.1-or-later`), and the licence whose text goes with it
 /// (`LGPL-2.1`).
@@ -20,23 +20,24 @@ pub struct Grant {
     pub text_of: &'static str,
 }
 
-/// The grant in a notice's text, in the FSF's wording (any case, punctuation and line breaks): "under the terms of
-/// the GNU [Lesser|Affero] General Public License [as published by the Free Software Foundation], [either] version N
-/// of the License[, or (at your option) any later version]". `None` when there's none, or two that differ.
+/// The grant in a notice's text, in the FSF's wording (any case, punctuation and line breaks): "you can redistribute
+/// it and/or modify it under the terms of the GNU [Lesser|Affero] General Public License [as published by the Free
+/// Software Foundation], [either] version N of the License[, or (at your option) any later version]", or "... version
+/// N as published by the Free Software Foundation". `None` when there's none, two that differ, or the file is a GNU
+/// licence's own text (its appendix has a sample notice, which grants nothing).
 #[must_use]
 pub fn grant(text: &str) -> Option<Grant> {
     static GRANT: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
-            r"under the terms of the gnu (?P<family>lesser |affero )?general public license (?:as published by the free software foundation )?(?:either )?version (?P<version>\d(?: \d)?) of the license(?P<later> or at your option any later version)?",
+            r"you can redistribute it and or modify it under the terms of the gnu (?P<family>lesser |affero )?general public license (?:as published by the free software foundation )?(?:either )?version (?P<version>\d(?: \d)?)(?: of the license(?P<later> or at your option any later version)?| as published by the free software foundation)",
         )
         .expect("a valid pattern")
     });
-    let words = text
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let words = words(text);
+    if words.windows(END.len()).any(|w| w == END) || words.windows(START.len()).any(|w| w == START) {
+        return None;
+    }
+    let words = words.join(" ");
     let mut found: Option<Grant> = None;
     for c in GRANT.captures_iter(&words) {
         let text_of = match (c.name("family").map(|m| m.as_str().trim()), &c["version"]) {
@@ -57,16 +58,53 @@ pub fn grant(text: &str) -> Option<Grant> {
     found
 }
 
+/// Where a GNU licence's terms start: after its title, copyright line and the FSF's address (which differ between
+/// copies), at "Everyone is permitted to copy and distribute verbatim copies".
+const START: [&str; 3] = ["everyone", "is", "permitted"];
+/// Where they end; after it come the "How to Apply These Terms" appendix, whose examples and links differ between
+/// copies. LGPL-3.0 has no such line: its terms end where SPDX's copy goes on with GPL-3.0's text ([`GPL3`]).
+const END: [&str; 5] = ["end", "of", "terms", "and", "conditions"];
+const GPL3: [&str; 9] = ["gnu", "general", "public", "license", "version", "3", "29", "june", "2007"];
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+fn find(words: &[String], pattern: &[&str], from: usize) -> Option<usize> {
+    words.get(from..)?.windows(pattern.len()).position(|w| w == pattern).map(|at| at + from)
+}
+
+/// A GNU licence's terms in a text, as words: from [`START`] to [`END`] inclusive (LGPL-3.0: to the end, or to where
+/// GPL-3.0's text starts).
+fn terms(text: &str, text_of: &str) -> Option<Vec<String>> {
+    let mut w = words(text);
+    let start = find(&w, &START, 0)?;
+    let end = if text_of == "LGPL-3.0" {
+        find(&w, &GPL3, start).unwrap_or(w.len())
+    } else {
+        find(&w, &END, start)? + END.len()
+    };
+    w.truncate(end);
+    Some(w.split_off(start))
+}
+
+/// Whether a file is the GNU licence `text_of`'s terms word for word, as SPDX has them ([`terms`]: the title,
+/// copyright and address above them and the appendix below may differ).
+#[must_use]
+pub fn same_terms(file: &str, text_of: &str) -> bool {
+    let Some(licence) = spdx::license_id(&format!("{text_of}-only")) else { return false };
+    match (terms(file, text_of), terms(licence.text(), text_of)) {
+        (Some(file), Some(licence)) => file == licence,
+        _ => false,
+    }
+}
+
 /// The licence a notice file grants, and the file beside it that is that licence's text word for word: `None` when
-/// the notice has no grant ([`grant`]) or none of `beside` is its text. Blocking (it reads each file beside it).
+/// the notice has no grant ([`grant`]) or none of `beside` is its terms ([`same_terms`]).
 #[must_use]
 pub fn resolve(notice: &str, beside: &[LicenceFile]) -> Option<(Grant, String)> {
     let grant = grant(notice)?;
-    let text = beside.iter().find(|f| {
-        detect(&f.text).is_some_and(|d| {
-            d.exact && d.id.strip_prefix(grant.text_of).is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
-        })
-    })?;
+    let text = beside.iter().find(|f| same_terms(&f.text, grant.text_of))?;
     Some((grant, text.path.clone()))
 }
 
@@ -91,13 +129,34 @@ mod tests {
     }
 
     #[test]
+    fn a_gnu_licence_is_its_terms_whatever_its_header_and_appendix() {
+        assert!(same_terms(include_str!("licences/openhtmltopdf-LICENSE-LGPL-2.1.txt"), "LGPL-2.1"));
+        // LGPL-3.0 alone, as projects ship it; SPDX's copy goes on with GPL-3.0's text.
+        assert!(same_terms(include_str!("licences/openhtmltopdf-LICENSE-LGPL-3.txt"), "LGPL-3.0"));
+        for id in ["GPL-2.0", "GPL-3.0", "LGPL-2.1", "LGPL-3.0", "AGPL-3.0"] {
+            assert!(same_terms(spdx_text(&format!("{id}-only")), id), "{id}");
+        }
+        assert!(!same_terms(include_str!("licences/openhtmltopdf-LICENSE-LGPL-2.1.txt"), "LGPL-3.0"));
+        // A changed term isn't the licence.
+        let changed = include_str!("licences/openhtmltopdf-LICENSE-LGPL-2.1.txt").replacen(
+            "You may charge a fee",
+            "You may not charge a fee",
+            1,
+        );
+        assert!(!same_terms(&changed, "LGPL-2.1"));
+        // A GNU licence's own text grants nothing by its appendix's sample notice.
+        assert_eq!(grant(spdx_text("GPL-3.0-only")), None);
+    }
+
+    #[test]
     fn openhtmltopdfs_notice_grants_lgpl_2_1_or_later() {
         let notice = include_str!("licences/openhtmltopdf-LICENSE");
         let g = grant(notice).unwrap();
         assert_eq!(g, Grant { id: "LGPL-2.1-or-later".into(), text_of: "LGPL-2.1" });
+        // The repository's own copies, which differ from SPDX's in their headers and appendices.
         let beside = [
-            file("LICENSE-LGPL-3.txt", spdx_text("LGPL-3.0-only")),
-            file("LICENSE-LGPL-2.1.txt", spdx_text("LGPL-2.1-only")),
+            file("LICENSE-LGPL-3.txt", include_str!("licences/openhtmltopdf-LICENSE-LGPL-3.txt")),
+            file("LICENSE-LGPL-2.1.txt", include_str!("licences/openhtmltopdf-LICENSE-LGPL-2.1.txt")),
         ];
         let (g, via) = resolve(notice, &beside).unwrap();
         assert_eq!((g.id.as_str(), via.as_str()), ("LGPL-2.1-or-later", "LICENSE-LGPL-2.1.txt"));
@@ -109,6 +168,14 @@ mod tests {
     #[test]
     fn the_fsf_wordings_name_their_licences() {
         let notice = |s: &str| format!("This program is free software: you can redistribute it and/or modify it {s}.");
+        // Someone else's code under a GNU licence, or a negation, isn't the FSF's grant.
+        assert_eq!(
+            grant(
+                "This project is proprietary. It bundles libfoo, distributed under the terms of the GNU Lesser General \
+                 Public License, version 2.1 of the License, or (at your option) any later version."
+            ),
+            None
+        );
         let id = |s: &str| grant(&notice(s)).map(|g| g.id);
         assert_eq!(
             id("under the terms of the GNU General Public License as published by the Free Software Foundation, \
@@ -127,6 +194,12 @@ mod tests {
                 Foundation, version 3 of the License")
             .as_deref(),
             Some("AGPL-3.0-only")
+        );
+        assert_eq!(
+            id("under the terms of the GNU General Public License version 2 as published by the Free Software \
+                Foundation")
+            .as_deref(),
+            Some("GPL-2.0-only")
         );
         // A version the GNU licences don't have, another licence's words, or two different grants: none.
         assert_eq!(id("under the terms of the GNU Lesser General Public License, version 2 of the License"), None);

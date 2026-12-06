@@ -441,7 +441,7 @@ pub async fn licence_file(token: &str, repo: &str) -> laravel::Result<Option<(St
 }
 
 /// The other files in a repository's root that may be a licence's text ([`super::gnu_notice::may_be_licence`]), at
-/// most six of up to 200 KB each, without `except` (the licence file GitHub found): a GNU notice's licence text.
+/// most six of up to 200 KB each (those named like a GNU licence first), without `except` (the licence file GitHub found): a GNU notice's licence text.
 ///
 /// # Errors
 /// When GitHub can't be reached or refuses.
@@ -452,14 +452,19 @@ pub async fn root_licence_files(
 ) -> laravel::Result<Vec<super::open_source::LicenceFile>> {
     use base64::Engine;
     let Some(Value::Array(root)) = get(token, &format!("{repo}/contents")).await? else { return Ok(Vec::new()) };
-    let names: Vec<String> = root
+    let mut names: Vec<String> = root
         .iter()
         .filter(|f| f["type"] == "file" && f["size"].as_u64().is_some_and(|s| s <= 200_000))
         .filter_map(|f| f["name"].as_str())
         .filter(|n| *n != except && super::gnu_notice::may_be_licence(n))
-        .take(6)
         .map(str::to_string)
         .collect();
+    // Names that look like a GNU licence's text first (LICENSE-LGPL-2.1.txt, COPYING), then the rest.
+    names.sort_by_key(|n| {
+        let n = n.to_lowercase();
+        !(n.contains("gpl") || n.starts_with("copying"))
+    });
+    names.truncate(6);
     let mut files = Vec::new();
     for name in names {
         let path: String = name

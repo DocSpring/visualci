@@ -164,3 +164,30 @@ fn bsd_4_clause_is_not_open_source() {
     assert!(!osi("BSD-3-Clause-Clear"));
     assert!(osi("BSD-3-Clause") && osi("Apache-2.0") && osi("ISC"));
 }
+
+/// openhtmltopdf's LICENSE is a notice granting LGPL-2.1-or-later, with the licence's text beside it: open source.
+#[test]
+fn a_gnu_notice_with_its_licence_beside_it_is_open_source() {
+    let noassertion = json!({ "private": false, "license": { "key": "other", "spdx_id": "NOASSERTION" } });
+    let notice = LicenceFile { path: "LICENSE".into(), text: include_str!("licences/openhtmltopdf-LICENSE").into() };
+    let beside = [
+        LicenceFile {
+            path: "LICENSE-LGPL-2.1.txt".into(),
+            text: include_str!("licences/openhtmltopdf-LICENSE-LGPL-2.1.txt").into(),
+        },
+        LicenceFile {
+            path: "LICENSE-LGPL-3.txt".into(),
+            text: include_str!("licences/openhtmltopdf-LICENSE-LGPL-3.txt").into(),
+        },
+    ];
+    let read = notice.read_with(&beside).expect("the licence texts load");
+    let s = Status::of(&noassertion, Some(&read));
+    assert!(s.open_source, "{s:?}");
+    assert_eq!(
+        s.note,
+        "Public, LGPL-2.1-or-later, read from the GNU notice in LICENSE, with its text in LICENSE-LGPL-2.1.txt."
+    );
+    // The notice alone isn't a licence.
+    let s = Status::of(&noassertion, Some(&notice.read().expect("the licence texts load")));
+    assert!(!s.open_source, "{s:?}");
+}
