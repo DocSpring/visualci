@@ -15,8 +15,8 @@ fn app_key() -> &'static str {
     static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     KEY.get_or_init(|| {
         use base64::Engine;
-        use rsa::pkcs1::EncodeRsaPrivateKey;
-        let key = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).expect("a key");
+        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
+        let key = rsa::PrivateKey::generate();
         let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
         base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
     })

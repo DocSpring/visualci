@@ -44,8 +44,10 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
-# app/'s tests generate an RSA key, which is slow unoptimised
-[profile.dev.package.num-bigint-dig]
+# app/'s tests generate an RSA key, which is slow unoptimised (about 1.8 s against 0.2 s)
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+[profile.dev.package.crypto-primes]
 opt-level = 3
 [profile.dev.package.rsa]
 opt-level = 3
