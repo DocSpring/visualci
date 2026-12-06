@@ -16,6 +16,21 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "merge-pr.sh")
 PR = "7"
 
 FLEETLAYER = """#!/usr/bin/env bash
+if [ "$1" = me ]; then
+  # Like the real one: outside a session it answers with the caller "-". Asked again (from inside the lease), it
+  # names another session, so a test sees which answer the held run used.
+  a="visualci ci@n"
+  [ -f "$HOME/no-session" ] && a="-@n"
+  [ -f "$HOME/asked" ] && a="later@n"
+  touch "$HOME/asked"
+  printf '{\\n  "node": "n",\\n  "address": "%s",\\n  "me": {\\n    "address": "%s"\\n  }\\n}\\n' "$a" "$a"
+  exit 0
+fi
+if [ "$1" = subscribe ]; then
+  printf '[%s]' "$@" >> "$HOME/subscriptions"; echo >> "$HOME/subscriptions"
+  [ -f "$HOME/no-subscribe" ] && exit 1
+  exit 0
+fi
 if [ "$1 $2" = "lease run" ]; then
   while [ "$1" != "--" ]; do shift; done
   shift
@@ -35,10 +50,6 @@ case "$*" in
   *) echo "BLOCKED 0000" ;;
 esac
 """
-
-
-def git(cwd, *args):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
 class HoldingAPullRequest(unittest.TestCase):
@@ -147,6 +158,41 @@ class HoldingAPullRequest(unittest.TestCase):
         self.start_holder()
         self.assertIn(f"removing the leftover lock files of run {other.pid}", self.output)
         self.assertIn("released", self.run_script("--release").stdout)
+
+    def test_the_holder_subscribes_the_session_that_started_it(self):
+        self.start_holder()
+        with open(os.path.join(self.tmp.name, "subscriptions")) as f:
+            self.assertIn("[--target][visualci ci@n]", f.read())
+        self.assertIn("released", self.run_script("--release").stdout)
+
+    def test_a_run_that_cant_tell_its_session_doesnt_queue(self):
+        open(os.path.join(self.tmp.name, "no-session"), "w").close()
+        run = self.run_script()
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("can't tell which Fleetlayer session", run.stdout)
+        self.assertFalse(os.path.exists(self.fifo), "it took the lock anyway")
+
+    def test_a_failed_subscribe_gives_the_lock_back_before_pushing(self):
+        # main moves on, so a run that went ahead would rebase feat and push it
+        for args in (
+            ["checkout", "-q", "main"],
+            ["commit", "-q", "--allow-empty", "-m", "main moves"],
+            ["push", "-q", "origin", "HEAD:main"],
+            ["checkout", "-q", "feat"],
+        ):
+            subprocess.run(["git", *args], cwd=self.work, check=True, env=self.env, capture_output=True)
+        before = self.origin_head("feat")
+        open(os.path.join(self.tmp.name, "no-subscribe"), "w").close()
+        run = self.run_script()
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("couldn't subscribe visualci ci@n", run.stdout)
+        self.assertEqual(self.origin_head("feat"), before, "it pushed anyway")
+
+    def origin_head(self, branch):
+        return subprocess.run(
+            ["git", "ls-remote", "origin", f"refs/heads/{branch}"], cwd=self.work, env=self.env,
+            capture_output=True, text=True, check=True,
+        ).stdout.split()[0]
 
     def build_waits_for_review(self):
         open(os.path.join(self.tmp.name, "waiting"), "w").close()
