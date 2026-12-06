@@ -56,40 +56,51 @@ const MAX_HOPS: usize = 50;
 
 /// The heads whose files differ from the base's but that compare the same as it: the newest build found each the same
 /// as its baseline, and that baseline the same as its own, and so on back to the base's version (a pixel or two within
-/// the threshold, which a build doesn't count as a change). A chain that reaches a version some build found changed is
-/// a change the pull request makes, approved or not.
+/// the threshold, which a build doesn't count as a change). Only a comparison that found every page unchanged counts:
+/// a page accepted as a variant or ignored, by a reviewer or by an ignore rule, is a change the pull request makes, and
+/// so is a chain that reaches a version some build found changed, approved or not. Like the builds themselves, a chain
+/// of steps each within the threshold counts as the same, however far its ends drift apart.
 async fn same_as_base(
     base: &HashMap<(String, String), Snapshot>,
     head: &HashMap<(String, String), Snapshot>,
 ) -> laravel::Result<HashSet<(String, String)>> {
-    let same_state = |s: &Snapshot| matches!(s.state.as_str(), "unchanged" | "ignored");
     let mut same = HashSet::new();
-    // Each such head's key and the baseline it was compared with.
+    // Each head that differs from the base, and the row to look at next: the head itself, then its baselines.
     let mut next: Vec<((String, String), i64)> = head
         .iter()
-        .filter(|(k, h)| same_state(h) && base.get(*k).is_some_and(|b| b.source_fingerprint != h.source_fingerprint))
-        .filter_map(|(k, h)| h.base_snapshot_id.map(|id| (k.clone(), id)))
+        .filter(|(k, h)| {
+            h.state == "unchanged" && base.get(*k).is_some_and(|b| b.source_fingerprint != h.source_fingerprint)
+        })
+        .map(|(k, h)| (k.clone(), h.id))
         .collect();
-    for _ in 0..MAX_HOPS {
+    for hop in 0..=MAX_HOPS {
         if next.is_empty() {
             break;
         }
-        let mut found: HashMap<i64, Snapshot> = HashMap::new();
         let ids: Vec<i64> = next.iter().map(|(_, id)| *id).collect();
+        let mut rows: HashMap<i64, (String, Option<i64>, bool)> = HashMap::new();
         for chunk in ids.chunks(10_000) {
-            for s in Snapshot::query().filter(Snapshot::id.is_in(chunk.to_vec())).get().await? {
-                found.insert(s.id, s);
+            let found = db::query!(
+                "SELECT s.id, s.source_fingerprint, s.base_snapshot_id, s.state = 'unchanged' AND NOT EXISTS \
+                   (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id AND p.state NOT IN ('unchanged', 'within_threshold')) AS same \
+                 FROM snapshots s WHERE s.id IN ({...chunk})"
+            )
+            .select()
+            .await?;
+            for r in found {
+                rows.insert(
+                    r.try_get("id")?,
+                    (r.try_get("source_fingerprint")?, r.try_get("base_snapshot_id")?, r.try_get("same")?),
+                );
             }
         }
         let mut further = Vec::new();
         for (key, id) in next {
-            let (Some(b), Some(s)) = (base.get(&key), found.get(&id)) else { continue };
-            if s.id == b.id || s.source_fingerprint == b.source_fingerprint {
+            let (Some(b), Some((fingerprint, up, unchanged))) = (base.get(&key), rows.get(&id)) else { continue };
+            if hop > 0 && (id == b.id || *fingerprint == b.source_fingerprint) {
                 same.insert(key);
-            } else if same_state(s)
-                && let Some(up) = s.base_snapshot_id
-            {
-                further.push((key, up));
+            } else if *unchanged && let Some(up) = up {
+                further.push((key, *up));
             }
         }
         next = further;
