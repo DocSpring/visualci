@@ -26,6 +26,12 @@ fn a_licence_file_of_two_osi_licences_one_after_another_is_open_source() {
     let bsd = &CANVAS[CANVAS.find("Copyright 2015").unwrap()..];
     assert_eq!(parts(&format!("{mit}\n\n{bsd}")), Some(vec!["MIT", "BSD-3-Clause"]));
     assert_eq!(parts(&format!("{mit}\n***\n\n{mit}")), Some(vec!["MIT", "MIT"]));
+    // Long notices above a later part: the window is counted from where they end.
+    let notices = "Copyright 2015-2026 The Chromium Authors and Many Other Kind People\n".repeat(8);
+    assert_eq!(
+        parts(&CANVAS.replacen("Copyright 2015 The Chromium Authors\n", &notices, 1)),
+        Some(vec!["MIT", "BSD-3-Clause"])
+    );
     // A BSD licence alone, its holder named in its clauses as Chromium's is.
     assert_eq!(parts(bsd), Some(vec!["BSD-3-Clause"]));
     assert_eq!(status(bsd).note, "Public, BSD-3-Clause, read from LICENSE.");
@@ -38,6 +44,13 @@ fn a_licence_file_of_two_osi_licences_one_after_another_is_open_source() {
 
 /// Words anywhere that aren't the licences, their notices, separators or a plain heading could restrict them: the file
 /// doesn't count.
+/// The canvas file with its heading replaced.
+fn heading_as(heading: &str) -> String {
+    let from = CANVAS.find("src/svg_doc").unwrap();
+    let to = CANVAS.find("license:").unwrap() + "license:".len();
+    format!("{}{heading}{}", &CANVAS[..from], &CANVAS[to..])
+}
+
 #[test]
 fn anything_else_in_the_file_and_it_doesnt_count() {
     let changed = [
@@ -85,6 +98,29 @@ fn anything_else_in_the_file_and_it_doesnt_count() {
             1,
         ),
         CANVAS.replacen("---\n", "---\n\u{1f6ab}\u{1f4b0}\n\n", 1),
+        // The second review (6 Dec 2026): terms shaped as paths, headings and names in words neither list had,
+        // a heading of another shape, capitalised prose and a sentence where the holder is named, and a disclaimer
+        // naming someone other than the copyright holder.
+        heading_as("only-for-students/x.png is an icon, used under the Chromium license:"),
+        heading_as("Not/for/commercial/use is an icon, used under the Chromium license:"),
+        heading_as("src/a.png is noncommercial.only, used under the Chromium license:"),
+        heading_as("src/a.png needs payment on redistribution, used under the Chromium license:"),
+        heading_as(
+            "src/a.png is an icon (redistribution needs written consent of Acme), used under the Chromium license:",
+        ),
+        heading_as("src/a.png is an icon, used under the Acme Proprietary Evaluation license:"),
+        CANVAS.replacen(
+            "Neither the name of Google LLC",
+            "Neither the name of Acme Demanding Payment On Each Redistribution",
+            1,
+        ),
+        CANVAS.replacen(
+            "Neither the name of Google LLC",
+            "Neither the name of Acme. Redistribution Needs Written Consent.",
+            1,
+        ),
+        CANVAS.replacen("PROVIDED BY THE COPYRIGHT HOLDERS", "PROVIDED BY ACME AGAINST PAYMENT", 1),
+        CANVAS.replacen("SHALL THE COPYRIGHT\nOWNER", "SHALL ACME, STUDENTS AND CHARITIES. OTHERS OWE PAYMENT", 1),
         // Struck-out text.
         CANVAS.replacen("---", "~~ Redistribution is permitted ~~\n\n---", 1),
     ];
@@ -99,6 +135,7 @@ fn anything_else_in_the_file_and_it_doesnt_count() {
     let started = std::time::Instant::now();
     assert_eq!(parts(&format!("{mit}\n").repeat(200)), None);
     assert_eq!(parts(&format!("{mit}\n{}", "x\n".repeat(100_000))), None);
+    assert_eq!(parts(&format!("{mit}\n{}\n", "x ".repeat(115_000))), None);
     assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
     // A holder's place in a licence that isn't BSD isn't free.
     assert_eq!(parts(&CANVAS.replacen("AUTHORS OR COPYRIGHT HOLDERS", "ACME OR CONTRIBUTORS", 1)), None);
