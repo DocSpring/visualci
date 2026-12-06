@@ -20,7 +20,7 @@
 
 use std::sync::LazyLock;
 
-use super::open_source::{LicenceFile, TERMS, without_notices, words};
+use super::open_source::{LicenceFile, TERMS, copyright_notice, without_notices, words};
 
 /// Markers of struck-out or hidden text, as [`super::open_source::detect`] refuses them.
 const HIDDEN: [&str; 5] = ["~", "<del", "<s>", "<strike", "<!--"];
@@ -87,6 +87,16 @@ const PROSE: &[&str] = &[
     "trial",
     "demanding",
     "demand",
+    "banned",
+    "ban",
+    "bans",
+    "in",
+    "outside",
+    "else",
+    "rights",
+    "reserved",
+    "unlicensed",
+    "only",
 ];
 
 /// One word of a licence's text, or a place a BSD licence names its copyright holder: by name in "Neither the name of
@@ -145,23 +155,33 @@ fn tokens(words: &[String], bsd: bool) -> Vec<Token> {
     out
 }
 
-/// A word of a file, lowercased, and as written when its line is plain ASCII; whether a full stop ends it.
+/// A word of a file, lowercased, and as written when its line is plain ASCII, with what follows it on its line before
+/// the next word (spaces set aside).
 struct Word {
     lower: String,
     written: Option<String>,
-    stop: bool,
+    after: String,
     line: usize,
 }
 
-/// A word that may be part of a holder's name: plain ASCII, capitalised unless a connector ("of", "the"), neither one
-/// of the terms nor a word of prose, and no full stop after it but an abbreviation's or an initial's: a name, not a
-/// sentence.
+/// A word that may be part of a holder's name: plain ASCII, capitalised unless a connector ("of", "the"), and neither
+/// one of the terms nor a word of prose.
 fn name_word(word: &Word) -> bool {
     let Some(written) = &word.written else { return false };
     let w = word.lower.as_str();
     let capitalised = written.chars().next().is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
-    let stop = word.stop && w.len() > 1 && !ABBREVIATIONS.contains(&w);
-    (capitalised || CONNECTORS.contains(&w)) && !TERMS.contains(&w) && !PROSE.contains(&w) && !stop
+    (capitalised || CONNECTORS.contains(&w)) && !TERMS.contains(&w) && !PROSE.contains(&w)
+}
+
+/// What may come between a name's words: nothing but a space, or `,` `&` `'` `-`, or an initial's full stop
+/// ("John Q. Public"). Anything else (`;`, `!`, `(`, a full stop after a word) starts a sentence.
+fn joins_name(word: &Word) -> bool {
+    matches!(word.after.as_str(), "" | "," | "&" | "'" | "-") || (word.after == "." && word.lower.len() == 1)
+}
+
+/// What may end a name: what may join one, or an abbreviation's full stop ("Google Inc.").
+fn ends_name(word: &Word) -> bool {
+    joins_name(word) || (word.after == "." && ABBREVIATIONS.contains(&word.lower.as_str()))
 }
 
 /// Where in `file` a licence's `tokens` can end, matched from its start: each word the same, and a holder's place taken
@@ -177,15 +197,22 @@ fn ends(tokens: &[Token], file: &[Word]) -> Vec<usize> {
                         next.push(j + 1);
                     }
                 }
-                Token::Holder | Token::Owner => {
-                    let (fits, most): (fn(&Word) -> bool, usize) = if *token == Token::Holder {
-                        (name_word, HOLDER_WORDS)
-                    } else {
-                        (|f| OWNER.contains(&f.lower.as_str()), 3)
-                    };
-                    for k in 1..=most {
+                Token::Holder => {
+                    // A name on one line, its words joined as a name's are.
+                    for k in 1..=HOLDER_WORDS {
+                        let Some(f) = file.get(j + k - 1) else { break };
+                        if !name_word(f) || (k > 1 && (f.line != file[j].line || !joins_name(&file[j + k - 2]))) {
+                            break;
+                        }
+                        if ends_name(f) {
+                            next.push(j + k);
+                        }
+                    }
+                }
+                Token::Owner => {
+                    for k in 1..=3 {
                         match file.get(j + k - 1) {
-                            Some(f) if fits(f) => next.push(j + k),
+                            Some(f) if OWNER.contains(&f.lower.as_str()) => next.push(j + k),
                             _ => break,
                         }
                     }
@@ -205,8 +232,8 @@ fn ends(tokens: &[Token], file: &[Word]) -> Vec<usize> {
 /// A heading above a part after the first that says which files it covers, in plain ASCII, of one shape: paths (with
 /// `/` or an extension), "is" or "are", up to six words of what they are, perhaps a path in brackets, then "used under
 /// the <Name> license:" (or "licensed", "distributed", "released"), the name capitalised. None of its words, the paths'
-/// included, is one of the terms or of [`PROSE`].
-fn heading(paragraph: &str) -> bool {
+/// included, is one of the terms or of [`PROSE`]. The name's words, when it's one.
+fn heading(paragraph: &str) -> Option<Vec<String>> {
     static SHAPE: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
             r"^(?P<paths>[\w./\-]+(?:,? (?:and )?[\w./\-]+)*) (?:is|are) (?P<what>[A-Za-z0-9' \-]{1,60}?)(?: \((?P<inner>[\w./\-]+)\))?,? (?:used|licensed|distributed|released) under the (?P<name>[A-Za-z0-9 .\-]{1,40}?) licen[cs]e:$",
@@ -217,10 +244,10 @@ fn heading(paragraph: &str) -> bool {
         regex::Regex::new(r"^[\w.\-]*(?:/[\w.\-]+)+$|^[\w\-]+\.[A-Za-z0-9]{1,5}$").expect("a valid pattern")
     });
     if !paragraph.is_ascii() {
-        return false;
+        return None;
     }
     let flat = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
-    let Some(c) = SHAPE.captures(&flat) else { return false };
+    let c = SHAPE.captures(&flat)?;
     let paths: Vec<&str> = c["paths"]
         .split([',', ' '])
         .filter(|p| !p.is_empty() && *p != "and")
@@ -228,12 +255,13 @@ fn heading(paragraph: &str) -> bool {
         .collect();
     let (what, name) = (words(&c["what"]), &c["name"]);
     let plain = |w: &String| !TERMS.contains(&w.as_str()) && !PROSE.contains(&w.as_str());
-    paths.iter().all(|p| PATH.is_match(p) && words(p).iter().all(plain))
+    let fits = paths.iter().all(|p| PATH.is_match(p) && words(p).iter().all(plain))
         && what.len() <= 6
         && what.iter().all(plain)
         && name.split(' ').count() <= 4
         && name.split(' ').all(|w| w.starts_with(|ch: char| ch.is_ascii_uppercase()))
-        && words(name).iter().all(plain)
+        && words(name).iter().all(plain);
+    fits.then(|| words(name))
 }
 
 /// A line that only separates: `---`, `***`, `===`, `___`.
@@ -265,10 +293,22 @@ pub fn parts(text: &str) -> Option<Vec<&'static str>> {
             break;
         }
         let paragraph = rest.split("\n\n").next().unwrap_or_default();
-        if !found.is_empty() && heading(paragraph) {
+        let named = if found.is_empty() { None } else { heading(paragraph) };
+        if named.is_some() {
             rest = rest[paragraph.len()..].trim_start_matches('\n');
         }
         let (id, after) = longest_at(rest)?;
+        // The licence a heading names is the one under it, by its own name or its copyright holder's ("Copyright 2015
+        // The Chromium Authors" under "used under the Chromium license:"), never another.
+        if let Some(name) = named {
+            let licence = spdx::license_id(id)?;
+            let part = &rest[..rest.len() - after.len()];
+            let mut known = words(&format!("{} {}", licence.name, licence.full_name));
+            known.extend(part.lines().take(20).filter(|l| copyright_notice(l)).flat_map(words));
+            if !name.iter().all(|w| known.contains(w)) {
+                return None;
+            }
+        }
         found.push(id);
         rest = after;
     }
@@ -305,8 +345,9 @@ fn longest_at(text: &str) -> Option<(&'static str, &str)> {
             let (lower, written) = (words(line), written_words(line));
             let plain = line.is_ascii() && written.len() == lower.len();
             for (i, w) in lower.into_iter().enumerate() {
-                let (written, stop) = if plain { (Some(written[i].0.clone()), written[i].1) } else { (None, false) };
-                file.push(Word { lower: w, written, stop, line: n });
+                let (written, after) =
+                    if plain { (Some(written[i].0.clone()), written[i].1.clone()) } else { (None, String::new()) };
+                file.push(Word { lower: w, written, after, line: n });
             }
         }
         let mut candidates = ends(&licence.tokens, &file);
@@ -339,20 +380,29 @@ fn notices_end(text: &str, id: spdx::LicenseId) -> Option<(usize, String)> {
     (!body.is_empty() && text.get(start..).is_some_and(|t| t.starts_with(&body))).then_some((start, body))
 }
 
-/// A line's words as written, split as [`words`] splits them, each with whether a full stop follows it.
-fn written_words(line: &str) -> Vec<(String, bool)> {
+/// A line's words as written, split as [`words`] splits them, each with what follows it before the next word, spaces
+/// set aside.
+fn written_words(line: &str) -> Vec<(String, String)> {
     static MARKER: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"^\s*(\d{1,2}[.)]|[*\-•]|\(([a-z]|[ivx]{1,4}|\d{1,2})\))\s+").expect("a valid pattern")
     });
     let line = MARKER.replace(line, "");
-    let mut out = Vec::new();
+    let mut out: Vec<(String, String)> = Vec::new();
     let mut word = String::new();
-    for c in line.chars().chain([' ']) {
+    for c in line.chars() {
         if c.is_alphanumeric() {
             word.push(c);
-        } else if !word.is_empty() {
-            out.push((std::mem::take(&mut word), c == '.'));
+            continue;
         }
+        if !word.is_empty() {
+            out.push((std::mem::take(&mut word), String::new()));
+        }
+        if let Some(last) = out.last_mut().filter(|_| !c.is_whitespace()) {
+            last.1.push(c);
+        }
+    }
+    if !word.is_empty() {
+        out.push((word, String::new()));
     }
     out
 }

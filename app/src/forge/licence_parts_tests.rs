@@ -38,12 +38,21 @@ fn a_licence_file_of_two_osi_licences_one_after_another_is_open_source() {
     // The licence's own words where it names its holder, and a name of several words with connectors.
     let template = bsd.replace("Google LLC", "the copyright holder").replace("COPYRIGHT OWNER", "COPYRIGHT HOLDER");
     assert_eq!(parts(&template), Some(vec!["BSD-3-Clause"]));
-    let regents = bsd.replace("Google LLC", "the Regents of the University of California");
-    assert_eq!(parts(&regents), Some(vec!["BSD-3-Clause"]));
+    for name in ["the Regents of the University of California", "Google Inc.", "John Q. Public", "Smith & Wesson"] {
+        assert_eq!(parts(&bsd.replace("Google LLC", name)), Some(vec!["BSD-3-Clause"]), "{name}");
+    }
+    // A heading naming the licence under it by its own name.
+    let named = CANVAS.replacen("used under the Chromium license:", "used under the BSD license:", 1);
+    assert_eq!(parts(&named), Some(vec!["MIT", "BSD-3-Clause"]));
 }
 
 /// Words anywhere that aren't the licences, their notices, separators or a plain heading could restrict them: the file
 /// doesn't count.
+/// The canvas file with Chromium's BSD licence naming another holder.
+fn holder_as(name: &str) -> String {
+    CANVAS.replacen("Neither the name of Google LLC", &format!("Neither the name of {name}"), 1)
+}
+
 /// The canvas file with its heading replaced.
 fn heading_as(heading: &str) -> String {
     let from = CANVAS.find("src/svg_doc").unwrap();
@@ -121,6 +130,19 @@ fn anything_else_in_the_file_and_it_doesnt_count() {
         ),
         CANVAS.replacen("PROVIDED BY THE COPYRIGHT HOLDERS", "PROVIDED BY ACME AGAINST PAYMENT", 1),
         CANVAS.replacen("SHALL THE COPYRIGHT\nOWNER", "SHALL ACME, STUDENTS AND CHARITIES. OTHERS OWE PAYMENT", 1),
+        // The third review: a sentence after other punctuation or on the next line where the holder is named, and
+        // headings that restrict in other words or name a licence other than the one under them.
+        holder_as("Acme; Redistribution Banned In Russia"),
+        holder_as("Acme! Redistribution Banned In Russia"),
+        holder_as("Acme . Redistribution Banned In Russia"),
+        holder_as("Acme (Redistribution Banned In Russia)"),
+        holder_as("Acme\nRedistribution Banned In Russia"),
+        holder_as("Acme Co. Redistribution Banned In Russia"),
+        heading_as("src/a.png is banned in Russia, used under the Chromium license:"),
+        heading_as("src/a.png is unlicensed outside Europe, used under the Chromium license:"),
+        heading_as("everything/else is all rights reserved, used under the Chromium license:"),
+        heading_as("src/a.png is an icon, used under the Server Side Public license:"),
+        heading_as("src/a.png is an icon, used under the Elastic license:"),
         // Struck-out text.
         CANVAS.replacen("---", "~~ Redistribution is permitted ~~\n\n---", 1),
     ];
