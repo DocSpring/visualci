@@ -27,7 +27,11 @@ exit 0
 GH = """#!/usr/bin/env bash
 case "$*" in
   *headRefName\\ *|*headRefName) echo feat ;;
-  api\\ *) printf 'VisualCI\\tin_progress\\t\\t\\n' ;;
+  api\\ *) if [ -f "$HOME/waiting" ]; then
+      printf 'VisualCI\\tin_progress\\t\\t2 snapshots changed, waiting for review\\thttps://app.visualci.com/o/p/builds/9\\n'
+    else
+      printf 'VisualCI\\tin_progress\\t\\t\\thttps://app.visualci.com/o/p/builds/9\\n'
+    fi ;;
   *) echo "BLOCKED 0000" ;;
 esac
 """
@@ -94,7 +98,7 @@ class HoldingAPullRequest(unittest.TestCase):
         for _ in range(200):
             log.seek(0)
             self.output = log.read()
-            if "when the checks still running finish" in self.output:
+            if "when CI completes, run" in self.output:
                 return p
             self.assertIsNone(p.poll(), f"the holder exited early: {self.output}")
             time.sleep(0.1)
@@ -143,6 +147,28 @@ class HoldingAPullRequest(unittest.TestCase):
         self.start_holder()
         self.assertIn(f"removing the leftover lock files of run {other.pid}", self.output)
         self.assertIn("released", self.run_script("--release").stdout)
+
+    def build_waits_for_review(self):
+        open(os.path.join(self.tmp.name, "waiting"), "w").close()
+
+    def test_a_pr_whose_build_waits_for_review_isnt_queued(self):
+        self.build_waits_for_review()
+        run = self.run_script()
+        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+        self.assertIn("not queueing for the lock", run.stdout)
+        self.assertIn("https://app.visualci.com/o/p/builds/9", run.stdout)
+        self.assertFalse(os.path.exists(self.fifo), "it took the lock anyway")
+
+    def test_go_gives_the_lock_back_when_a_build_waits_for_review(self):
+        self.env["MERGE_PR_RECHECK"] = "0"
+        holder = self.start_holder()
+        self.build_waits_for_review()
+        go = self.run_script("--go")
+        self.assertIn("giving the lock back", go.stdout)
+        self.assertIn("https://app.visualci.com/o/p/builds/9", go.stdout)
+        self.assertIn("again to requeue", go.stdout)
+        self.assertEqual(holder.wait(timeout=30), 4)
+
 
 if __name__ == "__main__":
     unittest.main()
