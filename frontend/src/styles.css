@@ -3075,6 +3075,8 @@ svg.regions-dim {
 .slider-rail {
   position: absolute;
   inset: 0;
+  /* Safari before 16 has no clip: hidden clips the same, and nothing scrolls the rail. */
+  overflow: hidden;
   overflow: clip;
   pointer-events: none;
 }
