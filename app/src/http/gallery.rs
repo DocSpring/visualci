@@ -132,7 +132,7 @@ fn answer(r: laravel::Result<Response>) -> Response {
 /// new slug, for the redirect after a rename.
 async fn latest_manifest(org: &str, slug: &str, url: fn(&str, &str, &str) -> String) -> Response {
     let published = async {
-        let Some((_, project)) = gallery::project_by_slugs(&org, slug).await? else { return Ok(None) };
+        let Some((_, project)) = gallery::project_by_slugs(org, slug).await? else { return Ok(None) };
         let published = gallery::published(&project).await?;
         let thumbs = gallery::thumbs(project.id).await?;
         // One that should have a thumbnail and doesn't yet (made in the background; purged into the manifest after).
@@ -147,16 +147,16 @@ async fn latest_manifest(org: &str, slug: &str, url: fn(&str, &str, &str) -> Str
         Ok(Some((p, thumbs, versions, public_builds))) if !p.items.is_empty() => {
             let app_url = crate::http::api::builds::app_url();
             // Links to the builds only when they're public, as the build pages check (sc-10006).
-            let mut body = p.manifest(&app_url, &org, slug, &thumbs, public_builds);
+            let mut body = p.manifest(&app_url, org, slug, &thumbs, public_builds);
             // Only once the project has reported one (sc-9563).
             if !versions.is_empty() {
-                body["versions"] = crate::domain::gallery_versions::listed(&app_url, &org, slug, &versions);
+                body["versions"] = crate::domain::gallery_versions::listed(&app_url, org, slug, &versions);
             }
             let mut r = axum::Json(body).into_response();
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
             public(r)
         }
-        Ok(_) => match moved(&org, slug, |app, org| url(app, org, slug)).await {
+        Ok(_) => match moved(org, slug, |app, org| url(app, org, slug)).await {
             Ok(Some(r)) => r,
             Ok(None) => status(StatusCode::NOT_FOUND, "no public gallery"),
             Err(e) => server(&e),
