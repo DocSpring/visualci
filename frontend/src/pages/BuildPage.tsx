@@ -322,8 +322,17 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
   const [progress, setProgress] = useState<Download['progress']>(null)
   const download = useDownload(org, project, number, (d) => setProgress(d.progress ?? null))
   const preparing = progress?.total ? `Preparing… ${n(progress.files)} of ${n(progress.total)}` : 'Preparing…'
+  const error = download.isError ? errorMessage(download.error) : null
+  // The button keeps its place: the error sits in the space to its left, cut short (whole in its tooltip) when long.
   return (
-    <>
+    <div className="download-changed">
+      <span className="download-error-slot">
+        {error && (
+          <span className="field-error download-error" role="alert" title={error}>
+            {error}
+          </span>
+        )}
+      </span>
       <Button
         size="sm"
         variant="ghost"
@@ -340,8 +349,7 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
       >
         <DownloadSimpleIcon size={14} weight="bold" /> {download.isPending ? preparing : 'Download images'}
       </Button>
-      {download.isError && <span className="field-error">{errorMessage(download.error)}</span>}
-    </>
+    </div>
   )
 }
 

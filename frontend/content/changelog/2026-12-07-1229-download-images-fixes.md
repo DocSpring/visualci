@@ -1,0 +1,1 @@
+Fixed: "Download images" (and every other button that changes something) failing with "CSRF token mismatch" in browsers that don't say a request comes from the same site. An error now shows to the left of the button, which stays where it is.

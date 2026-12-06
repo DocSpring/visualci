@@ -2313,6 +2313,35 @@ a.stat-cell:hover {
   flex-wrap: wrap;
 }
 
+/* "Download images" takes the head's free space and sits at its right end; an error fills the space to its left
+   without taking any width, so the button never moves. */
+.download-changed {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.download-error-slot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: stretch;
+}
+
+.download-error {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .snap-list {
   list-style: none;
   margin: 0;
