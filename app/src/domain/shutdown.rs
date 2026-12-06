@@ -2,13 +2,23 @@
 //! `queue:work` then stops taking jobs and waits for the running ones, but a large build's run can take far longer than
 //! the pod's grace period, and a run killed part-way leaves its build until its hold lapses and the sweep runs it again.
 //! A run that sees [`stopping`] stops between snapshots instead, releases the build and queues it again at once, so
-//! another worker processes it straight away.
+//! another worker processes it from the start.
+//!
+//! Starting again throws the run's work away, and on 6 Dec 2026 two rollouts two minutes apart restarted a 3,957-snapshot
+//! build twice (a run of 1.5–2.5 minutes, the workers rolled 11 times in two hours). So a run first gets
+//! `VISUALCI_FINISH_RUNS_WITHIN_SECONDS` (0 by default) after `SIGTERM` to finish: most builds do, and only a longer one
+//! stops. The worker pods' `terminationGracePeriodSeconds` must exceed it, with room for the stop and the queueing.
 
-use std::sync::Once;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Once, OnceLock};
+use std::time::{Duration, Instant};
 
 static STOPPING: AtomicBool = AtomicBool::new(false);
 static WATCHING: Once = Once::new();
+/// When `SIGTERM` arrived.
+static TERMINATED_AT: OnceLock<Instant> = OnceLock::new();
+/// How long after `SIGTERM` a run may go on, in seconds; `u64::MAX` until read from the environment.
+static FINISH_WITHIN: AtomicU64 = AtomicU64::new(u64::MAX);
 
 /// Start listening for `SIGTERM`, once per process. Called by the jobs that check [`stopping`], so only queue workers
 /// listen: a web pod's own runs (early comparisons) finish within its request's grace period. The listener runs on the
@@ -22,7 +32,11 @@ pub fn watch() {
                 Ok(mut terminate) => {
                     tokio::spawn(async move {
                         if terminate.recv().await.is_some() {
-                            tracing::info!("SIGTERM: build runs stop between snapshots and queue their builds again");
+                            let _ = TERMINATED_AT.set(Instant::now());
+                            tracing::info!(
+                                finish_within_seconds = finish_within().as_secs(),
+                                "SIGTERM: build runs not finished by then stop between snapshots and queue their builds again"
+                            );
                             STOPPING.store(true, Ordering::SeqCst);
                         }
                     });
@@ -33,9 +47,30 @@ pub fn watch() {
     });
 }
 
-/// `true` once this process has received `SIGTERM` (after [`watch`]).
+/// `true` once this process has received `SIGTERM` (after [`watch`]) and the time a run gets to finish has passed.
 pub fn stopping() -> bool {
+    STOPPING.load(Ordering::SeqCst) && TERMINATED_AT.get().is_none_or(|at| at.elapsed() >= finish_within())
+}
+
+/// `true` once this process has received `SIGTERM`, whether or not runs must stop yet.
+pub fn terminated() -> bool {
     STOPPING.load(Ordering::SeqCst)
+}
+
+/// How long a run may go on after `SIGTERM`: `VISUALCI_FINISH_RUNS_WITHIN_SECONDS`, 0 when unset or not a number.
+fn finish_within() -> Duration {
+    let mut seconds = FINISH_WITHIN.load(Ordering::SeqCst);
+    if seconds == u64::MAX {
+        seconds = std::env::var("VISUALCI_FINISH_RUNS_WITHIN_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        FINISH_WITHIN.store(seconds, Ordering::SeqCst);
+    }
+    Duration::from_secs(seconds)
+}
+
+/// Set how long a run may go on after `SIGTERM`, as `VISUALCI_FINISH_RUNS_WITHIN_SECONDS` does, for a test.
+#[doc(hidden)]
+pub fn finish_runs_within(seconds: u64) {
+    FINISH_WITHIN.store(seconds, Ordering::SeqCst);
 }
 
 /// Forget a `SIGTERM`, so a test can run the build again in the same process.

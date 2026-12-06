@@ -277,8 +277,10 @@ retention.
   3 Dec 2026 a run holding one transaction for the whole build kept blob rows locked, and uploads registering those
   blobs waited 30 s and failed. The first version held the lock for 20 minutes, and a run killed by a deploy kept its
   build stuck that long. A worker that gets `SIGTERM` (a rollout or a scale-down) doesn't wait to be killed: its run
-  stops between snapshots, releases the lock and queues `builds.process` again at once, so another worker takes the
-  build within seconds (`domain::shutdown`).
+  gets `VISUALCI_FINISH_RUNS_WITHIN_SECONDS` to finish, then stops between snapshots, releases the lock and queues
+  `builds.process` again at once, so another worker takes the build within seconds (`domain::shutdown`). A stopped run
+  starts again from the first snapshot, and on 6 Dec 2026 two rollouts two minutes apart did that twice to a
+  3,957-snapshot build, so most runs get to finish.
 - The render wake-up query scans `snapshots` twice: by `render_id`, and by `source_fingerprint` across the project.
   Use the render's `project_id` and the `render_id` index.
 
