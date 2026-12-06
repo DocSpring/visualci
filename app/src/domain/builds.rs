@@ -24,6 +24,8 @@ pub const MAX_PARENT_COMMITS: usize = 200;
 #[serde(deny_unknown_fields)]
 pub struct CreateParams {
     pub commit: String,
+    /// Empty or left out: the project's default branch, for screenshots published from a folder outside git.
+    #[serde(default)]
     pub branch: String,
     #[serde(default, deserialize_with = "super::lenient::optional")]
     pub pr_number: Option<i32>,
@@ -139,8 +141,15 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
     if !["ci", "local"].contains(&params.mode.as_str()) {
         return invalid("mode must be ci or local");
     }
-    if params.commit.is_empty() || params.branch.is_empty() {
-        return invalid("commit and branch are required");
+    let defaulted;
+    let params = if params.branch.is_empty() {
+        defaulted = CreateParams { branch: project.default_branch.clone(), ..params.clone() };
+        &defaulted
+    } else {
+        params
+    };
+    if params.commit.is_empty() {
+        return invalid("commit is required");
     }
     if !id_like(&params.commit) {
         return invalid("commit must be 1 to 64 letters and digits (a commit SHA)");

@@ -204,3 +204,21 @@ async fn snapshots_take_a_float_threshold(app: Application) -> laravel::Result<(
     );
     Ok(())
 }
+
+#[laravel::test]
+async fn a_build_without_a_branch_goes_to_the_default_branch(app: Application) -> laravel::Result<()> {
+    // `visualci publish` from a folder outside git sends no branch.
+    let (token, project_id) = project_token("pdfs").await?;
+    db::query!("UPDATE projects SET default_branch = 'trunk' WHERE id = {project_id}").update().await?;
+    let auth = format!("Bearer {token}");
+    for params in [json!({ "commit": "abc123" }), json!({ "commit": "abc124", "branch": "" })] {
+        let build = app.post("/api/v1/builds").header("authorization", &auth).json(params).await;
+        build.assert_ok();
+        let pid = build.json()["id"].as_str().unwrap().to_string();
+        let branch: Option<String> = db::query!("SELECT branch FROM builds WHERE pid::text = {pid}").scalar().await?;
+        assert_eq!(branch.as_deref(), Some("trunk"));
+    }
+    let commitless = app.post("/api/v1/builds").header("authorization", &auth).json(json!({ "branch": "trunk" })).await;
+    commitless.assert_status(422);
+    Ok(())
+}

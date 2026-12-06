@@ -26,7 +26,7 @@ All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer
 }
 ```
 
-`commit` and `branch` are required. `parent_commits` are ancestor commits, nearest first, for finding the baseline: the build compares with the approved build of the nearest one. `base_branch` is the branch a pull request merges into: without an approved build in the history sent, the build compares with that branch's newest approved build, and with the default branch's when it names none or that branch has none. Only an approved build is ever compared with. Builds created with the same `nonce` are the same build. `config` is the repository's [`visualci.yml`](/docs/reference/config/) as JSON: its fields override the project's settings for this build, and a build with an invalid one is refused. The response is a build (below).
+`commit` is required. Without a `branch`, or with an empty one, the build goes to the project's default branch. `parent_commits` are ancestor commits, nearest first, for finding the baseline: the build compares with the approved build of the nearest one. `base_branch` is the branch a pull request merges into: without an approved build in the history sent, the build compares with that branch's newest approved build, and with the default branch's when it names none or that branch has none. Only an approved build is ever compared with. Builds created with the same `nonce` are the same build. `config` is the repository's [`visualci.yml`](/docs/reference/config/) as JSON: its fields override the project's settings for this build, and a build with an invalid one is refused. The response is a build (below).
 
 ## Add snapshots
 

@@ -108,7 +108,7 @@ Prints a build's status as JSON. `--build <id>`, default `$VISUALCI_BUILD_ID`.
 
 ## visualci publish
 
-`visualci publish <paths>` sends a full set of screenshots from any machine for a project's [gallery](/docs/gallery/without-ci/): one CI-mode build of everything in the paths (a screenshot it doesn't send shows as removed), on the current branch and commit, in the gallery's environment (`gallery.environment` in visualci.yml, else `ci`). It takes `upload`'s options, plus:
+`visualci publish <paths>` sends a full set of screenshots from any machine for a project's [gallery](/docs/gallery/without-ci/): one CI-mode build of everything in the paths (a screenshot it doesn't send shows as removed), on the current branch and commit (outside a git repository, the project's default branch and a commit made from the files' contents), in the gallery's environment (`gallery.environment` in visualci.yml, else `ci`). It takes `upload`'s options, plus:
 
 - `--environment <name>` sends in another environment.
 - `--name <name>` names the suite. Default `gallery`, its own, so it never mixes with CI's suites.
