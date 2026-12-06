@@ -57,16 +57,12 @@ pub fn terminated() -> bool {
     STOPPING.load(Ordering::SeqCst)
 }
 
-/// How long a run may go on after `SIGTERM`: `VISUALCI_FINISH_RUNS_WITHIN_SECONDS`, 0 when unset or not a number.
+/// How long a run may go on after `SIGTERM`: `VISUALCI_FINISH_RUNS_WITHIN_SECONDS` (`config::Processing`).
 /// Runs check between snapshots, so the pod's grace beyond this must cover one snapshot's comparison and the queueing.
 fn finish_within() -> Duration {
     let mut seconds = FINISH_WITHIN.load(Ordering::SeqCst);
     if seconds == u64::MAX {
-        let set = std::env::var("VISUALCI_FINISH_RUNS_WITHIN_SECONDS").ok();
-        seconds = set.as_deref().map_or(Some(0), |v| v.parse().ok()).unwrap_or_else(|| {
-            tracing::warn!(value = ?set, "VISUALCI_FINISH_RUNS_WITHIN_SECONDS isn't a whole number of seconds; runs stop at once");
-            0
-        });
+        seconds = laravel::config().section::<crate::config::Processing>().finish_runs_within_seconds;
         FINISH_WITHIN.store(seconds, Ordering::SeqCst);
     }
     Duration::from_secs(seconds)

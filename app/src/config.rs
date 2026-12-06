@@ -378,6 +378,11 @@ pub struct Processing {
     /// no free slot within 8 seconds is answered 429 with `Retry-After: 10`, and the CLI asks again.
     #[env("VISUALCI_COMPARE_CONCURRENCY", default = 2)]
     pub compare_concurrency: usize,
+    /// How long a worker's build run goes on after `SIGTERM` (a rollout) before it stops between snapshots and queues
+    /// its build again (`domain::shutdown`); 0 stops at once. The worker pods' `terminationGracePeriodSeconds` must be
+    /// longer, by one snapshot's comparison and the queueing.
+    #[env("VISUALCI_FINISH_RUNS_WITHIN_SECONDS", default = 0)]
+    pub finish_runs_within_seconds: u64,
 }
 
 /// Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no
