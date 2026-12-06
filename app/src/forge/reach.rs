@@ -37,6 +37,11 @@ pub struct Reach {
     /// Repositories due to be asked about that the run had no time left for (the unanswered among them): the next
     /// run carries on.
     pub behind: usize,
+    /// GitHub repository IDs whose answer is past [`HARD_MAX_AGE`]: they grant nobody anything, and unlink nothing.
+    pub expired: HashSet<String>,
+    /// The first error GitHub answered with for a repository (other than a rate limit, which fails the run): the
+    /// others were still asked about, and that repository's stored answer stands until it's too old.
+    pub failed: Option<laravel::Error>,
 }
 
 /// A linked project's repository, installation and URL when [`reach`] read them.
@@ -60,6 +65,11 @@ pub enum Refresh {
 /// How old an answer the hourly sync still uses without asking again.
 pub const MAX_AGE: Duration = Duration::from_secs(3600);
 
+/// How old a stored answer may be and still grant anyone access. Past it (GitHub kept failing for the repository, or
+/// runs had no time left for it) the repository grants nobody anything until GitHub answers again: access fails
+/// closed. Its links aren't unlinked for it, which needs an answer saying the linker lost access.
+pub const HARD_MAX_AGE: Duration = Duration::from_secs(6 * 3600);
+
 /// How many repositories [`reach`] asks GitHub about at once: well inside its secondary rate limit on concurrent
 /// requests.
 const REACH_CALLS: usize = 6;
@@ -75,8 +85,8 @@ type Answer = Option<(String, Vec<(String, Permission)>)>;
 /// gives nobody anything.
 ///
 /// # Errors
-/// When GitHub can't answer for a repository (the answers already stored are kept), when its rate limit is low, or on
-/// a database error.
+/// When GitHub's rate limit is low (the answers already stored are kept), or on a database error. GitHub failing for
+/// a repository otherwise is in [`Reach::failed`].
 pub async fn reach(app: &GithubApp, until: Instant, refresh: Refresh) -> laravel::Result<Reach> {
     use futures_util::{StreamExt, TryStreamExt};
     // Each link's URL as it is before GitHub is asked, so the sync only replaces a URL nothing changed meanwhile
@@ -126,21 +136,37 @@ pub async fn reach(app: &GithubApp, until: Instant, refresh: Refresh) -> laravel
         }
         asks.push((repository_id.clone(), installation.clone(), tokens[installation].clone()));
     }
+    // A rate limit stops the run (the next one carries on); another failure is the repository's alone, whose stored
+    // answer stands until it's too old ([`HARD_MAX_AGE`])
     let answers: Vec<_> =
         futures_util::stream::iter(asks.into_iter().map(|(repository_id, installation, token)| async move {
             if Instant::now() >= until {
                 return Ok(None);
             }
             let asked: Option<String> = db::query!("SELECT clock_timestamp()::text").scalar().await?;
-            let answer = ask(&token, &repository_id).await?;
+            let answer = match ask(&token, &repository_id).await {
+                Ok(answer) => answer,
+                Err(e) if github_app::rate_limited(&e) => return Err(e),
+                Err(e) => {
+                    tracing::error!(repository_id, installation, error = %e, "GitHub didn't answer for a repository");
+                    return Ok(Some(Err(e)));
+                }
+            };
             save(&repository_id, &installation, &answer, asked).await?;
-            Ok::<_, laravel::Error>(Some((repository_id, installation, answer)))
+            Ok::<_, laravel::Error>(Some(Ok((repository_id, installation, answer))))
         }))
         .buffered(REACH_CALLS)
         .try_collect()
         .await?;
     let mut fresh = HashSet::new();
-    for (repository_id, installation, answer) in answers.into_iter().flatten() {
+    for answer in answers.into_iter().flatten() {
+        let (repository_id, installation, answer) = match answer {
+            Ok(answer) => answer,
+            Err(e) => {
+                reach.failed.get_or_insert(e);
+                continue;
+            }
+        };
         if let Some((path, _)) = &answer {
             reach.paths.insert((repository_id.clone(), installation.clone()), path.clone());
         }
@@ -155,6 +181,7 @@ pub async fn reach(app: &GithubApp, until: Instant, refresh: Refresh) -> laravel
             "out of time to ask GitHub about every repository due; the next run carries on"
         );
     }
+    let hard_max_age = i64::try_from(HARD_MAX_AGE.as_secs()).unwrap_or(i64::MAX);
     for pair in &pairs {
         let Some(s) = stored.get(pair) else {
             reach.unanswered += 1;
@@ -163,6 +190,16 @@ pub async fn reach(app: &GithubApp, until: Instant, refresh: Refresh) -> laravel
         // A repository this installation can read the name of but not the collaborators (a public one transferred to
         // an account it doesn't cover) is unseen: its links are unlinked, and its new path isn't followed, so no
         // project is pointed at an owner its installation doesn't cover
+        if s.age >= hard_max_age {
+            tracing::warn!(
+                repository_id = pair.0,
+                installation = pair.1,
+                age = s.age,
+                "its answer is too old to grant access"
+            );
+            reach.expired.insert(pair.0.clone());
+            continue;
+        }
         let Some((path, collaborators)) = &s.answer else { continue };
         let Some(repository) = Repository::parse(path) else { continue };
         let repository = repository.with_id(Some(pair.0.clone()));
@@ -251,15 +288,20 @@ async fn save(repository_id: &str, installation: &str, answer: &Answer, asked: O
     Ok(())
 }
 
-/// A webhook said who can reach a repository (`repository_id`), or any repository through an installation, may have
-/// changed: the next run asks GitHub about them again before applying anyone's access.
+/// A webhook said who can reach a repository (`repository_id`, through `installation` or any), or any repository
+/// through an installation, may have changed: the next run asks GitHub about them first, before applying anyone's
+/// access.
 ///
 /// # Errors
 /// On a database error.
-pub async fn mark_stale(installation: &str, repository_id: Option<&str>) -> laravel::Result<()> {
+pub async fn mark_stale(installation: Option<&str>, repository_id: Option<&str>) -> laravel::Result<()> {
+    if installation.is_none() && repository_id.is_none() {
+        return Ok(());
+    }
     db::query!(
         "UPDATE repository_reach SET stale_at = clock_timestamp() \
-         WHERE installation = {installation} AND ({repository_id}::text IS NULL OR repository_id = {repository_id})"
+         WHERE ({installation}::text IS NULL OR installation = {installation}) \
+           AND ({repository_id}::text IS NULL OR repository_id = {repository_id})"
     )
     .update()
     .await?;
@@ -308,7 +350,8 @@ pub async fn apply_reach(reach: &Reach, user_ids: &[i64]) -> laravel::Result<usi
 const RECHECK_FOR: Duration = Duration::from_secs(30);
 
 /// Recheck people's memberships through the App: [`reach`] (asking about only the repositories never answered or
-/// marked stale), then [`apply_reach`]. Returns how many changed, and whether repositories were left to ask about, for
+/// marked stale), then [`apply_reach`], even when GitHub failed for some repository (its stored answer stands until
+/// it's too old), which is then the error. Returns how many changed, and whether repositories were left to ask about, for
 /// another recheck to carry on with.
 ///
 /// # Errors
@@ -317,6 +360,10 @@ pub async fn recheck(app: &GithubApp, user_ids: &[i64]) -> laravel::Result<(usiz
     if github_ids(user_ids).await?.is_empty() {
         return Ok((0, false));
     }
-    let reach = reach(app, Instant::now() + RECHECK_FOR, Refresh::Stale).await?;
-    Ok((apply_reach(&reach, user_ids).await?, reach.behind > 0))
+    let mut reach = reach(app, Instant::now() + RECHECK_FOR, Refresh::Stale).await?;
+    let changed = apply_reach(&reach, user_ids).await?;
+    match reach.failed.take() {
+        Some(e) => Err(e),
+        None => Ok((changed, reach.behind > 0)),
+    }
 }

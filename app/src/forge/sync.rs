@@ -62,7 +62,8 @@ fn took(step: &'static str, since: Instant) {
 /// Run the sync for GitHub.
 ///
 /// # Errors
-/// When GitHub can't answer for some repository (other than a low rate limit), or on a database error.
+/// When GitHub can't answer for some repository (other than a low rate limit: after doing everything else, its
+/// stored answer standing until it's too old), or on a database error.
 pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
     let run = Instant::now();
     // Everyone is rechecked below: whoever a webhook queued before now needn't wait for their own run
@@ -74,7 +75,7 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
     };
     took("backfill_ids", run);
     let step = Instant::now();
-    let reach = match reach::reach(app, run + REACH_UNTIL, Refresh::Due).await {
+    let mut reach = match reach::reach(app, run + REACH_UNTIL, Refresh::Due).await {
         Ok(reach) => reach,
         Err(e) if github_app::rate_limited(&e) => return Ok(Synced { deferred: true, ..Synced::default() }),
         Err(e) => return Err(e),
@@ -114,6 +115,10 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
         Err(e) => return Err(e),
     };
     took("close_deleted_branches", step);
+    // GitHub failed for some repository: the rest was done, and the run reports it
+    if let Some(e) = reach.failed.take() {
+        return Err(e);
+    }
     Ok(Synced { people: people.len(), changed, renamed, unlinked, open_source, branches_closed, deferred: false })
 }
 
@@ -228,6 +233,10 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
         let (id, repository_id, linker): (i64, Option<String>, Option<String>) =
             (r.try_get("id")?, r.try_get("repository_id")?, r.try_get("forge_user_id")?);
         let Some(repository_id) = repository_id else { continue };
+        // Too old an answer grants nothing, but says nothing about the linker either
+        if reach.expired.contains(&repository_id) {
+            continue;
+        }
         let permission = linker
             .as_ref()
             .and_then(|linker| reach.repositories.get(&repository_id).and_then(|people| people.get(linker)));

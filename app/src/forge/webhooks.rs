@@ -943,6 +943,14 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
             for p in &projects {
                 RepositoryVisibilityChanged { project_id: p.id, private }.dispatch().await?;
             }
+            // Who can reach it is asked about again straight away, before anyone's access is applied from it
+            if let Some(id) = &repository.id {
+                super::reach::mark_stale(None, Some(id)).await?;
+            }
+            recheck_organizations(
+                projects.iter().map(|p| p.organization_id).collect::<HashSet<_>>().into_iter().collect(),
+            )
+            .await?;
             json!({ "dispatched": projects.len() })
         }
         ForgeEvent::Moved { repository, installation } => {
@@ -998,7 +1006,7 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
         ForgeEvent::Access { .. } if !claimed => json!({ "ignored": "unclaimed installation" }),
         ForgeEvent::Access { installation, repository_id, people } => {
             if let Some(installation) = &installation {
-                super::reach::mark_stale(installation, repository_id.as_deref()).await?;
+                super::reach::mark_stale(Some(installation), repository_id.as_deref()).await?;
             }
             let mut users = Vec::new();
             for person in people {
@@ -1014,7 +1022,7 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
             json!({ "rechecking": n })
         }
         ForgeEvent::AccessAll { installation } => {
-            super::reach::mark_stale(&installation, None).await?;
+            super::reach::mark_stale(Some(&installation), None).await?;
             let orgs: Vec<i64> = db::query!(
                 "SELECT DISTINCT organization_id FROM projects \
                  WHERE forge = 'github' AND forge_installation = {installation} AND deleted_at IS NULL"
