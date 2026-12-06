@@ -423,8 +423,8 @@ async fn process_exclusively(id: i64, store: &BlobStore, renderer_version: &str)
     result
 }
 
-/// [`run`]'s last step, on how processing went: finish a concluded build, queue again one a shutdown stopped, and fail
-/// one that failed.
+/// [`run`]'s last step, on how processing went: finish a concluded build, queue again one a shutdown stopped, leave
+/// one the database's outage stopped to the queue's retries, and fail one that failed.
 async fn after_run(id: i64, project_id: i64, result: laravel::Result<bool>) -> laravel::Result<()> {
     match result {
         Ok(true) => boxed(|| finished(id, project_id)).await?,
@@ -435,6 +435,11 @@ async fn after_run(id: i64, project_id: i64, result: laravel::Result<bool>) -> l
         }
         Err(e) if e.is::<laravel::cache::LockTimeout>() => {
             tracing::info!(build_id = id, "another run is processing the build; it runs it again when it's done");
+        }
+        Err(e) if super::outage::database_unavailable(&e) => {
+            // Not the build's fault: the queue tries the job again (`ProcessBuild`'s backoff), then the sweep.
+            tracing::warn!(build_id = id, error = %e, "the database was out of reach; the build is tried again");
+            return Err(e);
         }
         Err(e) if e.is::<super::shutdown::Stopped>() => {
             // The build's lock is released (`exclusive` has returned), so the next worker takes it straight away.
@@ -1197,6 +1202,8 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
         let work = Box::pin(async move {
             match boxed(|| compare(&mut snapshot, store, settings, base)).await {
                 Ok(()) => set_baseline_id(&mut snapshot, baseline).await,
+                // The database out of reach (a restart): the run stops, and the build is tried again.
+                Err(e) if super::outage::database_unavailable(&e) => Err(e),
                 Err(e) => {
                     tracing::warn!(build = id, snapshot = snapshot.id, error = %e, "comparing a snapshot failed");
                     mark_failed(&mut snapshot, &format!("comparison failed: {e}")).await

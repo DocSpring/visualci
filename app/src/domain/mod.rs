@@ -30,6 +30,7 @@ pub mod groups;
 pub mod inherited;
 pub mod lenient;
 pub mod matching;
+pub mod outage;
 pub mod pages;
 pub mod processing;
 pub mod project_deletion;

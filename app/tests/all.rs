@@ -30,6 +30,7 @@ mod branches;
 mod bundle_uploads;
 mod credit_overrides;
 mod credits;
+mod db_outage;
 mod demo;
 mod device;
 mod downloads;
