@@ -2,7 +2,7 @@
 //! over the recent builds of its branch or of the default branch, is marked flaky. Runs a few pixels apart that the
 //! comparison found the same as their baseline count as the same version.
 
-use app::domain::detail;
+use app::domain::flaky;
 use app::models::Build;
 use app::testing::fixtures;
 use laravel::db;
@@ -94,7 +94,7 @@ async fn build(
 }
 
 async fn flaky(build: &Build) -> Vec<String> {
-    let mut names: Vec<String> = detail::flaky_in(build).await.unwrap().into_iter().map(|(name, _)| name).collect();
+    let mut names: Vec<String> = flaky::flaky_in(build).await.unwrap().into_iter().map(|(name, _)| name).collect();
     names.sort();
     names
 }
@@ -212,7 +212,7 @@ async fn sourced_many_times(app: Application) -> laravel::Result<()> {
         .unwrap_or_default();
     let keys: std::collections::HashSet<(String, String)> =
         keys.into_iter().map(|(n, _)| (n, platform.clone())).collect();
-    let history = detail::versions_in(&ids, &keys).await?;
+    let history = flaky::versions_in(&ids, &keys).await?;
     let seen = &history[&("stable/a".to_string(), platform)];
     let builds: Vec<i64> = seen.iter().map(|(b, _)| *b).collect();
     assert_eq!(builds, ids, "one row a build");

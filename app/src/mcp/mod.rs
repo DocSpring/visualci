@@ -1521,7 +1521,7 @@ impl VisualCi {
                 *groups.entry((s.state.clone(), prefix)).or_default() += 1;
             }
         }
-        let flaky = detail::flaky_in(&build).await.map_err(internal)?;
+        let flaky = domain::flaky::flaky_in(&build).await.map_err(internal)?;
         let render_ids: Vec<i64> = listed.iter().skip(offset).take(limit).filter_map(|s| s.render_id).collect();
         let render_warnings = domain::renders::warnings(&render_ids).await.map_err(internal)?;
         let mut items = Vec::new();

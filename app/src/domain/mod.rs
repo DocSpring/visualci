@@ -18,6 +18,7 @@ pub mod diffs;
 pub mod downloads;
 pub mod environments;
 pub mod feedback;
+pub mod flaky;
 pub mod gallery;
 pub mod gallery_thumbs;
 pub mod gallery_versions;
