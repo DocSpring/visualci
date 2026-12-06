@@ -63,7 +63,7 @@ For now, the parent commits are a `jsonb` column, and the lookup spreads the lis
 
 ### Composite primary keys
 
-The new storage design records each unchanged group of snapshots once per build, in a `build_groups` table keyed by build and group. Laravel Rust models can't have a composite primary key yet ([#499](https://github.com/laravel/rust-framework/issues/499)). We put the model's key on `build_id` and only ever query the table, never find or update a row by its key.
+The new storage design records each unchanged group of snapshots once per build, in a `build_groups` table keyed by build and group. Laravel Rust models can't have a composite primary key yet. We put the model's key on `build_id` and only ever query the table, never find or update a row by its key.
 
 ### MCP tools and the request context
 
