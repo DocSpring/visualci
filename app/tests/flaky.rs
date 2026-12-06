@@ -334,6 +334,10 @@ async fn changeset_earlier_main_version(app: Application) -> laravel::Result<()>
     assert_eq!(state(&second, "web/a").await, "unchanged");
     let pr = build(&app, &token, "feature", "f1", &["m2"], &[("web/a", RED, 0), ("web/b", GREEN, 0)]).await;
     assert_eq!(state(&pr, "web/a").await, "unchanged");
+    // Unchanged because main approved exactly this image: its page is matched as a variant, not within the threshold.
+    let a = app::domain::snapshots::of_build(pr.id).await?.into_iter().find(|s| s.name == "web/a").unwrap().id;
+    let page: Option<String> = db::query!("SELECT state FROM snapshot_pages WHERE snapshot_id = {a}").scalar().await?;
+    assert_eq!(page.as_deref(), Some("variant"));
     let names = |suites: Vec<app::domain::changeset::Suite>| -> Vec<String> {
         suites[0].entries.iter().map(|e| format!("{} {}", e.name, e.change)).collect()
     };
