@@ -38,6 +38,13 @@ fn a_choice_of_licences_with_an_osi_one_in_the_repository_is_open_source() {
         "Public, GPL-3.0-only, read from the choice of licences in LICENSE.md, with GPL-3.0-only's text in \
          LICENSES/GPL-3.0-only.txt."
     );
+    // Words that only contain a retracting one, a registered trademark, an exception, and a path with `~` don't
+    // refuse it.
+    let ordinary = format!(
+        "{SLINT}\nSlint is a registered trademark of SixtyFPS GmbH. The standalone viewer keeps its font exception.\n\
+         Settings live in `~/.config/slint`.\n"
+    );
+    assert!(status(&ordinary, &gpl).open_source);
     // A licence file in a folder links from there.
     assert_eq!(options("docs/LICENSE.md", SLINT).unwrap()[1].path, "docs/LICENSES/GPL-3.0-only.txt");
 }
@@ -119,6 +126,33 @@ fn without_an_osi_option_whose_text_is_there_and_adds_nothing_it_doesnt_count() 
                 "LICENSES/GPL-3.0-only.txt",
                 &GPL3.replacen("Preamble", "Preamble\n\nNot for commercial purposes.", 1),
             )],
+        ),
+        // The second review: words hidden by emphasis, an entity or an invisible character, a restriction in other
+        // words, a condition on the line above the choice, a footnote, and a link whose name only contains a licence's.
+        (format!("{SLINT}\nYou may *not* use the GPL option in production.\n"), gpl.to_vec()),
+        (format!("{SLINT}\nYou may&nbsp;not use the GPL option in production.\n"), gpl.to_vec()),
+        (
+            format!("{SLINT}\nYou may {} use the GPL option in production.\n", "not".replacen('o', "\u{200B}o", 1)),
+            gpl.to_vec(),
+        ),
+        (format!("{SLINT}\nYou cannot use the GPL option in production.\n"), gpl.to_vec()),
+        (format!("{SLINT}\nYou can't use the GPL option in production.\n"), gpl.to_vec()),
+        (
+            SLINT.replacen(
+                "You can use the Slint framework",
+                "Once you have bought a seat from us,\nYou can use the Slint framework",
+                1,
+            ),
+            gpl.to_vec(),
+        ),
+        (
+            SLINT.replacen("as well as for embedded systems.", "as well as for embedded systems.[^1]", 1)
+                + "\n[^1]: Hobby projects; production use needs the Commercial license.\n",
+            gpl.to_vec(),
+        ),
+        (
+            SLINT.replacen("[GNU GPLv3](LICENSES/GPL-3.0-only.txt)", "[Limited Permit](LICENSES/MIT.txt)", 1),
+            vec![file("LICENSES/MIT.txt", include_str!("licences/pdfmake-LICENSE"))],
         ),
         // Hidden text.
         (format!("<!-- not really -->\n{SLINT}"), gpl.to_vec()),

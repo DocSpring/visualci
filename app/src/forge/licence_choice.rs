@@ -19,22 +19,31 @@ use std::sync::LazyLock;
 use super::open_source::{LicenceFile, TERMS, detect, osi, words};
 use super::spdx_notice::{RESTRICTING, api_path};
 
-/// Markers of struck-out or hidden text, as [`super::open_source::detect`] refuses them, and HTML's character
-/// references, which hide words from the checks.
-const HIDDEN: [&str; 7] = ["~", "<del", "<s>", "<strike", "<!--", "&#", "&amp;"];
+/// Markers of struck-out, hidden or footnoted text: [`super::open_source::detect`]'s, and a footnote's `[^`.
+const HIDDEN: [&str; 6] = ["~~", "<del", "<s>", "<strike", "<!--", "[^"];
 
-/// Phrases that take a grant back or narrow it, anywhere in the file.
-const RETRACTING: [&str; 16] = [
+/// Characters besides ASCII a file may have: typographic punctuation. Anything else (zero-width spaces, look-alike
+/// letters) could hide a word from the checks.
+const TYPOGRAPHIC: [char; 9] =
+    ['\u{2014}', '\u{2013}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2026}', '\u{a9}', '\u{a0}'];
+
+/// Phrases that take a grant back or narrow it, anywhere in the file, as whole words ([`prose`]).
+const RETRACTING: [&str; 21] = [
     "all rights reserved",
     "notwithstanding",
     "may not",
     "must not",
     "shall not",
+    "cannot",
+    "can t",
     "not available",
     "not open source",
     "not permitted",
+    "prohibited",
+    "forbidden",
     "registered",
     "alone",
+    "only",
     "exclusively",
     "solely",
     "except",
@@ -74,6 +83,16 @@ pub struct Choice {
     pub path: String,
 }
 
+/// A file's words as one line between spaces, lowercased, without links' targets, Markdown's emphasis or "registered
+/// trademark": whole-word phrases are found as ` phrase `.
+fn prose(text: &str) -> String {
+    static TARGET: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\]\([^)]*\)|https?://\S+").expect("a valid pattern"));
+    let text = TARGET.replace_all(text, "]").to_lowercase();
+    let words: Vec<&str> = text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    format!(" {} ", words.join(" ")).replace(" registered trademark ", " trademark ")
+}
+
 /// The sentence that makes the list a choice, Markdown's emphasis set aside: "You can use <what> under any of the
 /// following licenses, at your choice:" ("may", "either", "one", "at your option"). `<what>` is at most eight words,
 /// none a path or one of the terms.
@@ -96,12 +115,24 @@ fn choice(line: &str) -> bool {
 pub fn options(path: &str, text: &str) -> Option<Vec<Choice>> {
     static LINK: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\[[^\]]*\]\(([^)\s]+)\)").expect("a valid pattern"));
+    static ENTITY: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"&(?:#|[A-Za-z]+;)").expect("a valid pattern"));
     let lower = text.to_lowercase();
-    let flat = lower.split_whitespace().collect::<Vec<_>>().join(" ");
-    if HIDDEN.iter().any(|m| lower.contains(m)) || RETRACTING.iter().any(|p| flat.contains(p)) {
+    let plain = text.chars().all(|c| c.is_ascii() || TYPOGRAPHIC.contains(&c));
+    let prose = prose(text);
+    if !plain || ENTITY.is_match(text) || HIDDEN.iter().any(|m| lower.contains(m)) {
         return None;
     }
-    let mut lines = text.lines().skip_while(|l| !choice(l)).skip(1).skip_while(|l| l.trim().is_empty());
+    if RETRACTING.iter().any(|p| prose.contains(&format!(" {p} "))) {
+        return None;
+    }
+    // The choice sentence starts its paragraph: a line above it would be part of the same sentence.
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines.iter().position(|l| choice(l))?;
+    if at > 0 && !lines[at - 1].trim().is_empty() && !lines[at - 1].starts_with('#') {
+        return None;
+    }
+    let mut lines = lines[at + 1..].iter().copied().skip_while(|l| l.trim().is_empty());
     let items = list_items(&mut lines);
     let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
     let choices: Vec<Choice> = items
@@ -165,10 +196,16 @@ fn plain_item(item: &str, id: &str) -> bool {
     if !item.is_ascii() {
         return false;
     }
-    let named = LINK.captures(item).map(|c| c[1].to_lowercase().replace(|c: char| !c.is_ascii_alphanumeric(), ""));
+    let named: Option<Vec<String>> = LINK.captures(item).map(|c| {
+        c[1].to_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(String::from)
+            .collect()
+    });
     let family: String = id.chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_lowercase();
     let text = LINK.replace_all(item, "$1").to_lowercase().replace("at no cost", " ").replace("free of charge", " ");
-    named.is_some_and(|n| !family.is_empty() && n.contains(&family))
+    named.is_some_and(|n| !family.is_empty() && n.iter().any(|w| w.starts_with(&family)))
         && !text.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| RESTRICTING.contains(&w) || NARROWING.contains(&w))
 }
 
