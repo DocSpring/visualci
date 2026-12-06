@@ -1,0 +1,1 @@
+Open source credits: a licence file that offers a choice of licences ("under any of the following licenses, at your choice", as Slint's does) counts when one option is an OSI licence whose text is in the repository.

@@ -15,7 +15,7 @@ use super::open_source::LicenceFile;
 const SUMMARY_WORDS: usize = 200;
 
 /// Words that could make a summary restrict what its expression grants. None of them is needed to name licences.
-const RESTRICTING: [&str; 20] = [
+pub(crate) const RESTRICTING: [&str; 20] = [
     "not",
     "no",
     "except",
@@ -176,7 +176,7 @@ const MOST_FILES: usize = 6;
 const MOST_BYTES: u64 = 200_000;
 
 /// A path for GitHub's API, each segment percent-encoded.
-fn api_path(path: &str) -> String {
+pub(crate) fn api_path(path: &str) -> String {
     path.bytes()
         .map(|b| {
             if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
