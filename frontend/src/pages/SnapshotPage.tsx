@@ -24,7 +24,7 @@ import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { SliderStage } from '../components/SliderStage'
 import { MaskedAreas } from '../components/MaskedAreas'
 import { RenderWarning } from '../components/RenderWarning'
-import { SNAPSHOT_MODES, type SnapshotMode } from '../lib/snapshotModes'
+import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
 import { ZOOMS, ZoomContext, captureScale, shotWidth, useZoomClick, zoomLabel, type Zoom } from '../lib/zoom'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
@@ -150,6 +150,7 @@ export function SnapshotPage() {
     [isText, q.data],
   )
   const stops = text ? text.hunks.length : pages.length
+  const viewer = showsViewer(isText, pages.length)
 
   const goTo = useCallback((i: number) => {
     const el = pageRefs.current[i]
@@ -338,7 +339,7 @@ export function SnapshotPage() {
           </div>
         </div>
 
-        {!isText && (
+        {viewer && (
         <div className="seg" role="radiogroup" aria-label="View mode">
           {MODES.map((m, i) => (
             <button
@@ -357,7 +358,7 @@ export function SnapshotPage() {
         </div>
         )}
 
-        {!isText && (
+        {viewer && (
           <div className="seg seg-sm zoom-pick" role="radiogroup" aria-label="Zoom">
             {ZOOMS.map((z) => (
               <button key={z} type="button" role="radio" aria-checked={zoom === z} className="seg-btn" onClick={() => setZoom(z)} title={`${zoomLabel[z]} (z cycles)`}>
@@ -369,7 +370,7 @@ export function SnapshotPage() {
 
         <div className="review-bar-end">
           {!isText && pages.length > 0 && <CommentButton page={pages[Math.max(0, active)]?.position ?? 0} />}
-          {!isText && (
+          {viewer && (
             <label className="highlight-pick" title="How changed regions are marked (h turns it off and on)">
               <span>Highlight</span>
               <select className="input input-sm" value={highlight} onChange={(e) => setHighlight(e.target.value as Highlight)}>

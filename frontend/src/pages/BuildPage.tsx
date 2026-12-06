@@ -11,6 +11,7 @@ import {
   GitCommitIcon,
   GitPullRequestIcon,
   ImageIcon,
+  LockSimpleIcon,
   TextAaIcon,
   XIcon,
 } from '@phosphor-icons/react'
@@ -290,6 +291,8 @@ export function BuildPage() {
                 >
                   {s.kind === 'text' ? (
                     <TextThumb s={s} />
+                  ) : isEncrypted(s.warning) ? (
+                    <EncryptedThumb />
                   ) : (
                     <span className="thumb">
                       {s.thumbnail_url && (
@@ -468,6 +471,15 @@ function TextThumb({ s, large }: { s: SnapshotRow; large?: boolean }) {
   )
 }
 
+/** An encrypted PDF has no pages to show: a lock in place of an empty page (sc-10424). */
+function EncryptedThumb({ large }: { large?: boolean }) {
+  return (
+    <span className={`thumb thumb-text${large ? ' thumb-lg' : ''}`} aria-hidden>
+      <LockSimpleIcon size={large ? 22 : 18} />
+    </span>
+  )
+}
+
 function SnapshotItem({
   org,
   project,
@@ -502,6 +514,8 @@ function SnapshotItem({
           </span>
         ) : s.kind === 'text' ? (
           <TextThumb s={s} large />
+        ) : isEncrypted(s.warning) ? (
+          <EncryptedThumb large />
         ) : (
           <span className="thumb thumb-lg">
             {s.thumbnail_url && <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />}
