@@ -18,6 +18,9 @@ tokio::task_local! {
 /// is dropped and every blocking closure that took it has ended.
 pub async fn scope<F: Future>(slot: OwnedSemaphorePermit, work: F) -> F::Output {
     let slot = Arc::new(slot);
+    // Boxed: a comparison's or a tool call's future is large, and held inline in these wrappers it overflowed a test
+    // thread's stack in CI's coverage build.
+    let work = Box::pin(work);
     HELD.scope(slot.clone(), async move {
         let _slot = slot;
         work.await
