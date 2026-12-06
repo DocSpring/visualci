@@ -105,10 +105,16 @@ export function SliderStage({
         {head}
       </span>
       {typeof children === 'function' ? children(pos) : children}
-      <span className="slider-line" style={{ left: `${pos}%` }} data-fade={fade || undefined} aria-hidden>
-        <span className="slider-handle">
-          <CaretLeftIcon size={12} weight="bold" />
-          <CaretRightIcon size={12} weight="bold" />
+      {/* Moved by a transform, as the new version is by its clip-path, so the line keeps up with it: `left` would
+          lay out and repaint a line as tall as the page at each step, in whole pixels. */}
+      <span className="slider-rail" aria-hidden>
+        <span className="slider-track" style={{ transform: `translateX(${pos}%)` }}>
+          <span className="slider-line" data-fade={fade || undefined}>
+            <span className="slider-handle">
+              <CaretLeftIcon size={12} weight="bold" />
+              <CaretRightIcon size={12} weight="bold" />
+            </span>
+          </span>
         </span>
       </span>
     </span>
