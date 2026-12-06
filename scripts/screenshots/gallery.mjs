@@ -94,6 +94,43 @@ async function checkCascade(browser, css) {
   }
 }
 
+/** On a phone, the stylesheet alone shows what the script will: each fixture whose first tab has a phone size starts
+ * on it before the script runs (data-vg-narrow), so hydrating moves no card and swaps no image (no layout shift). */
+async function checkNarrow(browser, css, iife) {
+  for (const fixture of ['fleetlayer', 'dimensions', 'widths', 'thumbs', 'light-only']) {
+    const markup = await readFile(join(gallery, 'contract/fixtures', fixture, 'gallery.html'), 'utf8')
+    for (const [page, system] of [['dark', 'light'], [null, 'dark'], [null, 'light']]) {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: system })
+      await ctx.route('https://app.visualci.com/g/**', (route) => route.fulfill({ status: 404 }))
+      const p = await ctx.newPage()
+      await p.setContent(
+        `<!doctype html><html${page ? ` data-theme="${page}"` : ''}><head><meta name="viewport" content="width=device-width">` +
+          `<style>${css}</style></head><body><main>${markup}</main></body></html>`,
+      )
+      const seen = () =>
+        p.evaluate(() =>
+          [...document.querySelectorAll('.vg-panel:not([hidden]) .vg-card')].map((c) => {
+            const r = c.getBoundingClientRect()
+            const img = [...c.querySelectorAll('.vg-img')].find((i) => getComputedStyle(i).display !== 'none')
+            return `${c.dataset.vgScreen} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} ${img?.dataset.vgFor ?? 'none'}`
+          }),
+        )
+      const before = await seen()
+      await p.addScriptTag({ path: iife })
+      await p.evaluate(() => window.VisualCIGallery.hydrate(document.querySelector('main')))
+      const after = await seen()
+      await ctx.close()
+      const changed = after.filter((line, i) => line !== before[i])
+      if (before.length !== after.length || changed.length) {
+        throw new Error(
+          `gallery.css before the script, ${fixture} at 390 px, page ${page ?? 'unset'}, system ${system}: hydrating moved or changed ` +
+            `cards (layout shift):\n  before ${before.join('\n         ')}\n  after  ${after.join('\n         ')}`,
+        )
+      }
+    }
+  }
+}
+
 async function main() {
   const opts = args()
   const iife = join(gallery, 'js/dist/gallery.iife.js')
@@ -181,6 +218,7 @@ async function main() {
       }
     }
     await checkCascade(browser, css)
+    await checkNarrow(browser, css, iife)
   } finally {
     await browser.close()
   }

@@ -66,6 +66,9 @@ module VisualCI
 
       def shape_of(size) = size_dimension['values'].find { |v| v['key'] == size }['shape'] || 'landscape'
 
+      # The size a narrow screen starts on: the last portrait size (sizes go from the widest down), if any.
+      def narrow_size = size_dimension['values'].select { |v| v['shape'] == 'portrait' }.last&.dig('key')
+
       def combo_of(values) = @dims.map { |d| values[d['key']] }.join('.')
 
       # A dimension's switch: segmented buttons for two or three values, a select-only combobox for more.
@@ -184,7 +187,7 @@ module VisualCI
 
       # One card: a link to its image for the choice (which hydrate() turns into the full-size view), the images, its
       # title and caption.
-      def card(g, sc, choice, variants, heading, caption)
+      def card(g, sc, choice, variants, heading, caption, narrow = nil)
         imgs = []
         variants.each do |v|
           same = imgs.find do |i|
@@ -198,19 +201,25 @@ module VisualCI
         first = imgs.find { |i| holds.call(i, combo) } || imgs[0]
         themes = g['values']['theme']
         follows = themes.include?('light') && themes.include?('dark')
-        shown = lambda do |i|
-          next(holds.call(i, combo) ? '' : nil) unless follows
+        marks_for = lambda do |c|
+          at = card_combo(sc, c)
+          lambda do |i|
+            next(holds.call(i, at) ? '' : nil) unless follows
 
-          marks = %w[light dark].select { |t| holds.call(i, card_combo(sc, choice.merge('theme' => t))) }
-          marks.empty? ? nil : marks.join(' ')
+            marks = %w[light dark].select { |t| holds.call(i, card_combo(sc, c.merge('theme' => t))) }
+            marks.empty? ? nil : marks.join(' ')
+          end
         end
+        shown = marks_for.call(choice)
+        narrow_shown = narrow ? marks_for.call(narrow) : ->(_) {}
         badge = !@m['newBadges'].nil? && !sc['since'].nil?
         %(<li class="vg-card" data-vg-screen="#{esc(sc['key'])}") +
           (card_off?(sc, choice) ? ' data-vg-off' : '') +
+          (narrow && card_off?(sc, narrow) ? ' data-vg-narrow-off' : '') +
           (g['fit'] == 'contain' ? ' data-vg-fit="contain"' : '') +
           (badge ? %( data-vg-since="#{esc(sc['since'])}") : '') + '>' +
           %(<a class="vg-thumb" href="#{esc(first[0]['url'])}" data-vg-open aria-label="#{fill(text('open'), '{title}', esc(sc['title']))}">) +
-          imgs.map { |i| image(g, sc['title'], i, shown.call(i)) }.join + '</a>' +
+          imgs.map { |i| image(g, sc['title'], i, shown.call(i), narrow_shown.call(i)) }.join + '</a>' +
           badge_html(badge, sc) +
           %(<#{heading} class="vg-card-title">#{esc(sc['title'])}</#{heading}>) +
           (caption && !sc['caption'].nil? ? %(<p class="vg-caption">#{esc(sc['caption'])}</p>) : '') +
@@ -227,7 +236,7 @@ module VisualCI
       end
 
       # An image, for the combinations its variants are; its alt text names the values that differ within the group.
-      def image(g, title, variants, shown)
+      def image(g, title, variants, shown, narrow)
         v = variants[0]
         parts = [title]
         @dims.each do |d|
@@ -239,6 +248,7 @@ module VisualCI
         thumb = v['thumb']
         %(<img class="vg-img" data-vg-for="#{variants.map { |w| combo_of(w['values']) }.join(' ')}") +
           (shown.nil? ? '' : %( data-vg-shown="#{shown}")) +
+          (narrow.nil? ? '' : %( data-vg-narrow="#{narrow}")) +
           %( src="#{esc(thumb ? thumb['url'] : v['url'])}") +
           (thumb ? %( data-src-full="#{esc(v['url'])}") : '') +
           (v['url2x'] ? %( data-src-2x="#{esc(v['url2x'])}") : '') +
@@ -257,16 +267,19 @@ module VisualCI
           end
           out << '</div>'
         end
+        small = narrow_size
         groups.each_with_index do |g, i|
           start = group_choice(g, choice)
+          narrow = small && g['values']['size'].include?(small) && start['size'] != small ? start.merge('size' => small) : nil
           out << %(<div class="vg-panel" id="#{@id}-panel-#{g['slug']}" data-vg-shape="#{shape_of(start['size'])}") +
+                 (narrow ? ' data-vg-narrow' : '') +
                  (tabs ? %( role="tabpanel" aria-labelledby="#{@id}-tab-#{g['slug']}") : '') +
                  (i.positive? ? ' hidden' : '') + '>'
           controls = switches(g['values'], "panel-#{g['slug']}", start)
           out << %(<div class="vg-bar"><#{h(@below)} class="vg-group-title">#{esc(g['title'])}</#{h(@below)}>) +
                  (controls.empty? ? '' : %(<div class="vg-controls">#{controls}</div>)) + '</div>'
           out << '<ul class="vg-grid">'
-          g['screens'].each { |sc| out << card(g, sc, start, sc['variants'], h(@below + 1), true) }
+          g['screens'].each { |sc| out << card(g, sc, start, sc['variants'], h(@below + 1), true, narrow) }
           out << '</ul>'
           out << '</div>'
         end

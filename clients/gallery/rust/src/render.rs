@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::model::{Dimension, Group, Missing, Model, Preload, Screen, Shape, Variant, Version, Versions};
+use crate::model::{Dimension, Group, Missing, Model, Preload, Screen, Shape, Variant};
+use crate::switch::{switches, version_switch};
 
 /// & < > " ' as entities: the only escaping the contract allows, so every language's output is the same.
 pub fn escape(s: &str) -> String {
@@ -22,91 +23,12 @@ pub fn escape(s: &str) -> String {
 }
 
 /// One of the gallery's words (Text), escaped, with every `name` in it (`{title}`, `{link}`) replaced by `html`.
-fn fill(text: &str, name: &str, html: &str) -> String {
+pub(crate) fn fill(text: &str, name: &str, html: &str) -> String {
     escape(text).replace(name, html)
 }
 
 /// A value key per dimension, in the dimensions' order.
-type Choice = Vec<String>;
-
-/// A dimension's switch: segmented buttons for two or three values, a select-only combobox for more.
-fn dim_switch(d: &Dimension, keys: &[String], place: &str, current: &str, id: &str) -> String {
-    let label = |k: &str| escape(&d.values.iter().find(|v| v.key == k).unwrap().label);
-    let name = escape(&d.label);
-    let key = &d.key;
-    if keys.len() <= 3 {
-        let buttons: String = keys
-            .iter()
-            .map(|k| format!(r#"<button type="button" data-vg-set="{k}" aria-pressed="false">{}</button>"#, label(k)))
-            .collect();
-        return format!(r#"<div class="vg-seg" role="group" aria-label="{name}" data-vg-dim="{key}">{buttons}</div>"#);
-    }
-    // "--" can't occur in a slug or a key, so these ids never meet another.
-    let list = format!("{id}-{place}--{key}");
-    let options: String = keys
-        .iter()
-        .map(|k| {
-            format!(r#"<li role="option" id="{list}--{k}" data-vg-set="{k}" aria-selected="false">{}</li>"#, label(k))
-        })
-        .collect();
-    format!(
-        r#"<div class="vg-combo" data-vg-dim="{key}"><button type="button" class="vg-combo-button" role="combobox" aria-label="{name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="{list}">{}</button><ul class="vg-combo-list" role="listbox" id="{list}" aria-label="{name}" hidden>{options}</ul></div>"#,
-        label(current)
-    )
-}
-
-/// The Version switch: Latest, then each reported version, the one shown chosen in the markup.
-fn version_switch(model: &Model, versions: &Versions, id: &str) -> String {
-    let latest = Version { key: "latest".into(), label: model.text.latest.clone(), manifest: versions.latest.clone() };
-    let all: Vec<&Version> = std::iter::once(&latest).chain(&versions.list).collect();
-    let name = escape(&model.text.version);
-    let attrs = |x: &Version| format!(r#"data-vg-set="{}" data-vg-manifest="{}""#, x.key, escape(&x.manifest));
-    if all.len() <= 3 {
-        let buttons: String = all
-            .iter()
-            .map(|x| {
-                format!(
-                    r#"<button type="button" {} aria-pressed="{}">{}</button>"#,
-                    attrs(x),
-                    x.key == versions.current,
-                    escape(&x.label)
-                )
-            })
-            .collect();
-        return format!(
-            r#"<div class="vg-seg" role="group" aria-label="{name}" data-vg-dim="@version">{buttons}</div>"#
-        );
-    }
-    let list = format!("{id}-version");
-    let current = all.iter().find(|x| x.key == versions.current).unwrap_or(&all[0]);
-    let options: String = all
-        .iter()
-        .map(|x| {
-            format!(
-                r#"<li role="option" id="{list}--{}" {} aria-selected="{}">{}</li>"#,
-                x.key,
-                attrs(x),
-                x.key == versions.current,
-                escape(&x.label)
-            )
-        })
-        .collect();
-    format!(
-        r#"<div class="vg-combo" data-vg-dim="@version"><button type="button" class="vg-combo-button" role="combobox" aria-label="{name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="{list}">{}</button><ul class="vg-combo-list" role="listbox" id="{list}" aria-label="{name}" hidden>{options}</ul></div>"#,
-        escape(&current.label)
-    )
-}
-
-/// A switch for each dimension with two or more of `values` (not the theme's without its switch).
-fn switches(model: &Model, values: &BTreeMap<String, Vec<String>>, place: &str, current: &Choice, id: &str) -> String {
-    model
-        .dimensions
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| values[&d.key].len() > 1 && (d.key != "theme" || model.theme_switch))
-        .map(|(i, d)| dim_switch(d, &values[&d.key], place, &current[i], id))
-        .collect()
-}
+pub(crate) type Choice = Vec<String>;
 
 /// The sizes the preloader caps by, where the manifest gives them: of the card's image (`src`), of the full-size one
 /// when the card shows a thumbnail, and of the 2x copy.
@@ -176,12 +98,12 @@ fn card_off(model: &Model, sc: &Screen, choice: &Choice) -> bool {
 }
 
 /// One card: a link to its image for the choice (which hydrate() turns into the full-size view), the images, its
-/// title and caption.
+/// title and caption. With a narrow start (the grid's `N(g)`), its marks for a narrow screen too.
 fn card(
     model: &Model,
     g: &Group,
     sc: &Screen,
-    choice: &Choice,
+    (choice, narrow): (&Choice, Option<&Choice>),
     variants: &[&Variant],
     heading: &str,
     caption: bool,
@@ -200,14 +122,14 @@ fn card(
     let themes = &g.values["theme"];
     let follows = themes.iter().any(|t| t == "light") && themes.iter().any(|t| t == "dark");
     let theme_at = model.dimensions.iter().position(|d| d.key == "theme").unwrap();
-    let shown = |i: &[&Variant]| -> Option<String> {
+    let marks = |at: &Choice, i: &[&Variant]| -> Option<String> {
         if !follows {
-            return holds(i, &combo).then(String::new);
+            return holds(i, &card_combo(model, sc, at)).then(String::new);
         }
         let marks: Vec<&str> = ["light", "dark"]
             .into_iter()
             .filter(|t| {
-                let mut c = choice.clone();
+                let mut c = at.clone();
                 c[theme_at] = t.to_string();
                 holds(i, &card_combo(model, sc, &c))
             })
@@ -215,8 +137,12 @@ fn card(
         (!marks.is_empty()).then(|| marks.join(" "))
     };
     let off = if card_off(model, sc, choice) { " data-vg-off" } else { "" };
+    let narrow_off = if narrow.is_some_and(|n| card_off(model, sc, n)) { " data-vg-narrow-off" } else { "" };
     let fit = if g.fit == "contain" { r#" data-vg-fit="contain""# } else { "" };
-    let images: String = imgs.iter().map(|i| image(model, g, &sc.title, i, shown(i))).collect();
+    let images: String = imgs
+        .iter()
+        .map(|i| image(model, g, &sc.title, i, marks(choice, i), narrow.and_then(|n| marks(n, i))))
+        .collect();
     let (since, badge) = match (&model.new_badges, &sc.since) {
         (Some(_), Some(s)) => (
             format!(r#" data-vg-since="{}""#, escape(s)),
@@ -237,7 +163,7 @@ fn card(
         _ => String::new(),
     };
     format!(
-        r#"<li class="vg-card" data-vg-screen="{}"{off}{fit}{since}><a class="vg-thumb" href="{}" data-vg-open aria-label="{}">{images}</a>{badge}<{heading} class="vg-card-title">{}</{heading}>{caption}</li>"#,
+        r#"<li class="vg-card" data-vg-screen="{}"{off}{narrow_off}{fit}{since}><a class="vg-thumb" href="{}" data-vg-open aria-label="{}">{images}</a>{badge}<{heading} class="vg-card-title">{}</{heading}>{caption}</li>"#,
         escape(&sc.key),
         escape(&first[0].url),
         fill(&model.text.open, "{title}", &escape(&sc.title)),
@@ -246,7 +172,14 @@ fn card(
 }
 
 /// An image, for the combinations its variants are; its alt text names the values that differ within the group.
-fn image(model: &Model, g: &Group, title: &str, i: &[&Variant], shown: Option<String>) -> String {
+fn image(
+    model: &Model,
+    g: &Group,
+    title: &str,
+    i: &[&Variant],
+    shown: Option<String>,
+    narrow: Option<String>,
+) -> String {
     let v = i[0];
     let mut parts = vec![title.to_string()];
     for d in &model.dimensions {
@@ -259,12 +192,13 @@ fn image(model: &Model, g: &Group, title: &str, i: &[&Variant], shown: Option<St
     }
     let combos: Vec<String> = i.iter().map(|w| values_of(model, w).join(".")).collect();
     let shown = shown.map(|s| format!(r#" data-vg-shown="{s}""#)).unwrap_or_default();
+    let narrow = narrow.map(|s| format!(r#" data-vg-narrow="{s}""#)).unwrap_or_default();
     let src = v.thumb.as_ref().map_or(v.url.as_str(), |t| t.url.as_str());
     let full = if v.thumb.is_some() { format!(r#" data-src-full="{}""#, escape(&v.url)) } else { String::new() };
     let x2 = v.url2x.as_deref().map(|u| format!(r#" data-src-2x="{}""#, escape(u))).unwrap_or_default();
     let bytes = bytes_attrs(v);
     format!(
-        r#"<img class="vg-img" data-vg-for="{}"{shown} src="{}"{full}{x2}{bytes} width="{}" height="{}" alt="{}" loading="lazy" decoding="async">"#,
+        r#"<img class="vg-img" data-vg-for="{}"{shown}{narrow} src="{}"{full}{x2}{bytes} width="{}" height="{}" alt="{}" loading="lazy" decoding="async">"#,
         combos.join(" "),
         escape(src),
         v.width,
@@ -317,6 +251,11 @@ fn shape_of(model: &Model, choice: &Choice) -> &'static str {
     d.values.iter().find(|v| v.key == choice[i]).unwrap().shape.map_or("landscape", Shape::as_str)
 }
 
+/// The size a narrow screen starts on: the last portrait size (sizes go from the widest down), if any.
+fn narrow_size(model: &Model) -> Option<&str> {
+    size_dimension(model).1.values.iter().rev().find(|v| v.shape == Some(Shape::Portrait)).map(|v| v.key.as_str())
+}
+
 fn grid(model: &Model, id: &str, choice: &Choice, gh: &str, ch: &str, out: &mut Vec<String>) {
     let tabs = model.groups.len() > 1;
     if tabs {
@@ -332,13 +271,21 @@ fn grid(model: &Model, id: &str, choice: &Choice, gh: &str, ch: &str, out: &mut 
         }
         out.push("</div>".into());
     }
+    let (size_at, _) = size_dimension(model);
+    let small = narrow_size(model);
     for (i, g) in model.groups.iter().enumerate() {
         let start = group_choice(model, g, choice);
+        let narrow = small.filter(|n| g.values["size"].iter().any(|v| v == n) && start[size_at] != *n).map(|n| {
+            let mut c = start.clone();
+            c[size_at] = n.to_string();
+            c
+        });
+        let marked = if narrow.is_some() { " data-vg-narrow" } else { "" };
         let role =
             if tabs { format!(r#" role="tabpanel" aria-labelledby="{id}-tab-{}""#, g.slug) } else { String::new() };
         let hidden = if i > 0 { " hidden" } else { "" };
         out.push(format!(
-            r#"<div class="vg-panel" id="{id}-panel-{}" data-vg-shape="{}"{role}{hidden}>"#,
+            r#"<div class="vg-panel" id="{id}-panel-{}" data-vg-shape="{}"{marked}{role}{hidden}>"#,
             g.slug,
             shape_of(model, &start)
         ));
@@ -351,7 +298,7 @@ fn grid(model: &Model, id: &str, choice: &Choice, gh: &str, ch: &str, out: &mut 
         ));
         out.push(r#"<ul class="vg-grid">"#.into());
         for sc in &g.screens {
-            out.push(card(model, g, sc, &start, &sc.variants.iter().collect::<Vec<_>>(), ch, true));
+            out.push(card(model, g, sc, (&start, narrow.as_ref()), &sc.variants.iter().collect::<Vec<_>>(), ch, true));
         }
         out.push("</ul>".into());
         out.push("</div>".into());
@@ -381,7 +328,7 @@ fn strip(model: &Model, id: &str, choice: &Choice, ch: &str, out: &mut Vec<Strin
                     model.dimensions.iter().enumerate().all(|(i, d)| d.key == "theme" || v.values[&d.key] == combo[i])
                 })
                 .collect();
-            out.push(card(model, g, sc, choice, &variants, ch, false));
+            out.push(card(model, g, sc, (choice, None), &variants, ch, false));
         }
     }
     out.push("</ul>".into());

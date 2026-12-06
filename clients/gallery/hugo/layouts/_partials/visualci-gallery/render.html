@@ -32,6 +32,9 @@ has (the strip). */ -}}
 {{- end -}}
 {{- $portrait := slice -}}
 {{- range $sizeDim.values }}{{ if eq .shape "portrait" }}{{ $portrait = $portrait | append .key }}{{ end }}{{ end -}}
+{{- /* The size a narrow screen starts on: the last portrait size (sizes go from the widest down), if any. */ -}}
+{{- $small := "" -}}
+{{- if $portrait }}{{ $small = index $portrait (sub (len $portrait) 1) }}{{ end -}}
 {{- $label := partial "visualci-gallery/escape.html" $model.label -}}
 
 {{- $section := printf `<section class="vg" data-vg data-vg-layout="%s" aria-label="%s" data-vg-dims="%s"` $model.layout $label (delimit $dimsAttr " ") -}}
@@ -94,7 +97,11 @@ has (the strip). */ -}}
       {{- $have := index $g.values $d.key -}}
       {{- $start = merge $start (dict $d.key (cond (in $have (index $choice $d.key)) (index $choice $d.key) (index $have 0))) -}}
     {{- end -}}
+    {{- /* The group's narrow start: its start at the narrow size, when it has that size and doesn't start on it. */ -}}
+    {{- $narrow := false -}}
+    {{- if and $small (in (index $g.values "size") $small) (ne (index $start "size") $small) }}{{ $narrow = merge $start (dict "size" $small) }}{{ end -}}
     {{- $panel := printf `<div class="vg-panel" id="%s-panel-%s" data-vg-shape="%s"` $gid $g.slug (index $shapes (index $start "size")) -}}
+    {{- if $narrow }}{{ $panel = printf "%s data-vg-narrow" $panel }}{{ end -}}
     {{- if $tabs }}{{ $panel = printf `%s role="tabpanel" aria-labelledby="%s-tab-%s"` $panel $gid $g.slug }}{{ end -}}
     {{- if gt $i 0 }}{{ $panel = printf "%s hidden" $panel }}{{ end -}}
     {{- $out = $out | append (printf "%s>" $panel) -}}
@@ -104,7 +111,7 @@ has (the strip). */ -}}
     {{- $out = $out | append (printf "%s</div>" $bar) -}}
     {{- $out = $out | append `<ul class="vg-grid">` -}}
     {{- range $sc := $g.screens -}}
-      {{- $out = $out | append (partial "visualci-gallery/card.html" (dict "model" $model "group" $g "screen" $sc "choice" $start "variants" $sc.variants "heading" $hc "caption" true)) -}}
+      {{- $out = $out | append (partial "visualci-gallery/card.html" (dict "model" $model "group" $g "screen" $sc "choice" $start "variants" $sc.variants "heading" $hc "caption" true "narrow" $narrow)) -}}
     {{- end -}}
     {{- $out = $out | append "</ul>" -}}
     {{- $out = $out | append "</div>" -}}

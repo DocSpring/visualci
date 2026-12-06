@@ -1,5 +1,6 @@
 {{- /* One card: a link to its image for the choice (which hydrate() turns into the full-size view), the images, its
-title and caption. .model, .group, .screen, .choice, .variants, .heading, .caption. */ -}}
+title and caption. .model, .group, .screen, .choice, .variants, .heading, .caption, and .narrow (the grid's narrow
+start, or false: the images a narrow screen shows before the script runs are marked for it). */ -}}
 {{- $model := .model -}}
 {{- $sc := .screen -}}
 {{- $dims := $model.dimensions -}}
@@ -43,9 +44,23 @@ title and caption. .model, .group, .screen, .choice, .variants, .heading, .capti
     {{- $themeTargets = merge $themeTargets (dict $t (partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" $c))) -}}
   {{- end -}}
 {{- end -}}
+{{- /* The same for the narrow start. */ -}}
+{{- $narrowTarget := "" -}}
+{{- $narrowThemes := dict -}}
+{{- with .narrow -}}
+  {{- $c := partial "visualci-gallery/card-combo.html" (dict "model" $model "screen" $sc "choice" .) -}}
+  {{- $narrowTarget = partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" $c) -}}
+  {{- if $follows -}}
+    {{- range $t := slice "light" "dark" -}}
+      {{- $c := partial "visualci-gallery/card-combo.html" (dict "model" $model "screen" $sc "choice" (merge $.narrow (dict "theme" $t))) -}}
+      {{- $narrowThemes = merge $narrowThemes (dict $t (partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" $c))) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 {{- $title := partial "visualci-gallery/escape.html" $sc.title -}}
 {{- $out := printf `<li class="vg-card" data-vg-screen="%s"` (partial "visualci-gallery/escape.html" $sc.key) -}}
 {{- if partial "visualci-gallery/card-off.html" (dict "model" $model "screen" $sc "choice" .choice) }}{{ $out = printf "%s data-vg-off" $out }}{{ end -}}
+{{- if .narrow }}{{ if partial "visualci-gallery/card-off.html" (dict "model" $model "screen" $sc "choice" .narrow) }}{{ $out = printf "%s data-vg-narrow-off" $out }}{{ end }}{{ end -}}
 {{- if eq .group.fit "contain" }}{{ $out = printf `%s data-vg-fit="contain"` $out }}{{ end -}}
 {{- $new := and (ne $model.newBadges nil) (ne $sc.since nil) -}}
 {{- if $new }}{{ $out = printf `%s data-vg-since="%s"` $out (partial "visualci-gallery/escape.html" $sc.since) }}{{ end -}}
@@ -62,7 +77,17 @@ title and caption. .model, .group, .screen, .choice, .variants, .heading, .capti
   {{- else if in $ids $target -}}
     {{- $shown = "" -}}
   {{- end -}}
-  {{- $out = printf "%s%s" $out (partial "visualci-gallery/image.html" (dict "model" $model "group" $.group "title" $sc.title "variants" $img.vs "ids" $ids "shown" $shown)) -}}
+  {{- $narrowShown := index dict "none" -}}
+  {{- if $.narrow -}}
+    {{- if $follows -}}
+      {{- $marks := slice -}}
+      {{- range $t := slice "light" "dark" }}{{ if in $ids (index $narrowThemes $t) }}{{ $marks = $marks | append $t }}{{ end }}{{ end -}}
+      {{- if $marks }}{{ $narrowShown = delimit $marks " " }}{{ end -}}
+    {{- else if in $ids $narrowTarget -}}
+      {{- $narrowShown = "" -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $out = printf "%s%s" $out (partial "visualci-gallery/image.html" (dict "model" $model "group" $.group "title" $sc.title "variants" $img.vs "ids" $ids "shown" $shown "narrow" $narrowShown)) -}}
 {{- end -}}
 {{- $out = printf "%s</a>" $out -}}
 {{- if and $new (ne $sc.change nil) -}}

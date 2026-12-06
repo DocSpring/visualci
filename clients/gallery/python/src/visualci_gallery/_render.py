@@ -156,6 +156,7 @@ def _card(
     heading: str,
     caption: bool,
     fit: str,
+    narrow: Choice | None = None,
 ) -> str:
     """One card: a link to its image for the choice (which hydrate() turns into the full-size view), the images, its
     title and caption."""
@@ -183,21 +184,24 @@ def _card(
     themes = g["values"]["theme"]
     follows = "light" in themes and "dark" in themes
 
-    def shown(i: list[dict[str, Any]]) -> str | None:
+    def marks(c: Choice | None, i: list[dict[str, Any]]) -> str | None:
+        if c is None:
+            return None
         if not follows:
-            return "" if holds(i, combo) else None
-        marks = [t for t in ("light", "dark") if holds(i, _card_combo(model, sc, {**choice, "theme": t}))]
-        return " ".join(marks) if marks else None
+            return "" if holds(i, _card_combo(model, sc, c)) else None
+        found = [t for t in ("light", "dark") if holds(i, _card_combo(model, sc, {**c, "theme": t}))]
+        return " ".join(found) if found else None
 
     badge = model["newBadges"] is not None and sc["since"] is not None
     return (
         f'<li class="vg-card" data-vg-screen="{escape(sc["key"])}"'
         + (" data-vg-off" if _card_off(model, sc, choice) else "")
+        + (" data-vg-narrow-off" if narrow is not None and _card_off(model, sc, narrow) else "")
         + (' data-vg-fit="contain"' if fit == "contain" else "")
         + (f' data-vg-since="{escape(sc["since"])}"' if badge else "")
         + ">"
         + f'<a class="vg-thumb" href="{escape(first[0]["url"])}" data-vg-open aria-label="{_fill(model["text"]["open"], "{title}", escape(sc["title"]))}">'
-        + "".join(_image(model, g, sc["title"], i, shown(i)) for i in imgs)
+        + "".join(_image(model, g, sc["title"], i, marks(choice, i), marks(narrow, i)) for i in imgs)
         + "</a>"
         + (_badge(model, sc) if badge else "")
         + f'<{heading} class="vg-card-title">{escape(sc["title"])}</{heading}>'
@@ -214,7 +218,14 @@ def _badge(model: dict[str, Any], sc: dict[str, Any]) -> str:
     return f'<a class="vg-new" href="{escape(sc["change"])}" aria-label="{label}" hidden>{escape(model["text"]["new"])}</a>'
 
 
-def _image(model: dict[str, Any], g: dict[str, Any], title: str, i: list[dict[str, Any]], shown: str | None) -> str:
+def _image(
+    model: dict[str, Any],
+    g: dict[str, Any],
+    title: str,
+    i: list[dict[str, Any]],
+    shown: str | None,
+    narrow: str | None,
+) -> str:
     """An image, for the combinations its variants are; its alt text names the values that differ within the group."""
     v = i[0]
     parts = [title]
@@ -226,6 +237,7 @@ def _image(model: dict[str, Any], g: dict[str, Any], title: str, i: list[dict[st
     return (
         f'<img class="vg-img" data-vg-for="{" ".join(_combo_of(model, w["values"]) for w in i)}"'
         + (f' data-vg-shown="{shown}"' if shown is not None else "")
+        + (f' data-vg-narrow="{narrow}"' if narrow is not None else "")
         + f' src="{escape(thumb["url"] if thumb else v["url"])}"'
         + (f' data-src-full="{escape(v["url"])}"' if thumb else "")
         + (f' data-src-2x="{escape(v["url2x"])}"' if v["url2x"] else "")
@@ -273,6 +285,12 @@ def _shape_of(model: dict[str, Any], size: str) -> str:
     return next(v for v in _size_dimension(model)["values"] if v["key"] == size)["shape"] or "landscape"
 
 
+def _narrow_size(model: dict[str, Any]) -> str | None:
+    """The size a narrow screen starts on: the last portrait size (sizes go from the widest down), if any."""
+    sizes = [v["key"] for v in _size_dimension(model)["values"] if v["shape"] == "portrait"]
+    return sizes[-1] if sizes else None
+
+
 def _grid(model: dict[str, Any], gid: str, choice: Choice, gh: str, ch: str, out: list[str]) -> None:
     tabs = len(model["groups"]) > 1
     if tabs:
@@ -283,10 +301,17 @@ def _grid(model: dict[str, Any], gid: str, choice: Choice, gh: str, ch: str, out
                 f' aria-selected="{"true" if i == 0 else "false"}" tabindex="{0 if i == 0 else -1}">{escape(g["name"])}</button>'
             )
         out.append("</div>")
+    small = _narrow_size(model)
     for i, g in enumerate(model["groups"]):
         start = _group_choice(model, g, choice)
+        narrow = (
+            {**start, "size": small}
+            if small is not None and small in g["values"]["size"] and start["size"] != small
+            else None
+        )
         out.append(
             f'<div class="vg-panel" id="{gid}-panel-{g["slug"]}" data-vg-shape="{_shape_of(model, start["size"])}"'
+            + (" data-vg-narrow" if narrow is not None else "")
             + (f' role="tabpanel" aria-labelledby="{gid}-tab-{g["slug"]}"' if tabs else "")
             + (" hidden" if i > 0 else "")
             + ">"
@@ -298,7 +323,7 @@ def _grid(model: dict[str, Any], gid: str, choice: Choice, gh: str, ch: str, out
             + "</div>"
         )
         out.append('<ul class="vg-grid">')
-        out.extend(_card(model, g, sc, start, sc["variants"], ch, True, g["fit"]) for sc in g["screens"])
+        out.extend(_card(model, g, sc, start, sc["variants"], ch, True, g["fit"], narrow) for sc in g["screens"])
         out.append("</ul>")
         out.append("</div>")
     if model["search"]:

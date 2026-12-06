@@ -5,7 +5,8 @@
  *
  * Each card holds every variant of its screen; only the one marked data-vg-shown="" shows (hidden lazy images never
  * load). Before the script runs, the theme follows <html data-theme>, else the reader's setting, between the images
- * marked "light" and "dark". A tab of portrait screens (phones) is marked data-vg-shape="portrait". */
+ * marked "light" and "dark". A tab of portrait screens (phones) is marked data-vg-shape="portrait", and a tab a
+ * narrow screen starts on the phone's size data-vg-narrow, with its images for that size marked data-vg-narrow. */
 :where(:root) {
   --vg-ink: currentColor;
   --vg-ink-2: currentColor;
@@ -409,27 +410,63 @@
 .vg[data-vg] a.vg-new:hover {
   text-decoration: underline;
 }
-/* Before the script runs: the page's <html data-theme> when it's set, else the reader's setting. */
+/* Before the script runs: the page's <html data-theme> when it's set, else the reader's setting (for the images a
+   narrow screen shows too, below). */
 :root[data-theme="light"]
   .vg:not([data-vg-theme])
   .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]),
+:root[data-theme="light"]
+  .vg:not([data-vg-theme])
+  .vg-img[data-vg-narrow]:not([data-vg-narrow=""]):not([data-vg-narrow~="light"]),
 :root[data-theme="dark"]
   .vg:not([data-vg-theme])
-  .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]) {
+  .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]),
+:root[data-theme="dark"]
+  .vg:not([data-vg-theme])
+  .vg-img[data-vg-narrow]:not([data-vg-narrow=""]):not([data-vg-narrow~="dark"]) {
   display: none;
 }
 @media not all and (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"])
     .vg:not([data-vg-theme])
-    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]) {
+    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]),
+  :root:not([data-theme="light"]):not([data-theme="dark"])
+    .vg:not([data-vg-theme])
+    .vg-img[data-vg-narrow]:not([data-vg-narrow=""]):not([data-vg-narrow~="light"]) {
     display: none;
   }
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"])
     .vg:not([data-vg-theme])
-    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]) {
+    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]),
+  :root:not([data-theme="light"]):not([data-theme="dark"])
+    .vg:not([data-vg-theme])
+    .vg-img[data-vg-narrow]:not([data-vg-narrow=""]):not([data-vg-narrow~="dark"]) {
     display: none;
+  }
+}
+
+/* Before the script runs, on a narrow screen: a tab marked data-vg-narrow starts on the phone's size, as the script
+   will, so its cards take the phone's shape and show the images marked data-vg-narrow (for the theme, as above). */
+@media (max-width: 47.99rem) {
+  .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--vg-phone-card-min)), 1fr));
+    gap: var(--vg-gap) calc(var(--vg-gap) * 0.67);
+  }
+  .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-thumb {
+    aspect-ratio: var(--vg-phone-ratio);
+  }
+  .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-caption,
+  .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-card[data-vg-narrow-off],
+  .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-img {
+    display: none;
+  }
+  .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-card[data-vg-off]:not([data-vg-narrow-off]) {
+    display: list-item;
+  }
+  .vg[data-vg]:not([data-vg-theme]) .vg-panel[data-vg-narrow] .vg-img[data-vg-narrow] {
+    display: block;
   }
 }
 

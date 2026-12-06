@@ -1,5 +1,6 @@
 {{- /* An image, for the combinations its variants are; its alt text names the values that differ within the group.
-.model, .group, .title, .variants, .ids (their combination ids), .shown (data-vg-shown, or nil for none). */ -}}
+.model, .group, .title, .variants, .ids (their combination ids), .shown (data-vg-shown, or nil for none), .narrow
+(data-vg-narrow, or nil for none). */ -}}
 {{- $v := index .variants 0 -}}
 {{- $parts := slice .title -}}
 {{- range $d := .model.dimensions -}}
@@ -13,6 +14,7 @@
 {{- $thumb := $v.thumb -}}
 {{- $out := printf `<img class="vg-img" data-vg-for="%s"` (delimit .ids " ") -}}
 {{- if ne .shown nil }}{{ $out = printf `%s data-vg-shown="%s"` $out .shown }}{{ end -}}
+{{- if ne .narrow nil }}{{ $out = printf `%s data-vg-narrow="%s"` $out .narrow }}{{ end -}}
 {{- if ne $thumb nil -}}
   {{- $out = printf `%s src="%s" data-src-full="%s"` $out (partial "visualci-gallery/escape.html" $thumb.url) (partial "visualci-gallery/escape.html" $v.url) -}}
 {{- else -}}
