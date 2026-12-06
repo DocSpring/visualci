@@ -930,6 +930,7 @@ pub fn collect_framework_snapshots(
         }
         Ok(())
     }
+    let prefix = &prefix.replace('\\', "/");
     let mut out = Vec::new();
     for root in paths {
         let files = if root.is_dir() {
@@ -1047,6 +1048,8 @@ pub fn collect(paths: &[PathBuf], prefix: &str, keep_extension: bool) -> Result<
         }
         Ok(())
     }
+    // A prefix written with Windows's separator (`--prefix app\`) is a folder too
+    let prefix = &prefix.replace('\\', "/");
     let (mut out, mut skipped) = (Vec::new(), Vec::new());
     for path in paths {
         if path.is_dir() {
@@ -1140,7 +1143,8 @@ fn jitter(wait: Duration) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    /// A file in a folder is named with `/` between its parts on every OS (CI's action-os job runs this on Windows).
+    /// A file in a folder is named with `/` between its parts on every OS, and so is a prefix written with `\` (CI's
+    /// action-os job runs this on Windows and macOS).
     #[test]
     fn a_file_in_a_folder_is_named_with_slashes() {
         let dir = tempfile::tempdir().unwrap();
@@ -1149,6 +1153,10 @@ mod tests {
         let (found, _) = super::collect(&[dir.path().to_path_buf()], "app/", false).unwrap();
         let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["app/charts/dark/bar"]);
+        // A prefix written with backslashes, as on Windows, too
+        let (found, _) = super::collect(&[dir.path().to_path_buf()], "crate\\snapshots\\", false).unwrap();
+        let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["crate/snapshots/charts/dark/bar"]);
     }
 
     /// A storage server for one test: answers each PUT with the next status in `statuses` (then 200), and counts
