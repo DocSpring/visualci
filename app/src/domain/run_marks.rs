@@ -60,40 +60,58 @@ impl RunMark {
     /// left behind would count as a dead worker, and three would fail the build as out of memory.
     pub async fn end_after_outage(mut self) {
         let (build_id, token) = (self.build_id, Value::String(self.token.clone()));
-        let clear = || {
-            let token = token.clone();
-            async move {
-                let mark = laravel::cache::get::<Value>(&running_key(build_id)).await?;
-                if mark.as_ref() == Some(&token) {
-                    laravel::cache::forget(&running_key(build_id)).await?;
-                } else if laravel::cache::get::<Value>(&counted_key(build_id)).await?.as_ref() == Some(&token) {
-                    let died = laravel::cache::get::<i64>(&died_key(build_id)).await?.unwrap_or(0);
-                    laravel::cache::put(&died_key(build_id), (died - 1).max(0), RUN_MARK_HOURS.hours()).await?;
-                    laravel::cache::forget(&counted_key(build_id)).await?;
-                }
-                laravel::Result::Ok(())
-            }
-        };
-        match super::outage::when_back(clear).await {
+        match super::outage::when_back(|| clear_own(build_id, &token)).await {
             // Done: nothing for the drop to clear.
             Ok(()) => self.context = None,
-            Err(e) => tracing::warn!(build_id, error = %e, "the database stayed away: a run's mark is left"),
+            Err(e) => tracing::warn!(
+                build_id,
+                error = %e,
+                "the database stayed away for {} seconds: a run's mark is left, and may count as a dead worker",
+                super::outage::WAIT_SECONDS
+            ),
         }
     }
+}
+
+/// Clear the run's mark (holding `token`) if it's still this run's; if another run took the build meanwhile and
+/// counted this one as died ([`counted_key`]), take that count back.
+async fn clear_own(build_id: i64, token: &Value) -> laravel::Result<()> {
+    if laravel::cache::get::<Value>(&running_key(build_id)).await?.as_ref() == Some(token) {
+        laravel::cache::forget(&running_key(build_id)).await?;
+    } else if laravel::cache::get::<Value>(&counted_key(build_id)).await?.as_ref() == Some(token) {
+        let died = laravel::cache::get::<i64>(&died_key(build_id)).await?.unwrap_or(0);
+        laravel::cache::put(&died_key(build_id), (died - 1).max(0), RUN_MARK_HOURS.hours()).await?;
+        laravel::cache::forget(&counted_key(build_id)).await?;
+    }
+    Ok(())
 }
 
 impl Drop for RunMark {
     fn drop(&mut self) {
         let Some(context) = self.context.take() else { return };
-        let build_id = self.build_id;
+        let (build_id, token) = (self.build_id, Value::String(std::mem::take(&mut self.token)));
         tracing::warn!(build_id, "a run processing this build was cut off (the job's timeout, or a panic)");
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
         runtime.spawn(context.scope(async move {
-            if let Err(e) = laravel::cache::forget(&running_key(build_id)).await {
+            if let Err(e) = clear_own(build_id, &token).await {
                 tracing::warn!(build_id, error = %e, "clearing a cut-off run's mark failed");
             }
         }));
     }
+}
+
+/// Whether a run's mark is on the build ([`running_key`]) and still there a moment later: the run that left it died.
+/// A run the outage stopped clears its own once the database is back, within [`super::outage::when_back`]'s pause
+/// of two seconds, so the mark is read again after five.
+///
+/// # Errors
+/// On a cache error.
+pub(super) async fn left_by_dead_run(build_id: i64) -> laravel::Result<bool> {
+    if laravel::cache::get::<Value>(&running_key(build_id)).await?.is_none() {
+        return Ok(false);
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    Ok(laravel::cache::get::<Value>(&running_key(build_id)).await?.is_some())
 }
 
 /// Note that a run took the build, while holding it (`processing::exclusive`). Returns how many runs before it died
@@ -103,10 +121,14 @@ impl Drop for RunMark {
 /// On a cache error.
 pub async fn note_run_start(build_id: i64) -> laravel::Result<(i64, RunMark)> {
     let mut died = laravel::cache::get::<i64>(&died_key(build_id)).await?.unwrap_or(0);
-    if let Some(mark) = laravel::cache::pull::<Value>(&running_key(build_id)).await? {
+    // The mark is noted as counted before it's taken, so a run the outage stopped that clears up meanwhile
+    // ([`clear_own`]) finds either its mark or the note.
+    if let Some(mark) = laravel::cache::get::<Value>(&running_key(build_id)).await? {
+        laravel::cache::put(&counted_key(build_id), mark, RUN_MARK_HOURS.hours()).await?;
+    }
+    if laravel::cache::pull::<Value>(&running_key(build_id)).await?.is_some() {
         died += 1;
         laravel::cache::put(&died_key(build_id), died, RUN_MARK_HOURS.hours()).await?;
-        laravel::cache::put(&counted_key(build_id), mark, RUN_MARK_HOURS.hours()).await?;
         tracing::warn!(
             build_id,
             died,

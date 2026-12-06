@@ -178,3 +178,27 @@ async fn a_run_the_outage_stopped_leaves_the_next_runs_mark_alone(_app: Applicat
     third.end(true).await?;
     Ok(())
 }
+
+/// The try past the last finds the mark of a run the outage stopped, which clears it a moment later once the database
+/// is back: that run didn't die, and the build is left processing rather than failed as out of memory.
+#[laravel::test]
+async fn giving_up_leaves_a_mark_the_outage_stopped_run_still_clears(_app: Application) -> laravel::Result<()> {
+    let org = fixtures::organization("outage-give-up").await?;
+    let project_id = fixtures::project(&org, "web").await?.id;
+    let build_id: i64 = db::query!(
+        "INSERT INTO builds (pid, project_id, number, mode, branch, commit_sha, state, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {project_id}, 1, 'ci', 'main', 'c1', 'processing', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .expect("the build");
+    let (_, stopped) = processing::note_run_start(build_id).await?;
+    let clears = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        stopped.end_after_outage().await;
+    };
+    let (gave_up, ()) = tokio::join!(processing::give_up(build_id), clears);
+    assert!(matches!(gave_up?, processing::GaveUp::Tries(_)), "no worker died");
+    assert_eq!(Build::find_or_fail(build_id).await?.state, "processing");
+    Ok(())
+}

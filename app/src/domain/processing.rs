@@ -139,8 +139,8 @@ pub async fn give_up(build_id: i64) -> laravel::Result<GaveUp> {
             return Ok(GaveUp::Nothing);
         }
         let mut died = laravel::cache::get::<i64>(&died_key(build_id)).await?.unwrap_or(0);
-        // The last run's mark: it died too (it no longer holds the build, so it isn't running).
-        if laravel::cache::get::<serde_json::Value>(&running_key(build_id)).await?.is_some() {
+        // The last run's mark, if it stays (a run the outage stopped clears its own): it died too, holding no build.
+        if super::run_marks::left_by_dead_run(build_id).await? {
             died += 1;
         }
         if died == 0 {
