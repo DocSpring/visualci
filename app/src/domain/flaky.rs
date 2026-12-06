@@ -136,6 +136,15 @@ pub struct Hints {
 /// # Errors
 /// On a database error.
 pub async fn hints(build: &Build) -> laravel::Result<Hints> {
+    hints_of(build, None).await
+}
+
+/// [`hints`] for one snapshot of the build (by name and platform) only, as `get_snapshot` shows them: the same
+/// answer for it, reading its history alone.
+///
+/// # Errors
+/// On a database error.
+pub async fn hints_of(build: &Build, only: Option<&(String, String)>) -> laravel::Result<Hints> {
     let (project_id, name, id, environment, commit) =
         (build.project_id, build.name.as_str(), build.id, build.environment.as_str(), build.commit_sha.as_str());
     let default_branch: String =
@@ -145,7 +154,8 @@ pub async fn hints(build: &Build) -> laravel::Result<Hints> {
         branches.push(default_branch);
     }
     let mut windows: Vec<Vec<i64>> = Vec::new();
-    // Every branch's window, however few its builds: an earlier build's content is worth naming even on a young branch.
+    // Every branch's window, however few its builds: a pull request's build is in none of the default branch's, so two
+    // builds there and this one are enough to name an earlier build's content.
     let mut recent: Vec<Vec<i64>> = Vec::new();
     for branch in &branches {
         let ids: Vec<i64> = db::query!(
@@ -185,6 +195,8 @@ pub async fn hints(build: &Build) -> laravel::Result<Hints> {
     if !hints_flaky(mine.len()) {
         return Ok(Hints::default());
     }
+    // The cap is the build's, so one snapshot's answer is the build page's.
+    let mine: HashSet<(String, String)> = mine.into_iter().filter(|k| only.is_none_or(|o| o == k)).collect();
     let mut all: Vec<i64> = recent.iter().flatten().copied().chain(same_commit.iter().copied()).collect();
     all.push(id);
     all.sort_unstable();

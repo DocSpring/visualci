@@ -1747,7 +1747,8 @@ impl VisualCi {
             .map_err(internal)?;
         let org = Self::organization_of(&project).await?.slug;
         let url = format!("{}/{org}/{}/builds/{}/snapshots/{}", app_url(), project.slug, build.number, snapshot.pid);
-        let hints = domain::flaky::hints(&build).await.map_err(internal)?;
+        let key = (snapshot.name.clone(), snapshot.platform.clone());
+        let hints = domain::flaky::hints_of(&build, Some(&key)).await.map_err(internal)?;
         // Text, JSON and HTML: the unified diff and the JSON changes by path, with no images.
         if let Some(text) = &review_detail.text {
             let mut header = json!({
