@@ -5,7 +5,7 @@ name: Renovate
 # night so security fixes and the dependency dashboard don't wait for that. It signs in as the DocSpring GitHub App
 # "DocSpring Renovate" (installed only on the repositories that use it; AGENTS.md, "Dependency updates"), with a token
 # that lasts the run and only the permissions below, and makes its commits through GitHub's API, so they're verified.
-# Until the app exists (no RENOVATE_APP_ID variable), the job is skipped.
+# Until the app exists (no RENOVATE_APP_CLIENT_ID variable), the job is skipped.
 
 on:
   schedule:
@@ -17,6 +17,11 @@ on:
         description: Dry run (opens no PRs and pushes nothing; the log lists what it would do)
         type: boolean
         default: true
+      log_level:
+        description: Renovate's log level (debug shows each lookup, for a package it can't find)
+        type: choice
+        options: [info, debug]
+        default: info
 
 permissions:
   contents: read
@@ -27,7 +32,7 @@ concurrency:
 
 jobs:
   renovate:
-    if: vars.RENOVATE_APP_ID != ''
+    if: vars.RENOVATE_APP_CLIENT_ID != ''
     runs-on: ubuntu-latest
     # The first run looks up every dependency (cargo, six npm projects, Bundler, pip); later runs are faster.
     timeout-minutes: 20
@@ -36,7 +41,7 @@ jobs:
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.RENOVATE_APP_ID }}
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
           owner: DocSpring
           repositories: visualci
@@ -65,4 +70,4 @@ jobs:
           # Security fixes from the OSV database.
           RENOVATE_OSV_VULNERABILITY_ALERTS: 'true'
           RENOVATE_DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'full' || '' }}
-          LOG_LEVEL: info
+          LOG_LEVEL: ${{ github.event_name == 'workflow_dispatch' && inputs.log_level || 'info' }}

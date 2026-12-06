@@ -68,6 +68,18 @@
       ]
     },
     {
+      "description": "Trivy's versions from its Docker Hub image, not GitHub: the aquasecurity organization has an IP allow list, so GitHub refuses the app's token for its releases (\"your IP address is not permitted\", even though the repo is public). The image's tags are the release numbers without the v.",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchDepNames": [
+        "trivy"
+      ],
+      "overrideDatasource": "docker",
+      "overridePackageName": "aquasec/trivy",
+      "extractVersion": "^(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
       "description": "Every minor, patch, pin and digest update outside Rust in one PR a week (Tuesday's window), so updates take one main-merge turn, not one each. Majors stay a PR each (and in their group above). Rust stays on the dashboard (above).",
       "groupName": "minor and patch updates",
       "matchManagers": [
