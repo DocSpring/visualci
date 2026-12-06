@@ -155,7 +155,8 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   merging. A migration on main is never edited either (deployed databases won't run it again): fix it with a new one.
   scripts/ci/check_migrations.sh checks all of this in CI's `migrations` job.
 - **New migrations are linted by Squawk** (`.squawk.toml`, `scripts/ci/squawk_migrations.sh`, in the hook and the
-  `migrations` job): start each with `SET LOCAL lock_timeout = '5s';`, and add a foreign key to an existing table
+  `migrations` job; both skip migrations already on main, `--all-files` too). Keep the SQL in string literals (a raw
+  string, a const or straight in `tx.query(...)`), never a `format!`, so the script can read it. Start each with `SET LOCAL lock_timeout = '5s';`, and add a foreign key to an existing table
   `NOT VALID`, then `VALIDATE` it in a later migration. Silence a finding only with `-- squawk-ignore <rule>` above the
   statement, listed with its reason in `scripts/ci/suppressions.txt`.
 - The server connects with sqlx's prepared-statement cache off (`config::without_statement_cache`): a migration that

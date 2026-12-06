@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Squawk (.squawk.toml) on the SQL of each migration added since a base commit, or of the migrations named. The SQL
-# lives in Rust strings (raw-string consts, or literals passed straight to tx.query), so each file's are copied into a
-# .sql file first; a migration whose SQL can't be found that way (a format! string) fails. Old
-# migrations aren't checked: production ran them long ago. Silence one finding with `-- squawk-ignore <rule>` above the
-# statement, listed with its reason in scripts/ci/suppressions.txt.
+# Squawk (.squawk.toml) on the SQL of each migration added since a base commit, or of the migrations named that main
+# doesn't have yet. The SQL lives in Rust strings (raw strings, string literals in a const, or literals passed straight
+# to tx.query), so each file's are copied into a .sql file first; a migration whose SQL can't be found that way (a
+# format! string) fails. Migrations on main aren't checked: production ran them long ago, and they're never edited, so
+# a finding there couldn't be fixed or silenced. That holds for --files too, so the pre-commit hook run with
+# --all-files checks what CI checks (6 Dec 2026: it read every migration and failed on one from before this check).
+# Silence one finding with `-- squawk-ignore <rule>` above the statement, listed with its reason in
+# scripts/ci/suppressions.txt.
 #
 #   scripts/ci/squawk_migrations.sh <base commit>
 #   scripts/ci/squawk_migrations.sh --files <migration.rs>...
@@ -11,7 +14,12 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 if [ "${1-}" = --files ]; then
   shift
-  files=("$@")
+  files=()
+  main=$(git rev-parse -q --verify origin/main || true)
+  for f in "$@"; do
+    if [ -n "$main" ] && git cat-file -e "$main:$f" 2>/dev/null; then continue; fi
+    files+=("$f")
+  done
 else
   mapfile -t files < <(git diff --name-only --diff-filter=A "${1:?base commit}" -- 'app/database/migrations/*.rs')
 fi
@@ -36,13 +44,17 @@ def plain(body):
 out, failed = sys.argv[1], False
 for path in sys.argv[2:]:
     source = open(path).read()
-    # Raw strings anywhere (the SQL consts), and plain strings passed straight to .query(...).
+    # Raw strings anywhere (the SQL consts), plain strings in a const (an array of steps), and plain strings passed
+    # straight to .query(...).
+    literal = r'"((?:[^"\\]|\\.)*)"'
     parts = [m.group(2) for m in re.finditer(r'\br(#*)"(.*?)"\1', source, re.S)]
-    parts += [plain(m.group(1)) for m in re.finditer(r'\.query\(\s*"((?:[^"\\]|\\.)*)"', source, re.S)]
+    for const in re.finditer(r'^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+\w+\s*:[^=]*=(.*?);\s*$', source, re.S | re.M):
+        parts += [plain(m.group(1)) for m in re.finditer(r'(?<![r#])' + literal, const.group(1), re.S)]
+    parts += [plain(m.group(1)) for m in re.finditer(r'\.query\(\s*' + literal, source, re.S)]
     sql = "\n".join(p if p.rstrip().endswith(";") else p.rstrip() + ";" for p in parts if p.strip())
     if not sql.strip():
-        print(f"{path}: no SQL found. Write it as a literal string, in a raw-string const or passed straight to "
-              "tx.query(...), so Squawk can read it (a format! string can't be checked).", file=sys.stderr)
+        print(f"{path}: no SQL found. Write it as a literal string, in a const or passed straight to tx.query(...), "
+              "so Squawk can read it (a format! string can't be checked).", file=sys.stderr)
         failed = True
     open(os.path.join(out, os.path.basename(path)[:-3] + ".sql"), "w").write(sql + "\n")
 sys.exit(1 if failed else 0)
