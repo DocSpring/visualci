@@ -383,7 +383,7 @@ async fn a_second_run_of_a_commit_whose_manifest_matches_lists_its_snapshots(app
     assert_eq!(two.covered_by_build_id, None, "it doesn't follow build #1");
     assert!(!two.warnings.to_string().contains("already covers"), "{}", two.warnings);
     let summary = app::domain::summary::summary_line(&two).await?.unwrap_or_default();
-    assert!(!summary.contains("no baseline yet"), "{summary}");
+    assert!(!summary.contains("No snapshots this run"), "{summary}");
     Ok(())
 }
 

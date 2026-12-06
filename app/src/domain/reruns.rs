@@ -107,8 +107,10 @@ pub fn twin_warning(number: i32) -> String {
 
 /// Whether the build said nothing about what it holds: it was sent no snapshots ([`sent`]) and matched no groups. A
 /// build whose manifest, or some of its groups, matched its baseline sent no files for them because they're the
-/// baseline's (`groups::carry`): it holds them, and is compared as usual, never followed as an empty rerun (vivliostyle
-/// build #3, 6 Dec 2026: a second run of a commit, its 628 snapshots byte for byte the same, showed none).
+/// baseline's (`groups::carry`): it holds them, and [`follow`] compares it as usual rather than following an earlier
+/// build of its commit (vivliostyle build #3, 6 Dec 2026: a second run of a commit, its 628 snapshots byte for byte the
+/// same, showed none). An unfinished build of its commit is still adopted ([`adopt`]): a rerun of failed jobs in a
+/// build several jobs share sends only the failed jobs' groups.
 async fn said_nothing(build: &Build) -> laravel::Result<bool> {
     Ok(sent(build.id).await? == 0 && matches!(super::groups::carry(build).await?, Carry::Nothing))
 }
@@ -490,7 +492,7 @@ pub async fn adopt(build: &Build) -> laravel::Result<Option<i64>> {
     if build.mode != "ci" || build.state != "processing" || build.covered_by_build_id.is_some() {
         return Ok(None);
     }
-    if !said_nothing(build).await? || covering(build).await?.is_some() {
+    if sent(build.id).await? > 0 || covering(build).await?.is_some() {
         // Not a rerun of this commit: the branch's unfinished build, if any (sc-9763).
         return Box::pin(adopt_on_branch(build)).await;
     }
@@ -625,7 +627,7 @@ pub async fn adopt_on_branch(build: &Build) -> laravel::Result<Option<i64>> {
     if build.covered_by_build_id.is_some_and(|id| id != previous.id) {
         return Ok(None);
     }
-    if build.covered_by_build_id.is_none() && said_nothing(build).await? && covering(build).await?.is_some() {
+    if build.covered_by_build_id.is_none() && sent(build.id).await? == 0 && covering(build).await?.is_some() {
         return Ok(None);
     }
     if !matches!(previous.state.as_str(), "receiving" | "failed") || !adoptable(previous.id).await? {
@@ -715,7 +717,10 @@ pub async fn follow(build: &Build) -> laravel::Result<Option<bool>> {
             Some(earlier) => Some(earlier),
             None => Box::pin(behind(build)).await?,
         },
-        None => twin(build).await?,
+        // A twin is matched by the snapshots both were sent: a build that sent none (its manifest or groups matched)
+        // has none to match, and is compared as usual.
+        None if sent(build.id).await? > 0 => twin(build).await?,
+        None => None,
     };
     let Some(earlier) = earlier else { return Ok(None) };
     if !matches!(earlier.state.as_str(), "completed" | "failed") {
@@ -781,7 +786,7 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
         });
         let superseded_by_build_id = earlier.superseded_by_build_id;
         let covered_by_build_id = Some(earlier.id);
-        let warnings = with_warning(&build, earlier, sent(build.id).await? == 0);
+        let warnings = with_warning(&build, earlier, said_nothing(&build).await?);
         let unchanged = build.state == "completed"
             && build.conclusion == conclusion
             && build.review_state == review_state

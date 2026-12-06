@@ -26,6 +26,7 @@ pub async fn summary_line(build: &Build) -> laravel::Result<Option<String>> {
     // them deleted) the snapshot checks it was charged for.
     let charged: super::processing::Usage = serde_json::from_value(build.charged.clone()).unwrap_or_default();
     let sent = charged.snapshot_checks > 0
+        || charged.groups_checked > 0
         || all.iter().any(|s| !s.carried_forward && s.state != "removed" && s.platform != CONFIG_PLATFORM);
     if build.allow_empty && !sent && build.conclusion.as_deref() != Some("failed") {
         // Carried changes come from a pull request merged at this commit (`processing::from_merges`).
