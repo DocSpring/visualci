@@ -372,7 +372,7 @@ impl LicenceFile {
     pub fn read_with(&self, beside: &[LicenceFile]) -> Option<Read> {
         let found = detect(&self.text)?;
         if !found.exact
-            && let Some((grant, via)) = super::gnu_notice::resolve(&self.text, beside)
+            && let Some((grant, via)) = super::gnu_notice::resolve(self, beside)
             && let Some(id) = spdx::license_id(&grant.id)
         {
             return Some(Read {
