@@ -102,7 +102,7 @@ The [gallery libraries](/docs/gallery/) show versions two ways, both opt-in:
   [Versions](/docs/gallery/options/#versions) in the options.
 - **One version, for good:** give `ref` with the manifest's URL to render a release instead of Latest, for a page
   that documents that release: `load({manifest, ref: "v1.0.0"})` in JavaScript, `ref="v1.0.0"` in the Astro
-  component and Hugo's shortcode, the version's own manifest URL (`…/web@v1-0-0.json`) in the Docusaurus and
+  component and Hugo's shortcode, the version's own manifest URL (ending in `@v1-0-0.json`) in the Docusaurus and
   VitePress plugins' `manifests` and their components, `VisualCI::Gallery.fetch(url, ref: "v1.0.0")` in Ruby,
   `visualci_gallery.fetch(url, ref="v1.0.0")` in Python, and `visualci_gallery::manifest_url(url, Some("v1.0.0"))` in
   Rust, which gives the URL to fetch. A label or its key both work.
