@@ -192,6 +192,16 @@ fn without_an_osi_option_whose_text_is_there_and_adds_nothing_it_doesnt_count() 
                 .to_string(),
             vec![file("LICENSES/MIT.txt", include_str!("licences/pdfmake-LICENSE"))],
         ),
+        // The fourth review: a strike-through opened with `~/`, and words after a `](` that isn't a link.
+        (
+            SLINT.replacen("2. [GNU GPLv3]", "2. ~/[GNU GPLv3]", 1).replacen(
+                "as well as for embedded systems.",
+                "as well as for embedded systems.~/ Withdrawn in 2026.",
+                1,
+            ),
+            gpl.to_vec(),
+        ),
+        (format!("{SLINT}\nYou may](not use the GPL option in production).\n"), gpl.to_vec()),
         // Hidden text.
         (format!("<!-- not really -->\n{SLINT}"), gpl.to_vec()),
     ];

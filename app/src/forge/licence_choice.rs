@@ -85,14 +85,14 @@ pub struct Choice {
     pub path: String,
 }
 
-/// A link's target or a URL: not shown as words.
+/// An inline link, shown as its text, or a URL: their targets aren't shown as words.
 static TARGET: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"\]\([^)]*\)|https?://\S+").expect("a valid pattern"));
+    LazyLock::new(|| regex::Regex::new(r"\[([^\[\]]*)\]\([^()\s]*\)|https?://[^\s()\[\]]+").expect("a valid pattern"));
 
 /// A file's words as one line between spaces, lowercased, without links' targets, Markdown's emphasis or "registered
 /// trademark": whole-word phrases are found as ` phrase `.
 fn prose(text: &str) -> String {
-    let text = TARGET.replace_all(text, "]").to_lowercase();
+    let text = TARGET.replace_all(text, "$1").to_lowercase();
     let words: Vec<&str> = text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
     format!(" {} ", words.join(" ")).replace(" registered trademark ", " trademark ")
 }
@@ -122,15 +122,16 @@ pub fn options(path: &str, text: &str) -> Option<Vec<Choice>> {
     static ENTITY: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"&(?:#|[A-Za-z]+;)").expect("a valid pattern"));
     // Markup that could break a word up or hide it, outside link targets: emphasis or code inside a word, any HTML
-    // tag, a single tilde's strike-through (`~/` is a path) and a code fence.
-    static MARKUP: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"[A-Za-z0-9][*_`]+[A-Za-z0-9]|<|~(?:[^/]|$)|```").expect("a valid pattern")
-    });
+    // tag, a code fence, a `](` that isn't a link, and a tilde (strike-through) outside inline code.
+    static MARKUP: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"[A-Za-z0-9][*_`]+[A-Za-z0-9]|<|```|\]\(").expect("a valid pattern"));
     let lower = text.to_lowercase();
     let plain = text.chars().all(|c| c.is_ascii() || TYPOGRAPHIC.contains(&c));
     let prose = prose(text);
-    let shown = TARGET.replace_all(text, "]");
-    if !plain || ENTITY.is_match(text) || MARKUP.is_match(&shown) || HIDDEN.iter().any(|m| lower.contains(m)) {
+    static CODE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"`[^`\n]*`").expect("a valid pattern"));
+    let shown = TARGET.replace_all(text, "$1");
+    let tilde = CODE.replace_all(&shown, "").contains('~');
+    if !plain || tilde || ENTITY.is_match(text) || MARKUP.is_match(&shown) || HIDDEN.iter().any(|m| lower.contains(m)) {
         return None;
     }
     if RETRACTING.iter().any(|p| prose.contains(&format!(" {p} "))) {
