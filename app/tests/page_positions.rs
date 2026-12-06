@@ -149,5 +149,13 @@ async fn swapped(app: Application) -> laravel::Result<()> {
     let (state, pages) = result(3).await?;
     assert_eq!(pages, ["unchanged", "changed"], "page 2's image was approved only as page 1");
     assert_eq!(state, "changed");
+
+    // #4 keeps P then Q, drawn differently (#2 and #3 are unreviewed: the baseline is still #1's). Each image is the
+    // one #1 approved at that page, so both still pass as approved before.
+    send(&app, &token, "c4", "c1", b"%PDF-1.4 invoice: P then Q again").await;
+    render_next(&app, &[(&p, &fp('0')), (&q, &fp('9'))]).await;
+    let (state, pages) = result(4).await?;
+    assert!(pages.iter().all(|s| s == "unchanged" || s == "variant"), "{pages:?}");
+    assert_eq!(state, "unchanged");
     Ok(())
 }
