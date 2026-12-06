@@ -4,7 +4,7 @@
 # names every check that failed; `checks_done` exits 1 if any did. In GitHub Actions each check is a log group.
 #
 # base_commit: the commit to compare with, for the checks that look at what a change adds. CI sets BASE (the pull
-# request's base or the push's previous commit, possibly empty or all zeros: then there's none); locally, with BASE
+# request's base or the push's previous commit; empty, all zeros or missing: then there's none); outside CI, with BASE
 # unset, it's where this branch left origin/main.
 failed=()
 
@@ -23,7 +23,9 @@ check() {
 
 checks_done() {
   if [ ${#failed[@]} -gt 0 ]; then
-    printf '\n%d failed: %s\n' ${#failed[@]} "$(IFS=,; echo "${failed[*]}" | sed 's/,/, /g')"
+    local list
+    list=$(printf '%s, ' "${failed[@]}")
+    printf '\n%d failed: %s\n' ${#failed[@]} "${list%, }"
     exit 1
   fi
   printf '\nall passed\n'
@@ -31,10 +33,12 @@ checks_done() {
 
 base_commit() {
   local base
-  if [ -z "${BASE+set}" ]; then
+  # In CI the workflow's BASE is the answer even when it's empty or missing (a manual run): there's no base then, and
+  # the checks look at every file. Only outside CI does an unset BASE mean "where this branch left origin/main".
+  if [ -z "${GITHUB_ACTIONS-}" ] && [ -z "${BASE+set}" ]; then
     base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
   else
-    base=$BASE
+    base=${BASE-}
   fi
   if [ -n "$base" ] && [ "$base" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
     echo "$base"
