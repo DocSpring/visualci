@@ -36,9 +36,9 @@ describe("Gallery", () => {
   });
 
   it("names the plugin's config when its manifest isn't there", async () => {
-    await expect(renderToString(app({ manifest: "https://app.visualci.com/g/acme/other.json" }))).rejects.toThrow(
-      "add https://app.visualci.com/g/acme/other.json to the plugin's manifests",
-    );
+    await expect(
+      renderToString(app({ manifest: "https://app.visualci.com/g/acme/other/gallery.json" })),
+    ).rejects.toThrow("add https://app.visualci.com/g/acme/other/gallery.json to the plugin's manifests");
   });
 
   it("refuses invalid options, as every renderer does", async () => {

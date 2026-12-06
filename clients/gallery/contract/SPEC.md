@@ -10,7 +10,7 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
 
 ## Input
 
-1. **The manifest**, `https://app.visualci.com/g/<org>/<project>.json` (https://visualci.com/docs/gallery/):
+1. **The manifest**, `https://app.visualci.com/g/<org>/<project>/gallery.json` (https://visualci.com/docs/gallery/):
    `{project, groups: [{name, title?, items: [{name, platform, url, width, height, sha256, since, snapshot?, bytes?,
    thumb?}]}]}`. Only `name`, `title`, `items`, and each item's `name`, `url`, `width`, `height`, `bytes`, `thumb`,
    `since` and `snapshot` are read. `since` is when that picture first appeared, an RFC 3339 time in UTC (it changes
@@ -22,7 +22,7 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    originals in the cards and the preloader estimates sizes.
    A project that reports releases (https://visualci.com/docs/gallery/versions/) lists them in `versions`, newest
    first: `[{key, label, released_at, manifest}]`, `manifest` being that version's own manifest
-   (`…/<project>@<key>.json`, the same shape). A version's manifest also has `version: {key, label, released_at}`.
+   (`…/<project>/gallery@<key>.json`, the same shape). A version's manifest also has `version: {key, label, released_at}`.
    Only each listed version's `key`, `label` and `manifest`, and `version.key`, are read.
 2. **Options**, JSON-shaped, every field optional:
 

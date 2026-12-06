@@ -20,7 +20,7 @@ fn manifest_path() -> PathBuf {
 /// A local HTTP server that answers every request with `status` and `body`; its URL.
 fn serve(status: &'static str, body: String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/g/acme/web.json", listener.local_addr().unwrap());
+    let url = format!("http://{}/g/acme/web/gallery.json", listener.local_addr().unwrap());
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
@@ -44,7 +44,10 @@ fn serve(status: &'static str, body: String) -> String {
 async fn boot(url: &str) -> loco_rs::Result<BootResult> {
     let mut settings =
         App::load_config(&Environment::Development).await?.settings.expect("development.yaml's settings");
-    assert_eq!(settings["gallery_manifest"], "https://app.visualci.com/g/acme/web.json", "development.yaml's settings");
+    assert_eq!(
+        settings["gallery_manifest"], "https://app.visualci.com/g/acme/web/gallery.json",
+        "development.yaml's settings"
+    );
     settings["gallery_manifest"] = url.into();
     let mut config = App::load_config(&Environment::Test).await?;
     config.settings = Some(settings);

@@ -4,7 +4,7 @@ import { buildModel, type Manifest, type Model, type Options } from "./model.js"
 
 /** Where the manifest is and how to read it. */
 export interface ManifestSource {
-  /** The manifest's URL: `https://app.visualci.com/g/<org>/<project>.json`. */
+  /** The manifest's URL: `https://app.visualci.com/g/<org>/<project>/gallery.json`. */
   manifest: string;
   /** How long to wait for it, in milliseconds. Default 20000. */
   timeout?: number;
@@ -16,7 +16,7 @@ export interface ManifestSource {
   ref?: string | null;
 }
 
-/** The manifest to read: the main one, or with `ref`, that version's (`…/<project>@<key>.json`). The key is the
+/** The manifest to read: the main one, or with `ref`, that version's (`…/<project>/gallery@<key>.json`). The key is the
  * server's: ASCII lower case, each run of anything else one hyphen, none at either end. */
 export function manifestUrl(manifest: string, ref?: string | null): string {
   if (ref === undefined || ref === null) return manifest;
@@ -60,8 +60,10 @@ export async function loadManifest(options: ManifestSource): Promise<Manifest> {
     }
   }
   if (manifest === undefined) {
+    // The last failure is its cause: a TypeError when the request never got an answer (offline, or blocked).
     throw new Error(
       `The screenshots gallery couldn't read ${url}: ${last instanceof Error ? last.message : String(last)}`,
+      { cause: last },
     );
   }
   return manifest;

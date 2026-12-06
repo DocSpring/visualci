@@ -10,7 +10,7 @@ from markupsafe import Markup
 app = Flask(__name__)
 
 # The project's gallery manifest, and where `flask fetch-gallery` saves a copy of it.
-app.config["VISUALCI_GALLERY_URL"] = "https://app.visualci.com/g/acme/web.json"
+app.config["VISUALCI_GALLERY_URL"] = "https://app.visualci.com/g/acme/web/gallery.json"
 app.config["VISUALCI_GALLERY_FILE"] = Path(app.root_path) / "gallery.json"
 # endregion: setup
 

@@ -11,7 +11,7 @@ It needs MkDocs 1.6 or later and Python 3.10 or later (tested with Material for 
 pip install "visualci-gallery[mkdocs]==0.8.0"
 ```
 
-A block needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/python/examples/mkdocs), which VisualCI's tests build and check in a browser.
+A block needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/python/examples/mkdocs), which VisualCI's tests build and check in a browser.
 
 ## The plugin
 
@@ -60,7 +60,7 @@ It takes `timeout` (seconds for each try, default 20) and `attempts` (default 3)
 # Screenshots
 
 ```visualci-gallery
-manifest: https://app.visualci.com/g/acme/web.json
+manifest: https://app.visualci.com/g/acme/web/gallery.json
 title: null
 screens:
   overview: {title: Overview, caption: Everything at a glance.}
@@ -79,7 +79,7 @@ The options are the [Python package's](/docs/gallery/python/), in its spelling (
 # Tour
 
 ```visualci-gallery
-manifest: https://app.visualci.com/g/acme/web.json
+manifest: https://app.visualci.com/g/acme/web/gallery.json
 title: See it in action
 heading_level: 2
 screens:
@@ -123,7 +123,7 @@ By default each group has Light and Dark buttons. The gallery starts in the page
 The gallery follows Material's light and dark toggle.
 
 ```visualci-gallery
-manifest: https://app.visualci.com/g/acme/web.json
+manifest: https://app.visualci.com/g/acme/web/gallery.json
 title: null
 theme_switch: false
 ```
@@ -157,7 +157,7 @@ The strip layout shows every screen at one size in a single row that scrolls sid
 # Acme
 
 ```visualci-gallery
-manifest: https://app.visualci.com/g/acme/web.json
+manifest: https://app.visualci.com/g/acme/web/gallery.json
 layout: strip
 title: null
 credit: false

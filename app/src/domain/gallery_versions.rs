@@ -159,9 +159,9 @@ pub async fn record(project: &Project, label: &str, history: &[String]) -> larav
     if crate::jobs::purge_gallery::configured().is_some() {
         let org = crate::models::Organization::find_or_fail(project.organization_id).await?;
         let app_url = crate::http::api::builds::app_url();
-        let mut urls = vec![gallery::manifest_url(&app_url, &org.slug, &project.slug)];
+        let mut urls = gallery::manifest_urls(&app_url, &org.slug, &project.slug);
         for v in list(project_id).await? {
-            urls.push(gallery::manifest_url(&app_url, &org.slug, &format!("{}@{}", project.slug, v.key)));
+            urls.extend(gallery::manifest_urls(&app_url, &org.slug, &format!("{}@{}", project.slug, v.key)));
         }
         let purge = crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: Some(project_id), urls };
         if let Err(e) = purge.dispatch().await {

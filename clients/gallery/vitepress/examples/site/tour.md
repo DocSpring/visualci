@@ -1,7 +1,7 @@
 # Tour
 
 <Gallery
-  manifest="https://app.visualci.com/g/acme/web.json"
+  manifest="https://app.visualci.com/g/acme/web/gallery.json"
   title="See it in action"
   :heading-level="2"
   :screens="{

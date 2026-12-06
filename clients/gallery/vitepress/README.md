@@ -10,7 +10,7 @@ The guide: https://visualci.com/docs/gallery/vitepress/
 ```ts
 // .vitepress/config.ts
 import { visualciGallery } from "visualci-gallery-vitepress";
-export default defineConfig({ vite: { plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web.json"] })] } });
+export default defineConfig({ vite: { plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] })] } });
 
 // .vitepress/theme/index.ts
 import DefaultTheme from "vitepress/theme";
@@ -19,7 +19,7 @@ export default { extends: DefaultTheme, enhanceApp };
 ```
 
 ```md
-<Gallery manifest="https://app.visualci.com/g/acme/web.json" :title="null" />
+<Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" :title="null" />
 ```
 
 Every attribute but `manifest` is a gallery option, passed through as it is (`heading-level` or `headingLevel`).
@@ -28,7 +28,7 @@ Every attribute but `manifest` is a gallery option, passed through as it is (`he
 and so does a page whose gallery has nothing to show.
 
 The theme registers `<Screenshot>` too (`visualci-gallery-vitepress/Screenshot`), for one screenshot in the reader's
-light or dark mode: `<Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />`. See
+light or dark mode: `<Screenshot manifest="https://app.visualci.com/g/acme/web/gallery.json" screen="overview" link />`. See
 [One screenshot](https://visualci.com/docs/gallery/screenshot/).
 
 ## Development

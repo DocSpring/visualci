@@ -6,7 +6,7 @@
 //! # fn main() -> Result<(), visualci_gallery::Error> {
 //! use visualci_gallery::{Gallery, Options};
 //!
-//! // The manifest a build step wrote (a copy of https://app.visualci.com/g/<org>/<project>.json).
+//! // The manifest a build step wrote (a copy of https://app.visualci.com/g/<org>/<project>/gallery.json).
 //! let manifest = std::fs::read_to_string("screenshots.json").expect("the build writes it");
 //! let gallery = Gallery::from_json(&manifest, &Options::default().title(None))?;
 //! let html = gallery.to_string();
@@ -93,7 +93,7 @@ pub fn render(manifest: &serde_json::Value, options: &Options) -> Result<String,
 }
 
 /// The manifest to read for `url`: the main one, or with `reference` (a version's label or key, `v2.0.0`), that
-/// version's, `…/<project>@<key>.json` (contract/SPEC.md, "Pinning a version"). The key is the server's: ASCII lower
+/// version's, `…/<project>/gallery@<key>.json` (contract/SPEC.md, "Pinning a version"). The key is the server's: ASCII lower
 /// case, each run of anything else one hyphen, none at either end. Fails when that key is empty or `latest`, or `url`
 /// doesn't end in `.json`.
 pub fn manifest_url(url: &str, reference: Option<&str>) -> Result<String, Error> {

@@ -1,7 +1,7 @@
 {{- /* One screenshot from a VisualCI gallery, rendered when the site builds: an <img>, or a <picture> that shows the dark
 shot to readers whose setting is dark.
 
-    {{ partial "visualci-screenshot.html" (dict "manifest" "https://app.visualci.com/g/acme/web.json" "screen" "overview" "link" true) }}
+    {{ partial "visualci-screenshot.html" (dict "manifest" "https://app.visualci.com/g/acme/web/gallery.json" "screen" "overview" "link" true) }}
 
 "manifest" is the gallery manifest's URL (or a manifest already parsed), "markdown" true gives Markdown for a README in
 place of HTML, and every other key a screenshot option in the contract's spelling: screen (required), group, theme,
@@ -24,7 +24,7 @@ options fail the build. It needs no script or stylesheet. */ -}}
   {{- $err = $read.error -}}
   {{- $manifest = $read.manifest -}}
 {{- else if eq $manifest nil -}}
-  {{- $err = "the screenshot needs a manifest: its URL, https://app.visualci.com/g/<org>/<project>.json" -}}
+  {{- $err = "the screenshot needs a manifest: its URL, https://app.visualci.com/g/<org>/<project>/gallery.json" -}}
 {{- end -}}
 {{- $out := "" -}}
 {{- if not $err -}}

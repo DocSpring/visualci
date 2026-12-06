@@ -111,14 +111,14 @@ The [gallery libraries](/docs/gallery/) show versions two ways, both opt-in:
 
 Each version has a key: its label lowercased, with each run of other characters one hyphen (`v1.0.0+build.5` is `v1-0-0-build-5`).
 
-- **Its manifest:** `https://app.visualci.com/g/<org>/<project>@<key>.json`, the same shape as the [gallery's manifest](/docs/gallery/#whats-served) with the groups and screenshots as they were, plus `version` (`key`, `label`, `released_at`) and the `versions` list.
+- **Its manifest:** `https://app.visualci.com/g/<org>/<project>/gallery@<key>.json`, the same shape as the [gallery's manifest](/docs/gallery/#whats-served) with the groups and screenshots as they were, plus `version` (`key`, `label`, `released_at`) and the `versions` list.
 - **Its images:** `https://app.visualci.com/g/<org>/<project>@<key>/<name>.png`, and `.thumb.webp` thumbnails. They never change, so they're cached for a year.
 - **The `versions` list** in the main manifest and in every version's: each version's `key`, `label`, `released_at` and `manifest` URL, newest first. Versions released at the same moment come in the order they were recorded, the last recorded first. The gallery libraries show the list in this order.
 
 ```text
 "versions": [
-  { "key": "v2-0-0", "label": "v2.0.0", "released_at": "2026-12-05T04:00:00+00:00", "manifest": "https://app.visualci.com/g/acme/web@v2-0-0.json" },
-  { "key": "v1-0-0", "label": "v1.0.0", "released_at": "2026-11-02T10:31:07+00:00", "manifest": "https://app.visualci.com/g/acme/web@v1-0-0.json" }
+  { "key": "v2-0-0", "label": "v2.0.0", "released_at": "2026-12-05T04:00:00+00:00", "manifest": "https://app.visualci.com/g/acme/web/gallery@v2-0-0.json" },
+  { "key": "v1-0-0", "label": "v1.0.0", "released_at": "2026-11-02T10:31:07+00:00", "manifest": "https://app.visualci.com/g/acme/web/gallery@v1-0-0.json" }
 ]
 ```
 

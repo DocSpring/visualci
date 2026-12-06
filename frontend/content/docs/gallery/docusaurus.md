@@ -11,7 +11,7 @@ It needs Docusaurus 3 (tested with 3.10), and brings the [JS library](/docs/gall
 npm install visualci-gallery-docusaurus@0.8.0
 ```
 
-The plugin needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/docusaurus/examples/site), which VisualCI's tests build with `docusaurus build` and check in a browser.
+The plugin needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/docusaurus/examples/site), which VisualCI's tests build with `docusaurus build` and check in a browser.
 
 ## The plugin
 
@@ -35,7 +35,7 @@ export default {
       },
     ],
   ],
-  plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web.json"] }]],
+  plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] }]],
   themeConfig: {
     colorMode: { respectPrefersColorScheme: true },
     navbar: {
@@ -63,7 +63,7 @@ title: Screenshots
 import Gallery from "visualci-gallery-docusaurus/Gallery";
 
 <Gallery
-  manifest="https://app.visualci.com/g/acme/web.json"
+  manifest="https://app.visualci.com/g/acme/web/gallery.json"
   title={null}
   screens={{ overview: { title: "Overview", caption: "Everything at a glance." } }}
   order={["overview"]}
@@ -85,7 +85,7 @@ title: Tour
 import Gallery from "visualci-gallery-docusaurus/Gallery";
 
 <Gallery
-  manifest="https://app.visualci.com/g/acme/web.json"
+  manifest="https://app.visualci.com/g/acme/web/gallery.json"
   title="See it in action"
   headingLevel={2}
   screens={{
@@ -135,7 +135,7 @@ import Gallery from "visualci-gallery-docusaurus/Gallery";
 
 The gallery follows the site's own light and dark toggle.
 
-<Gallery manifest="https://app.visualci.com/g/acme/web.json" title={null} themeSwitch={false} />
+<Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" title={null} themeSwitch={false} />
 ```
 
 ## When the manifest can't be read
@@ -167,7 +167,7 @@ export default function Home() {
       <main className="container margin-vert--lg">
         <h1>Acme</h1>
         <Gallery
-          manifest="https://app.visualci.com/g/acme/web.json"
+          manifest="https://app.visualci.com/g/acme/web/gallery.json"
           layout="strip"
           title={null}
           credit={false}

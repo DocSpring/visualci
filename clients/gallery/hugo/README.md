@@ -22,7 +22,7 @@ hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.8.0
 ```
 
 ```md
-{{< visualci-gallery manifest="https://app.visualci.com/g/acme/web.json" />}}
+{{< visualci-gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" />}}
 ```
 
 Options take the contract's spelling (`headingLevel`, `groupOrder`, `themeSwitch`, `seeAll`, `deepLinks`,
@@ -31,7 +31,7 @@ Options take the contract's spelling (`headingLevel`, `groupOrder`, `themeSwitch
 gallery, for a page that always shows it, such as versioned docs:
 
 ```md
-{{< visualci-gallery manifest="https://app.visualci.com/g/acme/web.json" ref="v2.0.0" />}}
+{{< visualci-gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" ref="v2.0.0" />}}
 ```
 
 The guide: https://visualci.com/docs/gallery/hugo/. The example site is [`examples/site`](examples/site).

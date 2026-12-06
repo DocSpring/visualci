@@ -4,7 +4,7 @@
 // again after each client-side navigation.
 //
 //   import Gallery from "visualci-gallery-docusaurus/Gallery";
-//   <Gallery manifest="https://app.visualci.com/g/acme/web.json" title={null} />
+//   <Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" title={null} />
 import { usePluginData } from "@docusaurus/useGlobalData";
 import { useMemo } from "react";
 import { buildModel, render, type Options } from "visualci-gallery/render";

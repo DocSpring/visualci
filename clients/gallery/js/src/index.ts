@@ -35,6 +35,16 @@ export { screenshot, screenshotMarkdown, type ScreenshotOptions } from "./screen
 export { hydrate, type Gallery, type HydrateOptions } from "./hydrate.js";
 export { load, loadManifest, manifestUrl, type LoadOptions, type ManifestSource } from "./load.js";
 
+/** What the element says when the manifest can't be read. A request with no answer at all (a TypeError from fetch,
+ * not an HTTP error) is most often one a browser extension blocked: privacy filter lists block URLs that look like an
+ * analytics script's. */
+function loadError(e: unknown): string {
+  const unanswered = e instanceof Error && e.cause instanceof TypeError;
+  return unanswered
+    ? "The screenshots couldn't be loaded. A browser extension, such as an ad blocker, may be blocking them."
+    : "The screenshots couldn't be loaded.";
+}
+
 /** Renders the gallery into an empty element and hydrates it. When the manifest can't be read, the element says so
  * and the promise rejects. */
 export async function mount(el: HTMLElement, options: LoadOptions): Promise<Gallery> {
@@ -44,7 +54,7 @@ export async function mount(el: HTMLElement, options: LoadOptions): Promise<Gall
   } catch (e) {
     const p = document.createElement("p");
     p.className = "vg-error";
-    p.textContent = "The screenshots couldn't be loaded.";
+    p.textContent = loadError(e);
     el.replaceChildren(p);
     throw e;
   }

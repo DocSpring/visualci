@@ -14,7 +14,7 @@ export default {
       },
     ],
   ],
-  plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web.json"] }]],
+  plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] }]],
   themeConfig: {
     colorMode: { respectPrefersColorScheme: true },
     navbar: {

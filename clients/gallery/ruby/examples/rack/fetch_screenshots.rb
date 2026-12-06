@@ -5,7 +5,7 @@
 require 'json'
 require 'visualci/gallery'
 
-url = ENV.fetch('SCREENSHOTS_URL', 'https://app.visualci.com/g/acme/web.json')
+url = ENV.fetch('SCREENSHOTS_URL', 'https://app.visualci.com/g/acme/web/gallery.json')
 manifest = VisualCI::Gallery.fetch(url) # raises VisualCI::Gallery::Error
 VisualCI::Gallery.render(manifest) # raises when it has nothing to show
 File.write(File.join(__dir__, 'screenshots.json'), JSON.pretty_generate(manifest))

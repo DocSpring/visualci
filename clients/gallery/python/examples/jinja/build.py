@@ -11,7 +11,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 HERE = Path(__file__).resolve().parent
-MANIFEST = "https://app.visualci.com/g/acme/web.json"
+MANIFEST = "https://app.visualci.com/g/acme/web/gallery.json"
 
 # region: options
 # No heading (the page has one), and no Light and Dark buttons: the gallery follows <html data-theme>.

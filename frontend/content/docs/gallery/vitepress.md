@@ -11,7 +11,7 @@ It needs VitePress 1 (Vite 5 or later and Vue 3.4 or later), and brings the [JS 
 npm install visualci-gallery-vitepress@0.8.0
 ```
 
-The plugin needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/vitepress/examples/site), which VisualCI's tests build with `vitepress build` and check in a browser.
+The plugin needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/vitepress/examples/site), which VisualCI's tests build with `vitepress build` and check in a browser.
 
 ## The plugin and the theme
 
@@ -34,7 +34,7 @@ export default defineConfig({
     ],
   },
   vite: {
-    plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web.json"] })],
+    plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] })],
   },
 });
 ```
@@ -62,7 +62,7 @@ To register it yourself, import the component from `visualci-gallery-vitepress/G
 # Screenshots
 
 <Gallery
-  manifest="https://app.visualci.com/g/acme/web.json"
+  manifest="https://app.visualci.com/g/acme/web/gallery.json"
   :title="null"
   :screens="{ overview: { title: 'Overview', caption: 'Everything at a glance.' } }"
   :order="['overview']"
@@ -80,7 +80,7 @@ Every attribute but `manifest` is a gallery option, passed to the library as it 
 # Tour
 
 <Gallery
-  manifest="https://app.visualci.com/g/acme/web.json"
+  manifest="https://app.visualci.com/g/acme/web/gallery.json"
   title="See it in action"
   :heading-level="2"
   :screens="{
@@ -126,7 +126,7 @@ By default each group has Light and Dark buttons. The gallery starts in the page
 
 The gallery follows VitePress's own light and dark toggle.
 
-<Gallery manifest="https://app.visualci.com/g/acme/web.json" :title="null" :theme-switch="false" />
+<Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" :title="null" :theme-switch="false" />
 ```
 
 ## When the manifest can't be read
@@ -152,7 +152,7 @@ The strip layout shows every screen at one size in a single row that scrolls sid
 # Acme
 
 <Gallery
-  manifest="https://app.visualci.com/g/acme/web.json"
+  manifest="https://app.visualci.com/g/acme/web/gallery.json"
   layout="strip"
   :title="null"
   :credit="false"

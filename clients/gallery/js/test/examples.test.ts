@@ -16,7 +16,7 @@ const dist = join(import.meta.dirname, "../dist");
 const CDN = `https://cdn.jsdelivr.net/npm/visualci-gallery@${JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8")).version}/dist/`;
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
 const manifestJson = readFileSync(fixture, "utf8");
-const MANIFEST_URL = "https://app.visualci.com/g/acme/web.json";
+const MANIFEST_URL = "https://app.visualci.com/g/acme/web/gallery.json";
 const { JSDOM, VirtualConsole } = jsdom;
 // jsdom 27's ResourceLoader: @types/jsdom 30 describes jsdom 28's interceptors in its place.
 const { ResourceLoader } = jsdom as unknown as {

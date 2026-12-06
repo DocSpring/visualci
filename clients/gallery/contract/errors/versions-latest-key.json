@@ -28,7 +28,7 @@
       "key": "latest",
       "label": "latest",
       "released_at": "2026-10-02T09:00:00+00:00",
-      "manifest": "https://app.visualci.com/g/acme/web@latest.json"
+      "manifest": "https://app.visualci.com/g/acme/web/gallery@latest.json"
     }
   ]
 }

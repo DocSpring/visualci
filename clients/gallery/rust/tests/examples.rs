@@ -39,7 +39,7 @@ fn manifest() -> serde_json::Value {
 /// A local HTTP server that answers every request with `status` and `body`; its URL.
 fn serve(status: &'static str, body: String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/g/acme/web.json", listener.local_addr().unwrap());
+    let url = format!("http://{}/g/acme/web/gallery.json", listener.local_addr().unwrap());
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();

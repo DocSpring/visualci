@@ -33,7 +33,7 @@ Then say where the manifest is, and where to keep a copy:
 <!-- example: clients/gallery/python/examples/django/mysite/settings.py#gallery-settings -->
 ```python
 # The project's gallery manifest, and where `manage.py fetch_gallery` saves a copy of it.
-VISUALCI_GALLERY_URL = "https://app.visualci.com/g/acme/web.json"
+VISUALCI_GALLERY_URL = "https://app.visualci.com/g/acme/web/gallery.json"
 VISUALCI_GALLERY_FILE = BASE_DIR / "gallery.json"
 ```
 
@@ -162,7 +162,7 @@ from markupsafe import Markup
 app = Flask(__name__)
 
 # The project's gallery manifest, and where `flask fetch-gallery` saves a copy of it.
-app.config["VISUALCI_GALLERY_URL"] = "https://app.visualci.com/g/acme/web.json"
+app.config["VISUALCI_GALLERY_URL"] = "https://app.visualci.com/g/acme/web/gallery.json"
 app.config["VISUALCI_GALLERY_FILE"] = Path(app.root_path) / "gallery.json"
 ```
 
@@ -276,7 +276,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 HERE = Path(__file__).resolve().parent
-MANIFEST = "https://app.visualci.com/g/acme/web.json"
+MANIFEST = "https://app.visualci.com/g/acme/web/gallery.json"
 
 # No heading (the page has one), and no Light and Dark buttons: the gallery follows <html data-theme>.
 GALLERY_OPTIONS = {"title": None, "theme_switch": False}

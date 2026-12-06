@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { load, render } from "visualci-gallery/render";
 
 const model = await load({
-  manifest: "https://app.visualci.com/g/acme/web.json",
+  manifest: "https://app.visualci.com/g/acme/web/gallery.json",
   screens: {
     overview: { title: "Overview", caption: "Everything at a glance." },
   },

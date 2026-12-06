@@ -9,7 +9,7 @@ import Screenshot from "../src/Screenshot.astro";
 const dir = join(import.meta.dirname, "../../contract/screenshots");
 const manifest = readFileSync(join(dir, "manifest.json"), "utf8");
 const fetch = async () => new Response(manifest);
-const MANIFEST = "https://app.visualci.com/g/acme/web.json";
+const MANIFEST = "https://app.visualci.com/g/acme/web/gallery.json";
 
 describe("Screenshot", () => {
   for (const file of readdirSync(join(dir, "cases"))

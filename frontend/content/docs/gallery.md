@@ -34,7 +34,7 @@ The steps, for any stack:
 
 1. Name your screenshots so the gallery can pair them: `<screen>/<width>-<theme>` (`screenshots/app/billing/1440-light`) or `<screen>-<theme>[-<width>]` (`overview-dark-390`). See [Naming screenshots](/docs/gallery/options/#naming-screenshots).
 2. Publish them: a `gallery:` section in `visualci.yml` (below), merged, and the gallery switched on in the project's settings.
-3. Check the manifest, `https://app.visualci.com/g/<org>/<project>.json`, lists them. It answers 404 until a build on the default branch has published something.
+3. Check the manifest, `https://app.visualci.com/g/<org>/<project>/gallery.json`, lists them. It answers 404 until a build on the default branch has published something.
 4. Add the page with your stack's library, pinned to a version, and set its `--vg-*` variables to your site's colours.
 
 ## Choose what's public
@@ -65,7 +65,7 @@ Always the approved version on the default branch: what the next build there wou
 
 - **One image per screenshot:** `https://app.visualci.com/g/<org>/<project>/<name>.png`, for example `/g/acme/web/screenshots/home/1440-light.png`. It serves the image exactly as your test saved it, in its own format (`.png`, `.jpg` or `.webp`). A name that exists on more than one platform gets `@<platform>` before the extension.
 - **A thumbnail of each screenshot:** `https://app.visualci.com/g/<org>/<project>/<name>.thumb.webp`, a WebP for cards and previews: 640 px wide with the screenshot's aspect ratio, or at the screenshot's own size when it's 640 px wide or narrower (a phone's full-page shot, about a third of the PNG's bytes). A narrow screenshot that isn't a PNG, is under 16 KB, or that a WebP saves little on, has none (the original is small enough), and neither do `-2x` copies (use the 1x screenshot's). It follows approvals like the screenshot's own URL, a few seconds behind, and goes when the screenshot leaves the gallery.
-- **The manifest:** `https://app.visualci.com/g/<org>/<project>.json` lists the groups in order, and each screenshot's name, platform, URL, size in pixels and bytes, hash, and thumbnail when it has one:
+- **The manifest:** `https://app.visualci.com/g/<org>/<project>/gallery.json` lists the groups in order, and each screenshot's name, platform, URL, size in pixels and bytes, hash, and thumbnail when it has one. Its earlier URL, `/g/<org>/<project>.json`, still works, but ad blockers block it when the project is named like an analytics script (`umami`, `plausible` or `matomo`), so use `gallery.json`:
 
 ```json
 {

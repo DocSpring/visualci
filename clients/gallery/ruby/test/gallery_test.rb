@@ -225,7 +225,7 @@ class GalleryFetchTest < Minitest::Test
         client.close
       end
     end
-    yield "http://127.0.0.1:#{server.addr[1]}/g/acme/web.json"
+    yield "http://127.0.0.1:#{server.addr[1]}/g/acme/web/gallery.json"
   ensure
     thread&.kill
     server&.close
@@ -263,7 +263,7 @@ class GalleryFetchTest < Minitest::Test
   end
 
   def test_refuses_a_bad_ref_before_fetching
-    error = assert_raises(VisualCI::Gallery::Error) { VisualCI::Gallery.fetch('http://127.0.0.1:1/g/acme/web.json', ref: 'Latest') }
+    error = assert_raises(VisualCI::Gallery::Error) { VisualCI::Gallery.fetch('http://127.0.0.1:1/g/acme/web/gallery.json', ref: 'Latest') }
     assert_equal 'gallery option ref is invalid', error.message
   end
 

@@ -18,7 +18,7 @@ export interface ManifestVersion {
   key: string;
   label: string;
   released_at?: string;
-  /** The version's own manifest: `…/<project>@<key>.json`. */
+  /** The version's own manifest: `…/<project>/gallery@<key>.json`. */
   manifest: string;
 }
 export interface ManifestGroup {

@@ -7,7 +7,7 @@ export default function Home() {
       <main className="container margin-vert--lg">
         <h1>Acme</h1>
         <Gallery
-          manifest="https://app.visualci.com/g/acme/web.json"
+          manifest="https://app.visualci.com/g/acme/web/gallery.json"
           layout="strip"
           title={null}
           credit={false}

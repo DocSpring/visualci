@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use visualci_gallery::{Error, Gallery, Options};
 
-const MANIFEST: &str = "https://app.visualci.com/g/acme/web.json";
+const MANIFEST: &str = "https://app.visualci.com/g/acme/web/gallery.json";
 
 pub fn page(manifest_url: &str) -> Result<String, Error> {
     // Three tries, 20 seconds each. Err when VisualCI can't be read or the manifest has nothing to show.

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { visualciGallery, type PluginOptions } from "../src/index.js";
 
-const MANIFEST = "https://app.visualci.com/g/acme/web.json";
+const MANIFEST = "https://app.visualci.com/g/acme/web/gallery.json";
 const body = readFileSync(join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json"), "utf8");
 const serve =
   (text: string, status = 200) =>

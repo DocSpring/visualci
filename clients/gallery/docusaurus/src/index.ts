@@ -3,13 +3,13 @@
 // stylesheet to every page. A manifest that can't be read fails the build, as does a gallery or a screenshot it
 // can't show.
 //
-//   plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web.json"] }]]
+//   plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] }]]
 import { createRequire } from "node:module";
 import type { LoadContext, Plugin } from "@docusaurus/types";
 import { loadManifest, type Manifest } from "visualci-gallery/render";
 
 export interface PluginOptions {
-  /** The manifests the site's galleries show: `https://app.visualci.com/g/<org>/<project>.json`. */
+  /** The manifests the site's galleries show: `https://app.visualci.com/g/<org>/<project>/gallery.json`. */
   manifests: string[];
   /** How long to wait for each, in milliseconds. Default 20000. */
   timeout?: number;

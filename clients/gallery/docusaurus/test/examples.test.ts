@@ -12,7 +12,7 @@ import { buildModel, render, screenshot, type Manifest, type Options } from "vis
 const site = join(import.meta.dirname, "../examples/site");
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
 const stub = join(import.meta.dirname, "../../js/test/stub-fetch.mjs");
-const MANIFEST_URL = "https://app.visualci.com/g/acme/web.json";
+const MANIFEST_URL = "https://app.visualci.com/g/acme/web/gallery.json";
 
 function build(outDir: string, env: Record<string, string> = {}) {
   execFileSync(join(site, "node_modules/.bin/docusaurus"), ["build", "--out-dir", outDir], {

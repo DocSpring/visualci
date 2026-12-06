@@ -10,7 +10,7 @@ light and dark, desktop and phone, and the full-size view. No dependencies beyon
 ```python
 from visualci_gallery import fetch, render
 
-manifest = fetch("https://app.visualci.com/g/acme/web.json")  # raises GalleryError
+manifest = fetch("https://app.visualci.com/g/acme/web/gallery.json")  # raises GalleryError
 html = render(manifest, title=None, layout="strip", theme_switch=False,
               screens={"screenshots/templates": {"title": "Templates"}},
               see_all={"href": "/screenshots"})
@@ -43,7 +43,7 @@ block becomes the gallery when the site builds:
 
 ````md
 ```visualci-gallery
-manifest: https://app.visualci.com/g/acme/web.json
+manifest: https://app.visualci.com/g/acme/web/gallery.json
 title: null
 screens:
   overview: {title: Overview, caption: Everything at a glance.}

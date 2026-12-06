@@ -1,6 +1,6 @@
 //! A screenshots page from a manifest a build step saved, through an Askama template (templates/screenshots.html):
 //!
-//!     curl -fsS https://app.visualci.com/g/acme/web.json -o screenshots.json
+//!     curl -fsS https://app.visualci.com/g/acme/web/gallery.json -o screenshots.json
 //!     cargo run --example askama_template --features askama -- screenshots.json > public/screenshots/index.html
 
 // region: page

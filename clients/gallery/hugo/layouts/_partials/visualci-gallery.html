@@ -1,6 +1,6 @@
 {{- /* A VisualCI screenshots gallery, rendered when the site builds:
 
-    {{ partial "visualci-gallery.html" (dict "page" . "manifest" "https://app.visualci.com/g/acme/web.json" "layout" "strip" "title" nil) }}
+    {{ partial "visualci-gallery.html" (dict "page" . "manifest" "https://app.visualci.com/g/acme/web/gallery.json" "layout" "strip" "title" nil) }}
 
 "page" is the page it's on (the gallery's script and stylesheet are added once a page), "manifest" the gallery
 manifest's URL (or a manifest already parsed), "ref" a version's label or key (v2.0.0), to show that release's
@@ -27,7 +27,7 @@ has nothing to show, and invalid options fail the build. */ -}}
     {{- $manifest = $read.manifest -}}
   {{- end -}}
 {{- else if eq $manifest nil -}}
-  {{- $err = "the gallery needs a manifest: its URL, https://app.visualci.com/g/<org>/<project>.json" -}}
+  {{- $err = "the gallery needs a manifest: its URL, https://app.visualci.com/g/<org>/<project>/gallery.json" -}}
 {{- else if ne .ref nil -}}
   {{- $err = "gallery option ref needs the manifest's URL: it reads that version's manifest" -}}
 {{- end -}}

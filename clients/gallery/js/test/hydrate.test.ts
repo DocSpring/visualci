@@ -395,6 +395,21 @@ describe("load and mount", () => {
     ).rejects.toThrow();
     expect(q("#g").textContent).toBe("The screenshots couldn't be loaded.");
   });
+
+  it("mount says an extension may be blocking it when the request gets no answer", async () => {
+    document.body.innerHTML = '<div id="g"></div>';
+    const blocked = mount(q("#g"), {
+      manifest: "https://x/m.json",
+      attempts: 1,
+      fetch: async () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    await expect(blocked).rejects.toThrow("The screenshots gallery couldn't read https://x/m.json: Failed to fetch");
+    expect(q("#g").textContent).toBe(
+      "The screenshots couldn't be loaded. A browser extension, such as an ad blocker, may be blocking them.",
+    );
+  });
 });
 
 /** A loader that records what was asked for and never finishes, with idle callbacks run at once. */
@@ -841,7 +856,7 @@ describe("versions", () => {
   // Each version's manifest: the main one's groups with the version's own image URLs.
   const main = JSON.parse(manifest("versions"));
   const versionManifest = (key: string) => {
-    const m = JSON.parse(manifest("versions").split("/g/acme/web/").join(`/g/acme/web@${key}/`));
+    const m = JSON.parse(manifest("versions").replace(/\/g\/acme\/web\/(?!gallery@)/g, `/g/acme/web@${key}/`));
     m.version = { key, label: key, released_at: "2026-11-20T09:00:00+00:00" };
     if (key === "v0-9") m.groups = m.groups.filter((g: { name: string }) => g.name === "app");
     return m;
@@ -849,7 +864,7 @@ describe("versions", () => {
   let fetched: string[] = [];
   const fetcher = (async (url: string) => {
     fetched.push(url);
-    const m = url.endsWith("/web.json") ? main : url.match(/@([a-z0-9-]+)\.json$/)?.[1];
+    const m = url.endsWith("/web/gallery.json") ? main : url.match(/@([a-z0-9-]+)\.json$/)?.[1];
     if (m === "v2-0-0-broken") return new Response("nope", { status: 500 });
     return new Response(JSON.stringify(typeof m === "string" ? versionManifest(m) : m), { status: 200 });
   }) as unknown as typeof fetch;
@@ -874,7 +889,7 @@ describe("versions", () => {
     await vi.waitFor(() => expect(shown()).toEqual(["v2-1-0"]));
     expect(document.querySelector("[data-vg]")).toBe(root);
     expect(root.hasAttribute("data-vg-loading")).toBe(false);
-    expect(fetched).toEqual(["https://app.visualci.com/g/acme/web@v2-1-0.json"]);
+    expect(fetched).toEqual(["https://app.visualci.com/g/acme/web/gallery@v2-1-0.json"]);
     expect(q("#vg-tab-phone").getAttribute("aria-selected")).toBe("true");
     expect(q('#vg-panel-phone [data-vg-screen="inbox"] a').getAttribute("href")).toBe(
       "https://app.visualci.com/g/acme/web@v2-1-0/inbox-dark-390.png",

@@ -11,7 +11,7 @@ It needs React 18 or later (tested with React 19 and Next.js 16), and brings the
 npm install visualci-gallery-react@0.8.0
 ```
 
-`<Gallery>` needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/react/examples/next), which VisualCI's tests build with `next build` and check in a browser.
+`<Gallery>` needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/react/examples/next), which VisualCI's tests build with `next build` and check in a browser.
 
 ## The smallest page
 
@@ -26,7 +26,7 @@ export const metadata = { title: "Screenshots" };
 export default function Screenshots() {
   return (
     <Gallery
-      manifest="https://app.visualci.com/g/acme/web.json"
+      manifest="https://app.visualci.com/g/acme/web/gallery.json"
       screens={{ overview: { title: "Overview", caption: "Everything at a glance." } }}
       order={["overview"]}
     />
@@ -76,7 +76,7 @@ export const metadata = { title: "Tour" };
 export default function Tour() {
   return (
     <Gallery
-      manifest="https://app.visualci.com/g/acme/web.json"
+      manifest="https://app.visualci.com/g/acme/web/gallery.json"
       title="See it in action"
       headingLevel={2}
       screens={{
@@ -172,7 +172,7 @@ import { Gallery } from "visualci-gallery-react";
 export const metadata = { title: "The app" };
 
 export default function App() {
-  return <Gallery manifest="https://app.visualci.com/g/acme/web.json" themeSwitch={false} />;
+  return <Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" themeSwitch={false} />;
 }
 ```
 
@@ -229,7 +229,7 @@ export default function Home() {
     <main>
       <h1>Acme</h1>
       <Gallery
-        manifest="https://app.visualci.com/g/acme/web.json"
+        manifest="https://app.visualci.com/g/acme/web/gallery.json"
         layout="strip"
         title={null}
         credit={false}

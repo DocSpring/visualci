@@ -239,13 +239,13 @@ class Versions(unittest.TestCase):
 
     def test_versions_only_in_the_grid_with_listed_versions(self):
         item = {"name": "a", "url": "https://x/a.png", "width": 10, "height": 10}
-        listed = [{"key": "v1", "label": "v1", "manifest": "https://x/g/a/w@v1.json"}]
+        listed = [{"key": "v1", "label": "v1", "manifest": "https://x/g/a/w/gallery@v1.json"}]
         manifest = {"groups": [{"name": "G", "items": [item]}], "versions": listed}
         self.assertIsNone(build_model(manifest)["versions"])
         self.assertIsNone(build_model(manifest, versions=True, layout="strip")["versions"])
         self.assertIsNone(build_model({**manifest, "versions": []}, versions=True)["versions"])
         model = build_model(manifest, versions=True, heading_level=3.0)["versions"]
-        self.assertEqual("https://x/g/a/w.json", model["latest"])
+        self.assertEqual("https://x/g/a/w/gallery.json", model["latest"])
         self.assertEqual('{"headingLevel":3,"versions":true}', model["options"])
 
 
@@ -268,7 +268,7 @@ class Fetch(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        return f"http://127.0.0.1:{server.server_port}/g/acme/web.json"
+        return f"http://127.0.0.1:{server.server_port}/g/acme/web/gallery.json"
 
     def test_reads_the_manifest(self):
         url = self.serve(200, b'{"groups": []}')
@@ -283,7 +283,7 @@ class Fetch(unittest.TestCase):
     def test_reads_a_pinned_version(self):
         url = self.serve(200, b'{"groups": [1]}')
         self.assertEqual({"groups": [1]}, fetch(url, ref="v2.0.0", attempts=1))
-        self.assertEqual(self.paths, ["/g/acme/web@v2-0-0.json"])
+        self.assertEqual(self.paths, ["/g/acme/web/gallery@v2-0-0.json"])
 
     def test_refuses_a_bad_ref_before_fetching(self):
         url = self.serve(200, b"{}")
