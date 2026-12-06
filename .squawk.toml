@@ -1,0 +1,16 @@
+# Squawk (scripts/ci/squawk_migrations.sh): Postgres migration lint on the SQL of each new migration in
+# app/database/migrations, in CI's migrations job. Every rule applies except these, each with its reason.
+pg_version = "17.0"
+# laravel-rust runs each migration in a transaction, so CREATE INDEX CONCURRENTLY isn't possible: an index on an existing
+# table blocks its writes while it builds. On a small table, silence require-concurrent-index-creation with a listed
+# `-- squawk-ignore` and the table's size as the reason.
+assume_in_transaction = true
+excluded_rules = [
+  # scripts/ci/migration_safety.py owns dropped columns: it fails one main's code still reads and allows the rest.
+  "ban-drop-column",
+  # BIGSERIAL keys and integer counters are the schema's convention since the initial migration.
+  "prefer-identity",
+  "prefer-bigint-over-int",
+  # A data backfill may legitimately run long; lock_timeout (required) is what keeps a migration from blocking traffic.
+  "require-statement-timeout",
+]

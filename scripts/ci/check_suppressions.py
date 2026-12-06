@@ -36,6 +36,7 @@ PATTERNS = [
     r"hadolint ignore=[\w,]+",
     r"--ignore DL\d{4}",
     r"nosemgrep",
+    r"squawk-ignore(?: [\w-]+(?:, ?[\w-]+)*)?",
     r"(?:gitleaks|betterleaks):allow",
 ]
 # Case-insensitive: `# NOQA` silences as well as `# noqa`.
