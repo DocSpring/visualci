@@ -145,11 +145,15 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
         approval_of
             .insert((r.try_get("name")?, r.try_get("platform")?), (r.try_get("approved_by")?, r.try_get("review_id")?));
     }
+    // Each branch's newest pending build only (its check is the one that matters), and at most 50: this runs in the
+    // review's request.
     let candidates: Vec<i64> = db::query!(
-        "SELECT id FROM builds WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
-           AND mode = 'ci' AND branch <> {branch} AND id <> {id} AND state = 'completed' \
-           AND review_state = 'pending' AND covered_by_build_id IS NULL \
-           AND parent_commits @> jsonb_build_array({sha}::text) ORDER BY id"
+        "SELECT id FROM (SELECT DISTINCT ON (branch) id FROM builds \
+           WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
+             AND mode = 'ci' AND branch <> {branch} AND id <> {id} AND state = 'completed' \
+             AND review_state = 'pending' AND covered_by_build_id IS NULL \
+             AND parent_commits @> jsonb_build_array({sha}::text) ORDER BY branch, id DESC) newest \
+         ORDER BY id DESC LIMIT 50"
     )
     .select()
     .await?
@@ -214,6 +218,59 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
         }
     }
     Ok(settled)
+}
+
+/// A base-branch build was rejected after its approval settled pull request builds ([`settle_on_approval`]): those
+/// builds' `inherited` approvals are withdrawn, and they wait for review again. Returns their ids, for their checks.
+///
+/// # Errors
+/// On a database error.
+pub async fn unsettle_on_rejection(build: &Build) -> laravel::Result<Vec<i64>> {
+    if build.review_state != "rejected" {
+        return Ok(Vec::new());
+    }
+    let id = build.id;
+    let rows = db::query!(
+        "SELECT bl.build_id, bl.snapshot_id, bl.name, bl.platform FROM baselines bl JOIN reviews r ON r.id = bl.review_id \
+         WHERE r.build_id = {id} AND r.action = 'approve' AND bl.approval = 'inherited' AND bl.build_id <> {id}"
+    )
+    .select()
+    .await?;
+    let mut by_build: HashMap<i64, Vec<(String, String)>> = HashMap::new();
+    for r in rows {
+        by_build.entry(r.try_get("build_id")?).or_default().push((r.try_get("name")?, r.try_get("platform")?));
+    }
+    let mut unsettled = Vec::new();
+    for (settled, keys) in by_build {
+        db::transaction(async |_| {
+            super::processing::lock(settled).await?;
+            let names: Vec<String> = keys.iter().map(|(n, _)| n.clone()).collect();
+            let rows = db::query!(
+                "DELETE FROM baselines WHERE build_id = {settled} AND approval = 'inherited' AND name IN ({...names}) \
+                 RETURNING snapshot_id"
+            )
+            .select()
+            .await?;
+            let ids: Vec<i64> =
+                rows.iter().filter_map(|r| r.try_get::<Option<i64>>("snapshot_id").ok().flatten()).collect();
+            if !ids.is_empty() {
+                db::query!("UPDATE snapshots SET review = NULL, updated_at = now() WHERE id IN ({...ids})")
+                    .update()
+                    .await?;
+            }
+            db::query!(
+                "UPDATE builds SET review_state = 'pending', updated_at = now() \
+                 WHERE id = {settled} AND review_state = 'approved'"
+            )
+            .update()
+            .await?;
+            Ok(())
+        })
+        .await?;
+        unsettled.push(settled);
+    }
+    unsettled.sort_unstable();
+    Ok(unsettled)
 }
 
 #[cfg(test)]

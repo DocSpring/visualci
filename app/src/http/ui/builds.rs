@@ -314,7 +314,8 @@ async fn changed(build: &Build) -> Result<()> {
     for id in domain::reviews::supersede_older(build).await? {
         crate::events::BuildChanged { build_id: id }.dispatch().await?;
     }
-    for id in domain::inherited::settle_on_approval(build).await? {
+    let settled = domain::inherited::settle_on_approval(build).await?;
+    for id in settled.into_iter().chain(domain::inherited::unsettle_on_rejection(build).await?) {
         crate::events::BuildChanged { build_id: id }.dispatch().await?;
     }
     Ok(())

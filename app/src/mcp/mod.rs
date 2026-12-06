@@ -904,7 +904,8 @@ impl VisualCi {
     async fn changed(build: &Build) -> Result<Vec<i64>, ErrorData> {
         crate::events::BuildChanged { build_id: build.id }.dispatch().await.map_err(internal)?;
         let superseded = domain::reviews::supersede_older(build).await.map_err(internal)?;
-        let settled = domain::inherited::settle_on_approval(build).await.map_err(internal)?;
+        let mut settled = domain::inherited::settle_on_approval(build).await.map_err(internal)?;
+        settled.extend(domain::inherited::unsettle_on_rejection(build).await.map_err(internal)?);
         for id in superseded.iter().chain(&settled) {
             crate::events::BuildChanged { build_id: *id }.dispatch().await.map_err(internal)?;
         }

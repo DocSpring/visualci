@@ -74,3 +74,53 @@ async fn approving_main_settles_pull_request_builds_that_only_inherited_its_chan
     assert_eq!(f2.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&f2).await?);
     Ok(())
 }
+
+/// A pull request build settled by main's approval holds `inherited` approvals of main's own change. When the pull
+/// request merges after main changed that snapshot again, they aren't copied back: main's next build keeps main's newer
+/// version.
+#[laravel::test]
+async fn a_merge_never_copies_back_what_main_approved_for_it(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    let f1 = w
+        .build_into(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)])
+        .await;
+    let m2 = w.approve(m2).await;
+    assert_eq!(inherited::settle_on_approval(&m2).await?, vec![f1.id]);
+    let m3 = w.build(&app, "m3", "main", &["m2", "m1", "m0"], &[("web/home", BLUE), ("web/about", RED)]).await;
+    w.approve(m3).await;
+
+    // Merged without a rebase: its head is f1.
+    assert_eq!(baselines::record_merge(w.project.id, "feature", "main", "s1", Some("f1")).await?, 0);
+    let m4 =
+        w.build(&app, "m4", "main", &["s1", "m3", "m2", "m1", "m0"], &[("web/home", BLUE), ("web/about", RED)]).await;
+    assert_eq!(m4.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&m4).await?);
+    Ok(())
+}
+
+/// Rejecting main's build after its approval settled a pull request build withdraws that: the pull request build waits
+/// for review again.
+#[laravel::test]
+async fn rejecting_main_after_it_settled_a_pull_request_build_unsettles_it(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    let f1 = w
+        .build_into(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)])
+        .await;
+    let m2 = w.approve(m2).await;
+    assert_eq!(inherited::settle_on_approval(&m2).await?, vec![f1.id]);
+
+    let via = app::domain::reviews::Via::default();
+    let m2 = Box::pin(app::domain::reviews::review(m2, None, &via, "reject", None, None)).await?.unwrap();
+    assert_eq!(m2.review_state, "rejected");
+    assert_eq!(inherited::unsettle_on_rejection(&m2).await?, vec![f1.id]);
+    let f1 = app::models::Build::find_or_fail(f1.id).await?;
+    assert_eq!(f1.review_state, "pending");
+    let fid = f1.id;
+    let left: Option<i64> =
+        laravel::db::query!("SELECT count(*) FROM baselines WHERE build_id = {fid}").scalar().await?;
+    assert_eq!(left, Some(0));
+    Ok(())
+}
