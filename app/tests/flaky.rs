@@ -315,3 +315,28 @@ async fn changeset_within_threshold(app: Application) -> laravel::Result<()> {
 
     Ok(())
 }
+
+/// Production, 6 Dec 2026 (a fork's pull request): main's first build had a page as A and its second as B, a pixel
+/// apart, which it found the same. The pull request's build came out as A again: exactly main's approved image, so
+/// the build matched it as a variant and found it unchanged, and its comment still counted it as a change ("4 changed
+/// since #2" for a build of 2). A version main already counts as its own isn't a change the pull request makes.
+#[laravel::test]
+async fn a_pull_request_matching_an_earlier_main_version_changes_nothing(app: Application) -> laravel::Result<()> {
+    Box::pin(changeset_earlier_main_version(app)).await
+}
+
+async fn changeset_earlier_main_version(app: Application) -> laravel::Result<()> {
+    use app::domain::changeset::{Target, changeset};
+    let token = project_token().await?;
+    let first = build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/b", BLUE, 0)]).await;
+    let project = app::models::Project::find(first.project_id).await?.unwrap();
+    let second = build(&app, &token, "main", "m2", &["m1"], &[("web/a", RED, 1), ("web/b", BLUE, 0)]).await;
+    assert_eq!(state(&second, "web/a").await, "unchanged");
+    let pr = build(&app, &token, "feature", "f1", &["m2"], &[("web/a", RED, 0), ("web/b", GREEN, 0)]).await;
+    assert_eq!(state(&pr, "web/a").await, "unchanged");
+    let names = |suites: Vec<app::domain::changeset::Suite>| -> Vec<String> {
+        suites[0].entries.iter().map(|e| format!("{} {}", e.name, e.change)).collect()
+    };
+    assert_eq!(names(changeset(&project, &Target::Pr(1)).await?), ["web/b changed"]);
+    Ok(())
+}
