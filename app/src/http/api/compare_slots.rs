@@ -23,10 +23,20 @@ pub(super) const COMPARE_SLOT_WAIT: std::time::Duration = std::time::Duration::f
 /// about three minutes of a full server (8 s queued each try, 10 s or more between tries, with jitter) before it fails.
 pub(super) const COMPARE_RETRY_SECS: u64 = 10;
 
-/// A slot in `slots`, waiting at most `wait`; `None` when none came free. Owned, so the comparison's blocking work can
-/// hold it past the request (`crate::held_slot`): a client that disconnects mid-diff frees it only when the diff ends.
-pub(super) async fn compare_slot(slots: &Arc<Semaphore>, wait: std::time::Duration) -> Option<OwnedSemaphorePermit> {
+/// A slot in `slots`, waiting at most `wait`; `None` when none came free.
+async fn compare_slot(slots: &Arc<Semaphore>, wait: std::time::Duration) -> Option<OwnedSemaphorePermit> {
     tokio::time::timeout(wait, slots.clone().acquire_owned()).await.ok()?.ok()
+}
+
+/// Run `work` in a slot of `slots`, waiting at most `wait` for one; `None` when none came free. The slot goes with
+/// `work`'s blocking work (`crate::held_slot`): a client that disconnects mid-diff frees it only when the diff ends.
+pub(super) async fn in_compare_slot<F: Future>(
+    slots: &Arc<Semaphore>,
+    wait: std::time::Duration,
+    work: F,
+) -> Option<F::Output> {
+    let slot = compare_slot(slots, wait).await?;
+    Some(crate::held_slot::scope(slot, work).await)
 }
 
 #[cfg(test)]
@@ -47,5 +57,41 @@ mod compare_slot_tests {
             drop(first);
             assert!(compare_slot(&slots, wait).await.is_some(), "and gets in once one ends");
         });
+    }
+
+    /// A compare whose client goes away while a diff runs keeps its slot until the diff ends: the diff can't be stopped
+    /// and still holds its files.
+    #[test]
+    fn a_dropped_compares_diff_keeps_its_slot_until_it_ends() {
+        let slots = Arc::new(Semaphore::new(1));
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_time().build().expect("a runtime");
+        let (started, ended) = (Arc::new(std::sync::Barrier::new(2)), Arc::new(std::sync::Barrier::new(2)));
+        let (start, end) = (started.clone(), ended.clone());
+        rt.block_on(async {
+            let compare = in_compare_slot(&slots, std::time::Duration::from_millis(50), async move {
+                let held = crate::held_slot::for_blocking();
+                tokio::task::spawn_blocking(move || {
+                    let _held = held;
+                    start.wait();
+                    end.wait();
+                })
+                .await
+                .ok();
+            });
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(100), async {
+                let _ = tokio::join!(compare, tokio::task::spawn_blocking(move || started.wait()));
+            })
+            .await;
+        });
+        assert_eq!(slots.available_permits(), 0, "the diff still holds the slot");
+        ended.wait();
+        for _ in 0..100 {
+            if slots.available_permits() == 1 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(slots.available_permits(), 1, "freed when the diff ended");
+        rt.shutdown_background();
     }
 }

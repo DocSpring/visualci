@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use serde::{Deserialize, Serialize};
 
-use super::compare_slots::{COMPARE_RETRY_SECS, COMPARE_SLOT_WAIT, compare_slot, compare_slots};
+use super::compare_slots::{COMPARE_RETRY_SECS, COMPARE_SLOT_WAIT, compare_slots, in_compare_slot};
 use super::{ApiError, ApiProject, Body};
 use crate::auth::{Principal, Via};
 use crate::domain::boxed;
@@ -496,13 +496,15 @@ pub async fn compare(
             // no database connection or row locks (uploads register the same blobs meanwhile). Then a few comparisons
             // at a time per web process, whatever builds they're for: each holds files and diffs in memory. The slot
             // is taken inside the lock, so a request waiting for its build holds none, and goes with the diffs to their
-            // blocking threads (`held_slot`), so a client that disconnects mid-diff frees it only when they end. Either wait running out is a
-            // 429, which the CLI asks again after by itself: a busy server never fails a run.
+            // blocking threads (`held_slot`), so a client that disconnects mid-diff frees it only when they end. Either
+            // wait running out is a 429, which the CLI asks again after by itself: a busy server never fails a run.
             let compared = crate::domain::processing::exclusive(build.id, COMPARE_WAIT_SECONDS, || async {
-                let Some(slot) = compare_slot(compare_slots(), COMPARE_SLOT_WAIT).await else { return Ok(None) };
-                let build = Build::find_or_fail(build.id).await?;
-                let compare = crate::domain::processing::compare_now(&build, &store, &version, &wanted);
-                crate::held_slot::scope(slot, compare).await.map(Some)
+                in_compare_slot(compare_slots(), COMPARE_SLOT_WAIT, async {
+                    let build = Build::find_or_fail(build.id).await?;
+                    crate::domain::processing::compare_now(&build, &store, &version, &wanted).await
+                })
+                .await
+                .transpose()
             })
             .await
             .map_err(|e| {
