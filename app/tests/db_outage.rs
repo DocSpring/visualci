@@ -148,3 +148,33 @@ async fn a_database_restart_mid_run_leaves_the_build_to_run_again(app: Applicati
     assert_eq!(count(build.id, "failed").await?, 0);
     Ok(())
 }
+
+#[laravel::test]
+async fn a_run_the_outage_stopped_leaves_the_next_runs_mark_alone(_app: Application) -> laravel::Result<()> {
+    let org = fixtures::organization("outage-marks").await?;
+    let project_id = fixtures::project(&org, "web").await?.id;
+    let build_id: i64 = db::query!(
+        "INSERT INTO builds (pid, project_id, number, mode, branch, commit_sha, state, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {project_id}, 1, 'ci', 'main', 'c1', 'processing', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .expect("the build");
+    let mark =
+        || async move { laravel::cache::get::<serde_json::Value>(&format!("builds.process-running:{build_id}")).await };
+    // Run 1 stops for the outage; while it waits for the database, its hold lapses and run 2 takes the build, finding
+    // run 1's mark and counting it as a dead worker.
+    let (_, first) = processing::note_run_start(build_id).await?;
+    let (died, second) = processing::note_run_start(build_id).await?;
+    assert_eq!(died, 1, "run 2 counts run 1's mark");
+    let seconds = mark().await?.expect("run 2's mark");
+    // The database is back: run 1 clears up after itself, leaving run 2's mark (a run that dies now is counted).
+    first.end_after_outage().await;
+    assert_eq!(mark().await?, Some(seconds), "run 2's mark is left");
+    // And run 1's death is taken back: run 2 ends, and the next run counts none.
+    second.end(false).await?;
+    let (died, third) = processing::note_run_start(build_id).await?;
+    assert_eq!(died, 0, "run 1 didn't die");
+    third.end(true).await?;
+    Ok(())
+}

@@ -36,7 +36,8 @@ pub fn database_unavailable(e: &laravel::Error) -> bool {
 pub const WAIT_SECONDS: u64 = 300;
 
 /// Run `attempt` until it succeeds, or fails otherwise than with the database out of reach, or until
-/// [`WAIT_SECONDS`] have passed: from a quarter of a second between tries, doubling to ten seconds.
+/// [`WAIT_SECONDS`] have passed: from a quarter of a second between tries, doubling to two seconds, so work waiting
+/// on it goes on soon after the database is back.
 ///
 /// # Errors
 /// The last attempt's error.
@@ -51,7 +52,7 @@ where
         match attempt().await {
             Err(e) if database_unavailable(&e) && tokio::time::Instant::now() + pause < deadline => {
                 tokio::time::sleep(pause).await;
-                pause = (pause * 2).min(std::time::Duration::from_secs(10));
+                pause = (pause * 2).min(std::time::Duration::from_secs(2));
             }
             done => return done,
         }
