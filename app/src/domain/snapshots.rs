@@ -22,6 +22,8 @@ pub const CONFIG_NAME: &str = "visualci.yml";
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotParams {
+    /// With its backslashes as `/` ([`super::snapshot_names`]).
+    #[serde(deserialize_with = "super::snapshot_names::deserialize")]
     pub name: String,
     #[serde(default)]
     pub platform: String,

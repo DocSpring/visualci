@@ -41,6 +41,7 @@ pub mod retention;
 pub mod reviews;
 pub mod run_marks;
 pub mod shutdown;
+pub mod snapshot_names;
 pub mod snapshots;
 pub mod summary;
 
