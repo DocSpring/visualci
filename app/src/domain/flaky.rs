@@ -25,17 +25,34 @@ pub const fn hints_flaky(changes: usize) -> bool {
 /// How many other builds of the same commit the flaky hint compares with.
 const SAME_COMMIT_WINDOW: i64 = 20;
 
-/// Whether a run of versions, oldest first, changed at least three times and came back to an earlier version.
-#[must_use]
-pub fn flips(versions: &[String]) -> bool {
-    let changes = versions.windows(2).filter(|w| w[0] != w[1]).count();
-    let returned =
-        versions.iter().enumerate().skip(1).any(|(i, v)| versions[i - 1] != *v && versions[..i - 1].contains(v));
-    changes >= 3 && returned
+/// A snapshot's content in one build: its version, and the build its baseline came from (none when it had none).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub build: i64,
+    pub version: String,
+    pub base_build: Option<i64>,
 }
 
-/// The content of these snapshots (by name and platform) in each of these builds, as `(build id, version)` in build
-/// order: one row a build. A version the comparison found the same as its baseline (unchanged, or changed only where
+/// Whether a run of a snapshot's versions, oldest first, came back to a version it had before (A, B, A) on its own:
+/// with a baseline no newer than the build that last had that version. Content that keeps changing (A, B, C, D) isn't
+/// flaky, and neither is content that comes back because a newer baseline brought it back: a revert merged on the
+/// default branch is compared with the reverting pull request's build, which is newer than the version it restores.
+///
+/// Production, 6 Dec 2026: main's changelog screenshot ran A, B, A when a change landed and was reverted, and every
+/// pull request that then changed the changelog was told its change looked flaky.
+#[must_use]
+pub fn flips(run: &[Seen]) -> bool {
+    run.iter().enumerate().skip(2).any(|(i, now)| {
+        now.version != run[i - 1].version
+            && run[..i - 1]
+                .iter()
+                .rev()
+                .find(|before| before.version == now.version)
+                .is_some_and(|before| now.base_build.is_none_or(|base| base <= before.build))
+    })
+}
+
+/// The content of these snapshots (by name and platform) in each of these builds, in build order: one a build. A version the comparison found the same as its baseline (unchanged, or changed only where
 /// ignore rules mask) counts as the baseline's version: two runs a few anti-aliased pixels apart are the same version,
 /// by the project's own threshold.
 ///
@@ -48,8 +65,8 @@ pub fn flips(versions: &[String]) -> bool {
 pub async fn versions_in(
     builds: &[i64],
     keys: &HashSet<(String, String)>,
-) -> laravel::Result<HashMap<(String, String), Vec<(i64, String)>>> {
-    let mut out: HashMap<(String, String), Vec<(i64, String)>> = HashMap::new();
+) -> laravel::Result<HashMap<(String, String), Vec<Seen>>> {
+    let mut out: HashMap<(String, String), Vec<Seen>> = HashMap::new();
     if builds.is_empty() || keys.is_empty() {
         return Ok(out);
     }
@@ -59,7 +76,7 @@ pub async fn versions_in(
     let rows = db::query!(
         "SELECT s.build_id, s.name, s.platform, \
            CASE WHEN s.state IN ('unchanged', 'ignored') AND b.source_fingerprint <> '' THEN b.source_fingerprint \
-                ELSE s.source_fingerprint END AS version \
+                ELSE s.source_fingerprint END AS version, b.build_id AS base_build \
          FROM effective_snapshots s LEFT JOIN snapshots b ON b.id = s.base_snapshot_id \
          WHERE s.build_id IN ({...builds}) AND s.name IN ({...names}) AND s.source_fingerprint <> '' \
          AND s.state NOT IN ('removed', 'failed') \
@@ -70,7 +87,11 @@ pub async fn versions_in(
     for r in rows {
         let key: (String, String) = (r.try_get("name")?, r.try_get("platform")?);
         if keys.contains(&key) {
-            out.entry(key).or_default().push((r.try_get("build_id")?, r.try_get("version")?));
+            out.entry(key).or_default().push(Seen {
+                build: r.try_get("build_id")?,
+                version: r.try_get("version")?,
+                base_build: r.try_get("base_build")?,
+            });
         }
     }
     Ok(out)
@@ -81,7 +102,7 @@ pub async fn versions_in(
 /// - another build of the suite at the same commit (a rerun, or the commit built on another branch) had other
 ///   content for it, in the same environment; or
 /// - over the newest builds of its suite up to this one ([`FLAKY_WINDOW`]), on its own branch or on the default
-///   branch, its content changed at least three times and came back to a version it had before (A, B, A, B).
+///   branch, its content came back to a version it had before without a newer baseline bringing it back ([`flips`]).
 ///
 /// # Errors
 /// On a database error.
@@ -105,8 +126,8 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<HashSet<(String, String)
         .iter()
         .filter_map(|r| r.try_get("id").ok())
         .collect();
-        // Three changes need at least four builds.
-        if ids.len() >= 4 {
+        // A flip back (A, B, A) needs at least three builds.
+        if ids.len() >= 3 {
             windows.push(ids);
         }
     }
@@ -140,10 +161,11 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<HashSet<(String, String)
 
     let mut flaky = std::collections::HashSet::new();
     for (key, seen) in history {
-        let mine = seen.iter().find(|(b, _)| *b == id).map(|(_, v)| v);
-        let rerun_differs = mine.is_some_and(|mine| seen.iter().any(|(b, v)| same_commit.contains(b) && v != mine));
+        let mine = seen.iter().find(|s| s.build == id).map(|s| &s.version);
+        let rerun_differs =
+            mine.is_some_and(|mine| seen.iter().any(|s| same_commit.contains(&s.build) && s.version != *mine));
         let flipped = windows.iter().any(|window| {
-            let run: Vec<String> = seen.iter().filter(|(b, _)| window.contains(b)).map(|(_, v)| v.clone()).collect();
+            let run: Vec<Seen> = seen.iter().filter(|s| window.contains(&s.build)).cloned().collect();
             flips(&run)
         });
         if rerun_differs || flipped {
@@ -157,16 +179,49 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<HashSet<(String, String)
 mod tests {
     use super::*;
 
+    /// Versions in builds 1, 2, 3…, each compared with the baseline in `bases` (same position; 0 for none).
+    fn run(versions: &str, bases: &[i64]) -> Vec<Seen> {
+        versions
+            .chars()
+            .zip(1..)
+            .map(|(v, build)| Seen {
+                build,
+                version: v.to_string(),
+                base_build: bases.get(usize::try_from(build - 1).unwrap()).copied().filter(|b| *b > 0),
+            })
+            .collect()
+    }
+
     #[test]
-    fn flipping_back_and_forth_is_flaky() {
-        let run = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
-        assert!(flips(&run("ABAB")));
-        assert!(flips(&run("AABBAAB")));
-        assert!(flips(&run("ABCA")));
-        assert!(!flips(&run("AAAA")));
-        assert!(!flips(&run("ABCD")));
-        assert!(!flips(&run("ABA")));
-        assert!(!flips(&run("AABBA")));
+    fn coming_back_to_an_earlier_version_is_flaky() {
+        assert!(flips(&run("ABA", &[])), "a flip back with the baseline it always had");
+        assert!(flips(&run("ABAB", &[])));
+        assert!(flips(&run("AABBAAB", &[])));
+        assert!(flips(&run("ABCA", &[])));
+        assert!(!flips(&run("AAAA", &[])));
+        assert!(!flips(&run("ABCD", &[])), "a page that keeps changing, like a changelog, isn't flaky");
+        assert!(!flips(&run("AAB", &[])));
+    }
+
+    #[test]
+    fn a_version_a_newer_baseline_brings_back_is_a_revert() {
+        // Main's changelog screenshot over build 1751's window (6 Dec 2026), each main build compared with the merged
+        // pull request's build: 578e (builds 5, 6), f38a (7: #327 landed), 578e (8: its revert, baseline 7.5).
+        let changelog = [
+            Seen { build: 1, version: "6128".into(), base_build: Some(0) },
+            Seen { build: 2, version: "6128".into(), base_build: Some(1) },
+            Seen { build: 3, version: "d754".into(), base_build: Some(2) },
+            Seen { build: 4, version: "8a33".into(), base_build: Some(3) },
+            Seen { build: 5, version: "578e".into(), base_build: Some(4) },
+            Seen { build: 6, version: "578e".into(), base_build: Some(5) },
+            Seen { build: 8, version: "f38a".into(), base_build: Some(7) },
+            Seen { build: 10, version: "578e".into(), base_build: Some(9) },
+        ];
+        assert!(!flips(&changelog));
+        // The same versions with the baseline it had at build 6: it came back by itself.
+        let mut flaky = changelog.to_vec();
+        flaky[7].base_build = Some(6);
+        assert!(flips(&flaky));
     }
 
     #[test]

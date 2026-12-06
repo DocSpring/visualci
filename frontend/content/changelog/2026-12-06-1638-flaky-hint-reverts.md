@@ -1,0 +1,1 @@
+The **flaky?** hint no longer marks a page that keeps changing, or one a revert brought back: a page like the changelog, which changes with every merge, was flagged on every pull request that touched it after one revert. A change is flagged when its content comes back to an earlier version against the same baseline (A, B, A), or differs on another run of the same commit.
