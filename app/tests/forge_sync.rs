@@ -432,7 +432,7 @@ async fn a_rate_limit_answer_defers_the_sync_and_unlinks_nobody(_app: Applicatio
 /// moved the link in between (here, to `acme/website`) knows a newer name than the run read, and isn't undone.
 #[laravel::test]
 async fn the_sync_doesnt_undo_a_rename_a_webhook_applied_meanwhile(_app: Application) -> laravel::Result<()> {
-    use app::forge::webhooks::{Link, Reach};
+    use app::forge::reach::{Link, Reach};
     let org: i64 = db::query!(
         "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
          VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"

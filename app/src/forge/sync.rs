@@ -3,13 +3,14 @@
 //! - links made before VisualCI stored GitHub's repository ID get it;
 //! - links follow their repository's name by that ID, so a rename whose webhook was missed (an organization's rename
 //!   sends none per repository) is followed within the hour ([`follow_renames`]);
-//! - every linked repository's collaborators are listed once ([`webhooks::reach`]) and everyone with a GitHub identity
-//!   is rechecked from that, so access lost without a webhook goes within the hour;
+//! - every linked repository's collaborators are kept from GitHub's latest answer ([`reach::reach`], asking again about
+//!   answers over an hour old, as many as the run has time for) and everyone with a GitHub identity is rechecked from
+//!   that, so access lost without a webhook goes within the hour or so;
 //! - a project whose linker no longer maintains its repository (or whose repository the App can't see) is unlinked, so
 //!   someone who lost access doesn't keep posting checks and comments through the App.
 //!
-//! Nothing changes unless GitHub answered for every repository. When its rate limit runs low the run stops and the
-//! next one picks up; that isn't a failure. `VISUALCI_FORGE_SYNC_HEARTBEAT` fails when GitHub or the database can't
+//! Nobody's access changes until every linked repository has an answer from GitHub. When its rate limit runs low the
+//! run stops and the next one picks up; that isn't a failure. `VISUALCI_FORGE_SYNC_HEARTBEAT` fails when GitHub or the database can't
 //! answer, and when the App isn't configured. Each linked repository's visibility and licence are checked once a day per project
 //! ([`recheck_due`]). Branches deleted without a pull request (GitHub doesn't send that event:
 //! the App has no Contents permission) are found by asking about each branch with builds waiting for review, once a
@@ -25,7 +26,7 @@ use laravel::schedule::{self, Schedule};
 
 use super::Permission;
 use super::github_app;
-use super::webhooks::{self, Reach};
+use super::reach::{self, Reach, Refresh};
 use crate::config::GithubApp;
 
 /// What a run did.
@@ -49,6 +50,10 @@ pub struct Synced {
 /// check) may still start: the job's timeout is a minute, and a GitHub call already started may take a few seconds.
 pub const SPARE_UNTIL: Duration = Duration::from_secs(40);
 
+/// How far into a run [`reach::reach`] may still start asking GitHub about a repository (those it has no time for keep
+/// their stored answers until the next run): before [`SPARE_UNTIL`], so the access is applied well inside the minute.
+pub const REACH_UNTIL: Duration = Duration::from_secs(30);
+
 /// Log that a step of the run finished, and how long it took.
 fn took(step: &'static str, since: Instant) {
     tracing::info!(step, ms = u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX), "forge sync step");
@@ -69,7 +74,7 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
     };
     took("backfill_ids", run);
     let step = Instant::now();
-    let reach = match webhooks::reach(app).await {
+    let reach = match reach::reach(app, run + REACH_UNTIL, Refresh::Due).await {
         Ok(reach) => reach,
         Err(e) if github_app::rate_limited(&e) => return Ok(Synced { deferred: true, ..Synced::default() }),
         Err(e) => return Err(e),
@@ -83,9 +88,15 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
         .map(|r| r.try_get("user_id"))
         .collect::<Result<_, _>>()?;
     let renamed = follow_renames(&reach).await?;
-    let changed = webhooks::apply_reach(&reach, &people).await?;
-    db::query!("DELETE FROM access_rechecks WHERE queued_at <= {started}::timestamptz").delete().await?;
-    let unlinked = recheck_links(&reach, &unseen).await?;
+    let (changed, unlinked) = if reach.unanswered == 0 {
+        let changed = reach::apply_reach(&reach, &people).await?;
+        db::query!("DELETE FROM access_rechecks WHERE queued_at <= {started}::timestamptz").delete().await?;
+        (changed, recheck_links(&reach, &unseen).await?)
+    } else {
+        // Applied once every linked repository has an answer: the next runs ask about the rest first
+        tracing::info!(unanswered = reach.unanswered, "forge sync: not every linked repository has an answer yet");
+        (0, 0)
+    };
     took("apply_reach", step);
     let spare_until = run + SPARE_UNTIL;
     let step = Instant::now();

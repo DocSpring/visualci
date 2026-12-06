@@ -194,7 +194,7 @@ async fn a_recheck_reads_each_repositorys_collaborators_once(_app: Application) 
             "api.github.com/repositories/42/collaborators*",
             json!([{ "id": 1001, "role_name": "maintain" }, { "id": 2002, "role_name": "read" }]),
         );
-    assert_eq!(app::forge::webhooks::recheck(&github_app(), &[ada_id]).await?, 1);
+    assert_eq!(app::forge::reach::recheck(&github_app(), &[ada_id]).await?, (1, false));
     let role: Option<String> =
         db::query!("SELECT role FROM memberships WHERE organization_id = {org} AND user_id = {ada_id}")
             .scalar()
@@ -228,7 +228,7 @@ async fn a_listing_that_fails_changes_nobody(_app: Application) -> laravel::Resu
             "api.github.com/repositories/42/collaborators*",
             laravel::http::client::response().status(502).json(json!({})),
         );
-    assert!(app::forge::webhooks::recheck(&github_app(), &[ada_id]).await.is_err());
+    assert!(app::forge::reach::recheck(&github_app(), &[ada_id]).await.is_err());
     let role: Option<String> =
         db::query!("SELECT role FROM memberships WHERE organization_id = {org} AND user_id = {ada_id}")
             .scalar()
