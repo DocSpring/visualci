@@ -155,9 +155,18 @@ export function BuildPage() {
           <strong>Build error:</strong> {build.error}
         </p>
       )}
+      {build.follows && (
+        <p className="notice">
+          <strong>Shows build #{build.follows.build}&rsquo;s result:</strong>{' '}
+          {build.follows.note ?? 'this build follows another build of its suite.'}{' '}
+          <Link to="/$org/$project/builds/$number" params={{ org, project, number: build.follows.build }}>
+            Go to build #{build.follows.build}
+          </Link>
+        </p>
+      )}
       {build.warnings?.map((w) => (
         <p className="notice" key={w}>
-          <strong>visualci.yml:</strong> {w}
+          {w}
         </p>
       ))}
       {build.inherited && (

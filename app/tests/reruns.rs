@@ -6,6 +6,7 @@ use app::domain::reruns::{behind_warning, covered_warning, twin_warning};
 use app::models::{Build, Organization, Project};
 use app::testing::fixtures;
 use laravel::db;
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -344,6 +345,19 @@ async fn a_second_run_that_sent_the_same_snapshots_follows_the_first(app: Applic
     assert!(warnings(&pull).contains(&twin_warning(1)), "{pull}");
     let (one, two) = (build(1).await?, build(2).await?);
     assert_eq!(two.covered_by_build_id, Some(one.id));
+    // Its page names the build whose result it shows, with why, as a notice rather than a settings warning.
+    let project = app::models::Project::find_or_fail(two.project_id).await?;
+    let org = app::models::Organization::find_or_fail(project.organization_id).await?;
+    let email = format!("{}@example.com", laravel::str::uuid7());
+    let member =
+        create!(app::models::User { pid: laravel::str::uuid7(), name: "Ana", email: email, staff: false }).await?;
+    fixtures::member(&org, &member, "member").await?;
+    let page =
+        app.get(format!("/api/ui/orgs/{}/projects/{}/builds/2", org.slug, project.slug)).acting_as(&member).await;
+    page.assert_ok();
+    let shown = page.json()["build"].clone();
+    assert_eq!(shown["follows"], json!({ "build": 1, "note": twin_warning(1) }), "{shown}");
+    assert!(!shown["warnings"].as_array().unwrap().contains(&json!(twin_warning(1))), "{shown}");
     // Its snapshots were checked as they came in, as any build's are; nothing was compared again.
     assert_eq!(
         (&two.charged["image_diffs"], &two.charged["rendered_pages"]),

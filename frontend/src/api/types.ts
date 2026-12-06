@@ -473,12 +473,16 @@ export type BuildDetail = BuildSummary & {
   summary: string | null
   /** A pull request build's changes that are the default branch's own unreviewed ones ("3 changes are already on main and unreviewed (build #77)"). */
   inherited?: { build: number; branch: string; count: number; note: string } | null
+  /** The build whose result this one shows (a pull request's run of the commit a push build already compared; a rerun
+   * that sent nothing), with the note that says why. */
+  follows?: { build: number; note: string | null } | null
   base_build_number: number | null
   ci_mode: CiMode
   error: string | null
   /** The visualci.yml the build was sent, as JSON; null when it had none. */
   config: Record<string, unknown> | null
-  /** About the build's settings: a ci_mode the file can't loosen, ignore rules that matched nothing. */
+  /** About the build: its settings (a ci_mode the file can't loosen, ignore rules that matched nothing), and how it was
+   * sent (snapshots carried forward, a rerun). */
   warnings?: string[]
   /** A large suite's groups (sc-8868): those that matched their baselines were carried forward, not sent. */
   groups?: BuildGroups | null

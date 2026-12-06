@@ -108,7 +108,24 @@ pub async fn show_build(
             summary["base_build_number"] = json!(base_number);
             summary["ci_mode"] = json!(BuildSettings::shown(project, &build).ci_mode());
             summary["config"] = json!(build.config);
-            summary["warnings"] = json!(domain::build_settings::warnings_of(project, &build));
+            // A build that shows another's result (`reruns::follow`): a notice linking that build, with the warning
+            // that says why, rather than the warning alone.
+            let mut warnings = domain::build_settings::warnings_of(project, &build);
+            let followed = match build.covered_by_build_id {
+                Some(id) => Build::find(id).await?.filter(|b| b.project_id == project.id),
+                None => None,
+            };
+            summary["follows"] = json!(followed.map(|f| {
+                let n = f.number;
+                let why = [
+                    domain::reruns::twin_warning(n),
+                    domain::reruns::covered_warning(n),
+                    domain::reruns::behind_warning(n),
+                ];
+                let note = warnings.iter().position(|w| why.contains(w)).map(|i| warnings.remove(i));
+                json!({ "build": n, "note": note })
+            }));
+            summary["warnings"] = json!(warnings);
             summary["error"] = json!(build.error);
             // What changed, computed from the comparison.
             summary["summary"] = json!(domain::summary::summary_line(&build).await?);
