@@ -188,6 +188,56 @@ class HoldingAPullRequest(unittest.TestCase):
         self.assertIn("couldn't subscribe visualci ci@n", run.stdout)
         self.assertEqual(self.origin_head("feat"), before, "it pushed anyway")
 
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.work, check=True, env=self.env, capture_output=True)
+
+    def cargo_pr(self, lock_too):
+        """main has a crate with its Cargo.lock; feat bumps the crate's version (and the lockfile when lock_too);
+        then main moves on, so the run rebases feat"""
+        # The real cargo, from the real home (the stubs' HOME has no toolchain)
+        home = os.path.expanduser("~")
+        self.env.setdefault("RUSTUP_HOME", os.path.join(home, ".rustup"))
+        self.env.setdefault("CARGO_HOME", os.path.join(home, ".cargo"))
+        manifest = os.path.join(self.work, "Cargo.toml")
+        os.makedirs(os.path.join(self.work, "src"))
+        open(os.path.join(self.work, "src", "lib.rs"), "w").close()
+        with open(manifest, "w") as f:
+            f.write('[package]\nname = "a"\nversion = "0.1.0"\nedition = "2021"\n')
+        cargo = ["cargo", "generate-lockfile", "--offline", "--manifest-path", manifest]
+        subprocess.run(cargo, check=True, env=self.env, capture_output=True)
+        self.git("checkout", "-q", "main")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "a crate")
+        self.git("push", "-q", "origin", "HEAD:main")
+        self.git("checkout", "-q", "-B", "feat")
+        with open(manifest, "w") as f:
+            f.write('[package]\nname = "a"\nversion = "0.2.0"\nedition = "2021"\n')
+        if lock_too:
+            subprocess.run(cargo, check=True, env=self.env, capture_output=True)
+        self.git("commit", "-q", "-am", "0.2.0")
+        self.git("push", "-q", "-f", "origin", "feat")
+        self.git("checkout", "-q", "main")
+        self.git("commit", "-q", "--allow-empty", "-m", "main moves")
+        self.git("push", "-q", "origin", "HEAD:main")
+        self.git("checkout", "-q", "feat")
+
+    def test_a_lockfile_stale_after_the_rebase_gives_the_lock_back_before_pushing(self):
+        self.cargo_pr(lock_too=False)
+        before = self.origin_head("feat")
+        run = self.run_script()
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("./Cargo.lock no longer matches its manifests", run.stdout)
+        self.assertEqual(self.origin_head("feat"), before, "it pushed anyway")
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.work, env=self.env, capture_output=True, text=True)
+        self.assertEqual(head.stdout.strip(), before, "it left the checkout rebased")
+
+    def test_a_lockfile_that_still_matches_is_pushed(self):
+        self.cargo_pr(lock_too=True)
+        before = self.origin_head("feat")
+        self.start_holder()
+        self.assertIn("rebased onto main and pushed", self.output)
+        self.assertNotEqual(self.origin_head("feat"), before)
+
     def origin_head(self, branch):
         return subprocess.run(
             ["git", "ls-remote", "origin", f"refs/heads/{branch}"], cwd=self.work, env=self.env,
