@@ -1,9 +1,9 @@
 //! Errors that mean the database was out of reach for a moment, not that the work was wrong: a connection refused,
 //! dropped or timed out, or Postgres shutting down or starting up (a restart or a failover). Work that meets one is
 //! tried again rather than recorded as failed: a build's run goes back to the queue with its snapshots as they were
-//! (`processing`), and a render's check is left for the renders sweep (`jobs::finish_render`). Postgres's planned
-//! restart (6 Dec 2026, 21:22 to 21:24) failed four of a build's comparisons for good, saying "couldn't connect to
-//! database".
+//! (`processing`, which clears its run's mark once the database is back: [`when_back`]), and a render's check is left
+//! for the renders sweep (`jobs::finish_render`). Postgres's planned restart (6 Dec 2026, 21:22 to 21:24) failed four
+//! of a build's comparisons for good, saying "couldn't connect to database".
 
 use laravel::db::sqlx::Error as Sqlx;
 
@@ -30,6 +30,32 @@ pub fn database_unavailable(e: &laravel::Error) -> bool {
     laravel::db::is_lost_connection(e)
         || e.downcast_ref::<Sqlx>().is_some_and(unavailable)
         || e.chain().any(|c| c.downcast_ref::<Sqlx>().is_some_and(unavailable))
+}
+
+/// How long [`when_back`] waits for the database: longer than a restart or a failover (two minutes on 6 Dec 2026).
+pub const WAIT_SECONDS: u64 = 300;
+
+/// Run `attempt` until it succeeds, or fails otherwise than with the database out of reach, or until
+/// [`WAIT_SECONDS`] have passed: from a quarter of a second between tries, doubling to ten seconds.
+///
+/// # Errors
+/// The last attempt's error.
+pub async fn when_back<T, F, Fut>(mut attempt: F) -> laravel::Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = laravel::Result<T>>,
+{
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(WAIT_SECONDS);
+    let mut pause = std::time::Duration::from_millis(250);
+    loop {
+        match attempt().await {
+            Err(e) if database_unavailable(&e) && tokio::time::Instant::now() + pause < deadline => {
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(std::time::Duration::from_secs(10));
+            }
+            done => return done,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -66,7 +92,7 @@ mod tests {
         for code in ["57P01", "57P02", "57P03", "57P05", "08006", "08001", "25006"] {
             assert!(gone(code), "{code}");
         }
-        for code in ["23505", "40001", "42P01", "57014"] {
+        for code in ["23505", "40001", "42P01", "57014", "28P01"] {
             assert!(!gone(code), "{code}: the query's own error");
         }
         assert!(!database_unavailable(&laravel::Error::from(Sqlx::RowNotFound)), "another database error");

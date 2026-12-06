@@ -4,7 +4,7 @@
 //! a reset connection, as when the server stops, while the test's own transaction goes on.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use app::domain::{outage, processing};
 use app::models::Build;
@@ -97,13 +97,23 @@ async fn a_database_restart_mid_run_leaves_the_build_to_run_again(app: Applicati
         .expect("the build");
     // From here, each comparison's result fails to write as if the server had gone (marking one failed still works):
     // without the fix, the comparisons are failed for good.
+    // The cache is in the database too: once a result has failed to write, the run's first tries to clear its mark
+    // fail as well.
     let down = Arc::new(AtomicBool::new(true));
-    let refusing = down.clone();
+    let (struck, cache_down) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(2)));
+    let (refusing, hit, cache_refusing) = (down.clone(), struck.clone(), cache_down.clone());
     laravel::db::manager().before_executing(move |query| {
         // A comparison's result sets the state; `mark_failed` sets the state and the error.
         let sql = query.sql.to_lowercase();
         let result = sql.starts_with("update \"snapshots\"") && sql.contains("\"state\"") && !sql.contains("\"error\"");
-        if refusing.load(Ordering::SeqCst) && result {
+        let cache_delete = sql.starts_with("delete") && sql.contains("cache") && !sql.contains("lock");
+        let refuse_result = refusing.load(Ordering::SeqCst) && result;
+        let refuse_cache = refusing.load(Ordering::SeqCst)
+            && hit.load(Ordering::SeqCst)
+            && cache_delete
+            && cache_refusing.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
+        if refuse_result || refuse_cache {
+            hit.store(true, Ordering::SeqCst);
             let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
             return Err(laravel::Error::from(laravel::db::sqlx::Error::Io(reset)));
         }
@@ -119,6 +129,11 @@ async fn a_database_restart_mid_run_leaves_the_build_to_run_again(app: Applicati
     assert_eq!(after.state, "processing", "the build isn't failed: {:?}", after.error);
     assert_eq!(count(build.id, "failed").await?, 0, "no snapshot is failed for the outage");
     assert_eq!(count(build.id, "changed,unchanged").await?, 0);
+    // Its mark is cleared once the cache answers again: the next run counts no dead worker.
+    assert_eq!(cache_down.load(Ordering::SeqCst), 0, "the run's first tries to clear its mark were refused");
+    let (died, mark) = processing::note_run_start(build.id).await?;
+    assert_eq!(died, 0, "a run the outage stopped didn't die");
+    mark.end(false).await?;
     // The build's lock is free for the retry.
     processing::exclusive(build.id, 0, || async { Ok(()) }).await?;
     drop(jobs);
