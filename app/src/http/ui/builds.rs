@@ -307,10 +307,15 @@ pub struct ReviewParams {
     note: Option<String>,
 }
 
-/// The build changed: its forge check, PR comment and live updates follow; and the older builds a review superseded.
+/// The build changed: its forge check, PR comment and live updates follow; and the older builds a review superseded,
+/// and the pull request builds whose only changes it approved.
 async fn changed(build: &Build) -> Result<()> {
     crate::events::BuildChanged { build_id: build.id }.dispatch().await?;
     for id in domain::reviews::supersede_older(build).await? {
+        crate::events::BuildChanged { build_id: id }.dispatch().await?;
+    }
+    let settled = domain::inherited::settle_on_approval(build).await?;
+    for id in settled.into_iter().chain(domain::inherited::unsettle_on_rejection(build).await?) {
         crate::events::BuildChanged { build_id: id }.dispatch().await?;
     }
     Ok(())

@@ -186,6 +186,20 @@ pub async fn review(
         let fresh: Vec<&Snapshot> =
             targets.iter().filter(|s| s.review.as_deref() != Some("approved")).copied().collect();
         skipped = super::baselines::record(&build, &fresh, user_id, Some(review.id), "review").await?;
+        // Approved here too, where a base-branch build's approval had settled it: the approval is this review's now,
+        // and rejecting that build no longer takes it back (`inherited::unsettle_on_rejection`).
+        // By name and platform: a removal's row has no snapshot id.
+        let (bid, rid) = (build.id, review.id);
+        for s in targets.iter().filter(|s| s.review.as_deref() == Some("approved")) {
+            let (name, platform) = (s.name.as_str(), s.platform.as_str());
+            db::query!(
+                "UPDATE baselines SET approval = 'review', approved_by = {user_id}, review_id = {rid}, \
+                   inherited_from_build_id = NULL \
+                 WHERE build_id = {bid} AND approval = 'inherited' AND name = {name} AND platform = {platform}"
+            )
+            .update()
+            .await?;
+        }
         // Approved after its pull request merged: the approvals reach the base branch too.
         super::baselines::reach_merges(&build).await?;
     } else {

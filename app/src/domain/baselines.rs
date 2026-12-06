@@ -524,9 +524,17 @@ async fn merge_upto(project_id: i64, head_branch: &str, merge_commit: &str) -> l
 
 /// Copy a merged pull request's CI approvals (of its builds up to [`merge_upto`]) to its base branch at the merge
 /// commit. Per snapshot, the approval of the newest build that approved it, and only when no newer build up to the
-/// head changed it again: approving an old build late (working through a queue of superseded builds) never copies its
-/// stale version over the head's, nor over a newer change still waiting for review. Each approval once: a second delivery copies nothing again, another pull request merged at the same commit
-/// still copies its own, and an approval made after the merge (`reach_merges`) is copied then. Returns how many.
+/// head changed it again or has other content for it: approving an old build late (working through a queue of
+/// superseded builds) never copies its stale version over the head's, nor over a newer change still waiting for
+/// review, and an approval a rebase left behind (the branch's later builds match the default branch's newer version,
+/// so they read unchanged) never takes the default branch back to it (DocSpring/visualci main build #1935). That's
+/// decided by the newest later build that knew the snapshot's content, as in [`merged_snapshots`] (never one that
+/// carried it forward because CI skipped its jobs): the version it holds, or for an unchanged one the version it
+/// matched (a row it reads from an earlier build: that build's own), so noise under the threshold doesn't count. An
+/// `inherited` approval (the default branch's own change, approved there: `inherited::settle_on_approval`) is never
+/// copied back to it. Each approval once: a second delivery copies nothing again, another pull request merged at the
+/// same commit still copies its own, and an approval made after the merge (`reach_merges`) is copied then. Returns
+/// how many.
 async fn copy_merged_approvals(
     project_id: i64,
     head_branch: &str,
@@ -540,13 +548,31 @@ async fn copy_merged_approvals(
          SELECT project_id, build_name, name, platform, environment, {base_branch}, {merge_commit}, build_id, snapshot_id, \
            approved_by, review_id, 'merged', 'ci', now() \
          FROM (SELECT DISTINCT ON (bl.build_name, bl.name, bl.platform, bl.environment) bl.* FROM baselines bl \
+               LEFT JOIN snapshots aps ON aps.id = bl.snapshot_id \
                WHERE bl.project_id = {project_id} AND bl.branch = {head_branch} AND bl.mode = 'ci' \
-                 AND bl.build_id <= {upto} \
+                 AND bl.build_id <= {upto} AND bl.approval <> 'inherited' \
                  AND NOT EXISTS (SELECT 1 FROM builds nb JOIN snapshots ns ON ns.build_id = nb.id \
                    WHERE nb.project_id = {project_id} AND nb.branch = {head_branch} AND nb.mode = 'ci' \
                      AND nb.name = bl.build_name AND nb.id > bl.build_id AND nb.id <= {upto} \
+                     AND nb.state = 'completed' AND nb.covered_by_build_id IS NULL \
                      AND ns.name = bl.name AND ns.platform = bl.platform AND ns.environment = bl.environment \
                      AND NOT ns.carried_forward AND ns.state IN ('changed', 'added', 'removed')) \
+                 AND (aps.id IS NULL OR aps.source_fingerprint = '' OR COALESCE(( \
+                   SELECT CASE WHEN NOT ns.sourced AND ns.state IN ('unchanged', 'ignored') AND nbase.source_fingerprint <> '' \
+                     THEN nbase.source_fingerprint ELSE ns.source_fingerprint END \
+                   FROM builds nb JOIN effective_snapshots ns ON ns.build_id = nb.id \
+                   LEFT JOIN snapshots nbase ON nbase.id = ns.base_snapshot_id \
+                   WHERE nb.project_id = {project_id} AND nb.branch = {head_branch} AND nb.mode = 'ci' \
+                     AND nb.name = bl.build_name AND nb.id > bl.build_id AND nb.id <= {upto} \
+                     AND nb.state = 'completed' AND nb.covered_by_build_id IS NULL \
+                     AND ns.name = bl.name AND ns.platform = bl.platform AND ns.environment = bl.environment \
+                     AND ns.source_fingerprint <> '' AND ns.state NOT IN ('removed', 'failed') \
+                     AND CASE WHEN ns.sourced THEN NOT EXISTS (SELECT 1 FROM build_groups g \
+                         WHERE g.build_id = nb.id AND g.key = ns.group_key AND g.skipped) \
+                       ELSE NOT ns.carried_forward OR NOT nb.subset OR nb.manifest_same_as_build_id IS NOT NULL \
+                         OR EXISTS (SELECT 1 FROM build_groups g WHERE g.build_id = nb.id \
+                           AND g.key = ns.group_key AND g.matched) END \
+                   ORDER BY nb.id DESC LIMIT 1), aps.source_fingerprint) = aps.source_fingerprint) \
                ORDER BY bl.build_name, bl.name, bl.platform, bl.environment, bl.build_id DESC, bl.id DESC) latest \
          WHERE NOT EXISTS (SELECT 1 FROM baselines m WHERE m.project_id = {project_id} AND m.approval = 'merged' \
                            AND m.commit_sha = {merge_commit} AND m.build_name = latest.build_name \

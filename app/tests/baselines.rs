@@ -64,6 +64,8 @@ async fn upload(url: &str, bytes: Vec<u8>) {
     }
 }
 
+mod merges;
+
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];

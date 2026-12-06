@@ -22,4 +22,6 @@ pub struct Baseline {
     #[default]
     pub mode: String,
     pub review_id: Option<i64>,
+    /// For an `inherited` approval: the base-branch build whose approval settled this build.
+    pub inherited_from_build_id: Option<i64>,
 }
