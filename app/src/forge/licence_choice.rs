@@ -4,18 +4,64 @@
 //! any licence word for word.
 //!
 //! It counts when one of the options is an OSI licence (a decision, 6 Dec 2026: as `A OR B` in an SPDX expression,
-//! [`super::spdx_notice`], one OSI choice is enough): the file says the licences are a choice ([`choice`]), the
-//! option's list item links to a file in the repository that is an OSI licence word for word, and the item's own
-//! words add no restriction ([`plain_item`]: "Permits use … at no cost" passes, "for non-commercial use only"
-//! doesn't). The other options and the rest of the file aren't read: whatever they say, the OSI option stays open.
+//! [`super::spdx_notice`], one OSI choice is enough), and:
+//! - the choice is offered to whoever uses it, in a sentence of one shape ([`choice`]): "You can use <what> under any
+//!   of the following licenses, at your choice:", `<what>` a few plain words, not a path;
+//! - the option's list item links to a file in the repository that is that licence word for word ([`licence_of`]),
+//!   names the licence in its link, and adds no restriction of its own ([`plain_item`]);
+//! - nothing in the file takes a grant back ([`RETRACTING`]: "all rights reserved", "notwithstanding", "may not" …).
+//!
+//! What's left: the file's other prose isn't read beyond [`RETRACTING`], so a restriction there in other words isn't
+//! seen; a project counted wrongly is corrected by support.
 
 use std::sync::LazyLock;
 
-use super::open_source::{LicenceFile, detect, osi};
+use super::open_source::{LicenceFile, TERMS, detect, osi, words};
 use super::spdx_notice::{RESTRICTING, api_path};
 
-/// Markers of struck-out or hidden text, as [`super::open_source::detect`] refuses them.
-const HIDDEN: [&str; 5] = ["~", "<del", "<s>", "<strike", "<!--"];
+/// Markers of struck-out or hidden text, as [`super::open_source::detect`] refuses them, and HTML's character
+/// references, which hide words from the checks.
+const HIDDEN: [&str; 7] = ["~", "<del", "<s>", "<strike", "<!--", "&#", "&amp;"];
+
+/// Phrases that take a grant back or narrow it, anywhere in the file.
+const RETRACTING: [&str; 16] = [
+    "all rights reserved",
+    "notwithstanding",
+    "may not",
+    "must not",
+    "shall not",
+    "not available",
+    "not open source",
+    "not permitted",
+    "registered",
+    "alone",
+    "exclusively",
+    "solely",
+    "except",
+    "revoke",
+    "terminate",
+    "unless",
+];
+
+/// Words an option's own text may not have, beyond [`RESTRICTING`]: whom or what it's for.
+const NARROWING: [&str; 16] = [
+    "additional",
+    "personal",
+    "academic",
+    "research",
+    "educational",
+    "evaluation",
+    "nonprofit",
+    "nonprofits",
+    "profit",
+    "business",
+    "businesses",
+    "companies",
+    "individuals",
+    "students",
+    "never",
+    "other",
+];
 
 /// The most options read, and the largest linked file.
 const MOST_OPTIONS: usize = 6;
@@ -28,51 +74,40 @@ pub struct Choice {
     pub path: String,
 }
 
-/// The sentence that makes the list a choice: "under any of the following licenses, at your choice:" (or "either",
-/// "one", "at your option"), with Markdown's emphasis set aside.
+/// The sentence that makes the list a choice, Markdown's emphasis set aside: "You can use <what> under any of the
+/// following licenses, at your choice:" ("may", "either", "one", "at your option"). `<what>` is at most eight words,
+/// none a path or one of the terms.
 fn choice(line: &str) -> bool {
     static CHOICE: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
-            r"(?i)\bunder\s+(?:any|either|one)\s+(?:one\s+)?of\s+the\s+following\s+licen[cs]es,?\s+at\s+your\s+(?:choice|option)\s*:\s*$",
+            r"(?i)^\s*you\s+(?:can|may)\s+use\s+(?P<what>[a-z0-9 '\-]{1,80}?)\s+under\s+(?:any|either|one)\s+(?:one\s+)?of\s+the\s+following\s+licen[cs]es,?\s+at\s+your\s+(?:choice|option)\s*:\s*$",
         )
         .expect("a valid pattern")
     });
-    CHOICE.is_match(&line.replace(['*', '_'], ""))
+    let line = line.replace(['*', '_'], "");
+    let Some(c) = CHOICE.captures(&line) else { return false };
+    let what = words(&c["what"]);
+    what.len() <= 8 && !what.iter().any(|w| TERMS.contains(&w.as_str()) || RESTRICTING.contains(&w.as_str()))
 }
 
 /// The options a licence file at `path` offers: the list right after its choice sentence, each item with a link to a
-/// file in the repository. `None` when it offers no choice.
+/// file in the repository. `None` when it offers no choice, or says something that takes it back ([`RETRACTING`]).
 #[must_use]
 pub fn options(path: &str, text: &str) -> Option<Vec<Choice>> {
-    static ITEM: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^(?:\d{1,2}[.)]|[*\-+])\s+").expect("a valid pattern"));
     static LINK: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\[[^\]]*\]\(([^)\s]+)\)").expect("a valid pattern"));
     let lower = text.to_lowercase();
-    if HIDDEN.iter().any(|m| lower.contains(m)) {
+    let flat = lower.split_whitespace().collect::<Vec<_>>().join(" ");
+    if HIDDEN.iter().any(|m| lower.contains(m)) || RETRACTING.iter().any(|p| flat.contains(p)) {
         return None;
     }
-    let mut lines = text.lines().skip_while(|l| !choice(l)).skip(1).skip_while(|l| l.trim().is_empty()).peekable();
-    let mut items: Vec<String> = Vec::new();
-    while let Some(line) = lines.next() {
-        if ITEM.is_match(line) {
-            items.push(ITEM.replace(line, "").to_string());
-        } else if !line.trim().is_empty() && line.starts_with(char::is_whitespace) && !items.is_empty() {
-            // An item's next line, indented.
-            let last = items.last_mut()?;
-            last.push(' ');
-            last.push_str(line.trim());
-        } else if line.trim().is_empty() && lines.peek().is_some_and(|l| ITEM.is_match(l)) {
-            continue;
-        } else {
-            break;
-        }
-    }
+    let mut lines = text.lines().skip_while(|l| !choice(l)).skip(1).skip_while(|l| l.trim().is_empty());
+    let items = list_items(&mut lines);
     let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
     let choices: Vec<Choice> = items
         .into_iter()
         .filter_map(|item| {
-            let link = LINK.captures(&item)?.get(1)?.as_str().split('#').next()?.to_string();
+            let link = LINK.captures(&item)?.get(1)?.as_str().to_string();
             Some(Choice { path: in_repo(dir, &link)?, item })
         })
         .take(MOST_OPTIONS)
@@ -80,10 +115,35 @@ pub fn options(path: &str, text: &str) -> Option<Vec<Choice>> {
     (!choices.is_empty()).then_some(choices)
 }
 
+/// A Markdown list's items, from its first line, each with all the text Markdown shows as part of it: its next lines,
+/// indented or not, and after a blank line, its indented paragraphs. Ends at a blank line followed by anything else.
+fn list_items<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Vec<String> {
+    static ITEM: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^(?:\d{1,2}[.)]|[*\-+])\s+").expect("a valid pattern"));
+    let mut items: Vec<String> = Vec::new();
+    let mut blank = false;
+    for line in lines {
+        if ITEM.is_match(line) {
+            items.push(ITEM.replace(line, "").to_string());
+        } else if line.trim().is_empty() {
+            blank = true;
+            continue;
+        } else if items.is_empty() || line.starts_with('#') || (blank && !line.starts_with(char::is_whitespace)) {
+            break;
+        } else if let Some(last) = items.last_mut() {
+            last.push(' ');
+            last.push_str(line.trim());
+        }
+        blank = false;
+    }
+    items
+}
+
 /// A link's path from the repository's root, from the directory of the file it's in: `None` for a link out of the
-/// repository (a URL, an absolute path, `..`).
+/// repository (a URL, an absolute path, `..`) or with a query or an escape in it.
 fn in_repo(dir: &str, link: &str) -> Option<String> {
-    if link.contains("://") || link.starts_with('/') || link.starts_with("mailto:") || link.is_empty() {
+    let link = link.split('#').next()?;
+    if link.is_empty() || link.contains(':') || link.starts_with('/') || link.contains(['?', '%', '\\']) {
         return None;
     }
     let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
@@ -97,17 +157,19 @@ fn in_repo(dir: &str, link: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// An option's own words add no restriction: none of [`RESTRICTING`], once its link and "at no cost", "free of charge"
-/// are set aside.
-fn plain_item(item: &str) -> bool {
+/// An option's own words add no restriction: plain ASCII, none of [`RESTRICTING`] or [`NARROWING`] once "at no cost"
+/// and "free of charge" are set aside, and its link names the licence it links to (`[GNU GPLv3]` for GPL-3.0-only).
+fn plain_item(item: &str, id: &str) -> bool {
     static LINK: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\[([^\]]*)\]\([^)]*\)").expect("a valid pattern"));
-    let text = LINK.replace_all(item, "$1").to_lowercase();
-    if !text.is_ascii() {
+    if !item.is_ascii() {
         return false;
     }
-    let text = text.replace("at no cost", " ").replace("free of charge", " ");
-    !text.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| RESTRICTING.contains(&w))
+    let named = LINK.captures(item).map(|c| c[1].to_lowercase().replace(|c: char| !c.is_ascii_alphanumeric(), ""));
+    let family: String = id.chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_lowercase();
+    let text = LINK.replace_all(item, "$1").to_lowercase().replace("at no cost", " ").replace("free of charge", " ");
+    named.is_some_and(|n| !family.is_empty() && n.contains(&family))
+        && !text.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| RESTRICTING.contains(&w) || NARROWING.contains(&w))
 }
 
 /// Read a licence file as a choice of licences: the first OSI option whose text is among `files` word for word and
@@ -116,25 +178,41 @@ fn plain_item(item: &str) -> bool {
 pub fn read(file: &LicenceFile, files: &[LicenceFile]) -> Option<(&'static str, String)> {
     options(&file.path, &file.text)?.into_iter().find_map(|c| {
         let text = &files.iter().find(|f| f.path == c.path)?.text;
-        let id = licence_of(text, &c.path).filter(|id| osi(id) && plain_item(&c.item))?;
+        let id = licence_of(text, &c.path).filter(|id| osi(id) && plain_item(&c.item, id))?;
         Some((id, format!("the choice of licences in {}, with {id}'s text in {}", file.path, c.path)))
     })
 }
 
-/// The licence a file is word for word: any licence ([`detect`]), or a GNU licence's terms
-/// ([`super::gnu_notice::same_terms`]: its title, address and appendix may differ), named by the file's name when that
-/// names it (`GPL-3.0-only.txt`, `GPL-3.0-or-later.txt`), else "-only".
+/// The licence a file is word for word: any licence ([`detect`]), or a GNU licence's whole text as SPDX has it, its
+/// title, preamble and appendix included, but for the links' `http`/`https` and a `(R)` ([`same_gnu_text`]). Named by
+/// the file's name when that names it (`GPL-3.0-only.txt`, `GPL-3.0-or-later.txt`), else "-only".
 fn licence_of(text: &str, path: &str) -> Option<&'static str> {
     if let Some(found) = detect(text).filter(|f| f.exact) {
         return Some(found.id);
     }
-    let base = ["AGPL-3.0", "LGPL-2.1", "LGPL-3.0", "GPL-2.0", "GPL-3.0"]
-        .into_iter()
-        .find(|base| super::gnu_notice::same_terms(text, base))?;
+    let base = ["AGPL-3.0", "LGPL-2.1", "LGPL-3.0", "GPL-2.0", "GPL-3.0"].into_iter().find(|base| {
+        spdx::license_id(&format!("{base}-only")).is_some_and(|l| same_gnu_text(&words(text), &words(l.text())))
+    })?;
     let name = path.rsplit('/').next()?;
     let stem = [".txt", ".md"].iter().find_map(|e| name.strip_suffix(e)).unwrap_or(name);
     let named = [format!("{base}-only"), format!("{base}-or-later")].into_iter().find(|id| stem == id);
     Some(spdx::license_id(&named.unwrap_or_else(|| format!("{base}-only")))?.name)
+}
+
+/// Whether two GNU licence texts are the same word for word but for what copies of them vary in: a link's `http` or
+/// `https`, and a `(R)`.
+fn same_gnu_text(file: &[String], licence: &[String]) -> bool {
+    let (mut i, mut j) = (0, 0);
+    let scheme = |w: &str| w == "http" || w == "https";
+    while i < file.len() || j < licence.len() {
+        match (file.get(i).map(String::as_str), licence.get(j).map(String::as_str)) {
+            (Some(a), Some(b)) if a == b || (scheme(a) && scheme(b)) => (i, j) = (i + 1, j + 1),
+            (Some("r"), _) => i += 1,
+            (_, Some("r")) => j += 1,
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// The files a choice of licences links to, from the repository's default branch.

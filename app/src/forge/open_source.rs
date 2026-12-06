@@ -522,10 +522,11 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
             Some(f) if super::gnu_notice::grant(&f.text).is_some() => {
                 github_app::root_licence_files(&token, &repo_api, &f.path).await?
             }
-            Some(f) if super::licence_choice::options(&f.path, &f.text).is_some() => {
-                super::licence_choice::texts_in_repo(&token, &repo_api, f).await?
+            Some(f) => {
+                let mut texts = super::spdx_notice::texts_in_repo(&token, &repo_api, &repo, &f.text).await?;
+                texts.extend(super::licence_choice::texts_in_repo(&token, &repo_api, f).await?);
+                texts
             }
-            Some(f) => super::spdx_notice::texts_in_repo(&token, &repo_api, &repo, &f.text).await?,
             _ => Vec::new(),
         };
         Ok::<_, laravel::Error>(Some((repo, file, beside)))

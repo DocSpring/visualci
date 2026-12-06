@@ -67,6 +67,59 @@ fn without_an_osi_option_whose_text_is_there_and_adds_nothing_it_doesnt_count() 
         // The link leaves the repository.
         (SLINT.replacen("(LICENSES/GPL-3.0-only.txt)", "(https://www.gnu.org/licenses/gpl-3.0.txt)", 1), gpl.to_vec()),
         (SLINT.replacen("(LICENSES/GPL-3.0-only.txt)", "(../LICENSES/GPL-3.0-only.txt)", 1), gpl.to_vec()),
+        // The review (6 Dec 2026): the choice offered for part of the project or by nobody, taken back after the list,
+        // narrowed on an item's next line or paragraph or in other words, words hidden as HTML references, a link
+        // naming another licence, and terms added to the GPL's text before its sections or after them.
+        (
+            SLINT.replacen("You can use the Slint framework under", "The icons in assets/ may be used under", 1),
+            gpl.to_vec(),
+        ),
+        (SLINT.replacen("You can use the Slint framework under", "You can use assets/icons under", 1), gpl.to_vec()),
+        (SLINT.replacen("You can use the Slint framework", "Nobody may use this software", 1), gpl.to_vec()),
+        (
+            SLINT.replacen(
+                "### What This Means",
+                "Notwithstanding the above, the GPL option is for registered non-profits alone.\n\n### What This Means",
+                1,
+            ),
+            gpl.to_vec(),
+        ),
+        (
+            SLINT.replacen("as well as for embedded systems.", "as well as\nfor non-profits, never commercially.", 1),
+            gpl.to_vec(),
+        ),
+        (
+            SLINT.replacen(
+                "as well as for embedded systems.",
+                "as well as for embedded systems.\n\n   Not for companies.",
+                1,
+            ),
+            gpl.to_vec(),
+        ),
+        (
+            SLINT.replacen(
+                "as well as for embedded systems.",
+                "for personal and academic use, with the additional terms in [TERMS.md](TERMS.md).",
+                1,
+            ),
+            gpl.to_vec(),
+        ),
+        (SLINT.replacen("as well as for embedded systems.", "N&#79;T for business use.", 1), gpl.to_vec()),
+        (SLINT.replacen("[GNU GPLv3]", "[Acme Source-Available License]", 1), gpl.to_vec()),
+        (
+            SLINT.to_string(),
+            vec![file(
+                "LICENSES/GPL-3.0-only.txt",
+                &format!("{GPL3}\nADDITIONAL TERMS: you may not use this for commercial purposes.\n"),
+            )],
+        ),
+        (
+            SLINT.to_string(),
+            vec![file(
+                "LICENSES/GPL-3.0-only.txt",
+                &GPL3.replacen("Preamble", "Preamble\n\nNot for commercial purposes.", 1),
+            )],
+        ),
         // Hidden text.
         (format!("<!-- not really -->\n{SLINT}"), gpl.to_vec()),
     ];
