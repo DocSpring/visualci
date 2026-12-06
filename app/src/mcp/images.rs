@@ -185,9 +185,11 @@ fn png_within(img: &DynamicImage, limit: usize) -> Option<Vec<u8>> {
         let mut encoder = png::Encoder::new(&mut out, img.width(), img.height());
         encoder.set_color(color);
         encoder.set_depth(png::BitDepth::Eight);
-        let mut stream = encoder.write_header().ok()?.into_stream_writer().ok()?;
+        let mut writer = encoder.write_header().ok()?;
+        let mut stream = writer.stream_writer().ok()?;
         stream.write_all(img.as_bytes()).ok()?;
         stream.finish().ok()?;
+        writer.finish().ok()?;
     }
     Some(out.0)
 }
