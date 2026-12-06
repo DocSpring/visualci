@@ -263,3 +263,50 @@ async fn sourced_many_times(app: Application) -> laravel::Result<()> {
     assert_eq!(builds, ids, "one row a build");
     Ok(())
 }
+
+/// Production, 6 Dec 2026: a pull request's first build had 3 changes, and its comment said "90 changed since #3". The
+/// other 87 were a pixel or two from main's versions: other files, well within the threshold, so the build found them
+/// unchanged. What a pull request changes is what its builds found changed, not every file that differs.
+#[laravel::test]
+async fn a_pull_requests_changes_leave_out_files_within_the_threshold(app: Application) -> laravel::Result<()> {
+    Box::pin(changeset_within_threshold(app)).await
+}
+
+async fn changeset_within_threshold(app: Application) -> laravel::Result<()> {
+    use app::domain::changeset::{Target, changeset};
+    let token = project_token().await?;
+    let files = [("web/a", RED, 0), ("web/b", BLUE, 0), ("web/c", CYAN, 0)];
+    let main = build(&app, &token, "main", "m1", &[], &files).await;
+    let project = app::models::Project::find(main.project_id).await?.unwrap();
+    let changed = |suites: Vec<app::domain::changeset::Suite>| -> Vec<String> {
+        suites[0].entries.iter().map(|e| format!("{} {} {}", e.name, e.change, e.review)).collect()
+    };
+    // web/a is a pixel off main's (unchanged); web/b and web/c are other colours (changed), and web/c's page is accepted
+    // as a variant, which makes it unchanged in its build: still a change the pull request makes.
+    let files = [("web/a", RED, 1), ("web/b", GREEN, 0), ("web/c", YELLOW, 0)];
+    let first = build(&app, &token, "feature", "f1", &["m1"], &files).await;
+    assert_eq!(state(&first, "web/a").await, "unchanged");
+    let c = app::domain::snapshots::of_build(first.id).await?.into_iter().find(|s| s.name == "web/c").unwrap();
+    app::domain::reviews::page_action(c, first.clone(), first.project_id, 0, "variant", None).await?.unwrap();
+    assert_eq!(state(&first, "web/c").await, "unchanged");
+    let first = app::models::Build::find(first.id).await?.unwrap();
+    assert_eq!(
+        changed(changeset(&project, &Target::Pr(1)).await?),
+        ["web/b changed pending", "web/c changed approved"]
+    );
+
+    // Approved, and run again: the newest build finds web/b unchanged against the PR's approval, and it's still a
+    // change the PR makes; web/a still isn't.
+    app::domain::reviews::review(first, None, &app::domain::reviews::Via::default(), "approve", None, None)
+        .await?
+        .unwrap();
+    let files = [("web/a", RED, 2), ("web/b", GREEN, 0), ("web/c", YELLOW, 0)];
+    let second = build(&app, &token, "feature", "f2", &["f1"], &files).await;
+    assert_eq!(state(&second, "web/b").await, "unchanged");
+    assert_eq!(
+        changed(changeset(&project, &Target::Pr(1)).await?),
+        ["web/b changed approved", "web/c changed approved"]
+    );
+
+    Ok(())
+}
