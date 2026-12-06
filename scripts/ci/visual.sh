@@ -54,6 +54,7 @@ capture() {
   mkdir -p "$out" "$run/storage/app" "$run/storage/framework" "$run/storage/logs"
   # The app serves the built React app and the site from its public folder.
   ln -sfn "$root/frontend/dist" "$run/public"
+  "$root/scripts/ci/free-port.sh" "$port" || { echo "port $port is taken (above)" >&2; exit 1; }
   # A fresh database every time, so the seeded ids are the same.
   local db=${DATABASE_URL##*/}
   psql "${DATABASE_URL%/*}/postgres" -qc "DROP DATABASE IF EXISTS $db WITH (FORCE)"

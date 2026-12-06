@@ -75,7 +75,8 @@ jobs:
           POSTGRES_USER: visualci
           POSTGRES_PASSWORD: visualci
           POSTGRES_DB: visualci_app_test
-        ports: ["55433:5432"]
+        # A free host port, never a fixed one: a runner can keep an earlier job's containers (scripts/ci/s3.sh)
+        ports: ["5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -114,10 +115,11 @@ jobs:
       - run: scripts/ci/rust.sh
       - run: cargo test --locked -p visualci-app
         env:
+          VISUALCI_APP_TEST_DATABASE_URL: postgres://visualci:visualci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_app_test
           VISUALCI_EMAIL_SNAPSHOTS: ${{ github.workspace }}/tmp/email-snapshots
       # The blob store's own account of a failed run (a bucket that went missing, a restart): RustFS logs to stdout.
       - if: failure()
-        run: docker logs s3 2>&1 | tail -n 300
+        run: docker logs "s3-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB" 2>&1 | tail -n 300
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: email-snapshots
@@ -275,7 +277,8 @@ jobs:
           POSTGRES_USER: loco
           POSTGRES_PASSWORD: loco
           POSTGRES_DB: visualci_screenshots
-        ports: ["55433:5432"]
+        # A free host port, never a fixed one: a runner can keep an earlier job's containers (scripts/ci/s3.sh)
+        ports: ["5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -342,6 +345,8 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/ci/visual.sh capture
+        env:
+          DATABASE_URL: postgres://loco:loco@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_screenshots
       # What `visual` sends, in one file: the screenshots and site files, the Vitest snapshots (written into
       # frontend/src, which git ignores) and the CLI this commit built, without its debug info.
       - run: |
@@ -416,6 +421,11 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     timeout-minutes: 30
+    # The workflow's two, plus actions: read for free-port.sh to ask whether a leftover Caddy's run has finished
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     services:
       postgres:
         image: ghcr.io/docspring/visualci/mirror/postgres:17@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7
@@ -426,7 +436,8 @@ jobs:
           POSTGRES_USER: loco
           POSTGRES_PASSWORD: loco
           POSTGRES_DB: visualci_journeys
-        ports: ["55433:5432"]
+        # A free host port, never a fixed one: a runner can keep an earlier job's containers (scripts/ci/s3.sh)
+        ports: ["5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       VISUALCI_SITE_URL: https://visualci.test
@@ -481,7 +492,9 @@ jobs:
           scripts/journeys/run.sh
         env:
           CADDY_IMAGE: ghcr.io/docspring/visualci/mirror/caddy:2.11.9@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
-          DATABASE_URL: postgres://loco:loco@127.0.0.1:55433/visualci_journeys
+          # free-port.sh asks whether a leftover Caddy's run has finished before it removes it
+          GH_TOKEN: ${{ github.token }}
+          DATABASE_URL: postgres://loco:loco@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_journeys
       # The screenshots go up even when a journey failed: its last one shows where it stopped.
       - if: ${{ !cancelled() }}
         uses: ./clients/github-action
