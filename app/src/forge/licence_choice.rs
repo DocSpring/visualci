@@ -14,7 +14,7 @@
 //! What's left, accepted (6 Dec 2026: the pool is free credits, not a legal judgment, and staff correct a project by
 //! hand): the file's other prose isn't read beyond [`RETRACTING`], so a restriction in other words ("meant for
 //! hobbyists"), the choice offered for part of the project in words the scope check doesn't know, or prose calling
-//! the project proprietary isn't seen. The OSI option's text must still be in the repository word for word.
+//! the project proprietary isn't seen, nor is an image's text. The OSI option's text must still be in the repository word for word.
 
 use std::sync::LazyLock;
 
@@ -85,11 +85,13 @@ pub struct Choice {
     pub path: String,
 }
 
+/// A link's target or a URL: not shown as words.
+static TARGET: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\]\([^)]*\)|https?://\S+").expect("a valid pattern"));
+
 /// A file's words as one line between spaces, lowercased, without links' targets, Markdown's emphasis or "registered
 /// trademark": whole-word phrases are found as ` phrase `.
 fn prose(text: &str) -> String {
-    static TARGET: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"\]\([^)]*\)|https?://\S+").expect("a valid pattern"));
     let text = TARGET.replace_all(text, "]").to_lowercase();
     let words: Vec<&str> = text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
     format!(" {} ", words.join(" ")).replace(" registered trademark ", " trademark ")
@@ -119,10 +121,16 @@ pub fn options(path: &str, text: &str) -> Option<Vec<Choice>> {
         LazyLock::new(|| regex::Regex::new(r"\[[^\]]*\]\(([^)\s]+)\)").expect("a valid pattern"));
     static ENTITY: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"&(?:#|[A-Za-z]+;)").expect("a valid pattern"));
+    // Markup that could break a word up or hide it, outside link targets: emphasis or code inside a word, any HTML
+    // tag, a single tilde's strike-through (`~/` is a path) and a code fence.
+    static MARKUP: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"[A-Za-z0-9][*_`]+[A-Za-z0-9]|<|~(?:[^/]|$)|```").expect("a valid pattern")
+    });
     let lower = text.to_lowercase();
     let plain = text.chars().all(|c| c.is_ascii() || TYPOGRAPHIC.contains(&c));
     let prose = prose(text);
-    if !plain || ENTITY.is_match(text) || HIDDEN.iter().any(|m| lower.contains(m)) {
+    let shown = TARGET.replace_all(text, "]");
+    if !plain || ENTITY.is_match(text) || MARKUP.is_match(&shown) || HIDDEN.iter().any(|m| lower.contains(m)) {
         return None;
     }
     if RETRACTING.iter().any(|p| prose.contains(&format!(" {p} "))) {
@@ -131,6 +139,10 @@ pub fn options(path: &str, text: &str) -> Option<Vec<Choice>> {
     // The choice sentence starts its paragraph: a line above it would be part of the same sentence.
     let lines: Vec<&str> = text.lines().collect();
     let at = lines.iter().position(|l| choice(l))?;
+    // Indented four spaces or a tab, it would be a code block, shown and not offered.
+    if lines[at].starts_with("    ") || lines[at].starts_with('\t') {
+        return None;
+    }
     if at > 0 && !lines[at - 1].trim().is_empty() && !lines[at - 1].starts_with('#') {
         return None;
     }
@@ -207,7 +219,12 @@ fn plain_item(item: &str, id: &str) -> bool {
     });
     let family: String = id.chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_lowercase();
     let text = LINK.replace_all(item, "$1").to_lowercase().replace("at no cost", " ").replace("free of charge", " ");
-    named.is_some_and(|n| !family.is_empty() && n.iter().any(|w| w.starts_with(&family)))
+    // The family as a word, or with a version ("gplv3"), not a word that only starts with it ("mitre").
+    let names = |w: &str| {
+        w.strip_prefix(family.as_str())
+            .is_some_and(|v| v.strip_prefix('v').unwrap_or(v).chars().all(|c| c.is_ascii_digit()))
+    };
+    named.is_some_and(|n| !family.is_empty() && n.iter().any(|w| names(w)))
         && !text.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| RESTRICTING.contains(&w) || NARROWING.contains(&w))
 }
 

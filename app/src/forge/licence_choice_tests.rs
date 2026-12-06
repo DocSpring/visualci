@@ -45,6 +45,14 @@ fn a_choice_of_licences_with_an_osi_one_in_the_repository_is_open_source() {
          Settings live in `~/.config/slint`.\n"
     );
     assert!(status(&ordinary, &gpl).open_source);
+    // A link naming the family with a version, or as a word.
+    let mit = [file("LICENSES/MIT.txt", include_str!("licences/pdfmake-LICENSE"))];
+    for name in ["MIT", "MITv2 terms", "The MIT License"] {
+        let one = format!(
+            "You can use Acme under any of the following licenses, at your choice:\n\n1. [{name}](LICENSES/MIT.txt) - free.\n"
+        );
+        assert!(status(&one, &mit).open_source, "{name}");
+    }
     // A licence file in a folder links from there.
     assert_eq!(options("docs/LICENSE.md", SLINT).unwrap()[1].path, "docs/LICENSES/GPL-3.0-only.txt");
 }
@@ -152,6 +160,36 @@ fn without_an_osi_option_whose_text_is_there_and_adds_nothing_it_doesnt_count() 
         ),
         (
             SLINT.replacen("[GNU GPLv3](LICENSES/GPL-3.0-only.txt)", "[Limited Permit](LICENSES/MIT.txt)", 1),
+            vec![file("LICENSES/MIT.txt", include_str!("licences/pdfmake-LICENSE"))],
+        ),
+        // The third review: markup inside a word, a single tilde's strike-through, the choice in a code block, and a
+        // link whose name only starts with a licence's family.
+        (format!("{SLINT}\nYou may n*o*t use the GPL option in production.\n"), gpl.to_vec()),
+        (format!("{SLINT}\nYou may no<b></b>t use the GPL option in production.\n"), gpl.to_vec()),
+        (SLINT.replacen("as well as for embedded systems.", "for hobby projects o*n*ly.", 1), gpl.to_vec()),
+        (
+            SLINT.replacen("2. [GNU GPLv3]", "2. ~[GNU GPLv3]", 1).replacen(
+                "as well as for embedded systems.",
+                "as well as for embedded systems.~ Withdrawn in 2026.",
+                1,
+            ),
+            gpl.to_vec(),
+        ),
+        (
+            SLINT
+                .replacen(
+                    "You can use the Slint framework",
+                    "If we ever open it up:\n\n```\n\nYou can use the Slint framework",
+                    1,
+                )
+                .replacen("### What This Means", "```\n\n### What This Means", 1),
+            gpl.to_vec(),
+        ),
+        (SLINT.replacen("You can use the Slint framework", "    You can use the Slint framework", 1), gpl.to_vec()),
+        (
+            "You can use Acme under any of the following licenses, at your choice:\n\n\
+             1. [Mitre Community Licence](LICENSES/MIT.txt) - for hobby projects.\n"
+                .to_string(),
             vec![file("LICENSES/MIT.txt", include_str!("licences/pdfmake-LICENSE"))],
         ),
         // Hidden text.
