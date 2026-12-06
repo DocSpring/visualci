@@ -194,3 +194,30 @@ async fn a_merge_copies_an_approval_its_later_builds_matched(app: Application) -
     assert_eq!(m3.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&m3).await?);
     Ok(())
 }
+
+/// The pull request's change was approved, then main changed the same snapshot and the pull request rebased but kept
+/// its own version: its later builds match its approval, but nobody compared that version with main's newer one, so
+/// the approval isn't copied and main's next build waits for that review.
+#[laravel::test]
+async fn a_merge_never_copies_an_approval_made_over_a_base_main_has_since_changed(
+    app: Application,
+) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let f1 =
+        w.build_into(&app, "f1", "feature", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    w.approve(f1).await;
+
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", BLUE), ("web/about", RED)]).await;
+    w.approve(m2).await;
+    let f2 = w
+        .build_into(&app, "f2", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)])
+        .await;
+    assert_eq!(f2.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&f2).await?);
+
+    let copied = baselines::record_merge(w.project.id, "feature", "main", "s1", Some("f2")).await?;
+    assert_eq!(copied, 0, "f1 approved green over red, not over main's blue");
+    let m3 = w.build(&app, "m3", "main", &["s1", "m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!(m3.review_state, "pending", "{:?}", states(&m3).await?);
+    Ok(())
+}
