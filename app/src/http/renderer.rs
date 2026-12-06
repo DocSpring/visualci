@@ -218,6 +218,11 @@ struct CompleteParams {
     /// With `pages`: what the renderer drew differently from the PDF as written (sc-10019).
     #[serde(default)]
     warnings: Vec<String>,
+    /// The PDF is encrypted and the renderer can't open it without its password (a user password, or certificate
+    /// encryption): no pages, a warning saying so, and the render is done (sc-10424). Its snapshot is compared by the
+    /// file's fingerprint. Without it, a report with no pages is a failure.
+    #[serde(default)]
+    encrypted: bool,
 }
 
 /// `POST /internal/renderer/renders/{id}/complete`: the render's pages (their images uploaded first), or its error.
@@ -260,7 +265,7 @@ pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::b
             renders::wake_waiting(&failed).await?;
             return Ok(Refused(m));
         }
-        let state = if params.error.is_some() || params.pages.is_empty() {
+        let state = if params.error.is_some() || (params.pages.is_empty() && !params.encrypted) {
             let error = params.error.as_deref().unwrap_or("the renderer produced no pages");
             // A PDF that can't be read fails the same way every time: its attempts are used up (sc-10019).
             let failed = if params.permanent && params.error.is_some() {
