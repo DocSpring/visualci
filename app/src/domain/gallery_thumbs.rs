@@ -330,7 +330,7 @@ pub async fn sync(project: &Project, budget: std::time::Duration) -> laravel::Re
     if out.made + out.deleted > 0 {
         let org = crate::models::Organization::find_or_fail(project.organization_id).await?;
         let app_url = crate::http::api::builds::app_url();
-        out.urls.push(gallery::manifest_url(&app_url, &org.slug, &project.slug));
+        out.urls.extend(gallery::manifest_urls(&app_url, &org.slug, &project.slug));
         out.urls.extend(changed.iter().map(|p| gallery::item_url(&app_url, &org.slug, &project.slug, p)));
     }
     match failed {

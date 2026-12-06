@@ -217,28 +217,28 @@
   ],
   "versions": {
     "current": "latest",
-    "latest": "https://app.visualci.com/g/acme/web.json",
+    "latest": "https://app.visualci.com/g/acme/web/gallery.json",
     "options": "{\"deepLinks\":true,\"groups\":{\"app\":{\"size\":\"desktop\"},\"phone\":{\"fit\":\"contain\",\"title\":\"Phones\"}},\"headingLevel\":3,\"order\":[\"inbox\",\"home\"],\"preload\":{\"count\":10,\"fold\":2},\"screens\":{\"billing\":{\"caption\":\"Plans\\tand <invoices>\\u0001\",\"title\":null},\"zeta\":{\"title\":\"Z\"},\"ﬀ\":{\"title\":\"ff\"},\"😀\":{\"title\":\"smile\"}},\"text\":{\"latest\":\"Now \\\\ today\",\"version\":\"Release\"},\"title\":\"Screens \\\"at\\\" a glance, été\",\"versions\":true,\"zoom\":false}",
     "list": [
       {
         "key": "v2-1-0",
         "label": "v2.1.0",
-        "manifest": "https://app.visualci.com/g/acme/web@v2-1-0.json"
+        "manifest": "https://app.visualci.com/g/acme/web/gallery@v2-1-0.json"
       },
       {
         "key": "v2-0-0",
         "label": "v2.0.0",
-        "manifest": "https://app.visualci.com/g/acme/web@v2-0-0.json"
+        "manifest": "https://app.visualci.com/g/acme/web/gallery@v2-0-0.json"
       },
       {
         "key": "v1-0-0-build-5",
         "label": "v1.0.0+build.5",
-        "manifest": "https://app.visualci.com/g/acme/web@v1-0-0-build-5.json"
+        "manifest": "https://app.visualci.com/g/acme/web/gallery@v1-0-0-build-5.json"
       },
       {
         "key": "v0-9",
         "label": "v0.9 <beta> & \"rc\"",
-        "manifest": "https://app.visualci.com/g/acme/web@v0-9.json"
+        "manifest": "https://app.visualci.com/g/acme/web/gallery@v0-9.json"
       }
     ]
   }

@@ -3,7 +3,7 @@
 // read when the site built; the props are the library's screenshot options. It needs no script.
 //
 //   import Screenshot from "visualci-gallery-docusaurus/Screenshot";
-//   <Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />
+//   <Screenshot manifest="https://app.visualci.com/g/acme/web/gallery.json" screen="overview" link />
 import { usePluginData } from "@docusaurus/useGlobalData";
 import { screenshot, type ScreenshotOptions } from "visualci-gallery/render";
 import type { GlobalData } from "./index.js";

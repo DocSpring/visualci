@@ -10,7 +10,7 @@ the library's script hydrates it (tabs, light and dark, desktop and phone, the f
 ```ruby
 require 'visualci/gallery'
 
-manifest = VisualCI::Gallery.fetch('https://app.visualci.com/g/acme/web.json') # raises VisualCI::Gallery::Error
+manifest = VisualCI::Gallery.fetch('https://app.visualci.com/g/acme/web/gallery.json') # raises VisualCI::Gallery::Error
 html = VisualCI::Gallery.render(manifest, title: nil, layout: 'strip', theme_switch: false,
                                           screens: { 'screenshots/templates' => { title: 'Templates' } },
                                           see_all: { href: '/screenshots' })

@@ -3,7 +3,7 @@ contract's markup, byte for byte what the visualci-gallery JS library renders, s
 
     from visualci_gallery import fetch, render
 
-    html = render(fetch("https://app.visualci.com/g/acme/web.json"), title=None)
+    html = render(fetch("https://app.visualci.com/g/acme/web/gallery.json"), title=None)
 
 fetch() raises GalleryError when the manifest can't be read; render() raises it when the manifest has nothing to show
 or the options are invalid. There is no fallback: a static site's build fails rather than ship without screenshots.
@@ -49,7 +49,7 @@ _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrst
 
 def manifest_url(url: str, ref: Any = None) -> str:
     """The manifest to read: `url`, or with `ref` (a version's label or key, such as "v2.0.0"), that version's
-    (`…/<project>@<key>.json`). The key is the server's: ASCII lower case, each run of anything else one hyphen, none at
+    (`…/<project>/gallery@<key>.json`). The key is the server's: ASCII lower case, each run of anything else one hyphen, none at
     either end. Raises GalleryError('gallery option ref is invalid') for a ref that isn't a string, whose key is empty
     or "latest", or a URL that doesn't end in .json."""
     if ref is None:

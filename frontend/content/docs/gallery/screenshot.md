@@ -24,7 +24,7 @@ export default function Overview() {
     <>
       <h1>Overview</h1>
       {/* One screenshot, in the reader's light or dark mode, linked to the full-size original. */}
-      <Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />
+      <Screenshot manifest="https://app.visualci.com/g/acme/web/gallery.json" screen="overview" link />
     </>
   );
 }
@@ -46,7 +46,7 @@ import { Screenshot } from "visualci-astro-gallery";
   <body>
     <h1>Overview</h1>
     <!-- One screenshot, in the reader's light or dark mode, linked to the full-size original. -->
-    <Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />
+    <Screenshot manifest="https://app.visualci.com/g/acme/web/gallery.json" screen="overview" link />
   </body>
 </html>
 ```
@@ -63,7 +63,7 @@ import Screenshot from "visualci-gallery-docusaurus/Screenshot";
 
 One screenshot, in the reader's light or dark mode, linked to the full-size original.
 
-<Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />
+<Screenshot manifest="https://app.visualci.com/g/acme/web/gallery.json" screen="overview" link />
 ```
 
 [VitePress](/docs/gallery/vitepress/), with the plugin and the theme as for a gallery (the theme registers `<Screenshot>` too):
@@ -74,7 +74,7 @@ One screenshot, in the reader's light or dark mode, linked to the full-size orig
 
 One screenshot, in the reader's light or dark mode, linked to the full-size original.
 
-<Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />
+<Screenshot manifest="https://app.visualci.com/g/acme/web/gallery.json" screen="overview" link />
 ```
 
 [MkDocs](/docs/gallery/mkdocs/), a `visualci-screenshot` fenced block in any page:
@@ -86,7 +86,7 @@ One screenshot, in the reader's light or dark mode, linked to the full-size orig
 One screenshot, in the reader's light or dark mode, linked to the full-size original.
 
 ```visualci-screenshot
-manifest: https://app.visualci.com/g/acme/web.json
+manifest: https://app.visualci.com/g/acme/web/gallery.json
 screen: overview
 link: true
 ```
@@ -102,7 +102,7 @@ title: Overview
 
 One screenshot, in the reader's light or dark mode, linked to the full-size original.
 
-{{< visualci-screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link=true >}}
+{{< visualci-screenshot manifest="https://app.visualci.com/g/acme/web/gallery.json" screen="overview" link=true >}}
 ```
 
 ## In your own code

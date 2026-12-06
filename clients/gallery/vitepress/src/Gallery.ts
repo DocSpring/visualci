@@ -3,7 +3,7 @@
 // `headingLevel` both work). VitePress renders it into each page's HTML, and visualci-gallery's hydrate() brings it to
 // life in the browser, again after each client-side navigation.
 //
-//   <Gallery manifest="https://app.visualci.com/g/acme/web.json" :title="null" />
+//   <Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" :title="null" />
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { hydrate, type Gallery as Hydrated } from "visualci-gallery";
 import { buildModel, render, type Options } from "visualci-gallery/render";

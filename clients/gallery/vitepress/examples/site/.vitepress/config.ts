@@ -13,6 +13,6 @@ export default defineConfig({
     ],
   },
   vite: {
-    plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web.json"] })],
+    plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] })],
   },
 });

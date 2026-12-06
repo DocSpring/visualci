@@ -43,7 +43,7 @@ use std::time::Duration;
 
 use visualci_gallery::{Error, Gallery, Options};
 
-const MANIFEST: &str = "https://app.visualci.com/g/acme/web.json";
+const MANIFEST: &str = "https://app.visualci.com/g/acme/web/gallery.json";
 
 pub fn page(manifest_url: &str) -> Result<String, Error> {
     // Three tries, 20 seconds each. Err when VisualCI can't be read or the manifest has nothing to show.
@@ -118,7 +118,7 @@ With the `askama` feature, a `Gallery` is safe HTML to Askama, so the template w
 
 The feature is built for Askama 0.16. With another version, or without the feature, pass `gallery.to_string()` and write `{{ gallery|safe }}`: Askama escapes anything it doesn't know is safe, and the page would show the HTML as text.
 
-This renders the template from a manifest a CI step saved, with `curl -fsS https://app.visualci.com/g/acme/web.json -o screenshots.json` (`-f` fails the step when VisualCI can't be read):
+This renders the template from a manifest a CI step saved, with `curl -fsS https://app.visualci.com/g/acme/web/gallery.json -o screenshots.json` (`-f` fails the step when VisualCI can't be read):
 
 <!-- example: clients/gallery/rust/examples/askama_template.rs#page -->
 
@@ -149,7 +149,7 @@ Put the manifest's URL in your config's `settings` (`config/development.yaml`, a
 
 ```yaml
 settings:
-  gallery_manifest: https://app.visualci.com/g/acme/web.json
+  gallery_manifest: https://app.visualci.com/g/acme/web/gallery.json
 ```
 
 In `src/app.rs`, read it in `after_context`. `fetch` blocks, so it runs on Tokio's blocking pool:
@@ -231,7 +231,7 @@ fn routes(_ctx: &AppContext) -> AppRoutes {
 }
 ```
 
-The page is at `/screenshots`. When the manifest can't be read, `cargo loco start` exits with the error (`The screenshots gallery couldn't read https://app.visualci.com/g/acme/web.json: HTTP 503`), and the new version never starts serving.
+The page is at `/screenshots`. When the manifest can't be read, `cargo loco start` exits with the error (`The screenshots gallery couldn't read https://app.visualci.com/g/acme/web/gallery.json: HTTP 503`), and the new version never starts serving.
 
 ## axum
 

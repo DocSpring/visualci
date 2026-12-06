@@ -1,7 +1,7 @@
-{{- /* {{< visualci-gallery manifest="https://app.visualci.com/g/acme/web.json" >}}, or with the options as YAML inside:
+{{- /* {{< visualci-gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" >}}, or with the options as YAML inside:
 
     {{< visualci-gallery >}}
-    manifest: https://app.visualci.com/g/acme/web.json
+    manifest: https://app.visualci.com/g/acme/web/gallery.json
     title: null
     screens:
       overview: {title: Overview, caption: Everything at a glance.}
@@ -15,7 +15,7 @@ version's label or key) shows that release's gallery, for a page that always sho
 {{- if .IsNamedParams -}}
   {{- range $k, $v := .Params }}{{ $args = merge $args (dict $k $v) }}{{ end -}}
 {{- else if .Params -}}
-  {{- $err = `its parameters need names: manifest="https://app.visualci.com/g/<org>/<project>.json"` -}}
+  {{- $err = `its parameters need names: manifest="https://app.visualci.com/g/<org>/<project>/gallery.json"` -}}
 {{- end -}}
 {{- with trim .Inner " \n\t\r" -}}
   {{- $yaml := resources.FromString (printf "visualci-gallery/options-%s.yaml" (md5 .)) . -}}

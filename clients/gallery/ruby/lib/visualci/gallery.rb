@@ -10,7 +10,7 @@ module VisualCI
   # gallery contract's markup (clients/gallery/contract/SPEC.md in DocSpring/visualci), byte for byte what the
   # visualci-gallery JS library renders and hydrates.
   #
-  #   manifest = VisualCI::Gallery.fetch('https://app.visualci.com/g/acme/web.json')   # raises when it can't
+  #   manifest = VisualCI::Gallery.fetch('https://app.visualci.com/g/acme/web/gallery.json')   # raises when it can't
   #   html = VisualCI::Gallery.render(manifest, title: nil, screens: { 'overview' => { title: 'Overview' } })
   #
   # In Rails, `visualci_gallery(manifest, **options)` in a view returns it html_safe, and the engine serves
@@ -97,7 +97,7 @@ module VisualCI
       raise Error, "The screenshots gallery couldn't read #{url}: #{last.message}"
     end
 
-    # The manifest to read: `url`, or with `ref`, that version's (`…/<project>@<key>.json`). The key is the server's:
+    # The manifest to read: `url`, or with `ref`, that version's (`…/<project>/gallery@<key>.json`). The key is the server's:
     # ASCII lower case, each run of anything else one hyphen, none at either end. Raises Error when `ref` isn't a
     # string, its key is empty or `latest`, or `url` doesn't end in `.json`.
     def manifest_url(url, ref = nil)

@@ -11,7 +11,7 @@ The guide: https://visualci.com/docs/gallery/react/
 import { Gallery } from "visualci-gallery-react";
 
 export default function Screenshots() {
-  return <Gallery manifest="https://app.visualci.com/g/acme/web.json" title={null} />;
+  return <Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" title={null} />;
 }
 ```
 

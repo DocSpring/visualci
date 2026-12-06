@@ -21,6 +21,6 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # region: gallery-settings
 # The project's gallery manifest, and where `manage.py fetch_gallery` saves a copy of it.
-VISUALCI_GALLERY_URL = "https://app.visualci.com/g/acme/web.json"
+VISUALCI_GALLERY_URL = "https://app.visualci.com/g/acme/web/gallery.json"
 VISUALCI_GALLERY_FILE = BASE_DIR / "gallery.json"
 # endregion: gallery-settings

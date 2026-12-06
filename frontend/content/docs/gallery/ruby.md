@@ -54,7 +54,7 @@ Rake::Task['assets:precompile'].enhance(['screenshots:fetch'])
 
 # The project's gallery manifest, read from the file `bin/rails screenshots:fetch` writes when the app is deployed.
 module Screenshots
-  URL = ENV.fetch('SCREENSHOTS_URL', 'https://app.visualci.com/g/acme/web.json')
+  URL = ENV.fetch('SCREENSHOTS_URL', 'https://app.visualci.com/g/acme/web/gallery.json')
   PATH = Rails.root.join('config/screenshots.json')
 
   def self.manifest
@@ -260,7 +260,7 @@ A script writes `screenshots.json` when you deploy, and fails the deploy when it
 require 'json'
 require 'visualci/gallery'
 
-url = ENV.fetch('SCREENSHOTS_URL', 'https://app.visualci.com/g/acme/web.json')
+url = ENV.fetch('SCREENSHOTS_URL', 'https://app.visualci.com/g/acme/web/gallery.json')
 manifest = VisualCI::Gallery.fetch(url) # raises VisualCI::Gallery::Error
 VisualCI::Gallery.render(manifest) # raises when it has nothing to show
 File.write(File.join(__dir__, 'screenshots.json'), JSON.pretty_generate(manifest))

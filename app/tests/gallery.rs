@@ -205,6 +205,16 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     assert!(urls.iter().all(|u| u.contains("/web/web/")), "{urls:?}");
     assert!(manifest["groups"][0]["items"][0]["since"].as_str().unwrap().ends_with("+00:00"), "{manifest}");
     assert_eq!(app.get(format!("{base}.json")).await.text(), m.text(), "the manifest is stable");
+    // Its URL in the project's folder, the one galleries are given: ad blockers block `/umami.json` (`/umami.js`).
+    let folder = app.get(format!("{base}/gallery.json")).await;
+    folder.assert_ok();
+    assert_eq!(folder.text(), m.text(), "the same manifest at both URLs");
+    assert_eq!(header(&folder, "cache-control"), "public, max-age=300, s-maxage=86400");
+    assert_eq!(header(&folder, "access-control-allow-origin"), "*");
+    for path in ["gallery.jsonx", "gallery@.json", "Gallery.json", "web/gallery.json"] {
+        app.get(format!("{base}/{path}")).await.assert_status(404);
+    }
+    app.get(format!("/g/{}/nope/gallery.json", w.org.slug)).await.assert_status(404);
 
     // An image: its bytes, a credit, and an ETag that answers a revalidation for free.
     let home = app.get(format!("{base}/web/home.png")).await;
@@ -239,8 +249,13 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     let mut stale = gallery::stale_urls("https://app.visualci.com", &b).await?;
     stale.sort();
     let at = format!("https://app.visualci.com/g/{}/web", w.org.slug);
-    // A thumbnail's URL goes too, made or not: one made for the old image may be cached.
-    let want = vec![format!("{at}.json"), format!("{at}/web/home.png"), format!("{at}/web/home.thumb.webp")];
+    // Both manifest URLs go, and a thumbnail's URL too, made or not: one made for the old image may be cached.
+    let want = vec![
+        format!("{at}.json"),
+        format!("{at}/gallery.json"),
+        format!("{at}/web/home.png"),
+        format!("{at}/web/home.thumb.webp"),
+    ];
     assert_eq!(stale, want, "not the unchanged about.png");
 
     // A rejected change keeps it too, and so does a change on another branch.
@@ -295,9 +310,9 @@ async fn cap_and_dropouts(app: Application) -> laravel::Result<()> {
     assert!(!app::domain::credits::spend_gallery(&project, 1, 3).await?, "past the cap: served free");
     assert_eq!(w.gallery_credits().await, (1, 3));
 
-    // The first purge records what's published: the manifest, and two screenshots with their thumbnails' URLs.
+    // The first purge records what's published: both manifest URLs, and two screenshots with their thumbnails' URLs.
     let first = PurgeGallery { build_id: None, project_id: Some(project.id), urls: vec![] }.plan().await?;
-    assert_eq!(first.current.len(), 5, "{:?}", first.current);
+    assert_eq!(first.current.len(), 6, "{:?}", first.current);
     let (id, current) = (project.id, json!(first.current));
     db::query!("UPDATE projects SET gallery_urls = {current} WHERE id = {id}").update().await?;
 
@@ -627,6 +642,9 @@ async fn renamed_gallery(app: Application) -> laravel::Result<()> {
     m.assert_status(301);
     assert!(header(&m, "location").ends_with(&format!("/g/{new}/web.json")), "{}", header(&m, "location"));
     assert_eq!(header(&m, "access-control-allow-origin"), "*");
+    let m = app.get(format!("/g/{old}/web/gallery.json")).await;
+    m.assert_status(301);
+    assert!(header(&m, "location").ends_with(&format!("/g/{new}/web/gallery.json")), "{}", header(&m, "location"));
     let i = app.get(format!("/g/{old}/web/web/home.png")).await;
     i.assert_status(301);
     assert!(header(&i, "location").ends_with(&format!("/g/{new}/web/web/home.png")), "{}", header(&i, "location"));
@@ -671,7 +689,7 @@ async fn versions(app: Application) -> laravel::Result<()> {
     v1.assert_status(201);
     assert_eq!(v1.json()["key"], "v1-0-0");
     let at = format!("{}/g/{}/web", app::http::api::builds::app_url(), w.org.slug);
-    assert_eq!(v1.json()["manifest"], format!("{at}@v1-0-0.json"));
+    assert_eq!(v1.json()["manifest"], format!("{at}/gallery@v1-0-0.json"));
     release("v1.0.0", "A", &[]).await.assert_status(200);
     let taken = release("v1.0.0", "B", &["A"]).await;
     taken.assert_status(409);
@@ -688,6 +706,9 @@ async fn versions(app: Application) -> laravel::Result<()> {
     // v1.0.0 still serves what it froze, cached for good, and its thumbnail once made.
     let m = app.get(format!("{base}@v1-0-0.json")).await;
     m.assert_ok();
+    assert_eq!(app.get(format!("{base}/gallery@v1-0-0.json")).await.text(), m.text(), "at both URLs");
+    app.get(format!("{base}/gallery@v9.json")).await.assert_status(404);
+    app.get(format!("{base}@v1-0-0/gallery.json")).await.assert_status(404);
     let manifest: Value = m.json().clone();
     assert_eq!(manifest["project"], format!("{}/web", w.org.slug));
     assert_eq!(manifest["version"]["label"], "v1.0.0");
@@ -710,10 +731,11 @@ async fn versions(app: Application) -> laravel::Result<()> {
 
     // v2.0.0 at B: newest first in every manifest.
     release("v2.0.0", "B", &["A"]).await.assert_status(201);
-    for path in [format!("{base}.json"), format!("{base}@v1-0-0.json")] {
+    for path in [format!("{base}.json"), format!("{base}@v1-0-0.json"), format!("{base}/gallery.json")] {
         let m: Value = app.get(&path).await.json().clone();
         let keys: Vec<&str> = m["versions"].as_array().unwrap().iter().map(|v| v["key"].as_str().unwrap()).collect();
         assert_eq!(keys, ["v2-0-0", "v1-0-0"], "{path}: {m}");
+        assert_eq!(m["versions"][1]["manifest"], format!("{at}/gallery@v1-0-0.json"), "{path}");
     }
     let listed: Value = app.get("/api/v1/versions").header("authorization", &auth).await.json().clone();
     assert_eq!(listed["versions"][0]["label"], "v2.0.0");

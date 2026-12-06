@@ -28,7 +28,7 @@
       "key": "v1",
       "label": "v1",
       "released_at": "2026-10-02T09:00:00+00:00",
-      "manifest": "https://app.visualci.com/g/acme/web@v1.json"
+      "manifest": "https://app.visualci.com/g/acme/web/gallery@v1.json"
     }
   ],
   "version": {

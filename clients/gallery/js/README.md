@@ -14,7 +14,7 @@ The guide, with a script tag, a bundler and rendering at build time: https://vis
 <script type="module">
   import { mount } from "visualci-gallery";
   mount(document.getElementById("screenshots"), {
-    manifest: "https://app.visualci.com/g/acme/web.json",
+    manifest: "https://app.visualci.com/g/acme/web/gallery.json",
     screens: { overview: { title: "Overview", caption: "Everything at a glance." } },
     order: ["overview"],
   });
@@ -29,7 +29,7 @@ file) sets `window.VisualCIGallery` with the same functions.
 ```ts
 import { load, render } from "visualci-gallery/render";
 
-const html = render(await load({ manifest: "https://app.visualci.com/g/acme/web.json", title: "Screenshots" }));
+const html = render(await load({ manifest: "https://app.visualci.com/g/acme/web/gallery.json", title: "Screenshots" }));
 ```
 
 `load` throws when the manifest can't be read or has nothing to show, so the build fails instead of shipping an empty
@@ -61,7 +61,7 @@ dark shot. Neither needs the script or the stylesheet.
 ```ts
 import { screenshot } from "visualci-gallery/render";
 
-const manifest = await fetch("https://app.visualci.com/g/acme/web.json").then((r) => r.json());
+const manifest = await fetch("https://app.visualci.com/g/acme/web/gallery.json").then((r) => r.json());
 const html = screenshot(manifest, { screen: "overview", link: true });
 ```
 

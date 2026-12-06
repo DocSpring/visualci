@@ -11,7 +11,7 @@ It needs Astro 5 or later (tested with Astro 7), and brings the [JS library](/do
 npm install visualci-astro-gallery@0.8.0
 ```
 
-The component needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/astro/examples/site), which VisualCI's tests build with `astro build`.
+The component needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/astro/examples/site), which VisualCI's tests build with `astro build`.
 
 ## The smallest page
 
@@ -30,7 +30,7 @@ import Gallery from "visualci-astro-gallery";
   </head>
   <body>
     <Gallery
-      manifest="https://app.visualci.com/g/acme/web.json"
+      manifest="https://app.visualci.com/g/acme/web/gallery.json"
       screens={{ overview: { title: "Overview", caption: "Everything at a glance." } }}
       order={["overview"]}
     />
@@ -55,7 +55,7 @@ import Layout from "../layouts/Layout.astro";
 
 <Layout title="Tour">
   <Gallery
-    manifest="https://app.visualci.com/g/acme/web.json"
+    manifest="https://app.visualci.com/g/acme/web/gallery.json"
     title="See it in action"
     headingLevel={2}
     screens={{
@@ -131,7 +131,7 @@ import Layout from "../layouts/Layout.astro";
 ---
 
 <Layout title="The app">
-  <Gallery manifest="https://app.visualci.com/g/acme/web.json" themeSwitch={false} />
+  <Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" themeSwitch={false} />
 </Layout>
 ```
 
@@ -192,7 +192,7 @@ import Layout from "../layouts/Layout.astro";
 <Layout title="Acme">
   <h1>Acme</h1>
   <Gallery
-    manifest="https://app.visualci.com/g/acme/web.json"
+    manifest="https://app.visualci.com/g/acme/web/gallery.json"
     layout="strip"
     title={null}
     credit={false}

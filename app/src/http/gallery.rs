@@ -1,6 +1,7 @@
-//! Public galleries on the app host: `/g/<org>/<project>.json` (the manifest) and `/g/<org>/<project>/<path>` (one
-//! published screenshot, always its approved default-branch version, or its thumbnail at `<path>.thumb.webp` in place
-//! of the extension). See `domain::gallery` and `domain::gallery_thumbs`.
+//! Public galleries on the app host: `/g/<org>/<project>/gallery.json` (the manifest; also at `/g/<org>/<project>.json`,
+//! its URL before ad blockers turned out to block it for projects named like analytics tools) and
+//! `/g/<org>/<project>/<path>` (one published screenshot, always its approved default-branch version, or its thumbnail
+//! at `<path>.thumb.webp` in place of the extension). See `domain::gallery` and `domain::gallery_thumbs`.
 //!
 //! Cloudflare caches both for a day (`s-maxage`) and VisualCI purges a URL when an approval changes it
 //! (`jobs::purge_gallery`), so the origin sees only misses. Each image the origin serves costs its organization one
@@ -102,18 +103,34 @@ async fn moved(org: &str, project: &str, to: impl Fn(&str, &str) -> String) -> l
     Ok(Some(public(r)))
 }
 
-/// `/g/<org>/<project>.json`
+/// `/g/<org>/<project>.json` and `/g/<org>/<project>@<key>.json`: the manifest's URLs before 0.7.3, still served.
 pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Request) -> Response {
     if let Some(r) = guard(&request) {
         return r;
     }
     let Some(slug) = file.strip_suffix(".json") else { return status(StatusCode::NOT_FOUND, "not found") };
-    if let Some((slug, key)) = slug.split_once('@') {
-        return match version_manifest(&org, slug, key).await {
-            Ok(r) => r,
-            Err(e) => server(&e),
-        };
+    match slug.split_once('@') {
+        Some((slug, key)) => answer(version_manifest(&org, slug, key).await),
+        None => latest_manifest(&org, slug, gallery::legacy_manifest_url).await,
     }
+}
+
+/// `gallery.json` or `gallery@<key>.json`, the manifest files in a project's folder: the key, if any.
+fn manifest_file(path: &str) -> Option<Option<&str>> {
+    let name = path.strip_suffix(".json")?;
+    if name == "gallery" {
+        return Some(None);
+    }
+    name.strip_prefix("gallery@").filter(|key| !key.is_empty() && !key.contains('/')).map(Some)
+}
+
+fn answer(r: laravel::Result<Response>) -> Response {
+    r.unwrap_or_else(|e| server(&e))
+}
+
+/// The project's manifest, its latest published screenshots. `url` makes the manifest's URL under an organization's
+/// new slug, for the redirect after a rename.
+async fn latest_manifest(org: &str, slug: &str, url: fn(&str, &str, &str) -> String) -> Response {
     let published = async {
         let Some((_, project)) = gallery::project_by_slugs(&org, slug).await? else { return Ok(None) };
         let published = gallery::published(&project).await?;
@@ -139,7 +156,7 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Re
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
             public(r)
         }
-        Ok(_) => match moved(&org, slug, |app, org| gallery::manifest_url(app, org, slug)).await {
+        Ok(_) => match moved(&org, slug, |app, org| url(app, org, slug)).await {
             Ok(Some(r)) => r,
             Ok(None) => status(StatusCode::NOT_FOUND, "no public gallery"),
             Err(e) => server(&e),
@@ -148,7 +165,7 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Re
     }
 }
 
-/// `/g/<org>/<project>@<key>.json`: a version's manifest, as it was recorded.
+/// `/g/<org>/<project>/gallery@<key>.json`: a version's manifest, as it was recorded.
 async fn version_manifest(org: &str, slug: &str, key: &str) -> laravel::Result<Response> {
     use crate::domain::gallery_versions as versions;
     let Some((_, project)) = gallery::project_by_slugs(org, slug).await? else {
@@ -176,6 +193,15 @@ async fn version_manifest(org: &str, slug: &str, key: &str) -> laravel::Result<R
 pub async fn image(Params((org, slug, path)): Params<(String, String, String)>, request: Request) -> Response {
     if let Some(r) = guard(&request) {
         return r;
+    }
+    // The manifest, in the project's folder. Never a screenshot's path: those are images.
+    if !slug.contains('@')
+        && let Some(key) = manifest_file(&path)
+    {
+        return match key {
+            Some(key) => answer(version_manifest(&org, &slug, key).await),
+            None => latest_manifest(&org, &slug, gallery::manifest_url).await,
+        };
     }
     match serve(&org, &slug, &path, request.header(header::IF_NONE_MATCH)).await {
         Ok(r) => r,

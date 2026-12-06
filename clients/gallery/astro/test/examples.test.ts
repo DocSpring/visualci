@@ -12,7 +12,7 @@ import { buildModel, render, screenshot, type Manifest } from "visualci-gallery/
 const site = join(import.meta.dirname, "../examples/site");
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
 const stub = join(import.meta.dirname, "../../js/test/stub-fetch.mjs");
-const MANIFEST_URL = "https://app.visualci.com/g/acme/web.json";
+const MANIFEST_URL = "https://app.visualci.com/g/acme/web/gallery.json";
 
 /** `astro build` of the example site, in its own process (Astro's build doesn't run inside Vitest's Vite), with every
  * fetch of the manifest stubbed. The output stays inside the site: Astro moves files into it with rename(). */

@@ -12,7 +12,7 @@ const serve =
   (body: string, status = 200) =>
   async () =>
     new Response(body, { status });
-const MANIFEST = "https://app.visualci.com/g/acme/web.json";
+const MANIFEST = "https://app.visualci.com/g/acme/web/gallery.json";
 
 describe("Screenshot", () => {
   const cases = readdirSync(join(dir, "cases"))

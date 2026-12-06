@@ -245,7 +245,7 @@ enum Command {
         connection: Connection,
     },
     /// Record a gallery version: keep what the project's gallery published at this commit, for good, at its own URLs
-    /// (`/g/<org>/<project>@<key>.json`), listed in every manifest. Run it where a release is made, after the commit's
+    /// (`/g/<org>/<project>/gallery@<key>.json`), listed in every manifest. Run it where a release is made, after the commit's
     /// default-branch build is approved: in a release or tag workflow, or by hand. Without a version, it uses the tag
     /// the CI provider builds, else the commit's own tag. Exits 0 when recorded (or recorded before at this commit),
     /// 1 when refused (the version is taken by another commit, or the gallery published nothing here).

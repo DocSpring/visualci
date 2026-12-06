@@ -2,7 +2,7 @@
 // shows the dark shot to readers whose setting is dark. Its manifest must be one of the plugin's `manifests`, read
 // when the site built; the other props are the library's screenshot options. It needs no script.
 //
-//   <Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />
+//   <Screenshot manifest="https://app.visualci.com/g/acme/web/gallery.json" screen="overview" link />
 import { computed, defineComponent, h, type PropType } from "vue";
 import { screenshot, type ScreenshotOptions } from "visualci-gallery/render";
 import data from "virtual:visualci-gallery";

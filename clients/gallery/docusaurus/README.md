@@ -9,13 +9,13 @@ The guide: https://visualci.com/docs/gallery/docusaurus/
 
 ```js
 // docusaurus.config.js
-plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web.json"] }]],
+plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] }]],
 ```
 
 ```mdx
 import Gallery from "visualci-gallery-docusaurus/Gallery";
 
-<Gallery manifest="https://app.visualci.com/g/acme/web.json" title={null} />
+<Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" title={null} />
 ```
 
 The component's props are the library's options, passed through as they are. The plugin takes `manifests`, `timeout`
@@ -23,7 +23,7 @@ and `attempts`, and adds the stylesheet to every page. A manifest that can't be 
 the build, and so does a page whose gallery has nothing to show.
 
 `visualci-gallery-docusaurus/Screenshot` shows one screenshot from a manifest the plugin reads, in the reader's light
-or dark mode: `<Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />`. See
+or dark mode: `<Screenshot manifest="https://app.visualci.com/g/acme/web/gallery.json" screen="overview" link />`. See
 [One screenshot](https://visualci.com/docs/gallery/screenshot/).
 
 ## Development

@@ -11,7 +11,7 @@ There are three ways to use it:
 - A bundler: install it from npm, import it and call `mount()`.
 - Rendered when the site builds, with `visualci-gallery/render`, then `hydrate()` in the browser. The screenshots are in the page's HTML, and the build fails when the manifest can't be read.
 
-Each needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file, or part of one, from the [examples](https://github.com/DocSpring/visualci/tree/main/clients/gallery/js/examples), which run in VisualCI's tests.
+Each needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file, or part of one, from the [examples](https://github.com/DocSpring/visualci/tree/main/clients/gallery/js/examples), which run in VisualCI's tests.
 
 ## A script tag
 
@@ -31,7 +31,7 @@ Load the stylesheet and the script from jsDelivr, with the version in the URL, a
   <script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.8.0/dist/gallery.iife.js"></script>
   <script>
     VisualCIGallery.mount(document.getElementById("screenshots"), {
-      manifest: "https://app.visualci.com/g/acme/web.json",
+      manifest: "https://app.visualci.com/g/acme/web/gallery.json",
       screens: {
         overview: { title: "Overview", caption: "Everything at a glance." }
       },
@@ -77,7 +77,7 @@ import { mount } from "visualci-gallery";
 import "visualci-gallery/gallery.css";
 
 mount(document.getElementById("screenshots")!, {
-  manifest: "https://app.visualci.com/g/acme/web.json",
+  manifest: "https://app.visualci.com/g/acme/web/gallery.json",
   screens: {
     overview: { title: "Overview", caption: "Everything at a glance." },
   },
@@ -107,7 +107,7 @@ import { build } from "esbuild";
 import { load, render } from "visualci-gallery/render";
 
 const model = await load({
-  manifest: "https://app.visualci.com/g/acme/web.json",
+  manifest: "https://app.visualci.com/g/acme/web/gallery.json",
   screens: {
     overview: { title: "Overview", caption: "Everything at a glance." },
   },
@@ -164,7 +164,7 @@ import { mount } from "visualci-gallery";
 import "visualci-gallery/gallery.css";
 
 mount(document.getElementById("screenshots")!, {
-  manifest: "https://app.visualci.com/g/acme/web.json",
+  manifest: "https://app.visualci.com/g/acme/web/gallery.json",
   title: "See it in action",
   headingLevel: 2,
   screens: {
@@ -257,7 +257,7 @@ import { mount } from "visualci-gallery";
 import "visualci-gallery/gallery.css";
 
 mount(document.getElementById("screenshots")!, {
-  manifest: "https://app.visualci.com/g/acme/web.json",
+  manifest: "https://app.visualci.com/g/acme/web/gallery.json",
   themeSwitch: false,
 });
 
@@ -274,7 +274,7 @@ A site that marks its theme some other way (a `dark` class) can call `setTheme("
 
 `load()` tries three times, 20 seconds each, then throws an error that names the URL. It also throws when the manifest has nothing to show or an option is invalid. Rendered when the site builds, that error stops the build: `build.mjs` above exits 1 and writes nothing, and the site you have keeps serving its last copy.
 
-`mount()` runs in the reader's browser, so nothing can stop a build. When the manifest can't be read, the element says "The screenshots couldn't be loaded." and the promise rejects with the same error. Add a `.catch()` if you want to report it.
+`mount()` runs in the reader's browser, so nothing can stop a build. When the manifest can't be read, the element says "The screenshots couldn't be loaded." and the promise rejects with the error. When the request got no answer at all, which is most often a browser extension blocking it, the element adds "A browser extension, such as an ad blocker, may be blocking them." Add a `.catch()` if you want to report it.
 
 ## Pinning the version
 
@@ -296,7 +296,7 @@ import { mount } from "visualci-gallery";
 import "visualci-gallery/gallery.css";
 
 mount(document.getElementById("home-screenshots")!, {
-  manifest: "https://app.visualci.com/g/acme/web.json",
+  manifest: "https://app.visualci.com/g/acme/web/gallery.json",
   layout: "strip",
   title: null,
   credit: false,

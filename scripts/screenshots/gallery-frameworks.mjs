@@ -68,13 +68,13 @@ async function buildHugo(dir) {
   const manifest = await readFile(fixture)
   const server = createServer((req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(manifest))
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const url = `http://127.0.0.1:${server.address().port}/g/acme/web.json`
+  const url = `http://127.0.0.1:${server.address().port}/g/acme/web/gallery.json`
   try {
     await cp(dir, work, { recursive: true, filter: (src) => !/[/\\](public|resources)$/.test(src) })
     for (const folder of ['content', 'layouts']) {
       for (const name of await readdir(join(work, folder))) {
         const file = join(work, folder, name)
-        await writeFile(file, (await readFile(file, 'utf8')).replaceAll('https://app.visualci.com/g/acme/web.json', url))
+        await writeFile(file, (await readFile(file, 'utf8')).replaceAll('https://app.visualci.com/g/acme/web/gallery.json', url))
       }
     }
     await mkdir(join(work, 'assets/visualci-gallery'), { recursive: true })

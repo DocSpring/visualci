@@ -338,10 +338,31 @@ pub fn snapshot_url(app_url: &str, org: &str, project: &str, build: i32, snapsho
     )
 }
 
-/// The public URL of a project's manifest.
+/// The public URL of a project's manifest, `/g/<org>/<project>/gallery.json`, or with `project@key`, that version's,
+/// `/g/<org>/<project>/gallery@<key>.json`.
+///
+/// Never a URL ending in the project's name and `.json` any more ([`legacy_manifest_url`], still served): ad blockers'
+/// privacy lists block every URL containing `/umami.js`, `/plausible.js` or `/matomo.js`, anywhere in it, so the
+/// manifest of a project named after an analytics tool was blocked in their readers' browsers.
 #[must_use]
 pub fn manifest_url(app_url: &str, org: &str, project: &str) -> String {
+    match project.split_once('@') {
+        Some((project, key)) => format!("{app_url}/g/{org}/{project}/gallery@{key}.json"),
+        None => format!("{app_url}/g/{org}/{project}/gallery.json"),
+    }
+}
+
+/// The manifest's URL as galleries made before 0.7.3 were given it, `/g/<org>/<project>.json` (`project@key.json` for a
+/// version's): still served, for the pages that use it.
+#[must_use]
+pub fn legacy_manifest_url(app_url: &str, org: &str, project: &str) -> String {
     format!("{app_url}/g/{org}/{project}.json")
+}
+
+/// Both URLs a manifest is served at, to purge.
+#[must_use]
+pub fn manifest_urls(app_url: &str, org: &str, project: &str) -> Vec<String> {
+    vec![manifest_url(app_url, org, project), legacy_manifest_url(app_url, org, project)]
 }
 
 /// A path segment as today's server wrote it (the `url` crate's path segment set): controls, non-ASCII bytes, space
@@ -576,7 +597,7 @@ pub async fn stale_urls(app_url: &str, build: &Build) -> laravel::Result<Vec<Str
         .filter(|s| s.state != "unchanged")
         .map(|s| s.name)
         .collect();
-    let mut urls = vec![manifest_url(app_url, &org.slug, &project.slug)];
+    let mut urls = manifest_urls(app_url, &org.slug, &project.slug);
     urls.extend(
         published
             .items
@@ -618,7 +639,7 @@ pub async fn purge_old_slug(project_id: i64, old_slug: &str) -> laravel::Result<
         return Ok(());
     }
     let app_url = crate::http::api::builds::app_url();
-    let mut urls = vec![manifest_url(&app_url, old_slug, &project.slug)];
+    let mut urls = manifest_urls(&app_url, old_slug, &project.slug);
     urls.extend(published.urls(&app_url, old_slug, &project.slug));
     crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
     Ok(())
@@ -639,7 +660,7 @@ pub async fn purge_manifest(project_id: i64) -> laravel::Result<()> {
         return Ok(());
     }
     let org = Organization::find_or_fail(project.organization_id).await?;
-    let urls = vec![manifest_url(&crate::http::api::builds::app_url(), &org.slug, &project.slug)];
+    let urls = manifest_urls(&crate::http::api::builds::app_url(), &org.slug, &project.slug);
     crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
     Ok(())
 }
@@ -660,7 +681,7 @@ pub async fn purge_old_project_slug(project_id: i64, old_slug: &str) -> laravel:
     }
     let org = Organization::find_or_fail(project.organization_id).await?;
     let app_url = crate::http::api::builds::app_url();
-    let mut urls = vec![manifest_url(&app_url, &org.slug, old_slug)];
+    let mut urls = manifest_urls(&app_url, &org.slug, old_slug);
     urls.extend(published.urls(&app_url, &org.slug, old_slug));
     crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
     Ok(())
@@ -676,7 +697,7 @@ pub async fn all_urls(app_url: &str, project: &Project) -> laravel::Result<Vec<S
         return Ok(vec![]);
     }
     let org = Organization::find_or_fail(project.organization_id).await?;
-    let mut urls = vec![manifest_url(app_url, &org.slug, &project.slug)];
+    let mut urls = manifest_urls(app_url, &org.slug, &project.slug);
     urls.extend(published.urls(app_url, &org.slug, &project.slug));
     Ok(urls)
 }
@@ -731,6 +752,17 @@ mod tests {
             item_url("https://app.visualci.com/", "acme", "web", "screens/home page@ios.png"),
             "https://app.visualci.com/g/acme/web/screens/home%20page@ios.png"
         );
-        assert_eq!(manifest_url("https://app.visualci.com", "acme", "web"), "https://app.visualci.com/g/acme/web.json");
+        assert_eq!(
+            manifest_url("https://app.visualci.com", "acme", "web"),
+            "https://app.visualci.com/g/acme/web/gallery.json"
+        );
+        assert_eq!(
+            manifest_url("https://app.visualci.com", "acme", "web@v1-0-0"),
+            "https://app.visualci.com/g/acme/web/gallery@v1-0-0.json"
+        );
+        assert_eq!(
+            legacy_manifest_url("https://app.visualci.com", "acme", "web"),
+            "https://app.visualci.com/g/acme/web.json"
+        );
     }
 }

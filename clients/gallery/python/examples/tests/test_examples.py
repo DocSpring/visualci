@@ -39,7 +39,7 @@ HYDRATE = 'document.querySelectorAll("[data-vg]").forEach(function (el) { Visual
 
 # The examples' manifest URLs point here; /empty.json has nothing to show and /down.json answers 503.
 ROUTES = {
-    "/g/acme/web.json": (200, json.dumps(MANIFEST).encode()),
+    "/g/acme/web/gallery.json": (200, json.dumps(MANIFEST).encode()),
     "/empty.json": (200, b'{"groups": []}'),
     "/down.json": (503, b""),
 }
@@ -122,7 +122,7 @@ class DjangoExample(Page, unittest.TestCase):
         from django.test import Client
 
         self.assertEqual(GOLDEN, visualci_gallery.render(MANIFEST, **self.views.GALLERY_OPTIONS))
-        with self.settings("/g/acme/web.json"):
+        with self.settings("/g/acme/web/gallery.json"):
             call_command("fetch_gallery")
             self.assertEqual(MANIFEST, json.loads(self.file.read_text(encoding="utf-8")))
             response = Client().get("/screenshots/")
@@ -175,7 +175,7 @@ class FlaskExample(Page, unittest.TestCase):
             response.close()
 
     def test_pages(self):
-        self.configure("/g/acme/web.json")
+        self.configure("/g/acme/web/gallery.json")
         result = self.app.test_cli_runner().invoke(args=["fetch-gallery"])
         self.assertEqual(0, result.exit_code, result.output)
         self.assertEqual(MANIFEST, json.loads(self.file.read_text(encoding="utf-8")))
@@ -223,7 +223,7 @@ class JinjaExample(Page, unittest.TestCase):
         return run, out
 
     def test_builds_the_site(self):
-        run, out = self.build("/g/acme/web.json")
+        run, out = self.build("/g/acme/web/gallery.json")
         self.assertEqual(0, run.returncode, run.stderr)
         options = load("jinja_example", EXAMPLES / "jinja" / "build.py").GALLERY_OPTIONS
         gallery = visualci_gallery.render(MANIFEST, **options)
@@ -253,7 +253,7 @@ class MkDocsExample(unittest.TestCase):
 
     SITE = EXAMPLES / "mkdocs"
 
-    def build(self, manifest: str = "/g/acme/web.json", docs: Path | None = None) -> Path:
+    def build(self, manifest: str = "/g/acme/web/gallery.json", docs: Path | None = None) -> Path:
         from mkdocs.commands.build import build
         from mkdocs.config import load_config
 
@@ -263,7 +263,7 @@ class MkDocsExample(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         out = Path(tmp.name) / "site"
         real = mkdocs_plugin.fetch
-        local = lambda u, **kw: real(u.replace("https://app.visualci.com/g/acme/web.json", url(manifest)), **kw)
+        local = lambda u, **kw: real(u.replace("https://app.visualci.com/g/acme/web/gallery.json", url(manifest)), **kw)
         overrides = {"site_dir": str(out)}
         if docs is not None:
             overrides["docs_dir"] = str(docs)
@@ -337,8 +337,8 @@ class MkDocsExample(unittest.TestCase):
         for text, message in [
             ("title: x", "the block needs manifest: <the gallery manifest's URL>"),
             ("manifest: [", "the block isn't valid YAML"),
-            ("manifest: https://app.visualci.com/g/acme/web.json\nlayout: carousel", "gallery option layout is invalid"),
-            ("manifest: https://app.visualci.com/g/acme/web.json\nheadingLevel: 3", "unexpected keyword argument 'headingLevel'"),
+            ("manifest: https://app.visualci.com/g/acme/web/gallery.json\nlayout: carousel", "gallery option layout is invalid"),
+            ("manifest: https://app.visualci.com/g/acme/web/gallery.json\nheadingLevel: 3", "unexpected keyword argument 'headingLevel'"),
                 ]:
             with self.subTest(text=text):
                 tmp = tempfile.TemporaryDirectory()
@@ -356,7 +356,7 @@ class MkDocsExample(unittest.TestCase):
         for name in ("index.md", "screenshots.md", "app.md", "overview.md"):
             (docs / name).write_text("# Page\n", encoding="utf-8")
         (docs / "tour.md").write_text(
-            "# Tour\n\n```visualci-screenshot\nmanifest: https://app.visualci.com/g/acme/web.json\nscreen: pricing\n```\n",
+            "# Tour\n\n```visualci-screenshot\nmanifest: https://app.visualci.com/g/acme/web/gallery.json\nscreen: pricing\n```\n",
             encoding="utf-8",
         )
         self.assert_build_fails("visualci-screenshot in tour.md: .*the gallery manifest has no screen pricing", docs=docs)
@@ -371,7 +371,7 @@ class MkDocsExample(unittest.TestCase):
         docs = Path(tmp.name)
         for name in ("index.md", "screenshots.md", "app.md", "overview.md"):
             (docs / name).write_text("# Page\n", encoding="utf-8")
-        block = lambda gid, ref: f"```visualci-gallery\nmanifest: https://app.visualci.com/g/acme/web.json\nid: {gid}\n{ref}\n```"
+        block = lambda gid, ref: f"```visualci-gallery\nmanifest: https://app.visualci.com/g/acme/web/gallery.json\nid: {gid}\n{ref}\n```"
         (docs / "tour.md").write_text(f"# Tour\n\n{block('a', 'ref: v2.0.0')}\n\n{block('b', 'ref: null')}\n", encoding="utf-8")
         urls: list[str] = []
 
@@ -381,7 +381,7 @@ class MkDocsExample(unittest.TestCase):
 
         with mock.patch.object(mkdocs_plugin, "fetch", record):
             self.build(docs=docs)
-            self.assertEqual(["https://app.visualci.com/g/acme/web@v2-0-0.json", url("/g/acme/web.json")], sorted(urls, reverse=True))
+            self.assertEqual(["https://app.visualci.com/g/acme/web/gallery@v2-0-0.json", url("/g/acme/web/gallery.json")], sorted(urls, reverse=True))
             (docs / "tour.md").write_text(f"# Tour\n\n{block('a', 'ref: latest')}\n", encoding="utf-8")
             urls.clear()
             self.assert_build_fails("visualci-gallery in tour.md: .*gallery option ref is invalid", docs=docs)
@@ -408,7 +408,7 @@ class MkDocsExample(unittest.TestCase):
         for name in ("index.md", "screenshots.md", "app.md", "overview.md"):
             (docs / name).write_text("# Page\n", encoding="utf-8")
         block = lambda gid, pad: "\n".join(
-            pad + line for line in ["```visualci-gallery", "manifest: https://app.visualci.com/g/acme/web.json", f"id: {gid}", "title: null", "```"]
+            pad + line for line in ["```visualci-gallery", "manifest: https://app.visualci.com/g/acme/web/gallery.json", f"id: {gid}", "title: null", "```"]
         )
         (docs / "tour.md").write_text(
             f"# Tour\n\n!!! note\n\n{block('a', '    ')}\n\n- one\n\n{block('b', '  ')}\n\n- two\n\n"

@@ -12,5 +12,5 @@ server:
 
 # region: settings
 settings:
-  gallery_manifest: https://app.visualci.com/g/acme/web.json
+  gallery_manifest: https://app.visualci.com/g/acme/web/gallery.json
 # endregion: settings

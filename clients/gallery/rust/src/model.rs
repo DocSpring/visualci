@@ -317,7 +317,7 @@ pub struct Versions {
 pub struct Version {
     pub key: String,
     pub label: String,
-    /// The version's own manifest: `…/<project>@<key>.json`.
+    /// The version's own manifest: `…/<project>/gallery@<key>.json`.
     pub manifest: String,
 }
 

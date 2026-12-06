@@ -14,7 +14,7 @@ use axum::response::Html;
 use axum::routing::get;
 use visualci_gallery::{Error, Gallery, Options};
 
-const MANIFEST: &str = "https://app.visualci.com/g/acme/web.json";
+const MANIFEST: &str = "https://app.visualci.com/g/acme/web/gallery.json";
 
 // region: options
 pub fn options() -> Options {

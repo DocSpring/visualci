@@ -11,7 +11,7 @@ an axum app.
 ```rust,no_run
 use visualci_gallery::{Gallery, Options};
 
-// The manifest a build step wrote: a copy of https://app.visualci.com/g/<org>/<project>.json.
+// The manifest a build step wrote: a copy of https://app.visualci.com/g/<org>/<project>/gallery.json.
 let manifest = std::fs::read_to_string("screenshots.json")?;
 let gallery = Gallery::from_json(&manifest, &Options::default().title(None))?;
 println!("{gallery}");
@@ -94,8 +94,8 @@ is empty or `latest`, or a URL that doesn't end in `.json`, is an error.
 ```rust
 use visualci_gallery::{Options, manifest_url};
 
-let url = manifest_url("https://app.visualci.com/g/acme/web.json", Some("v2.0.0"))?;
-assert_eq!(url, "https://app.visualci.com/g/acme/web@v2-0-0.json");
+let url = manifest_url("https://app.visualci.com/g/acme/web/gallery.json", Some("v2.0.0"))?;
+assert_eq!(url, "https://app.visualci.com/g/acme/web/gallery@v2-0-0.json");
 let options = Options::default().versions(true);
 # Ok::<(), visualci_gallery::Error>(())
 ```

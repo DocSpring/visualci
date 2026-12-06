@@ -10,13 +10,13 @@
       "key": "v2-0-0",
       "label": "v2.0.0",
       "released_at": "2026-11-20T09:00:00+00:00",
-      "manifest": "https://app.visualci.com/g/acme/web@v2-0-0.json"
+      "manifest": "https://app.visualci.com/g/acme/web/gallery@v2-0-0.json"
     },
     {
       "key": "v1-0-0",
       "label": "v1.0.0",
       "released_at": "2026-10-02T09:00:00+00:00",
-      "manifest": "https://app.visualci.com/g/acme/web@v1-0-0.json"
+      "manifest": "https://app.visualci.com/g/acme/web/gallery@v1-0-0.json"
     }
   ],
   "groups": [

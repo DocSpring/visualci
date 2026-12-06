@@ -11,7 +11,7 @@ It needs Hugo 0.146 or later, and Go for Hugo Modules. Add the module to your si
 hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.8.0
 ```
 
-A gallery needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/hugo/examples/site), which VisualCI's tests build with `hugo` and check in a browser.
+A gallery needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/hugo/examples/site), which VisualCI's tests build with `hugo` and check in a browser.
 
 ## The module
 
@@ -40,7 +40,7 @@ The first gallery on a page adds the gallery's stylesheet and script before it. 
 title: Screenshots
 ---
 
-{{< visualci-gallery manifest="https://app.visualci.com/g/acme/web.json" />}}
+{{< visualci-gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" />}}
 ```
 
 Use `{{< >}}`, not `{{% %}}`, so Markdown leaves the gallery's HTML alone. Each manifest is read once a build, however many pages show it. The image URLs always serve the approved version, so a changed screenshot shows on your site without a rebuild. A new screenshot, or one whose size changed, shows after the next build.
@@ -56,7 +56,7 @@ title: Tour
 ---
 
 {{< visualci-gallery >}}
-manifest: https://app.visualci.com/g/acme/web.json
+manifest: https://app.visualci.com/g/acme/web/gallery.json
 title: See it in action
 headingLevel: 2
 screens:
@@ -82,7 +82,7 @@ The `visualci-gallery.html` partial takes the page, `manifest` and the options i
 {{/* A band of every screen, linking to the full page: the partial, for a layout. */}}
 {{ partial "visualci-gallery.html" (dict
   "page" .
-  "manifest" "https://app.visualci.com/g/acme/web.json"
+  "manifest" "https://app.visualci.com/g/acme/web/gallery.json"
   "layout" "strip"
   "title" nil
   "seeAll" (dict "href" ("screenshots/" | relURL))
@@ -125,7 +125,7 @@ title: The app
 The gallery follows the site's light and dark toggle.
 
 {{< visualci-gallery >}}
-manifest: https://app.visualci.com/g/acme/web.json
+manifest: https://app.visualci.com/g/acme/web/gallery.json
 title: null
 themeSwitch: false
 {{< /visualci-gallery >}}

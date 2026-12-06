@@ -21,7 +21,7 @@ describe("Gallery", () => {
       const html = await container.renderToString(Gallery, {
         props: {
           ...JSON.parse(readFileSync(join(dir, "options.json"), "utf8")),
-          manifest: "https://app.visualci.com/g/acme/web.json",
+          manifest: "https://app.visualci.com/g/acme/web/gallery.json",
           fetch: serve(readFileSync(join(dir, "manifest.json"), "utf8")),
         },
       });
@@ -33,16 +33,18 @@ describe("Gallery", () => {
     const container = await AstroContainer.create();
     await expect(
       container.renderToString(Gallery, {
-        props: { manifest: "https://app.visualci.com/g/acme/web.json", attempts: 1, fetch: serve("", 503) },
+        props: { manifest: "https://app.visualci.com/g/acme/web/gallery.json", attempts: 1, fetch: serve("", 503) },
       }),
-    ).rejects.toThrow("The screenshots gallery couldn't read https://app.visualci.com/g/acme/web.json: HTTP 503");
+    ).rejects.toThrow(
+      "The screenshots gallery couldn't read https://app.visualci.com/g/acme/web/gallery.json: HTTP 503",
+    );
   });
 
   it("fails when the manifest has nothing to show", async () => {
     const container = await AstroContainer.create();
     await expect(
       container.renderToString(Gallery, {
-        props: { manifest: "https://app.visualci.com/g/acme/web.json", fetch: serve('{"groups":[]}') },
+        props: { manifest: "https://app.visualci.com/g/acme/web/gallery.json", fetch: serve('{"groups":[]}') },
       }),
     ).rejects.toThrow(/can't show/);
   });

@@ -24,8 +24,8 @@ Thread.new do
     path = client.gets.to_s.split[1]
     while (line = client.gets) && line != "\r\n"; end
     status, body = case path
-                   when '/g/acme/web.json' then ['200 OK', File.read(FIXTURE)]
-                   when '/g/acme/empty.json' then ['200 OK', '{"groups": []}']
+                   when '/g/acme/web/gallery.json' then ['200 OK', File.read(FIXTURE)]
+                   when '/g/acme/empty/gallery.json' then ['200 OK', '{"groups": []}']
                    else ['503 Service Unavailable', 'down']
                    end
     client.write("HTTP/1.1 #{status}\r\nContent-Type: application/json\r\nContent-Length: #{body.bytesize}\r\n" \
