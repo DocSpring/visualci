@@ -10,7 +10,7 @@
 //!   that stops qualifying uses the plan's credits from then on, with a notice on the billing page and an email.
 //!
 //! GitHub's `repository` webhook applies a change at once ([`visibility_changed`]), and every linked project is
-//! checked again once a day, in an hour of its own so the checks spread over the day ([`recheck_due`], from the
+//! checked again once a day, in an hour of its own so the checks spread over the day ([`due_now`], from the
 //! hourly sync). When GitHub doesn't answer, nothing changes. Self-managed GitLab instances follow with sc-8634.
 
 use std::sync::LazyLock;
@@ -637,32 +637,28 @@ pub async fn visibility_changed(
 /// Projects checked once a day: the hour (UTC) a project is due in, from its id, so the checks spread over the day.
 const HOURS: i64 = 24;
 
-/// The hourly sync's part: check the projects due now (linked to a repository, or still marked open source or
-/// public, in this hour's share and not checked in the last hour, or not checked for over a day). Returns how many
-/// were made private or stopped being open source.
+/// The projects due for their daily check now (linked to a repository, or still marked open source or public, in this
+/// hour's share and not checked in the last hour, or not checked for over a day), longest unchecked first. The hourly
+/// sync checks them with [`refresh`] (`sync::recheck_due`).
 ///
 /// # Errors
 /// On a database error.
-pub async fn recheck_due(app: &GithubApp) -> laravel::Result<usize> {
+pub async fn due_now() -> laravel::Result<Vec<i64>> {
     let hour = laravel::now().timestamp().as_second().div_euclid(3600).rem_euclid(HOURS);
     let (day, share) = (HOURS + 1, HOURS);
-    let due: Vec<i64> = db::query!(
+    db::query!(
         "SELECT id FROM projects WHERE (forge = 'github' OR forge IS NULL) AND deleted_at IS NULL \
            AND (repository_url IS NOT NULL OR open_source OR repository_public) \
            AND (repository_checked_at IS NULL \
              OR repository_checked_at < now() - make_interval(hours => {day}::int) \
-             OR (id % {share} = {hour} AND repository_checked_at < now() - interval '1 hour'))"
+             OR (id % {share} = {hour} AND repository_checked_at < now() - interval '1 hour')) \
+         ORDER BY repository_checked_at NULLS FIRST, id"
     )
     .select()
     .await?
     .iter()
     .map(|r| r.try_get("id"))
-    .collect::<Result<_, _>>()?;
-    let mut changed = 0;
-    for id in due {
-        changed += usize::from(refresh(app, id).await?);
-    }
-    Ok(changed)
+    .collect::<Result<_, _>>()
 }
 
 #[cfg(test)]

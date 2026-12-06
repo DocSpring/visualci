@@ -11,9 +11,13 @@
 //! Nothing changes unless GitHub answered for every repository. When its rate limit runs low the run stops and the
 //! next one picks up; that isn't a failure. `VISUALCI_FORGE_SYNC_HEARTBEAT` fails when GitHub or the database can't
 //! answer, and when the App isn't configured. Each linked repository's visibility and licence are checked once a day per project
-//! (`open_source::recheck_due`). Branches deleted without a pull request (GitHub doesn't send that event:
+//! ([`recheck_due`]). Branches deleted without a pull request (GitHub doesn't send that event:
 //! the App has no Contents permission) are found by asking about each branch with builds waiting for review, once a
-//! day, and closed through `BranchClosed` ([`close_deleted_branches`], sc-8797). Self-managed GitLab follows (sc-8634).
+//! day, and closed through `BranchClosed` ([`close_deleted_branches`], sc-8797). Those two can wait: a run starts no more
+//! of them after [`SPARE_UNTIL`], so it ends within its timeout, and the next run carries on (VISUALCI-PROD-SERVER-B).
+//! Each step logs how long it took. Self-managed GitLab follows (sc-8634).
+
+use std::time::{Duration, Instant};
 
 use laravel::db;
 use laravel::queue::{Queueable, job};
@@ -41,11 +45,21 @@ pub struct Synced {
     pub deferred: bool,
 }
 
+/// How far into a run the work that can wait for the next one (each project's daily licence check, the deleted-branch
+/// check) may still start: the job's timeout is a minute, and a GitHub call already started may take a few seconds.
+pub const SPARE_UNTIL: Duration = Duration::from_secs(40);
+
+/// Log that a step of the run finished, and how long it took.
+fn took(step: &'static str, since: Instant) {
+    tracing::info!(step, ms = u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX), "forge sync step");
+}
+
 /// Run the sync for GitHub.
 ///
 /// # Errors
 /// When GitHub can't answer for some repository (other than a low rate limit), or on a database error.
 pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
+    let run = Instant::now();
     // Everyone is rechecked below: whoever a webhook queued before now needn't wait for their own run
     let started: Option<String> = db::query!("SELECT now()::text").scalar().await?;
     let unseen = match backfill_ids(app).await {
@@ -53,11 +67,15 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
         Err(e) if github_app::rate_limited(&e) => return Ok(Synced { deferred: true, ..Synced::default() }),
         Err(e) => return Err(e),
     };
+    took("backfill_ids", run);
+    let step = Instant::now();
     let reach = match webhooks::reach(app).await {
         Ok(reach) => reach,
         Err(e) if github_app::rate_limited(&e) => return Ok(Synced { deferred: true, ..Synced::default() }),
         Err(e) => return Err(e),
     };
+    took("reach", step);
+    let step = Instant::now();
     let people: Vec<i64> = db::query!("SELECT DISTINCT user_id FROM identities WHERE forge = 'github' AND site = ''")
         .select()
         .await?
@@ -68,18 +86,42 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
     let changed = webhooks::apply_reach(&reach, &people).await?;
     db::query!("DELETE FROM access_rechecks WHERE queued_at <= {started}::timestamptz").delete().await?;
     let unlinked = recheck_links(&reach, &unseen).await?;
+    took("apply_reach", step);
+    let spare_until = run + SPARE_UNTIL;
+    let step = Instant::now();
     // Each linked repository's visibility and licence, once a day per project, in an hour of its own
-    let open_source = match super::open_source::recheck_due(app).await {
+    let open_source = match recheck_due(app, spare_until).await {
         Ok(n) => n,
         Err(e) if github_app::rate_limited(&e) => 0,
         Err(e) => return Err(e),
     };
-    let branches_closed = match close_deleted_branches(app, 500).await {
+    took("recheck_due", step);
+    let step = Instant::now();
+    let branches_closed = match close_deleted_branches(app, 500, spare_until).await {
         Ok(n) => n,
         Err(e) if github_app::rate_limited(&e) => 0,
         Err(e) => return Err(e),
     };
+    took("close_deleted_branches", step);
     Ok(Synced { people: people.len(), changed, renamed, unlinked, open_source, branches_closed, deferred: false })
+}
+
+/// Check the projects due for their daily check ([`super::open_source::due_now`]), longest unchecked first, starting
+/// none after `until`: the rest stay due for the next run. Returns how many were made private or stopped being open
+/// source.
+///
+/// # Errors
+/// On a database error.
+pub async fn recheck_due(app: &GithubApp, until: Instant) -> laravel::Result<usize> {
+    let mut changed = 0;
+    for id in super::open_source::due_now().await? {
+        if Instant::now() >= until {
+            tracing::info!("forge sync: out of time for the daily repository checks; the next run carries on");
+            break;
+        }
+        changed += usize::from(super::open_source::refresh(app, id).await?);
+    }
+    Ok(changed)
 }
 
 /// Give links without GitHub's repository ID their ID. Returns the projects whose repository the App can't see.
@@ -197,26 +239,35 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
 }
 
 /// Ask GitHub about up to `limit` branches with CI builds waiting for review (not a fork's, not asked in the last
-/// day), and close the ones that are gone through `BranchClosed { why: "branch_deleted" }`, which the domain handles.
+/// day), longest unasked first, starting none after `until`, and close the ones that are gone through
+/// `BranchClosed { why: "branch_deleted" }`, which the domain handles. Each repository is asked about once per run,
+/// then each of its branches. A branch GitHub couldn't answer for is asked about again the next day, not every hour.
 /// Returns how many were gone.
 ///
 /// # Errors
-/// When GitHub's rate limit is low, or on a database error; one branch GitHub can't answer for is skipped.
-pub async fn close_deleted_branches(app: &GithubApp, limit: i64) -> laravel::Result<usize> {
+/// When GitHub's rate limit is low, or on a database error.
+pub async fn close_deleted_branches(app: &GithubApp, limit: i64, until: Instant) -> laravel::Result<usize> {
     let rows = db::query!(
-        "SELECT DISTINCT b.project_id, b.branch, p.repository_id, p.repository_url, p.forge_installation \
+        "SELECT b.project_id, b.branch, p.repository_id, p.repository_url, p.forge_installation \
          FROM builds b JOIN projects p ON p.id = b.project_id \
          LEFT JOIN branch_checks c ON c.project_id = b.project_id AND c.branch = b.branch \
          WHERE b.review_state = 'pending' AND b.mode = 'ci' AND b.branch <> '' AND position(':' in b.branch) = 0 \
            AND p.forge = 'github' AND p.forge_installation IS NOT NULL AND p.deleted_at IS NULL \
            AND (c.checked_at IS NULL OR c.checked_at < now() - interval '1 day') \
-         ORDER BY b.project_id, b.branch LIMIT {limit}"
+         GROUP BY b.project_id, b.branch, p.repository_id, p.repository_url, p.forge_installation, c.checked_at \
+         ORDER BY c.checked_at NULLS FIRST, b.project_id, b.branch LIMIT {limit}"
     )
     .select()
     .await?;
     let mut closed = 0;
     let mut tokens: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    // Whether the installation sees each repository, asked once per run
+    let mut seen: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
     for r in rows {
+        if Instant::now() >= until {
+            tracing::info!("forge sync: out of time for the deleted-branch check; the next run carries on");
+            break;
+        }
         let (project_id, branch, installation): (i64, String, String) =
             (r.try_get("project_id")?, r.try_get("branch")?, r.try_get("forge_installation")?);
         let (repository_id, url): (Option<String>, Option<String>) =
@@ -231,7 +282,33 @@ pub async fn close_deleted_branches(app: &GithubApp, limit: i64) -> laravel::Res
         };
         // By GitHub's ID when known, so a renamed repository or organization is still found
         let Some(path) = github_app::linked_repo_api(repository_id.as_deref(), url.as_deref()) else { continue };
-        match github_app::branch_exists(&token, &path, &branch).await {
+        let exists = async {
+            let visible = match seen.get(&path) {
+                Some(v) => *v,
+                None => {
+                    let v = github_app::get(&token, &path).await?.is_some();
+                    seen.insert(path.clone(), v);
+                    v
+                }
+            };
+            if !visible {
+                return Ok(None);
+            }
+            let encoded: String = branch
+                .bytes()
+                .map(|b| {
+                    if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                        (b as char).to_string()
+                    } else {
+                        format!("%{b:02X}")
+                    }
+                })
+                .collect();
+            Ok::<_, laravel::Error>(Some(
+                github_app::get(&token, &format!("{path}/branches/{encoded}")).await?.is_some(),
+            ))
+        };
+        match exists.await {
             Ok(Some(false)) => {
                 super::events::BranchClosed { project_id, branch: branch.clone(), why: "branch_deleted".into() }
                     .dispatch()
@@ -240,10 +317,7 @@ pub async fn close_deleted_branches(app: &GithubApp, limit: i64) -> laravel::Res
             }
             Ok(_) => {}
             Err(e) if github_app::rate_limited(&e) => return Err(e),
-            Err(e) => {
-                tracing::warn!(error = %e, repo = path, branch, "asking whether a branch exists");
-                continue;
-            }
+            Err(e) => tracing::warn!(error = %e, repo = path, branch, "asking whether a branch exists"),
         }
         db::query!(
             "INSERT INTO branch_checks (project_id, branch, checked_at) VALUES ({project_id}, {branch}, now()) \

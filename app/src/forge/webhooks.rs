@@ -1181,13 +1181,15 @@ pub struct Link {
 }
 
 /// List every linked repository's collaborators once: one installation token per installation, each repository's
-/// path looked up by GitHub's ID so a rename can't mislead it. A repository the installation can't see any more, or
-/// whose collaborators it can't list (403 or 404), gives nobody anything.
+/// path looked up by GitHub's ID so a rename can't mislead it, [`REACH_CALLS`] repositories at a time (one after another,
+/// 148 calls took the hourly sync past its minute: VISUALCI-PROD-SERVER-B). A repository the installation can't see
+/// any more, or whose collaborators it can't list (403 or 404), gives nobody anything.
 ///
 /// # Errors
 /// When GitHub can't answer for some repository (a partial answer would drop people), when its rate limit is low, or
 /// on a database error.
 pub async fn reach(app: &GithubApp) -> laravel::Result<Reach> {
+    use futures_util::{StreamExt, TryStreamExt};
     // Each link's URL as it is before GitHub is asked, so the sync only replaces a URL nothing changed meanwhile
     let rows = db::query!(
         "SELECT id, repository_id, forge_installation, repository_url FROM projects \
@@ -1198,34 +1200,42 @@ pub async fn reach(app: &GithubApp) -> laravel::Result<Reach> {
     .await?;
     let mut tokens: HashMap<String, String> = HashMap::new();
     let mut reach = Reach::default();
-    let mut asked = HashSet::new();
+    let mut asks = Vec::new();
     for r in rows {
         let (repository_id, installation): (String, String) =
             (r.try_get("repository_id")?, r.try_get("forge_installation")?);
+        let url = r.try_get("repository_url")?;
         reach.links.push(Link {
             project_id: r.try_get("id")?,
             repository_id: repository_id.clone(),
             installation: installation.clone(),
-            url: r.try_get("repository_url")?,
+            url,
         });
-        if !asked.insert((repository_id.clone(), installation.clone())) {
+        if asks.iter().any(|(r, i, _)| *r == repository_id && *i == installation) {
             continue;
         }
-        let token = match tokens.get(&installation) {
-            Some(t) => t.clone(),
-            None => {
-                let t = github_app::installation_token(app, &installation).await?;
-                tokens.insert(installation.clone(), t.clone());
-                t
-            }
-        };
-        let Some(path) = github_app::repository_path(&token, &repository_id).await? else { continue };
-        let Some(repository) = Repository::parse(&path) else { continue };
-        let repository = repository.with_id(Some(repository_id.clone()));
+        if !tokens.contains_key(&installation) {
+            tokens.insert(installation.clone(), github_app::installation_token(app, &installation).await?);
+        }
+        asks.push((repository_id, installation.clone(), tokens[&installation].clone()));
+    }
+    // Each repository's path and collaborators, in the order asked
+    let answers: Vec<_> =
+        futures_util::stream::iter(asks.into_iter().map(|(repository_id, installation, token)| async move {
+            let Some(path) = github_app::repository_path(&token, &repository_id).await? else { return Ok(None) };
+            let Some(repository) = Repository::parse(&path) else { return Ok(None) };
+            let repository = repository.with_id(Some(repository_id.clone()));
+            let collaborators = github_app::collaborators(&token, &repository.github_api_path()).await?;
+            Ok::<_, laravel::Error>(Some((repository_id, installation, path, repository, collaborators)))
+        }))
+        .buffered(REACH_CALLS)
+        .try_collect()
+        .await?;
+    for (repository_id, installation, path, repository, collaborators) in answers.into_iter().flatten() {
         // A repository this installation can read the name of but not the collaborators (a public one transferred to
         // an account it doesn't cover) is unseen: its links are unlinked, and its new path isn't followed, so no
         // project is pointed at an owner its installation doesn't cover
-        let Some(collaborators) = github_app::collaborators(&token, &repository.github_api_path()).await? else {
+        let Some(collaborators) = collaborators else {
             tracing::info!(repository_id, installation, "the installation can't list its collaborators: unseen");
             continue;
         };
@@ -1238,6 +1248,10 @@ pub async fn reach(app: &GithubApp) -> laravel::Result<Reach> {
     }
     Ok(reach)
 }
+
+/// How many repositories [`reach`] asks GitHub about at once: well inside its secondary rate limit on concurrent
+/// requests.
+const REACH_CALLS: usize = 6;
 
 /// GitHub user IDs of these people, where they have one.
 async fn github_ids(user_ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
