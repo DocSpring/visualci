@@ -75,7 +75,7 @@ type Made = Option<(Vec<u8>, u32, u32)>;
 /// # Errors
 /// When the bytes aren't an image (or one the decoder's limits refuse), or the encoder fails.
 pub fn make(bytes: &[u8]) -> Result<Made, String> {
-    use visualci_core::image_hash::Rows;
+    use visualci_core::image_hash::{Rows, RowsFailed, lock_whole_decodes};
 
     // A small narrow shot is small enough already, and a narrow JPEG or WebP is lossy already: a second lossy copy at
     // the same size would only look worse. Found out from the header, before decoding anything.
@@ -83,6 +83,8 @@ pub fn make(bytes: &[u8]) -> Result<Made, String> {
         image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     let png = reader.format() == Some(image::ImageFormat::Png);
     let streams = Rows::streams(bytes);
+    // A file that won't stream is decoded whole: one of those at a time in the process, with the fingerprints'.
+    let whole = (!streams).then(lock_whole_decodes);
     let (width, height) = if streams {
         let rows = Rows::open(bytes).map_err(|e| e.to_string())?;
         (rows.width(), rows.height())
@@ -105,8 +107,20 @@ pub fn make(bytes: &[u8]) -> Result<Made, String> {
         return Ok(None);
     }
     let mut rows = Rows::open(bytes).map_err(|e| e.to_string())?;
-    let small = area_scale(&mut rows, out_w, out_h)?;
-    drop(rows);
+    let small = match area_scale(&mut rows, out_w, out_h) {
+        Ok(small) => small,
+        // The streaming decoder gave up part-way: decode it whole, as the fingerprints do, for the image crate's own
+        // answer, within the same cap as any whole decode.
+        Err(RowsFailed) => {
+            drop(rows);
+            if u64::from(width) * u64::from(height) > MAX_WHOLE_PIXELS {
+                return Ok(None);
+            }
+            let _whole = whole.unwrap_or_else(lock_whole_decodes);
+            let mut rows = Rows::decoded(bytes).map_err(|e| e.to_string())?;
+            area_scale(&mut rows, out_w, out_h).map_err(|_| "the image data is damaged".to_string())?
+        }
+    };
     let webp = webp::Encoder::from_rgba(&small, out_w, out_h)
         .encode_simple(false, QUALITY)
         .map_err(|e| format!("WebP encoding: {e:?}"))?;
@@ -123,7 +137,11 @@ const fn worth(webp: usize, original: usize) -> bool {
 
 /// Shrink an image read a row at a time to `out_w` x `out_h` RGBA pixels, each the average of the source area it
 /// covers (a box filter with fractional edges). Holds one row of sums per output row being filled, and the output.
-fn area_scale(rows: &mut visualci_core::image_hash::Rows<'_>, out_w: u32, out_h: u32) -> Result<Vec<u8>, String> {
+fn area_scale(
+    rows: &mut visualci_core::image_hash::Rows<'_>,
+    out_w: u32,
+    out_h: u32,
+) -> Result<Vec<u8>, visualci_core::image_hash::RowsFailed> {
     let (src_w, src_h) = (rows.width() as usize, rows.height() as usize);
     let (out_w, out_h) = (out_w as usize, out_h as usize);
     let sx = src_w as f64 / out_w as f64;
@@ -143,7 +161,7 @@ fn area_scale(rows: &mut visualci_core::image_hash::Rows<'_>, out_w: u32, out_h:
     let mut sums = vec![0f32; out_w * 4];
     let mut next_out = 0usize;
     for y in 0..src_h {
-        let row = rows.next_row().map_err(|_| "the image ends early".to_string())?;
+        let row = rows.next_row()?;
         for (i, cols) in columns.iter().enumerate() {
             let px = &mut line[i * 4..i * 4 + 4];
             px.fill(0.0);
@@ -176,7 +194,7 @@ fn area_scale(rows: &mut visualci_core::image_hash::Rows<'_>, out_w: u32, out_h:
             }
         }
     }
-    rows.finish().map_err(|_| "the image data is damaged".to_string())?;
+    rows.finish()?;
     Ok(out)
 }
 
