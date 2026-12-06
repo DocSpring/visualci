@@ -24,8 +24,8 @@ pub struct Grant {
 /// it and/or modify it under the terms of the GNU [Lesser|Affero] General Public License [as published by the Free
 /// Software Foundation], [either] version N of the License[, or (at your option) any later version]", or "... version
 /// N as published by the Free Software Foundation". Only above the licence's own text when the file goes on with it
-/// (its appendix's sample notice grants nothing). `None` when there's none, two that differ, or the notice reserves
-/// rights or says "proprietary" (a bundled library's notice, quoted in a proprietary project's licence).
+/// (its appendix's sample notice grants nothing), and only in the notice's first [`OPENING`] words. `None` when
+/// there's none or two that differ.
 #[must_use]
 pub fn grant(text: &str) -> Option<Grant> {
     static GRANT: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -37,11 +37,8 @@ pub fn grant(text: &str) -> Option<Grant> {
     // Above a GNU licence's own text, if the file has one: its appendix's sample notice grants nothing.
     let mut words = words(text);
     words.truncate(find(&words, &START, 0).unwrap_or(words.len()));
-    // A notice that reserves rights, or calls the project proprietary, quotes a grant for something else (a bundled
-    // library's notice).
-    if find(&words, &["all", "rights", "reserved"], 0).is_some() || words.iter().any(|w| w == "proprietary") {
-        return None;
-    }
+    // A project's own notice opens its file: a grant further down quotes a bundled library's notice.
+    words.truncate(OPENING);
     let words = words.join(" ");
     let mut found: Option<Grant> = None;
     for c in GRANT.captures_iter(&words) {
@@ -62,6 +59,11 @@ pub fn grant(text: &str) -> Option<Grant> {
     }
     found
 }
+
+/// How far into a notice its grant may start: a project's own FSF notice is its opening paragraph (openhtmltopdf's
+/// starts at its 40th word), while a bundled library's notice quoted in another project's licence comes after that
+/// project's own terms. A grant that starts within it may run past it.
+const OPENING: usize = 160;
 
 /// Where a GNU licence's text starts, after its title: "Everyone is permitted to copy and distribute verbatim copies".
 /// Its terms start at the first section, "0." after it: the copyright line, the FSF's address and the preamble differ
@@ -185,14 +187,16 @@ mod tests {
     #[test]
     fn the_fsf_wordings_name_their_licences() {
         let notice = |s: &str| format!("This program is free software: you can redistribute it and/or modify it {s}.");
-        // A bundled library's own notice, quoted in a proprietary project's licence, isn't the project's grant.
+        // A bundled library's own notice, quoted after a proprietary project's terms, isn't the project's grant.
+        let terms = "Acme Viewer may be used only by licensees of Acme under their agreement with Acme. ".repeat(10);
+        let libfoo = "libfoo is free software; you can redistribute it and/or modify it under the terms of the GNU \
+            Lesser General Public License as published by the Free Software Foundation; either version 2.1 of the \
+            License, or (at your option) any later version.";
+        assert_eq!(grant(&format!("Copyright Acme. All rights reserved.\n\n{terms}\n\n{libfoo}")), None);
+        // A project's own notice may have its rights reserved in its copyright line.
         assert_eq!(
-            grant(
-                "Copyright Acme. All rights reserved.\n\nlibfoo is free software; you can redistribute it and/or \
-                 modify it under the terms of the GNU Lesser General Public License as published by the Free \
-                 Software Foundation; either version 2.1 of the License, or (at your option) any later version."
-            ),
-            None
+            grant(&format!("Copyright (C) 2005 Foo Ltd. All rights reserved.\n\n{libfoo}")).map(|g| g.id).as_deref(),
+            Some("LGPL-2.1-or-later")
         );
         // Someone else's code under a GNU licence, or a negation, isn't the FSF's grant.
         assert_eq!(
