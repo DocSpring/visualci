@@ -436,10 +436,10 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
         TEST,
         &token,
         "set_credit_override",
-        json!({ "org": "acme", "credits": 3_000_000, "reason": "the open source sponsorship" }),
+        json!({ "org": "acme", "reason": "the open source sponsorship" }),
     )
     .await;
-    assert!(err, "credits without until");
+    assert!(err, "neither credits nor clear");
     let (err, raised) = call(
         &app,
         TEST,

@@ -27,8 +27,8 @@ async fn seeded() -> laravel::Result<()> {
     let side = Organization::query().filter(Organization::slug.eq("side-project")).first().await?.expect("side");
     let ov = app::domain::credit_overrides::of(side.id).await?.expect("the seeded override");
     assert_eq!(
-        (ov.credits, ov.until.to_string(), ov.label.as_str()),
-        (3_000_000, "2027-06-01".into(), "Open source sponsorship")
+        (ov.credits, ov.until.map(|d| d.to_string()), ov.label.as_str()),
+        (3_000_000, Some("2027-06-01".into()), "Open source sponsorship")
     );
     let builds = Build::query().order_by(Build::id.asc()).get().await?;
     assert!(builds.len() >= 7, "{} builds", builds.len());

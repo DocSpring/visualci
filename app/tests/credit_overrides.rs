@@ -1,4 +1,4 @@
-//! Credit overrides: staff raise an organization's monthly credits until a date, with an audit row; the usage answer
+//! Credit overrides: staff raise an organization's monthly credits until a date or with no end date, with an audit row; the usage answer
 //! and the allowance follow it; once it ends the organization is back on its plan's allowance; its admins are
 //! emailed once a week before it ends; and `org:set-credits` refuses what it should.
 
@@ -19,7 +19,7 @@ fn days(n: i64) -> Date {
 }
 
 fn change<'a>(org: &'a str, credits: i64, until: Date, reason: &'a str) -> Change<'a> {
-    Change { org, credits, until, label: Some("Open source sponsorship"), reason }
+    Change { org, credits, until: Some(until), label: Some("Open source sponsorship"), reason }
 }
 
 async fn staff() -> laravel::Result<User> {
@@ -90,6 +90,42 @@ async fn staff_raise_the_allowance_with_an_audit_row(_app: Application) -> larav
     );
     assert!(credits::usage(&org).await?.get("credit_override").is_none());
     assert!(credits::out_of_credits(&org).await?, "back on Free's 25,000 with 100,000 used");
+    Ok(())
+}
+
+/// Nathan, 6 Dec 2026: a raise may have no end date. It lasts until staff change it: no reminder, and no end date on
+/// the billing page.
+#[laravel::test]
+async fn a_raise_with_no_end_date_lasts_until_staff_change_it(app: Application) -> laravel::Result<()> {
+    let org = fixtures::organization("acme").await?;
+    let admin =
+        create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    fixtures::member(&org, &admin, "admin").await?;
+    let open = Change {
+        org: "acme",
+        credits: 3_000_000,
+        until: None,
+        label: Some("Open source sponsorship"),
+        reason: "big open source project, no end date",
+    };
+    let answer = credit_overrides::set(open, Actor::Console).await?.expect("set");
+    assert_eq!(answer["override"]["until"], serde_json::Value::Null, "{answer}");
+    let usage = credits::usage(&org).await?;
+    assert_eq!(usage["included_credits"], 3_000_000);
+    assert_eq!(usage["credit_override"]["until"], serde_json::Value::Null, "{usage}");
+    let live = credit_overrides::live(org.id).await?.expect("it applies");
+    assert!(live.applies_on(days(3650)), "still in ten years");
+    app.command("credits:override-reminders").await.assert_successful().assert_output_contains("queued 0 emails");
+
+    // The console sets one without --until too.
+    app.command("org:set-credits --org acme --credits 4000000 --reason \"raised again, still open-ended\"")
+        .await
+        .assert_successful()
+        .assert_output_contains("acme: 4000000 credits a month with no end date");
+    app.command("org:set-credits --org acme --reason \"no credits given\"")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("--credits");
     Ok(())
 }
 

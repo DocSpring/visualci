@@ -8,4 +8,10 @@ describe('a credit override on the billing page', () => {
       'Open source sponsorship: 3,000,000 a month until 1 Jun 2027, then 25,000.',
     )
   })
+
+  it('says no end date when it has none', () => {
+    expect(overrideLine({ credits: 3_000_000, until: null, label: 'Open source sponsorship' }, 25_000)).toBe(
+      'Open source sponsorship: 3,000,000 a month.',
+    )
+  })
 })

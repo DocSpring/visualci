@@ -10,7 +10,7 @@
 //!   organization here, [`crate::auth::Via::Admin`]).
 //! - A few writes, each with a required `reason`: set an organization's plan, mark feedback handled, re-run a stuck
 //!   build, retry or dismiss a failed email, withdraw a project's open source pool, raise an organization's monthly
-//!   credits until a date (`set_credit_override`), restore a deleted project before its purge (`restore_project`).
+//!   credits, until a date or with no end date (`set_credit_override`), restore a deleted project before its purge (`restore_project`).
 //!   Nothing deletes data or moves money.
 //! - Every call writes a row to `admin_audit`: the user, the OAuth app and agent, the tool, its arguments, the reason
 //!   and whether it worked.
@@ -198,7 +198,8 @@ pub struct CreditOverrideArgs {
     /// Credits a month while it applies: more than the plan's allowance (25,000 on Free, 1,000,000 on Team).
     #[serde(default)]
     pub credits: Option<i64>,
-    /// The last day it applies, `YYYY-MM-DD` (UTC), after today. The admins are emailed a week before.
+    /// The last day it applies, `YYYY-MM-DD` (UTC), after today. The admins are emailed a week before. Left out: no end
+    /// date, so it lasts until staff change or clear it, with no reminder.
     #[serde(default)]
     pub until: Option<String>,
     /// What the billing page shows, such as `Open source sponsorship` (at most 60 characters; `Raised by VisualCI`
@@ -676,7 +677,7 @@ impl VisualCiAdmin {
     }
 
     #[tool(
-        description = "Raise an organization's monthly credits until a date (credits, until, label), for example for a big open source project beyond the standard pool; or end that now (clear: true). It falls back to the plan's allowance after `until`, and the admins are emailed a week before. Recorded with the old and new allowance. Needs a reason.",
+        description = "Raise an organization's monthly credits (credits, label), for example for a big open source project beyond the standard pool: until a date (until, for a temporary raise: it falls back to the plan's allowance after it, and the admins are emailed a week before), or with no end date (leave until out: it lasts until staff change it); or end it now (clear: true). Recorded with the old and new allowance. Needs a reason.",
         annotations(
             title = "Set a credit override",
             read_only_hint = false,
@@ -696,14 +697,18 @@ impl VisualCiAdmin {
         };
         let outcome = match (a.clear, a.credits, a.until.as_deref()) {
             (true, None, None) => credit_overrides::clear(&a.org, &a.reason, Actor::Staff(&user)).await,
-            (false, Some(credits), Some(until)) => {
-                let Ok(until) = until.trim().parse::<laravel::time::civil::Date>() else {
-                    return Ok(tool_error(format!("until must be a date, YYYY-MM-DD, not {until:?}")));
+            (false, Some(credits), until) => {
+                let until = match until.map(|u| (u, u.trim().parse::<laravel::time::civil::Date>())) {
+                    None => None,
+                    Some((_, Ok(date))) => Some(date),
+                    Some((u, Err(_))) => {
+                        return Ok(tool_error(format!("until must be a date, YYYY-MM-DD, not {u:?}")));
+                    }
                 };
                 let change = Change { org: &a.org, credits, until, label: a.label.as_deref(), reason: &a.reason };
                 credit_overrides::set(change, Actor::Staff(&user)).await
             }
-            _ => return Ok(tool_error("give credits and until, or clear: true alone")),
+            _ => return Ok(tool_error("give credits (and until for a temporary raise), or clear: true alone")),
         };
         match outcome.map_err(internal)? {
             Ok(answer) => Ok(structured(answer)),

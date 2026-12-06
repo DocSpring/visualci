@@ -213,9 +213,9 @@ Run in a web pod (`visualci-app <command>`):
 
 - `retention:prune`, `groups:check`, `demo:reset`: what the scheduler runs daily, now.
 - `blobs:check`: confirm every blob a snapshot needs (source files, page images, diff overlays) is in the store. Read-only, one request per blob; it lists the first 20 missing and fails if any are.
-- `org:set-credits --org <slug> --credits <n> --until <YYYY-MM-DD> [--label "<what the billing page shows>"]
-  --reason "<why>"`: raise an organization's monthly credits until that day (UTC, inclusive); `--clear --reason` ends
-  it now. Recorded in `credit_override_audit` as `console`.
+- `org:set-credits --org <slug> --credits <n> [--until <YYYY-MM-DD>] [--label "<what the billing page shows>"]
+  --reason "<why>"`: raise an organization's monthly credits until that day (UTC, inclusive), or with no end date when
+  `--until` is left out (until staff change it); `--clear --reason` ends it now. Recorded in `credit_override_audit` as `console`.
 - `credits:override-reminders`: what the scheduler runs daily, now.
 - `screenshots:seed`: fills an empty database with the fixed dataset VisualCI's own screenshots are taken against (CI and development).
 
