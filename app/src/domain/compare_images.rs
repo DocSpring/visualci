@@ -128,10 +128,13 @@ pub(super) async fn fill_image_fingerprints(
 
 /// Snapshots compared at once, so a build whose files mostly changed isn't one storage round trip after another: a
 /// build of 3,957 screenshots, 2,574 of them changed, compared about 1.8 a second, each waiting on its two downloads
-/// and its overlay's upload (mantine #7, 6 Dec 2026: 36 minutes, at a fifteenth of a CPU).
-pub const COMPARES_AT_ONCE: usize = 8;
+/// and its overlay's upload (mantine #7, 6 Dec 2026: 36 minutes, at a fifteenth of a CPU). Each holds a database
+/// connection at times: with the run's own queries and its lock's renewal, this leaves room in a pool of 10.
+pub const COMPARES_AT_ONCE: usize = 6;
 /// The most of the compared files' bytes held at once: a comparison holds both files and its overlay (both counted
-/// twice, for the overlay), and a file larger than this is compared alone.
+/// twice, for the overlay), and a file larger than this is compared alone. A diff streams its files' rows rather than
+/// decoding them whole (`tests/compare_memory.rs`: a 1280 x 12000 page, 58 MiB decoded, peaks near 1 MiB beside its
+/// files), so this counts files, not pixels.
 pub const COMPARE_BUDGET_BYTES: u64 = 96 * 1024 * 1024;
 /// The budget is counted in KiB, a semaphore's permits being a `u32`.
 const BUDGET_KIB: u32 = (COMPARE_BUDGET_BYTES / 1024) as u32;
@@ -141,7 +144,7 @@ const DOCUMENT_KIB: u32 = 8 * 1024;
 type Key = (String, String);
 
 /// What comparing a snapshot of this kind holds, in KiB of the budget, its file and its base's this many bytes.
-fn cost_of(kind: &str, head: i64, base: i64) -> u32 {
+pub fn cost_of(kind: &str, head: i64, base: i64) -> u32 {
     if kind == "document" {
         return DOCUMENT_KIB;
     }
@@ -157,7 +160,7 @@ pub(super) struct Running<'a> {
 }
 
 impl<'a> Running<'a> {
-    /// Ready to compare these snapshots with their bases: reads their image files' sizes.
+    /// Ready to compare these snapshots with their bases: reads their files' sizes (a document's pages are renders).
     ///
     /// # Errors
     /// On a database error.
@@ -165,7 +168,7 @@ impl<'a> Running<'a> {
         let shas: Vec<String> = snapshots
             .iter()
             .chain(bases.values())
-            .filter(|s| s.kind == "image")
+            .filter(|s| s.kind != "document")
             .filter_map(|s| s.source_blob.clone())
             .collect::<std::collections::HashSet<_>>()
             .into_iter()
