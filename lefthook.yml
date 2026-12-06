@@ -31,6 +31,12 @@ pre-commit:
     shellcheck:
       glob: "{*.sh,scripts/*,scripts/**/*,**/bin/*}"
       run: scripts/ci/shellcheck.sh {staged_files}
+    # Source files stay under 500 lines (1,000 for tests and migrations; scripts/ci/file_lengths.txt caps the older long
+    # ones), and every lint suppression is listed with its reason (scripts/ci/suppressions.txt).
+    file-length:
+      run: scripts/ci/check_file_length.py {staged_files}
+    suppressions:
+      run: scripts/ci/check_suppressions.py
     # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml).
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
