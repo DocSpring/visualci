@@ -81,3 +81,24 @@ jobs:
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit from https://api.visualci.com/status"; exit 1; }
           trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml \
             "ghcr.io/docspring/visualci-app:$commit"
+
+  # Every link on the live site, outside ones included (lychee.toml), daily and by hand: CI checks the site's own links
+  # offline, so a page someone else moved or took down turns up here.
+  links:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: lychee
+      # The pages from the live sitemap. GITHUB_TOKEN keeps lychee's github.com checks inside the API's rate limit.
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS --retry 3 --max-time 20 https://visualci.com/sitemap.xml | grep -o '<loc>[^<]*' | cut -c6- >pages.txt
+          [ -s pages.txt ] || { echo "::error::no pages in https://visualci.com/sitemap.xml"; exit 1; }
+          lychee --format compact --files-from pages.txt

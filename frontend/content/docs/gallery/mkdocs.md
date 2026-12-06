@@ -132,8 +132,8 @@ theme_switch: false
 ## One release's screenshots
 
 `ref: v1.0.0` in a block (or in the plugin's settings, for every block) shows the gallery as it was at that release,
-when your project [reports versions](/docs/gallery/versions/): the plugin reads `…/web@v1-0-0.json` in place of the
-main manifest, and a block's `ref: null` goes back to it. `versions: true` adds a Version switch over the grid, so
+when your project [reports versions](/docs/gallery/versions/): the plugin reads the version's manifest
+(its URL ends in `@v1-0-0.json`) in place of the main manifest, and a block's `ref: null` goes back to it. `versions: true` adds a Version switch over the grid, so
 readers can move between Latest and every release ([Versions](/docs/gallery/options/#versions)).
 
 ## When the manifest can't be read

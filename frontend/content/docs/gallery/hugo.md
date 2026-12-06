@@ -135,7 +135,7 @@ themeSwitch: false
 
 `ref: v1.0.0` beside `manifest` shows the gallery as it was at that release, when your project
 [reports versions](/docs/gallery/versions/), for a page that documents that release: the module reads
-`…/web@v1-0-0.json` in place of the main manifest. `versions: true` adds a Version switch over the grid, so readers
+the version's manifest (its URL ends in `@v1-0-0.json`) in place of the main manifest. `versions: true` adds a Version switch over the grid, so readers
 can move between Latest and every release ([Versions](/docs/gallery/options/#versions)).
 
 ## When the manifest can't be read
