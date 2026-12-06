@@ -82,7 +82,7 @@ async fn same_as_base(
         for chunk in ids.chunks(10_000) {
             let found = db::query!(
                 "SELECT s.id, s.source_fingerprint, s.base_snapshot_id, s.state = 'unchanged' AND NOT EXISTS \
-                   (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id AND p.state NOT IN ('unchanged', 'within_threshold')) AS same \
+                   (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id AND p.state NOT IN ('unchanged', 'within_threshold', 'masked')) AS same \
                  FROM snapshots s WHERE s.id IN ({...chunk})"
             )
             .select()
