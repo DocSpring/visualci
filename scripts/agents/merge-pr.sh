@@ -7,8 +7,9 @@
 #                                               why not); prints the answer
 #   scripts/agents/merge-pr.sh <pr> --release   give the lock up without merging
 #
-# While it holds the lock it subscribes this session to the branch's check_run and workflow_run events (Fleetlayer
-# delivers them as messages) and waits on a local fifo, making no GitHub calls. Run --go when the new commit's last
+# While it holds the lock it subscribes the session that started it (its Fleetlayer address, found before it queues,
+# with --target) to the branch's check_run and workflow_run events (Fleetlayer delivers them as messages; if it can't,
+# it gives the lock back before pushing) and waits on a local fifo, making no GitHub calls. Run --go when the new commit's last
 # check finishes: the "VisualCI" check_run or the CI workflow_run completing, whichever comes last (a --go while
 # another check still runs only says it's still holding). After a review, wait for that VisualCI check_run event rather
 # than sending --go straight away: GitHub takes a few seconds to mark the check passed (--go looks twice, 10 s apart,
@@ -32,6 +33,12 @@
 set -uo pipefail
 
 REPO=DocSpring/visualci
+# This session's Fleetlayer address (`<tab>@<node>`), from `fleetlayer me --json`
+session_address() {
+  local a
+  a=$(fleetlayer me --json 2>/dev/null | sed -n 's/^ *"address": *"\([^"]*\)".*/\1/p' | head -1)
+  [ -n "$a" ] && echo "$a"
+}
 pr=${1:?usage: merge-pr.sh <pr> [--go|--release]}
 mode=${2:-}
 dir=${XDG_RUNTIME_DIR:-/tmp}/visualci-merge-pr
@@ -112,6 +119,10 @@ case $mode in
       echo "$waiting"
       exit 4
     fi
+    # The session to tell about CI, resolved now (a run that waits long in line, through a Fleetlayer restart, may no
+    # longer be recognised as its session's: 6 Dec 2026, #363 subscribed nobody and its CI results reached no one)
+    MERGE_PR_TARGET=$(session_address) || { echo "can't tell which Fleetlayer session this is, so nobody would hear CI: run it from your agent's shell"; exit 1; }
+    export MERGE_PR_TARGET
     exec fleetlayer lease run main-merge --payload "{\"repo\":\"$REPO\"}" --reason "merge PR #$pr" \
       --ttl 90m -- "$0" "$pr" --held
     ;;
@@ -125,7 +136,7 @@ ino=
 cleanup() {
   [ -n "$ino" ] && [ "$(inode "$fifo")" = "$ino" ] && rm -f "$fifo"
   [ "$(cat "$pidfile" 2>/dev/null)" = "$$" ] && rm -f "$pidfile"
-  [ -n "${subscribed:-}" ] && fleetlayer unsubscribe ci --branch "$branch" >/dev/null 2>&1
+  [ -n "${subscribed:-}" ] && fleetlayer unsubscribe ci --branch "$branch" --target "$target" >/dev/null 2>&1
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
@@ -142,6 +153,15 @@ key=$HOME/.ssh/agent_signing_ed25519.pub
 if [ -z "$(git config user.signingkey)" ] && [ -f "$key" ]; then
   git_() { git -c gpg.format=ssh -c user.signingkey="$key" -c commit.gpgsign=true "$@"; }
 fi
+
+# Subscribe before pushing anything: a run nobody hears about would hold the lock until it runs out
+target=${MERGE_PR_TARGET:-$(session_address)}
+if ! fleetlayer subscribe ci --branch "$branch" --kind github.check_run,github.workflow_run --target "${target:-?}" >/dev/null; then
+  echo "couldn't subscribe ${target:-this session} to $branch's CI results, so nobody would hear when to run --go:"
+  echo "  giving the lock back without pushing; run this again from your agent's shell"
+  exit 1
+fi
+subscribed=1
 
 git fetch -q origin main "$branch"
 [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branch")" ] || { echo "HEAD isn't what's on $branch"; exit 1; }
@@ -168,8 +188,6 @@ else
 fi
 sha=$(git rev-parse HEAD)
 
-fleetlayer subscribe ci --branch "$branch" --kind github.check_run,github.workflow_run >/dev/null
-subscribed=1
 rm -f "$fifo"; mkfifo "$fifo"
 ino=$(inode "$fifo")
 exec 3<>"$fifo"
