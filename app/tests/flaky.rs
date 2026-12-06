@@ -1,0 +1,220 @@
+//! The flaky hint (sc-8876): a change whose content differs between runs of the same commit, or flips back and forth
+//! over the recent builds of its branch or of the default branch, is marked flaky. Runs a few pixels apart that the
+//! comparison found the same as their baseline count as the same version.
+
+use app::domain::flaky;
+use app::models::Build;
+use app::testing::fixtures;
+use laravel::db;
+use laravel::testing::prelude::*;
+use serde_json::json;
+
+/// A 200x150 white image with a coloured square, and its top-left pixel `tweak` levels darker: a few pixels apart from
+/// the untweaked image, well under any threshold, but another file and another fingerprint.
+fn png(rgb: [u8; 3], tweak: u8) -> Vec<u8> {
+    let mut img = image::RgbImage::from_pixel(200, 150, image::Rgb([255, 255, 255]));
+    for x in 90..110 {
+        for y in 60..80 {
+            img.put_pixel(x, y, image::Rgb(rgb));
+        }
+    }
+    img.put_pixel(0, 0, image::Rgb([255 - tweak; 3]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+const RED: [u8; 3] = [255, 0, 0];
+const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+
+async fn project_token() -> laravel::Result<String> {
+    fixtures::blob_store().await?;
+    let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
+    let project = fixtures::project(&org, "web").await?;
+    // A browser suite's usual threshold: a pixel a level or two apart counts as the same.
+    let project_id = project.id;
+    db::query!("UPDATE projects SET threshold = 0.1 WHERE id = {project_id}").update().await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let hash = app::models::token_hash(&token);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok(token)
+}
+
+/// A finished CI build of these images (name, colour, tweak) on `branch` at `commit`.
+async fn build(
+    app: &Application,
+    token: &str,
+    branch: &str,
+    commit: &str,
+    parents: &[&str],
+    files: &[(&str, [u8; 3], u8)],
+) -> Build {
+    let auth = format!("Bearer {token}");
+    let mut body = json!({ "commit": commit, "branch": branch, "parent_commits": parents });
+    if branch != "main" {
+        body["base_branch"] = json!("main");
+        body["pr_number"] = json!(1);
+    }
+    let created = app.post("/api/v1/builds").header("authorization", &auth).json(body).await;
+    created.assert_ok();
+    let id = created.json()["id"].as_str().unwrap().to_string();
+    let mut list = Vec::new();
+    let mut bodies = Vec::new();
+    for (name, rgb, tweak) in files {
+        let bytes = png(*rgb, *tweak);
+        list.push(json!({
+            "name": name, "kind": "image", "sha256": visualci_core::sha256_hex(&bytes), "size": bytes.len(),
+            "content_type": "image/png", "fingerprint": visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+        }));
+        bodies.push(bytes);
+    }
+    let registered = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": list }))
+        .await;
+    registered.assert_ok();
+    for (s, bytes) in registered.json()["snapshots"].as_array().unwrap().iter().zip(bodies) {
+        if let Some(url) = s["upload_url"].as_str() {
+            let r =
+                reqwest::Client::new().put(url).header("content-type", "image/png").body(bytes).send().await.unwrap();
+            assert!(r.status().is_success());
+        }
+    }
+    let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
+    assert_eq!(done.json()["state"], "completed", "{}", done.text());
+    let pid: laravel::str::Uuid = id.parse().unwrap();
+    Build::query().filter(Build::pid.eq(pid)).first().await.unwrap().unwrap()
+}
+
+async fn flaky(build: &Build) -> Vec<String> {
+    let mut names: Vec<String> = flaky::flaky_in(build).await.unwrap().into_iter().map(|(name, _)| name).collect();
+    names.sort();
+    names
+}
+
+async fn state(build: &Build, name: &str) -> String {
+    app::domain::snapshots::of_build(build.id).await.unwrap().into_iter().find(|s| s.name == name).unwrap().state
+}
+
+/// DocSpring's main ran one commit more than once: a screenshot came out the same as the baseline on one run and
+/// changed on another. Two builds of a commit are enough.
+#[laravel::test]
+async fn a_commit_that_gave_other_content_on_another_run_is_flaky(app: Application) -> laravel::Result<()> {
+    Box::pin(same_commit(app)).await
+}
+
+async fn same_commit(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/b", BLUE, 0)]).await;
+    let first = build(&app, &token, "main", "m2", &["m1"], &[("web/a", RED, 1), ("web/b", GREEN, 0)]).await;
+    assert_eq!(state(&first, "web/a").await, "unchanged");
+    assert_eq!(flaky(&first).await, Vec::<String>::new(), "one run says nothing");
+    // Three builds: too few for a flip (A, B, A, B), but the commit's two runs disagree.
+    let again = build(&app, &token, "main", "m2", &["m1"], &[("web/a", GREEN, 0), ("web/b", GREEN, 0)]).await;
+    assert_eq!(state(&again, "web/a").await, "changed");
+    assert_eq!(flaky(&again).await, ["web/a"], "web/b came out the same on both runs");
+    Ok(())
+}
+
+/// A screenshot that's the baseline give or take a pixel on one run, and changed on the next: no two files are the
+/// same, but the versions repeat.
+#[laravel::test]
+async fn runs_a_few_pixels_apart_count_as_the_same_version(app: Application) -> laravel::Result<()> {
+    Box::pin(near_identical(app)).await
+}
+
+async fn near_identical(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/steady", RED, 0)]).await;
+    let runs = [(RED, 1), (GREEN, 0), (RED, 2), (GREEN, 1)];
+    let mut last = None;
+    for (i, (rgb, tweak)) in runs.into_iter().enumerate() {
+        let commit = format!("f{i}");
+        let b =
+            build(&app, &token, "feature", &commit, &["m1"], &[("web/a", rgb, tweak), ("web/steady", GREEN, 0)]).await;
+        last = Some(b);
+    }
+    let last = last.unwrap();
+    assert_eq!(state(&last, "web/steady").await, "changed");
+    assert_eq!(flaky(&last).await, ["web/a"], "web/steady changed once and stayed");
+    Ok(())
+}
+
+/// A pull request's first build of a screenshot that keeps flipping on the default branch.
+#[laravel::test]
+async fn a_flip_on_the_default_branch_marks_a_new_branchs_change(app: Application) -> laravel::Result<()> {
+    Box::pin(default_branch(app)).await
+}
+
+async fn default_branch(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    let runs = [(RED, 0), (GREEN, 0), (RED, 1), (GREEN, 1)];
+    let mut parents: Vec<String> = Vec::new();
+    for (i, (rgb, tweak)) in runs.into_iter().enumerate() {
+        let commit = format!("m{i}");
+        let p: Vec<&str> = parents.iter().map(String::as_str).collect();
+        build(&app, &token, "main", &commit, &p, &[("web/a", rgb, tweak), ("web/b", RED, 0)]).await;
+        parents.insert(0, commit);
+    }
+    let p: Vec<&str> = parents.iter().map(String::as_str).collect();
+    let pr = build(&app, &token, "feature", "f1", &p, &[("web/a", GREEN, 0), ("web/b", BLUE, 0)]).await;
+    assert_eq!((state(&pr, "web/a").await, state(&pr, "web/b").await), ("changed".into(), "changed".into()));
+    assert_eq!(flaky(&pr).await, ["web/a"], "web/b's change is the branch's own");
+    Ok(())
+}
+
+/// Production, 6 Dec 2026: a group sourced by hundreds of later builds made the flaky query join one row for each of
+/// those builds (the `effective_snapshots` view repeats the source snapshot's id), and the build page ran out of
+/// memory. A snapshot's version is read once a build, however many builds source its baseline's group.
+#[laravel::test]
+async fn a_baseline_sourced_by_many_builds_is_read_once_a_build(app: Application) -> laravel::Result<()> {
+    Box::pin(sourced_many_times(app)).await
+}
+
+async fn sourced_many_times(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    let files = [("stable/a", RED, 0), ("moving/a", RED, 0)];
+    let first = build(&app, &token, "main", "m0", &[], &files).await;
+    let mut parent = "m0".to_string();
+    // Builds that change only moving/: each one sources the stable/ group from the first build.
+    let mut ids = vec![first.id];
+    for i in 1..=12 {
+        let commit = format!("m{i}");
+        let rgb = if i % 2 == 0 { RED } else { BLUE };
+        let b = build(&app, &token, "main", &commit, &[&parent], &[("stable/a", RED, 0), ("moving/a", rgb, 0)]).await;
+        ids.push(b.id);
+        parent = commit;
+    }
+    // Now stable/a changes: its baseline is the first build's row, which every later build sources.
+    let changed = build(&app, &token, "main", "m13", &[&parent], &[("stable/a", GREEN, 0), ("moving/a", RED, 0)]).await;
+    assert_eq!(state(&changed, "stable/a").await, "changed");
+    ids.push(changed.id);
+    let changed_id = changed.id;
+    let repeats: i64 = db::query!(
+        "SELECT COUNT(*) FROM effective_snapshots WHERE id = \
+           (SELECT base_snapshot_id FROM snapshots WHERE build_id = {changed_id} AND name = 'stable/a')"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0);
+    assert!(repeats >= 5, "the view repeats the baseline's id for each build that sources it: {repeats}");
+    let keys = std::collections::HashSet::from([("stable/a".to_string(), "image".to_string())]);
+    let platform: String = db::query!("SELECT platform FROM snapshots WHERE name = 'stable/a' LIMIT 1")
+        .scalar()
+        .await?
+        .unwrap_or_default();
+    let keys: std::collections::HashSet<(String, String)> =
+        keys.into_iter().map(|(n, _)| (n, platform.clone())).collect();
+    let history = flaky::versions_in(&ids, &keys).await?;
+    let seen = &history[&("stable/a".to_string(), platform)];
+    let builds: Vec<i64> = seen.iter().map(|(b, _)| *b).collect();
+    assert_eq!(builds, ids, "one row a build");
+    Ok(())
+}

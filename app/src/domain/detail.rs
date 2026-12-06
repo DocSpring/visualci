@@ -396,67 +396,9 @@ pub fn sort_for_review(list: &mut [Snapshot], sizes: &HashMap<i64, ChangeSize>, 
     }
 }
 
-/// How many of a branch's newest builds the flaky hint looks at.
-pub const FLAKY_WINDOW: i64 = 8;
-
-/// Whether a run of versions, oldest first, changed at least three times and came back to an earlier version.
-#[must_use]
-pub fn flips(versions: &[String]) -> bool {
-    let changes = versions.windows(2).filter(|w| w[0] != w[1]).count();
-    let returned =
-        versions.iter().enumerate().skip(1).any(|(i, v)| versions[i - 1] != *v && versions[..i - 1].contains(v));
-    changes >= 3 && returned
-}
-
-/// The snapshots of this build that look flaky, by name and platform: over the newest builds of its suite on its
-/// branch, up to this one ([`FLAKY_WINDOW`]), the content changed at least three times and came back to a version it
-/// had before (A, B, A, B). Only a hint for whoever reviews.
-///
-/// # Errors
-/// On a database error.
-pub async fn flaky_in(build: &Build) -> laravel::Result<std::collections::HashSet<(String, String)>> {
-    let (project_id, name, branch, id) = (build.project_id, build.name.as_str(), build.branch.as_str(), build.id);
-    let recent: Vec<i64> = db::query!(
-        "SELECT id FROM builds WHERE project_id = {project_id} AND name = {name} AND branch = {branch} AND id <= {id} \
-         ORDER BY id DESC LIMIT {FLAKY_WINDOW}"
-    )
-    .select()
-    .await?
-    .iter()
-    .filter_map(|r| r.try_get("id").ok())
-    .collect();
-    // Three changes need at least four builds.
-    if recent.len() < 4 {
-        return Ok(std::collections::HashSet::new());
-    }
-    let rows = db::query!(
-        "SELECT build_id, name, platform, source_fingerprint FROM effective_snapshots \
-         WHERE build_id IN ({...recent}) AND source_fingerprint <> '' ORDER BY build_id"
-    )
-    .select()
-    .await?;
-    let mut history: HashMap<(String, String), Vec<String>> = HashMap::new();
-    for r in rows {
-        history.entry((r.try_get("name")?, r.try_get("platform")?)).or_default().push(r.try_get("source_fingerprint")?);
-    }
-    Ok(history.into_iter().filter(|(_, versions)| flips(versions)).map(|(key, _)| key).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn flipping_back_and_forth_is_flaky() {
-        let run = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
-        assert!(flips(&run("ABAB")));
-        assert!(flips(&run("AABBAAB")));
-        assert!(flips(&run("ABCA")));
-        assert!(!flips(&run("AAAA")));
-        assert!(!flips(&run("ABCD")));
-        assert!(!flips(&run("ABA")));
-        assert!(!flips(&run("AABBA")));
-    }
 
     #[test]
     fn json_detail_lists_changes_by_path() {

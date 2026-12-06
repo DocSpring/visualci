@@ -130,7 +130,7 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
             let mut elsewhere = domain::baselines::approved_elsewhere(build.id).await?;
             let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
             let notes = domain::baselines::local_notes(&ids).await?;
-            let flaky = detail::flaky_in(&build).await?;
+            let flaky = domain::flaky::flaky_in(&build).await?;
             let mut matching = domain::matching::of_build(build.id).await?;
             let inherited = domain::inherited::of_build(&build, project).await?;
             let refs: Vec<&Snapshot> = list.iter().collect();
