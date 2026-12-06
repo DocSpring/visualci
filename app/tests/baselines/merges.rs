@@ -167,3 +167,30 @@ async fn rejecting_main_unsettles_an_inherited_removal(app: Application) -> lara
     assert_eq!((about.state.as_str(), about.review.as_deref()), ("removed", None));
     Ok(())
 }
+
+/// The pull request's change was approved, then it rebased onto a newer main build (main changed another snapshot):
+/// its later builds compare that snapshot with main's version and read unchanged because they match the pull
+/// request's own approval, not their base. Merging copies that approval, so main's next build has nothing to review
+/// (DocSpring/visualci main builds #2105 and #2108 after PR #353, 6 Dec 2026).
+#[laravel::test]
+async fn a_merge_copies_an_approval_its_later_builds_matched(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let f1 =
+        w.build_into(&app, "f1", "feature", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    w.approve(f1).await;
+
+    // Main moves on elsewhere, and the feature rebases onto it.
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", RED), ("web/about", BLUE)]).await;
+    w.approve(m2).await;
+    let f2 = w
+        .build_into(&app, "f2", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", BLUE)])
+        .await;
+    assert_eq!(f2.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&f2).await?);
+
+    let copied = baselines::record_merge(w.project.id, "feature", "main", "s1", Some("f2")).await?;
+    assert_eq!(copied, 1, "f1's approval of the home page is copied");
+    let m3 = w.build(&app, "m3", "main", &["s1", "m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", BLUE)]).await;
+    assert_eq!(m3.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&m3).await?);
+    Ok(())
+}
