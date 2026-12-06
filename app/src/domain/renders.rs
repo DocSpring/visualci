@@ -95,6 +95,8 @@ pub async fn find_or_queue_as(
     made_by: Option<i64>,
     renderer_update: bool,
 ) -> laravel::Result<Render> {
+    let (stored, found) = stored_copy(project_id, fingerprint, source_blob).await?;
+    let source_blob = stored.as_str();
     db::query!(
         "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob, made_by_build_id, renderer_update) \
          VALUES ({project_id}, {fingerprint}, {renderer}, {source_blob}, {made_by}, {renderer_update}) \
@@ -112,9 +114,22 @@ pub async fn find_or_queue_as(
         .first()
         .await?
         .ok_or_else(|| laravel::Error::msg("the queued render wasn't saved"))?;
-    if render.state == "failed" && render.attempts < MAX_ATTEMPTS {
+    // A render that failed reading a file the store doesn't have gets fresh attempts once a stored copy turns up (never
+    // for another missing file, which would only fail again). One
+    // that failed on a stored file keeps its failure: the same document as other bytes would fail the same way.
+    let new_source = render.state == "failed"
+        && found
+        && render.source_blob != source_blob
+        && !crate::models::Blob::find(render.source_blob.clone()).await?.is_some_and(|b| super::blobs::is_uploaded(&b));
+    if render.state == "failed" && (render.attempts < MAX_ATTEMPTS || new_source) {
         let source_blob = source_blob.to_string();
         update!(render { state: "queued", source_blob }).await?;
+        if new_source {
+            let id = render.id;
+            db::query!("UPDATE renders SET attempts = 0, error = NULL WHERE id = {id}").update().await?;
+            render.attempts = 0;
+            render.error = None;
+        }
         // The build that queues it again pays for its pages: the one whose attempt failed was charged without them.
         let id = render.id;
         db::query!(
@@ -125,6 +140,30 @@ pub async fn find_or_queue_as(
         render.renderer_update = renderer_update;
     }
     Ok(render)
+}
+
+/// A stored file with this PDF's content, to draw it from: `source_blob` when it was stored, else the file an earlier
+/// render of the same fingerprint was drawn from. A PDF whose fingerprint was already drawn isn't uploaded
+/// (`snapshots::register`'s `needs_upload`), so its snapshot names a file the store never had: drawing that one again
+/// under a new renderer version would fail (incident, 6 Dec 2026: ten base redraws failed with 404s after the pdfbox
+/// renderer update). `source_blob` when no stored copy exists; the second value says whether one was found.
+///
+/// # Errors
+/// On a database error.
+async fn stored_copy(project_id: i64, fingerprint: &str, source_blob: &str) -> laravel::Result<(String, bool)> {
+    let row = db::query!(
+        "SELECT b.sha256 FROM blobs b \
+         WHERE b.uploaded_at IS NOT NULL AND NOT b.deleting AND (b.sha256 = {source_blob} OR b.sha256 IN ( \
+           SELECT r.source_blob FROM renders r WHERE r.project_id = {project_id} \
+             AND r.source_fingerprint = {fingerprint})) \
+         ORDER BY b.sha256 = {source_blob} DESC, b.uploaded_at DESC LIMIT 1"
+    )
+    .select()
+    .await?;
+    Ok(match row.first() {
+        Some(r) => (r.try_get("sha256")?, true),
+        None => (source_blob.to_string(), false),
+    })
 }
 
 /// Note that a snapshot reuses this render now (at most once an hour): retention leaves its images and texts alone for
@@ -756,6 +795,9 @@ pub async fn wake_all(renders: &[Render]) -> laravel::Result<()> {
     let mut builds = std::collections::BTreeSet::new();
     for render in renders {
         let (render_id, project_id, blob) = (render.id, render.project_id, render.source_blob.as_str());
+        let fingerprint = render.source_fingerprint.as_str();
+        // A base redraw's build waits on the snapshots of that name: those holding its file, and those whose PDF was
+        // never uploaded (drawn from a stored copy, [`stored_copy`]), found through their render of the same content.
         let rows = db::query!(
             "SELECT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
              WHERE b.state = 'processing' AND s.render_id = {render_id} \
@@ -763,7 +805,9 @@ pub async fn wake_all(renders: &[Render]) -> laravel::Result<()> {
              SELECT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
              WHERE b.state = 'processing' AND b.project_id = {project_id} AND s.kind = 'document' \
                AND (s.name, s.platform) IN ( \
-                 SELECT o.name, o.platform FROM snapshots o WHERE o.source_blob = {blob} AND o.kind = 'document')"
+                 SELECT o.name, o.platform FROM snapshots o WHERE o.source_blob = {blob} AND o.kind = 'document' \
+                 UNION SELECT o.name, o.platform FROM snapshots o JOIN renders r ON r.id = o.render_id \
+                 WHERE r.project_id = {project_id} AND r.source_fingerprint = {fingerprint} AND o.kind = 'document')"
         )
         .select()
         .await?;

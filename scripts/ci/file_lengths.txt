@@ -30,7 +30,7 @@ app/src/notify/render.rs 600
 app/tests/abuse.rs 1400
 app/tests/baselines.rs 1900
 app/tests/mcp.rs 1600
-app/tests/renderer.rs 1300
+app/tests/renderer.rs 1200
 app/tests/reruns.rs 1200
 clients/gallery/js/src/gallery.css 700
 clients/gallery/js/src/hydrate.ts 1300
