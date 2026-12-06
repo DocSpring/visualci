@@ -21,17 +21,18 @@ impl RefreshOpenSource {
     }
 }
 
-/// Whether `url` is the GitHub repository `project` already links. If it is, its visibility and licence are checked
-/// again in a queued job: linking it again is how a person asks for that. (A GitLab project's are checked with
-/// sc-8634.)
+/// Whether `url` is the repository `project` already links, which isn't linked again. A GitHub repository's visibility
+/// and licence are then checked again in a queued job: linking it again is how a person asks for that. (A GitLab
+/// project's are checked with sc-8634.)
 ///
 /// # Errors
 /// When the job can't be queued.
 pub async fn same_link(project: &crate::models::Project, url: &str) -> laravel::Result<bool> {
-    let github = project.forge.as_deref().is_none_or(|f| f == "github");
-    if !github || project.repository_url.as_deref() != Some(url.trim()) {
+    if project.repository_url.as_deref() != Some(url.trim()) {
         return Ok(false);
     }
-    RefreshOpenSource { project_id: project.id }.dispatch().await?;
+    if project.forge.as_deref().is_none_or(|f| f == "github") {
+        RefreshOpenSource { project_id: project.id }.dispatch().await?;
+    }
     Ok(true)
 }
