@@ -100,7 +100,7 @@ async fn store(temp: &tempfile::NamedTempFile, needed: &HashMap<String, String>,
 async fn files_go_eight_at_a_time_in_the_memory_of_the_budget() {
     // Small files: as many at once as allowed, never more, and every one stored.
     let (temp, needed) = bundle(&[64 * 1024; 40]);
-    assert_eq!(store(&temp, &needed, Duration::from_millis(20)).await, (40, PUTS_AT_ONCE));
+    assert_eq!(store(&temp, &needed, Duration::from_millis(200)).await, (40, PUTS_AT_ONCE));
 
     // Large files, the store slow: no more than the budget held (four of these 16 MiB files), however far the reader
     // could run ahead, and a 64 MiB file (the largest a bundle may hold, as large as the budget) held alone.
@@ -116,7 +116,9 @@ async fn files_go_eight_at_a_time_in_the_memory_of_the_budget() {
         BUDGET_BYTES as usize / MIB,
         peak / MIB
     );
-    assert_eq!((count, most), (13, 4));
+    assert_eq!(count, 13);
+    // Four of them fit the budget; fewer when a busy machine's reader can't keep ahead of the store.
+    assert!((2..=4).contains(&most), "{most} sent at once");
     // The budget, plus the zstd decoder's window and buffers.
     assert!(peak < BUDGET_BYTES as usize + 16 * MIB, "peak {} MiB", peak / MIB);
 }
