@@ -62,11 +62,28 @@ fn an_exception_changed_or_anything_else_and_it_doesnt_count() {
         assert_eq!(parts(&text), None, "{}", &text[..400]);
         assert!(!status(&text).open_source);
     }
-    // The licence alone is read as it was.
+    // An exception that restricts (FreeRTOS's bans benchmarks), or one beside a licence it isn't written for.
     let gpl = &OPENSCAD[OPENSCAD.find("\t\t    GNU GENERAL").unwrap()..];
+    let freertos = spdx::exception_id("freertos-exception-2.0").unwrap().text();
+    assert_eq!(parts(&format!("{freertos}\n*****\n{gpl}")), None);
+    let mit = include_str!("licences/pdfmake-LICENSE");
+    let cgal = spdx::exception_id("CGAL-linking-exception").unwrap().text();
+    assert_eq!(parts(&format!("{cgal}\n*****\n{mit}")), None);
+    let llgpl = spdx::exception_id("LLGPL").unwrap().text();
+    assert_eq!(parts(&format!("{llgpl}\n*****\n{mit}")), None);
+    // Every exception allowed is one SPDX has.
+    for (id, _) in ALLOWED {
+        assert!(spdx::exception_id(id).is_some_and(|e| !exception_words(e.text()).is_empty()), "{id}");
+    }
+    // The licence alone is read as it was.
     assert_eq!(parts(gpl), None);
     // Fast whatever the file.
     let started = std::time::Instant::now();
     assert_eq!(parts(&"*\nx\n".repeat(50_000)), None);
+    assert_eq!(parts(&format!("x\n{}", "*\n".repeat(100_000))), None);
+    let boxed = &OPENSCAD[..OPENSCAD.find("\t\t    GNU GENERAL").unwrap()];
+    let broken = gpl.replacen("Everyone", "Someone", 1);
+    assert_eq!(parts(&format!("{boxed}{}{broken}", "*\nx\n".repeat(200))), None);
+    assert_eq!(parts(&"59 Temple Place Suite 330 Boston MA 02111 1307 USA\n".repeat(4_000)), None);
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
 }

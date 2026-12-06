@@ -59,9 +59,9 @@ A project is open source when:
   licence, a short heading naming the files it covers ("src/icon.png … used under the Chromium license:"). A BSD
   licence may put its copyright holder's name where it says "the copyright holder". A file that offers a choice ("under
   any of the following licenses, at your choice:") counts when one option links to an OSI licence's text in the
-  repository and says nothing that narrows it. An OSI licence with one of SPDX's licence exceptions above or below it
-  counts too (the GNU GPL with a linking exception for a library, word for word as SPDX has it), since an exception
-  only grants more. It checks when you link the repository (link it again to check now), when GitHub says it changed,
+  repository and says nothing that narrows it. An OSI licence with a licence exception above or below it that only
+  grants more counts too (the GNU GPL with SPDX's CGAL, Classpath or GCC runtime exception, the Apache License with
+  the LLVM exception). It checks when you link the repository (link it again to check now), when GitHub says it changed,
   and once a day;
 - it's public on VisualCI (Public project, in its settings): anyone can see its builds.
 
