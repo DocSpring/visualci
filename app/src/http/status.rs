@@ -203,6 +203,10 @@ async fn numbers() -> laravel::Result<Json<Value>> {
              WHERE (github_synced_at IS NULL OR github_synced_at < github_sync_requested_at) \
                AND github_sync_requested_at > now() - interval '15 minutes'), 0)::BIGINT \
              AS oldest_sign_in_sync_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(CASE WHEN reserved_at IS NULL THEN available_at \
+               ELSE reserved_at + interval '60 seconds' END)) FROM jobs \
+             WHERE queue = 'bundles' AND ((reserved_at IS NULL AND available_at <= now()) \
+               OR reserved_at <= now() - interval '60 seconds')), 0)::BIGINT AS oldest_bundle_unpack_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(deleted_at)) FROM projects \
              WHERE deleted_at IS NOT NULL), 0)::BIGINT AS oldest_deleted_project_unpurged_seconds"
     )
@@ -257,6 +261,12 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // so past two minutes that worker has stopped and people signing in wait for repositories that never come. (A
         // listing whose run was killed counts for 15 minutes, then not, so one lost job doesn't alert for good.)
         "oldest_sign_in_sync_seconds": get("oldest_sign_in_sync_seconds")?,
+        // The longest an unpack job has waited on the `bundles` queue with no worker taking it: worker-bundles takes
+        // each in turn, a few minutes at most, so past 10 minutes it has stopped or fallen far behind, and the builds
+        // sending bundles wait. Measured on the queue, not the bundle, because the bundles sweep touches a waiting
+        // bundle every 10 minutes and would hide a dead worker (each redispatch is one more job on the same queue). A
+        // job whose worker died mid-run counts from when its 60-second lease lapsed, as the queue then hands it out.
+        "oldest_bundle_unpack_seconds": get("oldest_bundle_unpack_seconds")?,
         // How long ago the oldest project still not purged was deleted: purged at 7 days by its queued job, or by the
         // daily sweep behind it, so past 8 days (691,200) both have stopped and its data outlives the promise.
         "oldest_deleted_project_unpurged_seconds": get("oldest_deleted_project_unpurged_seconds")?,

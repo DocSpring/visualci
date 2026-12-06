@@ -126,7 +126,7 @@ trap cleanup EXIT
 "$app" migrate --force >"$out/migrate.log" 2>&1 || { cat "$out/migrate.log"; exit 1; }
 (cd "$run" && exec "$app" serve >"$out/server.log" 2>&1) &
 pids+=($!)
-(cd "$run" && exec "$app" queue:work --queue=sign-in,default >"$out/worker.log" 2>&1) &
+(cd "$run" && exec "$app" queue:work --queue=sign-in,default,bundles >"$out/worker.log" 2>&1) &
 pids+=($!)
 # The stub sends the App's webhooks straight to the app, signed with its secret
 STUB_APP_URL="http://127.0.0.1:$port" STUB_WEBHOOK_SECRET=journeys-webhook \

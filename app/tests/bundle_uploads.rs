@@ -641,3 +641,40 @@ async fn declaring_again_in_any_order_keeps_the_bundle_from_expiring(app: Applic
     assert_eq!(bundle_row(&bundle).await?.state, "pending", "the retry started its hour again");
     Ok(())
 }
+
+/// `/status` says how long the oldest unpack job has waited on the `bundles` queue with no worker taking it
+/// (worker-bundles' alert): the bundles sweep's redispatch doesn't reset it, and a job whose worker died counts from
+/// when its lease lapsed.
+#[laravel::test]
+async fn status_reports_the_oldest_unpack_waiting_for_a_worker(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let waiting = async || app.get("/status").await.json()["oldest_bundle_unpack_seconds"].as_i64().unwrap();
+    assert_eq!(waiting().await, 0, "nothing queued");
+    // A bundle uploaded 11 minutes ago whose job no worker took.
+    let files = fresh_pngs(1);
+    let id = create(&app, &token).await;
+    register(&app, &token, &id, &files).await;
+    let bundle_id = uploaded(&app, &token, &id, &files).await?.id;
+    db::query!("UPDATE bundle_uploads SET updated_at = now() - interval '11 minutes' WHERE id = {bundle_id}")
+        .update()
+        .await?;
+    db::query!(
+        "INSERT INTO jobs (queue, payload, attempts, available_at, created_at) \
+         VALUES ('bundles', '{{}}', 0, now() - interval '11 minutes', now() - interval '11 minutes')"
+    )
+    .insert()
+    .await?;
+    assert!((660..760).contains(&waiting().await), "eleven minutes unclaimed");
+    // The sweep sends it again (in tests the sync queue runs that job), which leaves the waiting one as old as it was.
+    let swept = app::domain::bundles::sweep(Some(&store)).await?;
+    assert_eq!(swept.redispatched, 1, "{swept:?}");
+    assert!(waiting().await >= 660, "the sweep doesn't hide it");
+    // A worker takes it, then dies: the job counts again once its lease has lapsed.
+    db::query!("UPDATE jobs SET reserved_at = now() WHERE queue = 'bundles'").update().await?;
+    assert_eq!(waiting().await, 0, "a worker took it");
+    db::query!("UPDATE jobs SET reserved_at = now() - interval '12 minutes' WHERE queue = 'bundles'").update().await?;
+    assert!((660..760).contains(&waiting().await), "its lease lapsed 11 minutes ago");
+    db::query!("DELETE FROM jobs WHERE queue = 'bundles'").delete().await?;
+    Ok(())
+}
