@@ -1,18 +1,24 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { CheckCircleIcon, XIcon } from '@phosphor-icons/react'
+import { CheckCircleIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react'
 
-/** One short message that outlives a navigation (a deleted project's page is gone, so its toast shows on the next). */
-type Toast = { id: number; text: string }
+/** One short message that outlives a navigation (a deleted project's page is gone, so its toast shows on the next).
+ * An error stays longer, and is read out at once: an action that failed says why here, so the button that started it
+ * doesn't move. */
+type Tone = 'success' | 'error'
+type Toast = { id: number; text: string; tone: Tone }
 
 let current: Toast | null = null
 let next = 1
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((l) => l())
 
-export function toast(text: string) {
-  current = { id: next++, text }
+export function toast(text: string, tone: Tone = 'success') {
+  current = { id: next++, text, tone }
   emit()
 }
+
+/** A failed action's message, as an error toast. */
+export const toastError = (text: string) => toast(text, 'error')
 
 function dismiss(id: number) {
   if (current?.id !== id) return
@@ -29,14 +35,18 @@ export function Toaster() {
   const t = useSyncExternalStore(subscribe, () => current)
   useEffect(() => {
     if (!t) return
-    const timer = window.setTimeout(() => dismiss(t.id), 6000)
+    const timer = window.setTimeout(() => dismiss(t.id), t.tone === 'error' ? 10000 : 6000)
     return () => window.clearTimeout(timer)
   }, [t])
   return (
-    <div className="toast-region" role="status" aria-live="polite">
+    <div className="toast-region" role="status" aria-live={t?.tone === 'error' ? 'assertive' : 'polite'}>
       {t && (
-        <div className="toast" key={t.id}>
-          <CheckCircleIcon size={16} weight="fill" aria-hidden />
+        <div className="toast" data-tone={t.tone} key={t.id}>
+          {t.tone === 'error' ? (
+            <WarningCircleIcon size={16} weight="fill" aria-hidden />
+          ) : (
+            <CheckCircleIcon size={16} weight="fill" aria-hidden />
+          )}
           <span>{t.text}</span>
           <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
             <XIcon size={14} />

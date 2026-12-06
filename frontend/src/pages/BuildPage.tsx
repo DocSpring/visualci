@@ -21,6 +21,7 @@ import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { toastError } from '../components/Toast'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
@@ -75,7 +76,7 @@ export function BuildPage() {
   // The review's note (sc-8799): every review action on this page sends it, and it clears once one is made.
   const note = useReviewNote()
   const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching' }) =>
-    review.mutate({ ...v, note: note.value }, { onSuccess: note.clear })
+    review.mutate({ ...v, note: note.value }, { onSuccess: note.clear, onError: (e) => toastError(errorMessage(e)) })
   const onExpired = useExpiredRefetch(q.refetch)
   const [order, setOrder] = useReviewOrder()
 
@@ -141,7 +142,6 @@ export function BuildPage() {
       </div>
 
       <BuildMeta org={org} project={project} build={build} repo={repo} />
-      {review.isError && <p className="field-error">{errorMessage(review.error)}</p>}
 
       {build.error && (
         <p className="notice" data-tone="removed">
@@ -322,34 +322,25 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
   const [progress, setProgress] = useState<Download['progress']>(null)
   const download = useDownload(org, project, number, (d) => setProgress(d.progress ?? null))
   const preparing = progress?.total ? `Preparing… ${n(progress.files)} of ${n(progress.total)}` : 'Preparing…'
-  const error = download.isError ? errorMessage(download.error) : null
-  // The button keeps its place: the error sits in the space to its left, cut short (whole in its tooltip) when long.
   return (
-    <div className="download-changed">
-      <span className="download-error-slot">
-        {error && (
-          <span className="field-error download-error" role="alert" title={error}>
-            {error}
-          </span>
-        )}
-      </span>
-      <Button
-        size="sm"
-        variant="ghost"
-        loading={download.isPending}
-        title={`Base, head and diff images of the ${plural(count, 'changed snapshot')}, with a manifest.json, as one .tar.zst`}
-        onClick={() => {
-          setProgress(null)
-          download.mutate(undefined, {
-            onSuccess: (d) => {
-              if (d.url) window.location.assign(d.url)
-            },
-          })
-        }}
-      >
-        <DownloadSimpleIcon size={14} weight="bold" /> {download.isPending ? preparing : 'Download images'}
-      </Button>
-    </div>
+    <Button
+      size="sm"
+      variant="ghost"
+      loading={download.isPending}
+      title={`Base, head and diff images of the ${plural(count, 'changed snapshot')}, with a manifest.json, as one .tar.zst`}
+      onClick={() => {
+        setProgress(null)
+        download.mutate(undefined, {
+          onSuccess: (d) => {
+            if (d.url) window.location.assign(d.url)
+          },
+          // A toast, so the button stays where it is.
+          onError: (e) => toastError(errorMessage(e)),
+        })
+      }}
+    >
+      <DownloadSimpleIcon size={14} weight="bold" /> {download.isPending ? preparing : 'Download images'}
+    </Button>
   )
 }
 

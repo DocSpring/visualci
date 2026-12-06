@@ -1850,15 +1850,24 @@ tr.row-clickable button,
   justify-content: flex-end;
 }
 
+/* Bottom right; on a phone, across the bottom. */
 .toast-region {
   position: fixed;
-  left: 50%;
+  right: var(--space-6);
   bottom: var(--space-6);
   z-index: 60;
-  transform: translateX(-50%);
   width: max-content;
-  max-width: calc(100vw - 2 * var(--space-4));
+  max-width: min(28rem, calc(100vw - 2 * var(--space-4)));
   pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  .toast-region {
+    left: var(--space-4);
+    right: var(--space-4);
+    bottom: var(--space-4);
+    width: auto;
+  }
 }
 
 .toast {
@@ -1879,6 +1888,20 @@ tr.row-clickable button,
 .toast > svg {
   color: var(--color-added);
   flex: none;
+}
+
+.toast[data-tone='error'] {
+  border-color: var(--color-removed);
+}
+
+.toast[data-tone='error'] > svg {
+  color: var(--color-removed);
+}
+
+.toast > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 @keyframes toast-in {
@@ -2311,35 +2334,6 @@ a.stat-cell:hover {
   justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
-}
-
-/* "Download images" takes the head's free space and sits at its right end; an error fills the space to its left
-   without taking any width, so the button never moves. */
-.download-changed {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.download-error-slot {
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  align-self: stretch;
-}
-
-.download-error {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .snap-list {
