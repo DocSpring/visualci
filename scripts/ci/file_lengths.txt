@@ -3,7 +3,7 @@
 # file shrinks (the check says to), and delete its line once the file is under the limit.
 app/database/migrations/0001_01_01_000000_initial_schema.rs 1400
 app/src/auth/invitations.rs 600
-app/src/auth/oauth.rs 700
+app/src/auth/oauth.rs 600
 app/src/auth/sign_in.rs 600
 app/src/config.rs 900
 app/src/domain/baselines.rs 900
