@@ -107,6 +107,12 @@ describe("hydrate", () => {
     expect(click(link)).toBe(false); // the link's navigation is cancelled
     expect(box.open).toBe(true);
     expect(q(".vg-box-title").textContent).toBe("Overview");
+    // The dialog itself has the focus, not a switch (a tap would show the switch's focus ring).
+    expect(document.activeElement).toBe(box);
+    expect(box.querySelector(":focus")).toBe(null);
+    // The title is announced as the reader steps, and the view, which scrolls, takes the keyboard's focus.
+    expect(q(".vg-box-title").getAttribute("aria-live")).toBe("polite");
+    expect(q(".vg-box-view").tabIndex).toBe(0);
     expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("src")).toMatch(/overview-light-1440\.png$/);
     key(q(".vg-box-view"), "ArrowRight");
     expect(q(".vg-box-title").textContent).toBe("Access");
@@ -178,18 +184,29 @@ describe("hydrate", () => {
     const html = document.documentElement;
     html.style.overflow = "clip";
     const g = page("fleetlayer");
+    document.body.setAttribute("style", "color: red");
+    const scrolls: number[][] = [];
+    vi.stubGlobal("scrollY", 640);
+    vi.stubGlobal("scrollTo", (x: number, y: number) => scrolls.push([x, y]));
     g.open("overview");
     expect(html.style.overflow).toBe("hidden");
+    // The body is fixed where the page was, which also stops a touch scroll in iOS Safari.
+    expect(document.body.style.position).toBe("fixed");
+    expect(document.body.style.top).toBe("-640px");
     g.open("access"); // stepping doesn't lock twice
     g.close();
     expect(html.style.overflow).toBe("clip");
     expect(html.style.getPropertyValue("scrollbar-gutter")).toBe("");
+    expect(document.body.getAttribute("style")).toBe("color: red");
+    expect(scrolls).toEqual([[0, 640]]);
+    document.body.removeAttribute("style");
     g.open("overview");
     g.destroy();
     expect(html.style.overflow).toBe("clip");
     html.style.overflow = "";
     const css = readFileSync(join(import.meta.dirname, "../src/gallery.css"), "utf8");
     expect(css).toMatch(/\.vg-box-view \{[^}]*overscroll-behavior: contain;/);
+    expect(css).toMatch(/\.vg-box \{[^}]*overscroll-behavior: contain;/);
   });
 
   it("shows an image's description when it can't load", () => {
@@ -606,6 +623,41 @@ describe("search, zoom and New badges", () => {
     expect(shownCards()).toEqual(["inbox"]);
   });
 
+  it("arrow keys skip the tabs the search hides", () => {
+    page("extras");
+    search("INVOICES");
+    const app = q("#vg-tab-app");
+    key(app, "ArrowRight");
+    expect(app.getAttribute("aria-selected")).toBe("true");
+    expect(q("#vg-panel-phone").hidden).toBe(true);
+    key(app, "End");
+    expect(app.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("puts the empty state's words in after it shows, so a screen reader announces it", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      page("extras");
+      const empty = q(".vg-empty");
+      const words = empty.textContent;
+      search("nothing like it");
+      expect(empty.hidden).toBe(false);
+      expect(empty.textContent).toBe("");
+      vi.advanceTimersByTime(200);
+      expect(empty.textContent).toBe(words);
+      search("nothing like it either"); // still showing: left as it is
+      expect(empty.textContent).toBe(words);
+      // Destroyed before the words are back, the markup keeps them for the next hydrate().
+      search("");
+      search("nothing");
+      expect(empty.textContent).toBe("");
+      hydrate(document.querySelector("main")!).destroy();
+      expect(empty.textContent).toBe(words);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("step only through the screens the search shows", () => {
     page("extras");
     search("home");
@@ -637,7 +689,14 @@ describe("search, zoom and New badges", () => {
     expect(view.querySelector("img")!.style.width).not.toBe("");
     key("0");
     expect(view.hasAttribute("data-vg-zoomed")).toBe(false);
+    // Zoomed in, the arrow keys pan the image rather than stepping to the next screen.
     key("+");
+    const title = q(".vg-box-title").textContent;
+    const right = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    view.dispatchEvent(right);
+    expect(right.defaultPrevented).toBe(true);
+    expect(q(".vg-box-title").textContent).toBe(title);
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(true);
     click(q('.vg-box [data-vg-step="1"]'));
     expect(view.hasAttribute("data-vg-zoomed")).toBe(false);
 
@@ -719,13 +778,34 @@ describe("versions", () => {
     expect(fetched.length).toBe(2); // Latest once, v2.1.0 once
   });
 
+  it("drops a version still loading when the reader goes back to the one shown", async () => {
+    let release: () => void = () => {};
+    const slow = (async (url: string) => {
+      await new Promise<void>((r) => (release = r));
+      return fetcher(url);
+    }) as unknown as typeof fetch;
+    const g = versionPage(slow);
+    click(q(".vg-versions .vg-combo-button"));
+    click(q("#vg-version--v1-0-0-build-5"));
+    expect(g.root.getAttribute("aria-busy")).toBe("true");
+    click(q(".vg-versions .vg-combo-button"));
+    click(q("#vg-version--latest"));
+    expect(g.root.hasAttribute("aria-busy")).toBe(false);
+    expect(g.root.hasAttribute("data-vg-loading")).toBe(false);
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(shown()).toEqual(["latest"]);
+  });
+
   it("keeps the gallery as it was when a version can't be read", async () => {
     const failing = (async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
     const g = versionPage(failing);
     click(q(".vg-versions .vg-combo-button"));
     click(q("#vg-version--v2-0-0"));
+    expect(g.root.getAttribute("aria-busy")).toBe("true");
     await vi.waitFor(() => expect(g.root.hasAttribute("data-vg-version-error")).toBe(true), { timeout: 8000 });
     expect(g.root.hasAttribute("data-vg-loading")).toBe(false);
+    expect(g.root.hasAttribute("aria-busy")).toBe(false);
     expect(shown()).toEqual(["latest"]);
     expect(q('[data-vg-screen="home"] a').getAttribute("href")).toBe(
       "https://app.visualci.com/g/acme/web/home-light-1440.png",

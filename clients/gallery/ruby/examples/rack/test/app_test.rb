@@ -74,7 +74,7 @@ class RackAppTest < Minitest::Test
   def test_the_assets_come_from_the_gem
     js = APP.get('/assets/javascripts/visualci_gallery.js')
     assert_equal 200, js.status
-    assert_includes js.body, 'window.VisualCIGallery = VisualCIGallery;'
+    assert_includes js.body, '/*! visualci-gallery | Apache-2.0'
     assert_includes js.headers['cache-control'], 'immutable'
     css = APP.get('/assets/stylesheets/visualci_gallery.css')
     assert_equal 200, css.status

@@ -94,7 +94,7 @@ class AppTest < ActionDispatch::IntegrationTest
 
     get js
     assert_response :success
-    assert_includes response.body, 'window.VisualCIGallery = VisualCIGallery;'
+    assert_includes response.body, '/*! visualci-gallery | Apache-2.0'
     get css
     assert_response :success
     assert_includes response.body, '--vg-ink: currentColor;'

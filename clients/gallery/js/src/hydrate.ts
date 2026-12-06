@@ -395,7 +395,9 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     current = card;
     resetZoom();
     writeLink(card);
-    boxTitle.textContent = card.querySelector(".vg-card-title")?.textContent ?? "";
+    // Only when it changes: the title is a live region, and a switch pressed in the view shows the same screen again.
+    const title = card.querySelector(".vg-card-title")?.textContent ?? "";
+    if (boxTitle.textContent !== title) boxTitle.textContent = title;
     // The view's switches offer only the values this screen has, so switching never shows nothing.
     const eff = boxChoice(card);
     const own = values(card);
@@ -463,24 +465,47 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     opener = card.querySelector<HTMLElement>("[data-vg-open]");
     show(card);
     if (!box.open) {
-      box.showModal();
+      // Locked first, where the page is: opening and focusing the dialog mustn't move it.
       lockPage();
+      box.showModal();
+      // The dialog itself takes the focus, not its first switch: a browser shows an autofocused button's ring even
+      // after a tap. Tab still goes on to the switches, where the ring shows.
+      box.focus({ preventScroll: true });
     }
   }
 
   // The page behind the open view doesn't scroll. A page that had a scrollbar keeps its gutter, so it doesn't shift
   // sideways; a short page gets none.
   let unlock: (() => void) | null = null;
+  /** Stops the page behind the open view from scrolling, on every device: overflow: hidden on <html> alone doesn't
+   * stop a touch scroll in iOS Safari, so the body is also fixed where it was, and the scroll put back on close. */
   function lockPage() {
     if (unlock) return;
     const html = document.documentElement;
+    const body = document.body;
+    const x = window.scrollX;
+    const y = window.scrollY;
     const before = [html.style.overflow, html.style.getPropertyValue("scrollbar-gutter")];
+    const bodyStyle = body.getAttribute("style");
     if (html.scrollHeight > html.clientHeight) html.style.setProperty("scrollbar-gutter", "stable");
     html.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.top = `${-y}px`;
+    body.style.left = "0";
+    // No width: with left and right set it fills the page as before, margins and padding included (width: 100% would
+    // add the body's padding and reflow the page). Right stops at the scrollbar's gutter, which the page keeps.
+    body.style.right = `${html.clientWidth > 0 ? Math.max(0, window.innerWidth - html.clientWidth) : 0}px`;
     unlock = () => {
       html.style.overflow = before[0];
       if (before[1]) html.style.setProperty("scrollbar-gutter", before[1]);
       else html.style.removeProperty("scrollbar-gutter");
+      if (bodyStyle === null) body.removeAttribute("style");
+      else body.setAttribute("style", bodyStyle);
+      // Back to the same place at once, even on a page with smooth scrolling.
+      const behavior = html.style.scrollBehavior;
+      html.style.scrollBehavior = "auto";
+      window.scrollTo(x, y);
+      html.style.scrollBehavior = behavior;
       unlock = null;
     };
   }
@@ -499,6 +524,8 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   // the empty state shows.
   const searchBox = root.querySelector<HTMLInputElement>(".vg-search-input");
   const empty = root.querySelector<HTMLElement>(".vg-empty");
+  const emptyText = empty?.textContent ?? "";
+  let emptyTimer: ReturnType<typeof setTimeout> | undefined;
   const fold = (text: string) =>
     text
       .toLowerCase()
@@ -530,7 +557,17 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     }
     // The shown tab has no match: the first that has one.
     if (!shown && first) select(first);
-    if (empty) empty.hidden = any || words.length === 0;
+    if (empty) {
+      const hide = any || words.length === 0;
+      // A status that was hidden isn't in the accessibility tree, so showing it alone announces nothing: its words go
+      // in a moment after it shows.
+      if (!hide && empty.hidden) {
+        empty.textContent = "";
+        clearTimeout(emptyTimer);
+        emptyTimer = setTimeout(() => (empty.textContent = emptyText), 100);
+      }
+      empty.hidden = hide;
+    }
   }
   const onSearch = () => filter();
 
@@ -631,6 +668,22 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     if (pointers.size < 2) pinch = null;
     if (pointers.size === 0) drag = null;
   };
+  /** Zoomed in, the arrow keys pan the image (0 or - goes back to stepping through the screens). */
+  function panKey(e: KeyboardEvent): boolean {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const by = Math.round(Math.max(view.clientWidth, view.clientHeight) * 0.1) || 40;
+    const move: Record<string, [number, number]> = {
+      ArrowLeft: [-by, 0],
+      ArrowRight: [by, 0],
+      ArrowUp: [0, -by],
+      ArrowDown: [0, by],
+    };
+    const m = move[e.key];
+    if (!m) return false;
+    view.scrollLeft += m[0];
+    view.scrollTop += m[1];
+    return true;
+  }
   function zoomKey(e: KeyboardEvent): boolean {
     if (!zoomable || e.ctrlKey || e.metaKey || e.altKey) return false;
     if (e.key === "+" || e.key === "=") zoomTo(scale * 1.25);
@@ -723,9 +776,17 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     const option = versionOption(key);
     const url = option?.getAttribute("data-vg-manifest");
     const json = root.querySelector(".vg-versions")?.getAttribute("data-vg-options");
-    if (!url || !json || key === shownVersion) return;
+    if (key === shownVersion) {
+      // Back to the version shown while another loads: that one is no longer wanted.
+      wanted = null;
+      root.removeAttribute("data-vg-loading");
+      root.removeAttribute("aria-busy");
+      return;
+    }
+    if (!url || !json) return;
     wanted = key;
     root.setAttribute("data-vg-loading", "");
+    root.setAttribute("aria-busy", "true");
     root.removeAttribute("data-vg-version-error");
     let read = manifests.get(url);
     if (!read) {
@@ -759,6 +820,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       .catch(() => {
         if (destroyed || wanted !== key) return;
         root.removeAttribute("data-vg-loading");
+        root.removeAttribute("aria-busy");
         root.setAttribute("data-vg-version-error", "");
       });
   }
@@ -1008,13 +1070,16 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       return;
     }
     if (box.open && box.contains(target)) {
-      if (e.key === "ArrowRight") step(1);
+      if (scale > 1 && panKey(e)) e.preventDefault();
+      else if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
       else if (zoomKey(e)) e.preventDefault();
       return;
     }
     if (target.getAttribute("role") !== "tab") return;
-    const i = tabs.indexOf(target as HTMLButtonElement);
+    // Only the tabs the search leaves: a hidden one has nothing to show.
+    const shownTabs = tabs.filter((t) => !t.hidden);
+    const i = shownTabs.indexOf(target as HTMLButtonElement);
     const next =
       e.key === "ArrowRight"
         ? i + 1
@@ -1023,11 +1088,11 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
           : e.key === "Home"
             ? 0
             : e.key === "End"
-              ? tabs.length - 1
+              ? shownTabs.length - 1
               : null;
     if (next === null || i === -1) return;
     e.preventDefault();
-    select(tabs[(next + tabs.length) % tabs.length], true);
+    select(shownTabs[(next + shownTabs.length) % shownTabs.length], true);
   };
   const onClose = () => {
     closeCombo();
@@ -1083,6 +1148,13 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     view.addEventListener("pointercancel", onUp);
   }
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
+  // The view scrolls (a full-page capture, a zoomed image), so a keyboard can reach it; and the title, which names the
+  // dialog, is read out when previous or next changes it.
+  if (!view.hasAttribute("tabindex")) view.tabIndex = 0;
+  // Focusable by script only (open() focuses it), and autofocus so the browser's own dialog focusing picks it too.
+  box.tabIndex = -1;
+  box.setAttribute("autofocus", "");
+  boxTitle.setAttribute("aria-live", "polite");
 
   if (carry) {
     // The version's gallery as the reader left the last one: the same tab, the values it has, the same search.
@@ -1138,6 +1210,11 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       root.removeEventListener("focusin", onIntent);
       removeEventListener("load", onLoad);
       destroyed = true;
+      clearTimeout(emptyTimer);
+      // The markup as it was: the empty state's words (put back on a timer) and no load in progress.
+      if (empty) empty.textContent = emptyText;
+      root.removeAttribute("data-vg-loading");
+      root.removeAttribute("aria-busy");
       preloader?.stop();
       preloader = null;
       root.removeEventListener("keydown", onKey);
