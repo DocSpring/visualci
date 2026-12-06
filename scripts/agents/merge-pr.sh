@@ -35,11 +35,13 @@ fifo=$dir/$pr.fifo
 pidfile=$dir/$pr.pid
 mkdir -p "$dir"
 
-# The run holding the lock for this PR on this machine, if it's still alive: the pid it wrote beside its fifo
+# Whether a pid is a live run holding this PR (not a reused pid, an editor on this file or a --go client)
+holding() { kill -0 "$1" 2>/dev/null && grep -qE "merge-pr\.sh $pr --held\$" <<<"$(ps -p "$1" -o command= 2>/dev/null)"; }
+
+# The run holding the lock for this PR on this machine, if it's still alive: the pid in its pid file
 holder() {
   local pid
-  [ -p "$fifo" ] && pid=$(cat "$pidfile" 2>/dev/null) && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null &&
-    grep -q merge-pr <<<"$(ps -p "$pid" -o command= 2>/dev/null)" && echo "$pid"
+  pid=$(cat "$pidfile" 2>/dev/null) && [ -n "$pid" ] && holding "$pid" && echo "$pid"
 }
 
 # The fifo's inode, to tell the fifo this run made from one a later run made in its place
@@ -53,6 +55,20 @@ refuse_if_held() {
   pid=$(holder) || return 0
   echo "#$pr is already held here by run $pid: talk to it with --go or --release, or stop that run first"
   exit 1
+}
+
+# Claims the PR on this machine: creates the pid file only if there is none (noclobber, so two runs can't both win).
+# A pid file and fifo left by a run that ended (crashed, killed, or its pid now another process) are removed, once.
+claim() {
+  local old
+  for _ in 1 2; do
+    if (set -C; echo $$ >"$pidfile") 2>/dev/null; then return 0; fi
+    refuse_if_held
+    old=$(cat "$pidfile" 2>/dev/null)
+    echo "removing the leftover lock files of run ${old:-?}, which has ended"
+    rm -f "$pidfile" "$fifo"
+  done
+  echo "couldn't claim #$pr here: another run keeps taking it"; exit 1
 }
 
 case $mode in
@@ -78,7 +94,16 @@ case $mode in
 esac
 
 # --- Holding the lock from here, for at most MERGE_PR_HOLD (inside the lease's 90 minutes, or it ends under us)
-refuse_if_held
+claim
+ino=
+# On exit, remove the fifo and pid file only while they're still this run's: never another run's that replaced them
+cleanup() {
+  [ -n "$ino" ] && [ "$(inode "$fifo")" = "$ino" ] && rm -f "$fifo"
+  [ "$(cat "$pidfile" 2>/dev/null)" = "$$" ] && rm -f "$pidfile"
+  [ -n "${subscribed:-}" ] && fleetlayer unsubscribe ci --branch "$branch" >/dev/null 2>&1
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
 hold=${MERGE_PR_HOLD:-80}
 deadline=$(( $(date +%s) + hold * 60 ))
 branch=$(git branch --show-current)
@@ -119,18 +144,9 @@ fi
 sha=$(git rev-parse HEAD)
 
 fleetlayer subscribe ci --branch "$branch" --kind github.check_run,github.workflow_run >/dev/null
-refuse_if_held
+subscribed=1
 rm -f "$fifo"; mkfifo "$fifo"
 ino=$(inode "$fifo")
-echo $$ >"$pidfile"
-# On exit, remove the fifo and pid file only while they're still this run's: never another run's that replaced them
-cleanup() {
-  [ -n "$ino" ] && [ "$(inode "$fifo")" = "$ino" ] && rm -f "$fifo"
-  [ "$(cat "$pidfile" 2>/dev/null)" = "$$" ] && rm -f "$pidfile"
-  fleetlayer unsubscribe ci --branch "$branch" >/dev/null 2>&1
-}
-trap cleanup EXIT
-trap 'exit 130' INT TERM
 exec 3<>"$fifo"
 if [ -n "$pushed" ]; then
   echo "holding the lock for $sha: when its VisualCI check and CI workflow have both finished, run: $0 $pr --go"
@@ -157,7 +173,7 @@ check() {
     again=$(visualci_runs)
     [ -n "$again" ] && runs=$again
   fi
-  if grep -qP '\tcompleted\t(failure|cancelled|timed_out|action_required)\t' <<<"$runs"; then
+  if grep -qE $'\tcompleted\t(failure|cancelled|timed_out|action_required)\t' <<<"$runs"; then
     echo "a VisualCI check failed on $sha, so not merging:"
     echo "  ${runs//$'\n'/$'\n'  }"; verdict=1; return
   fi
@@ -165,7 +181,7 @@ check() {
     echo "a VisualCI build waits for review: review it, then run this again:"
     echo "  ${runs//$'\n'/$'\n'  }"; verdict=4; return
   fi
-  if grep -qvP '\tcompleted\t' <<<"$runs"; then echo "a VisualCI check is still running: still holding"; return; fi
+  if grep -qvE $'\tcompleted\t' <<<"$runs"; then echo "a VisualCI check is still running: still holding"; return; fi
   # shellcheck disable=SC2016
   # One call: the merge state (RED when any check failed) and the head commit
   read -r mstate head < <(gh pr view "$pr" --repo "$REPO" --json mergeStateStatus,headRefOid,statusCheckRollup -q '

@@ -93,11 +93,18 @@ class HoldingAPullRequest(unittest.TestCase):
         self.holders.append(p)
         for _ in range(200):
             log.seek(0)
-            if "when the checks still running finish" in log.read():
+            self.output = log.read()
+            if "when the checks still running finish" in self.output:
                 return p
-            self.assertIsNone(p.poll(), "the holder exited early")
+            self.assertIsNone(p.poll(), f"the holder exited early: {self.output}")
             time.sleep(0.1)
         self.fail("the holder never started holding")
+
+    def leave_lock_files(self, pid):
+        os.makedirs(os.path.dirname(self.fifo))
+        os.mkfifo(self.fifo)
+        with open(self.fifo[: -len(".fifo")] + ".pid", "w") as f:
+            f.write(f"{pid}\n")
 
     def test_a_second_run_for_a_held_pr_refuses_and_leaves_the_holder_reachable(self):
         holder = self.start_holder()
@@ -120,16 +127,22 @@ class HoldingAPullRequest(unittest.TestCase):
         self.assertTrue(os.path.exists(self.fifo), "the old holder removed a fifo that wasn't its own")
         self.assertEqual(os.stat(self.fifo).st_ino, replacement)
 
-    def test_a_dead_holders_leftover_fifo_doesnt_block_a_new_run(self):
-        os.makedirs(os.path.dirname(self.fifo))
-        os.mkfifo(self.fifo)
+    def test_a_dead_holders_leftover_lock_files_are_cleared_with_a_log_line(self):
         dead = subprocess.Popen(["true"])
         dead.wait()
-        with open(self.fifo[: -len(".fifo")] + ".pid", "w") as f:
-            f.write(f"{dead.pid}\n")
+        self.leave_lock_files(dead.pid)
         self.start_holder()
+        self.assertIn(f"removing the leftover lock files of run {dead.pid}", self.output)
         self.assertIn("released", self.run_script("--release").stdout)
 
+    def test_a_leftover_pid_now_used_by_another_process_doesnt_count_as_a_holder(self):
+        other = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        self.leave_lock_files(other.pid)
+        self.start_holder()
+        self.assertIn(f"removing the leftover lock files of run {other.pid}", self.output)
+        self.assertIn("released", self.run_script("--release").stdout)
 
 if __name__ == "__main__":
     unittest.main()
