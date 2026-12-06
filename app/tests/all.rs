@@ -64,6 +64,7 @@ mod processing;
 mod processing_lock;
 mod project_deletion;
 mod renderer;
+mod renderer_encrypted;
 mod renderer_redraws;
 mod repository_reach;
 mod reruns;
