@@ -50,12 +50,17 @@ bucket=visualci-preview-$(printf %s "$name" | tr -c 'a-z0-9\n' -)
 base=postgres://loco:loco@127.0.0.1:55433
 s3=http://127.0.0.1:59000
 url=http://127.0.0.1:$port
+# The app listens here, behind nginx on $port: nginx sends the bucket's paths to MinIO (which listens on localhost
+# only, and only some ports reach docspring-dev from outside), so the browser loads images through the preview's port.
+app_port=$((port + 20000))
+public=http://$(hostname -s).hs:$port
 
 stop() {
   for pid in "$run"/*.pid; do
     [ -f "$pid" ] && kill "$(cat "$pid")" 2>/dev/null || true
     rm -f "$pid"
   done
+  docker rm -f "vci-preview-$name" >/dev/null 2>&1 || true
 }
 if [ "$port" = stop ]; then
   stop
@@ -82,11 +87,11 @@ aws s3 mb "s3://$bucket" >/dev/null
 cat >"$run/env" <<ENV
 APP_ENV=local
 APP_DEBUG=false
-APP_URL=http://$(hostname -s).hs:$port
+APP_URL=$public
 OAUTH_ISSUER=http://localhost:$port
 APP_BASE_PATH=$run
-SERVER_HOST=0.0.0.0
-SERVER_PORT=$port
+SERVER_HOST=127.0.0.1
+SERVER_PORT=$app_port
 LOG_CHANNEL=stderr
 DB_CONNECTION=pgsql
 DATABASE_URL=$base/$db
@@ -94,7 +99,7 @@ CACHE_STORE=database
 SESSION_DRIVER=database
 QUEUE_CONNECTION=database
 VISUALCI_S3_ENDPOINT=$s3
-VISUALCI_S3_PUBLIC_ENDPOINT=$s3
+VISUALCI_S3_PUBLIC_ENDPOINT=$public
 VISUALCI_S3_BUCKET=$bucket
 VISUALCI_S3_ACCESS_KEY_ID=visualci
 VISUALCI_S3_SECRET_ACCESS_KEY=visualci-dev-secret
@@ -124,6 +129,27 @@ fetch("/auth/dev-login", { method: "POST", headers: { "content-type": "applicati
   .then((r) => { if (!r.ok) throw new Error(`sign-in: ${r.status}`); location.href = to.startsWith("/") ? to : "/"; })
   .catch((e) => { document.body.textContent = String(e); });
 JS
+# Host passes through unchanged: MinIO checks it against the signed URL, which names the public address.
+cat >"$run/nginx.conf" <<NGINX
+map \$http_upgrade \$connection_upgrade { default upgrade; '' close; }
+server {
+  listen $port;
+  client_max_body_size 0;
+  proxy_http_version 1.1;
+  proxy_set_header Host \$http_host;
+  proxy_buffering off;
+  proxy_request_buffering off;
+  proxy_read_timeout 1h;
+  location /$bucket/ { proxy_pass $s3; }
+  location / {
+    proxy_pass http://127.0.0.1:$app_port;
+    proxy_set_header Upgrade \$http_upgrade;
+    proxy_set_header Connection \$connection_upgrade;
+  }
+}
+NGINX
+docker run -d --name "vci-preview-$name" --network host -v "$run/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+  nginx:alpine >/dev/null
 setsid nohup ./visualci-app serve >"$run/server.log" 2>&1 </dev/null &
 echo $! >"$run/server.pid"
 setsid nohup ./visualci-app queue:work --queue=sign-in,default,bundles >"$run/worker.log" 2>&1 </dev/null &
