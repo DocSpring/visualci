@@ -601,10 +601,18 @@
 .vg[data-vg]:not([data-vg-zoom="off"]) .vg-box-view {
   touch-action: pan-x pan-y;
 }
-.vg-box-view[data-vg-zoomed],
-.vg-box-view[data-vg-fit][data-vg-zoomed] {
-  display: block;
+.vg-box-view[data-vg-zoomed] {
   cursor: grab;
+}
+/* Zoomed, a screen's shot stays in the middle while it's smaller than the view and starts at its edge when it's
+   larger (auto margins, unlike centring, never push it past the scrollable start), so a pinch ends where it showed. */
+.vg-box-view[data-vg-fit][data-vg-zoomed] {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.vg-box-view[data-vg-fit][data-vg-zoomed] img {
+  flex: none;
+  margin: auto;
 }
 .vg-box-view[data-vg-zoomed] img,
 .vg-box-view[data-vg-fit][data-vg-zoomed] img {

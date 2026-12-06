@@ -574,8 +574,12 @@ wheel with ctrl or cmd held (a trackpad's pinch), two fingers on a touch screen,
 or back to 1), and `+` (or `=`), `-` and `0` while the view has focus. The point under the pointer stays where it
 is. The image grows in the layout and the view scrolls, so a finger or the wheel pans it, and a mouse drags it while
 zoomed (the view gets `data-vg-zoomed`). Zoomed in, the arrow keys pan the image instead of stepping to another
-screen; `0` goes back to 1. Zoom is instant, so there's no motion to reduce. Another screen, or closing
-the view, starts at 1 again.
+screen; `0` goes back to 1. Two fingers belong to the gallery, not the browser: the zoom follows them from where the
+gesture started (the distance between them over the distance at the start, so in and out are the same motion), the
+point between them staying under them, and the image lands at that size when a finger lifts. Where the layout can't
+keep it where the fingers left it (back at 1, or centred while it's smaller than the view), it glides there in about
+0.2 s, or jumps with reduced motion. Every other zoom is instant. Another screen, or closing the view, starts at 1
+again.
 
 ### New badges
 

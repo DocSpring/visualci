@@ -706,6 +706,63 @@ describe("search, zoom and New badges", () => {
     expect(q(".vg-box-view").hasAttribute("data-vg-zoomed")).toBe(false);
   });
 
+  it("pinch with two fingers: the browser keeps out, the zoom follows the gesture and lands when a finger lifts", () => {
+    page("visualci");
+    click(document.querySelector<HTMLElement>(".vg-panel:not([hidden]) .vg-card a")!);
+    const view = q(".vg-box-view");
+    const img = view.querySelector("img")!;
+    // jsdom has no Touch constructor: an event with the touch lists the handlers read.
+    const touch = (type: string, pts: [number, number][]) => {
+      const list = pts.map(([clientX, clientY], i) => ({ identifier: i, target: view, clientX, clientY }));
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      for (const k of ["touches", "targetTouches", "changedTouches"]) Object.defineProperty(e, k, { value: list });
+      view.dispatchEvent(e);
+      return e;
+    };
+    // One finger is the browser's (it scrolls the view).
+    expect(touch("touchstart", [[100, 100]]).defaultPrevented).toBe(false);
+    expect(
+      touch("touchstart", [
+        [100, 100],
+        [140, 100],
+      ]).defaultPrevented,
+    ).toBe(true);
+    // Fingers 40 px apart moving to 160: four times the zoom, shown by a transform until a finger lifts.
+    expect(
+      touch("touchmove", [
+        [40, 100],
+        [200, 100],
+      ]).defaultPrevented,
+    ).toBe(true);
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(false);
+    touch("touchend", [[40, 100]]);
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(true);
+    expect(img.style.width).toBe(`${Number(img.getAttribute("width")) * 4}px`);
+    expect(img.style.transform).toBe("");
+    // Back in: the same motion the other way, from where this gesture starts; it never goes below 1 or above 8.
+    touch("touchstart", [
+      [40, 100],
+      [200, 100],
+    ]);
+    touch("touchmove", [
+      [110, 100],
+      [130, 100],
+    ]);
+    touch("touchend", []);
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(false);
+    expect(img.style.width).toBe("");
+    touch("touchstart", [
+      [100, 100],
+      [101, 100],
+    ]);
+    touch("touchmove", [
+      [0, 100],
+      [400, 100],
+    ]);
+    touch("touchend", []);
+    expect(img.style.width).toBe(`${Number(img.getAttribute("width")) * 8}px`);
+  });
+
   it("zoom with ctrl-wheel about the pointer, and scroll with a plain wheel", () => {
     page("visualci");
     click(document.querySelector<HTMLElement>(".vg-panel:not([hidden]) .vg-card a")!);

@@ -8,7 +8,7 @@ The `visualci-gallery-react` package puts a [public gallery](/docs/gallery/) in 
 It needs React 18 or later (tested with React 19 and Next.js 16), and brings the [JS library](/docs/gallery/js/) with it:
 
 ```sh
-npm install visualci-gallery-react@0.7.1
+npm install visualci-gallery-react@0.7.2
 ```
 
 `<Gallery>` needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/react/examples/next), which VisualCI's tests build with `next build` and check in a browser.
@@ -211,7 +211,7 @@ export function ThemeToggle() {
 Install an exact version, so an update is a change you make, and commit your lockfile:
 
 ```sh
-npm install --save-exact visualci-gallery-react@0.7.1
+npm install --save-exact visualci-gallery-react@0.7.2
 ```
 
 The package takes its markup, stylesheet and script from `visualci-gallery`. From 0.6.0 it depends on `visualci-gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `visualci-gallery-react`. Upgrade that package, not `visualci-gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `visualci-gallery` itself, keep it at the same version.
