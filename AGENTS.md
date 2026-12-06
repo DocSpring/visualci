@@ -44,7 +44,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 - **Coverage has a floor.** CI's test and app jobs run the tests under cargo-llvm-cov (`scripts/ci/coverage.sh`), and a
   suite whose share of lines run falls below its floor fails. Floors only go up: raise one with a change that lifts its
   suite a point or more past it, and test the code a change adds rather than lower one. `mise run ci:test` runs the
-  crates' on the build machine; for app/'s, `scripts/on-dev run` it as below for app/'s tests (`scripts/ci/coverage.sh app`).
+  crates' on the build machine. For app/'s, name the test database as for app/'s tests (below):
+  `scripts/on-dev run env VISUALCI_APP_TEST_DATABASE_URL=postgres://...@127.0.0.1:55433/visualci_app_test_<story>
+  scripts/ci/coverage.sh app`.
 - **Links are checked** by lychee (`lychee.toml`): CI's `clients` job checks every page, file and `#anchor` the built
   site links to, offline, so a broken internal link fails the build that makes it. The Audit workflow checks every link
   on the live site, outside ones included, each night. Exclude a link in `lychee.toml` only with the reason beside it.

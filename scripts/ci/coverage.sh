@@ -7,7 +7,7 @@
 #
 # app/'s need Postgres and a blob store, as for `cargo test -p visualci-app` (AGENTS.md). cargo-llvm-cov comes from
 # mise.toml, llvm-tools from rust-toolchain.toml. llvm-cov doesn't run doctests on stable Rust, so the crates' run
-# them uninstrumented afterwards.
+# them uninstrumented afterwards (app/ has none: give it the same step if it gets one).
 #
 # A floor only goes up: when a change raises a suite's coverage a point or more past its floor, raise the floor with it.
 # Never lower one to let a change through: test the code it adds. Measured 6 Dec 2026 (sc-9611): crates 78.2%, app
@@ -25,8 +25,15 @@ case $suite in
     ;;
 esac
 
-# On a build machine (`mise run ci:test`), mise installs it on first use; CI's jobs install it with mise-action.
-cargo llvm-cov --version >/dev/null 2>&1 || mise install -q aqua:taiki-e/cargo-llvm-cov
+# CI's jobs install cargo-llvm-cov with mise-action. On a build machine (`mise run ci:test`), mise installs it on first
+# use, and its directory goes on PATH here: the shell's PATH was set before it was installed.
+if ! cargo llvm-cov --version >/dev/null 2>&1; then
+  mise install -q aqua:taiki-e/cargo-llvm-cov
+  PATH=$(mise where aqua:taiki-e/cargo-llvm-cov):$PATH
+fi
+# A toolchain installed before rust-toolchain.toml listed llvm-tools gets it without a question (cargo-llvm-cov asks
+# outside CI, and on-dev's output hides a prompt with no newline).
+export CARGO_LLVM_COV_SETUP=yes
 cargo llvm-cov --locked "${packages[@]}" --fail-under-lines "$floor" "$@"
 if [ "$suite" = crates ]; then
   cargo test --locked --doc "${packages[@]}"
