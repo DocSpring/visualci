@@ -388,7 +388,7 @@ impl NotifySignups {
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
-    schedule.job(NotifySignups).every_minute().without_overlapping();
+    schedule.job(NotifySignups).every_minute().without_overlapping().blocking();
 }
 
 #[cfg(test)]

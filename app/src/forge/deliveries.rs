@@ -771,6 +771,6 @@ impl RedeliverFailedWebhooks {
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
-    schedule.job(DrainDeferredWebhooks).every_minute().without_overlapping();
-    schedule.job(RedeliverFailedWebhooks).every_ten_minutes().without_overlapping();
+    schedule.job(DrainDeferredWebhooks).every_minute().without_overlapping().blocking();
+    schedule.job(RedeliverFailedWebhooks).every_ten_minutes().without_overlapping().blocking();
 }

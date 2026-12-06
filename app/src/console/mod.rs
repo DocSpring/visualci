@@ -10,6 +10,7 @@ pub use crate::heartbeat;
 pub mod credits;
 pub mod demo;
 pub mod retention;
+pub mod scheduler_pool;
 pub mod staff;
 
 #[schedule::tasks]

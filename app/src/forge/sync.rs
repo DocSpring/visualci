@@ -396,5 +396,5 @@ impl SyncForges {
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
-    schedule.job(SyncForges).hourly().without_overlapping();
+    schedule.job(SyncForges).hourly().without_overlapping().blocking();
 }

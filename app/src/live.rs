@@ -274,7 +274,7 @@ impl CheckLive {
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
-    schedule.job(CheckLive).every_minute().without_overlapping();
+    schedule.job(CheckLive).every_minute().without_overlapping().blocking();
 }
 
 #[cfg(test)]

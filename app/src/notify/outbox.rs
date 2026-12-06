@@ -190,7 +190,7 @@ pub const STALE_SECONDS: i64 = 30 * 60;
 /// Anything left over (a failed send, a worker that stopped) goes out within five minutes.
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
-    schedule.job(DeliverEmails).every_five_minutes().without_overlapping();
+    schedule.job(DeliverEmails).every_five_minutes().without_overlapping().blocking();
 }
 
 /// How long a claimed email waits before another run may take it: far longer than one send can take.

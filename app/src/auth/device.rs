@@ -267,7 +267,7 @@ pub async fn prune() -> laravel::Result<u64> {
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
-    schedule.job(PruneDeviceLogins).daily().without_overlapping();
+    schedule.job(PruneDeviceLogins).daily().without_overlapping().blocking();
 }
 
 #[laravel::input]
