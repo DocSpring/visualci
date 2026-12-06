@@ -345,6 +345,48 @@ async fn a_build_whose_manifest_matches_writes_no_snapshots_and_is_charged_one_g
     Ok(())
 }
 
+/// vivliostyle build #3 (6 Dec 2026): a second run of the same commit uploaded nothing because its manifest matched,
+/// and was taken for an empty rerun of failed jobs: it showed build #2's result with no snapshots and "No snapshots
+/// this run: no baseline yet". A matched manifest says what the build holds: it lists every snapshot, unchanged.
+#[laravel::test]
+async fn a_second_run_of_a_commit_whose_manifest_matches_lists_its_snapshots(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    run(&app, &token, "c1", "c0", &[("home/hero/desktop.png", [255, 0, 0]), ("about/team/desktop.png", [0, 0, 255])])
+        .await;
+    let one = Build::query().filter(Build::number.eq(1)).first().await?.unwrap();
+    let entries: Vec<visualci_core::manifest::Entry> =
+        app::domain::snapshots::of_build(one.id).await?.iter().map(app::domain::groups::entry_of).collect();
+    let auth = format!("Bearer {token}");
+    // The same commit and branch again.
+    let build = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": "c1", "branch": "main", "parent_commits": ["c0"] }))
+        .await
+        .json()
+        .clone();
+    let id = build["id"].as_str().unwrap().to_string();
+    let checked = app
+        .post(format!("/api/v1/builds/{id}/groups"))
+        .header("authorization", &auth)
+        .json(json!({ "manifest_hash": visualci_core::manifest::manifest_hash(&entries) }))
+        .await;
+    checked.assert_ok();
+    assert_eq!(checked.json()["same_as_build"], 1);
+    let done = finalize(&app, &token, &id).await;
+    assert_eq!((done["state"].as_str(), done["conclusion"].as_str()), (Some("completed"), Some("unchanged")), "{done}");
+    let listed = states(2).await?;
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert!(listed.iter().all(|(_, state, _)| state == "unchanged"), "{listed:?}");
+    let two = Build::query().filter(Build::number.eq(2)).first().await?.unwrap();
+    assert_eq!(two.covered_by_build_id, None, "it doesn't follow build #1");
+    assert!(!two.warnings.to_string().contains("already covers"), "{}", two.warnings);
+    let summary = app::domain::summary::summary_line(&two).await?.unwrap_or_default();
+    assert!(!summary.contains("no baseline yet"), "{summary}");
+    Ok(())
+}
+
 /// Production, 3 Dec 2026: a build's processing held one transaction for the whole run, storage requests and diffs
 /// included, and the blob rows it wrote stayed locked: an upload registering one of those blobs waited 30 seconds and
 /// failed. While processing waits on the store (here a store that never answers), an upload registering one of its

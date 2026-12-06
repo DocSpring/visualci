@@ -61,7 +61,16 @@ async fn nothing_sent(build: &Build, merged: bool) -> laravel::Result<String> {
         Some(id) => Build::find(id).await?.map(|b| b.number),
         None => None,
     };
-    let baseline = base.map_or_else(|| "no baseline yet".to_string(), |n| format!("baseline from #{n}"));
+    // A build that follows an earlier one (a rerun of failed jobs) has that build's result, not a baseline of its own.
+    let covered = match build.covered_by_build_id {
+        Some(id) => Build::find(id).await?.map(|b| b.number),
+        None => None,
+    };
+    let baseline = match (covered, base) {
+        (Some(n), _) => format!("shows build #{n}'s result"),
+        (None, Some(n)) => format!("baseline from #{n}"),
+        (None, None) => "no baseline yet".to_string(),
+    };
     let mut from = Vec::new();
     if merged {
         for pr in super::baselines::merged_prs(build).await? {
