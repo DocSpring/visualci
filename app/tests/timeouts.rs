@@ -30,7 +30,7 @@ async fn quiet_for(build_id: i64, minutes: i32) -> laravel::Result<()> {
 
 async fn set_timeout(project: &Project, minutes: i32) -> laravel::Result<Project> {
     let change = app::domain::projects::SettingsChange { receive_timeout_minutes: Some(minutes), ..Default::default() };
-    app::domain::projects::change_settings(project.clone(), change)
+    app::domain::projects::change_settings(project.clone(), None, change)
         .await?
         .map_err(|e| laravel::Error::msg(format!("refused: {e}")))
 }
@@ -271,7 +271,7 @@ async fn the_receive_timeout_is_10_to_360_minutes(_app: Application) -> laravel:
     for minutes in [9, 361, 0, -5] {
         let change =
             app::domain::projects::SettingsChange { receive_timeout_minutes: Some(minutes), ..Default::default() };
-        let refused = app::domain::projects::change_settings(project.clone(), change).await?;
+        let refused = app::domain::projects::change_settings(project.clone(), None, change).await?;
         assert_eq!(refused.err().as_deref(), Some("receive_timeout_minutes must be 10 to 360 minutes"), "{minutes}");
     }
     assert_eq!(Project::find_or_fail(project.id).await?.receive_timeout_minutes, 60);

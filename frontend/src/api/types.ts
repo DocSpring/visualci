@@ -338,6 +338,8 @@ export type GitlabInstance = {
 }
 
 export type CiMode = 'review' | 'strict' | 'wait'
+/** Who approves: every member with Write except `cant_approve`, or only `approvers`. Admins always do. */
+export type ApproversMode = 'except' | 'only'
 export type Renderer = 'pdfbox' | 'mutool'
 
 export type ProjectSettings = {
@@ -352,8 +354,13 @@ export type ProjectSettings = {
   forge_webhook_at: string | null
   /** Whether the screenshots visualci.yml's `gallery` names are public. */
   gallery_enabled: boolean
-  /** Whether project tokens (CI's agents) may approve changes; off keeps approving with people. */
+  /** Whether the project's tokens (CI's agents) may approve changes; off (the default) keeps approving with people. */
   tokens_can_approve: boolean
+  approvers_mode: ApproversMode
+  /** Logins of members who can't approve here (`except` mode). */
+  cant_approve: string[]
+  /** Logins and `@org/team`s that approve (`only` mode). */
+  approvers: string[]
   /** Whether VisualCI comments on pull requests when nothing changed (off: only the check). */
   comment_when_unchanged: boolean
   /** Minutes a CI build may go without an upload before VisualCI closes it as timed out (10 to 360). */
@@ -500,6 +507,8 @@ export type BuildData = {
   reviews?: BuildReview[]
   /** False for read-only members and visitors to a public project (the demo). */
   can_review?: boolean
+  /** Why this member can't review here though they can comment: the project's approver lists. */
+  review_refused?: string | null
 }
 
 export type Region = { x: number; y: number; width: number; height: number }
@@ -564,6 +573,8 @@ export type MovedLine = { text: string; from_page: number; to_page: number }
 export type SnapshotData = {
   /** False for read-only members and visitors to a public project (the demo). */
   can_review?: boolean
+  /** Why this member can't review here though they can comment: the project's approver lists. */
+  review_refused?: string | null
   /** Comment threads on this snapshot of the build's branch, resolved ones too. */
   threads?: Thread[]
   build_number?: number

@@ -66,8 +66,8 @@ async fn upload(url: &str, bytes: Vec<u8>) {
 
 mod merges;
 
-const RED: [u8; 3] = [255, 0, 0];
-const GREEN: [u8; 3] = [0, 255, 0];
+pub(crate) const RED: [u8; 3] = [255, 0, 0];
+pub(crate) const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
 /// How [`World::checked`] proves a build's content.
@@ -79,14 +79,14 @@ enum Proof {
     Groups,
 }
 
-struct World {
-    project: Project,
+pub(crate) struct World {
+    pub(crate) project: Project,
     token: String,
     /// Makes this test's images' bytes its own ([`png`]).
     nonce: String,
 }
 
-async fn world() -> laravel::Result<World> {
+pub(crate) async fn world() -> laravel::Result<World> {
     fixtures::blob_store().await?;
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
@@ -99,13 +99,15 @@ async fn world() -> laravel::Result<World> {
     )
     .insert()
     .await?;
+    // `approve` approves as the CI token (no person), whose approvals carry only while tokens may approve.
+    db::query!("UPDATE projects SET tokens_can_approve = true WHERE id = {project_id}").update().await?;
     let nonce = laravel::str::uuid7().simple().to_string();
     Ok(World { project, token, nonce })
 }
 
 impl World {
     /// A finished CI build of these images on `branch` at `commit`, with these ancestor commits.
-    async fn build(
+    pub(crate) async fn build(
         &self,
         app: &Application,
         commit: &str,
@@ -134,7 +136,7 @@ impl World {
     }
 
     /// [`World::build`] for a pull request into `base`.
-    async fn build_into(
+    pub(crate) async fn build_into(
         &self,
         app: &Application,
         commit: &str,
@@ -1443,14 +1445,17 @@ async fn inherited_falls_back_to_the_default_branch_for_an_unbuilt_base(app: App
 }
 
 /// A person to review as, with a name of this test's own.
-async fn reviewer(w: &World) -> laravel::Result<app::models::User> {
-    let email = format!("ada-{}@example.com", w.nonce);
-    laravel::model::create!(app::models::User { pid: laravel::str::uuid7(), name: "Ada", email: email, staff: false })
-        .await
+pub(crate) async fn reviewer(w: &World) -> laravel::Result<app::models::User> {
+    let (pid, email) = (laravel::str::uuid7(), format!("ada-{}@example.com", w.nonce));
+    let user = laravel::model::create!(app::models::User { pid: pid, name: "Ada", email: email, staff: false }).await?;
+    // With Write: an approval carries only while its approver may still approve (`approvers::still_approves`).
+    let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
+    fixtures::member(&org, &user, "member").await?;
+    Ok(user)
 }
 
 /// Approve or reject some of a build's snapshots (by name; all its changes when `names` is empty) as `user`.
-async fn review_as(build: Build, user: Option<i64>, action: &str, names: &[&str]) -> laravel::Result<Build> {
+pub(crate) async fn review_as(build: Build, user: Option<i64>, action: &str, names: &[&str]) -> laravel::Result<Build> {
     let ids = if names.is_empty() {
         None
     } else {
@@ -1467,7 +1472,7 @@ async fn review_as(build: Build, user: Option<i64>, action: &str, names: &[&str]
 }
 
 /// A build's snapshot by name.
-async fn snapshot(build: &Build, name: &str) -> laravel::Result<app::models::Snapshot> {
+pub(crate) async fn snapshot(build: &Build, name: &str) -> laravel::Result<app::models::Snapshot> {
     Ok(app::domain::snapshots::of_build(build.id).await?.into_iter().find(|s| s.name == name).unwrap())
 }
 

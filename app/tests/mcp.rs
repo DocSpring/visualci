@@ -69,6 +69,9 @@ async fn fixture() -> laravel::Result<Fixture> {
     // Token ids show in the answers. The test databases are reused with their rows rolled back, but sequences don't roll
     // back, so they start again here: the project token is 1, and the next one 3, as with today's fixture (a fresh
     // database, with a second project's token as 2).
+    // These tests' CI token reviews (a project's own default is off: `a_project_can_keep_approving_with_people`).
+    let org_id = org.id;
+    db::query!("UPDATE projects SET tokens_can_approve = true WHERE organization_id = {org_id}").update().await?;
     db::query!("ALTER SEQUENCE project_tokens_id_seq RESTART WITH 1").statement().await?;
     db::query!("ALTER SEQUENCE user_tokens_id_seq RESTART WITH 1").statement().await?;
     let user_token = token("user_tokens", user.id, "agent", "vcu").await?;
@@ -604,10 +607,10 @@ async fn a_project_can_keep_approving_with_people(app: Application) -> laravel::
     assert!(!err && s["settings"]["tokens_can_approve"] == false, "{s}");
     let t = &f.project_token;
     let (err, r) = call(&app, TEST, t, "review", json!({ "build": 1, "action": "approve" })).await;
-    assert!(err && r.to_string().contains("approving with people"), "{r}");
+    assert!(err && r.to_string().contains("a project token can't approve"), "{r}");
     let (err, r) =
         call(&app, TEST, t, "review_page", json!({ "build": 1, "name": "x", "position": 0, "action": "ignore" })).await;
-    assert!(err && r.to_string().contains("approving with people"), "{r}");
+    assert!(err && r.to_string().contains("a project token can't approve"), "{r}");
     // Rejecting isn't approving: it reaches the build (there's none here).
     let (err, r) = call(&app, TEST, t, "review", json!({ "build": 1, "action": "reject" })).await;
     assert!(err && r.to_string().contains("no build"), "{r}");

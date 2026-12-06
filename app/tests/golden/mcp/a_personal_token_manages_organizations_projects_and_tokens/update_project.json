@@ -6,13 +6,16 @@
   "result": {
     "content": [
       {
-        "text": "{\"settings\":{\"ci_mode\":\"review\",\"comment_when_unchanged\":false,\"default_branch\":\"main\",\"dpi\":150,\"forge\":null,\"forge_app_installed\":false,\"forge_webhook_at\":null,\"gallery_enabled\":false,\"ignore_anti_aliasing\":false,\"ignore_rules\":[],\"name\":\"Docs\",\"notice\":null,\"open_source\":false,\"open_source_note\":null,\"open_source_pool\":false,\"open_source_withdrawn\":false,\"public\":false,\"receive_timeout_minutes\":60,\"renderer\":\"pdfbox\",\"repository_public\":false,\"repository_url\":null,\"slug\":\"docs\",\"threshold\":0.0,\"tokens_can_approve\":true}}",
+        "text": "{\"settings\":{\"approvers\":[],\"approvers_mode\":\"except\",\"cant_approve\":[],\"ci_mode\":\"review\",\"comment_when_unchanged\":false,\"default_branch\":\"main\",\"dpi\":150,\"forge\":null,\"forge_app_installed\":false,\"forge_webhook_at\":null,\"gallery_enabled\":false,\"ignore_anti_aliasing\":false,\"ignore_rules\":[],\"name\":\"Docs\",\"notice\":null,\"open_source\":false,\"open_source_note\":null,\"open_source_pool\":false,\"open_source_withdrawn\":false,\"public\":false,\"receive_timeout_minutes\":60,\"renderer\":\"pdfbox\",\"repository_public\":false,\"repository_url\":null,\"slug\":\"docs\",\"threshold\":0.0,\"tokens_can_approve\":false}}",
         "type": "text"
       }
     ],
     "isError": false,
     "structuredContent": {
       "settings": {
+        "approvers": [],
+        "approvers_mode": "except",
+        "cant_approve": [],
         "ci_mode": "review",
         "comment_when_unchanged": false,
         "default_branch": "main",
@@ -36,7 +39,7 @@
         "repository_url": null,
         "slug": "docs",
         "threshold": 0.0,
-        "tokens_can_approve": true
+        "tokens_can_approve": false
       }
     }
   }

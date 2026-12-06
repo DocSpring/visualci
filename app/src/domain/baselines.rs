@@ -533,8 +533,9 @@ async fn merge_upto(project_id: i64, head_branch: &str, merge_commit: &str) -> l
 /// matched (a row it reads from an earlier build: that build's own), so noise under the threshold doesn't count. An
 /// `inherited` approval (the default branch's own change, approved there: `inherited::settle_on_approval`) is never
 /// copied back to it. Each approval once: a second delivery copies nothing again, another pull request merged at the
-/// same commit still copies its own, and an approval made after the merge (`reach_merges`) is copied then. Returns
-/// how many.
+/// same commit still copies its own, and an approval made after the merge (`reach_merges`) is copied then. An
+/// approval whose approver may no longer approve here (`approvers::still_approves`) isn't copied: the change waits
+/// for review on the base branch. Returns how many.
 async fn copy_merged_approvals(
     project_id: i64,
     head_branch: &str,
@@ -542,6 +543,7 @@ async fn copy_merged_approvals(
     merge_commit: &str,
 ) -> laravel::Result<u64> {
     let upto = merge_upto(project_id, head_branch, merge_commit).await?;
+    let lapsed = lapsed_approvals(project_id, head_branch).await?;
     let done = db::query!(
         "INSERT INTO baselines (project_id, build_name, name, platform, environment, branch, commit_sha, build_id, \
            snapshot_id, approved_by, review_id, approval, mode, created_at) \
@@ -574,7 +576,8 @@ async fn copy_merged_approvals(
                            AND g.key = ns.group_key AND g.matched) END \
                    ORDER BY nb.id DESC LIMIT 1), aps.source_fingerprint) = aps.source_fingerprint) \
                ORDER BY bl.build_name, bl.name, bl.platform, bl.environment, bl.build_id DESC, bl.id DESC) latest \
-         WHERE NOT EXISTS (SELECT 1 FROM baselines m WHERE m.project_id = {project_id} AND m.approval = 'merged' \
+         WHERE NOT {lapsed}::jsonb @> jsonb_build_array(jsonb_build_array(latest.approved_by, latest.review_id)) \
+           AND NOT EXISTS (SELECT 1 FROM baselines m WHERE m.project_id = {project_id} AND m.approval = 'merged' \
                            AND m.commit_sha = {merge_commit} AND m.build_name = latest.build_name \
                            AND m.name = latest.name AND m.platform = latest.platform \
                            AND m.environment = latest.environment AND m.build_id = latest.build_id \
@@ -583,6 +586,25 @@ async fn copy_merged_approvals(
     .insert()
     .await?;
     Ok(done.rows_affected())
+}
+
+/// The approvals on a branch (approver and review, as a JSON array of pairs) whose approver may no longer approve.
+async fn lapsed_approvals(project_id: i64, branch: &str) -> laravel::Result<serde_json::Value> {
+    let project = crate::models::Project::find_or_fail(project_id).await?;
+    let pairs = db::query!(
+        "SELECT DISTINCT approved_by, review_id FROM baselines \
+         WHERE project_id = {project_id} AND branch = {branch} AND mode = 'ci'"
+    )
+    .select()
+    .await?;
+    let mut lapsed = Vec::new();
+    for r in pairs {
+        let (by, review): (Option<i64>, Option<i64>) = (r.try_get("approved_by")?, r.try_get("review_id")?);
+        if !super::approvers::still_approves(&project, by, review).await? {
+            lapsed.push(serde_json::json!([by, review]));
+        }
+    }
+    Ok(serde_json::Value::Array(lapsed))
 }
 
 /// A CI build was approved after its pull request merged (its build at the head commit finished after the merge, say):

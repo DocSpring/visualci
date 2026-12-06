@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { keys, useAddGitlabWebhook, useCreateToken, useDeleteProject, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
 import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, ScopedIgnoreRule } from '../api/types'
 import { errorMessage } from '../api/client'
+import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
 import { BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
@@ -252,7 +253,9 @@ type Draft = Omit<
   | 'open_source_pool'
   | 'open_source_withdrawn'
   | 'notice'
-> & { rules: RuleDraft[] }
+  | 'cant_approve'
+  | 'approvers'
+> & { rules: RuleDraft[]; cant_approve_text: string; approvers_text: string }
 
 const lines = (text: string) =>
   text
@@ -272,6 +275,9 @@ const toDraft = (s: ProjectSettings): Draft => ({
   ignore_anti_aliasing: s.ignore_anti_aliasing,
   gallery_enabled: s.gallery_enabled,
   tokens_can_approve: s.tokens_can_approve,
+  approvers_mode: s.approvers_mode,
+  cant_approve_text: s.cant_approve.join('\n'),
+  approvers_text: s.approvers.join('\n'),
   comment_when_unchanged: s.comment_when_unchanged,
   receive_timeout_minutes: s.receive_timeout_minutes,
   public: s.public,
@@ -402,7 +408,7 @@ function Settings({
   useEffect(() => setDraft(toDraft(settings)), [settings])
 
   const original = toDraft(settings)
-  const { rules: _rules, ...fields } = Object.fromEntries(
+  const { rules: _rules, cant_approve_text: _cant, approvers_text: _approvers, ...fields } = Object.fromEntries(
     (Object.keys(draft) as (keyof Draft)[]).filter((k) => draft[k] !== original[k]).map((k) => [k, draft[k]]),
   ) as Partial<Draft>
   const rulesChanged = JSON.stringify(toRules(draft.rules)) !== JSON.stringify(toRules(original.rules))
@@ -410,10 +416,14 @@ function Settings({
   if ('repository_url' in fields && !fields.repository_url) fields.repository_url = ''
   // A new access token relinks the repository with it, even when the URL is the same.
   const withToken = token.trim() && selfManaged(draft) ? { repository_url: draft.repository_url ?? '', forge_token: token.trim() } : {}
+  // The lists go whole, and only when they changed.
+  const lists: Pick<Partial<ProjectSettings>, 'cant_approve' | 'approvers'> = {}
+  if (lines(draft.cant_approve_text).join() !== lines(original.cant_approve_text).join()) lists.cant_approve = lines(draft.cant_approve_text)
+  if (lines(draft.approvers_text).join() !== lines(original.approvers_text).join()) lists.approvers = lines(draft.approvers_text)
   const changes: Partial<ProjectSettings> & { forge_token?: string; move_link?: boolean } = rulesChanged
-    ? { ...fields, ...withToken, ignore_rules: toRules(draft.rules) }
-    : { ...fields, ...withToken }
-  const dirty = Object.keys(fields).length > 0 || rulesChanged || 'forge_token' in withToken
+    ? { ...fields, ...withToken, ...lists, ignore_rules: toRules(draft.rules) }
+    : { ...fields, ...withToken, ...lists }
+  const dirty = Object.keys(fields).length > 0 || Object.keys(lists).length > 0 || rulesChanged || 'forge_token' in withToken
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setSaved(false)
     setDraft((d) => ({ ...d, [k]: v }))
@@ -538,6 +548,18 @@ function Settings({
         )}
       </fieldset>
 
+      <ApprovalSettings
+        mode={draft.approvers_mode}
+        cantApprove={draft.cant_approve_text}
+        approvers={draft.approvers_text}
+        tokensCanApprove={draft.tokens_can_approve}
+        canEdit={canEdit}
+        onChange={(c) => {
+          setSaved(false)
+          setDraft((d) => ({ ...d, ...c }))
+        }}
+      />
+
       <fieldset className="settings-group" disabled={!canEdit}>
         <legend>CI behaviour</legend>
         <div className="radio-cards" role="radiogroup" aria-label="CI mode">
@@ -556,23 +578,6 @@ function Settings({
             </label>
           ))}
         </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={draft.tokens_can_approve}
-            onChange={(e) => set('tokens_can_approve', e.target.checked)}
-          />
-          <span>
-            <strong>
-              Project tokens can approve{' '}
-              <Help label="About approving with project tokens">
-                An agent in CI uses a project token. Turn this off to keep approving with people: a project token can
-                then still reject changes and comment, but approving, accepting a variant or ignoring a change takes a
-                person, in the web app or with their own token.
-              </Help>
-            </strong>
-          </span>
-        </label>
         <label className="check">
           <input
             type="checkbox"

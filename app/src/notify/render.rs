@@ -73,6 +73,14 @@ pub enum Kind {
         role: String,
     },
     RemovedFromOrg,
+    /// An admin changed who reviews in a project, and with it whether this person can (sc-10232). `who` is who can
+    /// approve there now.
+    ApprovalChanged {
+        project: String,
+        can_review: bool,
+        by: String,
+        who: String,
+    },
     /// `client` is how the CLI names itself: `visualci CLI on ada-laptop`.
     DeviceSignIn {
         client: String,
@@ -108,6 +116,7 @@ impl Kind {
             Self::Invited { .. } => "invited",
             Self::AddedToOrg { .. } => "added_to_org",
             Self::RemovedFromOrg => "removed_from_org",
+            Self::ApprovalChanged { .. } => "approval_changed",
             Self::DeviceSignIn { .. } => "device_sign_in",
             Self::TokenCreated { .. } => "token_created",
             Self::NewSignup { .. } => "new_signup",
@@ -396,6 +405,26 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
             vec![format!("You're no longer a member of {org} on VisualCI. Its admins can add you again.")],
             ("Open VisualCI".into(), about.app_url.to_string()),
         ),
+        Kind::ApprovalChanged { project, can_review: true, by, .. } => (
+            format!("You can approve in {}/{project} again", about.org_slug),
+            vec![format!(
+                "{by} changed who approves in {}/{project}: you can approve and reject its changes again.",
+                about.org_slug
+            )],
+            (format!("Open {project}"), format!("{}/{}/{project}", about.app_url, about.org_slug)),
+        ),
+        Kind::ApprovalChanged { project, can_review: false, by, who } => (
+            format!("You can't approve in {}/{project} any more", about.org_slug),
+            vec![
+                format!(
+                    "{by} changed who approves in {}/{project}. You can still read its builds and comment, but \
+                     approving and rejecting its changes is now for {who}.",
+                    about.org_slug
+                ),
+                "If that's a mistake, ask an admin of the organization.".to_string(),
+            ],
+            (format!("Open {project}"), format!("{}/{}/{project}", about.app_url, about.org_slug)),
+        ),
         Kind::DeviceSignIn { client, at } => (
             "The VisualCI CLI signed in as you".to_string(),
             vec![
@@ -504,6 +533,18 @@ pub fn samples() -> Vec<(&'static str, Kind)> {
         ("Invitation", Kind::Invited { inviter: "Grace Hopper".into(), role: "member".into() }),
         ("Added to an organization", Kind::AddedToOrg { role: "admin".into() }),
         ("Removed from an organization", Kind::RemovedFromOrg),
+        ("Can't approve in a project", Kind::ApprovalChanged {
+            project: "widgets".into(),
+            can_review: false,
+            by: "Grace Hopper".into(),
+            who: "alice, bob, carol".into(),
+        }),
+        ("Can approve in a project again", Kind::ApprovalChanged {
+            project: "widgets".into(),
+            can_review: true,
+            by: "Grace Hopper".into(),
+            who: String::new(),
+        }),
         ("CLI signed in", Kind::DeviceSignIn {
             client: "visualci CLI on ada-laptop".into(),
             at: "1 December 2026, 09:41 UTC".into(),

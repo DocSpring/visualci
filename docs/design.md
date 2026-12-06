@@ -698,6 +698,20 @@ without a webhook goes within the hour. Each row records `synced_at`; `/status` 
   can move it (`move_link`), which unlinks the other organization's projects with a notice and emails their admins
   (sc-8728).
 
+### Who approves in a project (sc-10232)
+
+Roles come from the forge or an invitation; a project then narrows who reviews it. `projects.approvers_mode` is
+`except` (the default: every member with Write or Admin, minus the project's `approval_rules` with `list = 'blocked'`)
+or `only` (only `list = 'approvers'`: people, or GitHub teams checked live with the project's installation). Each mode
+keeps its own list. The rules apply to admins too, since GitHub's Maintain makes an admin; staff on `/mcp/admin` are
+the only exception. `domain::approvers::may_review` is the one check, called by the web app's review and page actions,
+MCP `review` and `review_page`, and (as `still_approves`, without GitHub calls) carried approvals; a refusal names who
+can approve. Admins change the rules (`domain::approver_lists`): a change that leaves nobody able to approve is
+refused, each change is recorded in `approval_audit`, and each person whose ability changed gets an
+`approval_changed` email. The rules are keyed by project and user, never by membership, so a forge sync can't undo
+them. Project tokens are upload-only unless `tokens_can_approve` is on (off by default; the migration kept it on for
+projects whose token approved in the 30 days before).
+
 ## Public galleries
 
 A project can publish screenshots (`gallery` groups of snapshot globs in visualci.yml; `domain::gallery`). What's

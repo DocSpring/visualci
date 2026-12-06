@@ -169,6 +169,10 @@ Each project's settings are on its **Settings** tab, and `get_project` and `upda
 | `default_branch` | The branch whose builds become the baseline automatically. |
 | `ci_mode` | `review` (the default: CI passes and the check waits for review), `strict` (CI fails on unreviewed changes) or `wait` (`finalize --wait` waits for a review). |
 | `receive_timeout_minutes` | How long a CI build may go without an upload before VisualCI closes it as timed out, 10 to 360 minutes (60 by default). Its CI job most likely stopped before finalizing. Local builds aren't affected: they're compared as a subset after an hour. |
+| `approvers_mode` | Who reviews (approves, rejects, accepts variants, ignores changes): `except` (the default: every member with Write or Admin except `cant_approve`) or `only` (only `approvers`). Admins change it; see [Who can approve](/docs/reference/access/#who-can-approve). A change that would leave nobody able to approve is refused. |
+| `cant_approve` | GitHub or GitLab logins of members (admins too) who can't review in this project, for `except` mode. Replaces the list. |
+| `approvers` | Logins, and GitHub teams as `@org/team`, who review in `only` mode. Replaces the list. |
+| `tokens_can_approve` | Whether the project's tokens may approve, accept variants and ignore changes (off by default: tokens upload, reject and comment, and people approve). |
 | `renderer` | `pdfbox` or `mutool`, for PDFs. |
 | `dpi` | Render resolution for PDFs, 36 to 600. |
 | `threshold` | 0 is exact; above 0, the colour difference below which two pixels count as the same. |

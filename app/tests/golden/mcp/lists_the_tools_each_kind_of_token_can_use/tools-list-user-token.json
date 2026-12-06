@@ -1449,6 +1449,33 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "approvers": {
+            "description": "Replaces the project's approvers: logins, and GitHub teams as `@org/team`.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "approvers_mode": {
+            "description": "Who reviews: `except` (every member with Write except `cant_approve`; the default) or `only` (only\n`approvers`). The lists apply to organization admins too; only admins change them.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cant_approve": {
+            "description": "Replaces the people who can't review in this project (by GitHub or GitLab login, admins included). They\nread and comment.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "ci_mode": {
             "description": "`review` (CI passes, the check waits for review), `strict` (CI fails on unreviewed changes) or `wait`.",
             "type": [
@@ -1684,7 +1711,7 @@
             ]
           },
           "tokens_can_approve": {
-            "description": "`false`: project tokens can't approve changes (people do); `true` lets CI's agents approve again.",
+            "description": "`true` lets the project's tokens approve, accept variants and ignore changes (CI's agents); `false` (the\ndefault) keeps tokens to uploading, and people approve. Rejecting works either way.",
             "type": [
               "boolean",
               "null"

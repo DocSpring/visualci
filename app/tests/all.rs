@@ -20,6 +20,7 @@ mod abuse;
 mod allowance_period;
 mod api_builds;
 mod app_shell;
+mod approvers;
 mod auth;
 mod automatic_packs;
 mod baselines;

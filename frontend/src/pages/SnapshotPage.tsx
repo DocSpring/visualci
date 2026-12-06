@@ -141,7 +141,7 @@ export function SnapshotPage() {
   const pages = q.data?.pages ?? []
   // A screenshot or image is one picture: pages are only a PDF's.
   const isImage = q.data?.snapshot.kind === 'image'
-  const canReview = !!(build && q.data && q.data.can_review !== false && reviewable(build, q.data.snapshot))
+  const canReview = !!(build && q.data && q.data.can_review !== false && !q.data.review_refused && reviewable(build, q.data.snapshot))
   // Text snapshots have no pages to step through: j and k move between the diff's changes instead.
   const isText = q.data?.snapshot.kind === 'text' && !!q.data.text
   const text = useMemo(
@@ -417,6 +417,7 @@ export function SnapshotPage() {
           )}
         </div>
         {canReview && <ReviewNoteField note={note} />}
+        {q.data.review_refused && build && reviewable(build, snapshot) && <p className="muted review-refused">{q.data.review_refused}</p>}
       </div>
 
       {help && <ShortcutHelp onClose={() => setHelp(false)} canReview={canReview} isText={isText} />}

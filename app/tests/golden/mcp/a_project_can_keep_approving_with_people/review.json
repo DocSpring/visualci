@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "this project keeps approving with people: a project token can't approve, accept a variant or ignore a change (rejecting and commenting still work); a person approves in the web app, or with their own token",
+        "text": "a project token can't approve, accept a variant or ignore a change in this project: it uploads, and people approve (an admin can turn on \"CI token can approve\" in the project's settings). Rejecting and commenting still work. Who can approve: every member of the organization with Write or Admin",
         "type": "text"
       }
     ],

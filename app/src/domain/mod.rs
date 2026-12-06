@@ -1,6 +1,8 @@
 //! VisualCI's domain: builds, snapshots, baselines and the rules between them (sc-8900, the data side), on the
 //! models in `crate::models`.
 
+pub mod approver_lists;
+pub mod approvers;
 pub mod baselines;
 pub mod blobs;
 pub mod build_settings;
