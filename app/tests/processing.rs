@@ -342,6 +342,21 @@ async fn a_build_whose_manifest_matches_writes_no_snapshots_and_is_charged_one_g
     assert_eq!(Snapshot::query().filter(Snapshot::build_id.eq(two.id)).count().await?, 0, "no rows written");
     assert_eq!(states(2).await?.len(), 2);
     assert_eq!(charges(2).await?, vec![-1], "one credit: the manifest's group check");
+
+    // get_build reports the suite's groups as `suite_groups`, and a paged list's state and prefix rollup as `groups`:
+    // the rollup once overwrote the suite's groups under one name (visualcihq/ghost builds 2, 3 and 5, 6 Dec 2026).
+    let got = app
+        .post("/mcp")
+        .header("authorization", &auth)
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "get_build",
+            "arguments": { "build": "2", "include_unchanged": true, "limit": 1 } } }))
+        .header("accept", "application/json, text/event-stream")
+        .await;
+    got.assert_ok();
+    let got = got.json()["result"]["structuredContent"].clone();
+    assert_eq!(got["suite_groups"]["whole_suite_same_files"], true, "{got}");
+    assert_eq!(got["suite_groups"]["base_build"], 1, "{got}");
+    assert!(got["groups"].as_array().is_some_and(|g| !g.is_empty()), "the paged rollup: {got}");
     Ok(())
 }
 
