@@ -115,7 +115,9 @@ jobs:
       - run: scripts/ci/rust.sh
       # Postgres logs connections and slow statements, and the runner's load is printed, so a test that fails at the
       # database says why (scripts/ci/postgres_diagnostics.sh)
+      # Best effort: diagnostics never fail the job or keep the tests from running
       - run: scripts/ci/postgres_diagnostics.sh start "$POSTGRES_CONTAINER"
+        continue-on-error: true
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       - run: cargo test --locked -p visualci-app
