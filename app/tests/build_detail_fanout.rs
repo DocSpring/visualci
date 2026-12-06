@@ -4,7 +4,7 @@
 //! the view on `id` fans out: a project whose suite carried a group forward through a few thousand builds turned one
 //! build page's few hundred rows into two million, and web ran out of memory. The rows a page reads that way don't show
 //! in its answer (a set, a count), so this test measures what the page allocates instead: the same build, its group
-//! sourced by one build and by two hundred, must cost about the same.
+//! sourced by eight builds and by two hundred, must cost about the same.
 //!
 //! In a test binary of its own: the counting allocator sees the whole process, and other tests running beside it would
 //! count too.
@@ -84,38 +84,42 @@ async fn snapshot(build_id: i64, group: &str, name: &str, state: &str, base: Opt
     .await
 }
 
-async fn source(build_id: i64, holder: i64) -> laravel::Result<()> {
+async fn source(build_id: i64, group: &str, holder: i64) -> laravel::Result<()> {
     let count = i32::try_from(SNAPSHOTS).unwrap_or(i32::MAX);
     db::query!(
         "INSERT INTO build_groups (build_id, key, hash, snapshot_count, source_build_id) \
-         VALUES ({build_id}, 'a', 'h', {count}, {holder})"
+         VALUES ({build_id}, {group}, 'h', {count}, {holder})"
     )
     .insert()
     .await?;
     Ok(())
 }
 
-/// A project whose first build holds group `a`, then `sourcing` builds that each read `a` from it, then the build
-/// looked at: it reads `a` too, and its own group `b` changed against `a`'s rows (`base_snapshot_id`, and the rows a
-/// page looks up by id). Returns the looked-at build's number.
+/// A project whose first build holds groups `a` and `c`, then `sourcing` builds that each read both from it, then the
+/// build looked at. It reads `a` too, and its own rows changed against the held ones (`base_snapshot_id`, the rows a
+/// page looks up by id): group `c`, each row against the held row of the same name, as a real change is; and group
+/// `b`, against `a`'s rows. Returns the looked-at build's number.
 async fn project_with(org: &app::models::Organization, slug: &str, sourcing: i32) -> laravel::Result<i32> {
     let project = fixtures::project(org, slug).await?;
     let holder = build(project.id, 1, None).await?;
-    let mut held = Vec::new();
+    let (mut held_a, mut held_c) = (Vec::new(), Vec::new());
     for n in 0..SNAPSHOTS {
-        held.push(snapshot(holder.id, "a", &format!("a/{n}.png"), "added", None).await?);
+        held_a.push(snapshot(holder.id, "a", &format!("a/{n}.png"), "added", None).await?);
+        held_c.push(snapshot(holder.id, "c", &format!("c/{n}.png"), "added", None).await?);
     }
     let mut base = holder.id;
     for number in 2..=sourcing + 1 {
         let b = build(project.id, number, Some(base)).await?;
-        source(b.id, holder.id).await?;
+        source(b.id, "a", holder.id).await?;
+        source(b.id, "c", holder.id).await?;
         base = b.id;
     }
     let number = sourcing + 2;
     let looked_at = build(project.id, number, Some(base)).await?;
-    source(looked_at.id, holder.id).await?;
-    for (n, was) in held.iter().enumerate() {
-        snapshot(looked_at.id, "b", &format!("b/{n}.png"), "changed", Some(was.id)).await?;
+    source(looked_at.id, "a", holder.id).await?;
+    for (n, (a, c)) in held_a.iter().zip(&held_c).enumerate() {
+        snapshot(looked_at.id, "b", &format!("b/{n}.png"), "changed", Some(a.id)).await?;
+        snapshot(looked_at.id, "c", &format!("c/{n}.png"), "changed", Some(c.id)).await?;
     }
     Ok(number)
 }
@@ -128,7 +132,9 @@ async fn a_group_sourced_by_many_builds_costs_a_build_page_and_get_build_nothing
     let email = format!("ada-{}@example.com", laravel::str::uuid7().simple());
     let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: email, staff: false }).await?;
     fixtures::member(&org, &ada, "admin").await?;
-    let once = project_with(&org, "once", 1).await?;
+    // A few sourcing builds against two hundred: eight or more, so the branch has the history the page's hints read
+    // (flaky_in's window) on both sides, and both run the same code.
+    let few = project_with(&org, "few", 8).await?;
     let fanned = project_with(&org, "fanned", 200).await?;
     // The view really does repeat the held rows: 202 copies of each in the fanned project.
     let copies: Option<i64> = db::query!(
@@ -143,18 +149,18 @@ async fn a_group_sourced_by_many_builds_costs_a_build_page_and_get_build_nothing
     let mut grew = Vec::new();
     let page = |slug: &str, number: i32| format!("/api/ui/orgs/acme/projects/{slug}/builds/{number}");
     // Once each first, so one-time costs (caches, the first connection) don't count against either.
-    for (slug, number) in [("once", once), ("fanned", fanned), ("once", 1), ("fanned", 1)] {
+    for (slug, number) in [("few", few), ("fanned", fanned), ("few", 1), ("fanned", 1)] {
         app.get(page(slug, number)).acting_as(&ada).await.assert_ok();
     }
-    for number in [(once, fanned), (1, 1)] {
-        let (small, small_peak) = peak_during(app.get(page("once", number.0)).acting_as(&ada)).await;
+    for number in [(few, fanned), (1, 1)] {
+        let (small, small_peak) = peak_during(app.get(page("few", number.0)).acting_as(&ada)).await;
         let (big, big_peak) = peak_during(app.get(page("fanned", number.1)).acting_as(&ada)).await;
         small.assert_ok();
         big.assert_ok();
         let (small, big) = (small.json().clone(), big.json().clone());
         assert_eq!(small["snapshots"].as_array().map(Vec::len), big["snapshots"].as_array().map(Vec::len));
         let line =
-            format!("build page of #{}: {small_peak} bytes with one sourcing build, {big_peak} with 200", number.0);
+            format!("build page of #{}: {small_peak} bytes with 8 sourcing builds, {big_peak} with 200", number.0);
         eprintln!("{line}");
         if big_peak > small_peak * 3 / 2 + (1 << 20) {
             grew.push(line);
@@ -182,11 +188,11 @@ async fn a_group_sourced_by_many_builds_costs_a_build_page_and_get_build_nothing
             .json(call)
             .header("accept", "application/json, text/event-stream")
     };
-    for (slug, number) in [("once", once), ("fanned", fanned), ("once", 1), ("fanned", 1)] {
+    for (slug, number) in [("few", few), ("fanned", fanned), ("few", 1), ("fanned", 1)] {
         get_build(slug, number).await.assert_ok();
     }
-    for number in [(once, fanned), (1, 1)] {
-        let (small, small_peak) = peak_during(get_build("once", number.0)).await;
+    for number in [(few, fanned), (1, 1)] {
+        let (small, small_peak) = peak_during(get_build("few", number.0)).await;
         let (big, big_peak) = peak_during(get_build("fanned", number.1)).await;
         let (small, big) = (small.json().clone(), big.json().clone());
         for answer in [&small, &big] {
@@ -195,7 +201,7 @@ async fn a_group_sourced_by_many_builds_costs_a_build_page_and_get_build_nothing
         let count = |a: &serde_json::Value| a["result"]["structuredContent"]["snapshots"].as_array().map(Vec::len);
         assert_eq!(count(&small), count(&big));
         let line =
-            format!("get_build of #{}: {small_peak} bytes with one sourcing build, {big_peak} with 200", number.0);
+            format!("get_build of #{}: {small_peak} bytes with 8 sourcing builds, {big_peak} with 200", number.0);
         eprintln!("{line}");
         if big_peak > small_peak * 3 / 2 + (1 << 20) {
             grew.push(line);
