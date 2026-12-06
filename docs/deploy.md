@@ -131,8 +131,8 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
   the job died: check the worker pods and `queue:failed`.
 - `oldest_sign_in_sync_seconds < 120`, twice in a row: a GitHub sign-in's repository listing waiting two minutes. The
   `sign-in` queue's worker (worker-sign-in) is stuck or gone: restart it.
-- `oldest_bundle_unpack_seconds < 600`, twice in a row: an uploaded bundle waiting 10 minutes for its first unpack,
-  and its build waiting with it. The `bundles` queue's worker (worker-bundles) is stuck, gone or far behind: check
+- `oldest_bundle_unpack_seconds < 600`, twice in a row: an unpack job waiting 10 minutes on the `bundles` queue with
+  no worker taking it, and its build waiting with it. The `bundles` queue's worker (worker-bundles) is stuck, gone or far behind: check
   it, and restart it if it's stuck.
 - `oldest_deleted_project_unpurged_seconds < 691200`, every 5 minutes, twice in a row: a deleted project past 8 days
   and not purged, so its data outlives the promise. The queued purge and the daily 02:00 sweep both stopped: check
