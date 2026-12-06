@@ -1,0 +1,148 @@
+"""Tests for merge-pr.sh's hold on a PR: python3 -m unittest scripts/agents/test_merge_pr.py
+
+Runs the real script against a local origin, with stub `gh` and `fleetlayer` commands on PATH: `fleetlayer lease run`
+just runs its command, and the VisualCI check stays in progress, so a run holds the lock until it's told otherwise.
+"""
+
+import os
+import signal
+import stat
+import subprocess
+import tempfile
+import time
+import unittest
+
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "merge-pr.sh")
+PR = "7"
+
+FLEETLAYER = """#!/usr/bin/env bash
+if [ "$1 $2" = "lease run" ]; then
+  while [ "$1" != "--" ]; do shift; done
+  shift
+  exec "$@"
+fi
+exit 0
+"""
+
+GH = """#!/usr/bin/env bash
+case "$*" in
+  *headRefName\\ *|*headRefName) echo feat ;;
+  api\\ *) printf 'VisualCI\\tin_progress\\t\\t\\n' ;;
+  *) echo "BLOCKED 0000" ;;
+esac
+"""
+
+
+def git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+class HoldingAPullRequest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = self.tmp.name
+        bin_dir = os.path.join(root, "bin")
+        os.mkdir(bin_dir)
+        for name, body in (("fleetlayer", FLEETLAYER), ("gh", GH)):
+            path = os.path.join(bin_dir, name)
+            with open(path, "w") as f:
+                f.write(body)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+        self.env = {
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "HOME": root,
+            "XDG_RUNTIME_DIR": os.path.join(root, "run"),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.com",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.com",
+        }
+        origin = os.path.join(root, "origin.git")
+        self.work = os.path.join(root, "work")
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", origin], check=True, env=self.env)
+        subprocess.run(["git", "clone", "-q", origin, self.work], check=True, env=self.env, capture_output=True)
+        for args in (
+            ["commit", "-q", "--allow-empty", "-m", "main"],
+            ["push", "-q", "origin", "HEAD:main"],
+            ["checkout", "-q", "-b", "feat"],
+            ["commit", "-q", "--allow-empty", "-m", "feat"],
+            ["push", "-q", "-u", "origin", "feat"],
+        ):
+            subprocess.run(["git", *args], cwd=self.work, check=True, env=self.env, capture_output=True)
+        self.fifo = os.path.join(root, "run", "visualci-merge-pr", f"{PR}.fifo")
+        self.holders = []
+
+    def tearDown(self):
+        for p in self.holders:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        self.tmp.cleanup()
+
+    def run_script(self, *args):
+        return subprocess.run(
+            [SCRIPT, PR, *args], cwd=self.work, env=self.env, capture_output=True, text=True, timeout=60
+        )
+
+    def start_holder(self):
+        log = open(os.path.join(self.tmp.name, f"holder{len(self.holders)}.log"), "w+")
+        self.addCleanup(log.close)
+        p = subprocess.Popen([SCRIPT, PR], cwd=self.work, env=self.env, stdout=log, stderr=subprocess.STDOUT, text=True)
+        self.holders.append(p)
+        for _ in range(200):
+            log.seek(0)
+            self.output = log.read()
+            if "when the checks still running finish" in self.output:
+                return p
+            self.assertIsNone(p.poll(), f"the holder exited early: {self.output}")
+            time.sleep(0.1)
+        self.fail("the holder never started holding")
+
+    def leave_lock_files(self, pid):
+        os.makedirs(os.path.dirname(self.fifo))
+        os.mkfifo(self.fifo)
+        with open(self.fifo[: -len(".fifo")] + ".pid", "w") as f:
+            f.write(f"{pid}\n")
+
+    def test_a_second_run_for_a_held_pr_refuses_and_leaves_the_holder_reachable(self):
+        holder = self.start_holder()
+        second = self.run_script()
+        self.assertEqual(second.returncode, 1, second.stdout + second.stderr)
+        self.assertIn("already held here", second.stdout)
+        self.assertTrue(os.path.exists(self.fifo), "the second run's exit removed the holder's fifo")
+        released = self.run_script("--release")
+        self.assertIn("released", released.stdout)
+        self.assertEqual(holder.wait(timeout=30), 3)
+        self.assertFalse(os.path.exists(self.fifo), "a holder removes its own fifo when it ends")
+
+    def test_a_holder_ending_leaves_a_fifo_another_run_made_in_its_place(self):
+        holder = self.start_holder()
+        os.remove(self.fifo)
+        os.mkfifo(self.fifo)
+        replacement = os.stat(self.fifo).st_ino
+        holder.send_signal(signal.SIGTERM)
+        holder.wait(timeout=30)
+        self.assertTrue(os.path.exists(self.fifo), "the old holder removed a fifo that wasn't its own")
+        self.assertEqual(os.stat(self.fifo).st_ino, replacement)
+
+    def test_a_dead_holders_leftover_lock_files_are_cleared_with_a_log_line(self):
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        self.leave_lock_files(dead.pid)
+        self.start_holder()
+        self.assertIn(f"removing the leftover lock files of run {dead.pid}", self.output)
+        self.assertIn("released", self.run_script("--release").stdout)
+
+    def test_a_leftover_pid_now_used_by_another_process_doesnt_count_as_a_holder(self):
+        other = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        self.leave_lock_files(other.pid)
+        self.start_holder()
+        self.assertIn(f"removing the leftover lock files of run {other.pid}", self.output)
+        self.assertIn("released", self.run_script("--release").stdout)
+
+if __name__ == "__main__":
+    unittest.main()

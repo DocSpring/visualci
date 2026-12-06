@@ -204,6 +204,8 @@ jobs:
       - run: scripts/ci/check_file_length.py
       - run: scripts/ci/check_suppressions.py
       - run: hadolint docker/app.Dockerfile docker/renderer.Dockerfile
+      # The agents' merge script: a second run for a PR already held refuses, and a run only removes its own fifo.
+      - run: python3 -m unittest scripts/agents/test_merge_pr.py
       # Every PDF in the repository, and every PDF any of this push's or pull request's commits adds (even one a later
       # commit deletes), is on .pdf-allowlist with its bytes: the repository is public (sc-10019).
       - run: python3 -m unittest scripts/ci/test_pdf_allowlist.py
