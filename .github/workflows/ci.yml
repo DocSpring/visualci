@@ -993,3 +993,44 @@ jobs:
             git -C infra fetch -q origin main && git -C infra reset -q --hard origin/main
           done
           exit 1
+
+  # After a deploy, production is checked end to end (scripts/ci/smoke.sh): the app host, the API's status, a public
+  # gallery's manifest, and a one-PNG build in docspring/visualci-smoke that must come back unchanged. A failure fails
+  # main's CI, which the coordinator and talira infra hear about.
+  smoke:
+    needs: deploy
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    # 15 minutes' wait for the rollout, then at most 10 for the build's comparison
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Wait for production to serve this commit
+        run: scripts/ci/smoke.sh wait "$GITHUB_SHA"
+      - name: App, API and gallery
+        run: scripts/ci/smoke.sh pages
+      # The newest released CLI, the one customers install
+      - name: visualci CLI
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/install.sh" https://visualci.com/install.sh
+          VISUALCI_INSTALL_DIR="$RUNNER_TEMP/visualci" sh "$RUNNER_TEMP/install.sh"
+          echo "$RUNNER_TEMP/visualci" >> "$GITHUB_PATH"
+      - name: A build end to end
+        env:
+          VISUALCI_TOKEN: ${{ secrets.VISUALCI_SMOKE_TOKEN }}
+          SMOKE_ALLOW_NO_BASELINE: ${{ vars.SMOKE_ALLOW_NO_BASELINE }}
+        run: |
+          [ -n "$VISUALCI_TOKEN" ] || { echo "::error::VISUALCI_SMOKE_TOKEN isn't set"; exit 1; }
+          smoke=$GITHUB_WORKSPACE/scripts/ci/smoke.sh
+          # Outside the checkout, so the CLI sends none of this repository's visualci.yml with the build
+          mkdir -p "$RUNNER_TEMP/smoke/png" && cd "$RUNNER_TEMP/smoke"
+          "$smoke" image png/smoke.png
+          id=$(visualci build create --name smoke --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-smoke")
+          VISUALCI_BUILD_ID=$id visualci upload png
+          # The verdict below decides: --wait's own status also counts a first build waiting for its baseline
+          VISUALCI_BUILD_ID=$id visualci build finalize --wait --timeout 600 || true
+          visualci build show "$id" --json > build.json
+          "$smoke" verdict build.json
