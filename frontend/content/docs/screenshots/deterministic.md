@@ -58,6 +58,13 @@ pixels apart are one version. A page that keeps changing (a changelog that grows
 neither is one a revert brings back: the revert is compared with a newer approved baseline. It's only a hint: nothing
 is ignored or approved because of it.
 
+The hint leans towards silence, because calling a real change flaky could get it approved unseen. It catches a flake
+when the commit is built twice, or when a pull request's builds come back to an earlier version against the same
+baseline. It mostly misses one on a default branch where each build's baseline is the pull request it merged: there
+every build has a newer baseline, so a version coming back looks like a revert. So a change without the hint isn't
+proof the test is deterministic. To check, run the same commit twice: the second build marks every snapshot that
+came out differently.
+
 ## Fonts
 
 Text is most of a screenshot, and fonts are the most common difference between machines.
