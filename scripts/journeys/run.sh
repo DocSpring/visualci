@@ -109,9 +109,9 @@ set -a
 . "$run/env"
 set +a
 
-# Caddy's container, named and labelled for this run. free-port.sh then clears the ports this run binds (80 and 443
-# can't move, since the hosts' https URLs need them), stopping only a finished run's leftover Caddy: never another
-# live job's.
+# Caddy's container, named and labelled for this run. free-port.sh then clears the ports this run binds on 127.0.0.1
+# (80 and 443 can't move, since the hosts' https URLs need them), stopping only a finished run's leftover Caddy: never
+# another live job's.
 caddy="visualci-journeys-caddy-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${GITHUB_JOB:-journeys}"
 docker rm -f "$caddy" >/dev/null 2>&1 || true
 "$root/scripts/ci/free-port.sh" 80 443 "$port" "$stub_port" || fail "a port the journeys need is taken (above)"
@@ -133,10 +133,13 @@ STUB_APP_URL="http://127.0.0.1:$port" STUB_WEBHOOK_SECRET=journeys-webhook \
   node "$root/scripts/journeys/github-stub.mjs" "$stub_port" >"$out/github-stub.log" 2>&1 &
 pids+=($!)
 
+# Caddy listens on 127.0.0.1 only, where /etc/hosts sends the .test names: GitHub's runners can have their egress proxy
+# on 127.0.0.2:443, and a bind to every address fails on it (5 and 6 Dec 2026, runs 47573706104 and 47654616118).
 cat >"$run/Caddyfile" <<EOF
 {
 	local_certs
 	skip_install_trust
+	default_bind 127.0.0.1
 }
 visualci.test {
 	tls internal

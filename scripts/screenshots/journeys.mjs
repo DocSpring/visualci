@@ -236,8 +236,16 @@ await journey('mcp-client-connects-with-oauth', async ({ page, shot }) => {
     expect(server.token_endpoint === `${MCP}/oauth/token`, `tokens at ${server.token_endpoint}`)
     expect(server.code_challenge_methods_supported?.includes('S256'), 'the server offers no S256 PKCE')
 
-    // Register, with a loopback redirect as a desktop client does
-    const redirect = 'http://127.0.0.1:33418/callback'
+    // The client's loopback listener, as a desktop client runs one: it takes the code from the redirect. On a port the
+    // OS picks, never a fixed one (6 Dec 2026, run 47649977268: "listen EADDRINUSE: address already in use
+    // 127.0.0.1:33418").
+    listener = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.end('<p>Connected. You can close this tab.</p>')
+    })
+    await new Promise((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve))
+    // Register, with that loopback redirect as a desktop client does
+    const redirect = `http://127.0.0.1:${listener.address().port}/callback`
     const client = await json(
       await api.post(server.registration_endpoint, {
         data: { client_name: 'Journeys MCP Client', redirect_uris: [redirect], token_endpoint_auth_method: 'none' },
@@ -262,12 +270,6 @@ await journey('mcp-client-connects-with-oauth', async ({ page, shot }) => {
       state,
     }))
       authorize.searchParams.set(k, v)
-    // The client's loopback listener, as a desktop client runs one: it takes the code from the redirect
-    listener = createServer((req, res) => {
-      res.writeHead(200, { 'content-type': 'text/html' })
-      res.end('<p>Connected. You can close this tab.</p>')
-    })
-    await new Promise((resolve, reject) => listener.once('error', reject).listen(33418, '127.0.0.1', resolve))
     await page.goto(authorize.toString())
     expect(path(page) === '/login', `signed out, the consent page went to ${page.url()}, not the sign-in page`)
     await shot('sign-in')

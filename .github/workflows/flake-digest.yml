@@ -1,0 +1,27 @@
+name: Flake digest
+
+# The week's flaky CI jobs (scripts/ci/flake_digest.sh): jobs that failed and then passed when re-run. VisualCI's
+# suites don't retry a test inside a run, so a re-run is how a flake shows. It fails when a job passed only on a re-run
+# in more runs than the budget, so the failure reaches whoever watches main's CI.
+on:
+  schedule:
+    # Sundays 20:00 UTC (Monday morning in New Zealand)
+    - cron: "0 20 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Flaky jobs this week
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/flake_digest.sh
