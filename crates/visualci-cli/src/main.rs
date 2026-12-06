@@ -1286,7 +1286,9 @@ fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build
 /// project's default branch, under a commit made from the files, so publishing the same files again is the same commit.
 fn outside_git(context: &mut serde_json::Value, snapshots: &[Snapshot]) -> Result<()> {
     if context["branch"] == "unknown" {
+        // The server puts a folder's build on the project's default branch (and refuses any other build without one).
         context["branch"] = json!("");
+        context["source"] = json!("folder");
     }
     if context["commit"] == "unknown" {
         let mut files: Vec<String> = Vec::with_capacity(snapshots.len());
@@ -1724,6 +1726,7 @@ mod tests {
         super::outside_git(&mut first, &[a.clone(), b.clone()]).unwrap();
         // The server takes an empty branch as the project's default branch.
         assert_eq!(first["branch"], "");
+        assert_eq!(first["source"], "folder");
         let commit = first["commit"].as_str().unwrap();
         assert_eq!(commit.len(), 40);
         assert!(commit.chars().all(|c| c.is_ascii_hexdigit()));

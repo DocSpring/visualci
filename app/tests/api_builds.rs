@@ -206,19 +206,38 @@ async fn snapshots_take_a_float_threshold(app: Application) -> laravel::Result<(
 }
 
 #[laravel::test]
-async fn a_build_without_a_branch_goes_to_the_default_branch(app: Application) -> laravel::Result<()> {
-    // `visualci publish` from a folder outside git sends no branch.
+async fn a_folder_build_without_a_branch_goes_to_the_default_branch(app: Application) -> laravel::Result<()> {
+    // `visualci publish` from a folder outside git sends no branch, and says so.
     let (token, project_id) = project_token("pdfs").await?;
     db::query!("UPDATE projects SET default_branch = 'trunk' WHERE id = {project_id}").update().await?;
     let auth = format!("Bearer {token}");
-    for params in [json!({ "commit": "abc123" }), json!({ "commit": "abc124", "branch": "" })] {
+    for params in [
+        json!({ "commit": "abc123", "source": "folder" }),
+        json!({ "commit": "abc124", "branch": "", "source": "folder" }),
+    ] {
         let build = app.post("/api/v1/builds").header("authorization", &auth).json(params).await;
         build.assert_ok();
         let pid = build.json()["id"].as_str().unwrap().to_string();
         let branch: Option<String> = db::query!("SELECT branch FROM builds WHERE pid::text = {pid}").scalar().await?;
         assert_eq!(branch.as_deref(), Some("trunk"));
     }
-    let commitless = app.post("/api/v1/builds").header("authorization", &auth).json(json!({ "branch": "trunk" })).await;
+    // A CI run that failed to find its branch doesn't land on the default branch: it's refused, as before.
+    for params in [json!({ "commit": "abc125" }), json!({ "commit": "abc125", "branch": "" })] {
+        let refused = app.post("/api/v1/builds").header("authorization", &auth).json(params).await;
+        refused.assert_status(400);
+        assert!(refused.text().contains("commit and branch are required"), "{}", refused.text());
+    }
+    let unknown = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": "abc126", "source": "ci" }))
+        .await;
+    unknown.assert_status(400);
+    assert!(unknown.text().contains("source must be folder"), "{}", unknown.text());
+    let commitless =
+        app.post("/api/v1/builds").header("authorization", &auth).json(json!({ "source": "folder" })).await;
     commitless.assert_status(422);
+    let count: Option<i64> = db::query!("SELECT COUNT(*) FROM builds WHERE project_id = {project_id}").scalar().await?;
+    assert_eq!(count, Some(2));
     Ok(())
 }

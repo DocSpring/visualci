@@ -2259,6 +2259,7 @@ impl VisualCi {
         let params = domain::builds::CreateParams {
             commit: args.commit,
             branch: args.branch,
+            source: None,
             pr_number: args.pr_number,
             base_branch: args.base_branch,
             parent_commits: args.parent_commits,
