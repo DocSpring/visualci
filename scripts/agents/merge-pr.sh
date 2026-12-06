@@ -174,7 +174,8 @@ rm -f "$fifo"; mkfifo "$fifo"
 ino=$(inode "$fifo")
 exec 3<>"$fifo"
 if [ -n "$pushed" ]; then
-  echo "holding the lock for $sha: when its VisualCI check and CI workflow have both finished, run: $0 $pr --go"
+  echo "holding the lock for $sha: when CI completes, run: $0 $pr --go"
+  echo "  (if it reports a build waiting for review, review it, then run $0 $pr again to requeue)"
 else
   echo "holding the lock for $sha, which needed no rebase"
 fi
@@ -197,7 +198,7 @@ check() {
     echo "  ${runs//$'\n'/$'\n'  }"; verdict=1; return
   fi
   if waiting=$(unreviewed "$runs"); then
-    echo "a VisualCI build waits for review: review it, then run this again:"
+    echo "a VisualCI build waits for review, so giving the lock back: review it, then run $0 $pr again to requeue:"
     echo "$waiting"; verdict=4; return
   fi
   if grep -qvE $'\tcompleted\t' <<<"$runs"; then echo "a VisualCI check is still running: still holding"; return; fi
@@ -222,7 +223,8 @@ check() {
 if [ -z "$pushed" ]; then
   check
   [ -n "$verdict" ] && exit "$verdict"
-  echo "when the checks still running finish, run: $0 $pr --go"
+  echo "when CI completes, run: $0 $pr --go"
+  echo "  (if it reports a build waiting for review, review it, then run $0 $pr again to requeue)"
 fi
 
 while :; do
