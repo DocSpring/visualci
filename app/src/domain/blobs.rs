@@ -194,31 +194,63 @@ async fn decode(sha256: String, bytes: Vec<u8>) -> Result<ImageInfo, String> {
     .map_err(|e| format!("decoding the image stopped: {e}"))?
 }
 
-/// Fingerprint image files: up to `concurrency` downloads (`fetch`) at a time, in the calling task, each file decoded
-/// on the blocking pool. Each file's fingerprint and size, or why it couldn't be read.
+/// The most bytes of image files [`fingerprint_files`] holds at once on a worker: decoding reads a row at a time, so
+/// what a file costs is its download, up to 64 MiB, and eight of those would be half a worker's memory.
+pub const FINGERPRINT_BUDGET_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Fingerprint image files, each given with its size: up to `concurrency` downloads (`fetch`) at a time and at most
+/// `budget` bytes of them held (a file larger than that alone), in the calling task, each file decoded on the blocking
+/// pool. A file's share of the budget is taken before it's downloaded and given back once it's decoded. Each file's
+/// fingerprint and size, or why it couldn't be read.
 pub async fn fingerprint_files<F, Fut>(
-    shas: Vec<String>,
+    files: Vec<(String, u64)>,
     concurrency: usize,
+    budget: u64,
     fetch: F,
 ) -> HashMap<String, Result<ImageInfo, String>>
 where
     F: Fn(String) -> Fut,
     Fut: Future<Output = laravel::Result<Vec<u8>>>,
 {
-    stream::iter(shas)
-        .map(|sha| {
-            let fetched = fetch(sha.clone());
-            async move {
-                let info = match fetched.await {
-                    Ok(bytes) => decode(sha.clone(), bytes).await,
-                    Err(e) => Err(e.to_string()),
-                };
-                (sha, info)
-            }
+    // Counted in KiB, a semaphore's permits being a `u32`.
+    let budget_kib = u32::try_from(budget.div_ceil(1024)).unwrap_or(u32::MAX).max(1);
+    let room = std::sync::Arc::new(tokio::sync::Semaphore::new(budget_kib as usize));
+    let (room, fetch) = (&room, &fetch);
+    stream::iter(files)
+        .map(|(sha, size)| async move {
+            let kib = u32::try_from(size.div_ceil(1024)).unwrap_or(u32::MAX).clamp(1, budget_kib);
+            // Never closed while this runs.
+            let share = room.clone().acquire_many_owned(kib).await;
+            let info = match fetch(sha.clone()).await {
+                Ok(bytes) => decode(sha.clone(), bytes).await,
+                Err(e) => Err(e.to_string()),
+            };
+            drop(share);
+            (sha, info)
         })
         .buffer_unordered(concurrency.max(1))
         .collect()
         .await
+}
+
+/// Make sure each of these image files has its pixel fingerprint and size on its row, reading the ones that don't
+/// ([`image_infos_at`], several at once), so comparing their snapshots one after another finds them there rather than
+/// downloading each in turn: a new project's first build of 3,966 screenshots spent 16 minutes doing that (6 Dec
+/// 2026). Files that can't be read are left for the comparison to fail.
+///
+/// # Errors
+/// On a database error.
+pub async fn fill_infos(mut shas: Vec<String>, store: &BlobStore, concurrency: usize) -> laravel::Result<()> {
+    shas.sort_unstable();
+    shas.dedup();
+    let mut unread = Vec::new();
+    for chunk in shas.chunks(10_000) {
+        let blobs = Blob::query().filter(Blob::sha256.is_in(chunk.to_vec())).get().await?;
+        unread.extend(
+            blobs.into_iter().filter(|b| b.pixel_fingerprint.is_none() || b.width.is_none() || b.height.is_none()),
+        );
+    }
+    image_infos_at(unread, store, concurrency).await.map(|_| ())
 }
 
 /// Each image blob's pixel fingerprint and size: the one on its row, or computed from the file
@@ -247,6 +279,8 @@ pub async fn image_infos_at(
 ) -> laravel::Result<HashMap<String, Result<ImageInfo, String>>> {
     let mut infos = HashMap::new();
     let mut known: HashMap<String, Option<String>> = HashMap::new();
+    let sizes: HashMap<String, u64> =
+        blobs.iter().map(|b| (b.sha256.clone(), u64::try_from(b.size).unwrap_or(0))).collect();
     for blob in blobs {
         match (&blob.pixel_fingerprint, blob.width, blob.height) {
             (Some(fp), Some(w), Some(h)) => {
@@ -260,8 +294,11 @@ pub async fn image_infos_at(
     if known.is_empty() {
         return Ok(infos);
     }
-    let shas: Vec<String> = known.keys().cloned().collect();
-    let computed = fingerprint_files(shas, concurrency, |sha| async move { store.get(&sha).await }).await;
+    let files: Vec<(String, u64)> =
+        known.keys().map(|sha| (sha.clone(), sizes.get(sha).copied().unwrap_or(0))).collect();
+    let computed =
+        fingerprint_files(files, concurrency, FINGERPRINT_BUDGET_BYTES, |sha| async move { store.get(&sha).await })
+            .await;
     let mut rows: Vec<(String, String, i32, i32)> = Vec::new();
     for (sha, info) in computed {
         let info = info.map(|(fp, w, h)| (known.get(&sha).cloned().flatten().unwrap_or(fp), w, h));

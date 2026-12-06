@@ -1111,6 +1111,10 @@ async fn confirm(cx: &Steps<'_>) -> laravel::Result<Option<Confirmed>> {
     let missing = super::blobs::confirm_uploads(cx.store, &needed).await?;
     let concurrency = laravel::config().section::<crate::config::Processing>().fingerprint_concurrency;
     fill_image_fingerprints(&mut snapshots, &missing, cx.store, concurrency).await?;
+    // Every image's size and fingerprint, read several at once before the comparison reads each in turn.
+    let images = snapshots.iter().filter(|s| s.kind == "image" && !matches!(s.state.as_str(), "failed" | "removed"));
+    let shas = images.filter_map(|s| s.source_blob.clone()).filter(|b| !missing.contains(b)).collect();
+    super::blobs::fill_infos(shas, cx.store, concurrency).await?;
     let fingerprints_ms = started.elapsed().as_millis();
 
     let mut waiting = false;

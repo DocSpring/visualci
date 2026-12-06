@@ -2,6 +2,7 @@
 //! image's pixel fingerprint and a PDF's fingerprint (from its renderer) for new files, keeps a re-encoded file as its
 //! own blob with the same fingerprint, and registers known files in the same few queries however many there are.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -540,7 +541,8 @@ async fn fingerprinting_downloads_no_more_files_at_once_than_its_concurrency() {
     let most = AtomicUsize::new(0);
     let shas: Vec<String> = (0..40).map(|i| format!("{i:064x}")).collect();
     let started = std::time::Instant::now();
-    let infos = app::domain::blobs::fingerprint_files(shas.clone(), 8, |sha| {
+    let files = shas.iter().map(|sha| (sha.clone(), 1024)).collect();
+    let infos = app::domain::blobs::fingerprint_files(files, 8, 1 << 30, |sha| {
         let (in_flight, most) = (&in_flight, &most);
         async move {
             let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
@@ -563,6 +565,34 @@ async fn fingerprinting_downloads_no_more_files_at_once_than_its_concurrency() {
 }
 
 #[tokio::test]
+async fn fingerprinting_holds_no_more_bytes_of_files_at_once_than_its_budget() {
+    // 12 files of 30 MiB, a 64 MiB budget: two at a time, though eight could go by count; and one of 100 MiB, larger
+    // than the budget, alone.
+    let (in_flight, most, most_bytes, bytes) =
+        (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
+    let mib = 1024 * 1024;
+    let mut files: Vec<(String, u64)> = (0..12).map(|i| (format!("{i:064x}"), 30 * mib)).collect();
+    files.insert(5, (format!("{:064x}", 99), 100 * mib));
+    let sizes: HashMap<String, u64> = files.iter().cloned().collect();
+    let infos = app::domain::blobs::fingerprint_files(files, 8, 64 * mib, |sha| {
+        let (in_flight, most, most_bytes, bytes, size) = (&in_flight, &most, &most_bytes, &bytes, sizes[&sha] as usize);
+        async move {
+            most.fetch_max(in_flight.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            most_bytes.fetch_max(bytes.fetch_add(size, Ordering::SeqCst) + size, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            in_flight.fetch_sub(1, Ordering::SeqCst);
+            bytes.fetch_sub(size, Ordering::SeqCst);
+            Ok(numbered_png(usize::from_str_radix(&sha, 16).unwrap()))
+        }
+    })
+    .await;
+    assert_eq!(infos.len(), 13);
+    assert!(infos.values().all(Result::is_ok));
+    assert_eq!(most.load(Ordering::SeqCst), 2, "downloads at once");
+    assert_eq!(most_bytes.load(Ordering::SeqCst) as u64, 100 * mib, "the 100 MiB file alone, and never more");
+}
+
+#[tokio::test]
 async fn fingerprinting_decodes_off_the_runtime_thread() {
     // A large image takes a while to decode and fingerprint; this runtime has one thread, so a ticker on it stalls for
     // that long if the decoding runs there.
@@ -581,7 +611,8 @@ async fn fingerprinting_decodes_off_the_runtime_thread() {
     let finished = AtomicBool::new(false);
     let shas: Vec<String> = (0..4).map(|i| format!("{i:064x}")).collect();
     let fingerprinting = async {
-        let infos = app::domain::blobs::fingerprint_files(shas, 1, |_| {
+        let files = shas.into_iter().map(|sha| (sha, 1024)).collect();
+        let infos = app::domain::blobs::fingerprint_files(files, 1, 1 << 30, |_| {
             let bytes = big.clone();
             async move { Ok(bytes) }
         })
