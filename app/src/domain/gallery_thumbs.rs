@@ -343,7 +343,7 @@ pub async fn sync(project: &Project, budget: std::time::Duration) -> laravel::Re
 /// Make one screenshot's thumbnail and record it: `true` when one was made, `false` when none can be (recorded, so
 /// it isn't tried again).
 async fn make_one(store: &BlobStore, project_id: i64, sha: &str) -> laravel::Result<bool> {
-    let made = fetch_and_make(async { Ok(store.get(sha).await?) }).await?;
+    let made = fetch_and_make(store.get(sha)).await?;
     let sha = sha.to_string();
     let made = match made {
         Ok(made) => made,
