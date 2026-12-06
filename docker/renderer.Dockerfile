@@ -25,14 +25,21 @@ RUN cargo build --release --locked -p visualci-renderer
 FROM scratch AS bin
 COPY --from=build /src/target/release/visualci-renderer /visualci-renderer
 
-# PDFBox and its image plugins, checked against pinned SHA-256s, and VisualCI's rasterizer (docker/renderer), compiled
-# against them with the JDK of the same Debian release as the runtime's JRE. TwelveMonkeys jars are checked against
-# Maven Central's published SHA-1s (fetched over TLS from the same host).
+# PDFBox and its image plugins, each checked against a pinned SHA-256, and VisualCI's rasterizer (docker/renderer),
+# compiled against them with the JDK of the same Debian release as the runtime's JRE. Each jar comes from Maven Central,
+# or from Google's mirror of it when Maven Central refuses (it answers 429 to busy CI runners): the pinned SHA-256 makes
+# both sources the same bytes. curl retries each source with backoff, honouring Retry-After.
 FROM debian:trixie-slim AS pdfbox
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG PDFBOX_VERSION=3.0.8
 ARG PDFBOX_SHA256=f6b3a80c39747ff0ef5d06708bc03882152403de58dbef4a1fbffbee568eceb1
 ARG TWELVE_MONKEYS_VERSION=3.15.3
+ARG TM_IMAGEIO_CORE_SHA256=14d96b09384c48484b376127a0338f66875e94a67c99a3e94440a724bf1e0f09
+ARG TM_IMAGEIO_METADATA_SHA256=24cdb4d24b3711026a220fc1c20557c82933662967803faada7c021d7caf6ff5
+ARG TM_IMAGEIO_JPEG_SHA256=91996d60eff6904bb2291bf01e0554b85a9f35060ffc85f2aeaddf62a589b4f3
+ARG TM_COMMON_LANG_SHA256=24454ab8b23d8aaf54bb3a54e2187fdb5d96561905157852bdf75dddb730f426
+ARG TM_COMMON_IO_SHA256=f5a164b4868ccef6baee5139d99b1b299fcc8f809dec882435b9a8fd61d473d3
+ARG TM_COMMON_IMAGE_SHA256=702f6edcbc91046c8a41c15d3a35e19aa3196536507169654370e3467e48c481
 ARG JAI_IMAGEIO_VERSION=1.4.0
 ARG JAI_IMAGEIO_CORE_SHA256=8ad3c68e9efffb10ac87ff8bc589adf64b04a729c5194c079efd0643607fd72a
 ARG JAI_IMAGEIO_JPEG2000_SHA256=07fb6e3a3040122b846c5e52520033175c3251e2ec8830df82f87cb21f388bb1
@@ -48,17 +55,26 @@ RUN printf '%s\n' \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/pdfbox
 RUN set -eu; mkdir -p libs; \
-    curl -fsSL -o pdfbox-app.jar "https://repo1.maven.org/maven2/org/apache/pdfbox/pdfbox-app/${PDFBOX_VERSION}/pdfbox-app-${PDFBOX_VERSION}.jar"; \
-    echo "${PDFBOX_SHA256}  pdfbox-app.jar" | sha256sum -c -; \
-    for a in imageio/imageio-core imageio/imageio-metadata imageio/imageio-jpeg common/common-lang common/common-io common/common-image; do \
-      name=$(basename $a); url="https://repo1.maven.org/maven2/com/twelvemonkeys/${a}/${TWELVE_MONKEYS_VERSION}/${name}-${TWELVE_MONKEYS_VERSION}.jar"; \
-      curl -fsSL -o "libs/${name}.jar" "$url"; \
-      echo "$(curl -fsSL "${url}.sha1")  libs/${name}.jar" | sha1sum -c -; \
-    done; \
-    curl -fsSL -o libs/jai-imageio-core.jar "https://repo1.maven.org/maven2/com/github/jai-imageio/jai-imageio-core/${JAI_IMAGEIO_VERSION}/jai-imageio-core-${JAI_IMAGEIO_VERSION}.jar"; \
-    echo "${JAI_IMAGEIO_CORE_SHA256}  libs/jai-imageio-core.jar" | sha256sum -c -; \
-    curl -fsSL -o libs/jai-imageio-jpeg2000.jar "https://repo1.maven.org/maven2/com/github/jai-imageio/jai-imageio-jpeg2000/${JAI_IMAGEIO_VERSION}/jai-imageio-jpeg2000-${JAI_IMAGEIO_VERSION}.jar"; \
-    echo "${JAI_IMAGEIO_JPEG2000_SHA256}  libs/jai-imageio-jpeg2000.jar" | sha256sum -c -
+    fetch() { \
+      path="$1"; out="$2"; sha256="$3"; \
+      for mirror in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do \
+        if curl -fsSL --retry 5 --retry-connrefused --retry-max-time 120 -o "$out" "${mirror}/${path}" \
+          && echo "${sha256}  ${out}" | sha256sum -c --quiet -; then return 0; fi; \
+        echo "couldn't get ${path} from ${mirror}" >&2; rm -f "$out"; \
+      done; \
+      return 1; \
+    }; \
+    fetch "org/apache/pdfbox/pdfbox-app/${PDFBOX_VERSION}/pdfbox-app-${PDFBOX_VERSION}.jar" pdfbox-app.jar "$PDFBOX_SHA256"; \
+    tm="com/twelvemonkeys"; v="$TWELVE_MONKEYS_VERSION"; \
+    fetch "$tm/imageio/imageio-core/$v/imageio-core-$v.jar" libs/imageio-core.jar "$TM_IMAGEIO_CORE_SHA256"; \
+    fetch "$tm/imageio/imageio-metadata/$v/imageio-metadata-$v.jar" libs/imageio-metadata.jar "$TM_IMAGEIO_METADATA_SHA256"; \
+    fetch "$tm/imageio/imageio-jpeg/$v/imageio-jpeg-$v.jar" libs/imageio-jpeg.jar "$TM_IMAGEIO_JPEG_SHA256"; \
+    fetch "$tm/common/common-lang/$v/common-lang-$v.jar" libs/common-lang.jar "$TM_COMMON_LANG_SHA256"; \
+    fetch "$tm/common/common-io/$v/common-io-$v.jar" libs/common-io.jar "$TM_COMMON_IO_SHA256"; \
+    fetch "$tm/common/common-image/$v/common-image-$v.jar" libs/common-image.jar "$TM_COMMON_IMAGE_SHA256"; \
+    jai="com/github/jai-imageio"; v="$JAI_IMAGEIO_VERSION"; \
+    fetch "$jai/jai-imageio-core/$v/jai-imageio-core-$v.jar" libs/jai-imageio-core.jar "$JAI_IMAGEIO_CORE_SHA256"; \
+    fetch "$jai/jai-imageio-jpeg2000/$v/jai-imageio-jpeg2000-$v.jar" libs/jai-imageio-jpeg2000.jar "$JAI_IMAGEIO_JPEG2000_SHA256"
 COPY docker/renderer/VisualciRender.java /tmp/render/
 RUN javac --release 21 -Xlint:all -Werror -cp pdfbox-app.jar -d /tmp/render/classes /tmp/render/VisualciRender.java \
  && jar --create --date=2026-12-04T00:00:00Z --file libs/visualci-render.jar -C /tmp/render/classes .
