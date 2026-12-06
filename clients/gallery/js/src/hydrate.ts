@@ -6,6 +6,7 @@
 //
 // Every attribute it reads or sets starts with data-vg-, so a site's own [data-theme] rules never reach the gallery.
 
+import { attachZoom } from "./zoom.js";
 import { buildModel, type Manifest, type Options, type PreloadCaps } from "./model.js";
 import { render } from "./render.js";
 import { loadManifest } from "./load.js";
@@ -393,7 +394,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
 
   function show(card: HTMLElement) {
     current = card;
-    resetZoom();
+    zoom.reset();
     writeLink(card);
     // Only when it changes: the title is a live region, and a switch pressed in the view shows the same screen again.
     const title = card.querySelector(".vg-card-title")?.textContent ?? "";
@@ -582,116 +583,8 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     }
   }
 
-  // --- Zoom in the full-size view (on unless data-vg-zoom="off"): ctrl- or cmd-wheel and a trackpad's pinch, a
-  // double-click, two fingers on a touch screen, and the + - and 0 keys. No buttons. The image grows in the layout
-  // (not a transform), so the view's own scrolling pans it, a finger's included; a mouse drags it. Instant, so there's
-  // no motion to reduce. A new screen starts unzoomed.
-  const zoomable = root.getAttribute("data-vg-zoom") !== "off";
-  const MAX_ZOOM = 8;
-  let scale = 1;
-  let baseWidth = 0;
-  function zoomTo(next: number, x?: number, y?: number) {
-    const img = view.querySelector<HTMLImageElement>("img");
-    if (!zoomable || !img) return;
-    const to = Math.min(Math.max(next, 1), MAX_ZOOM);
-    if (to === scale) return;
-    const rect = view.getBoundingClientRect();
-    // The point under the pointer (or the view's middle) stays where it is.
-    const px = x ?? rect.width / 2;
-    const py = y ?? rect.height / 2;
-    const cx = view.scrollLeft + px;
-    const cy = view.scrollTop + py;
-    if (scale === 1) baseWidth = img.getBoundingClientRect().width || Number(img.getAttribute("width")) || 0;
-    const ratio = to / scale;
-    scale = to;
-    if (scale === 1) {
-      resetZoom();
-      return;
-    }
-    view.setAttribute("data-vg-zoomed", "");
-    img.style.width = `${Math.round(baseWidth * scale)}px`;
-    view.scrollLeft = cx * ratio - px;
-    view.scrollTop = cy * ratio - py;
-  }
-  function resetZoom() {
-    scale = 1;
-    view.removeAttribute("data-vg-zoomed");
-    view.querySelector<HTMLImageElement>("img")?.style.removeProperty("width");
-  }
-  /** Zooms to `next` about a point on screen. */
-  const zoomAt = (next: number, clientX: number, clientY: number) => {
-    const rect = view.getBoundingClientRect();
-    zoomTo(next, clientX - rect.left, clientY - rect.top);
-  };
-  const onWheel = (e: WheelEvent) => {
-    // A plain wheel scrolls; with ctrl (a trackpad's pinch sends that) or cmd it zooms.
-    if (!(e.ctrlKey || e.metaKey)) return;
-    e.preventDefault();
-    // A mouse's notch (about 100) zooms by a quarter; a pinch sends many small steps. Lines and pages count as 20 px.
-    const dy = e.deltaMode === 0 ? e.deltaY : e.deltaY * 20;
-    zoomAt(scale * Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.005), e.clientX, e.clientY);
-  };
-  const onDouble = (e: MouseEvent) => {
-    if (!(e.target as Element).closest?.("img")) return;
-    zoomAt(scale > 1 ? 1 : 2, e.clientX, e.clientY);
-  };
-  const pointers = new Map<number, { x: number; y: number }>();
-  let pinch: { distance: number; scale: number } | null = null;
-  let drag: { x: number; y: number; left: number; top: number } | null = null;
-  const distance = () => {
-    const [a, b] = Array.from(pointers.values());
-    return Math.hypot(a.x - b.x, a.y - b.y);
-  };
-  const onDown = (e: PointerEvent) => {
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 2) {
-      pinch = { distance: distance(), scale };
-      drag = null;
-    } else if (pointers.size === 1 && e.pointerType === "mouse" && scale > 1 && e.button === 0) {
-      drag = { x: e.clientX, y: e.clientY, left: view.scrollLeft, top: view.scrollTop };
-      e.preventDefault();
-    }
-  };
-  const onMove = (e: PointerEvent) => {
-    if (!pointers.has(e.pointerId)) return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pinch && pointers.size === 2 && pinch.distance > 0) {
-      const [a, b] = Array.from(pointers.values());
-      zoomAt((pinch.scale * distance()) / pinch.distance, (a.x + b.x) / 2, (a.y + b.y) / 2);
-    } else if (drag) {
-      view.scrollLeft = drag.left - (e.clientX - drag.x);
-      view.scrollTop = drag.top - (e.clientY - drag.y);
-    }
-  };
-  const onUp = (e: PointerEvent) => {
-    pointers.delete(e.pointerId);
-    if (pointers.size < 2) pinch = null;
-    if (pointers.size === 0) drag = null;
-  };
-  /** Zoomed in, the arrow keys pan the image (0 or - goes back to stepping through the screens). */
-  function panKey(e: KeyboardEvent): boolean {
-    if (e.ctrlKey || e.metaKey || e.altKey) return false;
-    const by = Math.round(Math.max(view.clientWidth, view.clientHeight) * 0.1) || 40;
-    const move: Record<string, [number, number]> = {
-      ArrowLeft: [-by, 0],
-      ArrowRight: [by, 0],
-      ArrowUp: [0, -by],
-      ArrowDown: [0, by],
-    };
-    const m = move[e.key];
-    if (!m) return false;
-    view.scrollLeft += m[0];
-    view.scrollTop += m[1];
-    return true;
-  }
-  function zoomKey(e: KeyboardEvent): boolean {
-    if (!zoomable || e.ctrlKey || e.metaKey || e.altKey) return false;
-    if (e.key === "+" || e.key === "=") zoomTo(scale * 1.25);
-    else if (e.key === "-" || e.key === "_") zoomTo(scale / 1.25);
-    else if (e.key === "0") zoomTo(1);
-    else return false;
-    return true;
-  }
+  // --- Zoom in the full-size view (zoom.ts), on unless data-vg-zoom="off".
+  const zoom = attachZoom(view, root.getAttribute("data-vg-zoom") !== "off");
 
   // --- Deep links (data-vg-links): `#<id>[/<tab>][/<screen>][?<dimension>=<value>&…]` names the shown tab, the open
   // screen and the chosen values. Written with replaceState once the reader changes something, read on load and
@@ -1070,10 +963,10 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       return;
     }
     if (box.open && box.contains(target)) {
-      if (scale > 1 && panKey(e)) e.preventDefault();
+      if (zoom.zoomed() && zoom.pan(e)) e.preventDefault();
       else if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
-      else if (zoomKey(e)) e.preventDefault();
+      else if (zoom.key(e)) e.preventDefault();
       return;
     }
     if (target.getAttribute("role") !== "tab") return;
@@ -1099,8 +992,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     unlock?.();
     current = null;
     writeLink();
-    resetZoom();
-    pointers.clear();
+    zoom.reset();
     view.replaceChildren();
     if (opener?.isConnected) opener.focus();
     opener = null;
@@ -1139,14 +1031,6 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   box.addEventListener("close", onClose);
   track?.addEventListener("scroll", edges, { passive: true });
   searchBox?.addEventListener("input", onSearch);
-  if (zoomable) {
-    view.addEventListener("wheel", onWheel, { passive: false });
-    view.addEventListener("dblclick", onDouble);
-    view.addEventListener("pointerdown", onDown);
-    view.addEventListener("pointermove", onMove);
-    view.addEventListener("pointerup", onUp);
-    view.addEventListener("pointercancel", onUp);
-  }
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
   // The view scrolls (a full-page capture, a zoomed image), so a keyboard can reach it; and the title, which names the
   // dialog, is read out when previous or next changes it.
@@ -1222,12 +1106,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       box.removeEventListener("close", onClose);
       track?.removeEventListener("scroll", edges);
       searchBox?.removeEventListener("input", onSearch);
-      view.removeEventListener("wheel", onWheel);
-      view.removeEventListener("dblclick", onDouble);
-      view.removeEventListener("pointerdown", onDown);
-      view.removeEventListener("pointermove", onMove);
-      view.removeEventListener("pointerup", onUp);
-      view.removeEventListener("pointercancel", onUp);
+      zoom.detach();
       observer?.disconnect();
       resize?.disconnect();
       scheme.removeEventListener?.("change", onScheme);

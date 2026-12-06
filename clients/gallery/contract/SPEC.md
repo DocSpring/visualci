@@ -569,13 +569,24 @@ the cards that match. An empty box shows everything again; the switches keep fil
 
 ### Zoom
 
-Unless the section has `data-vg-zoom="off"`, the full-size view's image zooms from 1 to 8 times, with no buttons: the
-wheel with ctrl or cmd held (a trackpad's pinch), two fingers on a touch screen, a double-click on the image (2 times,
-or back to 1), and `+` (or `=`), `-` and `0` while the view has focus. The point under the pointer stays where it
+Unless the section has `data-vg-zoom="off"`, the full-size view's image zooms up to 8 times, and down to where the
+whole image fits the view (1 for a shot that already fits; below 1 for a full-page capture that opens filling the
+view's width), with no buttons: the
+wheel with ctrl or cmd held (a trackpad's pinch), two fingers on a touch screen, a double tap (2.5 times about the
+tapped point, or back to 1 from any other zoom, gliding there), a double-click on the image (2 times, or back to 1), and `+` (or `=`), `-`
+and `0` while the view has focus. The point under the pointer stays where it
 is. The image grows in the layout and the view scrolls, so a finger or the wheel pans it, and a mouse drags it while
 zoomed (the view gets `data-vg-zoomed`). Zoomed in, the arrow keys pan the image instead of stepping to another
-screen; `0` goes back to 1. Zoom is instant, so there's no motion to reduce. Another screen, or closing
-the view, starts at 1 again.
+screen; `0` goes back to 1. Two fingers belong to the gallery, not the browser: the zoom follows them from where the
+gesture started (the distance between them over the distance at the start, so in and out are the same motion), the
+point between them staying under them, and the image lands at that size when a finger lifts. Where the layout can't
+keep it where the fingers left it (back at 1, or centred while it's smaller than the view), it glides there in about
+0.2 s, or jumps with reduced motion. A double tap is two one-finger taps, each quick and still, the second within
+300 ms of the first lifting and 30 px of it, with no pinch between; the first does what a tap always did, at once, and
+the second is the gallery's alone (no click, and no page zoom). Every other zoom is instant. The box keeps one size from
+open to close (the viewport's small height less 2rem): zooming, stepping to a screen of another shape and the browser's
+toolbar never resize or move it; an image smaller than the view sits in its middle, a larger one scrolls inside it. Another screen, or closing the view, starts at 1
+again.
 
 ### New badges
 

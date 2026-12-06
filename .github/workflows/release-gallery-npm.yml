@@ -1,12 +1,14 @@
 # Publish the gallery's npm packages (clients/gallery): visualci-gallery (the browser library),
 # visualci-astro-gallery (the Astro component), visualci-gallery-react, visualci-gallery-docusaurus and
 # visualci-gallery-vitepress, with npm provenance. Runs for a gallery-js-v* tag, which must match every package's
-# version, or by hand. pnpm turns the workspace:^ dependencies into ^<version>, and skips the private example sites.
+# version, or by hand.
 #
-# The token is temporary (Nathan's Tasks sc-9327). The first publish of each package uses the NPM_TOKEN repository
-# secret, a short-lived granular token also kept in 1Password (visualci-npm-publish-token). After that, the packages
-# switch to npm trusted publishing (OIDC from this workflow, as RubyGems and PyPI do), NPM_TOKEN is deleted, and the
-# token is revoked on npm. Without the secret, npm publishes through OIDC.
+# npm trusted publishing (sc-9327): each package trusts this workflow (DocSpring/visualci, release-gallery-npm.yml, no
+# environment), and npm signs in with the job's OIDC token, so there's no npm token anywhere. That needs npm 11.5.1 or
+# later (Node 24's) and no token in the way: no registry-url on setup-node (its .npmrc names NODE_AUTH_TOKEN) and no
+# NODE_AUTH_TOKEN, since npm tries a token, even an empty one, before OIDC. pnpm packs each package (turning the
+# workspace:* dependencies into exact versions; the private example sites aren't packed) and npm publishes the
+# tarballs.
 name: Release gallery npm packages
 
 on:
@@ -36,7 +38,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: # zizmor: ignore[cache-poisoning]
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
       - name: The tag matches every package's version
         if: startsWith(github.ref, 'refs/tags/gallery-js-v')
         run: |
@@ -45,6 +46,14 @@ jobs:
             test "gallery-js-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, $p $version"; exit 1; }
           done
       - run: pnpm install --frozen-lockfile && pnpm build && pnpm test
-      - run: pnpm -r publish --access public --provenance --no-git-checks
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish through npm trusted publishing
+        run: |
+          npm --version
+          mkdir -p "$RUNNER_TEMP/packs"
+          # Every package is packed before any is published; the library goes first, as the others depend on it.
+          for p in js astro react docusaurus vitepress; do
+            (cd "$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs/$p")
+          done
+          for p in js astro react docusaurus vitepress; do
+            npm publish "$RUNNER_TEMP"/packs/"$p"/*.tgz --access public --provenance
+          done

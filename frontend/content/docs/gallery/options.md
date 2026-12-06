@@ -82,7 +82,7 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 | `deepLinks` | `deep_links` | `.deep_links(true)` | `false` | The page's URL names the open tab, screen and values, so a link opens them ([below](#deep-links)). Off, the gallery never changes the URL. |
 | `text` | `text` | `.text("close", "Fermer")` | `{}` | The gallery's own words, for another language ([below](#your-own-words)). |
 | `search` | `search` | `.search(true)`, `.search_from(20)` | `40` | A search box over the grid ([below](#search)). A number shows it once the gallery has that many screens; `true` always, `false` never. The strip has none. |
-| `zoom` | `zoom` | `.zoom(false)` | `true` | Zoom in the full-size view, by pinching, ctrl-scrolling, double-clicking and the + and - keys ([below](#zoom)). No buttons. |
+| `zoom` | `zoom` | `.zoom(false)` | `true` | Zoom in the full-size view, by pinching, double-tapping, ctrl-scrolling, double-clicking and the + and - keys ([below](#zoom)). No buttons. |
 | `newBadges` | `new_badges` | `.new_badges(true)`, `.new_badges_days(14)` | `false` | A New badge on screens whose picture changed recently ([below](#new-badges)): `true` for the last 30 days, or a number of days. |
 | `versions` | `versions` | `.versions(true)` | `false` | A Version switch over the grid, when your project [reports versions](/docs/gallery/versions/) ([below](#versions)). The strip has none. |
 
@@ -214,7 +214,8 @@ screens, `true` on every gallery and `false` on none.
 ## Zoom
 
 In the full-size view a reader can zoom into a tall or detailed capture, up to 8 times: pinch on a trackpad or touch
-screen, scroll with ctrl or cmd held, double-click the image (and again to go back), or press `+`, `-` and `0`. The
+screen, double-tap on a phone, scroll with ctrl or cmd held, double-click the image (and double-tap or double-click
+again to go back), or press `+`, `-` and `0`. The
 point under the pointer stays put. Zoomed in, the image scrolls inside the view, a mouse can drag it, and the arrow
 keys pan it (`0` goes back, and the arrow keys step through the screens again). The next
 screen starts unzoomed. There are no buttons for it, so nothing changes on screen; `"zoom": false` turns it off.
