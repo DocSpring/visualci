@@ -130,8 +130,14 @@ pub fn options(path: &str, text: &str) -> Option<Vec<Choice>> {
     let prose = prose(text);
     static CODE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"`[^`\n]*`").expect("a valid pattern"));
     let shown = TARGET.replace_all(text, "$1");
-    let tilde = CODE.replace_all(&shown, "").contains('~');
-    if !plain || tilde || ENTITY.is_match(text) || MARKUP.is_match(&shown) || HIDDEN.iter().any(|m| lower.contains(m)) {
+    // A backslash escapes Markdown, so that a backtick, say, opens no code span: no file needs one.
+    let escaped_or_struck = text.contains('\\') || CODE.replace_all(&shown, "").contains('~');
+    if !plain
+        || escaped_or_struck
+        || ENTITY.is_match(text)
+        || MARKUP.is_match(&shown)
+        || HIDDEN.iter().any(|m| lower.contains(m))
+    {
         return None;
     }
     if RETRACTING.iter().any(|p| prose.contains(&format!(" {p} "))) {
