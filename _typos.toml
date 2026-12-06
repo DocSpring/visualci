@@ -1,8 +1,11 @@
-# typos (spelling), run by the pre-commit hook (`typos -w` fixes what it's sure of) and CI's security job. Allow a
-# word here only with the reason beside it.
+# typos (spelling), checked by the pre-commit hook and CI's security job; `mise run fix-typos` writes its fixes. Allow
+# a word here only with the reason beside it, or keep one line as it is with a `spellchecker:disable-line` comment.
 
 [default]
 extend-ignore-re = [
+  # A line ending in a `spellchecker:disable-line` comment (# or //), with the reason before it: a misspelling one
+  # test needs.
+  "(?Rm)^.*(#|//).*spellchecker:disable-line$",
   # Misspelled on purpose: tests and docs that check an unknown setting or field is caught (envschema's "did you
   # mean", visualci.yml's unknown fields).
   "APP_S3_REGOIN",

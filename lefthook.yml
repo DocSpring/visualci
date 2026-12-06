@@ -4,8 +4,8 @@
 # Formatters fix what they find and stage the result (stage_fixed). CI has no format gate: formatting is never a
 # reason for a red build (Nathan, 5 Dec 2026, sc-9611).
 pre-commit:
-  # One at a time: rustfmt and typos both rewrite staged files (and stage them), and two fixers on one file at once
-  # would lose an edit. The whole hook takes a few seconds.
+  # One at a time: the formatters rewrite staged files in place (and stage them), and a checker reading a file
+  # mid-rewrite would check a truncated copy. The whole hook takes a few seconds.
   parallel: false
   commands:
     # Each file through stdin: given a path, rustfmt also formats (and must parse) every module file it declares, so
@@ -20,11 +20,12 @@ pre-commit:
       glob: "clients/gallery/**/*.{ts,tsx,js,mjs,cjs,css,json,vue}"
       run: oxfmt -c clients/gallery/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
-    # Spelling: fixes what it's sure of and stages it; anything else fails until fixed or allowed in _typos.toml.
-    # --force-exclude: typos checks (and -w rewrites) every file it's given by name, images included, unless excluded.
+    # Spelling: checks only, never rewrites. A fix at commit time changed what was committed from what was tested
+    # (#338: a test's misspelled-on-purpose key became a real one, and CI failed on code that passed locally). It fails
+    # naming each typo and its line: fix it (`mise run fix-typos` writes typos' own fixes), or keep it on purpose as
+    # AGENTS.md says. --force-exclude: typos checks every file it's given by name, images included, unless excluded.
     typos:
-      run: typos -w --force-exclude {staged_files}
-      stage_fixed: true
+      run: typos --force-exclude {staged_files}
     oxlint:
       glob: "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,astro,vue,svelte}"
       run: oxlint --deny-warnings {staged_files}

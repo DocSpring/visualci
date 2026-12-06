@@ -15,3 +15,7 @@ hadolint = "2.15.1"
 typos = "1.53.0"
 oxlint = "1.96.0"
 lychee = "0.24.2"
+
+[tasks.fix-typos]
+description = "Fix the spelling typos is sure of, in place (the pre-commit hook and CI only check)"
+run = "typos -w"
