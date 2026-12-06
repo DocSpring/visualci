@@ -125,3 +125,201 @@ pub(super) async fn fill_image_fingerprints(
     }
     Ok(())
 }
+
+/// Snapshots compared at once, so a build whose files mostly changed isn't one storage round trip after another: a
+/// build of 3,957 screenshots, 2,574 of them changed, compared about 1.8 a second, each waiting on its two downloads
+/// and its overlay's upload (mantine #7, 6 Dec 2026: 36 minutes, at a fifteenth of a CPU).
+pub const COMPARES_AT_ONCE: usize = 8;
+/// The most of the compared files' bytes held at once: a comparison holds both files and its overlay (both counted
+/// twice, for the overlay), and a file larger than this is compared alone.
+pub const COMPARE_BUDGET_BYTES: u64 = 96 * 1024 * 1024;
+/// The budget is counted in KiB, a semaphore's permits being a `u32`.
+const BUDGET_KIB: u32 = (COMPARE_BUDGET_BYTES / 1024) as u32;
+/// What a document's comparison is counted as: its pages are compared one after another, each a rendered page.
+const DOCUMENT_KIB: u32 = 8 * 1024;
+
+type Key = (String, String);
+
+/// What comparing a snapshot of this kind holds, in KiB of the budget, its file and its base's this many bytes.
+fn cost_of(kind: &str, head: i64, base: i64) -> u32 {
+    if kind == "document" {
+        return DOCUMENT_KIB;
+    }
+    let bytes = u64::try_from(head.saturating_add(base)).unwrap_or(0).saturating_mul(2);
+    u32::try_from(bytes.div_ceil(1024)).unwrap_or(u32::MAX).clamp(1, BUDGET_KIB)
+}
+
+/// Comparisons running at once ([`COMPARES_AT_ONCE`], within [`COMPARE_BUDGET_BYTES`]), each writing its own results.
+pub(super) struct Running<'a> {
+    budget: std::sync::Arc<tokio::sync::Semaphore>,
+    running: futures_util::stream::FuturesUnordered<futures_util::future::BoxFuture<'a, laravel::Result<()>>>,
+    sizes: HashMap<String, i64>,
+}
+
+impl<'a> Running<'a> {
+    /// Ready to compare these snapshots with their bases: reads their image files' sizes.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn new(snapshots: &[Snapshot], bases: &HashMap<Key, Snapshot>) -> laravel::Result<Self> {
+        let shas: Vec<String> = snapshots
+            .iter()
+            .chain(bases.values())
+            .filter(|s| s.kind == "image")
+            .filter_map(|s| s.source_blob.clone())
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .collect();
+        let mut sizes = HashMap::new();
+        for chunk in shas.chunks(10_000) {
+            let chunk = serde_json::to_value(chunk).unwrap_or_default();
+            let rows = db::query!(
+                "SELECT sha256, size FROM blobs WHERE sha256 IN (SELECT jsonb_array_elements_text({chunk}::jsonb))"
+            )
+            .select()
+            .await?;
+            for row in rows {
+                sizes.insert(row.try_get("sha256")?, row.try_get("size")?);
+            }
+        }
+        Ok(Self {
+            budget: std::sync::Arc::new(tokio::sync::Semaphore::new(BUDGET_KIB as usize)),
+            running: futures_util::stream::FuturesUnordered::new(),
+            sizes,
+        })
+    }
+
+    /// What comparing `snapshot` with `base` holds, in KiB of the budget.
+    pub fn cost(&self, snapshot: &Snapshot, base: Option<&Snapshot>) -> u32 {
+        let size = |s: &Snapshot| s.source_blob.as_ref().and_then(|sha| self.sizes.get(sha)).copied().unwrap_or(0);
+        cost_of(&snapshot.kind, size(snapshot), base.map_or(0, size))
+    }
+
+    /// Start a comparison (`work`) that holds `cost` ([`Self::cost`]), once there's room: the comparisons running
+    /// meanwhile go on.
+    ///
+    /// # Errors
+    /// A comparison's own error (a database error: a comparison that fails marks its snapshot failed).
+    pub async fn start(
+        &mut self,
+        cost: u32,
+        work: futures_util::future::BoxFuture<'a, laravel::Result<()>>,
+    ) -> laravel::Result<()> {
+        use futures_util::StreamExt;
+        let share = loop {
+            if self.running.len() >= COMPARES_AT_ONCE {
+                if let Some(done) = self.running.next().await {
+                    done?;
+                }
+                continue;
+            }
+            tokio::select! {
+                share = self.budget.clone().acquire_many_owned(cost) => {
+                    break share.map_err(|e| laravel::Error::msg(e.to_string()))?;
+                }
+                Some(done) = self.running.next(), if !self.running.is_empty() => done?,
+            }
+        };
+        self.running.push(Box::pin(async move {
+            let done = work.await;
+            drop(share);
+            done
+        }));
+        Ok(())
+    }
+
+    /// Wait for every comparison started to finish.
+    ///
+    /// # Errors
+    /// The first comparison's error.
+    pub async fn finish(&mut self) -> laravel::Result<()> {
+        use futures_util::StreamExt;
+        while let Some(done) = self.running.next().await {
+            done?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use super::*;
+
+    fn running<'a>() -> Running<'a> {
+        Running {
+            budget: Arc::new(tokio::sync::Semaphore::new(BUDGET_KIB as usize)),
+            running: futures_util::stream::FuturesUnordered::new(),
+            sizes: HashMap::new(),
+        }
+    }
+
+    /// Start comparisons of these costs that each take `delay`, returning the most that ran at once.
+    async fn most_at_once(costs: &[u32], delay: Duration) -> usize {
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let mut r = running();
+        for cost in costs {
+            let (now, most) = (now.clone(), most.clone());
+            r.start(
+                *cost,
+                Box::pin(async move {
+                    most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    tokio::time::sleep(delay).await;
+                    now.fetch_sub(1, Ordering::SeqCst);
+                    Ok(())
+                }),
+            )
+            .await
+            .unwrap();
+        }
+        r.finish().await.unwrap();
+        assert_eq!(now.load(Ordering::SeqCst), 0, "every comparison finished");
+        most.load(Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn comparisons_run_several_at_once_within_their_count_and_budget() {
+        // Small files: as many at once as allowed.
+        assert_eq!(most_at_once(&[64; 30], Duration::from_millis(20)).await, COMPARES_AT_ONCE);
+        // Files of a third of the budget: three at once; one as large as the budget runs alone.
+        let third = BUDGET_KIB / 3;
+        assert_eq!(most_at_once(&[third; 9], Duration::from_millis(20)).await, 3);
+        assert_eq!(most_at_once(&[BUDGET_KIB, BUDGET_KIB, BUDGET_KIB], Duration::from_millis(20)).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_comparisons_error_stops_the_rest() {
+        let mut r = running();
+        r.start(1, Box::pin(async { Err(laravel::Error::msg("the database went away")) })).await.unwrap();
+        let mut failed = None;
+        for _ in 0..COMPARES_AT_ONCE * 2 {
+            let started = r.start(
+                1,
+                Box::pin(async {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    Ok(())
+                }),
+            );
+            if let Err(e) = started.await {
+                failed = Some(e);
+                break;
+            }
+        }
+        let failed = match failed {
+            Some(e) => e,
+            None => r.finish().await.unwrap_err(),
+        };
+        assert!(failed.to_string().contains("the database went away"), "{failed}");
+    }
+
+    #[test]
+    fn a_comparison_costs_both_files_twice_and_a_document_a_fixed_share() {
+        assert_eq!(cost_of("image", 3 * 1024 * 1024, 1024 * 1024), 8 * 1024);
+        assert_eq!(cost_of("image", 0, 0), 1, "a file of no known size still counts");
+        assert_eq!(cost_of("image", 200 * 1024 * 1024, 0), BUDGET_KIB, "a file over the budget holds all of it");
+        assert_eq!(cost_of("document", 0, 0), DOCUMENT_KIB);
+    }
+}

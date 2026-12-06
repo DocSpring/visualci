@@ -1154,6 +1154,8 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
     let page_counts = document_page_counts(id).await?;
     let (mut compared, mut next_check) = (0usize, CREDIT_CHECK_EVERY);
     let mut same_file = super::compare_images::SameFile::default();
+    let mut running = super::compare_images::Running::new(&snapshots, base_snapshots).await?;
+    let (store, settings) = (cx.store, cx.settings);
     for mut snapshot in snapshots {
         seen.insert((snapshot.name.clone(), snapshot.platform.clone()));
         if snapshot.state == "failed" {
@@ -1173,28 +1175,37 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
         // A deploy is replacing this worker: stop here, and `run` queues the build again for another worker, which
         // processes it from the start (comparing a snapshot again replaces its pages).
         if super::shutdown::stopping() {
+            running.finish().await?;
             return Err(super::shutdown::Stopped.into());
         }
         compared += page_counts.get(&snapshot.id).copied().unwrap_or(1).max(1);
         if compared >= next_check {
             next_check = compared + CREDIT_CHECK_EVERY;
+            running.finish().await?;
             if boxed(|| stop_part_way(cx.build)).await? {
                 same_file.write().await?;
                 return Ok(None);
             }
         }
         let key = (snapshot.name.clone(), snapshot.platform.clone());
-        if same_file.take(&snapshot, base_snapshots.get(&key), bases.baseline_rows.get(&key).copied()) {
+        let (base, baseline) = (base_snapshots.get(&key), bases.baseline_rows.get(&key).copied());
+        if same_file.take(&snapshot, base, baseline) {
             continue;
         }
-        match boxed(|| compare(&mut snapshot, cx.store, cx.settings, base_snapshots.get(&key))).await {
-            Ok(()) => set_baseline_id(&mut snapshot, bases.baseline_rows.get(&key).copied()).await?,
-            Err(e) => {
-                tracing::warn!(build = id, snapshot = snapshot.id, error = %e, "comparing a snapshot failed");
-                mark_failed(&mut snapshot, &format!("comparison failed: {e}")).await?;
+        // Several at once (`compare_images::Running`): each writes its own snapshot's results.
+        let cost = running.cost(&snapshot, base);
+        let work = Box::pin(async move {
+            match boxed(|| compare(&mut snapshot, store, settings, base)).await {
+                Ok(()) => set_baseline_id(&mut snapshot, baseline).await,
+                Err(e) => {
+                    tracing::warn!(build = id, snapshot = snapshot.id, error = %e, "comparing a snapshot failed");
+                    mark_failed(&mut snapshot, &format!("comparison failed: {e}")).await
+                }
             }
-        }
+        });
+        running.start(cost, work).await?;
     }
+    running.finish().await?;
     same_file.write().await?;
     Ok(Some(seen))
 }
