@@ -322,5 +322,10 @@ async fn linking_the_same_repository_again_checks_it_again(_app: Application) ->
     assert!(jobs.pushed::<RefreshOpenSource>().is_empty());
     assert!(same_link(&web, " https://github.com/acme/web ").await?);
     assert!(jobs.pushed::<RefreshOpenSource>().iter().any(|j| j.job().project_id == id));
+    // A GitLab project's licence isn't read yet: its URL goes through linking as before.
+    db::query!("UPDATE projects SET forge = 'gitlab', repository_url = 'https://gitlab.com/acme/web' WHERE id = {id}")
+        .update()
+        .await?;
+    assert!(!same_link(&Project::find_or_fail(id).await?, "https://gitlab.com/acme/web").await?);
     Ok(())
 }
