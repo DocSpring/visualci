@@ -145,7 +145,7 @@ pub fn same_words(file: &str, licence: &str, id: spdx::LicenseId) -> bool {
 }
 
 /// A text's words, lowercased, without punctuation or a list marker at the start of a line.
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     static MARKER: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"^\s*(\d{1,2}[.)]|[*\-•]|\(([a-z]|[ivx]{1,4}|\d{1,2})\))\s+").expect("a valid pattern")
     });
@@ -164,7 +164,7 @@ fn words(text: &str) -> Vec<String> {
 
 /// Words that never appear in a notice set aside: a line with one of them may carry terms, so it stays and has to
 /// match the licence.
-const TERMS: &[&str] = &[
+pub(crate) const TERMS: &[&str] = &[
     "use",
     "used",
     "using",
@@ -367,24 +367,16 @@ impl LicenceFile {
     }
 
     /// Read it, and when it isn't a licence word for word but a GNU notice or an SPDX summary, find its licences' texts
-    /// among the repository's other files (`beside`, [`super::gnu_notice::resolve`], [`super::spdx_notice::resolve`]).
+    /// among the repository's other files (`beside`, [`super::gnu_notice::resolve`], [`super::spdx_notice::resolve`]);
+    /// or when it's several licences one after another, read each ([`super::licence_parts`]).
     #[must_use]
     pub fn read_with(&self, beside: &[LicenceFile]) -> Option<Read> {
         let found = detect(&self.text)?;
         let path = &self.path;
-        let gnu = || {
-            let (grant, via) = super::gnu_notice::resolve(self, beside)?;
-            Some((spdx::license_id(&grant.id)?.name, format!("the GNU notice in {path}, with its text in {via}")))
-        };
-        let summary = || {
-            let r = super::spdx_notice::resolve(self, beside)?;
-            Some((
-                r.licence,
-                format!("the SPDX expression {} in {path}, with texts in {}", r.expression, r.texts.join(", ")),
-            ))
-        };
         if !found.exact
-            && let Some((id, via)) = gnu().or_else(summary)
+            && let Some((id, via)) = super::gnu_notice::read(self, beside)
+                .or_else(|| super::spdx_notice::read(self, beside))
+                .or_else(|| super::licence_parts::read(self))
         {
             return Some(Read {
                 path: path.clone(),

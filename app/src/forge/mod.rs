@@ -12,6 +12,7 @@ pub mod github_app;
 pub mod gitlab;
 pub mod gnu_notice;
 pub mod installations;
+pub mod licence_parts;
 pub mod link;
 pub mod open_source;
 pub mod outbound;

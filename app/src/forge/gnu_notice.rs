@@ -125,6 +125,13 @@ pub fn may_be_licence(name: &str) -> bool {
     ["license", "licence", "copying"].iter().any(|p| name.starts_with(p)) || name.contains("gpl")
 }
 
+/// Read a notice file as its grant ([`resolve`]): the licence, and the note's "read from".
+#[must_use]
+pub fn read(notice: &LicenceFile, beside: &[LicenceFile]) -> Option<(&'static str, String)> {
+    let (grant, via) = resolve(notice, beside)?;
+    Some((spdx::license_id(&grant.id)?.name, format!("the GNU notice in {}, with its text in {via}", notice.path)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
