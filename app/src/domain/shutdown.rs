@@ -25,6 +25,9 @@ static FINISH_WITHIN: AtomicU64 = AtomicU64::new(u64::MAX);
 /// runtime of the first call, the worker's for the life of the process.
 pub fn watch() {
     WATCHING.call_once(|| {
+        // Read here, in the job: the listener below runs outside the application, where `laravel::config()` panics
+        // (VISUALCI-PROD-SERVER-A: every worker's SIGTERM, 6 Dec 2026, so runs never got their time to finish).
+        let within = finish_within();
         #[cfg(unix)]
         {
             use tokio::signal::unix::{SignalKind, signal};
@@ -34,7 +37,7 @@ pub fn watch() {
                         if terminate.recv().await.is_some() {
                             let _ = TERMINATED_AT.set(Instant::now());
                             tracing::info!(
-                                finish_within_seconds = finish_within().as_secs(),
+                                finish_within_seconds = within.as_secs(),
                                 "SIGTERM: build runs not finished by then stop between snapshots and queue their builds again"
                             );
                             STOPPING.store(true, Ordering::SeqCst);
@@ -72,6 +75,12 @@ fn finish_within() -> Duration {
 #[doc(hidden)]
 pub fn finish_runs_within(seconds: u64) {
     FINISH_WITHIN.store(seconds, Ordering::SeqCst);
+}
+
+/// Forget the time read from the configuration, so a test's [`watch`] reads it as a worker's does.
+#[doc(hidden)]
+pub fn forget_finish_time() {
+    FINISH_WITHIN.store(u64::MAX, Ordering::SeqCst);
 }
 
 /// Let runs go on again after a `SIGTERM`, so a test can run the build again in the same process. The time of that

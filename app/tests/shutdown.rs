@@ -66,6 +66,10 @@ async fn compared(build_id: i64) -> laravel::Result<i64> {
 
 #[laravel::test]
 async fn a_sigterm_stops_a_run_between_snapshots_and_queues_the_build_again(app: Application) -> laravel::Result<()> {
+    // As on a worker, the first job's `watch` reads the configured time: its listener runs outside the application,
+    // where reading the configuration panics (VISUALCI-PROD-SERVER-A, 6 Dec 2026: the listener read it there, in its
+    // log line's fields, which tests don't evaluate with logging off).
+    shutdown::forget_finish_time();
     fixtures::blob_store().await?;
     let org = fixtures::organization("sigterm").await?;
     let project = fixtures::project(&org, "web").await?;
@@ -87,7 +91,6 @@ async fn a_sigterm_stops_a_run_between_snapshots_and_queues_the_build_again(app:
     finalize(&app, &auth, &base).await;
 
     // The worker receives SIGTERM: the listener a ProcessBuild run starts sets the flag. Runs get an hour to finish.
-    shutdown::finish_runs_within(3600);
     shutdown::watch();
     let pid = std::process::id().to_string();
     let killed = std::process::Command::new("kill").args(["-TERM", &pid]).status().expect("kill runs");
@@ -99,6 +102,8 @@ async fn a_sigterm_stops_a_run_between_snapshots_and_queues_the_build_again(app:
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert!(shutdown::terminated(), "SIGTERM sets the flag");
+    assert!(shutdown::stopping(), "the configured time (0 here) has passed");
+    shutdown::finish_runs_within(3600);
     assert!(!shutdown::stopping(), "runs go on within the time they get to finish");
 
     // Queued jobs are held, so the runs below are the worker's: finalize queues each, and the test runs it.
