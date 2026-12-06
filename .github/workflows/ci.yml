@@ -176,6 +176,58 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: scripts/ci/migrations.sh
 
+  # The GitHub Action and the CLI on Windows and macOS runners, which the other jobs (Linux) never are: the CLI built
+  # here names a file in a folder with `/` on each OS (its test), and the action installs and runs it there, sending
+  # an empty build to the smoke project (docspring/visualci-smoke). The checkout goes into src/, so the build carries
+  # none of this repository's visualci.yml. Same-repository runs only: forks and Dependabot get no token.
+  action-os:
+    if: github.actor != 'dependabot[bot]' && !github.event.repository.fork && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: src
+      - run: scripts/ci/rust.sh
+        working-directory: src
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --locked -p visualci-cli --bin visualci a_file_in_a_folder_is_named_with_slashes && cargo build --locked -p visualci-cli
+        working-directory: src
+      # Packaged as a release packages it (scripts/ci/package_cli.sh), then installed by install.sh from that package,
+      # as the action installs a release: the .zip and visualci.exe on Windows, before any release has them.
+      - id: install
+        run: |
+          target=$(rustc -vV | sed -n 's/^host: //p')
+          dist=$RUNNER_TEMP/dist inst=$RUNNER_TEMP/installed
+          archive=$(src/scripts/ci/package_cli.sh "$target" src/target/debug "$dist")
+          # What release.yml hands to the attest and upload steps: a name in the out directory
+          [ -f "$dist/$archive" ] || { echo "::error::package_cli.sh printed '$archive', not a file in $dist"; exit 1; }
+          url=file://$dist
+          [ "$RUNNER_OS" = Windows ] && url=file:///$(cygpath -m "$dist")
+          VISUALCI_RELEASES_URL=$url VISUALCI_INSTALL_DIR=$inst sh src/frontend/public/install.sh
+          exe=visualci
+          [ "$RUNNER_OS" = Windows ] && exe=visualci.exe
+          echo "cli=$inst/$exe" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/empty"
+      - uses: ./src/clients/github-action
+        with:
+          token: ${{ secrets.VISUALCI_SMOKE_TOKEN }}
+          cli: ${{ steps.install.outputs.cli }}
+          name: action-${{ runner.os }}
+          upload: ${{ runner.temp }}/empty
+          allow-empty: "true"
+
   # The CircleCI orb's scripts (clients/circleci-orb), rendered and linted: validating it with CircleCI needs a token.
   orb:
     runs-on: ubuntu-latest

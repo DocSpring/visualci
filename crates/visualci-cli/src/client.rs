@@ -930,6 +930,7 @@ pub fn collect_framework_snapshots(
         }
         Ok(())
     }
+    let prefix = &prefix.replace('\\', "/");
     let mut out = Vec::new();
     for root in paths {
         let files = if root.is_dir() {
@@ -1017,6 +1018,12 @@ pub type Collected = (Vec<(String, PathBuf)>, Vec<(PathBuf, String)>);
 /// extension), and the files in directories that were left out, with why. PDFs, PNG, JPEG and WebP images are sent as
 /// themselves; any other file that's text (Markdown, YAML, XML, CSV, SVG, source code...) as a text snapshot. Binary
 /// files of other types and hidden files are skipped. A file named on the command line is always sent.
+/// A relative path as a snapshot name: its parts joined with `/` on every OS, so a Windows runner names a file in a
+/// folder as Linux and macOS do (`charts/bar`, not `charts\bar`), and their builds compare with the same baselines.
+fn slash_path(path: &Path) -> String {
+    path.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
 pub fn collect(paths: &[PathBuf], prefix: &str, keep_extension: bool) -> Result<Collected> {
     fn walk(
         dir: &Path,
@@ -1036,11 +1043,13 @@ pub fn collect(paths: &[PathBuf], prefix: &str, keep_extension: bool) -> Result<
             } else {
                 let rel = p.strip_prefix(root).unwrap_or(&p);
                 let rel = if keep_extension { rel.to_path_buf() } else { rel.with_extension("") };
-                out.push((format!("{prefix}{}", rel.display()), p));
+                out.push((format!("{prefix}{}", slash_path(&rel)), p));
             }
         }
         Ok(())
     }
+    // A prefix written with Windows's separator (`--prefix app\`) is a folder too
+    let prefix = &prefix.replace('\\', "/");
     let (mut out, mut skipped) = (Vec::new(), Vec::new());
     for path in paths {
         if path.is_dir() {
@@ -1134,6 +1143,22 @@ fn jitter(wait: Duration) -> Duration {
 
 #[cfg(test)]
 mod tests {
+    /// A file in a folder is named with `/` between its parts on every OS, and so is a prefix written with `\` (CI's
+    /// action-os job runs this on Windows and macOS).
+    #[test]
+    fn a_file_in_a_folder_is_named_with_slashes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("charts/dark")).unwrap();
+        std::fs::write(dir.path().join("charts/dark/bar.png"), b"\x89PNG").unwrap();
+        let (found, _) = super::collect(&[dir.path().to_path_buf()], "app/", false).unwrap();
+        let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["app/charts/dark/bar"]);
+        // A prefix written with backslashes, as on Windows, too
+        let (found, _) = super::collect(&[dir.path().to_path_buf()], "crate\\snapshots\\", false).unwrap();
+        let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["crate/snapshots/charts/dark/bar"]);
+    }
+
     /// A storage server for one test: answers each PUT with the next status in `statuses` (then 200), and counts
     /// them.
     fn store(statuses: Vec<u16>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {

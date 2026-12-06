@@ -220,6 +220,8 @@ finalized is finalized by the skipped build (once it's been quiet for 5 minutes)
 
 Blacksmith, Depot and other GitHub Actions runner providers run the same workflow with a different `runs-on`. Nothing else changes on x86_64 runners. On an arm64 runner, the action installs the arm64 CLI itself; the snippets that download the CLI directly need `visualci-aarch64-unknown-linux-musl.tar.gz` and that file's checksum from the [release](https://github.com/DocSpring/visualci/releases/tag/v{{cli_version}}).
 
+The action works on `windows-latest` and `macos-latest` too, so tests that run only on Windows or macOS send their snapshots from the job that made them. On Windows it runs in Git Bash and installs `visualci.exe` (`visualci-x86_64-pc-windows-msvc.zip` in the release). Write `upload` paths with `/`, as on Linux: a snapshot's name is the same on every runner, so a Windows build compares with the same baselines.
+
 ## With the CLI directly
 
 The same steps without the action, for a workflow that needs them spelled out:

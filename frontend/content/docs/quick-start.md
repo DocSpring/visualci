@@ -40,7 +40,7 @@ Install the CLI on Linux (x86_64 or arm64) or macOS:
 curl -fsSL https://visualci.com/install.sh | sh
 ```
 
-It downloads the latest [GitHub release](https://github.com/DocSpring/visualci/releases) for Linux (x86_64 and arm64) or macOS, checks its SHA-256, and installs it to `/usr/local/bin`, or to `$VISUALCI_INSTALL_DIR`. [Read the script](https://visualci.com/install.sh) before you run it. It's a one-time setup on your own machine, so an agent asks you before running it. In CI, download a pinned release and check it against its pinned SHA-256, as each [CI provider's guide](/docs/ci/github-actions/) shows, so a new release never changes a build by surprise and nothing runs that wasn't reviewed. Anywhere else with Rust, build it from source:
+It downloads the latest [GitHub release](https://github.com/DocSpring/visualci/releases) for Linux (x86_64 and arm64), macOS or Windows (in Git Bash), checks its SHA-256, and installs it to `/usr/local/bin`, or to `$VISUALCI_INSTALL_DIR`. [Read the script](https://visualci.com/install.sh) before you run it. It's a one-time setup on your own machine, so an agent asks you before running it. In CI, download a pinned release and check it against its pinned SHA-256, as each [CI provider's guide](/docs/ci/github-actions/) shows, so a new release never changes a build by surprise and nothing runs that wasn't reviewed. Anywhere else with Rust, build it from source:
 
 ```sh
 cargo install --git https://github.com/DocSpring/visualci visualci-cli
