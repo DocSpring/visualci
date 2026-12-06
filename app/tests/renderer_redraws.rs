@@ -177,10 +177,20 @@ async fn a_base_whose_pdf_was_never_uploaded_is_redrawn_from_a_stored_copy(app: 
     let base = redraw().await?.expect("still there");
     assert_eq!((base.state.as_str(), base.source_blob.as_str()), ("queued", stored.as_str()));
     assert_eq!(base.attempts, 0, "fresh attempts for the stored copy");
-    // One that failed on a stored file stays failed when another stored copy turns up: no endless redraws.
+    // Another file the store never had gives no fresh attempts: it would only fail again.
+    let gone = visualci_core::sha256_hex(b"also never uploaded");
+    db::query!("INSERT INTO blobs (sha256, size, content_type) VALUES ({gone}, 1, 'application/pdf')").insert().await?;
     let (id, project) = (base.id, base.project_id.unwrap());
+    db::query!("UPDATE renders SET state = 'failed', attempts = 3, source_blob = {missing} WHERE id = {id}")
+        .update()
+        .await?;
+    db::query!("UPDATE blobs SET deleting = true WHERE sha256 = {stored}").update().await?;
+    let render = app::domain::renders::find_or_queue_as(project, &stored, "pdfbox/140dpi/1", &gone, None, true);
+    assert_eq!(render.await?.attempts, 3, "no copy stored: its failure stands");
+    db::query!("UPDATE blobs SET deleting = false WHERE sha256 = {stored}").update().await?;
+    // One that failed on a stored file stays failed when another stored copy turns up: no endless redraws.
     db::query!("UPDATE blobs SET uploaded_at = now() WHERE sha256 = {missing}").update().await?;
-    db::query!("UPDATE renders SET state = 'failed', attempts = 3 WHERE id = {id}").update().await?;
+    db::query!("UPDATE renders SET source_blob = {stored} WHERE id = {id}").update().await?;
     let render = app::domain::renders::find_or_queue_as(project, &stored, "pdfbox/140dpi/1", &missing, None, true);
     let render = render.await?;
     assert_eq!((render.state.as_str(), render.attempts), ("failed", 3), "its failure stands");

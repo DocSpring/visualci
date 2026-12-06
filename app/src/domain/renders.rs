@@ -95,7 +95,7 @@ pub async fn find_or_queue_as(
     made_by: Option<i64>,
     renderer_update: bool,
 ) -> laravel::Result<Render> {
-    let stored = stored_copy(project_id, fingerprint, source_blob).await?;
+    let (stored, found) = stored_copy(project_id, fingerprint, source_blob).await?;
     let source_blob = stored.as_str();
     db::query!(
         "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob, made_by_build_id, renderer_update) \
@@ -114,9 +114,11 @@ pub async fn find_or_queue_as(
         .first()
         .await?
         .ok_or_else(|| laravel::Error::msg("the queued render wasn't saved"))?;
-    // A render that failed reading a file the store doesn't have gets fresh attempts once a stored copy turns up. One
+    // A render that failed reading a file the store doesn't have gets fresh attempts once a stored copy turns up (never
+    // for another missing file, which would only fail again). One
     // that failed on a stored file keeps its failure: the same document as other bytes would fail the same way.
     let new_source = render.state == "failed"
+        && found
         && render.source_blob != source_blob
         && !crate::models::Blob::find(render.source_blob.clone()).await?.is_some_and(|b| super::blobs::is_uploaded(&b));
     if render.state == "failed" && (render.attempts < MAX_ATTEMPTS || new_source) {
@@ -144,11 +146,11 @@ pub async fn find_or_queue_as(
 /// render of the same fingerprint was drawn from. A PDF whose fingerprint was already drawn isn't uploaded
 /// (`snapshots::register`'s `needs_upload`), so its snapshot names a file the store never had: drawing that one again
 /// under a new renderer version would fail (incident, 6 Dec 2026: ten base redraws failed with 404s after the pdfbox
-/// renderer update). `source_blob` when no stored copy exists.
+/// renderer update). `source_blob` when no stored copy exists; the second value says whether one was found.
 ///
 /// # Errors
 /// On a database error.
-async fn stored_copy(project_id: i64, fingerprint: &str, source_blob: &str) -> laravel::Result<String> {
+async fn stored_copy(project_id: i64, fingerprint: &str, source_blob: &str) -> laravel::Result<(String, bool)> {
     let row = db::query!(
         "SELECT b.sha256 FROM blobs b \
          WHERE b.uploaded_at IS NOT NULL AND NOT b.deleting AND (b.sha256 = {source_blob} OR b.sha256 IN ( \
@@ -159,8 +161,8 @@ async fn stored_copy(project_id: i64, fingerprint: &str, source_blob: &str) -> l
     .select()
     .await?;
     Ok(match row.first() {
-        Some(r) => r.try_get("sha256")?,
-        None => source_blob.to_string(),
+        Some(r) => (r.try_get("sha256")?, true),
+        None => (source_blob.to_string(), false),
     })
 }
 
