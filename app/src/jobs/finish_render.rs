@@ -50,7 +50,9 @@ impl FinishRender {
 pub async fn run(render_id: i64, store: &BlobStore, last_try: bool) -> laravel::Result<()> {
     match renders::finish(render_id, store).await {
         Ok(_) => Ok(()),
-        Err(e) if last_try => {
+        // The database out of reach (a restart) isn't the render's fault: left verifying, the renders sweep queues it
+        // again.
+        Err(e) if last_try && !crate::domain::outage::database_unavailable(&e) => {
             tracing::error!(render = render_id, error = %e, "checking a render's page images failed on its last try");
             renders::fail_unverified(render_id, &e.to_string()).await
         }
