@@ -465,6 +465,7 @@ POST   /v1/builds/:id/snapshots           [{name, kind, sha256, fingerprint?, si
                                           → [{name, status: known|upload, upload:{url, fields}}]
 POST   /v1/builds/:id/shards/:n/finalize
 POST   /v1/builds/:id/finalize
+POST   /v1/builds/:id/abort             {message?}: the CI job failed; a receiving build fails (error_code aborted)
 GET    /v1/builds/:id                     → state, counts, check status
 GET    /v1/builds/:id/snapshots?status=changed
 GET    /v1/snapshots/:id/diff             → per page: base, head, overlay, score, text diff

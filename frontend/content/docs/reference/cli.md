@@ -118,7 +118,7 @@ It refuses to run without a `gallery` section in visualci.yml. It waits until th
 
 ## visualci test
 
-`visualci test -- <command>` runs a test command inside one build. It creates the build, runs the command with `VISUALCI_BUILD_ID` set, so every test, process and worker adds to it, and `VISUALCI_MODE` (`local` or `ci`, as the build was made: `local` unless the CLI detects a CI provider, or `--mode`), so test helpers can fail a test on its changes in a local run and leave them for review in CI. It finalizes the build when the command ends, even when the tests fail or are interrupted. Then it waits for the result and prints what changed. It takes `build create`'s options. A local run is always a subset. Options:
+`visualci test -- <command>` runs a test command inside one build. It creates the build, runs the command with `VISUALCI_BUILD_ID` set, so every test, process and worker adds to it, and `VISUALCI_MODE` (`local` or `ci`, as the build was made: `local` unless the CLI detects a CI provider, or `--mode`), so test helpers can fail a test on its changes in a local run and leave them for review in CI. While the command runs, it tells VisualCI every 5 minutes that the build is still in use, so a suite that runs longer than the project's receive timeout before uploading isn't closed as timed out. It finalizes the build when the command ends, even when the tests fail or are interrupted. Then it waits for the result and prints what changed. It takes `build create`'s options. A local run is always a subset. Options:
 
 - `--upload` also sends visualci.yml's `uploads` after the command.
 - `--no-wait` finalizes without waiting for the result.

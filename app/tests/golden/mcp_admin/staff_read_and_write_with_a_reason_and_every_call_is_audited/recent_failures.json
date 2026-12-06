@@ -3,7 +3,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"builds\":[{\"branch\":{\"untrusted_customer_data\":\"fix\"},\"build\":2,\"conclusion\":null,\"created_at\":\"<time:1>\",\"error\":\"the renderer crashed\",\"failed_snapshots\":0,\"finalized_at\":\"<time:1>\",\"project\":\"acme/invoices\",\"state\":\"failed\",\"suite\":\"default\"},{\"branch\":{\"untrusted_customer_data\":\"main\"},\"build\":1,\"conclusion\":null,\"created_at\":\"<time:1>\",\"error\":null,\"failed_snapshots\":0,\"finalized_at\":\"<time:2>\",\"project\":\"acme/invoices\",\"state\":\"processing\",\"suite\":\"default\"}],\"hours\":24}",
+        "text": "{\"builds\":[{\"branch\":{\"untrusted_customer_data\":\"fix\"},\"build\":2,\"conclusion\":null,\"created_at\":\"<time:1>\",\"error\":\"the renderer crashed\",\"error_code\":null,\"failed_snapshots\":0,\"finalized_at\":\"<time:1>\",\"project\":\"acme/invoices\",\"state\":\"failed\",\"suite\":\"default\"},{\"branch\":{\"untrusted_customer_data\":\"main\"},\"build\":1,\"conclusion\":null,\"created_at\":\"<time:1>\",\"error\":null,\"error_code\":null,\"failed_snapshots\":0,\"finalized_at\":\"<time:2>\",\"project\":\"acme/invoices\",\"state\":\"processing\",\"suite\":\"default\"}],\"hours\":24}",
         "type": "text"
       }
     ],
@@ -18,6 +18,7 @@
           "conclusion": null,
           "created_at": "<time:1>",
           "error": "the renderer crashed",
+          "error_code": null,
           "failed_snapshots": 0,
           "finalized_at": "<time:1>",
           "project": "acme/invoices",
@@ -32,6 +33,7 @@
           "conclusion": null,
           "created_at": "<time:1>",
           "error": null,
+          "error_code": null,
           "failed_snapshots": 0,
           "finalized_at": "<time:2>",
           "project": "acme/invoices",

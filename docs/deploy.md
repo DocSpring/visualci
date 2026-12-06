@@ -172,11 +172,13 @@ Fields with no alert, and why:
 - The scheduler (`schedule:work`; `app/src/console/mod.rs` and the `schedule.job` calls next to each job) runs these,
   each pushing its result to its own Gatus external endpoint (`VISUALCI_<NAME>_HEARTBEAT_URL` and `_TOKEN`), which
   alerts on a failed run and on a run that doesn't come:
-  - every minute, the builds sweep (`BUILDS_EXPIRE`, "VisualCI / Abandoned builds"): fails builds that received
-    nothing for an hour and concludes their checks, closes idle local builds and runs stuck ones again;
+  - every minute, the builds sweep (`BUILDS_EXPIRE`, "VisualCI / Abandoned builds"): fails CI builds that received
+    nothing for their project's `receive_timeout_minutes` (60 by default) as timed out and concludes their checks,
+    finishes local builds quiet for an hour as subsets, closes idle local builds and runs stuck ones again;
     `oldest_receiving_seconds` on `/status` stays under two hours while it runs. A project's new build also expires
-    its own abandoned ones, and the GitHub App's `workflow_run` webhook closes a build at once when the GitHub Actions
-    run sending it (its `job_url`) is cancelled, fails or times out;
+    its own abandoned ones, the GitHub App's `workflow_run` webhook closes a build at once when the GitHub Actions
+    run sending it (its `job_url`) is cancelled, fails or times out, and a CI job that fails can close its build
+    itself (`POST /api/v1/builds/{id}/abort`);
   - hourly, the forge sync (`FORGE_SYNC`, "VisualCI / Forge access sync"): rechecks every GitHub-derived membership,
     unlinks projects whose linker lost the repository and closes deleted branches; `oldest_forge_sync_seconds` on
     `/status` also catches a person left unchecked;

@@ -3,6 +3,7 @@
   "ci_mode": "review",
   "conclusion": null,
   "error": null,
+  "error_code": null,
   "id": "<uuid:1>",
   "number": 1,
   "passed": null,

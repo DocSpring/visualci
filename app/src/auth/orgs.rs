@@ -132,7 +132,7 @@ fn build_summary(b: &Build) -> Value {
         "number": b.number, "name": b.name, "branch": b.branch, "commit_sha": b.commit_sha, "pr_number": b.pr_number,
         "mode": b.mode, "environment": b.environment,
         "environment_info": crate::domain::builds::environment_info_for(b, true),
-        "state": b.state, "review_state": b.review_state, "conclusion": b.conclusion,
+        "state": b.state, "review_state": b.review_state, "conclusion": b.conclusion, "error_code": b.error_code,
         "stats": crate::domain::builds::stats(b), "created_at": b.created_at.to_string(),
     })
 }

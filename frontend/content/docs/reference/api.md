@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: VisualCI's CI API (builds, snapshots, finalize), its project settings, and the MCP server for everything else.
+description: VisualCI's CI API (builds, snapshots, finalize, abort), its project settings, and the MCP server for everything else.
 ---
 
 The CLI uses this API. Most integrations should use the CLI, which hashes files and uploads the new ones for you. Coding agents use the [MCP server](/docs/agents/), which covers everything the web app does.
@@ -87,6 +87,16 @@ A bundle is a tar archive compressed with zstd (`.tar.zst`). It holds one regula
 
 `POST /api/v1/builds/{id}/finalize`, with an empty body or `{"shard": 0}`. VisualCI compares the build once every shard has finalized. The response is the build. A build that was sent no snapshots fails; send `"allow_empty": true` when it's empty on purpose, or `"empty_reason": "inputs unchanged"`, which implies it and puts the reason in the build's summary with the build its baseline came from. A CI `subset` build finalized empty this way passes on its baseline only when the branch's last build of the suite is approved or had nothing to approve; while that build is being compared, waiting for review, rejected or failed (or superseded by a review that wasn't an approval), the empty build shows its result, with a warning naming it, and follows it.
 
+## Abort
+
+`POST /api/v1/builds/{id}/abort`, with `{"message": "uploading snapshots failed: 409 Conflict"}` or an empty body, when the CI job sending the build fails and won't finalize it. A build still `receiving` fails at once, with `error_code` `aborted` and the error "The CI job sending this build failed, so VisualCI closed it:" followed by your message (trimmed, at most 1,000 characters), or by "the CI job stopped before `visualci build finalize`" without one. Its check and pages follow. A build that's already processing, completed or failed is left as it is, so calling it again is safe. The response is the build. It takes the same tokens as finalize. Every shard and job sends to the same build, so one job's abort closes it for all of them: the others' later uploads are refused with a message saying to re-run the CI job.
+
+A CI build that's never finalized or aborted times out once nothing has arrived for it for the project's `receive_timeout_minutes` (60 by default), counted from its last upload, or from its creation before the first one: it fails with `error_code` `timed_out`, the error "Timed out: no uploads for 60 minutes, so VisualCI closed this build…", and its GitHub check completes as timed out. A timed-out build isn't charged. A later empty rerun of the suite can still finalize an aborted or timed-out build and follow it.
+
+## Keep a build open
+
+`POST /api/v1/builds/{id}/alive`, with an empty body, when the job is still working on the build but hasn't anything to send yet (a long test suite that uploads at the end): the receive timeout counts from now. A build that isn't `receiving` is left as it is. The response is the build. It takes the same tokens as finalize. `visualci test` calls it every 5 minutes while its test command runs.
+
 ## Read a build
 
 `GET /api/v1/builds/{id}` returns the build:
@@ -101,6 +111,7 @@ A bundle is a tar archive compressed with zstd (`.tar.zst`). It holds one regula
 | `passed` | Whether CI should pass under that mode. `null` while running, or while waiting for review in `wait` mode. |
 | `stats` | Counts: `total`, `unchanged`, `changed`, `added`, `removed`, `ignored`, `failed`, `pending`. |
 | `error` | Why the build failed, when it did. |
+| `error_code` | What kind of failure: `timed_out` (nothing arrived for the project's receive timeout), `aborted` (its CI job closed it), `out_of_credits`, `config_invalid` or `bundle_refused`. `null` otherwise. |
 | `blocked` | Set when the build can't be compared because the organization is out of credits: `reason` (`out_of_credits`), `credits_used`, `credits_limit`, `pack_credits`, `renews_at`, `fixes` (each an `action` such as `upgrade`, `buy_pack` or `turn_on_auto_buy`, a `label` and the billing `url`) and `message`, one line to show a person. On a build still receiving files too. `resolved: true` once the organization has credits again. |
 
 ### Follow a build
@@ -157,6 +168,7 @@ Each project's settings are on its **Settings** tab, and `get_project` and `upda
 | `slug` | The project's slug, in its address and in `org/slug`. Changing it renames the project; its builds, baselines and tokens stay, and the old address and `org/old-slug` stop working. |
 | `default_branch` | The branch whose builds become the baseline automatically. |
 | `ci_mode` | `review` (the default: CI passes and the check waits for review), `strict` (CI fails on unreviewed changes) or `wait` (`finalize --wait` waits for a review). |
+| `receive_timeout_minutes` | How long a CI build may go without an upload before VisualCI closes it as timed out, 10 to 360 minutes (60 by default). Its CI job most likely stopped before finalizing. Local builds aren't affected: they're compared as a subset after an hour. |
 | `renderer` | `pdfbox` or `mutool`, for PDFs. |
 | `dpi` | Render resolution for PDFs, 36 to 600. |
 | `threshold` | 0 is exact; above 0, the colour difference below which two pixels count as the same. |

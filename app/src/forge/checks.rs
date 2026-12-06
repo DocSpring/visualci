@@ -10,6 +10,7 @@ use laravel::queue::{Attempt, Queueable, job};
 use super::report::{self, Check, RateLimited};
 use crate::domain::build_settings::{self, BuildSettings};
 use crate::domain::builds::stats;
+use crate::domain::processing::TIMED_OUT;
 use crate::models::{Build, Organization, Project};
 
 /// The check's name for a suite: "VisualCI" for the default build name, "VisualCI: pdf" for `--name pdf`. A
@@ -48,6 +49,12 @@ fn live_check_state(build: &Build, project: &Project, superseded_by: Option<i32>
     let changes = stats.changes();
     let done = |c: &str, t: String| ("completed".to_string(), Some(c.to_string()), t);
     match (build.state.as_str(), build.conclusion.as_deref(), build.review_state.as_str()) {
+        // Nothing arrived for the project's receive timeout: GitHub's own `timed_out`, titled "Timed out: no uploads
+        // for 60 minutes" (its error's first clause)
+        ("failed", _, _) if build.error_code.as_deref() == Some(TIMED_OUT) => {
+            let why = build.error.as_deref().and_then(|e| e.split(", so ").next()).unwrap_or("Timed out");
+            done("timed_out", why.chars().take(120).collect())
+        }
         // A build that failed as a whole (abandoned, out of credits, nothing sent) says why in its first sentence
         ("failed", _, _) | (_, Some("failed"), _) if stats.failed == 0 && build.error.is_some() => {
             let why = build.error.as_deref().and_then(|e| e.split(", so ").next()).unwrap_or("Build failed");
@@ -147,6 +154,16 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
         && let Some(error) = &build.error
     {
         summary.push_str(&format!("\n\n**Error:** {error}"));
+    }
+    // A timed-out build's CI job, to see where it stopped (only a web address: the CLI sends what CI says)
+    if build.error_code.as_deref() == Some(TIMED_OUT)
+        && let Some(job) = build
+            .environment_info
+            .get("job_url")
+            .and_then(|u| u.as_str())
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+    {
+        summary.push_str(&format!("\n\n[The CI job that sent it]({job})"));
     }
     for warning in build_settings::warnings_of(project, build) {
         summary.push_str(&format!("\n\n**Warning:** {warning}"));

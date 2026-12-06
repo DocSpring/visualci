@@ -145,6 +145,39 @@ pub struct ListBuildsArgs {
     pub limit: Option<u64>,
     /// Only builds whose changes wait for a review (a local build only for the person whose run it was).
     pub waiting_for_review: Option<bool>,
+    /// Only builds in this state. `timed_out`: failed because nothing arrived for the project's
+    /// `receive_timeout_minutes` (its CI job most likely stopped before finalizing); `failed` leaves those out.
+    pub state: Option<ListState>,
+}
+
+/// A build's state, as `list_builds` filters by it.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ListState {
+    /// Still being sent its snapshots.
+    Receiving,
+    /// Finalized, being compared.
+    Processing,
+    /// Compared: unchanged, changed or with failed snapshots.
+    Completed,
+    /// Failed as a whole (out of credits, an invalid visualci.yml, closed by its CI job), not counting timed out.
+    Failed,
+    /// Closed because nothing arrived for the project's `receive_timeout_minutes`: its CI job most likely stopped
+    /// before `visualci build finalize`.
+    TimedOut,
+}
+
+impl ListState {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Receiving => "receiving",
+            Self::Processing => "processing",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::TimedOut => "timed_out",
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

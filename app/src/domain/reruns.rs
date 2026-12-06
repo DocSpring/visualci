@@ -12,10 +12,10 @@
 //! When no earlier build was finalized, the first workflow may have stopped before finalizing it: its suite's jobs sent
 //! their snapshots, then another job failed, and the job that finalizes never ran. The rerun carries the suite's jobs
 //! over without running them, so its build is empty, and the earlier build is still `receiving`, or already failed:
-//! given up on after the hour, or closed when its GitHub Actions run failed. The empty build then finalizes that build
-//! (reopening a failed one) and follows it, on being finalized itself ([`unfinished`], [`adopt`]): only one of the same
-//! project, suite, environment, commit and branch that was sent snapshots and, while receiving, has had nothing arrive
-//! for [`ADOPT_AFTER_MINUTES`], so a workflow still uploading is never cut short.
+//! timed out, closed by its CI job, or closed when its GitHub Actions run failed. The empty build then finalizes that
+//! build (reopening a failed one) and follows it, on being finalized itself ([`unfinished`], [`adopt`]): only one of
+//! the same project, suite, environment, commit and branch that was sent snapshots and, while receiving, has had
+//! nothing arrive for [`ADOPT_AFTER_MINUTES`], so a workflow still uploading is never cut short.
 //!
 //! A build that was sent exactly what such an earlier build was sent follows it too (case studies, 9b): a workflow run
 //! for both `push` and `pull_request` sends the same snapshots of the same commit twice, and comparing them again would
@@ -152,9 +152,9 @@ pub async fn covering(build: &Build) -> laravel::Result<Option<Build>> {
 /// The unfinished build an empty CI build would finalize and follow, when no finalized build covers it: the newest
 /// earlier CI build of the same project, suite, environment, commit and branch that follows no build, was sent at least
 /// one snapshot, and either is still receiving, with nothing arriving for [`ADOPT_AFTER_MINUTES`] (no snapshot or bundle
-/// upload, and no bundle still being sent or unpacked), or failed only because it was never finalized: given up on
-/// after the hour ([`processing::ABANDONED`]) or closed when its GitHub Actions run failed
-/// ([`processing::run_ended_error`]).
+/// upload, and no bundle still being sent or unpacked), or failed only because it was never finalized: timed out
+/// ([`processing::TIMED_OUT`]), closed by its CI job ([`processing::ABORTED`]) or closed when its GitHub Actions run
+/// failed ([`processing::run_ended_error`]).
 ///
 /// # Errors
 /// On a database error.
@@ -170,7 +170,8 @@ pub async fn unfinished(build: &Build) -> laravel::Result<Option<Build>> {
         build.commit_sha.as_str(),
         build.branch.as_str(),
     );
-    let (minutes, abandoned, run_ended) = (ADOPT_AFTER_MINUTES, processing::ABANDONED, run_ended_pattern());
+    let (minutes, timed_out, aborted, run_ended) =
+        (ADOPT_AFTER_MINUTES, processing::TIMED_OUT, processing::ABORTED, run_ended_pattern());
     let found: Vec<Build> = db::query!(
         "SELECT b.* FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
            AND b.environment = {environment} AND b.commit_sha = {sha} AND b.branch = {branch} AND b.mode = 'ci' \
@@ -185,7 +186,7 @@ pub async fn unfinished(build: &Build) -> laravel::Result<Option<Build>> {
                  COALESCE((SELECT MAX(u.updated_at) FROM bundle_uploads u WHERE u.build_id = b.id), b.created_at)) \
                  < now() - make_interval(mins => {minutes})) \
              OR (b.state = 'failed' AND b.finalized_at IS NULL \
-               AND (b.error = {abandoned} OR b.error LIKE {run_ended}))) \
+               AND (b.error_code IN ({timed_out}, {aborted}) OR b.error LIKE {run_ended}))) \
          ORDER BY b.id DESC LIMIT 1"
     )
     .select_as()
@@ -573,10 +574,11 @@ pub fn adopted_on_branch_warning(number: i32) -> String {
 /// Whether a build was left unfinished with snapshots in it, so a later build may finalize it: it follows no build,
 /// was sent at least one snapshot, and either is still receiving with nothing arriving for [`ADOPT_AFTER_MINUTES`] (no
 /// snapshot or bundle upload, and no bundle still being sent or unpacked), or failed only because it was never
-/// finalized ([`processing::ABANDONED`], [`processing::run_ended_error`]). [`unfinished`]'s test, for one build.
+/// finalized ([`processing::TIMED_OUT`], [`processing::ABORTED`], [`processing::run_ended_error`]). [`unfinished`]'s
+/// test, for one build.
 async fn adoptable(build_id: i64) -> laravel::Result<bool> {
-    let (id, minutes, abandoned, run_ended) =
-        (build_id, ADOPT_AFTER_MINUTES, processing::ABANDONED, run_ended_pattern());
+    let (id, minutes, timed_out, aborted, run_ended) =
+        (build_id, ADOPT_AFTER_MINUTES, processing::TIMED_OUT, processing::ABORTED, run_ended_pattern());
     let found: Option<bool> = db::query!(
         "SELECT EXISTS (SELECT 1 FROM builds b WHERE b.id = {id} AND b.mode = 'ci' AND b.covered_by_build_id IS NULL \
            AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND NOT s.carried_forward \
@@ -589,7 +591,7 @@ async fn adoptable(build_id: i64) -> laravel::Result<bool> {
                  COALESCE((SELECT MAX(u.updated_at) FROM bundle_uploads u WHERE u.build_id = b.id), b.created_at)) \
                  < now() - make_interval(mins => {minutes})) \
              OR (b.state = 'failed' AND b.finalized_at IS NULL \
-               AND (b.error = {abandoned} OR b.error LIKE {run_ended}))))"
+               AND (b.error_code IN ({timed_out}, {aborted}) OR b.error LIKE {run_ended}))))"
     )
     .scalar()
     .await?;

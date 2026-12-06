@@ -357,6 +357,45 @@ async fn the_check_says_what_state_the_build_is_in(_app: Application) -> laravel
     Ok(())
 }
 
+/// A CI build with no uploads for its project's receive timeout (sc-8896) completes its check as GitHub's `timed_out`,
+/// titled with its error's first clause, and the summary links the CI job that stopped.
+#[laravel::test(app = github_app)]
+async fn a_timed_out_build_gets_a_timed_out_check_linking_its_job(_app: Application) -> laravel::Result<()> {
+    let build = linked_build(counts(0, 0)).await?;
+    let (id, job) = (build.id, "https://github.com/acme/web/actions/runs/9");
+    db::query!(
+        "UPDATE builds SET state = 'receiving', review_state = 'none', \
+           environment_info = jsonb_build_object('provider', 'github', 'job_url', {job}::TEXT), \
+           updated_at = now() - interval '61 minutes', created_at = now() - interval '61 minutes' WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    let github = github();
+    assert_eq!(app::domain::processing::sweep().await?.expired, 1);
+
+    let sent = github.sent();
+    let check = sent.iter().rev().find(|r| r.url().contains("/check-runs")).expect("a check run");
+    let check: serde_json::Value = check.json().unwrap();
+    assert_eq!(check["status"], "completed");
+    assert_eq!(check["conclusion"], "timed_out", "{check}");
+    assert_eq!(check["output"]["title"], "Timed out: no uploads for 60 minutes");
+    let summary = check["output"]["summary"].as_str().unwrap();
+    assert!(summary.contains("[The CI job that sent it](https://github.com/acme/web/actions/runs/9)"), "{summary}");
+    assert!(summary.contains("**Error:** Timed out: no uploads for 60 minutes, so VisualCI closed"), "{summary}");
+    // GitLab has no timed_out: its nearest status
+    let as_check = app::forge::report::Check {
+        name: "VisualCI".into(),
+        head_sha: "abc123".into(),
+        status: "completed".into(),
+        conclusion: Some("timed_out".into()),
+        details_url: String::new(),
+        title: String::new(),
+        summary: String::new(),
+    };
+    assert_eq!(app::forge::report::status_state(&as_check), "failed");
+    Ok(())
+}
+
 /// A comment the forge took whose row wasn't saved (the insert failed after the post) is found on the pull request
 /// and edited by the retry, not posted a second time. A person's comment quoting the marker isn't taken for it.
 #[laravel::test(app = github_app)]

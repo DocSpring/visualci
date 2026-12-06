@@ -352,6 +352,24 @@ pub async fn allow_empty_because(mut build: Build, reason: &str) -> Outcome<Buil
     Ok(build)
 }
 
+/// Why a build takes nothing more (`what`: "snapshots", "files"), for a client still sending to it. A build that
+/// timed out or was closed by its CI job says so, and what to do: an upload that came too late isn't lost quietly.
+#[must_use]
+pub fn not_receiving(build: &Build, what: &str) -> String {
+    let n = build.number;
+    match build.error_code.as_deref() {
+        Some(super::processing::TIMED_OUT) => format!(
+            "build {n} timed out (nothing arrived for its project's receive timeout) and was closed, so it takes no \
+             more {what}: re-run the CI job to send a new build"
+        ),
+        Some(super::processing::ABORTED) => format!(
+            "build {n} was closed because its CI job reported a failure, so it takes no more {what}: re-run the CI \
+             job to send a new build"
+        ),
+        _ => format!("build {n} is {}, not receiving {what}", build.state),
+    }
+}
+
 /// Mark a shard finished. Returns the build, now `processing` when every shard has finished.
 ///
 /// # Errors
@@ -423,7 +441,41 @@ pub async fn find_by_ref(project_id: i64, reference: &str) -> laravel::Result<Op
 /// # Errors
 /// On a database error.
 pub async fn recent(project_id: i64, branch: Option<&str>, waiting: bool, limit: u64) -> laravel::Result<Vec<Build>> {
+    recent_in_state(project_id, branch, waiting, None, limit).await
+}
+
+/// What a build is, as lists filter and label it: its state, except that a failed build that timed out
+/// (`processing::TIMED_OUT`) is `timed_out`, not `failed`.
+#[must_use]
+pub fn shown_state(build: &Build) -> &str {
+    if build.state == "failed" && build.error_code.as_deref() == Some(super::processing::TIMED_OUT) {
+        "timed_out"
+    } else {
+        build.state.as_str()
+    }
+}
+
+/// [`recent`], only builds in `state` ([`shown_state`]'s names: `failed` leaves out the builds that timed out).
+///
+/// # Errors
+/// On a database error.
+pub async fn recent_in_state(
+    project_id: i64,
+    branch: Option<&str>,
+    waiting: bool,
+    state: Option<&str>,
+    limit: u64,
+) -> laravel::Result<Vec<Build>> {
+    use super::processing::TIMED_OUT;
     let mut q = Build::query().filter(Build::project_id.eq(project_id));
+    match state {
+        None => {}
+        Some("timed_out") => q = q.filter(Build::state.eq("failed") & Build::error_code.eq(TIMED_OUT)),
+        Some("failed") => {
+            q = q.filter(Build::state.eq("failed") & (Build::error_code.is_null() | Build::error_code.ne(TIMED_OUT)));
+        }
+        Some(other) => q = q.filter(Build::state.eq(other)),
+    }
     if let Some(branch) = branch {
         q = q.filter(Build::branch.eq(branch));
     }

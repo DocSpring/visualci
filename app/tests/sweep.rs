@@ -2,7 +2,7 @@
 //! progressing run again, and builds stuck for hours fail. `/status` reports how far behind the background work is.
 
 use app::domain::builds::{self, CreateParams};
-use app::domain::processing::{self, ABANDONED, LOCAL_IDLE, STUCK};
+use app::domain::processing::{self, LOCAL_IDLE, STUCK, TIMED_OUT, timed_out_error};
 use app::models::Build;
 use app::testing::fixtures;
 use laravel::db;
@@ -64,7 +64,8 @@ async fn the_sweep_expires_closes_restarts_and_gives_up(app: Application) -> lar
     assert_eq!(swept.restarted, 1, "{swept:?}");
 
     let b = Build::find_or_fail(abandoned).await?;
-    assert_eq!((b.state.as_str(), b.error.as_deref()), ("failed", Some(ABANDONED)));
+    assert_eq!((b.state.as_str(), b.error_code.as_deref()), ("failed", Some(TIMED_OUT)));
+    assert_eq!(b.error, Some(timed_out_error(60)), "the project's default timeout");
     let b = Build::find_or_fail(idle_local).await?;
     assert_eq!(b.review_state, "closed");
     assert_eq!(b.warnings, serde_json::json!([LOCAL_IDLE]));
