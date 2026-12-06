@@ -41,14 +41,11 @@ pub fn output_size(width: u32, height: u32, max_width: u32) -> (u32, u32) {
     let mut out_w = w.min(u64::from(max_width.max(1)));
     let mut out_h = (h * out_w / w).max(1);
     if out_w * out_h > MAX_OUTPUT_PIXELS {
-        // Scale both sides by the same factor: sqrt(limit / pixels).
-        #[expect(clippy::cast_precision_loss)]
-        let factor = (MAX_OUTPUT_PIXELS as f64 / (out_w * out_h) as f64).sqrt();
-        #[expect(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        {
-            out_w = ((out_w as f64 * factor) as u64).max(1);
-            out_h = ((out_h as f64 * factor) as u64).max(1);
-        }
+        // Scale both sides by the same factor, sqrt(limit / pixels), in integers: w × sqrt(limit / (w × h)) is
+        // sqrt(w × limit / h). Both products stay far inside u64 (at most 2³² × 24 million).
+        let (w0, h0) = (out_w, out_h);
+        out_w = (w0 * MAX_OUTPUT_PIXELS / h0).isqrt().max(1);
+        out_h = (h0 * MAX_OUTPUT_PIXELS / w0).isqrt().max(1);
     }
     (u32::try_from(out_w).unwrap_or(u32::MAX), u32::try_from(out_h).unwrap_or(u32::MAX))
 }
