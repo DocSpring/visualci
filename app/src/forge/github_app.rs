@@ -440,6 +440,55 @@ pub async fn licence_file(token: &str, repo: &str) -> laravel::Result<Option<(St
     Ok(Some((path.to_string(), String::from_utf8_lossy(&bytes).into_owned())))
 }
 
+/// The other files in a repository's root that may be a licence's text ([`super::gnu_notice::may_be_licence`]), at
+/// most six of up to 200 KB each (those named like a GNU licence first), without `except` (the licence file GitHub found): a GNU notice's licence text.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn root_licence_files(
+    token: &str,
+    repo: &str,
+    except: &str,
+) -> laravel::Result<Vec<super::open_source::LicenceFile>> {
+    use base64::Engine;
+    let Some(Value::Array(root)) = get(token, &format!("{repo}/contents")).await? else { return Ok(Vec::new()) };
+    let mut names: Vec<String> = root
+        .iter()
+        .filter(|f| f["type"] == "file" && f["size"].as_u64().is_some_and(|s| s <= 200_000))
+        .filter_map(|f| f["name"].as_str())
+        .filter(|n| *n != except && super::gnu_notice::may_be_licence(n))
+        .map(str::to_string)
+        .collect();
+    // Names that look like a GNU licence's text first (LICENSE-LGPL-2.1.txt, COPYING), then the rest.
+    names.sort_by_key(|n| {
+        let n = n.to_lowercase();
+        !(n.contains("gpl") || n.starts_with("copying"))
+    });
+    names.truncate(6);
+    let mut files = Vec::new();
+    for name in names {
+        let path: String = name
+            .bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                    (b as char).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect();
+        let Some(answer) = get(token, &format!("{repo}/contents/{path}")).await? else { continue };
+        let Some(content) = answer["content"].as_str() else { continue };
+        let Ok(bytes) =
+            base64::engine::general_purpose::STANDARD.decode(content.split_whitespace().collect::<String>())
+        else {
+            continue;
+        };
+        files.push(super::open_source::LicenceFile { path: name, text: String::from_utf8_lossy(&bytes).into_owned() });
+    }
+    Ok(files)
+}
+
 /// Whether a branch exists in a repository (at [`repo_api`]; `None` when the installation can't see the repository).
 ///
 /// # Errors
