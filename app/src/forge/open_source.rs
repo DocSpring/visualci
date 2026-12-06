@@ -368,7 +368,8 @@ impl LicenceFile {
 
     /// Read it, and when it isn't a licence word for word but a GNU notice or an SPDX summary, find its licences' texts
     /// among the repository's other files (`beside`, [`super::gnu_notice::resolve`], [`super::spdx_notice::resolve`]);
-    /// or when it's several licences one after another, read each ([`super::licence_parts`]).
+    /// or when it's several licences one after another, read each ([`super::licence_parts`]), or a choice of licences,
+    /// one of them OSI ([`super::licence_choice`]).
     #[must_use]
     pub fn read_with(&self, beside: &[LicenceFile]) -> Option<Read> {
         let found = detect(&self.text)?;
@@ -377,6 +378,7 @@ impl LicenceFile {
             && let Some((id, via)) = super::gnu_notice::read(self, beside)
                 .or_else(|| super::spdx_notice::read(self, beside))
                 .or_else(|| super::licence_parts::read(self))
+                .or_else(|| super::licence_choice::read(self, beside))
         {
             return Some(Read {
                 path: path.clone(),
@@ -515,10 +517,13 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
         } else {
             None
         };
-        // A GNU notice's licence text is in another file beside it; an SPDX summary's anywhere in the repository.
+        // A GNU notice's licence text is beside it; a choice's where its links say; an SPDX summary's anywhere.
         let beside = match &file {
             Some(f) if super::gnu_notice::grant(&f.text).is_some() => {
                 github_app::root_licence_files(&token, &repo_api, &f.path).await?
+            }
+            Some(f) if super::licence_choice::options(&f.path, &f.text).is_some() => {
+                super::licence_choice::texts_in_repo(&token, &repo_api, f).await?
             }
             Some(f) => super::spdx_notice::texts_in_repo(&token, &repo_api, &repo, &f.text).await?,
             _ => Vec::new(),

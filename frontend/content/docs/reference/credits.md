@@ -57,8 +57,10 @@ A project is open source when:
   a condition of its own doesn't count. A file that is several OSI licences' texts one after another counts too (MIT,
   then a BSD licence for one of its files), with nothing between them but separator lines and, above each later
   licence, a short heading naming the files it covers ("src/icon.png … used under the Chromium license:"). A BSD
-  licence may put its copyright holder's name where it says "the copyright holder". It checks when you link the
-  repository, when GitHub says it changed, and once a day;
+  licence may put its copyright holder's name where it says "the copyright holder". A file that offers a choice ("under
+  any of the following licenses, at your choice:") counts when one option links to an OSI licence's text in the
+  repository and says nothing that narrows it. It checks when you link the repository, when GitHub says it changed,
+  and once a day;
 - it's public on VisualCI (Public project, in its settings): anyone can see its builds.
 
 Nobody applies. The billing page shows the open source credits used this month, and the Usage tab shows each
