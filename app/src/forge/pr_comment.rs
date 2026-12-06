@@ -354,7 +354,22 @@ fn pr_vs_base(changes: &[changeset::Suite], name: &str) -> Option<String> {
     })
 }
 
-/// Each suite's newest CI build for this pull request, ready to render, suites by name.
+/// The build that holds a pull request build's result: the build itself, or the one it follows
+/// (`reruns::follow`: `covered_by_build_id`), such as the push build of the same commit when a workflow runs on both
+/// push and pull_request. That build has the snapshots and changes, so the comment shows and links to it.
+async fn covering(build: Build) -> laravel::Result<Build> {
+    let mut build = build;
+    // A few hops at most: a follower of a follower (a superseded build's).
+    for _ in 0..4 {
+        let Some(id) = build.covered_by_build_id else { break };
+        let Some(earlier) = Build::find(id).await? else { break };
+        build = earlier;
+    }
+    Ok(build)
+}
+
+/// Each suite's newest CI build for this pull request (or the build it follows: [`covering`]), ready to render,
+/// suites by name.
 ///
 /// # Errors
 /// On a database or blob store error.
@@ -363,7 +378,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
     let project_id = project.id;
     let all: Vec<Build> = db::query!(
         "SELECT * FROM builds WHERE project_id = {project_id} AND pr_number = {pr_number} AND mode = 'ci' \
-           AND covered_by_build_id IS NULL ORDER BY id DESC"
+         ORDER BY id DESC"
     )
     .select_as()
     .await?;
@@ -371,6 +386,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for build in all.into_iter().filter(|b| seen.insert(b.name.clone())) {
+        let build = covering(build).await?;
         let list = crate::domain::snapshots::of_build(build.id).await?;
         let mut changed: Vec<_> =
             list.iter().filter(|s| matches!(s.state.as_str(), "changed" | "added" | "failed")).collect();
