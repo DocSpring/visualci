@@ -2,9 +2,10 @@
 // dependencies fail it; unused exports are reported only, for now. Ignore something here only with the reason beside it.
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  // CI runs scripts/site.mjs (ci.yml, which Knip can't see from here). Knip finds package.json's scripts and the app's
-  // own entries (through Vite) itself, so an unused script is reported.
-  "entry": ["scripts/site.mjs"],
+  // Scripts run by name where Knip can't see: CI runs scripts/site.mjs and `changelog-entry.mjs --check-new` (ci.yml),
+  // and agents make changelog entries with changelog-entry.mjs (AGENTS.md). Knip finds package.json's scripts and the
+  // app's own entries (through Vite) itself, so an unused script is reported.
+  "entry": ["scripts/site.mjs", "scripts/changelog-entry.mjs"],
   // Type declarations for the .mjs scripts, which TypeScript reads beside each script.
   "ignore": ["scripts/*.d.mts"],
   // scripts/og.mjs loads its fonts with require.resolve on a computed path, which Knip can't follow.
