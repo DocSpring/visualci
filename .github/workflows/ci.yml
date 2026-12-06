@@ -1021,11 +1021,13 @@ jobs:
           VISUALCI_TOKEN: ${{ secrets.VISUALCI_SMOKE_TOKEN }}
         run: |
           [ -n "$VISUALCI_TOKEN" ] || { echo "::error::VISUALCI_SMOKE_TOKEN isn't set"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/smoke"
-          scripts/ci/smoke.sh image "$RUNNER_TEMP/smoke/smoke.png"
+          smoke=$GITHUB_WORKSPACE/scripts/ci/smoke.sh
+          # Outside the checkout, so the CLI sends none of this repository's visualci.yml with the build
+          mkdir -p "$RUNNER_TEMP/smoke/png" && cd "$RUNNER_TEMP/smoke"
+          "$smoke" image png/smoke.png
           id=$(visualci build create --name smoke --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-smoke")
-          VISUALCI_BUILD_ID=$id visualci upload "$RUNNER_TEMP/smoke"
+          VISUALCI_BUILD_ID=$id visualci upload png
           # The verdict below decides: --wait's own status also counts a first build waiting for its baseline
           VISUALCI_BUILD_ID=$id visualci build finalize --wait --timeout 600 || true
-          visualci build show "$id" --json > "$RUNNER_TEMP/smoke/build.json"
-          scripts/ci/smoke.sh verdict "$RUNNER_TEMP/smoke/build.json"
+          visualci build show "$id" --json > build.json
+          "$smoke" verdict build.json
