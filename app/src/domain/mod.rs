@@ -13,6 +13,7 @@ pub mod carried_approvals;
 pub mod changeset;
 pub mod comments;
 pub mod compare;
+pub mod compare_images;
 pub mod credit_overrides;
 pub mod credits;
 pub mod demo;

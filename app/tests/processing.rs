@@ -759,3 +759,41 @@ async fn billing_hears_a_finished_build_after_its_check_even_when_the_check_fail
     assert!(second.contains(&"changed") && second.contains(&"spent"), "billing hears it anyway: {second:?}");
     Ok(())
 }
+
+#[laravel::test]
+async fn an_image_whose_file_is_its_bases_is_unchanged_against_it_with_no_pages(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (red, green, blue) = ([255, 0, 0], [0, 200, 0], [0, 0, 255]);
+    run(&app, &token, "c1", "c0", &[("home/hero/desktop.png", red), ("home/hero/mobile.png", blue)]).await;
+    // #2 changes the desktop screenshot, so its group keeps its own rows; the mobile one is the same file as #1's.
+    let second =
+        run(&app, &token, "c2", "c1", &[("home/hero/desktop.png", green), ("home/hero/mobile.png", blue)]).await;
+    assert_eq!(second["conclusion"], "changes", "{second}");
+    let one = Build::query().filter(Build::number.eq(1)).first().await?.unwrap();
+    let two = Build::query().filter(Build::number.eq(2)).first().await?.unwrap();
+    let base = Snapshot::query()
+        .filter(Snapshot::build_id.eq(one.id) & Snapshot::name.eq("home/hero/mobile.png"))
+        .first()
+        .await?
+        .unwrap();
+    let same = Snapshot::query()
+        .filter(Snapshot::build_id.eq(two.id) & Snapshot::name.eq("home/hero/mobile.png"))
+        .first()
+        .await?
+        .expect("the group keeps its own rows");
+    assert_eq!(
+        (same.state.as_str(), same.base_snapshot_id, same.error.as_deref(), same.matched_environment.as_deref()),
+        ("unchanged", Some(base.id), None, None)
+    );
+    assert_eq!(SnapshotPage::query().filter(SnapshotPage::snapshot_id.eq(same.id)).count().await?, 0, "no pages");
+    let changed = Snapshot::query()
+        .filter(Snapshot::build_id.eq(two.id) & Snapshot::name.eq("home/hero/desktop.png"))
+        .first()
+        .await?
+        .unwrap();
+    assert_eq!(changed.state, "changed");
+    Ok(())
+}

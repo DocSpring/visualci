@@ -867,72 +867,6 @@ async fn approved_settings_build(mut build: Build) -> laravel::Result<Build> {
     Ok(build)
 }
 
-/// Images sent without a fingerprint (sc-8999) take their blob's pixel fingerprint before anything compares them,
-/// computed from the file (and kept on the blob, [`super::blobs::image_infos`]) where the blob has none yet: a new file,
-/// or a re-encoded one with the same pixels, which stays its own blob under its own hash. Each file is decoded once,
-/// outside any transaction, and the snapshots are updated in one statement. A file that isn't an image fails its
-/// snapshots, as comparing it would.
-///
-/// # Errors
-/// On a database or storage error.
-async fn fill_image_fingerprints(
-    snapshots: &mut [Snapshot],
-    missing: &[String],
-    store: &BlobStore,
-    concurrency: usize,
-) -> laravel::Result<()> {
-    let needs = |s: &Snapshot| {
-        s.kind == "image"
-            && s.source_fingerprint.is_empty()
-            && !matches!(s.state.as_str(), "failed" | "removed")
-            && s.source_blob.as_ref().is_some_and(|b| !missing.contains(b))
-    };
-    let mut shas: Vec<String> = snapshots.iter().filter(|s| needs(s)).filter_map(|s| s.source_blob.clone()).collect();
-    if shas.is_empty() {
-        return Ok(());
-    }
-    shas.sort_unstable();
-    shas.dedup();
-    let mut found: HashMap<String, Result<String, String>> = HashMap::new();
-    let mut unread = Vec::new();
-    for chunk in shas.chunks(10_000) {
-        for blob in crate::models::Blob::query().filter(crate::models::Blob::sha256.is_in(chunk.to_vec())).get().await?
-        {
-            match blob.pixel_fingerprint.clone() {
-                Some(fp) => {
-                    found.insert(blob.sha256.clone(), Ok(fp));
-                }
-                None => unread.push(blob),
-            }
-        }
-    }
-    // New files are downloaded a few at a time and decoded off the runtime's threads (incident, 4 Dec 2026: one at a
-    // time on the runtime, a new project's first build held the only worker for minutes).
-    for (sha, info) in super::blobs::image_infos_at(unread, store, concurrency).await? {
-        found.insert(sha, info.map(|(fp, _, _)| fp));
-    }
-    let mut rows: Vec<(i64, String)> = Vec::new();
-    for snapshot in snapshots.iter_mut().filter(|s| needs(s)) {
-        match snapshot.source_blob.as_ref().and_then(|b| found.get(b)) {
-            Some(Ok(fp)) => {
-                snapshot.source_fingerprint.clone_from(fp);
-                rows.push((snapshot.id, fp.clone()));
-            }
-            Some(Err(e)) => mark_failed(snapshot, &format!("the image couldn't be read: {e}")).await?,
-            None => mark_failed(snapshot, "the file was never uploaded").await?,
-        }
-    }
-    for chunk in rows.chunks(10_000) {
-        db::query!(
-            "UPDATE snapshots s SET source_fingerprint = v.fingerprint, updated_at = now() \
-             FROM (VALUES {...chunk(0, 1)}) AS v (id, fingerprint) WHERE s.id = v.id"
-        )
-        .update()
-        .await?;
-    }
-    Ok(())
-}
-
 /// Queue (or find) a document's render. A PDF sent without a fingerprint (sc-8999) takes its blob's, from an earlier
 /// render of the file; a file never drawn before is drawn under its own hash (the same bytes always draw the same), and
 /// the renderer reports its fingerprint ([`super::renders::complete`]).
@@ -1110,7 +1044,7 @@ async fn confirm(cx: &Steps<'_>) -> laravel::Result<Option<Confirmed>> {
     let started = std::time::Instant::now();
     let missing = super::blobs::confirm_uploads(cx.store, &needed).await?;
     let concurrency = laravel::config().section::<crate::config::Processing>().fingerprint_concurrency;
-    fill_image_fingerprints(&mut snapshots, &missing, cx.store, concurrency).await?;
+    super::compare_images::fill_image_fingerprints(&mut snapshots, &missing, cx.store, concurrency).await?;
     let mut fingerprints_ms = started.elapsed().as_millis();
 
     let mut waiting = false;
@@ -1219,6 +1153,7 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
     let mut seen = HashSet::new();
     let page_counts = document_page_counts(id).await?;
     let (mut compared, mut next_check) = (0usize, CREDIT_CHECK_EVERY);
+    let mut same_file = super::compare_images::SameFile::default();
     for mut snapshot in snapshots {
         seen.insert((snapshot.name.clone(), snapshot.platform.clone()));
         if snapshot.state == "failed" {
@@ -1244,10 +1179,14 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
         if compared >= next_check {
             next_check = compared + CREDIT_CHECK_EVERY;
             if boxed(|| stop_part_way(cx.build)).await? {
+                same_file.write().await?;
                 return Ok(None);
             }
         }
         let key = (snapshot.name.clone(), snapshot.platform.clone());
+        if same_file.take(&snapshot, base_snapshots.get(&key), bases.baseline_rows.get(&key).copied()) {
+            continue;
+        }
         match boxed(|| compare(&mut snapshot, cx.store, cx.settings, base_snapshots.get(&key))).await {
             Ok(()) => set_baseline_id(&mut snapshot, bases.baseline_rows.get(&key).copied()).await?,
             Err(e) => {
@@ -1256,6 +1195,7 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
             }
         }
     }
+    same_file.write().await?;
     Ok(Some(seen))
 }
 
@@ -2071,7 +2011,8 @@ pub async fn compare_now(
         snapshots.iter().filter(|s| s.render_id.is_none()).filter_map(|s| s.source_blob.clone()).collect();
     let missing = super::blobs::confirm_uploads(store, &needed).await?;
     // In the web process: a couple of files in flight, not a worker's eight (sc-10076).
-    fill_image_fingerprints(&mut snapshots, &missing, store, WEB_FINGERPRINT_CONCURRENCY).await?;
+    super::compare_images::fill_image_fingerprints(&mut snapshots, &missing, store, WEB_FINGERPRINT_CONCURRENCY)
+        .await?;
     let (resolved, _) = baselines::resolve(build, &project).await?;
     let mut out = Vec::with_capacity(snapshots.len());
     for mut snapshot in snapshots {
