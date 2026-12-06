@@ -10,7 +10,7 @@
 //!   organization here, [`crate::auth::Via::Admin`]).
 //! - A few writes, each with a required `reason`: set an organization's plan, mark feedback handled, re-run a stuck
 //!   build, retry or dismiss a failed email, withdraw a project's open source pool, raise an organization's monthly
-//!   credits until a date (`set_credit_override`), restore a deleted project before its purge (`restore_project`).
+//!   credits, until a date or with no end date (`set_credit_override`), restore a deleted project before its purge (`restore_project`).
 //!   Nothing deletes data or moves money.
 //! - Every call writes a row to `admin_audit`: the user, the OAuth app and agent, the tool, its arguments, the reason
 //!   and whether it worked.
