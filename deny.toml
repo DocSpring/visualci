@@ -10,11 +10,7 @@ all-features = true
 [advisories]
 # Yanked crates fail: `cargo update -p <crate>`.
 yanked = "deny"
-ignore = [
-  # rsa: the Marvin timing attack (no fixed release in the 0.9 series). A dev-dependency only: app/'s tests sign test
-  # JWTs with it; nothing that ships uses it. Reviewed 5 Dec 2026 (sc-9611).
-  { id = "RUSTSEC-2023-0071", reason = "dev-dependency only (app/ tests); nothing shipped decrypts or signs with it" },
-]
+ignore = []
 
 [licenses]
 # What the dependency graph uses today, all permissive. A new licence needs a look first: copyleft (GPL, AGPL, LGPL-only)
