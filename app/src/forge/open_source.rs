@@ -378,6 +378,7 @@ impl LicenceFile {
             && let Some((id, via)) = super::gnu_notice::read(self, beside)
                 .or_else(|| super::spdx_notice::read(self, beside))
                 .or_else(|| super::licence_parts::read(self))
+                .or_else(|| super::licence_exception::read(self))
                 .or_else(|| super::licence_choice::read(self, beside))
         {
             return Some(Read {
