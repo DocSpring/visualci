@@ -264,6 +264,18 @@ fn heading(paragraph: &str) -> Option<Vec<String>> {
     fits.then(|| words(name))
 }
 
+/// The project a copyright line names as a whole, before "Authors" (or "Project", "Contributors", "Developers",
+/// "Team"): "Copyright 2015 The Chromium Authors" names "chromium". Empty for any other copyright line.
+fn project_name(line: &str) -> Vec<String> {
+    let w = words(line);
+    let Some((last, before)) = w.split_last() else { return Vec::new() };
+    if !["authors", "project", "contributors", "developers", "team"].contains(&last.as_str()) {
+        return Vec::new();
+    }
+    let skip = |w: &&String| ["copyright", "c", "the"].contains(&w.as_str()) || w.chars().all(|c| c.is_ascii_digit());
+    before.iter().skip_while(skip).cloned().collect()
+}
+
 /// A line that only separates: `---`, `***`, `===`, `___`.
 fn separator(line: &str) -> bool {
     let line = line.trim();
@@ -298,14 +310,14 @@ pub fn parts(text: &str) -> Option<Vec<&'static str>> {
             rest = rest[paragraph.len()..].trim_start_matches('\n');
         }
         let (id, after) = longest_at(rest)?;
-        // The licence a heading names is the one under it, by its own name or its copyright holder's ("Copyright 2015
-        // The Chromium Authors" under "used under the Chromium license:"), never another.
+        // The licence a heading names is the one under it, by its own name or by its project's, as its copyright line
+        // names it ("Copyright 2015 The Chromium Authors" under "used under the Chromium license:"), never another.
         if let Some(name) = named {
             let licence = spdx::license_id(id)?;
             let part = &rest[..rest.len() - after.len()];
-            let mut known = words(&format!("{} {}", licence.name, licence.full_name));
-            known.extend(part.lines().take(20).filter(|l| copyright_notice(l)).flat_map(words));
-            if !name.iter().all(|w| known.contains(w)) {
+            let own = words(&format!("{} {}", licence.name, licence.full_name));
+            let project = part.lines().take(20).filter(|l| copyright_notice(l)).any(|l| project_name(l) == name);
+            if !(name.iter().all(|w| own.contains(w)) || project) {
                 return None;
             }
         }

@@ -27,7 +27,8 @@ fn a_licence_file_of_two_osi_licences_one_after_another_is_open_source() {
     assert_eq!(parts(&format!("{mit}\n\n{bsd}")), Some(vec!["MIT", "BSD-3-Clause"]));
     assert_eq!(parts(&format!("{mit}\n***\n\n{mit}")), Some(vec!["MIT", "MIT"]));
     // Long notices above a later part: the window is counted from where they end.
-    let notices = "Copyright 2015-2026 The Chromium Authors and Many Other Kind People\n".repeat(8);
+    let notices = "Copyright 2015-2026 Many Other Kind People of Many Places\n".repeat(8)
+        + "Copyright 2015 The Chromium Authors\n";
     assert_eq!(
         parts(&CANVAS.replacen("Copyright 2015 The Chromium Authors\n", &notices, 1)),
         Some(vec!["MIT", "BSD-3-Clause"])
@@ -143,6 +144,12 @@ fn anything_else_in_the_file_and_it_doesnt_count() {
         heading_as("everything/else is all rights reserved, used under the Chromium license:"),
         heading_as("src/a.png is an icon, used under the Server Side Public license:"),
         heading_as("src/a.png is an icon, used under the Elastic license:"),
+        // The final review: a copyright line repeating a heading's licence name isn't the licence's project.
+        heading_as("src/a.png is an icon, used under the Elastic license:").replacen(
+            "Copyright 2015 The Chromium Authors",
+            "Copyright 2015 Elastic",
+            1,
+        ),
         // Struck-out text.
         CANVAS.replacen("---", "~~ Redistribution is permitted ~~\n\n---", 1),
     ];
