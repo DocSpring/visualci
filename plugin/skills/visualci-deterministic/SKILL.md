@@ -56,10 +56,19 @@ VisualCI compares pixels, so those show as unchanged; strip the timestamp (`magi
 png:exclude-chunks=date,time`) to make the files themselves the same.
 
 VisualCI points at likely suspects too. A change is marked **flaky?** on the build page and `flaky: true` in
-`get_build` when another run of the same commit gave other content, or when its content flipped back and forth (A, B,
-A, B) over the recent builds of its branch or of the default branch. A version the comparison found the same as its
-baseline counts as the baseline, so runs a few anti-aliased pixels apart are one version. It's only a hint: nothing is
-ignored or approved because of it.
+`get_build` when another run of the same commit gave other content, or when its content came back to a version it had
+before (A, B, A) over the recent builds of its branch or of the default branch, against a baseline no newer than that
+version. A version the comparison found the same as its baseline counts as the baseline, so runs a few anti-aliased
+pixels apart are one version. A page that keeps changing (a changelog that grows with every merge) isn't flaky, and
+neither is one a revert brings back: the revert is compared with a newer approved baseline. It's only a hint: nothing
+is ignored or approved because of it.
+
+The hint leans towards silence, because calling a real change flaky could get it approved unseen. It catches a flake
+when the commit is built twice, or when a pull request's builds come back to an earlier version against the same
+baseline. It mostly misses one on a default branch where each build's baseline is the pull request it merged: there
+every build has a newer baseline, so a version coming back looks like a revert. So a change without the hint isn't
+proof the test is deterministic. To check, run the same commit twice: the second build marks every snapshot that
+came out differently.
 
 ## Fonts
 

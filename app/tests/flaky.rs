@@ -27,6 +27,9 @@ fn png(rgb: [u8; 3], tweak: u8) -> Vec<u8> {
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
+const YELLOW: [u8; 3] = [255, 255, 0];
+const CYAN: [u8; 3] = [0, 255, 255];
+const MAGENTA: [u8; 3] = [255, 0, 255];
 
 async fn project_token() -> laravel::Result<String> {
     fixtures::blob_store().await?;
@@ -170,6 +173,48 @@ async fn default_branch(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Production, 6 Dec 2026: the changelog screenshots changed with almost every merge to main, and once came back to an
+/// earlier version when a change was reverted. A pull request that added a changelog entry was told its change looked
+/// flaky. Content that keeps changing, or that an approved baseline brings back, is just changing.
+#[laravel::test]
+async fn a_page_that_keeps_changing_or_is_reverted_isnt_flaky(app: Application) -> laravel::Result<()> {
+    Box::pin(changing_not_flaky(app)).await
+}
+
+async fn changing_not_flaky(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    // Every build on main is approved, so each is the next one's baseline. web/grows is a new version every time
+    // (A, B, C, D, E); web/reverted changes three times, then a fourth change is reverted (A, B, C, D, C), as main's
+    // changelog did.
+    let runs = [(RED, RED), (GREEN, GREEN), (BLUE, BLUE), (YELLOW, YELLOW), (CYAN, BLUE)];
+    let mut parents: Vec<String> = Vec::new();
+    for (i, (grows, reverted)) in runs.into_iter().enumerate() {
+        let commit = format!("m{i}");
+        let p: Vec<&str> = parents.iter().map(String::as_str).collect();
+        let b =
+            build(&app, &token, "main", &commit, &p, &[("web/grows", grows, 0), ("web/reverted", reverted, 0)]).await;
+        if i > 0 {
+            app::domain::reviews::review(b, None, &app::domain::reviews::Via::default(), "approve", None, None)
+                .await?
+                .unwrap();
+        }
+        parents.insert(0, commit);
+    }
+    let p: Vec<&str> = parents.iter().map(String::as_str).collect();
+    let pr = build(&app, &token, "feature", "f1", &p, &[("web/grows", RED, 0), ("web/reverted", MAGENTA, 0)]).await;
+    for name in ["web/grows", "web/reverted"] {
+        assert_eq!(state(&pr, name).await, "changed", "{name}");
+    }
+    assert_eq!(flaky(&pr).await, Vec::<String>::new());
+
+    // On the branch, against the same baseline, web/reverted comes back to a version it had (B, C, B): flaky.
+    let again = build(&app, &token, "feature", "f2", &p, &[("web/grows", RED, 0), ("web/reverted", GREEN, 0)]).await;
+    assert_eq!(flaky(&again).await, Vec::<String>::new(), "B, C: no version has come back yet");
+    let back = build(&app, &token, "feature", "f3", &p, &[("web/grows", RED, 0), ("web/reverted", MAGENTA, 0)]).await;
+    assert_eq!(flaky(&back).await, ["web/reverted"], "web/grows stayed the same on the branch");
+    Ok(())
+}
+
 /// Production, 6 Dec 2026: a group sourced by hundreds of later builds made the flaky query join one row for each of
 /// those builds (the `effective_snapshots` view repeats the source snapshot's id), and the build page ran out of
 /// memory. A snapshot's version is read once a build, however many builds source its baseline's group.
@@ -214,7 +259,7 @@ async fn sourced_many_times(app: Application) -> laravel::Result<()> {
         keys.into_iter().map(|(n, _)| (n, platform.clone())).collect();
     let history = flaky::versions_in(&ids, &keys).await?;
     let seen = &history[&("stable/a".to_string(), platform)];
-    let builds: Vec<i64> = seen.iter().map(|(b, _)| *b).collect();
+    let builds: Vec<i64> = seen.iter().map(|s| s.build).collect();
     assert_eq!(builds, ids, "one row a build");
     Ok(())
 }
