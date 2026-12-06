@@ -43,15 +43,23 @@ def plain(body):
     return re.sub(r"\\(.)", lambda m: ESCAPES.get(m.group(1), m.group(0)), body)
 
 
+# A string in a const is SQL when it starts with a statement (a table name in a const isn't)
+SQL_START = re.compile(r"\s*(--[^\n]*\n\s*)*(ALTER|ANALYZE|COMMENT|CREATE|DELETE|DO|DROP|GRANT|INSERT|LOCK|REINDEX|"
+                       r"REVOKE|SELECT|SET|TRUNCATE|UPDATE|VACUUM|WITH)\b", re.I)
+
 out, failed = sys.argv[1], False
 for path in sys.argv[2:]:
     source = open(path).read()
-    # Raw strings anywhere (the SQL consts), plain strings in a const (an array of steps), and plain strings passed
-    # straight to .query(...).
+    # Raw strings anywhere (the SQL consts), plain strings in a const that are SQL (an array of steps), and plain
+    # strings passed straight to .query(...). Raw strings are blanked before the consts are read, so a quoted word in
+    # their SQL ("order", a JSON default, a comment) isn't taken for a string of its own.
     literal = r'"((?:[^"\\]|\\.)*)"'
-    parts = [m.group(2) for m in re.finditer(r'\br(#*)"(.*?)"\1', source, re.S)]
-    for const in re.finditer(r'^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+\w+\s*:[^=]*=(.*?);\s*$', source, re.S | re.M):
-        parts += [plain(m.group(1)) for m in re.finditer(r'(?<![r#])' + literal, const.group(1), re.S)]
+    raw = re.compile(r'\br(#*)"(.*?)"\1', re.S)
+    parts = [m.group(2) for m in raw.finditer(source)]
+    rest = raw.sub('r""', source)
+    for const in re.finditer(r'^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+\w+\s*:[^=]*=(.*?);\s*$', rest, re.S | re.M):
+        strings = [plain(m.group(1)) for m in re.finditer(literal, const.group(1), re.S)]
+        parts += [p for p in strings if SQL_START.match(p)]
     parts += [plain(m.group(1)) for m in re.finditer(r'\.query\(\s*' + literal, source, re.S)]
     sql = "\n".join(p if p.rstrip().endswith(";") else p.rstrip() + ";" for p in parts if p.strip())
     if not sql.strip():
@@ -59,7 +67,9 @@ for path in sys.argv[2:]:
               "so Squawk can read it (a format! string can't be checked).", file=sys.stderr)
         failed = True
     # Outside a transaction when the migration takes the connection rather than a transaction
-    kind = "connection" if re.search(r"fn migrate\(\s*\w+\s*:\s*&AnyConnection\b", source) else "tx"
+    # (any shared reference to a type named AnyConnection, as laravel-rust's macro takes it)
+    connection = r"fn migrate\s*\(\s*(?:mut\s+)?\w+\s*:\s*&\s*(?:'\w+\s+)?(?:[\w:]+::)?AnyConnection\b"
+    kind = "connection" if re.search(connection, source) else "tx"
     open(os.path.join(out, kind, os.path.basename(path)[:-3] + ".sql"), "w").write(sql + "\n")
 sys.exit(1 if failed else 0)
 PY

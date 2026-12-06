@@ -6,6 +6,7 @@ pg_version = "17.0"
 # small table, silence require-concurrent-index-creation with a listed `-- squawk-ignore` and the table's size as the
 # reason. For a big table, take the connection instead (`migrate(db: &AnyConnection)`, one statement at a time, as
 # 2026_12_16_010001_render_queue_index.rs does): squawk_migrations.sh lints those with --no-assume-in-transaction.
+# AGENTS.md says which of their findings to silence, and why (no lock_timeout outside a transaction).
 assume_in_transaction = true
 excluded_rules = [
   # scripts/ci/migration_safety.py owns dropped columns: it fails one main's code still reads and allows the rest.
