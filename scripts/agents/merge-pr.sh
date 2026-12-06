@@ -22,10 +22,9 @@
 # Before pushing a rebase it compares the PR's own diff with what it was: if resolving onto main changed it, it stops
 # and releases without pushing, so a person or agent looks first.
 #
-# It never takes or keeps the lock for a build nobody has reviewed: before queueing it looks at the PR's head commit,
-# and while it holds the lock it looks again every MERGE_PR_REVIEW_EVERY minutes (default 15, one GitHub call each).
-# A VisualCI build waiting for review stops it with the build's address (exit 4): review it, then run this again.
-# (6 Dec 2026: #354 held main-merge for its whole 90 minutes while its build waited for a review nobody knew about.)
+# It doesn't queue for the lock while the PR's head commit has a VisualCI build waiting for review: it stops with the
+# build's address (exit 4) instead. Review it, then run this again. (6 Dec 2026: #354 held main-merge for its whole 90
+# minutes while its build waited for a review nobody knew about.)
 #
 # Exit codes: 0 merged; 1 refused (red check, conflict, changed diff, someone else pushed); 3 released by --release;
 # 4 a VisualCI build waits for review; 5 held for MERGE_PR_HOLD minutes (default 80, counted from taking the lock:
@@ -86,7 +85,7 @@ visualci_runs() {
 # Says which of a commit's VisualCI builds wait for review, with their addresses; false when none does
 unreviewed() {
   local waiting
-  waiting=$(grep -i 'waiting for review' <<<"$1" | awk -F '\t' '{print "  " $1 ": " $4 " " $5}')
+  waiting=$(awk -F '\t' 'tolower($4) ~ /waiting for review/ {print "  " $1 ": " $4 " " $5}' <<<"$1")
   [ -n "$waiting" ] || return 1
   echo "$waiting"
 }
@@ -226,25 +225,10 @@ if [ -z "$pushed" ]; then
   echo "when the checks still running finish, run: $0 $pr --go"
 fi
 
-every=$(( ${MERGE_PR_REVIEW_EVERY:-15} * 60 ))
-next_look=$(( $(date +%s) + every ))
 while :; do
-  now=$(date +%s)
-  left=$(( deadline - now ))
-  [ "$left" -gt 0 ] || { echo "held for $hold minutes without a merge: releasing"; exit 5; }
-  wait_for=$(( next_look - now < left ? next_look - now : left ))
-  [ "$wait_for" -gt 0 ] || wait_for=1
-  if ! read -r -t "$wait_for" -u 3 cmd reply; then
-    # No --go yet: if the build waits for review, give the lock back rather than hold it for nothing
-    if [ "$(date +%s)" -ge "$next_look" ]; then
-      next_look=$(( $(date +%s) + every ))
-      if waiting=$(unreviewed "$(visualci_runs "$sha")"); then
-        echo "a VisualCI build on $sha waits for review, so giving the lock back: review it, then run this again"
-        echo "$waiting"
-        exit 4
-      fi
-    fi
-    continue
+  left=$(( deadline - $(date +%s) ))
+  if [ "$left" -le 0 ] || ! read -r -t "$left" -u 3 cmd reply; then
+    echo "held for $hold minutes without a merge: releasing"; exit 5
   fi
   case $cmd in
     go)
