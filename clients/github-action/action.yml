@@ -45,7 +45,7 @@ inputs:
       The visualci CLI release to install. Default: the release this tag of the action came with, so @v0 installs the
       newest. Pin it to keep a release from changing a build.
     required: false
-    default: "0.2.34"
+    default: "0.2.35"
   cli:
     description: A visualci binary to use instead of installing a release (VisualCI's own CI tests its latest CLI).
     required: false
@@ -153,7 +153,7 @@ runs:
         fi
 
     - if: steps.token.outputs.skipped == 'false' && github.event_name == 'workflow_run' && inputs.artifact != ''
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ inputs.artifact }}
         path: ${{ runner.temp }}/visualci-artifact
@@ -167,17 +167,26 @@ runs:
         VERSION: ${{ inputs.version }}
         CLI: ${{ inputs.cli }}
       run: | # zizmor: ignore[github-env]
+        # On Windows (Git Bash) the CLI is visualci.exe, which bash finds as `visualci`; the shell works with Unix
+        # paths (cygpath), and GITHUB_PATH takes a Windows one.
+        exe=visualci tmp=$RUNNER_TEMP
+        if [ "$RUNNER_OS" = Windows ]; then
+          exe=visualci.exe tmp=$(cygpath -u "$RUNNER_TEMP")
+        fi
+        add_path() {
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$1" >> "$GITHUB_PATH"; else echo "$1" >> "$GITHUB_PATH"; fi
+        }
         if [ -n "$CLI" ]; then
-          dir="$RUNNER_TEMP/visualci-given"
-          mkdir -p "$dir" && cp "$CLI" "$dir/visualci" && chmod +x "$dir/visualci"
-          echo "$dir" >> "$GITHUB_PATH"
+          dir="$tmp/visualci-given"
+          mkdir -p "$dir" && cp "$CLI" "$dir/$exe" && chmod +x "$dir/$exe"
+          add_path "$dir"
           exit 0
         fi
-        dir="$RUNNER_TEMP/visualci-$VERSION"
-        if [ ! -x "$dir/visualci" ]; then
+        dir="$tmp/visualci-$VERSION"
+        if [ ! -x "$dir/$exe" ]; then
           curl -fsSL --retry 3 https://visualci.com/install.sh | VISUALCI_VERSION="$VERSION" VISUALCI_INSTALL_DIR="$dir" sh
         fi
-        echo "$dir" >> "$GITHUB_PATH"
+        add_path "$dir"
 
     # Every job of a workflow run that uses the same name joins one build (the nonce), so matrix and split jobs share it.
     - id: build

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Install the visualci CLI on Linux or macOS: curl -fsSL https://visualci.com/install.sh | sh
+# Install the visualci CLI on Linux, macOS or Windows (Git Bash, as GitHub's Windows runners have):
+#   curl -fsSL https://visualci.com/install.sh | sh
 # Installs to $VISUALCI_INSTALL_DIR (default /usr/local/bin), from the latest GitHub release of DocSpring/visualci, or
 # the release $VISUALCI_VERSION names (0.2.0 or v0.2.0), which CI should pin. $VISUALCI_SHA256 pins the download's
 # checksum too (the release's .sha256 file for this platform): a download that doesn't match it is refused.
@@ -16,10 +17,16 @@ case "$(uname -s)-$(uname -m)" in
   Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-musl ;;
   Darwin-arm64) target=aarch64-apple-darwin ;;
   Darwin-x86_64) target=x86_64-apple-darwin ;;
+  MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) target=x86_64-pc-windows-msvc ;;
   *)
     echo "visualci: no download for $(uname -s)-$(uname -m); build it with cargo install --git https://github.com/DocSpring/visualci visualci-cli" >&2
     exit 1
     ;;
+esac
+# Windows's release is a .zip holding visualci.exe; the others a .tar.gz holding visualci.
+case $target in
+  *-windows-*) archive=visualci-$target.zip exe=visualci.exe ;;
+  *) archive=visualci-$target.tar.gz exe=visualci ;;
 esac
 check() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum -c "$1" >/dev/null; else shasum -a 256 -c "$1" >/dev/null; fi
@@ -27,21 +34,25 @@ check() {
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-curl -fsSL --retry 3 -o "visualci-$target.tar.gz" "$releases/visualci-$target.tar.gz" || {
-  echo "visualci: couldn't download $releases/visualci-$target.tar.gz; build it with cargo install --git https://github.com/DocSpring/visualci visualci-cli" >&2
+curl -fsSL --retry 3 -o "$archive" "$releases/$archive" || {
+  echo "visualci: couldn't download $releases/$archive; build it with cargo install --git https://github.com/DocSpring/visualci visualci-cli" >&2
   exit 1
 }
-curl -fsSL --retry 3 -o "visualci-$target.tar.gz.sha256" "$releases/visualci-$target.tar.gz.sha256"
-check "visualci-$target.tar.gz.sha256"
+curl -fsSL --retry 3 -o "$archive.sha256" "$releases/$archive.sha256"
+check "$archive.sha256"
 if [ -n "${VISUALCI_SHA256:-}" ]; then
-  echo "$VISUALCI_SHA256  visualci-$target.tar.gz" > pinned.sha256
+  echo "$VISUALCI_SHA256  $archive" > pinned.sha256
   check pinned.sha256 || {
-    echo "visualci: visualci-$target.tar.gz doesn't match VISUALCI_SHA256; not installing it" >&2
+    echo "visualci: $archive doesn't match VISUALCI_SHA256; not installing it" >&2
     exit 1
   }
 fi
-tar xzf "visualci-$target.tar.gz"
-bin="visualci-$target/visualci"
+case $archive in
+  *.zip)
+    if command -v unzip >/dev/null 2>&1; then unzip -q "$archive"; else powershell.exe -NoProfile -Command "Expand-Archive -Path '$archive' -DestinationPath ."; fi
+    ;;
+  *) tar xzf "$archive" ;;
+esac
 mkdir -p "$dir"
-install -m 755 "$bin" "$dir/visualci"
-"$dir/visualci" --version
+install -m 755 "visualci-$target/$exe" "$dir/$exe"
+"$dir/$exe" --version

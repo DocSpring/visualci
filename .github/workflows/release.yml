@@ -65,6 +65,7 @@ jobs:
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
           - { target: aarch64-apple-darwin, os: macos-latest }
           - { target: x86_64-apple-darwin, os: macos-latest } # cross-compiled on Apple Silicon (macos-13 runners are retired)
+          - { target: x86_64-pc-windows-msvc, os: windows-latest } # a .zip holding visualci.exe (arm64 Windows runs it emulated)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     # id-token and attestations for the build provenance below, and nothing else.
@@ -83,32 +84,46 @@ jobs:
       # The toolchain from rust-toolchain.toml and the target, reinstalled if the runner's copy is partial: a release
       # that fails here fails part-way across registries.
       - run: scripts/ci/rust.sh "$TARGET"
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
       # No build cache: the binaries users download are built from a clean target/, so a poisoned cache entry can't
       # reach them.
       - run: cargo build --release --locked -p visualci-cli --target "$TARGET"
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
       - name: Package
+        id: package
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: |
           # No version in the name, so https://github.com/DocSpring/visualci/releases/latest/download/visualci-<target>.tar.gz
-          # always names the latest one (install.sh downloads that, or the release $VISUALCI_VERSION names).
+          # always names the latest one (install.sh downloads that, or the release $VISUALCI_VERSION names). Windows's
+          # is a .zip holding visualci.exe.
           dir=visualci-$TARGET
-          mkdir "$dir" && cp "target/$TARGET/release/visualci" "$dir/" && cp LICENSE* "$dir/" 2>/dev/null || true
-          tar czf "$dir.tar.gz" "$dir"
-          shasum -a 256 "$dir.tar.gz" > "$dir.tar.gz.sha256"
+          mkdir "$dir" && cp LICENSE* "$dir/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$TARGET/release/visualci.exe" "$dir/"
+            archive=$dir.zip
+            7z a -tzip -bso0 "$archive" "$dir"
+          else
+            cp "target/$TARGET/release/visualci" "$dir/"
+            archive=$dir.tar.gz
+            tar czf "$archive" "$dir"
+          fi
+          shasum -a 256 "$archive" > "$archive.sha256"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
       # A signed record (Sigstore, kept by GitHub) that this archive was built by this workflow from this commit:
-      # `gh attestation verify visualci-<target>.tar.gz -R DocSpring/visualci` checks a download against it.
+      # `gh attestation verify visualci-<target>.tar.gz -R DocSpring/visualci` (.zip on Windows) checks a download against it.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: visualci-*.tar.gz
+          subject-path: ${{ steps.package.outputs.archive }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.target }}
-          path: visualci-*.tar.gz*
+          path: ${{ steps.package.outputs.archive }}*
 
   release:
     needs: [version, build]
@@ -148,7 +163,7 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
           SHA: ${{ needs.version.outputs.sha }}
           REPO: ${{ github.repository }}
-        run: gh release create "$TAG" visualci-*.tar.gz* -R "$REPO" --target "$SHA" --generate-notes
+        run: gh release create "$TAG" visualci-*.tar.gz* visualci-*.zip* -R "$REPO" --target "$SHA" --generate-notes
       # The floating major tag (v0) follows the newest release. Created with the workflow's token, so it starts no
       # workflow of its own (and the tag trigger above only matches vX.Y.Z).
       - env:
