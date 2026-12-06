@@ -18,7 +18,7 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    that shows where the picture came from, in a public project's manifest only; one that isn't an absolute http or
    https URL (as an item's `url`, below) is ignored, never an error.
    `bytes` is the image's size; `thumb` is a small copy for the cards, `{url, width, height, bytes?}` (VisualCI serves
-   a 640 px WebP of each published shot wider than that). Both are optional: a manifest without them shows the
+   a 640 px WebP of each published shot wider than that, and one at its own size of a narrower shot when that's worth it). Both are optional: a manifest without them shows the
    originals in the cards and the preloader estimates sizes.
    A project that reports releases (https://visualci.com/docs/gallery/versions/) lists them in `versions`, newest
    first: `[{key, label, released_at, manifest}]`, `manifest` being that version's own manifest

@@ -369,7 +369,8 @@ pub fn item_url(app_url: &str, org: &str, project: &str, path: &str) -> String {
     url
 }
 
-/// How wide a gallery thumbnail is. A screenshot this wide or narrower has none: the original is small enough.
+/// How wide a gallery thumbnail is. A screenshot this wide or narrower gets one at its own size, when that's small
+/// enough to be worth it (`gallery_thumbs::make`).
 pub const THUMB_WIDTH: u32 = 640;
 
 /// Whether a published screenshot is the 2x copy of another (its name's last part ends in `-2x`, as the gallery
@@ -381,11 +382,11 @@ fn is_2x(name: &str) -> bool {
 }
 
 impl Item {
-    /// Whether this screenshot gets a thumbnail: not a 2x copy, wider than [`THUMB_WIDTH`] (or of a width not known
-    /// yet: making it finds out), and with a thumbnail path of its own.
+    /// Whether this screenshot gets a thumbnail: not a 2x copy, and with a thumbnail path of its own. Whether one can
+    /// be made (and is worth it, for a narrow shot) is found out by making it.
     #[must_use]
     pub fn wants_thumb(&self) -> bool {
-        self.thumb_path_free && !is_2x(&self.name) && self.width.is_none_or(|w| i64::from(w) > i64::from(THUMB_WIDTH))
+        self.thumb_path_free && !is_2x(&self.name)
     }
 
     /// Its thumbnail's path under the gallery: the screenshot's path with `.thumb.webp` for its extension
@@ -708,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn thumbnails_are_for_wide_1x_screenshots_at_a_path_beside_them() {
+    fn thumbnails_are_for_1x_screenshots_at_a_path_beside_them() {
         let wide = item("screenshots/app/billing/1440-dark", "screenshots/app/billing/1440-dark.png", Some(1440));
         assert!(wide.wants_thumb());
         assert_eq!(wide.thumb_path(), "screenshots/app/billing/1440-dark.thumb.webp");
@@ -717,8 +718,8 @@ mod tests {
         assert!(item("home", "home.png", None).wants_thumb(), "a width not known yet: making it finds out");
         assert!(!item("screenshots/app/billing/1440-dark-2x", "x.png", Some(2880)).wants_thumb());
         assert!(!item("home-2x.png", "home-2x.png", Some(2880)).wants_thumb());
-        assert!(!item("phone/390-light", "phone/390-light.png", Some(390)).wants_thumb());
-        assert!(!item("exact", "exact.png", Some(640)).wants_thumb());
+        assert!(item("phone/390-light", "phone/390-light.png", Some(390)).wants_thumb(), "narrow: when it's worth it");
+        assert!(item("exact", "exact.png", Some(640)).wants_thumb());
     }
 
     #[test]
