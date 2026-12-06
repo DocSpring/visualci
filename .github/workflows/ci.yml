@@ -204,11 +204,24 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked -p visualci-cli --lib a_file_in_a_folder_is_named_with_slashes && cargo build --locked -p visualci-cli
         working-directory: src
-      - run: mkdir -p "$RUNNER_TEMP/empty"
+      # Packaged as a release packages it (scripts/ci/package_cli.sh), then installed by install.sh from that package,
+      # as the action installs a release: the .zip and visualci.exe on Windows, before any release has them.
+      - id: install
+        run: |
+          target=$(rustc -vV | sed -n 's/^host: //p')
+          dist=$RUNNER_TEMP/dist inst=$RUNNER_TEMP/installed
+          src/scripts/ci/package_cli.sh "$target" src/target/debug "$dist"
+          url=file://$dist
+          [ "$RUNNER_OS" = Windows ] && url=file:///$(cygpath -m "$dist")
+          VISUALCI_RELEASES_URL=$url VISUALCI_INSTALL_DIR=$inst sh src/frontend/public/install.sh
+          exe=visualci
+          [ "$RUNNER_OS" = Windows ] && exe=visualci.exe
+          echo "cli=$inst/$exe" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/empty"
       - uses: ./src/clients/github-action
         with:
           token: ${{ secrets.VISUALCI_SMOKE_TOKEN }}
-          cli: src/target/debug/visualci${{ runner.os == 'Windows' && '.exe' || '' }}
+          cli: ${{ steps.install.outputs.cli }}
           name: action-${{ runner.os }}
           upload: ${{ runner.temp }}/empty
           allow-empty: "true"

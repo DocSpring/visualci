@@ -98,24 +98,7 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-        run: |
-          # No version in the name, so https://github.com/DocSpring/visualci/releases/latest/download/visualci-<target>.tar.gz
-          # always names the latest one (install.sh downloads that, or the release $VISUALCI_VERSION names). Windows's
-          # is a .zip holding visualci.exe.
-          dir=visualci-$TARGET
-          mkdir "$dir" && cp LICENSE* "$dir/"
-          if [ "$RUNNER_OS" = Windows ]; then
-            cp "target/$TARGET/release/visualci.exe" "$dir/"
-            archive=$dir.zip
-            7z a -tzip -bso0 "$archive" "$dir"
-          else
-            cp "target/$TARGET/release/visualci" "$dir/"
-            archive=$dir.tar.gz
-            tar czf "$archive" "$dir"
-          fi
-          # sha256sum where there is one (Linux, Git Bash on Windows), shasum on macOS: the same format
-          if command -v sha256sum >/dev/null; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi > "$archive.sha256"
-          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+        run: echo "archive=$(scripts/ci/package_cli.sh "$TARGET" "target/$TARGET/release" .)" >> "$GITHUB_OUTPUT"
       # A signed record (Sigstore, kept by GitHub) that this archive was built by this workflow from this commit:
       # `gh attestation verify visualci-<target>.tar.gz -R DocSpring/visualci` (.zip on Windows) checks a download against it.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
