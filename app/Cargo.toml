@@ -37,6 +37,10 @@ name = "live_limits"
 path = "tests/live_limits.rs"
 
 [[test]]
+name = "compare_memory"
+path = "tests/compare_memory.rs"
+
+[[test]]
 name = "mcp_image_memory"
 path = "tests/mcp_image_memory.rs"
 
