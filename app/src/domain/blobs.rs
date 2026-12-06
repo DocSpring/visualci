@@ -233,14 +233,21 @@ where
         .await
 }
 
-/// Make sure each of these image files has its pixel fingerprint and size on its row, reading the ones that don't
-/// ([`image_infos_at`], several at once), so comparing their snapshots one after another finds them there rather than
-/// downloading each in turn: a new project's first build of 3,966 screenshots spent 16 minutes doing that (6 Dec
-/// 2026). Files that can't be read are left for the comparison to fail.
+/// Make sure each image snapshot's file has its pixel fingerprint and size on its row, reading the ones that don't
+/// ([`image_infos_at`], several at once), so comparing the snapshots one after another finds them there rather than
+/// downloading each in turn (a second build of 3,959 screenshots spent 143 s comparing, 6 Dec 2026). Failed and
+/// removed snapshots, files never uploaded (`missing`) and files that can't be read are left for the comparison.
 ///
 /// # Errors
 /// On a database error.
-pub async fn fill_infos(mut shas: Vec<String>, store: &BlobStore, concurrency: usize) -> laravel::Result<()> {
+pub async fn fill_infos(
+    snapshots: &[crate::models::Snapshot],
+    missing: &[String],
+    store: &BlobStore,
+    concurrency: usize,
+) -> laravel::Result<()> {
+    let images = snapshots.iter().filter(|s| s.kind == "image" && !matches!(s.state.as_str(), "failed" | "removed"));
+    let mut shas: Vec<String> = images.filter_map(|s| s.source_blob.clone()).filter(|b| !missing.contains(b)).collect();
     shas.sort_unstable();
     shas.dedup();
     let mut unread = Vec::new();

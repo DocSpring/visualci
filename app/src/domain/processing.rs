@@ -1144,13 +1144,9 @@ async fn confirm(cx: &Steps<'_>) -> laravel::Result<Option<Confirmed>> {
         }
     }
     if !waiting {
-        // Every image's size and fingerprint, read several at once before the comparison reads each in turn; only on
-        // the run that compares, not on each wait for a render (a file that won't decode would be read every time).
+        // Only on the run that compares, not each wait for a render (a file that won't decode would be read each time).
         let reading = std::time::Instant::now();
-        let images =
-            snapshots.iter().filter(|s| s.kind == "image" && !matches!(s.state.as_str(), "failed" | "removed"));
-        let shas = images.filter_map(|s| s.source_blob.clone()).filter(|b| !missing.contains(b)).collect();
-        super::blobs::fill_infos(shas, cx.store, concurrency).await?;
+        super::blobs::fill_infos(&snapshots, &missing, cx.store, concurrency).await?;
         fingerprints_ms += reading.elapsed().as_millis();
     }
     Ok((!waiting).then_some(Confirmed { snapshots, started, fingerprints_ms }))
