@@ -17,12 +17,25 @@ export interface Zoom {
 /** Zoom for the full-size view; with `zoomable` false, only the keys pan (nothing zooms). */
 export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
   const MAX_ZOOM = 8;
-  const clampZoom = (n: number) => Math.min(Math.max(n, 1), MAX_ZOOM);
+  /** The least zoom: where the whole image fits the view. A full-page capture opens filling the view's width and
+   * scrolls, so it can zoom out below 1 until it fits whole; a shot that already fits stops at 1. */
+  let minZoom = 1;
+  const clampZoom = (n: number) => Math.min(Math.max(n, minZoom), MAX_ZOOM);
+  /** At 1: the zoom at which the whole image fits inside the view's padding. */
+  function fitFloor(img: HTMLImageElement): number {
+    const r = img.getBoundingClientRect();
+    if (!r.width || !r.height) return 1;
+    const cs = getComputedStyle(view);
+    const w = view.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = view.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    return w > 0 && h > 0 ? Math.min(1, w / r.width, h / r.height) : 1;
+  }
   let scale = 1;
   let baseWidth = 0;
   function zoomTo(next: number, x?: number, y?: number, glide = false) {
     const img = view.querySelector<HTMLImageElement>("img");
     if (!zoomable || !img) return;
+    if (scale === 1) minZoom = fitFloor(img);
     const to = clampZoom(next);
     if (to === scale) return;
     const box = view.getBoundingClientRect();
@@ -81,7 +94,7 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
   };
   const onDouble = (e: MouseEvent) => {
     if (!(e.target as Element).closest?.("img")) return;
-    zoomAt(scale > 1 ? 1 : 2, e.clientX, e.clientY);
+    zoomAt(scale !== 1 ? 1 : 2, e.clientX, e.clientY);
   };
 
   // Two fingers: touch events, not pointer events. The view lets the browser pan (touch-action: pan-x pan-y), and a
@@ -114,7 +127,10 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
   function startPinch(a: Touch, b: Touch) {
     const img = view.querySelector<HTMLImageElement>("img");
     if (!img) return;
-    if (scale === 1) startZoom(img.getBoundingClientRect().width || Number(img.getAttribute("width")) || 0);
+    if (scale === 1) {
+      minZoom = fitFloor(img);
+      startZoom(img.getBoundingClientRect().width || Number(img.getAttribute("width")) || 0);
+    }
     const rect = img.getBoundingClientRect();
     const mx = (a.clientX + b.clientX) / 2;
     const my = (a.clientY + b.clientY) / 2;
@@ -163,7 +179,8 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
     p.img.style.removeProperty("transform-origin");
     p.img.style.removeProperty("will-change");
     if (!commit || !p.img.isConnected) return;
-    scale = p.shown;
+    // A pinch that ends a hair from 1 lands on it.
+    scale = Math.abs(p.shown - 1) < 0.03 ? 1 : p.shown;
     if (scale === 1) {
       endZoom();
       p.img.style.removeProperty("width");
@@ -239,7 +256,7 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
     if (prev && tap.at - prev.at < 300 && Math.hypot(tap.x - prev.x, tap.y - prev.y) < 30) {
       lastTap = null;
       if (e.cancelable) e.preventDefault();
-      zoomAt(scale > 1 ? 1 : TAP_ZOOM, tap.x, tap.y, true);
+      zoomAt(scale !== 1 ? 1 : TAP_ZOOM, tap.x, tap.y, true);
     } else {
       lastTap = { x: tap.x, y: tap.y, at: e.timeStamp };
     }

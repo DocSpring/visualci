@@ -569,9 +569,11 @@ the cards that match. An empty box shows everything again; the switches keep fil
 
 ### Zoom
 
-Unless the section has `data-vg-zoom="off"`, the full-size view's image zooms from 1 to 8 times, with no buttons: the
+Unless the section has `data-vg-zoom="off"`, the full-size view's image zooms up to 8 times, and down to where the
+whole image fits the view (1 for a shot that already fits; below 1 for a full-page capture that opens filling the
+view's width), with no buttons: the
 wheel with ctrl or cmd held (a trackpad's pinch), two fingers on a touch screen, a double tap (2.5 times about the
-tapped point, or back to 1, gliding there), a double-click on the image (2 times, or back to 1), and `+` (or `=`), `-`
+tapped point, or back to 1 from any other zoom, gliding there), a double-click on the image (2 times, or back to 1), and `+` (or `=`), `-`
 and `0` while the view has focus. The point under the pointer stays where it
 is. The image grows in the layout and the view scrolls, so a finger or the wheel pans it, and a mouse drags it while
 zoomed (the view gets `data-vg-zoomed`). Zoomed in, the arrow keys pan the image instead of stepping to another
