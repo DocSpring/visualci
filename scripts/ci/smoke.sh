@@ -2,14 +2,15 @@
 # Smoke tests against production after a deploy (CI's smoke job, on main), so a release that breaks the app, the API,
 # the public galleries or a build end to end fails main's CI, which the coordinator and talira infra hear about.
 #
-#   scripts/ci/smoke.sh wait <commit>        wait (up to SMOKE_WAIT minutes, default 20) until production serves the
+#   scripts/ci/smoke.sh wait <commit>        wait (up to SMOKE_WAIT minutes, default 15) until production serves the
 #                                            commit or one after it
 #   scripts/ci/smoke.sh pages                the app host, the API's status and a public gallery's manifest answer
 #   scripts/ci/smoke.sh image <file>         write the smoke build's one PNG (the same bytes every run)
 #   scripts/ci/smoke.sh verdict <build.json> the smoke build changed nothing (`visualci build show --json`)
 #
 # The build runs in docspring/visualci-smoke (its own project and upload-only token, VISUALCI_SMOKE_TOKEN), as build
-# "smoke" on main. Its baseline was approved once; every run after should be "unchanged".
+# "smoke" on main. Its baseline was approved once; every run after must be "unchanged" (anything added, changed,
+# removed or failed fails, an all-added build too, unless the repository variable SMOKE_ALLOW_NO_BASELINE is true).
 set -euo pipefail
 APP=${SMOKE_APP_URL:-https://app.visualci.com}
 API=${SMOKE_API_URL:-https://api.visualci.com}
@@ -20,7 +21,7 @@ get() { curl -fsS --max-time 20 --retry 3 --retry-all-errors "$@"; }
 case ${1:?usage: smoke.sh wait|pages|image|verdict} in
   wait)
     sha=${2:?usage: smoke.sh wait <commit>}
-    deadline=$(($(date +%s) + ${SMOKE_WAIT:-20} * 60))
+    deadline=$(($(date +%s) + ${SMOKE_WAIT:-15} * 60))
     while [ "$(date +%s)" -lt "$deadline" ]; do
       live=$(get "$API/status" | jq -r '.commit // empty' || true)
       if [ -n "$live" ]; then
@@ -34,7 +35,7 @@ case ${1:?usage: smoke.sh wait|pages|image|verdict} in
       echo "production serves ${live:-nothing}, not yet $sha; waiting"
       sleep 15
     done
-    echo "::error::production ($API/status) didn't serve $sha within ${SMOKE_WAIT:-20} minutes: check the deploy (talira-ai/infra, ArgoCD)"
+    echo "::error::production ($API/status) didn't serve $sha within ${SMOKE_WAIT:-15} minutes: check the deploy (talira-ai/infra, ArgoCD)"
     exit 1
     ;;
   pages)
@@ -65,7 +66,9 @@ PY
     ;;
   verdict)
     # The MCP tool's result: the build in structuredContent, or as JSON text in its first content item
-    build=$(jq -c '.structuredContent // (.content[0].text | fromjson)' "${2:?usage: smoke.sh verdict <build.json>}")
+    build=$(jq -c '.structuredContent // (.content[0].text | fromjson? // null)' "${2:?usage: smoke.sh verdict <build.json>}")
+    [ "$(jq -r 'type' <<<"$build")" = object ] ||
+      { echo "::error::visualci build show didn't return a build: $(head -c 500 "$2")"; exit 1; }
     jq '{number, state, conclusion, stats, url}' <<<"$build"
     [ "$(jq -r .state <<<"$build")" = completed ] ||
       { echo "::error::the smoke build didn't complete: $(jq -c '{state, error, error_code}' <<<"$build")"; exit 1; }
@@ -76,9 +79,11 @@ PY
     url=$(jq -r '.url // empty' <<<"$build")
     if [ "$unchanged" -ge 1 ] && [ $((added + changed + removed + failed)) = 0 ]; then
       echo "smoke build unchanged: $url"
-    elif [ "$unchanged" = 0 ] && [ "$added" -ge 1 ] && [ $((changed + removed + failed)) = 0 ]; then
-      # Only before its baseline is approved, once (the project's first build)
-      echo "::warning::the smoke project has no baseline yet: approve $url once, and every run after must be unchanged"
+    elif [ "${SMOKE_ALLOW_NO_BASELINE:-}" = true ] && [ "$unchanged" = 0 ] && [ "$added" -ge 1 ] &&
+         [ $((changed + removed + failed)) = 0 ]; then
+      # Only while the repository variable SMOKE_ALLOW_NO_BASELINE is set, to start the project: an all-added build
+      # otherwise means the baseline wasn't found, which is a regression this check is here to catch
+      echo "::warning::no smoke baseline yet (SMOKE_ALLOW_NO_BASELINE): approve $url, then delete the variable"
     else
       echo "::error::the smoke build isn't unchanged (added $added, changed $changed, removed $removed, failed $failed): $url"
       exit 1

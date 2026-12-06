@@ -1001,7 +1001,8 @@ jobs:
     needs: deploy
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
-    timeout-minutes: 30
+    # 15 minutes' wait for the rollout, then at most 10 for the build's comparison
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -1014,11 +1015,13 @@ jobs:
       # The newest released CLI, the one customers install
       - name: visualci CLI
         run: |
-          curl -fsSL --retry 3 https://visualci.com/install.sh | VISUALCI_INSTALL_DIR="$RUNNER_TEMP/visualci" sh
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/install.sh" https://visualci.com/install.sh
+          VISUALCI_INSTALL_DIR="$RUNNER_TEMP/visualci" sh "$RUNNER_TEMP/install.sh"
           echo "$RUNNER_TEMP/visualci" >> "$GITHUB_PATH"
       - name: A build end to end
         env:
           VISUALCI_TOKEN: ${{ secrets.VISUALCI_SMOKE_TOKEN }}
+          SMOKE_ALLOW_NO_BASELINE: ${{ vars.SMOKE_ALLOW_NO_BASELINE }}
         run: |
           [ -n "$VISUALCI_TOKEN" ] || { echo "::error::VISUALCI_SMOKE_TOKEN isn't set"; exit 1; }
           smoke=$GITHUB_WORKSPACE/scripts/ci/smoke.sh
