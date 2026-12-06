@@ -711,7 +711,8 @@ review is the publish step. Only images from the `ci` environment are published.
   at `/g/<org>/<project>.json`. No query parameters, variants, resizing or conversion on request: anything else is a 404 (`no-store`, never cached, so a screenshot
   published later shows up at once), so nobody can make VisualCI do (and bill) work for junk URLs.
 - **Thumbnails** (sc-9484, `domain::gallery_thumbs`): each published screenshot wider than 640 px, other than a `-2x`
-  copy, gets a 640 px lossy WebP at `<name>.thumb.webp`, made once per screenshot and project in the background (the
+  copy, gets a 640 px lossy WebP at `<name>.thumb.webp`; a narrower PNG of 16 KiB or more gets a WebP at its own size when that's at most
+  three quarters of its bytes (a phone's full-page PNG shrinks to about a third), made once per screenshot and project in the background (the
   `gallery.thumbs` job, after a default-branch CI build changes, or when a request finds one missing) and stored as a
   blob a `gallery_thumbnails` row keeps. The same job deletes the row and blob when the screenshot leaves the gallery
   or the gallery is turned off; retention and project deletion leave a blob a row names alone. Only published

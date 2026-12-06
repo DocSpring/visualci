@@ -180,9 +180,10 @@ fn taken(existing: &Version) -> Refused {
 
 /// The project's thumbnails, as [`gallery::thumbs`], each row share-locked until the transaction ends.
 async fn locked_thumbs(project_id: i64) -> laravel::Result<HashMap<String, Option<Thumb>>> {
+    let rule = super::gallery_thumbs::RULE;
     let rows = db::query!(
         "SELECT source_sha256, thumb_sha256, width, height, bytes FROM gallery_thumbnails \
-         WHERE project_id = {project_id} FOR SHARE"
+         WHERE project_id = {project_id} AND (thumb_sha256 IS NOT NULL OR rule >= {rule}) FOR SHARE"
     )
     .select()
     .await?;
@@ -395,12 +396,14 @@ pub async fn thumbs_wanted(project_id: i64) -> laravel::Result<Vec<String>> {
 /// # Errors
 /// On a database error.
 pub async fn fill_thumbs(project_id: i64) -> laravel::Result<u64> {
+    let rule = super::gallery_thumbs::RULE;
     db::query!(
         "UPDATE gallery_version_items i SET thumb_wanted = false, thumb_sha256 = t.thumb_sha256, \
            thumb_width = t.width, thumb_height = t.height, thumb_bytes = t.bytes \
          FROM gallery_versions v, gallery_thumbnails t \
          WHERE i.version_id = v.id AND v.project_id = {project_id} AND i.thumb_wanted \
-           AND t.project_id = v.project_id AND t.source_sha256 = i.sha256"
+           AND t.project_id = v.project_id AND t.source_sha256 = i.sha256 \
+           AND (t.thumb_sha256 IS NOT NULL OR t.rule >= {rule})"
     )
     .update()
     .await

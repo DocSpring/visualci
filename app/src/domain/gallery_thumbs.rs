@@ -1,6 +1,7 @@
 //! Gallery thumbnails (sc-9484): a WebP copy, [`gallery::THUMB_WIDTH`] wide with the same aspect ratio, of each
-//! published gallery screenshot wider than that (not of 2x copies), for the gallery libraries' cards. Only published
-//! screenshots get one, never other snapshots.
+//! published gallery screenshot wider than that (not of 2x copies), for the gallery libraries' cards. A narrower one
+//! (a phone's 390 px full-page shot) gets a WebP at its own size when it's a PNG of at least [`MIN_BYTES`] and the WebP
+//! is at most [`WORTH`] of its bytes: about a third of a phone shot's PNG. Only published screenshots get one, never other snapshots.
 //!
 //! [`sync`] makes the missing ones and deletes those whose screenshot left the gallery (or all of them, once the gallery
 //! is off), a few at a time and for a limited time per run ([`BUDGET`]): a gallery's first sync can have dozens to make,
@@ -36,37 +37,75 @@ static DECODES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 /// WebP quality for thumbnails: small, and still sharp for a card.
 const QUALITY: f32 = 80.0;
 
+/// The smallest narrow screenshot that gets a thumbnail: a smaller one is small enough as it is.
+const MIN_BYTES: usize = 16 * 1024;
+
+/// The largest share of the original's bytes a same-size WebP of a narrow screenshot may be, as a fraction: a
+/// bigger one isn't worth a second copy (the original is already small).
+const WORTH: (usize, usize) = (3, 4);
+
+/// The rule thumbnails are made under, recorded on each row. A row without a thumbnail from an older rule counts as
+/// not tried ([`gallery::thumbs`]), so a screenshot an older rule made none of is tried again. Rule 2: narrow
+/// screenshots get one too.
+pub const RULE: i16 = 2;
+
 /// WebP's largest height: a thumbnail taller than this (a full-page shot over about 25 times as tall as it's wide) can't
 /// be made.
 const MAX_HEIGHT: u32 = 16_383;
 
 /// A thumbnail's bytes and size, or `None` when there's none to make: the image is [`THUMB_WIDTH`] wide or narrower
-/// (the original is small enough), or its thumbnail would be taller than WebP allows.
+/// and isn't a PNG worth a WebP copy ([`MIN_BYTES`], [`WORTH`]), or its thumbnail would be taller than WebP allows.
 type Made = Option<(Vec<u8>, u32, u32)>;
 
-/// Resize an image to [`THUMB_WIDTH`] wide, keeping its aspect ratio, and encode it as lossy WebP. CPU-bound: call it
-/// on the blocking pool.
+/// Resize an image to [`THUMB_WIDTH`] wide, keeping its aspect ratio, and encode it as lossy WebP; a narrower image
+/// keeps its size, and has a thumbnail only when it's a PNG of at least [`MIN_BYTES`] and the WebP is at most
+/// [`WORTH`] of its bytes. CPU-bound: call it on
+/// the blocking pool.
 ///
 /// # Errors
 /// When the bytes aren't an image (or one the decoder's limits refuse), or the encoder fails.
 pub fn make(bytes: &[u8]) -> Result<Made, String> {
-    let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    if image.width() <= THUMB_WIDTH {
+    // A small narrow shot is small enough already, and a narrow JPEG or WebP is lossy already: a second lossy copy at
+    // the same size would only look worse. Found out from the header, before decoding the whole image.
+    let reader =
+        image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    let png = reader.format() == Some(image::ImageFormat::Png);
+    let narrow = reader.into_dimensions().map_err(|e| e.to_string())?.0 <= THUMB_WIDTH;
+    if narrow && (bytes.len() < MIN_BYTES || !png) {
         return Ok(None);
     }
-    let height = u32::try_from(
-        (u64::from(image.height()) * u64::from(THUMB_WIDTH) + u64::from(image.width()) / 2) / u64::from(image.width()),
-    )
-    .unwrap_or(u32::MAX)
-    .max(1);
+    let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let (width, height) = if narrow {
+        (image.width(), image.height())
+    } else {
+        let height = u32::try_from(
+            (u64::from(image.height()) * u64::from(THUMB_WIDTH) + u64::from(image.width()) / 2)
+                / u64::from(image.width()),
+        )
+        .unwrap_or(u32::MAX)
+        .max(1);
+        (THUMB_WIDTH, height)
+    };
     if height > MAX_HEIGHT {
         return Ok(None);
     }
-    let small = image.resize_exact(THUMB_WIDTH, height, image::imageops::FilterType::Triangle).to_rgba8();
-    let webp = webp::Encoder::from_rgba(small.as_raw(), THUMB_WIDTH, height)
+    let small = if narrow {
+        image.to_rgba8()
+    } else {
+        image.resize_exact(width, height, image::imageops::FilterType::Triangle).to_rgba8()
+    };
+    let webp = webp::Encoder::from_rgba(small.as_raw(), width, height)
         .encode_simple(false, QUALITY)
         .map_err(|e| format!("WebP encoding: {e:?}"))?;
-    Ok(Some((webp.to_vec(), THUMB_WIDTH, height)))
+    if narrow && !worth(webp.len(), bytes.len()) {
+        return Ok(None);
+    }
+    Ok(Some((webp.to_vec(), width, height)))
+}
+
+/// Whether a same-size WebP of `webp` bytes is worth keeping beside an original of `original` bytes ([`WORTH`]).
+const fn worth(webp: usize, original: usize) -> bool {
+    webp * WORTH.1 <= original * WORTH.0
 }
 
 /// What a [`sync`] changed: the URLs whose answer changed (thumbnails made, and the manifest when any was made or
@@ -210,10 +249,12 @@ async fn make_one(store: &BlobStore, project_id: i64, sha: &str) -> laravel::Res
             None
         }
     };
+    let rule = RULE;
     let Some((webp, width, height)) = made else {
         db::query!(
-            "INSERT INTO gallery_thumbnails (project_id, source_sha256) VALUES ({project_id}, {sha}) \
-             ON CONFLICT DO NOTHING"
+            "INSERT INTO gallery_thumbnails (project_id, source_sha256, rule) VALUES ({project_id}, {sha}, {rule}) \
+             ON CONFLICT (project_id, source_sha256) DO UPDATE SET rule = EXCLUDED.rule \
+             WHERE gallery_thumbnails.thumb_sha256 IS NULL"
         )
         .insert()
         .await?;
@@ -223,8 +264,11 @@ async fn make_one(store: &BlobStore, project_id: i64, sha: &str) -> laravel::Res
     let blob = super::blobs::put(store, webp, "image/webp").await?;
     let (thumb, bytes) = (blob.sha256.clone(), blob.size);
     db::query!(
-        "INSERT INTO gallery_thumbnails (project_id, source_sha256, thumb_sha256, width, height, bytes) \
-         VALUES ({project_id}, {sha}, {thumb}, {width}, {height}, {bytes}) ON CONFLICT DO NOTHING"
+        "INSERT INTO gallery_thumbnails (project_id, source_sha256, thumb_sha256, width, height, bytes, rule) \
+         VALUES ({project_id}, {sha}, {thumb}, {width}, {height}, {bytes}, {rule}) \
+         ON CONFLICT (project_id, source_sha256) DO UPDATE SET thumb_sha256 = EXCLUDED.thumb_sha256, \
+           width = EXCLUDED.width, height = EXCLUDED.height, bytes = EXCLUDED.bytes, rule = EXCLUDED.rule \
+         WHERE gallery_thumbnails.thumb_sha256 IS NULL"
     )
     .insert()
     .await?;
@@ -299,10 +343,43 @@ mod tests {
         assert_eq!((decoded.width(), decoded.height()), (640, 444));
     }
 
+    /// A phone-like shot: rows of text-like noise on a plain background, which PNG keeps losslessly and WebP doesn't.
+    fn busy_png(width: u32, height: u32) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(width, height, |x, y| {
+            let ink = (y / 12) % 3 != 2 && (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(40_503)) % 7 < 3;
+            if ink { image::Rgb([30, 30, (x % 64) as u8]) } else { image::Rgb([250, 250, 250]) }
+        });
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
     #[test]
-    fn a_screenshot_640_px_wide_or_less_has_none() {
-        assert!(make(&png(640, 2000)).unwrap().is_none());
-        assert!(make(&png(390, 844)).unwrap().is_none());
+    fn a_narrow_screenshot_becomes_a_webp_at_its_own_size_when_that_saves_enough() {
+        let png = busy_png(390, 2000);
+        let (webp, w, h) = make(&png).unwrap().unwrap();
+        assert_eq!((w, h), (390, 2000));
+        assert_eq!(image::guess_format(&webp).unwrap(), image::ImageFormat::WebP);
+        assert!(webp.len() * 4 <= png.len() * 3, "{} of {} bytes", webp.len(), png.len());
+        let (_, w, h) = make(&busy_png(640, 900)).unwrap().unwrap();
+        assert_eq!((w, h), (640, 900), "640 px wide is narrow: kept at its size");
+    }
+
+    #[test]
+    fn a_narrow_screenshot_a_webp_saves_little_on_has_none() {
+        // A small PNG is small enough as it is, even when a WebP would be smaller.
+        let small = png(390, 844);
+        assert!(small.len() < MIN_BYTES, "{}", small.len());
+        assert!(make(&small).unwrap().is_none());
+        // One a WebP saves too little on: more than three quarters of the original's bytes.
+        assert!(worth(75, 100) && !worth(76, 100));
+        // Already a lossy WebP: a second lossy copy would only look worse.
+        let (webp, _, _) = make(&busy_png(390, 1200)).unwrap().unwrap();
+        assert!(make(&webp).unwrap().is_none());
+        // A wide one still gets its 640 px thumbnail.
+        let wide = image::load_from_memory(&busy_png(1440, 900)).unwrap().to_rgba8();
+        let wide = webp::Encoder::from_rgba(wide.as_raw(), 1440, 900).encode_simple(false, QUALITY).unwrap().to_vec();
+        assert_eq!(make(&wide).unwrap().map(|(_, w, h)| (w, h)), Some((640, 400)));
         assert!(make(b"not an image").is_err());
     }
 

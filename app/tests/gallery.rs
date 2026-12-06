@@ -20,6 +20,17 @@ fn png_sized(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
     out.into_inner()
 }
 
+/// A phone-like shot: rows of text-like marks on a plain background, which PNG keeps losslessly and a WebP shrinks.
+fn busy_png(width: u32, height: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(width, height, |x, y| {
+        let ink = (y / 12) % 3 != 2 && (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(40_503)) % 7 < 3;
+        if ink { image::Rgb([30, 30, (x % 64) as u8]) } else { image::Rgb([250, 250, 250]) }
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
@@ -228,7 +239,9 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     let mut stale = gallery::stale_urls("https://app.visualci.com", &b).await?;
     stale.sort();
     let at = format!("https://app.visualci.com/g/{}/web", w.org.slug);
-    assert_eq!(stale, vec![format!("{at}.json"), format!("{at}/web/home.png")], "not the unchanged about.png");
+    // A thumbnail's URL goes too, made or not: one made for the old image may be cached.
+    let want = vec![format!("{at}.json"), format!("{at}/web/home.png"), format!("{at}/web/home.thumb.webp")];
+    assert_eq!(stale, want, "not the unchanged about.png");
 
     // A rejected change keeps it too, and so does a change on another branch.
     let c = w
@@ -282,9 +295,9 @@ async fn cap_and_dropouts(app: Application) -> laravel::Result<()> {
     assert!(!app::domain::credits::spend_gallery(&project, 1, 3).await?, "past the cap: served free");
     assert_eq!(w.gallery_credits().await, (1, 3));
 
-    // The first purge records what's published: the manifest and two screenshots.
+    // The first purge records what's published: the manifest, and two screenshots with their thumbnails' URLs.
     let first = PurgeGallery { build_id: None, project_id: Some(project.id), urls: vec![] }.plan().await?;
-    assert_eq!(first.current.len(), 3, "{:?}", first.current);
+    assert_eq!(first.current.len(), 5, "{:?}", first.current);
     let (id, current) = (project.id, json!(first.current));
     db::query!("UPDATE projects SET gallery_urls = {current} WHERE id = {id}").update().await?;
 
@@ -332,12 +345,12 @@ async fn a_new_project_publishes_nothing_until_its_gallery_is_turned_on(app: App
 }
 
 #[laravel::test]
-async fn wide_screenshots_get_a_640_px_webp_thumbnail_that_follows_approvals(app: Application) -> laravel::Result<()> {
+async fn screenshots_get_a_webp_thumbnail_that_follows_approvals(app: Application) -> laravel::Result<()> {
     Box::pin(thumbnails(app)).await
 }
 
-/// The thumbnails: one per published screenshot wider than 640 px (not a 2x copy), listed in the manifest with every
-/// item's size, served at a stable URL that follows approvals, and deleted with the screenshot or the gallery.
+/// The thumbnails: one per published screenshot (not a 2x copy), 640 px wide for a wider one and at its own size for a
+/// narrower one when that saves enough, listed in the manifest with every item's size, served at a stable URL that follows approvals, and deleted with the screenshot or the gallery.
 async fn thumbnails(app: Application) -> laravel::Result<()> {
     let w = world().await?;
     let base = format!("/g/{}/web", w.org.slug);
@@ -346,19 +359,21 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
             ("web/wide", png_sized(1440, 999, wide)),
             ("web/wide-2x", png_sized(2880, 1998, wide)),
             ("web/narrow", png_sized(390, 844, GREEN)),
+            ("web/phone", busy_png(390, 1500)),
             ("web/tall", png_sized(700, 18_000, GREEN)),
             ("private/big", png_sized(1440, 999, BLUE)),
         ]
     };
     w.build_files(&app, "A", "main", &[], &files(RED)).await;
 
-    // Made when the default-branch build finished (the queue runs at once in tests), for the wide 1x shot only.
+    // Made when the default-branch build finished (the queue runs at once in tests), for the wide and narrow 1x shots.
     let thumbs = gallery::thumbs(w.project.id).await?;
     let made: Vec<_> = thumbs.values().flatten().collect();
-    assert_eq!(made.len(), 1, "not the 2x copy, the narrow shot or the unpublished one: {thumbs:?}");
-    // The shot too tall for WebP: a row saying none can be made, so no request tries again.
-    assert_eq!(thumbs.len(), 2, "{thumbs:?}");
-    assert_eq!(thumbs.values().filter(|t| t.is_none()).count(), 1);
+    assert_eq!(made.len(), 2, "not the 2x copy, the small narrow shot or the unpublished one: {thumbs:?}");
+    // The shot too tall for WebP, and the narrow one small enough as it is: rows saying none can be made, so no
+    // request tries again.
+    assert_eq!(thumbs.len(), 4, "{thumbs:?}");
+    assert_eq!(thumbs.values().filter(|t| t.is_none()).count(), 2);
     let manifest: Value = app.get(format!("{base}.json")).await.json().clone();
     let items = manifest["groups"][0]["items"].as_array().unwrap();
     let item = |name: &str| items.iter().find(|i| i["name"] == name).unwrap().clone();
@@ -367,6 +382,10 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     assert_eq!(narrow["bytes"], png_sized(390, 844, GREEN).len());
     assert!(narrow.get("thumb").is_none() && item("web/wide-2x").get("thumb").is_none(), "{manifest}");
     assert!(item("web/tall").get("thumb").is_none(), "{manifest}");
+    // A phone's full-page shot gets a WebP at its own size, much smaller than its PNG.
+    let phone = item("web/phone");
+    assert_eq!((phone["thumb"]["width"].as_i64(), phone["thumb"]["height"].as_i64()), (Some(390), Some(1500)));
+    assert!(phone["thumb"]["bytes"].as_i64().unwrap() * 4 <= phone["bytes"].as_i64().unwrap() * 3, "{phone}");
     let thumb = &wide["thumb"];
     assert_eq!(thumb["url"], format!("{}{base}/web/wide.thumb.webp", app::http::api::builds::app_url()), "{thumb}");
     assert_eq!((thumb["width"].as_i64(), thumb["height"].as_i64()), (Some(640), Some(444)));
@@ -393,6 +412,12 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     ] {
         app.get(format!("{base}/{path}")).await.assert_status(404);
     }
+    // The phone shot's is served the same way, as a WebP at its own size.
+    let phone_etag = header(&app.get(format!("{base}/web/phone.thumb.webp")).await, "etag");
+    let stored = app::storage::BlobStore::current().await?.get(phone_etag.trim_matches('"')).await?;
+    assert_eq!(image::guess_format(&stored).unwrap(), image::ImageFormat::WebP);
+    let decoded = image::load_from_memory(&stored).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (390, 1500));
 
     // A pending change keeps the old thumbnail; approving it makes the new one and deletes the old blob.
     let b = w.build_files(&app, "B", "main", &["A"], &files(PURPLE)).await;
@@ -422,7 +447,7 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     let d = w.build_files(&app, "D", "main", &["B", "A"], &without).await;
     let d = w.review(d, "approve").await;
     app::events::BuildChanged { build_id: d.id }.dispatch().await?;
-    assert!(gallery::thumbs(w.project.id).await?.values().flatten().next().is_none(), "the wide shot's is gone");
+    assert_eq!(gallery::thumbs(w.project.id).await?.values().flatten().count(), 1, "the wide shot's is gone");
     assert!(app::models::Blob::find(kept.clone()).await?.is_none(), "its blob is deleted");
     app.get(format!("{base}/web/wide.thumb.webp")).await.assert_status(404);
 
@@ -479,6 +504,33 @@ async fn thumbnails_in_runs(app: Application) -> laravel::Result<()> {
     forget().await?;
     app::jobs::gallery_thumbs::SyncGalleryThumbs { project_id }.dispatch().await?;
     assert_eq!(gallery::thumbs(w.project.id).await?, all);
+    Ok(())
+}
+
+/// A row saying none could be made, written under an older rule (one that made no thumbnail for a narrow shot, as the
+/// release still serving does during a rollout), counts as not tried: the next sync tries again under the current one.
+#[laravel::test]
+async fn a_screenshot_an_older_rule_made_no_thumbnail_of_is_tried_again(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let (phone, small) = (busy_png(390, 1500), png_sized(390, 844, GREEN));
+    w.build_files(&app, "A", "main", &[], &[("web/phone", phone.clone()), ("web/small", small.clone())]).await;
+    let project_id = w.project.id;
+    db::query!("DELETE FROM gallery_thumbnails WHERE project_id = {project_id}").delete().await?;
+    for sha in [visualci_core::sha256_hex(&phone), visualci_core::sha256_hex(&small)] {
+        db::query!("INSERT INTO gallery_thumbnails (project_id, source_sha256, rule) VALUES ({project_id}, {sha}, 1)")
+            .insert()
+            .await?;
+    }
+    assert!(gallery::thumbs(project_id).await?.is_empty(), "both count as not tried");
+
+    use app::domain::gallery_thumbs;
+    let project = Project::find_or_fail(project_id).await?;
+    assert_eq!(gallery_thumbs::sync(&project, gallery_thumbs::BUDGET).await?.made, 1);
+    let thumbs = gallery::thumbs(project_id).await?;
+    assert_eq!(thumbs.len(), 2, "the small shot is recorded again, under this rule: {thumbs:?}");
+    let made = thumbs[&visualci_core::sha256_hex(&phone)].as_ref().expect("the phone shot has one now");
+    assert_eq!((made.width, made.height), (390, 1500));
+    assert_eq!(gallery_thumbs::sync(&project, gallery_thumbs::BUDGET).await?.made, 0, "nothing left to try");
     Ok(())
 }
 
