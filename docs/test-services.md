@@ -28,20 +28,30 @@ or a `DATABASE_URL`), runs `scripts/dev/test-services.sh` there. For each contai
 
 - **Answering:** it does nothing and prints nothing.
 - **Stopped:** it runs `docker start`. The container, data and credentials are the same as before.
-- **Running but not answering:** it runs `docker restart`.
+- **Running but not answering:** it waits up to 3 minutes and then runs `docker restart`. Postgres replaying its log
+  after a crash, with hundreds of databases, can take that long, and a restart would only start the replay again.
 - **Gone:** it runs `docker run` again with the image, command, data volume and credential variables recorded the last
-  time it saw the container. Postgres gets its old volume back, so the databases survive.
+  time it answered. Postgres is only run on its old volume, so its databases come back with it. If that volume is gone
+  too, the script stops with an error rather than start an empty Postgres in its place.
 
-It waits up to 60 seconds for each container to answer, and prints the container's last log lines if one still
-doesn't. The run then stops with an error naming the service, so it never fails later with a puzzling test error.
+It waits up to 3 minutes for each container to answer. If one still doesn't, it prints the container's last log lines
+(without any line that could name a credential), and the run stops with an error naming the service. A broken service
+then shows up at once, rather than as a puzzling test failure later.
 
-The record is in `/root/.config/visualci-test-services/<container>.env` on docspring-dev (mode 600, in a mode 700
-folder). It's rewritten on every check that finds the container, and the credentials go to `docker run` through an
-env file. Nothing prints them. To check by hand:
+One check runs at a time on the host (`flock` on the record's folder): a run that arrives during a recovery waits for
+it rather than restart the container again.
+
+The record is in `~/.config/visualci-test-services/<container>.env` for the user on-dev signs in as (root on
+docspring-dev), mode 600 in a mode 700 folder. It's written only from a container that answers and has all its
+credential variables, and a recorded volume never changes: a container someone recreated by hand on another volume
+leaves the record alone and says so (delete the file to accept the new one). The credentials go to `docker run`
+through an env file, so they never appear on a command line, and nothing prints them. To check by hand:
 
 ```sh
 ssh docspring-dev.hs bash -s < scripts/dev/test-services.sh
 ```
 
 If a container is gone and there's no record (a new host, or a deleted folder), the script says so. Set the container
-up again with the image and port in the table above, then run the check once to record it.
+up again with the image and port in the table above, then run the check once to record it. If Postgres's volume is
+gone, its databases are too: run a new container on a new volume by hand (the tests make their own databases), then
+delete the record so the check takes the new one.
