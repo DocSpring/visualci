@@ -25,6 +25,8 @@
 # it's app/'s tests (one naming VISUALCI_APP_TEST_DATABASE_URL): those build anywhere, and on any other host start their
 # own Postgres and RustFS in Docker on free ports, as CI does, point the command's database URL and
 # VISUALCI_APP_TEST_S3_ENDPOINT at them, and remove them when they end (Ctrl-C included).
+# On the test database's host, a `run` that uses it first checks its Postgres and MinIO answer, and starts or recreates
+# them when they don't (scripts/dev/test-services.sh, docs/test-services.md).
 set -euo pipefail
 remote_root=/opt/code/visualci/checkouts
 dir=$(git rev-parse --show-toplevel)
@@ -48,7 +50,7 @@ line=
 host=${ON_DEV_HOST:-$(printf '%s\n' "$line" | awk '{print $1}')}
 
 die() { echo "scripts/on-dev: $*" >&2; exit 1; }
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ $# -gt 0 ] || usage
 cmd=$1; shift
 
@@ -158,6 +160,12 @@ case $cmd in
     ;;
   run)
     sync
+    # On the test database's host, its shared Postgres and MinIO must answer: start or recreate them if they don't
+    # (scripts/dev/test-services.sh; docs/test-services.md).
+    if [ -n "$needs_db" ] && [ "$host" = "$db_host" ]; then
+      ssh "$host" bash -s <"$dir/scripts/dev/test-services.sh" ||
+        die "the test Postgres (55433) or MinIO (59000) on $host isn't up and couldn't be brought back (above)"
+    fi
     if [ -n "$app_tests" ] && [ "$host" != "$db_host" ]; then
       services
       # The command's own database URL (docspring-dev's, on 55433), whole, becomes the container's
