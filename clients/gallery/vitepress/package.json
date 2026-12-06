@@ -61,5 +61,5 @@
     "vite": ">=5",
     "vue": ">=3.4"
   },
-  "packageManager": "pnpm@10.12.4"
+  "packageManager": "pnpm@10.34.5"
 }
