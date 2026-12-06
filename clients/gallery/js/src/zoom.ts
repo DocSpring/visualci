@@ -20,7 +20,7 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
   const clampZoom = (n: number) => Math.min(Math.max(n, 1), MAX_ZOOM);
   let scale = 1;
   let baseWidth = 0;
-  function zoomTo(next: number, x?: number, y?: number) {
+  function zoomTo(next: number, x?: number, y?: number, glide = false) {
     const img = view.querySelector<HTMLImageElement>("img");
     if (!zoomable || !img) return;
     const to = clampZoom(next);
@@ -30,16 +30,17 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
     // The image point under the pointer (or the view's middle) stays where it is.
     const sx = box.left + (x ?? box.width / 2);
     const sy = box.top + (y ?? box.height / 2);
-    if (scale === 1) baseWidth = before.width || Number(img.getAttribute("width")) || 0;
+    if (scale === 1) startZoom(before.width || Number(img.getAttribute("width")) || 0);
     const ratio = to / scale;
     scale = to;
     if (scale === 1) {
       resetZoom();
-      return;
+    } else {
+      view.setAttribute("data-vg-zoomed", "");
+      img.style.width = `${Math.round(baseWidth * scale)}px`;
+      placeImage(img, sx - (sx - before.left) * ratio, sy - (sy - before.top) * ratio);
     }
-    view.setAttribute("data-vg-zoomed", "");
-    img.style.width = `${Math.round(baseWidth * scale)}px`;
-    placeImage(img, sx - (sx - before.left) * ratio, sy - (sy - before.top) * ratio);
+    if (glide) settle(img, before);
   }
   /** Scrolls the view so the image's top-left is at (left, top) on screen, as far as the view can scroll. */
   function placeImage(img: HTMLImageElement, left: number, top: number) {
@@ -47,16 +48,28 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
     view.scrollLeft += now.left - left;
     view.scrollTop += now.top - top;
   }
+  /** Leaving 1: the image's width then, and the view's height held where it is, so the box neither grows nor moves
+   * while the image zooms and scrolls inside it (a view sized by its image would grow with a wider zoomed one). */
+  function startZoom(width: number) {
+    baseWidth = width;
+    const height = view.getBoundingClientRect().height;
+    if (height) view.style.height = `${height}px`;
+  }
+  /** Back at 1: the view sizes as it did. */
+  function endZoom() {
+    view.removeAttribute("data-vg-zoomed");
+    view.style.removeProperty("height");
+  }
   function resetZoom() {
     endPinch(false);
     scale = 1;
-    view.removeAttribute("data-vg-zoomed");
+    endZoom();
     view.querySelector<HTMLImageElement>("img")?.style.removeProperty("width");
   }
   /** Zooms to `next` about a point on screen. */
-  const zoomAt = (next: number, clientX: number, clientY: number) => {
+  const zoomAt = (next: number, clientX: number, clientY: number, glide = false) => {
     const rect = view.getBoundingClientRect();
-    zoomTo(next, clientX - rect.left, clientY - rect.top);
+    zoomTo(next, clientX - rect.left, clientY - rect.top, glide);
   };
   const onWheel = (e: WheelEvent) => {
     // A plain wheel scrolls; with ctrl (a trackpad's pinch sends that) or cmd it zooms.
@@ -101,7 +114,7 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
   function startPinch(a: Touch, b: Touch) {
     const img = view.querySelector<HTMLImageElement>("img");
     if (!img) return;
-    if (scale === 1) baseWidth = img.getBoundingClientRect().width || Number(img.getAttribute("width")) || 0;
+    if (scale === 1) startZoom(img.getBoundingClientRect().width || Number(img.getAttribute("width")) || 0);
     const rect = img.getBoundingClientRect();
     const mx = (a.clientX + b.clientX) / 2;
     const my = (a.clientY + b.clientY) / 2;
@@ -152,7 +165,7 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
     if (!commit || !p.img.isConnected) return;
     scale = p.shown;
     if (scale === 1) {
-      view.removeAttribute("data-vg-zoomed");
+      endZoom();
       p.img.style.removeProperty("width");
     } else {
       view.setAttribute("data-vg-zoomed", "");
@@ -180,7 +193,20 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
       { duration: 180, easing: "ease-out" },
     );
   }
+  // A double tap zooms to 2.5 about the tapped point, or back to fitting the view, gliding there. Taps are counted by
+  // hand: a browser's dblclick doesn't come reliably from a finger. A tap is one finger down and up again quickly with
+  // little movement; a second within 300 ms of the first lifting and 30 px of it, with no pinch between, is a double
+  // tap. The first tap does what it always did, with no wait; the second's touchend is cancelled, so the browser
+  // neither clicks nor zooms the page (touch-action already rules out its double-tap zoom).
+  const TAP_ZOOM = 2.5;
+  let press: { x: number; y: number; at: number; moved: boolean } | null = null;
+  let lastTap: { x: number; y: number; at: number } | null = null;
   const onTouchStart = (e: TouchEvent) => {
+    press =
+      e.targetTouches.length === 1 && e.touches.length === 1
+        ? { x: e.targetTouches[0].clientX, y: e.targetTouches[0].clientY, at: e.timeStamp, moved: false }
+        : null;
+    if (e.targetTouches.length > 1) lastTap = null;
     const pair = touchPair(e);
     if (!pair) return;
     // The browser neither pans nor zooms the page with these two fingers.
@@ -189,6 +215,8 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
     startPinch(pair[0], pair[1]);
   };
   const onTouchMove = (e: TouchEvent) => {
+    const t = e.targetTouches[0];
+    if (press && t && Math.hypot(t.clientX - press.x, t.clientY - press.y) > 10) press.moved = true;
     const pair = touchPair(e);
     if (!pinch || !pair) return;
     if (e.cancelable) e.preventDefault();
@@ -201,6 +229,20 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
   };
   const onTouchEnd = (e: TouchEvent) => {
     if (pinch && e.targetTouches.length < 2) endPinch(true);
+    const tap = press && !press.moved && e.touches.length === 0 && e.timeStamp - press.at < 300 ? press : null;
+    press = null;
+    if (!tap) {
+      if (e.touches.length === 0) lastTap = null;
+      return;
+    }
+    const prev = lastTap;
+    if (prev && tap.at - prev.at < 300 && Math.hypot(tap.x - prev.x, tap.y - prev.y) < 30) {
+      lastTap = null;
+      if (e.cancelable) e.preventDefault();
+      zoomAt(scale > 1 ? 1 : TAP_ZOOM, tap.x, tap.y, true);
+    } else {
+      lastTap = { x: tap.x, y: tap.y, at: e.timeStamp };
+    }
   };
 
   // A mouse (or pen) drags a zoomed image; a finger pans it through the view's own scrolling.

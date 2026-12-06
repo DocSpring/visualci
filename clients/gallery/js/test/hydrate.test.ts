@@ -763,6 +763,65 @@ describe("search, zoom and New badges", () => {
     expect(img.style.width).toBe(`${Number(img.getAttribute("width")) * 8}px`);
   });
 
+  it("double tap: in to 2.5 and back out; slow taps, far-apart taps and a tap before a pinch don't count", () => {
+    page("visualci");
+    click(document.querySelector<HTMLElement>(".vg-panel:not([hidden]) .vg-card a")!);
+    const view = q(".vg-box-view");
+    const img = view.querySelector("img")!;
+    const full = Number(img.getAttribute("width"));
+    let now = 1000;
+    const touch = (type: string, pts: [number, number][], at: number) => {
+      const list = pts.map(([clientX, clientY], i) => ({ identifier: i, target: view, clientX, clientY }));
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      for (const k of ["touches", "targetTouches", "changedTouches"]) Object.defineProperty(e, k, { value: list });
+      Object.defineProperty(e, "timeStamp", { value: at });
+      view.dispatchEvent(e);
+      return e;
+    };
+    /** A tap at (x, y) `gap` ms after the last one ended; returns its touchend. */
+    const tap = (x: number, y: number, gap: number) => {
+      now += gap;
+      touch("touchstart", [[x, y]], now);
+      now += 50;
+      return touch("touchend", [], now);
+    };
+    // The first tap is left to the browser (no wait, no cancel); the second, quickly and nearby, zooms.
+    expect(tap(100, 100, 1000).defaultPrevented).toBe(false);
+    expect(tap(105, 102, 150).defaultPrevented).toBe(true);
+    expect(img.style.width).toBe(`${full * 2.5}px`);
+    tap(100, 100, 1000);
+    tap(100, 100, 150);
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(false);
+    // Too slow, too far apart: nothing.
+    tap(100, 100, 1000);
+    expect(tap(100, 100, 450).defaultPrevented).toBe(false);
+    tap(100, 100, 1000);
+    tap(180, 100, 150);
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(false);
+    // A tap, then a pinch: the pinch.
+    tap(100, 100, 1000);
+    now += 100;
+    touch("touchstart", [[100, 100]], now);
+    touch(
+      "touchstart",
+      [
+        [100, 100],
+        [140, 100],
+      ],
+      now,
+    );
+    touch(
+      "touchmove",
+      [
+        [80, 100],
+        [160, 100],
+      ],
+      now + 30,
+    );
+    touch("touchend", [], now + 60);
+    expect(img.style.width).toBe(`${full * 2}px`);
+  });
+
   it("zoom with ctrl-wheel about the pointer, and scroll with a plain wheel", () => {
     page("visualci");
     click(document.querySelector<HTMLElement>(".vg-panel:not([hidden]) .vg-card a")!);
