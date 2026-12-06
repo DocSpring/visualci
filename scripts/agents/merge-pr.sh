@@ -22,6 +22,11 @@
 # Before pushing a rebase it compares the PR's own diff with what it was: if resolving onto main changed it, it stops
 # and releases without pushing, so a person or agent looks first.
 #
+# It never takes or keeps the lock for a build nobody has reviewed: before queueing it looks at the PR's head commit,
+# and while it holds the lock it looks again every MERGE_PR_REVIEW_EVERY minutes (default 15, one GitHub call each).
+# A VisualCI build waiting for review stops it with the build's address (exit 4): review it, then run this again.
+# (6 Dec 2026: #354 held main-merge for its whole 90 minutes while its build waited for a review nobody knew about.)
+#
 # Exit codes: 0 merged; 1 refused (red check, conflict, changed diff, someone else pushed); 3 released by --release;
 # 4 a VisualCI build waits for review; 5 held for MERGE_PR_HOLD minutes (default 80, counted from taking the lock:
 # main-merge's lease lasts 90) with no merge.
@@ -71,6 +76,21 @@ claim() {
   echo "couldn't claim #$pr here: another run keeps taking it"; exit 1
 }
 
+# A commit's VisualCI check runs, one per line: name, status, conclusion, title, build address
+visualci_runs() {
+  gh api "repos/$REPO/commits/$1/check-runs?per_page=100" -q '.check_runs[]
+    | select(.name | startswith("VisualCI"))
+    | [.name, .status, (.conclusion // ""), (.output.title // ""), (.details_url // "")] | @tsv'
+}
+
+# Says which of a commit's VisualCI builds wait for review, with their addresses; false when none does
+unreviewed() {
+  local waiting
+  waiting=$(grep -i 'waiting for review' <<<"$1" | awk -F '\t' '{print "  " $1 ": " $4 " " $5}')
+  [ -n "$waiting" ] || return 1
+  echo "$waiting"
+}
+
 case $mode in
   --go | --release)
     [ -p "$fifo" ] || { echo "nothing holds the lock for #$pr here"; exit 1; }
@@ -87,6 +107,12 @@ case $mode in
   --held) ;;
   "")
     refuse_if_held
+    # Don't queue for the lock while the PR's latest build waits for review: it would hold main-merge for nothing
+    if waiting=$(unreviewed "$(visualci_runs "$(git rev-parse HEAD)")"); then
+      echo "#$pr's VisualCI build waits for review, so not queueing for the lock: review it, then run this again"
+      echo "$waiting"
+      exit 4
+    fi
     exec fleetlayer lease run main-merge --payload "{\"repo\":\"$REPO\"}" --reason "merge PR #$pr" \
       --ttl 90m -- "$0" "$pr" --held
     ;;
@@ -154,32 +180,26 @@ else
   echo "holding the lock for $sha, which needed no rebase"
 fi
 
-# The commit's VisualCI check runs, one per line: name, status, conclusion, title
-visualci_runs() {
-  gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" -q '.check_runs[]
-    | select(.name | startswith("VisualCI")) | [.name, .status, (.conclusion // ""), (.output.title // "")] | @tsv'
-}
-
 # Answers --go: prints one line and sets $verdict to an exit code when the lock should go
 check() {
   verdict=
   local runs again mstate
-  runs=$(visualci_runs)
+  runs=$(visualci_runs "$sha")
   if [ -z "$runs" ]; then echo "no VisualCI check on $sha yet: still holding"; return; fi
   # Right after a review, GitHub can still show the check waiting for a few seconds: look once more before giving up
   # (an empty second answer, a failed call, keeps the first). MERGE_PR_RECHECK stays well under --go's 120 s wait.
   if grep -qi 'waiting for review' <<<"$runs"; then
     sleep "${MERGE_PR_RECHECK:-10}"
-    again=$(visualci_runs)
+    again=$(visualci_runs "$sha")
     [ -n "$again" ] && runs=$again
   fi
   if grep -qE $'\tcompleted\t(failure|cancelled|timed_out|action_required)\t' <<<"$runs"; then
     echo "a VisualCI check failed on $sha, so not merging:"
     echo "  ${runs//$'\n'/$'\n'  }"; verdict=1; return
   fi
-  if grep -qi 'waiting for review' <<<"$runs"; then
+  if waiting=$(unreviewed "$runs"); then
     echo "a VisualCI build waits for review: review it, then run this again:"
-    echo "  ${runs//$'\n'/$'\n'  }"; verdict=4; return
+    echo "$waiting"; verdict=4; return
   fi
   if grep -qvE $'\tcompleted\t' <<<"$runs"; then echo "a VisualCI check is still running: still holding"; return; fi
   # shellcheck disable=SC2016
@@ -206,10 +226,25 @@ if [ -z "$pushed" ]; then
   echo "when the checks still running finish, run: $0 $pr --go"
 fi
 
+every=$(( ${MERGE_PR_REVIEW_EVERY:-15} * 60 ))
+next_look=$(( $(date +%s) + every ))
 while :; do
-  left=$(( deadline - $(date +%s) ))
-  if [ "$left" -le 0 ] || ! read -r -t "$left" -u 3 cmd reply; then
-    echo "held for $hold minutes without a merge: releasing"; exit 5
+  now=$(date +%s)
+  left=$(( deadline - now ))
+  [ "$left" -gt 0 ] || { echo "held for $hold minutes without a merge: releasing"; exit 5; }
+  wait_for=$(( next_look - now < left ? next_look - now : left ))
+  [ "$wait_for" -gt 0 ] || wait_for=1
+  if ! read -r -t "$wait_for" -u 3 cmd reply; then
+    # No --go yet: if the build waits for review, give the lock back rather than hold it for nothing
+    if [ "$(date +%s)" -ge "$next_look" ]; then
+      next_look=$(( $(date +%s) + every ))
+      if waiting=$(unreviewed "$(visualci_runs "$sha")"); then
+        echo "a VisualCI build on $sha waits for review, so giving the lock back: review it, then run this again"
+        echo "$waiting"
+        exit 4
+      fi
+    fi
+    continue
   fi
   case $cmd in
     go)
