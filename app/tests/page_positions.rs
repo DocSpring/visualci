@@ -1,0 +1,153 @@
+//! A page of a document passes as "approved before" only when the same page, in the same place, was approved
+//! (sc-10497): a PDF whose two pages swap places, or whose second page becomes a copy of its first, is a change to
+//! review, though every page's image is one an approved version of the document holds somewhere.
+
+use app::models::{Build, SnapshotPage};
+use app::testing::fixtures;
+use laravel::db;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+const RENDERER: &str = "Bearer renderer-test-token";
+
+async fn project_token() -> laravel::Result<String> {
+    let org = fixtures::organization("page-positions").await?;
+    let project = fixtures::project(&org, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok(token)
+}
+
+fn png(rgb: [u8; 3]) -> Vec<u8> {
+    let image = image::RgbaImage::from_pixel(16, 16, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+    let mut bytes = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
+    bytes
+}
+
+async fn put(url: &str, bytes: Vec<u8>, content_type: &str) {
+    let r = reqwest::Client::new().put(url).header("content-type", content_type).body(bytes).send().await.unwrap();
+    assert!(r.status().is_success(), "uploading: {}", r.status());
+}
+
+/// Send a build on `main` of one PDF, `pdf`, and finalize it: it waits for its render.
+async fn send(app: &Application, token: &str, commit: &str, parent: &str, pdf: &[u8]) {
+    let auth = format!("Bearer {token}");
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": commit, "branch": "main", "parent_commits": [parent] }))
+        .await;
+    created.assert_ok();
+    let id = created.json()["id"].as_str().unwrap().to_string();
+    let snapshot = json!({
+        "name": "invoice", "kind": "document", "sha256": visualci_core::sha256_hex(pdf), "size": pdf.len(),
+        "content_type": "application/pdf"
+    });
+    let registered = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": [snapshot] }))
+        .await;
+    registered.assert_ok();
+    if let Some(url) = registered.json()["snapshots"][0]["upload_url"].as_str() {
+        put(url, pdf.to_vec(), "application/pdf").await;
+    }
+    app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.assert_ok();
+}
+
+/// Claim the next render and complete it with these pages: each its PNG and the PDF fingerprint of what it draws.
+async fn render_next(app: &Application, pages: &[(&[u8], &str)]) {
+    let claimed = app
+        .post("/internal/renderer/claim")
+        .header("authorization", RENDERER)
+        .json(json!({ "renderer_version": "1" }))
+        .await;
+    claimed.assert_ok();
+    let job = claimed.json()["job"].clone();
+    let (id, claim) = (job["id"].as_i64().expect("a render to claim"), job["token"].as_str().unwrap().to_string());
+    let files: Vec<Value> = pages
+        .iter()
+        .map(|(png, _)| json!({ "sha256": visualci_core::sha256_hex(png), "size": png.len(), "content_type": "image/png" }))
+        .collect();
+    let uploads = app
+        .post(format!("/internal/renderer/renders/{id}/uploads"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &claim)
+        .json(json!({ "files": files }))
+        .await;
+    uploads.assert_ok();
+    let urls = uploads.json()["upload_urls"].clone();
+    let mut done_pages = Vec::new();
+    for (png, fingerprint) in pages {
+        let sha = visualci_core::sha256_hex(png);
+        if let Some(url) = urls[&sha].as_str() {
+            put(url, png.to_vec(), "image/png").await;
+        }
+        let pixels = visualci_core::image_hash::fingerprint_bytes(png).expect("an image");
+        done_pages.push(json!({
+            "image": sha, "image_fingerprint": pixels, "fingerprint": fingerprint, "width": 16, "height": 16, "text": ""
+        }));
+    }
+    let done = app
+        .post(format!("/internal/renderer/renders/{id}/complete"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &claim)
+        .json(json!({ "pages": done_pages, "document_fingerprint": format!("{id:0>64}") }))
+        .await;
+    done.assert_ok();
+    assert_eq!(done.json()["state"], "done");
+}
+
+/// The build's snapshot's state, and its pages' states in order.
+async fn result(number: i32) -> laravel::Result<(String, Vec<String>)> {
+    let build = Build::query().filter(Build::number.eq(number)).first().await?.expect("the build");
+    let snapshot = app::domain::snapshots::named_in_build(build.id, "invoice").await?.into_iter().next().expect("it");
+    let pages = SnapshotPage::query()
+        .filter(SnapshotPage::snapshot_id.eq(snapshot.id))
+        .order_by(SnapshotPage::position.asc())
+        .get()
+        .await?;
+    Ok((snapshot.state, pages.into_iter().map(|p| p.state).collect()))
+}
+
+#[laravel::test]
+async fn a_documents_pages_swapped_or_copied_are_changes_not_approved_variants(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(swapped(app)).await
+}
+
+async fn swapped(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (p, q) = (png([200, 30, 30]), png([30, 30, 200]));
+    let fp = |c: char| c.to_string().repeat(64);
+
+    // #1, the default branch's first build: page 1 is P and page 2 is Q, approved as the baseline.
+    send(&app, &token, "c1", "c0", b"%PDF-1.4 invoice: P then Q").await;
+    render_next(&app, &[(&p, &fp('a')), (&q, &fp('b'))]).await;
+    assert_eq!(result(1).await?.0, "added");
+
+    // #2 swaps them. What each page draws differs from #1's (so they're compared as changed pages, in place), while
+    // each image is one #1 approved: at the other page.
+    send(&app, &token, "c2", "c1", b"%PDF-1.4 invoice: Q then P").await;
+    render_next(&app, &[(&q, &fp('c')), (&p, &fp('d'))]).await;
+    let (state, pages) = result(2).await?;
+    assert_eq!(pages, ["changed", "changed"], "neither page is where #1 approved it");
+    assert_eq!(state, "changed", "the swap is for review");
+
+    // #3 makes page 2 a copy of page 1, against #1 (#2 is unreviewed, so #1 is still the baseline).
+    send(&app, &token, "c3", "c1", b"%PDF-1.4 invoice: P then P").await;
+    render_next(&app, &[(&p, &fp('e')), (&p, &fp('f'))]).await;
+    let (state, pages) = result(3).await?;
+    assert_eq!(pages, ["unchanged", "changed"], "page 2's image was approved only as page 1");
+    assert_eq!(state, "changed");
+    Ok(())
+}

@@ -59,6 +59,7 @@ mod oauth;
 mod org_settings;
 mod organizations;
 mod orgs;
+mod page_positions;
 mod pr_comment_images;
 mod processing;
 mod processing_lock;
