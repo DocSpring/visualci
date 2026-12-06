@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Makes sure nothing listens on the given TCP ports before a script binds them, and says what did.
+# Makes sure nothing listens on the given TCP ports before a script binds them on 127.0.0.1 (FREE_PORT_ADDR), and says
+# what did.
 #
 #   scripts/ci/free-port.sh <port>...
 #
 # For each port something holds, it prints the listener (ss) and, when it's a Docker container, which one. It stops
 # only our own leftovers: on a CI runner (GITHUB_ACTIONS=true), a container labelled visualci-ci-run with another run
 # whose GitHub Actions run has finished (one API call, with GH_TOKEN). A runner can keep an earlier job's containers,
-# and Caddy's ports 80 and 443 can't move because the journeys' https://app.visualci.test URLs need them (5 Dec 2026,
-# run 47573706104: "listen tcp :443: bind: address already in use"). Anything else (a process, an unlabelled
+# and Caddy's ports 80 and 443 can't move because the journeys' https://app.visualci.test URLs need them. Anything else (a process, an unlabelled
 # container, one of a run still going, which may be another live job on a shared host) is never stopped: it waits up
 # to FREE_PORT_WAIT seconds (default 60) for the port, then fails naming the holder.
 #
@@ -17,12 +17,20 @@ set -uo pipefail
 ci=${GITHUB_ACTIONS:-}
 current="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${GITHUB_JOB:-job}"
 wait_for=${FREE_PORT_WAIT:-60}
+addr=${FREE_PORT_ADDR:-127.0.0.1} # the address the caller binds
 sudo_=()
 [ -n "$ci" ] && sudo -n true 2>/dev/null && sudo_=(sudo -n)
 status=0
 
 command -v ss >/dev/null || { echo "free-port.sh needs ss (iproute2)"; exit 1; }
-listeners() { ${sudo_[@]+"${sudo_[@]}"} ss -Hltnp "sport = :$1" 2>/dev/null; }
+# The listeners on a port that a bind to $addr would collide with: on $addr itself or on every address (0.0.0.0, *,
+# [::]). One on another address doesn't count: GitHub's runners can have their egress proxy on 127.0.0.2:443 (5 and 6 Dec
+# 2026, runs 47573706104 and 47654616118).
+listeners() {
+  ${sudo_[@]+"${sudo_[@]}"} ss -Hltnp "sport = :$1" 2>/dev/null | awk -v a="$addr" '{
+    local = $4; sub(/:[0-9]+$/, "", local); gsub(/[][]/, "", local); sub(/%.*/, "", local)
+    if (local == a || local == "0.0.0.0" || local == "*" || local == "::" || local == "::ffff:" a) print }'
+}
 
 # The containers holding a port: the one a listening process runs in (its cgroup names it), and any publishing it
 holders() {
