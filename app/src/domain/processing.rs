@@ -156,13 +156,13 @@ impl RunMark {
 impl RunMark {
     /// The run ended for the database's outage ([`super::outage`]): not concluded, and its worker didn't die. The mark
     /// is in the database too, so clearing it is tried again until the database is back (up to
-    /// [`super::outage::WAIT_SECONDS`]): a mark left behind would count as a dead worker, and three would fail the build
-    /// as out of memory.
+    /// [`super::outage::WAIT_SECONDS`]): a mark left behind would count as a dead worker, and three would fail the
+    /// build as out of memory.
     async fn end_after_outage(mut self) {
         self.context = None;
         let key = running_key(self.build_id);
         if let Err(e) = super::outage::when_back(|| laravel::cache::forget(&key)).await {
-            tracing::warn!(build_id = self.build_id, error = %e, "clearing a run's mark failed: the database stayed away");
+            tracing::warn!(build_id = self.build_id, error = %e, "the database stayed away: a run's mark is left");
         }
     }
 }

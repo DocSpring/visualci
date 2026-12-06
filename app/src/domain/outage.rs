@@ -8,8 +8,8 @@
 use laravel::db::sqlx::Error as Sqlx;
 
 /// SQLSTATEs of a database that's going away or not there yet, as `laravel::db::is_lost_connection` counts them: class
-/// 08 (connection exceptions), a primary demoted to read-only by a failover (`25006`), and Postgres shutting down or not
-/// accepting connections yet (`57P01` to `57P03`, idle timeouts `25P03` and `57P05`).
+/// 08 (connection exceptions), a primary demoted to read-only by a failover (`25006`), and Postgres shutting down or
+/// not accepting connections yet (`57P01` to `57P03`, idle timeouts `25P03` and `57P05`).
 fn gone(code: &str) -> bool {
     code.starts_with("08") || matches!(code, "25006" | "25P03" | "57P01" | "57P02" | "57P03" | "57P05")
 }
