@@ -83,6 +83,12 @@ pub fn forget_finish_time() {
     FINISH_WITHIN.store(u64::MAX, Ordering::SeqCst);
 }
 
+/// Whether the time a run gets to finish has been read, as [`watch`] does before its listener starts.
+#[doc(hidden)]
+pub fn finish_time_read() -> bool {
+    FINISH_WITHIN.load(Ordering::SeqCst) != u64::MAX
+}
+
 /// Let runs go on again after a `SIGTERM`, so a test can run the build again in the same process. The time of that
 /// `SIGTERM` stays: a later one in the same process counts from the first.
 #[doc(hidden)]

@@ -90,7 +90,11 @@ async fn a_sigterm_stops_a_run_between_snapshots_and_queues_the_build_again(app:
     let base = send(&app, &auth, "c1", "c0", &shots(0)).await;
     finalize(&app, &auth, &base).await;
 
-    // The worker receives SIGTERM: the listener a ProcessBuild run starts sets the flag. Runs get an hour to finish.
+    // The first ProcessBuild run (the baseline's) started the listener, having read the time first: the listener
+    // never reads the configuration itself.
+    assert!(shutdown::finish_time_read(), "the job read the time before the listener started");
+
+    // The worker receives SIGTERM: the listener a ProcessBuild run starts sets the flag.
     shutdown::watch();
     let pid = std::process::id().to_string();
     let killed = std::process::Command::new("kill").args(["-TERM", &pid]).status().expect("kill runs");
