@@ -249,18 +249,21 @@ pub async fn unsettle_on_rejection(build: &Build) -> laravel::Result<Vec<i64>> {
     for settled in settled {
         db::transaction(async |_| {
             super::processing::lock(settled).await?;
+            // By name and platform: a removal's row has no snapshot id.
             let rows = db::query!(
                 "DELETE FROM baselines WHERE build_id = {settled} AND approval = 'inherited' \
-                   AND inherited_from_build_id = {id} RETURNING snapshot_id"
+                   AND inherited_from_build_id = {id} RETURNING name, platform"
             )
             .select()
             .await?;
-            let ids: Vec<i64> =
-                rows.iter().filter_map(|r| r.try_get::<Option<i64>>("snapshot_id").ok().flatten()).collect();
-            if !ids.is_empty() {
-                db::query!("UPDATE snapshots SET review = NULL, updated_at = now() WHERE id IN ({...ids})")
-                    .update()
-                    .await?;
+            for r in rows {
+                let (name, platform): (String, String) = (r.try_get("name")?, r.try_get("platform")?);
+                db::query!(
+                    "UPDATE snapshots SET review = NULL, updated_at = now() \
+                     WHERE build_id = {settled} AND name = {name} AND platform = {platform}"
+                )
+                .update()
+                .await?;
             }
             db::query!(
                 "UPDATE builds SET review_state = 'pending', updated_at = now() \

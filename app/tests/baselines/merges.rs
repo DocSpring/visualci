@@ -147,3 +147,23 @@ async fn a_change_approved_on_the_pull_request_too_stays_approved_when_main_is_r
     assert_eq!(app::models::Build::find_or_fail(f1.id).await?.review_state, "approved");
     Ok(())
 }
+
+/// A settled removal (main dropped a snapshot, the pull request build inherited that) is withdrawn too when main's
+/// build is rejected: the pull request build waits for its review again.
+#[laravel::test]
+async fn rejecting_main_unsettles_an_inherited_removal(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", RED)]).await;
+    let f1 = w.build_into(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", RED)]).await;
+    assert_eq!(f1.review_state, "pending", "{:?}", states(&f1).await?);
+    let m2 = w.approve(m2).await;
+    assert_eq!(inherited::settle_on_approval(&m2).await?, vec![f1.id]);
+
+    let via = app::domain::reviews::Via::default();
+    let m2 = Box::pin(app::domain::reviews::review(m2, None, &via, "reject", None, None)).await?.unwrap();
+    assert_eq!(inherited::unsettle_on_rejection(&m2).await?, vec![f1.id]);
+    let about = super::row(&app::models::Build::find_or_fail(f1.id).await?, "web/about").await;
+    assert_eq!((about.state.as_str(), about.review.as_deref()), ("removed", None));
+    Ok(())
+}
