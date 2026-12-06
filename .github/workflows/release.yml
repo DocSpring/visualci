@@ -113,7 +113,8 @@ jobs:
             archive=$dir.tar.gz
             tar czf "$archive" "$dir"
           fi
-          shasum -a 256 "$archive" > "$archive.sha256"
+          # sha256sum where there is one (Linux, Git Bash on Windows), shasum on macOS: the same format
+          if command -v sha256sum >/dev/null; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi > "$archive.sha256"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
       # A signed record (Sigstore, kept by GitHub) that this archive was built by this workflow from this commit:
       # `gh attestation verify visualci-<target>.tar.gz -R DocSpring/visualci` (.zip on Windows) checks a download against it.
