@@ -24,9 +24,10 @@ commands:
       - run:
           name: Install VisualCI
           command: |
-            if command -v visualci >/dev/null 2>&1 && visualci --version | grep -q " << parameters.version >>$"; then
-              exit 0
-            fi
+            # Not `visualci --version | grep -q`: under pipefail, grep quitting first can fail the pipe (SC2337)
+            case "$(visualci --version 2>/dev/null)" in
+              *" << parameters.version >>") exit 0 ;;
+            esac
             dir=<< parameters.install-dir >>
             mkdir -p "$dir"
             curl -fsSL --retry 3 https://visualci.com/install.sh | VISUALCI_VERSION=<< parameters.version >> VISUALCI_INSTALL_DIR="$dir" sh

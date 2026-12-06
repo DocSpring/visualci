@@ -55,18 +55,12 @@ jobs:
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: scripts/ci/rust.sh
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      # snapshot-diff goes on crates.io: it builds without its schemars feature too.
-      - run: cargo clippy --locked -p snapshot-diff --no-default-features --all-targets -- -D warnings
-      # Unused dependencies, in each of the three Rust workspaces (cargo-shear; ignores in each Cargo.toml's
-      # [package.metadata.cargo-shear], with the reason beside them).
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: github:Boshen/cargo-shear
-      - run: |
-          cargo shear
-          (cd clients/gallery/rust && cargo shear)
-          (cd clients/gallery/rust/examples/loco && cargo shear)
+      # clippy (snapshot-diff without its default features too) and cargo-shear in the three Rust workspaces; `mise run
+      # ci:lint` runs the same script.
+      - run: scripts/ci/lint.sh
 
   # The app (app/, Laravel Rust, the root workspace's visualci-app). Its tests also render every customer email as HTML
   # and text for the visual job. clippy covers it in the lint job (formatting is the pre-commit hook's, lefthook.yml).
@@ -169,27 +163,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Migrations run before the rollout, so the release still serving must work with the new schema: a new migration
-      # mustn't drop, rename or retype what main's code reads (4 Dec 2026: a dropped column failed requests for ~20 s).
-      - run: python3 -m unittest scripts/ci/test_migration_safety.py
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: github:sbdchd/squawk
-      # Migrations run in file-name order and are recorded by name, so one already on main is never renamed or edited,
-      # and a new one sorts after all of main's (two branches that each add one: the second to merge takes a later
-      # timestamp). With no base it can reach (a new branch, a force-push), only the names are checked.
+      # Names, safety against the base's code and Squawk on the new migrations (scripts/ci/migrations.sh says why);
+      # `mise run ci:migrations` runs the same script against origin/main.
       - env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            echo "::warning::No earlier commit to compare the migrations with (${BASE:-none}): only their names are checked."
-            scripts/ci/check_migrations.sh ""
-          else
-            scripts/ci/check_migrations.sh "$BASE"
-            python3 scripts/ci/migration_safety.py "$BASE"
-            # Postgres migration lint on the new ones' SQL (.squawk.toml): locks that block traffic, unsafe changes.
-            scripts/ci/squawk_migrations.sh "$BASE"
-          fi
+        run: scripts/ci/migrations.sh
 
   # The CircleCI orb's scripts (clients/circleci-orb), rendered and linted: validating it with CircleCI needs a token.
   orb:
@@ -199,7 +180,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: command -v shellcheck >/dev/null || (sudo apt-get update && sudo apt-get install -y shellcheck)
+      # mise.toml's ShellCheck, the one `mise run ci:orb` uses: the runner's copy is older, and missed SC2337 in the
+      # install command.
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: shellcheck
       - run: python3 -c 'import yaml' 2>/dev/null || pip install pyyaml
       - run: python3 scripts/ci/check_orb.py
 
@@ -219,45 +204,14 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: actionlint shellcheck zizmor betterleaks hadolint typos oxlint
-      - run: actionlint
-      # Spelling (_typos.toml), JS/TS lint (.oxlintrc.json) and every shell script (scripts/ci/shellcheck.sh).
-      - run: typos
-      - run: oxlint --deny-warnings .
-      - run: scripts/ci/shellcheck.sh
-      # Source files' length (caps for the long ones in scripts/ci/file_lengths.txt), and every lint suppression
-      # listed with its reason (scripts/ci/suppressions.txt).
-      - run: scripts/ci/check_file_length.py
-      - run: scripts/ci/check_suppressions.py
-      - run: hadolint docker/app.Dockerfile docker/renderer.Dockerfile
-      # The agents' merge script: a second run for a PR already held refuses, and a run only removes its own fifo.
-      - run: python3 -m unittest scripts/agents/test_merge_pr.py
-      # Every PDF in the repository, and every PDF any of this push's or pull request's commits adds (even one a later
-      # commit deletes), is on .pdf-allowlist with its bytes: the repository is public (sc-10019).
-      - run: python3 -m unittest scripts/ci/test_pdf_allowlist.py
+      # Every check in one script (scripts/ci/security.sh says what each does), which `mise run ci:security` runs too.
+      # It goes on after a failure, so one run names every check that failed. zizmor's online audits only on pull
+      # requests: a new advisory against a pinned action shouldn't turn main red, which holds back the CLI release.
       - env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            python3 scripts/ci/pdf_allowlist.py --commits "$BASE"
-          else
-            python3 scripts/ci/pdf_allowlist.py
-          fi
-      # The online audits only on pull requests: a new advisory against a pinned action shouldn't turn main red, which
-      # holds back the CLI release (release.yml waits for a green CI on main) with no code change.
-      - run: if [ "$EVENT" = pull_request ]; then zizmor --no-progress .; else zizmor --no-progress --offline .; fi
-        env:
+          ZIZMOR_ONLINE: ${{ github.event_name == 'pull_request' && '1' || '' }}
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-      # A push's or pull request's own commits; with no earlier commit to compare with (a new branch, a manual run), the
-      # files as they are. Old history isn't scanned: what's there is made-up test values in code since deleted.
-      - env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            betterleaks git --no-banner --config .betterleaks.toml --log-opts="$BASE..HEAD" .
-          else
-            betterleaks dir --no-banner --config .betterleaks.toml .
-          fi
+        run: scripts/ci/security.sh
 
   # The CLI and its crates (crates/*: the CLI, core, renderer, snapshot-diff, wasm), built apart from the app so its
   # dependencies' features (such as serde_json's preserve_order) don't reach the CLI's tests.

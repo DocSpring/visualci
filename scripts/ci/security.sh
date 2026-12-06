@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# CI's security job, and `mise run ci:security`: the workflows (actionlint, zizmor), spelling (typos), JS/TS (oxlint),
+# shell scripts (ShellCheck), source files' length, lint suppressions, the Dockerfiles (hadolint), the merge script's
+# and the PDF allowlist's tests, PDFs not on .pdf-allowlist, and secrets (Betterleaks) in the commits since the base
+# (scripts/ci/checks.sh: CI's BASE, else where this branch left origin/main). mise.toml pins the tools.
+#
+# zizmor's online audits (impostor commits, actions with known vulnerabilities) run only with ZIZMOR_ONLINE=1, which CI
+# sets on pull requests: a new advisory against a pinned action shouldn't turn main red, which holds back the CLI
+# release (release.yml waits for a green CI on main) with no code change. They need GH_TOKEN.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# shellcheck source=scripts/ci/checks.sh
+. scripts/ci/checks.sh
+base=$(base_commit)
+
+check actionlint actionlint
+check typos typos
+check oxlint oxlint --deny-warnings .
+check shellcheck scripts/ci/shellcheck.sh
+check file-length scripts/ci/check_file_length.py
+check suppressions scripts/ci/check_suppressions.py
+check hadolint hadolint docker/app.Dockerfile docker/renderer.Dockerfile
+check merge-pr-tests python3 -m unittest scripts/agents/test_merge_pr.py
+check pdf-allowlist-tests python3 -m unittest scripts/ci/test_pdf_allowlist.py
+# Every PDF in the repository, and every PDF any commit since the base adds (even one a later commit deletes), is on
+# .pdf-allowlist with its bytes: the repository is public (sc-10019).
+if [ -n "$base" ]; then
+  check pdf-allowlist python3 scripts/ci/pdf_allowlist.py --commits "$base"
+else
+  check pdf-allowlist python3 scripts/ci/pdf_allowlist.py
+fi
+if [ "${ZIZMOR_ONLINE-}" = 1 ]; then
+  check zizmor zizmor --no-progress .
+else
+  check zizmor zizmor --no-progress --offline .
+fi
+# The commits since the base; with none to compare with (a new branch, a manual run), the files as they are. Old
+# history isn't scanned: what's there is made-up test values in code since deleted.
+if [ -n "$base" ]; then
+  check betterleaks betterleaks git --no-banner --config .betterleaks.toml --log-opts="$base..HEAD" .
+else
+  check betterleaks betterleaks dir --no-banner --config .betterleaks.toml .
+fi
+checks_done
