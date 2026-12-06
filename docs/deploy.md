@@ -30,7 +30,7 @@ it.
 | Workload | Image and command | Node | Resources | Probes |
 |---|---|---|---|---|
 | web | app, `serve` (port 5150) | products-1 | 250m / 512Mi | readiness and liveness `GET /up` |
-| worker (3) | app, `queue:work --queue=sign-in,default`: the sign-in listings first, then everything else but bundle unpacks | products-1 | 250m / 512Mi | none over HTTP; `/status` covers it (below) |
+| worker (3) | app, `queue:work --queue=sign-in,default`: the sign-in listings first, then everything else but bundle unpacks; `terminationGracePeriodSeconds: 300`, so a build's run finishes after `SIGTERM` (`VISUALCI_FINISH_RUNS_WITHIN_SECONDS`, below) | products-1 | 250m / 512Mi | none over HTTP; `/status` covers it (below) |
 | worker-sign-in | app, `queue:work --queue=sign-in`: only the listing after each GitHub sign-in (`SyncGithubAccess`), so a backlog of builds never holds one up | products-1 | 50m / 256Mi | `/status` `oldest_sign_in_sync_seconds`, alerted above 120 |
 | worker-bundles | app, `queue:work --queue=bundles`: only bundle unpacks (`UnpackBundle`), a few minutes each, one at a time, so they never hold the build workers | products-1 | sized from the unpack peaks | `/status` `oldest_bundle_unpack_seconds`, alerted above 600 |
 | scheduler | app, `schedule:work`: the scheduled jobs (below), each with its own heartbeat | products-1 | 250m / 512Mi | the heartbeats |
