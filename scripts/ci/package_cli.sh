@@ -6,7 +6,8 @@
 # job too, and installs the result with install.sh, so a Windows or macOS package is tried before a release.
 #
 #   scripts/ci/package_cli.sh <target> <directory holding the built visualci or visualci.exe> <out directory>
-# Prints the archive's path.
+# Prints the archive's file name, relative to the out directory (Git Bash's own paths, /d/a/..., mean nothing to
+# the Windows tools later steps run).
 set -euo pipefail
 target=$1 bin=$(cd "$2" && pwd) out=$3
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,7 +18,7 @@ case $target in
   *-windows-*)
     cp "$bin/visualci.exe" "$name/"
     archive=$name.zip
-    rm -f "$archive" && 7z a -tzip -bso0 "$archive" "$name"
+    rm -f "$archive" && 7z a -tzip -bso0 "$archive" "$name" >/dev/null
     ;;
   *)
     cp "$bin/visualci" "$name/"
@@ -26,6 +27,6 @@ case $target in
     ;;
 esac
 rm -rf "$name"
-# sha256sum where there is one (Linux, Git Bash on Windows), shasum on macOS: the same format
+# sha256sum where there is one (Linux, Git Bash on Windows), shasum on macOS: install.sh checks either with -c
 if command -v sha256sum >/dev/null; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi >"$archive.sha256"
-echo "$out/$archive"
+echo "$archive"

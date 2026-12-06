@@ -1,7 +1,7 @@
 //! Where `visualci login` keeps the personal access token it gets: the macOS Keychain on a Mac, else a file only its
-//! owner can read (`$XDG_CONFIG_HOME/visualci/credentials.json`, mode 0600; `%APPDATA%\visualci` on Windows), keyed
-//! by API URL so a dev server and production keep their own. `VISUALCI_TOKEN` and `--token` always win over a stored
-//! token.
+//! owner can read (`$XDG_CONFIG_HOME/visualci/credentials.json`, or `~/.config`, mode 0600; on Windows without HOME,
+//! `%APPDATA%\visualci`, which Windows keeps private to the user), keyed by API URL so a dev server and production keep
+//! their own. `VISUALCI_TOKEN` and `--token` always win over a stored token.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

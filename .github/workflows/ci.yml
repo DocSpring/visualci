@@ -202,7 +202,7 @@ jobs:
         with:
           workspaces: src
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --locked -p visualci-cli --lib a_file_in_a_folder_is_named_with_slashes && cargo build --locked -p visualci-cli
+      - run: cargo test --locked -p visualci-cli --bin visualci a_file_in_a_folder_is_named_with_slashes && cargo build --locked -p visualci-cli
         working-directory: src
       # Packaged as a release packages it (scripts/ci/package_cli.sh), then installed by install.sh from that package,
       # as the action installs a release: the .zip and visualci.exe on Windows, before any release has them.
@@ -210,7 +210,9 @@ jobs:
         run: |
           target=$(rustc -vV | sed -n 's/^host: //p')
           dist=$RUNNER_TEMP/dist inst=$RUNNER_TEMP/installed
-          src/scripts/ci/package_cli.sh "$target" src/target/debug "$dist"
+          archive=$(src/scripts/ci/package_cli.sh "$target" src/target/debug "$dist")
+          # What release.yml hands to the attest and upload steps: a name in the out directory
+          [ -f "$dist/$archive" ] || { echo "::error::package_cli.sh printed '$archive', not a file in $dist"; exit 1; }
           url=file://$dist
           [ "$RUNNER_OS" = Windows ] && url=file:///$(cygpath -m "$dist")
           VISUALCI_RELEASES_URL=$url VISUALCI_INSTALL_DIR=$inst sh src/frontend/public/install.sh

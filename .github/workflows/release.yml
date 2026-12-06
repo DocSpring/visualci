@@ -65,7 +65,7 @@ jobs:
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
           - { target: aarch64-apple-darwin, os: macos-latest }
           - { target: x86_64-apple-darwin, os: macos-latest } # cross-compiled on Apple Silicon (macos-13 runners are retired)
-          - { target: x86_64-pc-windows-msvc, os: windows-latest } # a .zip holding visualci.exe (arm64 Windows runs it emulated)
+          - { target: x86_64-pc-windows-msvc, os: windows-latest } # a .zip holding visualci.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     # id-token and attestations for the build provenance below, and nothing else.
