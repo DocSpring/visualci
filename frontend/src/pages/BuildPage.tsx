@@ -23,6 +23,7 @@ import { BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, StatePill, type
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
+import { isEncrypted } from '../components/RenderWarning'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -537,7 +538,9 @@ function SnapshotItem({
             {s.kind === 'document' && (
               <span>
                 {' '}
-                {s.state === 'changed' && s.base_pages && s.base_pages !== s.pages
+                {isEncrypted(s.warning)
+                  ? 'encrypted, compared by its file'
+                  : s.state === 'changed' && s.base_pages && s.base_pages !== s.pages
                   ? `${s.base_pages} → ${plural(s.pages, 'page')}, ${s.changed_pages} changed`
                   : s.state === 'changed'
                     ? `${s.changed_pages} of ${plural(s.pages, 'page')} changed`
@@ -558,7 +561,7 @@ function SnapshotItem({
       <span className="snap-side">
         {s.warning && (
           <Pill tone="neutral" title={s.warning}>
-            drawn with a warning
+            {isEncrypted(s.warning) ? 'encrypted' : 'drawn with a warning'}
           </Pill>
         )}
         {s.flaky && (
