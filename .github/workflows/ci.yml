@@ -113,10 +113,19 @@ jobs:
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: scripts/ci/rust.sh
+      # Postgres logs connections and slow statements, and the runner's load is printed, so a test that fails at the
+      # database says why (scripts/ci/postgres_diagnostics.sh)
+      - run: scripts/ci/postgres_diagnostics.sh start "$POSTGRES_CONTAINER"
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       - run: cargo test --locked -p visualci-app
         env:
           VISUALCI_APP_TEST_DATABASE_URL: postgres://visualci:visualci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_app_test
           VISUALCI_EMAIL_SNAPSHOTS: ${{ github.workspace }}/tmp/email-snapshots
+      - if: failure()
+        run: scripts/ci/postgres_diagnostics.sh failure "$POSTGRES_CONTAINER"
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       # The blob store's own account of a failed run (a bucket that went missing, a restart): RustFS logs to stdout.
       - if: failure()
         run: docker logs "s3-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB" 2>&1 | tail -n 300
