@@ -323,32 +323,17 @@ pub enum ReviewOrder {
 /// # Errors
 /// On a database error.
 pub async fn change_sizes(build_id: i64) -> laravel::Result<HashMap<i64, ChangeSize>> {
-    let mut sizes = HashMap::new();
-    let pixels = db::query!(
-        "SELECT p.snapshot_id, \
-           MAX(CASE WHEN p.op IN ('inserted', 'removed') THEN 1.0 ELSE COALESCE(d.changed_fraction, 0) END)::FLOAT8 \
-             AS fraction, \
-           COALESCE(SUM(d.changed_pixels), 0)::BIGINT AS amount \
-         FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id LEFT JOIN diffs d ON d.id = p.diff_id \
-         WHERE s.build_id = {build_id} AND s.kind <> 'text' AND p.state = 'changed' GROUP BY p.snapshot_id"
-    )
-    .select()
-    .await?;
-    add_pixel_sizes(&mut sizes, pixels)?;
-    let texts = db::query!(
-        "SELECT p.snapshot_id, bt.body AS base_text, ht.body AS head_text FROM snapshot_pages p \
-         JOIN snapshots s ON s.id = p.snapshot_id \
-         LEFT JOIN texts bt ON bt.sha256 = p.base_text_sha LEFT JOIN texts ht ON ht.sha256 = p.head_text_sha \
-         WHERE s.build_id = {build_id} AND s.kind = 'text' AND p.state = 'changed'"
-    )
-    .select()
-    .await?;
-    add_text_sizes(&mut sizes, texts)?;
-    Ok(sizes)
+    let ids: Vec<i64> = db::query!("SELECT id FROM snapshots WHERE build_id = {build_id}")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get::<i64>("id"))
+        .collect::<laravel::Result<_>>()?;
+    change_sizes_of(&ids).await
 }
 
 /// [`change_sizes`] for some of a build's own snapshots only (`ids`; never a sourced row's, whose pages are another
-/// build's): the build page's read of the rows that changed since its last one (sc-10101).
+/// build's), as the build page's read of the rows that changed since its last one needs (sc-10101).
 ///
 /// # Errors
 /// On a database error.
