@@ -709,7 +709,8 @@ async fn a_refused_redelivery_is_recorded_and_the_run_goes_on(_app: Application)
     db::query!("UPDATE webhook_redeliveries SET next_at = now() WHERE guid = 'first'").update().await?;
     let run = redeliver_failed(&github_app(), 10).await?;
     assert_eq!(run.redelivered, 1, "{run:?}");
-    assert_eq!(github.sent().iter().filter(|r| r.url().ends_with("/21/attempts")).count(), 2);
+    // Refused with a 500 on all three tries of the first run (a 5xx is tried again, after 1 s and then 2 s; the fake doesn't wait), then taken
+    assert_eq!(github.sent().iter().filter(|r| r.url().ends_with("/21/attempts")).count(), 4);
     assert_eq!(github.sent().iter().filter(|r| r.url().ends_with("/22/attempts")).count(), 1);
     Ok(())
 }

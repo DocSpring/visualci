@@ -741,7 +741,7 @@ pub struct RedeliverFailedWebhooks;
 #[job]
 impl RedeliverFailedWebhooks {
     async fn handle(self, app: laravel::config::Section<GithubApp>) -> laravel::Result<()> {
-        use crate::heartbeat::{Heartbeat, push};
+        use crate::heartbeat::{Heartbeat, push, push_after};
         if !github_app::configured(&app) {
             let health = Err("the GitHub App isn't configured, so failed deliveries aren't redelivered".into());
             push(Heartbeat::WebhookRedelivery, health).await;
@@ -764,7 +764,9 @@ impl RedeliverFailedWebhooks {
             }
             Err(e) => Err(e.to_string()),
         };
-        push(Heartbeat::WebhookRedelivery, health).await;
+        // Every ten minutes, with Gatus's heartbeat interval 25: one failed run is left to the next, two in a row alert
+        // (a third skipped push would pass the interval anyway), and so does no run at all
+        push_after(Heartbeat::WebhookRedelivery, health, 2).await;
         result.map(|_| ())
     }
 }

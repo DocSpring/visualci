@@ -65,6 +65,7 @@ mod pr_comment_images;
 mod processing;
 mod processing_lock;
 mod project_deletion;
+mod redelivery_retries;
 mod renderer;
 mod renderer_encrypted;
 mod renderer_redraws;

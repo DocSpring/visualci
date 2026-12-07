@@ -64,3 +64,37 @@ pub async fn push(heartbeat: Heartbeat, result: Result<(), String>) {
         Err(e) => tracing::warn!(?heartbeat, error = %e, "heartbeat failed"),
     }
 }
+
+/// Push a run's result, a failure only once `runs` runs in a row have failed: one passing failure (a timeout) doesn't
+/// alert, and the next run that works clears the count. The runs in between push nothing, so the endpoint's heartbeat
+/// interval has to cover them (`runs` x the schedule) for a run that never happens to still alert. When the count
+/// can't be kept, the failure is pushed.
+pub async fn push_after(heartbeat: Heartbeat, result: Result<(), String>, runs: i64) {
+    use laravel::time::ToSpan;
+    let key = format!("heartbeat:failed-runs:{heartbeat:?}");
+    let error = match result {
+        Ok(()) => {
+            if let Err(e) = laravel::cache::forget(&key).await {
+                tracing::warn!(?heartbeat, error = %e, "couldn't clear the heartbeat's failed runs");
+            }
+            return push(heartbeat, Ok(())).await;
+        }
+        Err(error) => error,
+    };
+    match laravel::cache::increment_or_add(&key, 1, 1.days()).await {
+        Ok(failed) if failed < runs => {
+            tracing::warn!(
+                ?heartbeat,
+                failed,
+                runs,
+                error,
+                "a run failed; the heartbeat alerts once {runs} in a row do"
+            );
+        }
+        Ok(failed) => push(heartbeat, Err(format!("{error} ({failed} runs in a row failed)"))).await,
+        Err(e) => {
+            tracing::warn!(?heartbeat, error = %e, "couldn't count the heartbeat's failed runs");
+            push(heartbeat, Err(error)).await;
+        }
+    }
+}
