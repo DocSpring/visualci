@@ -15,7 +15,11 @@ Both run with `--restart unless-stopped`. Their credentials are in the container
 `app/src/testing.rs` uses. Postgres's superuser isn't `visualci`, but every time Postgres answers the script below
 creates a `visualci` login (password `visualci`, allowed to create databases, not a superuser) when it's missing, so
 `testing.rs`'s default `postgres://visualci:visualci@127.0.0.1:55433/visualci_app_test` works there too. A test run can
-still name its own database in `VISUALCI_APP_TEST_DATABASE_URL` (AGENTS.md).
+still name its own database in `VISUALCI_APP_TEST_DATABASE_URL` (AGENTS.md). The script also makes the base databases
+when they're missing: `visualci_app_test`, and the one a `scripts/on-dev run` command's URL names. The test pool only
+makes numbered copies, but `app/tests/hosts.rs` connects to the base itself. Name a story's base so it doesn't end in a
+number (`visualci_app_test_sc10697`, not `visualci_app_test_10697`): a name ending in `_<number>` is a copy's, which the
+hourly cleanup drops.
 
 ## When they stop
 
