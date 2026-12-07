@@ -56,6 +56,7 @@ mod mcp_uploads;
 mod me;
 mod memberships;
 mod oauth;
+mod onboarding;
 mod org_settings;
 mod organizations;
 mod orgs;

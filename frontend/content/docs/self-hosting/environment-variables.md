@@ -110,6 +110,7 @@ The people running this VisualCI.
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
 | `VISUALCI_TEAM_EMAIL` | string | `support@visualci.com` | Where new sign-ups and feedback are sent. |
+| `VISUALCI_ONBOARDING_WEBHOOK_URL` | string |  | Secret. Where each step of a new organization's onboarding is posted as JSON (`summary`, `subject`, `event`, `key`): sign-up, the GitHub App installed or removed, first project, token, build and review, failures, and someone who looks stuck. Unset: nothing is posted. |
 
 ## Payments
 
@@ -204,6 +205,8 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_TOKEN` | string |  | Secret. The redelivery check's token. |
 | `VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_URL` | string |  | Reading known platforms' published egress ranges (hourly; healthy while the copy kept is under two days old). |
 | `VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_TOKEN` | string |  | Secret. The platform ranges check's token. |
+| `VISUALCI_ONBOARDING_HEARTBEAT_URL` | string |  | Onboarding events to the team's webhook (every minute; fails when one waited over 10 minutes to be posted). |
+| `VISUALCI_ONBOARDING_HEARTBEAT_TOKEN` | string |  | Secret. The onboarding events' token. |
 
 ## Build processing
 

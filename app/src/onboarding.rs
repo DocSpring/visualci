@@ -1,0 +1,320 @@
+//! Onboarding events: each step a new organization takes from sign-up to its first reviewed build, and each sign
+//! that someone is stuck, posted to the team's webhook (`VISUALCI_ONBOARDING_WEBHOOK_URL`, a Fleetlayer channel an
+//! agent watches) so the team can help at once.
+//!
+//! Every minute [`PostOnboardingEvents`] records what happened since (a sweep of the tables, so a step is seen
+//! whichever way it was taken: the web app, the API, the CLI or MCP), each under a key that makes it once only, then
+//! posts what the webhook hasn't taken yet. The steps: a sign-up, the GitHub App installed, suspended or removed, a
+//! project made, a token made, a project's first build, a failed or rejected build or failed snapshots on a project
+//! under 30 days old, and a project's first review. Someone looks stuck when they signed up 30 minutes ago and have no
+//! project, when a project is two hours old with no build, or when a build has been processing for 15 minutes or
+//! receiving for an hour.
+//!
+//! Only organizations with a member outside VisualCI's team count: staff accounts and the demo send nothing. The text
+//! names organizations and projects, never a person's name or email address: a user is `user:<id>`.
+
+use laravel::db;
+use laravel::http::client;
+use laravel::queue::{Queueable, job};
+use laravel::schedule::{self, Schedule};
+use serde_json::json;
+
+use crate::config::Team;
+
+/// How far back a step is looked for. Keys make each one once, so a longer gap after an outage only loses steps
+/// older than this.
+const WINDOW_HOURS: i32 = 3;
+/// An event the webhook hasn't taken after this long fails the heartbeat.
+const STALE_MINUTES: i32 = 10;
+/// Attempts before an event is given up on (it stays in the table, with its error).
+const MAX_ATTEMPTS: i32 = 10;
+
+/// Record the steps taken since the last sweep. Returns how many new events there are.
+///
+/// # Errors
+/// On a database error.
+pub async fn collect() -> laravel::Result<u64> {
+    let hours = WINDOW_HOURS;
+    let mut added = 0;
+
+    // Signed up
+    added += db::query!(
+        "INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'signed_up:' || u.id, 'signed_up', 'user:' || u.id, \
+           'New user ' || u.id || ' signed up' || COALESCE(' with ' || u.signup_via, '') \
+           || COALESCE(', in ' || (SELECT string_agg(o.slug, ', ' ORDER BY o.id) FROM memberships m \
+                JOIN organizations o ON o.id = m.organization_id WHERE m.user_id = u.id), '') \
+         FROM users u \
+         WHERE u.created_at > now() - make_interval(hours => {hours}::int) \
+           AND NOT u.staff AND u.email <> 'demo@visualci.com' \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // The GitHub App installed, suspended or removed, unless on an organization of VisualCI's own
+    added += db::query!(
+        "WITH outside AS (SELECT o.id, o.slug FROM organizations o WHERE o.slug <> 'visualci' AND EXISTS ( \
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')), \
+         changes AS ( \
+           SELECT g.*, 'app_installed' AS kind, g.created_at AS at FROM github_installations g \
+           UNION ALL SELECT g.*, 'app_suspended', g.suspended_at FROM github_installations g \
+           UNION ALL SELECT g.*, 'app_removed', g.deleted_at FROM github_installations g) \
+         INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT c.kind || ':' || c.installation_id || ':' || floor(extract(epoch FROM c.at))::bigint, c.kind, \
+           COALESCE(o.slug, 'installation:' || c.installation_id), \
+           'GitHub App ' || CASE c.kind WHEN 'app_installed' THEN 'installed on ' WHEN 'app_suspended' \
+             THEN 'suspended on ' ELSE 'removed from ' END \
+           || CASE WHEN c.account_type = 'Organization' THEN 'GitHub organization ' || c.account_login \
+             ELSE 'a personal account' END \
+           || ' (installation ' || c.installation_id || ')' || COALESCE(', set up for ' || o.slug, ', not set up yet') \
+         FROM changes c LEFT JOIN outside o ON o.id = c.organization_id \
+         WHERE c.at > now() - make_interval(hours => {hours}::int) \
+           AND (c.organization_id IS NULL OR o.id IS NOT NULL) \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // A project made
+    added += db::query!(
+        "WITH outside AS (SELECT o.id, o.slug FROM organizations o WHERE o.slug <> 'visualci' AND EXISTS ( \
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')) \
+         INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'project_created:' || p.id, 'project_created', o.slug || '/' || p.slug, \
+           'Project ' || o.slug || '/' || p.slug || ' created' \
+           || CASE WHEN p.repository_public AND p.repository_url IS NOT NULL THEN ' for ' || p.repository_url \
+             WHEN p.repository_url IS NOT NULL THEN ' for a private repository' ELSE ', no repository linked' END \
+         FROM projects p JOIN outside o ON o.id = p.organization_id \
+         WHERE p.created_at > now() - make_interval(hours => {hours}::int) AND p.deleted_at IS NULL \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // A project token made
+    added += db::query!(
+        "WITH outside AS (SELECT o.id, o.slug FROM organizations o WHERE o.slug <> 'visualci' AND EXISTS ( \
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')) \
+         INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'token_created:' || t.id, 'token_created', o.slug || '/' || p.slug, \
+           'Token created for ' || o.slug || '/' || p.slug \
+           || ' (' || (SELECT count(*) FROM project_tokens t2 WHERE t2.project_id = p.id) || ' in all)' \
+         FROM project_tokens t JOIN projects p ON p.id = t.project_id JOIN outside o ON o.id = p.organization_id \
+         WHERE t.created_at > now() - make_interval(hours => {hours}::int) AND p.deleted_at IS NULL \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // A project's first build
+    added += db::query!(
+        "WITH outside AS (SELECT o.id, o.slug FROM organizations o WHERE o.slug <> 'visualci' AND EXISTS ( \
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')) \
+         INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'first_build:' || p.id, 'first_build', o.slug || '/' || p.slug, \
+           'First build for ' || o.slug || '/' || p.slug || ': #' || b.number || ' on ' || b.branch \
+           || COALESCE(' (PR #' || b.pr_number || ')', '') || ', ' || b.mode || ', ' || b.state \
+         FROM builds b JOIN projects p ON p.id = b.project_id JOIN outside o ON o.id = p.organization_id \
+         WHERE b.created_at > now() - make_interval(hours => {hours}::int) \
+           AND b.id = (SELECT min(b2.id) FROM builds b2 WHERE b2.project_id = b.project_id) \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // A build failed, was rejected or has failed snapshots, on a project under 30 days old
+    added += db::query!(
+        "WITH outside AS (SELECT o.id, o.slug FROM organizations o WHERE o.slug <> 'visualci' AND EXISTS ( \
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')), \
+         recent AS ( \
+           SELECT b.*, o.slug AS org, p.slug AS project, \
+             (SELECT count(*) FROM snapshots s WHERE s.build_id = b.id AND s.state = 'failed') AS failed_snapshots, \
+             (SELECT s.error FROM snapshots s WHERE s.build_id = b.id AND s.state = 'failed' \
+                ORDER BY s.id LIMIT 1) AS snapshot_error \
+           FROM builds b JOIN projects p ON p.id = b.project_id JOIN outside o ON o.id = p.organization_id \
+           WHERE b.updated_at > now() - make_interval(hours => {hours}::int) \
+             AND p.created_at > now() - interval '30 days' AND p.deleted_at IS NULL \
+             AND (b.state = 'failed' OR b.review_state = 'rejected' OR b.state = 'completed')) \
+         INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT e.kind || ':' || r.id, e.kind, r.org || '/' || r.project, \
+           'Build ' || r.org || '/' || r.project || ' #' || r.number || ' on ' || r.branch || ' ' || e.text \
+         FROM recent r CROSS JOIN LATERAL (VALUES \
+           ('build_failed', r.state = 'failed', \
+             'failed' || COALESCE(' (' || r.error_code || ')', '') || COALESCE(': ' || left(r.error, 300), '')), \
+           ('build_rejected', r.review_state = 'rejected', 'was rejected in review'), \
+           ('snapshots_failed', r.state = 'completed' AND r.failed_snapshots > 0, \
+             'has ' || r.failed_snapshots || ' failed snapshot(s)' \
+             || COALESCE(': ' || left(r.snapshot_error, 300), '')) \
+         ) AS e(kind, happened, text) \
+         WHERE e.happened \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // A project's first review
+    added += db::query!(
+        "WITH outside AS (SELECT o.id, o.slug FROM organizations o WHERE o.slug <> 'visualci' AND EXISTS ( \
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')) \
+         INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'first_review:' || p.id, 'first_review', o.slug || '/' || p.slug, \
+           'First review on ' || o.slug || '/' || p.slug || ': ' || r.action || ' on build #' || b.number \
+           || ' from ' || r.source || COALESCE(' (' || r.client_name || ')', '') \
+         FROM reviews r JOIN builds b ON b.id = r.build_id JOIN projects p ON p.id = b.project_id \
+           JOIN outside o ON o.id = p.organization_id \
+         WHERE r.created_at > now() - make_interval(hours => {hours}::int) \
+           AND r.id = (SELECT min(r2.id) FROM reviews r2 JOIN builds b2 ON b2.id = r2.build_id \
+                       WHERE b2.project_id = p.id) \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // Stuck: signed up over 30 minutes ago (within three days) with no project in any of their organizations
+    added += db::query!(
+        "INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'stuck_no_project:' || u.id, 'stuck_no_project', 'user:' || u.id, \
+           'Stuck? User ' || u.id || ' signed up ' \
+           || floor(extract(epoch FROM now() - u.created_at) / 60)::bigint || ' minutes ago and has no project' \
+           || COALESCE(' (organizations: ' || (SELECT string_agg(o.slug, ', ' ORDER BY o.id) FROM memberships m \
+                JOIN organizations o ON o.id = m.organization_id WHERE m.user_id = u.id) || ')', \
+                ' (no organization)') \
+           || CASE WHEN EXISTS (SELECT 1 FROM user_installations ui WHERE ui.user_id = u.id) \
+             THEN ', can reach a GitHub App installation' ELSE ', no GitHub App installation' END \
+         FROM users u \
+         WHERE u.created_at < now() - interval '30 minutes' AND u.created_at > now() - interval '3 days' \
+           AND NOT u.staff AND u.email <> 'demo@visualci.com' \
+           AND NOT EXISTS (SELECT 1 FROM memberships m JOIN projects p ON p.organization_id = m.organization_id \
+                           WHERE m.user_id = u.id AND p.deleted_at IS NULL) \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // Stuck: a project two hours old (within three days) with no build
+    added += db::query!(
+        "WITH outside AS (SELECT o.id, o.slug FROM organizations o WHERE o.slug <> 'visualci' AND EXISTS ( \
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')) \
+         INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'stuck_no_build:' || p.id, 'stuck_no_build', o.slug || '/' || p.slug, \
+           'Stuck? Project ' || o.slug || '/' || p.slug || ' is ' \
+           || floor(extract(epoch FROM now() - p.created_at) / 3600)::bigint || ' hours old with no build' \
+           || ', ' || (SELECT count(*) FROM project_tokens t WHERE t.project_id = p.id) || ' token(s)' \
+           || CASE WHEN p.forge_installation IS NOT NULL THEN ', linked to GitHub' ELSE ', not linked to a forge' END \
+         FROM projects p JOIN outside o ON o.id = p.organization_id \
+         WHERE p.created_at < now() - interval '2 hours' AND p.created_at > now() - interval '3 days' \
+           AND p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builds b WHERE b.project_id = p.id) \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // Stuck: a build processing for 15 minutes, or receiving for an hour, in the last three days
+    added += db::query!(
+        "WITH outside AS (SELECT o.id, o.slug FROM organizations o WHERE o.slug <> 'visualci' AND EXISTS ( \
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')) \
+         INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'stuck_build:' || b.id || ':' || b.state, 'stuck_build', o.slug || '/' || p.slug, \
+           'Stuck? Build ' || o.slug || '/' || p.slug || ' #' || b.number || ' on ' || b.branch || ' has been ' \
+           || b.state || ' for ' \
+           || floor(extract(epoch FROM now() - COALESCE(b.finalized_at, b.created_at)) / 60)::bigint || ' minutes' \
+           || ' (' || jsonb_array_length(b.shards_finalized) || ' of ' || b.shard_total || ' shard(s) finalized)' \
+         FROM builds b JOIN projects p ON p.id = b.project_id JOIN outside o ON o.id = p.organization_id \
+         WHERE b.created_at > now() - interval '3 days' AND p.deleted_at IS NULL \
+           AND ((b.state = 'processing' AND COALESCE(b.finalized_at, b.created_at) < now() - interval '15 minutes') \
+             OR (b.state = 'receiving' AND b.created_at < now() - interval '1 hour')) \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    Ok(added)
+}
+
+/// Post the events the webhook hasn't taken yet, oldest first. Returns how many it took.
+///
+/// # Errors
+/// On a database error. A refused or failed post is kept for the next run, with its error.
+pub async fn deliver(url: &str) -> laravel::Result<usize> {
+    let max = MAX_ATTEMPTS;
+    let rows = db::query!(
+        "SELECT key, kind, subject, summary FROM onboarding_events \
+         WHERE sent_at IS NULL AND attempts < {max} ORDER BY created_at, key LIMIT 50"
+    )
+    .select()
+    .await?;
+    let mut sent = 0;
+    for row in rows {
+        let (key, kind, subject, summary): (String, String, String, String) =
+            (row.try_get("key")?, row.try_get("kind")?, row.try_get("subject")?, row.try_get("summary")?);
+        let body = json!({ "summary": summary, "subject": subject, "event": kind, "key": key });
+        let error = match client::post(url).json(&body).timeout(std::time::Duration::from_secs(10)).await {
+            Ok(response) if response.successful() => None,
+            Ok(response) => Some(format!("the webhook answered {}", response.status())),
+            // The URL holds the endpoint's secret: it never reaches the logs or the table
+            Err(e) => Some(format!("the webhook couldn't be reached: {}", e.to_string().replace(url, "<webhook>"))),
+        };
+        match error {
+            None => {
+                db::query!("UPDATE onboarding_events SET sent_at = now() WHERE key = {key}").update().await?;
+                sent += 1;
+            }
+            Some(error) => {
+                tracing::warn!(%key, %error, "onboarding event not posted");
+                db::query!(
+                    "UPDATE onboarding_events SET attempts = attempts + 1, last_error = {error} WHERE key = {key}"
+                )
+                .update()
+                .await?;
+            }
+        }
+    }
+    Ok(sent)
+}
+
+/// Record and post onboarding events (every minute); pushes `VISUALCI_ONBOARDING_HEARTBEAT`, failing when the sweep
+/// fails or an event has waited over 10 minutes for the webhook. Without a webhook it does nothing.
+#[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct PostOnboardingEvents;
+
+#[job]
+impl PostOnboardingEvents {
+    async fn handle(self, team: laravel::config::Section<Team>) -> laravel::Result<()> {
+        let Some(url) = team.onboarding_webhook_url.clone() else { return Ok(()) };
+        let result = async {
+            collect().await?;
+            deliver(&url).await?;
+            // Keys only need to outlive the sweeps' three-day windows
+            db::query!("DELETE FROM onboarding_events WHERE created_at < now() - interval '14 days'").delete().await?;
+            let stale = STALE_MINUTES;
+            db::query!(
+                "SELECT count(*) FROM onboarding_events WHERE sent_at IS NULL \
+                 AND created_at < now() - make_interval(mins => {stale}::int)"
+            )
+            .scalar::<i64>()
+            .await
+        }
+        .await;
+        let health = match &result {
+            Err(e) => Err(e.to_string()),
+            Ok(Some(n)) if *n > 0 => Err(format!("{n} onboarding events waited over {STALE_MINUTES} minutes")),
+            Ok(_) => Ok(()),
+        };
+        crate::heartbeat::push(crate::heartbeat::Heartbeat::Onboarding, health).await;
+        result.map(|_| ())
+    }
+}
+
+#[schedule::tasks]
+fn schedule(schedule: &mut Schedule) {
+    schedule.job(PostOnboardingEvents).every_minute().without_overlapping().blocking();
+}
