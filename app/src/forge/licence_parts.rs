@@ -46,7 +46,7 @@ const OWNER: [&str; 6] = ["the", "copyright", "holder", "holders", "owner", "own
 const ABBREVIATIONS: [&str; 12] = ["inc", "ltd", "co", "corp", "llc", "jr", "sr", "gmbh", "bv", "ag", "pty", "plc"];
 
 /// Words no name has, but a sentence written into a name's place or a heading would.
-pub(crate) const PROSE: &[&str] = &[
+const PROSE: &[&str] = &[
     "to",
     "for",
     "from",

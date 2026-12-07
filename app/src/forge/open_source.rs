@@ -365,15 +365,15 @@ impl LicenceFile {
     /// Read it ([`detect`]). `None` only when the licence texts couldn't be loaded.
     #[must_use]
     pub fn read(&self) -> Option<Read> {
-        self.read_with(&[])
+        self.read_with(&[], None)
     }
 
     /// Read it, and when it isn't a licence word for word but a GNU notice or an SPDX summary, find its licences' texts
     /// among the repository's other files (`beside`, [`super::gnu_notice::resolve`], [`super::spdx_notice::resolve`]);
     /// or when it's several licences one after another, read each ([`super::licence_parts`]), one under a line saying so
-    /// ([`super::licence_preamble`]), or a choice of licences, one of them OSI ([`super::licence_choice`]).
+    /// ([`super::licence_preamble`], naming the repository, `repo`), or a choice of licences ([`super::licence_choice`]).
     #[must_use]
-    pub fn read_with(&self, beside: &[LicenceFile]) -> Option<Read> {
+    pub fn read_with(&self, beside: &[LicenceFile], repo: Option<&str>) -> Option<Read> {
         let found = detect(&self.text)?;
         let path = &self.path;
         if !found.exact
@@ -381,7 +381,7 @@ impl LicenceFile {
                 .or_else(|| super::spdx_notice::read(self, beside))
                 .or_else(|| super::licence_parts::read(self))
                 .or_else(|| super::licence_exception::read(self))
-                .or_else(|| super::licence_preamble::read(self))
+                .or_else(|| super::licence_preamble::read(self, repo?))
                 .or_else(|| super::licence_choice::read(self, beside))
         {
             return Some(Read {
@@ -540,7 +540,7 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
             // Matching a text against every licence takes a moment: off the async threads. When the licence texts
             // couldn't be loaded, the project keeps what it had.
             let read = tokio::task::spawn_blocking(move || match file {
-                Some(file) => file.read_with(&beside).map(|read| (repo, Some(read))),
+                Some(file) => file.read_with(&beside, repo["name"].as_str()).map(|read| (repo, Some(read))),
                 None => Some((repo, None)),
             })
             .await;

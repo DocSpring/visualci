@@ -180,7 +180,7 @@ fn a_gnu_notice_with_its_licence_beside_it_is_open_source() {
             text: include_str!("licences/openhtmltopdf-LICENSE-LGPL-3.txt").into(),
         },
     ];
-    let read = notice.read_with(&beside).expect("the licence texts load");
+    let read = notice.read_with(&beside, None).expect("the licence texts load");
     let s = Status::of(&noassertion, Some(&read));
     assert!(s.open_source, "{s:?}");
     assert_eq!(
@@ -208,7 +208,7 @@ fn an_spdx_summary_with_its_licences_texts_in_the_repository_is_open_source() {
             text: include_str!("licences/openpdf-LGPL-2.1.md").into(),
         },
     ];
-    let read = summary.read_with(&texts).expect("the licence texts load");
+    let read = summary.read_with(&texts, None).expect("the licence texts load");
     let s = Status::of(&noassertion, Some(&read));
     assert!(s.open_source, "{s:?}");
     assert_eq!(

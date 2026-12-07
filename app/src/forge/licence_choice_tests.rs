@@ -15,7 +15,7 @@ fn file(path: &str, text: &str) -> LicenceFile {
 
 fn status(text: &str, beside: &[LicenceFile]) -> Status {
     let noassertion = json!({ "private": false, "visibility": "public", "license": { "spdx_id": "NOASSERTION" } });
-    let read = file("LICENSE.md", text).read_with(beside).expect("the licence texts load");
+    let read = file("LICENSE.md", text).read_with(beside, None).expect("the licence texts load");
     Status::of(&noassertion, Some(&read))
 }
 
