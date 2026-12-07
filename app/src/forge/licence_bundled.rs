@@ -296,6 +296,19 @@ fn paragraphs(lines: &[&str]) -> Vec<(usize, usize)> {
     out
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many stretches after the licence this thread has run licence detection on, the costly step: what the tests
+    /// bound, as wall time would flake on a slow runner.
+    static DETECTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One stretch detected (counted in tests).
+fn detecting() {
+    #[cfg(test)]
+    DETECTED.with(|c| c.set(c.get() + 1));
+}
+
 /// The licence `declared` (an OSI licence's SPDX id, the manifest's) when the file of repository `repo` is it, with
 /// the notices of code it bundles, as this module describes.
 #[must_use]
@@ -347,6 +360,7 @@ pub fn licence(text: &str, repo: &str, declared: &str) -> Option<&'static str> {
             if reads > MOST_READS {
                 return None;
             }
+            detecting();
             if detect(&lines[s..after[j].1].join("\n")).is_some_and(|d| d.exact && osi(d.id)) {
                 matched = Some(j);
                 break;
