@@ -142,7 +142,7 @@ pub async fn show_snapshot(
                     // memory together (sc-10076).
                     let slots = crate::http::api::compare_slots::compare_slots();
                     let work = detail::review_detail_against(&snapshot, &store, earlier, options, &mask, context);
-                    // Someone who isn't a member (a public project's visitor) never makes a customer's wait.
+                    // Someone who isn't a member (a public project's visitor) never queues ahead of a customer.
                     let done = if member {
                         crate::http::api::compare_slots::in_compare_slot(slots, VIEW_SLOT_WAIT, work).await
                     } else {
