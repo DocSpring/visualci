@@ -104,11 +104,11 @@ async fn fail(build: &Build, name: &str) -> laravel::Result<()> {
 async fn a_retry_compares_a_failed_snapshot_again(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;
     let token = project_token().await?;
-    run(&app, &token, "c1", Value::Null, &[("a.png", [255, 0, 0]), ("b.png", [0, 200, 0])]).await;
+    run(&app, &token, "c1", Value::Null, &[("g1/x/a.png", [255, 0, 0]), ("g2/x/b.png", [0, 200, 0])]).await;
     // Loosened settings: the build has a "visualci.yml" item to review.
     let loosened =
         json!({ "ignore": [{ "snapshots": "other/**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] }] });
-    let two = run(&app, &token, "c2", loosened, &[("a.png", [0, 0, 255]), ("b.png", [0, 200, 0])]).await;
+    let two = run(&app, &token, "c2", loosened, &[("g1/x/a.png", [0, 0, 255]), ("g2/x/b.png", [0, 200, 0])]).await;
     assert_eq!(two.state, "completed", "{:?}", two.error);
     let config = Snapshot::query()
         .filter(Snapshot::build_id.eq(two.id) & Snapshot::platform.eq("visualci"))
@@ -117,7 +117,14 @@ async fn a_retry_compares_a_failed_snapshot_again(app: Application) -> laravel::
         .expect("the build's visualci.yml item");
     let config_id = config.id;
     db::query!("UPDATE snapshots SET review = 'approved' WHERE id = {config_id}").update().await?;
-    fail(&two, "a.png").await?;
+    // Its unchanged group g2 is read from build #1 (its own rows deleted at conclusion).
+    let two_id = two.id;
+    let sourced: Option<i64> =
+        db::query!("SELECT COUNT(*) FROM build_groups WHERE build_id = {two_id} AND source_build_id IS NOT NULL")
+            .scalar()
+            .await?;
+    assert_eq!(sourced, Some(1), "g2 is read from build #1");
+    fail(&two, "g1/x/a.png").await?;
 
     let answer = retry(&app, &token, &two).await;
     answer.assert_ok();
@@ -125,13 +132,23 @@ async fn a_retry_compares_a_failed_snapshot_again(app: Application) -> laravel::
     let after = Build::find_or_fail(two.id).await?;
     assert_eq!(after.state, "completed", "{:?}", after.error);
     assert_ne!(after.conclusion.as_deref(), Some("failed"));
-    let a = snapshot(&after, "a.png").await?;
+    let a = snapshot(&after, "g1/x/a.png").await?;
     assert_eq!((a.state.as_str(), a.error), ("changed", None));
+    let removed: Option<i64> =
+        db::query!("SELECT COUNT(*) FROM effective_snapshots WHERE build_id = {two_id} AND state = 'removed'")
+            .scalar()
+            .await?;
+    assert_eq!(removed, Some(0), "the group read from build #1 isn't taken for removed");
+    let b: Option<String> =
+        db::query!("SELECT state FROM effective_snapshots WHERE build_id = {two_id} AND name = 'g2/x/b.png'")
+            .scalar()
+            .await?;
+    assert_eq!(b.as_deref(), Some("unchanged"));
     let config = snapshot(&after, "visualci.yml").await?;
     assert_eq!(config.review.as_deref(), Some("approved"), "the same settings keep their review");
 
     // Once a minute: failed again straight away, it waits.
-    fail(&after, "a.png").await?;
+    fail(&after, "g1/x/a.png").await?;
     let again = retry(&app, &token, &after).await;
     again.assert_status(409);
     assert!(again.json()["description"].as_str().unwrap_or_default().contains("minute"), "{}", again.json());
@@ -151,10 +168,14 @@ async fn a_retry_refuses_what_it_cant_help(app: Application) -> laravel::Result<
 
     // A failure the CI client sent (its test crashed) has no file: running the test again fixes it, not a retry.
     let id = one.id;
+    let blob = snapshot(&one, "a.png").await?.source_blob;
     db::query!("UPDATE snapshots SET state = 'failed', error = 'boom', source_blob = NULL WHERE build_id = {id}")
         .update()
         .await?;
     retry(&app, &token, &one).await.assert_status(409);
+    db::query!("UPDATE snapshots SET state = 'unchanged', error = NULL, source_blob = {blob} WHERE build_id = {id}")
+        .update()
+        .await?;
 
     let two = run(&app, &token, "c2", Value::Null, &[("a.png", [0, 0, 255])]).await;
     fail(&one, "a.png").await?;
@@ -171,6 +192,17 @@ async fn a_retry_refuses_what_it_cant_help(app: Application) -> laravel::Result<
 
     let other = project_token().await?;
     retry(&app, &other, &two).await.assert_status(404);
+
+    // Approved changes would match their own approval when compared again.
+    let one_id = one.id;
+    db::query!("UPDATE snapshots SET review = 'approved' WHERE build_id = {two_id}").update().await?;
+    let reviewed = retry(&app, &token, &two).await;
+    reviewed.assert_status(409);
+    assert!(reviewed.json()["description"].as_str().unwrap_or_default().contains("approved"), "{}", reviewed.json());
+
+    // A newer build that only follows this one (a rerun of its CI jobs) doesn't stop it: it takes the result along.
+    db::query!("UPDATE builds SET covered_by_build_id = {one_id} WHERE id = {two_id}").update().await?;
+    retry(&app, &token, &one).await.assert_ok();
     Ok(())
 }
 

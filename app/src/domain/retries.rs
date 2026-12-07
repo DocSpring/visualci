@@ -24,8 +24,8 @@ pub(super) fn config_review_key(build_id: i64) -> String {
 
 /// Retry `build`'s failed snapshots: the build goes back to processing and `ProcessBuild` is queued. `Err` says why it
 /// can't be retried: it isn't completed, it shows another build's result, a newer build of its suite is on its branch
-/// (a re-run compares with the branch's current baselines), none of its snapshots failed, it was retried under a minute
-/// ago, or the organization is out of credits.
+/// (a re-run compares with the branch's current baselines), none of its snapshots failed, it has approved changes, it
+/// was retried under a minute ago, or the organization is out of credits.
 ///
 /// # Errors
 /// On a database or queue error.
@@ -45,9 +45,13 @@ pub async fn retry_failed(build: &Build, project: &Project) -> laravel::Result<R
         return Ok(Err(format!("build #{} is {}: a newer build replaced it", build.number, build.review_state)));
     }
     let (project_id, branch, name, mode) = (build.project_id, &build.branch, &build.name, &build.mode);
+    let environment = &build.environment;
+    // A newer build that compared or is comparing; one that only follows this build (a rerun of its CI jobs, which
+    // shows this build's result) takes the retried result with it (`reruns::update_followers`).
     let newer: Option<i32> = db::query!(
         "SELECT MAX(number) FROM builds WHERE project_id = {project_id} AND branch = {branch} AND name = {name} \
-           AND mode = {mode} AND id > {id}"
+           AND mode = {mode} AND environment = {environment} AND id > {id} \
+           AND state IN ('processing', 'completed') AND covered_by_build_id IS DISTINCT FROM {id}"
     )
     .scalar()
     .await?
@@ -66,6 +70,18 @@ pub async fn retry_failed(build: &Build, project: &Project) -> laravel::Result<R
         return Ok(Err(format!(
             "none of build #{}'s snapshots failed in VisualCI: there's nothing to retry (a failure the test sent \
              itself is fixed by running the test again)",
+            build.number
+        )));
+    }
+    // Compared again, an approved change would match its own approval and read as unchanged.
+    let approved: Option<i64> = db::query!(
+        "SELECT id FROM snapshots WHERE build_id = {id} AND review = 'approved' AND platform <> 'visualci' LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    if approved.is_some() {
+        return Ok(Err(format!(
+            "build #{} has approved changes, which a retry would compare again: run the CI job again instead",
             build.number
         )));
     }
@@ -98,6 +114,23 @@ pub async fn retry_failed(build: &Build, project: &Project) -> laravel::Result<R
         if reopened.is_none() {
             return Ok(false);
         }
+        // Groups read from another build when it concluded (`groups::source_unchanged` deleted their rows) are this
+        // build's own rows again, unchanged as they were: the run compares only its own rows, and would take them
+        // for removed. Concluding sources them again.
+        db::query!(
+            "INSERT INTO snapshots (pid, build_id, group_key, name, platform, kind, format, source_fingerprint, \
+               source_blob, render_id, engine, threshold, ignore_anti_aliasing, meta, ignore_rules, environment, \
+               state, base_snapshot_id, created_at, updated_at) \
+             SELECT gen_random_uuid(), g.build_id, s.group_key, s.name, s.platform, s.kind, s.format, \
+               s.source_fingerprint, s.source_blob, s.render_id, s.engine, s.threshold, s.ignore_anti_aliasing, \
+               s.meta, s.ignore_rules, s.environment, 'unchanged', s.id, now(), now() \
+             FROM build_groups g JOIN snapshots s ON s.build_id = g.source_build_id AND s.group_key = g.key \
+             WHERE g.build_id = {id} AND g.source_build_id IS NOT NULL AND s.platform <> 'visualci' \
+             ON CONFLICT (build_id, name, platform) DO NOTHING"
+        )
+        .insert()
+        .await?;
+        db::query!("UPDATE build_groups SET source_build_id = NULL WHERE build_id = {id}").update().await?;
         // A failed render is cached by fingerprint and shared: fresh attempts let this build's run queue it again
         // (`renders::find_or_queue_as`), and the snapshot finds its render anew.
         db::query!(
