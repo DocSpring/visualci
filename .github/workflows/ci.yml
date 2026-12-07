@@ -978,6 +978,13 @@ jobs:
           tags: ghcr.io/docspring/visualci-app:${{ github.sha }}
           cache-from: ${{ env.S3_CACHE }},name=visualci-app
           cache-to: ${{ env.PUSH == 'true' && format('{0},name=visualci-app,mode=max,ignore-error=true', env.S3_CACHE) || '' }}
+      # The image itself, booted as production runs it (production settings, read-only root, its own user): migrate,
+      # serve, and one build through the API worked by its queue:work (scripts/ci/image_smoke.sh). deploy needs this
+      # job, so an image that can't start never deploys. On main the image was pushed, and docker run pulls it.
+      - name: Smoke-test the app image
+        env:
+          IMAGE: ghcr.io/docspring/visualci-app:${{ github.sha }}
+        run: scripts/ci/image_smoke.sh "$IMAGE"
       # The renderer is rebuilt only when its inputs change, so its digest (and the running renderers) stay put
       # through deploys that only touch the app. Rebuilding an unchanged renderer would give a new digest and roll
       # the renderers mid-build for nothing. Its inputs: the workspace crates it's built from, the toolchain, the
