@@ -40,8 +40,6 @@ pub const MAX_FILES: usize = 1000;
 pub const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
 /// How many times a bundle is unpacked when the store keeps failing part-way, before it fails.
 pub const MAX_ATTEMPTS: i32 = 3;
-/// How many times one file is sent to the store before unpacking stops ([`MAX_ATTEMPTS`] then counts it).
-const PUT_TRIES: u32 = 3;
 /// An uploaded bundle no job has taken after this long is dispatched again (a lost dispatch, or a store that failed
 /// part-way).
 pub const REDISPATCH_AFTER_MINUTES: i32 = 10;
@@ -462,27 +460,11 @@ async fn check_and_store(
     let path = temp.path().to_path_buf();
     let stored_by =
         super::bundle_store::store_files(path, limits, &needed, stored, |sha256, bytes, content_type| async move {
-            put(store, &sha256, bytes, &content_type).await
+            store.put_hashed(&sha256, bytes, &content_type).await
         })
         .await;
     took.store = phase.elapsed();
     stored_by.map_err(Failure::Transient)
-}
-
-/// Send one file to the store, trying [`PUT_TRIES`] times with a pause between.
-async fn put(store: &BlobStore, sha256: &str, bytes: bytes::Bytes, content_type: &str) -> laravel::Result<()> {
-    let mut tries = 0;
-    loop {
-        tries += 1;
-        match store.put_hashed(sha256, bytes.clone(), content_type).await {
-            Ok(()) => return Ok(()),
-            Err(e) if tries >= PUT_TRIES => return Err(e),
-            Err(e) => {
-                tracing::warn!(error = %e, tries, "storing a bundle's file failed; trying again");
-                tokio::time::sleep(std::time::Duration::from_millis(500 * u64::from(tries))).await;
-            }
-        }
-    }
 }
 
 /// Check one entry: a declared hash not seen before, of its declared size, whose bytes hash to it.

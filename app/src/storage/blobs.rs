@@ -36,12 +36,17 @@ enum Checked {
     Wrong,
 }
 
+/// A write under way, its answer shared with every caller writing the same blob.
+type Writing = std::sync::Arc<tokio::sync::OnceCell<std::result::Result<(), String>>>;
+
 #[derive(Clone)]
 pub struct BlobStore {
     bucket: Bucket,
     public_bucket: Bucket,
     credentials: Credentials,
     http: reqwest::Client,
+    /// The blobs being written, by hash: shared by the store's clones ([`Self::put_hashed`]).
+    writing: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Writing>>>,
 }
 
 pub fn key(sha256: &str) -> Result<String> {
@@ -75,6 +80,7 @@ impl BlobStore {
                 .timeout(Duration::from_secs(120))
                 .build()
                 .map_err(|e| error(e.to_string()))?,
+            writing: std::sync::Arc::default(),
         })
     }
 
@@ -100,7 +106,7 @@ impl BlobStore {
     /// When the store can't be reached.
     pub async fn exists(&self, sha256: &str) -> Result<bool> {
         let url = self.bucket.head_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
-        let response = self.http.head(url).send().await.map_err(|e| error(e.to_string()))?;
+        let response = super::retry::send(|| self.http.head(url.clone())).await.map_err(|e| error(e.to_string()))?;
         Ok(response.status().is_success())
     }
 
@@ -111,7 +117,7 @@ impl BlobStore {
     /// When the blob is missing, doesn't match its hash, or the store can't be reached.
     pub async fn get(&self, sha256: &str) -> Result<Vec<u8>> {
         let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
-        let response = self.http.get(url).send().await.map_err(|e| error(e.to_string()))?;
+        let response = super::retry::send(|| self.http.get(url.clone())).await.map_err(|e| error(e.to_string()))?;
         if !response.status().is_success() {
             return Err(error(format!("blob {sha256}: HTTP {}", response.status())));
         }
@@ -119,7 +125,10 @@ impl BlobStore {
             return Err(error(format!("blob {sha256}: larger than {MAX_BLOB_BYTES} bytes")));
         }
         let mut response = response;
-        let mut bytes = Vec::new();
+        // Sized from the store's Content-Length (checked above), not grown by doubling: a 64 MiB file held in 64 MiB,
+        // not briefly 128 (sc-10076).
+        let size = response.content_length().unwrap_or(0);
+        let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
         while let Some(chunk) = response.chunk().await.map_err(|e| error(e.to_string()))? {
             if bytes.len() + chunk.len() > MAX_BLOB_BYTES as usize {
                 return Err(error(format!("blob {sha256}: larger than {MAX_BLOB_BYTES} bytes")));
@@ -167,7 +176,7 @@ impl BlobStore {
     async fn check_object(&self, key: &str, sha256: &str) -> Result<Checked> {
         use sha2::Digest;
         let url = self.bucket.get_object(Some(&self.credentials), key).sign(URL_TTL);
-        let mut response = self.http.get(url).send().await.map_err(|e| error(e.to_string()))?;
+        let mut response = super::retry::send(|| self.http.get(url.clone())).await.map_err(|e| error(e.to_string()))?;
         if response.status().as_u16() == 404 {
             return Ok(Checked::Missing);
         }
@@ -213,19 +222,39 @@ impl BlobStore {
     /// # Errors
     /// When the store can't be reached or refuses.
     pub async fn put_hashed(&self, sha256: &str, bytes: bytes::Bytes, content_type: &str) -> Result<()> {
-        let url = self.bucket.put_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
-        let response = self
-            .http
-            .put(url)
-            .header("content-type", content_type)
-            .body(bytes)
-            .send()
+        // Identical bytes share a key (the same diff overlay in many snapshots), and R2 limits writes to one key: a
+        // blob already being written isn't written again at the same time, its caller waits for that write's answer.
+        let cell = self.writing().entry(sha256.to_string()).or_default().clone();
+        let answer = cell
+            .get_or_init(|| async {
+                // Out of the map when the write ends, or its caller drops it: a caller after that writes again.
+                let _done = Done { store: self, sha256, cell: &cell };
+                self.write(sha256, bytes, content_type).await.map_err(|e| e.to_string())
+            })
             .await
-            .map_err(|e| error(e.to_string()))?;
-        if !response.status().is_success() {
-            return Err(error(format!("storing blob {sha256}: HTTP {}", response.status())));
+            .clone();
+        answer.map_err(error)
+    }
+
+    fn writing(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Writing>> {
+        self.writing.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Write a blob, tried again while the store is busy ([`super::retry`]).
+    async fn write(&self, sha256: &str, bytes: bytes::Bytes, content_type: &str) -> Result<()> {
+        let url = self.bucket.put_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
+        let response =
+            super::retry::send(|| self.http.put(url.clone()).header("content-type", content_type).body(bytes.clone()))
+                .await
+                .map_err(|e| error(e.to_string()))?;
+        let status = response.status();
+        // Another process's write of the same blob can keep this one refused: fine when the blob is there and its bytes
+        // hash to its name (bytes that don't, put under the hash through an upload URL, are deleted).
+        if status.is_success() || ((status == 429 || status == 503) && matches!(self.verify(sha256).await, Ok(Some(_))))
+        {
+            return Ok(());
         }
-        Ok(())
+        Err(error(format!("storing blob {sha256}: HTTP {status}")))
     }
 
     /// Delete the blob from the store. Deleting one that isn't there succeeds.
@@ -234,7 +263,7 @@ impl BlobStore {
     /// When the store can't be reached or refuses.
     pub async fn delete(&self, sha256: &str) -> Result<()> {
         let url = self.bucket.delete_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
-        let response = self.http.delete(url).send().await.map_err(|e| error(e.to_string()))?;
+        let response = super::retry::send(|| self.http.delete(url.clone())).await.map_err(|e| error(e.to_string()))?;
         let status = response.status();
         if status.is_success() || status.as_u16() == 404 {
             Ok(())
@@ -254,7 +283,7 @@ impl BlobStore {
     /// When the store can't be reached or refuses.
     pub async fn object_size(&self, key: &str) -> Result<Option<u64>> {
         let url = self.bucket.head_object(Some(&self.credentials), key).sign(URL_TTL);
-        let response = self.http.head(url).send().await.map_err(|e| error(e.to_string()))?;
+        let response = super::retry::send(|| self.http.head(url.clone())).await.map_err(|e| error(e.to_string()))?;
         if response.status().as_u16() == 404 {
             return Ok(None);
         }
@@ -274,7 +303,7 @@ impl BlobStore {
     pub async fn copy_object_to(&self, key: &str, file: &mut tokio::fs::File, max: u64) -> Result<Option<u64>> {
         use tokio::io::AsyncWriteExt;
         let url = self.bucket.get_object(Some(&self.credentials), key).sign(URL_TTL);
-        let mut response = self.http.get(url).send().await.map_err(|e| error(e.to_string()))?;
+        let mut response = super::retry::send(|| self.http.get(url.clone())).await.map_err(|e| error(e.to_string()))?;
         if response.status().as_u16() == 404 {
             return Ok(None);
         }
@@ -302,7 +331,7 @@ impl BlobStore {
     /// When the store can't be reached or refuses.
     pub async fn delete_object(&self, key: &str) -> Result<()> {
         let url = self.bucket.delete_object(Some(&self.credentials), key).sign(URL_TTL);
-        let response = self.http.delete(url).send().await.map_err(|e| error(e.to_string()))?;
+        let response = super::retry::send(|| self.http.delete(url.clone())).await.map_err(|e| error(e.to_string()))?;
         let status = response.status();
         if status.is_success() || status.as_u16() == 404 {
             Ok(())
@@ -317,8 +346,9 @@ impl BlobStore {
     /// When the store can't be reached or refuses.
     pub async fn start_multipart(&self, key: &str, content_type: &str) -> Result<Multipart> {
         let url = self.bucket.create_multipart_upload(Some(&self.credentials), key).sign(URL_TTL);
-        let response =
-            self.http.post(url).header("content-type", content_type).send().await.map_err(|e| error(e.to_string()))?;
+        let response = super::retry::send(|| self.http.post(url.clone()).header("content-type", content_type))
+            .await
+            .map_err(|e| error(e.to_string()))?;
         if !response.status().is_success() {
             return Err(error(format!("starting upload of {key}: HTTP {}", response.status())));
         }
@@ -339,6 +369,7 @@ impl BlobStore {
     /// When the store can't be reached.
     pub async fn ensure_bucket(&self) -> Result<()> {
         let url = self.bucket.create_bucket(&self.credentials).sign(URL_TTL);
+        // Not tried again (development and tests only): a store that isn't up fails at once.
         let response = self.http.put(url).send().await.map_err(|e| error(e.to_string()))?;
         let status = response.status();
         if !(status.is_success() || status.as_u16() == 409) {
@@ -386,7 +417,10 @@ impl Multipart {
             .bucket
             .upload_part(Some(&self.store.credentials), &self.key, number, &self.upload_id)
             .sign(URL_TTL);
-        let response = self.store.http.put(url).body(bytes).send().await.map_err(|e| error(e.to_string()))?;
+        let bytes = bytes::Bytes::from(bytes);
+        let response = super::retry::send(|| self.store.http.put(url.clone()).body(bytes.clone()))
+            .await
+            .map_err(|e| error(e.to_string()))?;
         if !response.status().is_success() {
             return Err(error(format!("uploading part {number} of {}: HTTP {}", self.key, response.status())));
         }
@@ -412,8 +446,12 @@ impl Multipart {
         );
         let url = action.sign(URL_TTL);
         let body = action.body();
-        let response = self.store.http.post(url).body(body).send().await.map_err(|e| error(e.to_string()))?;
-        if !response.status().is_success() {
+        let response = super::retry::send(|| self.store.http.post(url.clone()).body(body.clone()))
+            .await
+            .map_err(|e| error(e.to_string()))?;
+        // A retried completion whose first try finished the upload (its answer lost) finds no upload: the object's there.
+        let done = response.status().as_u16() == 404 && self.store.object_size(&self.key).await?.is_some();
+        if !(response.status().is_success() || done) {
             return Err(error(format!("finishing upload of {}: HTTP {}", self.key, response.status())));
         }
         Ok(())
@@ -426,8 +464,24 @@ impl Multipart {
             .bucket
             .abort_multipart_upload(Some(&self.store.credentials), &self.key, &self.upload_id)
             .sign(URL_TTL);
-        if let Err(e) = self.store.http.delete(url).send().await {
+        if let Err(e) = super::retry::send(|| self.store.http.delete(url.clone())).await {
             tracing::warn!(key = %self.key, error = %e, "aborting a multipart upload failed");
+        }
+    }
+}
+
+/// A write under way ([`BlobStore::put_hashed`]): dropped, it takes its blob out of the store's map.
+struct Done<'a> {
+    store: &'a BlobStore,
+    sha256: &'a str,
+    cell: &'a Writing,
+}
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        let mut writing = self.store.writing();
+        if writing.get(self.sha256).is_some_and(|c| std::sync::Arc::ptr_eq(c, self.cell)) {
+            writing.remove(self.sha256);
         }
     }
 }

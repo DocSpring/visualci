@@ -53,6 +53,10 @@ name = "comment_images_memory"
 path = "tests/comment_images_memory.rs"
 
 [[test]]
+name = "blob_get_memory"
+path = "tests/blob_get_memory.rs"
+
+[[test]]
 name = "bundle_store_memory"
 path = "tests/bundle_store_memory.rs"
 
