@@ -203,17 +203,14 @@ async fn within(
     // A call that finishes after its answer was sent logs its error itself: nobody else sees it. The slot is freed
     // when the call ends or is stopped, not when the answer is sent.
     let tool = name.to_owned();
-    let slot = std::sync::Arc::new(slot);
-    let call = HELD_SLOT
-        .scope(slot.clone(), async move {
-            let _slot = slot;
-            let result = call.await;
-            if let Err(e) = &result {
-                tracing::warn!(tool, error = %e.message, "an MCP tool call failed");
-            }
-            result
-        })
-        .instrument(tracing::Span::current());
+    let call = crate::held_slot::scope(slot, async move {
+        let result = call.await;
+        if let Err(e) = &result {
+            tracing::warn!(tool, error = %e.message, "an MCP tool call failed");
+        }
+        result
+    })
+    .instrument(tracing::Span::current());
     let mut task = tokio::spawn(call);
     match tokio::time::timeout(limit, &mut task).await {
         Ok(Ok(result)) => return result,
@@ -245,19 +242,6 @@ async fn within(
         }
     };
     Ok(rmcp::model::CallToolResponse::Complete(tool_error(message)))
-}
-
-tokio::task_local! {
-    /// The slot of the MCP tool call this task runs, for [`slot_for_blocking`].
-    static HELD_SLOT: std::sync::Arc<tokio::sync::OwnedSemaphorePermit>;
-}
-
-/// The running MCP tool call's slot, if this is one, to move into a `spawn_blocking` closure: stopping the call at its
-/// deadline can't stop work already on a blocking thread (a decode, a diff), so the closure holds the slot until that
-/// work really ends, and the slots go on bounding what runs at once. Outside a tool call (a job, the API), `None`.
-#[must_use]
-pub fn slot_for_blocking() -> Option<std::sync::Arc<tokio::sync::OwnedSemaphorePermit>> {
-    HELD_SLOT.try_with(std::sync::Arc::clone).ok()
 }
 
 /// MCP tool calls answered "busy" because every slot was taken: `visualci_mcp_tool_busy_total` in the metrics.
@@ -2934,7 +2918,7 @@ mod deadline_tests {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_time().build().expect("a runtime");
         let (error, _) = text(rt.block_on(async {
             let call = async {
-                let held = slot_for_blocking();
+                let held = crate::held_slot::for_blocking();
                 assert!(held.is_some(), "a tool call has a slot to hand on");
                 tokio::task::spawn_blocking(move || {
                     let _held = held;
@@ -2950,7 +2934,7 @@ mod deadline_tests {
         assert_eq!(pool.available_permits(), 0, "the blocking work still holds the slot");
         std::thread::sleep(std::time::Duration::from_millis(900));
         assert_eq!(pool.available_permits(), 1, "freed when the blocking work ended");
-        assert!(slot_for_blocking().is_none(), "no slot outside a tool call");
+        assert!(crate::held_slot::for_blocking().is_none(), "no slot outside a tool call");
         rt.shutdown_background();
     }
 

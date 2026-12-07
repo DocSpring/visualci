@@ -122,8 +122,8 @@ async fn covered(images: &mut Images<'_>, ours: &PageChange, theirs: &PageChange
         let (Some(a), Some(b)) = (images.get(a).await, images.get(b).await) else { return false };
         let regions = ours.regions.clone();
         // Decoding is CPU-bound: off the runtime's threads.
-        // An MCP call's slot goes with the work (crate::mcp::slot_for_blocking).
-        let held = crate::mcp::slot_for_blocking();
+        // The request's slot goes with the work (crate::held_slot).
+        let held = crate::held_slot::for_blocking();
         let same = tokio::task::spawn_blocking(move || {
             let _held = held;
             same_in_files(&a, &b, &regions)
