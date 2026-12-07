@@ -19,7 +19,7 @@ export function SiteFooter() {
       title: 'Docs',
       links: [
         { label: 'Quick start', href: siteUrl('/docs/quick-start/') },
-        { label: 'CI providers', href: siteUrl('/docs/ci/other/') },
+        { label: 'CI providers', href: siteUrl('/docs/ci/') },
         { label: 'Snapshot tests', href: siteUrl('/docs/snapshots/jest/') },
         { label: 'Self-hosting', href: siteUrl('/docs/self-hosting/') },
         { label: 'llms.txt', href: siteUrl('/llms.txt') },

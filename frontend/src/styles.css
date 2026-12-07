@@ -3532,6 +3532,7 @@ svg.regions-dim {
   gap: var(--space-2);
 }
 
+
 .lp-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);

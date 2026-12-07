@@ -8,95 +8,12 @@ import { OpenAppButton, SignIn } from '../components/SignIn'
 import { appUrl, siteUrl } from '../lib/hosts'
 import { useAppSession } from '../lib/appSession'
 import { SiteFooter } from '../components/SiteFooter'
+import { SiteMenu } from '../components/SiteMenu'
 import { AgentPrompt } from '../components/AgentPrompt'
 import { GalleryImage } from '../components/GalleryImage'
 import { GalleryZoom } from '../components/GalleryZoom'
 import { demoUrl } from '../lib/demo'
-
-function Terminal() {
-  return (
-    <figure className="code lp-terminal" aria-label="Example CI run">
-      <div className="code-head">
-        <span>ci.sh</span>
-      </div>
-      <pre>
-        <code>
-          <span className="t-prompt">$ </span>
-          <span className="t-cmd">export VISUALCI_BUILD_ID=$(visualci build create)</span>
-          {'\n'}
-          <span className="t-out">Build #2 for pdf-acceptance: https://app.visualci.com/…/builds/2</span>
-          {'\n'}
-          <span className="t-prompt">$ </span>
-          <span className="t-cmd">visualci upload spec/artifacts/pdfs</span>
-          {'\n'}
-          <span className="t-out">98 snapshots, 1 uploaded</span>
-          {'\n'}
-          <span className="t-prompt">$ </span>
-          <span className="t-cmd">visualci upload --from auto src tests</span>
-          {'\n'}
-          <span className="t-out">412 snapshots, 2 uploaded</span>
-          {'\n'}
-          <span className="t-prompt">$ </span>
-          <span className="t-cmd">visualci build finalize --wait</span>
-          {'\n'}
-          <span className="t-out">Build #2 (pdf-acceptance): completed changes, waiting for review</span>
-          {'\n'}
-          <span className="t-out">  </span>
-          <span className="t-changed">changed </span>
-          <span className="t-out"> language_tests</span>
-          {'\n'}
-          <span className="t-out">  </span>
-          <span className="t-changed">changed </span>
-          <span className="t-out"> invoice_api.json</span>
-          {'\n'}
-          <span className="t-out">https://app.visualci.com/…/builds/2</span>
-        </code>
-      </pre>
-    </figure>
-  )
-}
-
-function AgentSession() {
-  return (
-    <figure className="code lp-terminal" aria-label="Example of a coding agent reviewing a build over MCP">
-      <div className="code-head">
-        <span>Agent session, VisualCI over MCP</span>
-      </div>
-      <pre>
-        <code>
-          <span className="t-prompt">→ </span>
-          <span className="t-cmd">get_build pdf-acceptance #215</span>
-          {'\n'}
-          <span className="t-out">  2 changes: invoice_typical, invoice_api.json</span>
-          {'\n'}
-          <span className="t-prompt">→ </span>
-          <span className="t-cmd">get_snapshot invoice_typical</span>
-          {'\n'}
-          <span className="t-out">  page 1: 2 changed regions, text − Scan to pay</span>
-          {'\n'}
-          <span className="t-note"># The QR code went missing. Restore it, push.</span>
-          {'\n'}
-          <span className="t-prompt">→ </span>
-          <span className="t-cmd">get_snapshot invoice_api.json</span>
-          {'\n'}
-          <span className="t-out">  $.tax_breakdown added</span>
-          {'\n'}
-          <span className="t-note"># Expected: this branch adds tax breakdowns.</span>
-          {'\n'}
-          <span className="t-prompt">→ </span>
-          <span className="t-cmd">review approve invoice_api.json</span>
-          {'\n'}
-          <span className="t-prompt">→ </span>
-          <span className="t-cmd">get_build pdf-acceptance #216</span>
-          {'\n'}
-          <span className="t-out">  </span>
-          <span className="t-ok">unchanged</span>
-          <span className="t-out">, check passed</span>
-        </code>
-      </pre>
-    </figure>
-  )
-}
+import { AgentSession, Terminal } from './LandingSessions'
 
 export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
   // A production build asks the app only whether this browser is signed in (the landing page and docs are a static
@@ -132,6 +49,20 @@ export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
   )
 }
 
+/** The homepage header's links, in the header on wide screens and in the menu on phones. */
+function SiteLinks() {
+  return (
+    <>
+      <a href={siteUrl('/docs/')}>Docs</a>
+      <a href="#agents">Agents</a>
+      <a href="#snapshots">Snapshot tests</a>
+      <a href="#pages">Page diffs</a>
+      <a href="#pricing">Pricing</a>
+      <a href="https://github.com/DocSpring/visualci">GitHub</a>
+    </>
+  )
+}
+
 export function Landing() {
   return (
     <div className="landing">
@@ -139,16 +70,14 @@ export function Landing() {
         <div className="lp-wrap lp-nav-inner">
           <Logo plain />
           <nav className="lp-links" aria-label="Sections">
-            <a href={siteUrl('/docs/')}>Docs</a>
-            <a href="#agents">Agents</a>
-            <a href="#snapshots">Snapshot tests</a>
-            <a href="#pages">Page diffs</a>
-            <a href="#pricing">Pricing</a>
-            <a href="https://github.com/DocSpring/visualci">GitHub</a>
+            <SiteLinks />
           </nav>
           <div className="lp-nav-end">
             <ThemeToggle />
             <SignInButton />
+            <SiteMenu>
+              <SiteLinks />
+            </SiteMenu>
           </div>
         </div>
       </header>
@@ -488,6 +417,9 @@ export function Landing() {
             <div className="lp-stack">
               <h3>Start with your own tests</h3>
               <SignIn />
+              <p>
+                Or read the <a href={siteUrl('/docs/quick-start/')}>quick start</a> first.
+              </p>
             </div>
           </div>
         </section>
