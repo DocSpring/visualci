@@ -32,5 +32,6 @@ while IFS= read -r path; do
   if [ ! -e "$tmp/$path" ]; then
     git rm -q --cached --ignore-unmatch -- "$path"
     rm -f -- "$path"
+    rmdir -p --ignore-fail-on-non-empty -- "$(dirname "$path")" 2>/dev/null || true
   fi
 done <<<"$(comm -13 <(printf '%s\n' "$generated") <(printf '%s\n' "$tracked"))"
