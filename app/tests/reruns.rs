@@ -2,7 +2,7 @@
 //! build of that suite already compared, shows that build's result instead of failing as empty.
 
 use app::domain::builds::EMPTY_BUILD;
-use app::domain::reruns::{behind_warning, covered_warning, twin_warning};
+use app::domain::reruns::{behind_warning, covered_warning, followed_in, twin_warning};
 use app::models::{Build, Organization, Project};
 use app::testing::fixtures;
 use laravel::db;
@@ -1207,4 +1207,14 @@ async fn a_stacked_pull_requests_build_isnt_superseded_by_the_one_on_top(app: Ap
     let (status, conclusion, title) = check(4).await?;
     assert_ne!(conclusion.as_deref(), Some("neutral"), "{status} {title}");
     Ok(())
+}
+
+/// A follower moved on to a superseding build drops the warning naming the build it followed: its page names one.
+#[test]
+fn the_build_a_warning_says_this_build_follows_is_read_from_it() {
+    assert_eq!(followed_in(&twin_warning(5)), Some(5));
+    assert_eq!(followed_in(&covered_warning(12)), Some(12));
+    assert_eq!(followed_in(&behind_warning(7)), Some(7));
+    assert_eq!(followed_in("Build #5 used an old visualci.yml."), None);
+    assert_eq!(followed_in(&format!("{} (again)", twin_warning(5))), None);
 }

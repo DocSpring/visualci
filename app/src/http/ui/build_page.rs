@@ -115,15 +115,12 @@ pub async fn show_build(
                 Some(id) => Build::find(id).await?.filter(|b| b.project_id == project.id),
                 None => None,
             };
+            // Only the warning naming the build it follows now: one naming a build it followed before is stale.
             summary["follows"] = json!(followed.map(|f| {
-                let n = f.number;
-                let why = [
-                    domain::reruns::twin_warning(n),
-                    domain::reruns::covered_warning(n),
-                    domain::reruns::behind_warning(n),
-                ];
-                let note = warnings.iter().position(|w| why.contains(w)).map(|i| warnings.remove(i));
-                json!({ "build": n, "note": note })
+                let (why, rest) = warnings.drain(..).partition(|w| domain::reruns::followed_in(w).is_some());
+                warnings = rest;
+                let note = why.into_iter().find(|w: &String| domain::reruns::followed_in(w) == Some(f.number));
+                json!({ "build": f.number, "note": note })
             }));
             summary["warnings"] = json!(warnings);
             summary["error"] = json!(build.error);

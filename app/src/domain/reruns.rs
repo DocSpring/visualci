@@ -777,10 +777,23 @@ fn with_warning(build: &Build, earlier: &Build, empty: bool) -> serde_json::Valu
     } else {
         behind_warning(number)
     };
+    // One at a time: a build that moves on to a superseding build drops the warning naming the build it followed.
+    warnings.retain(|w| followed_in(w).is_none() || *w == warning);
     if !warnings.contains(&warning) {
         warnings.push(warning);
     }
     serde_json::json!(warnings)
+}
+
+/// The build a warning says this build follows: the number in a [`twin_warning`], [`covered_warning`] or
+/// [`behind_warning`].
+#[must_use]
+pub fn followed_in(warning: &str) -> Option<i32> {
+    warning.match_indices('#').find_map(|(at, _)| {
+        let digits: String = warning[at + 1..].chars().take_while(char::is_ascii_digit).collect();
+        let n = digits.parse().ok()?;
+        [twin_warning(n), covered_warning(n), behind_warning(n)].iter().any(|w| w == warning).then_some(n)
+    })
 }
 
 /// Give the build the earlier build's result: completed, with its conclusion, review state and superseding build (a
