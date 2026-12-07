@@ -73,3 +73,22 @@ async fn rebased(app: Application) -> laravel::Result<()> {
     assert_eq!(changes(&w).await?, ["web/about changed approved"]);
     Ok(())
 }
+
+/// Another branch merged into the pull request is the pull request's change too, approved there or not: merging the
+/// pull request brings it to main. Only main's builds and approvals are the base.
+#[laravel::test]
+async fn another_branch_merged_into_a_pull_request_is_its_change(app: Application) -> laravel::Result<()> {
+    Box::pin(merged_other(app)).await
+}
+
+async fn merged_other(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    w.build_into(&app, "f1", "feature", "main", &["m1", "m0"], &[("web/home", RED), ("web/about", GREEN)]).await;
+    let o1 = w.build(&app, "o1", "other", &["m1", "m0"], &[("web/home", BLUE), ("web/about", RED)]).await;
+    w.approve(o1).await;
+    w.build_into(&app, "f2", "feature", "main", &["f1", "o1", "m1", "m0"], &[("web/home", BLUE), ("web/about", GREEN)])
+        .await;
+    assert_eq!(changes(&w).await?, ["web/about changed pending", "web/home changed approved"]);
+    Ok(())
+}

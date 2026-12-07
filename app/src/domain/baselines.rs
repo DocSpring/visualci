@@ -79,16 +79,17 @@ fn trusted_branches(build: &Build, project: &Project, anchor: Option<&Build>) ->
     out
 }
 
-/// The nearest ancestor commit's approved CI build of this suite, on any branch but `not_branch`. Never the build
-/// itself, nor an empty build that follows another (`domain::reruns`: it holds no snapshots, and the build it follows
-/// is on the same commit).
-async fn nearest_approved(build: &Build, not_branch: &str) -> laravel::Result<Option<Build>> {
+/// The nearest ancestor commit's approved CI build of this suite, on one of `only` (any branch when it's empty). Never
+/// the build itself, nor an empty build that follows another (`domain::reruns`: it holds no snapshots, and the build it
+/// follows is on the same commit).
+async fn nearest_approved(build: &Build, only: &[String]) -> laravel::Result<Option<Build>> {
     let commits = ancestry(build);
     let (project_id, name, id) = (build.project_id, build.name.as_str(), build.id);
+    let (any, only) = (only.is_empty(), if only.is_empty() { vec![String::new()] } else { only.to_vec() });
     let candidates: Vec<Build> = db::query!(
         "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND mode = 'ci' \
            AND state = 'completed' AND id <> {id} AND commit_sha IN ({...commits}) AND covered_by_build_id IS NULL \
-           AND review_state IN ('approved', 'auto_approved') AND branch <> {not_branch} ORDER BY id DESC"
+           AND review_state IN ('approved', 'auto_approved') AND ({any} OR branch IN ({...only})) ORDER BY id DESC"
     )
     .select_as()
     .await?;
@@ -103,7 +104,7 @@ async fn nearest_approved(build: &Build, not_branch: &str) -> laravel::Result<Op
 /// # Errors
 /// On a database error.
 pub async fn anchor(build: &Build, project: &Project) -> laravel::Result<Option<Build>> {
-    if let Some(best) = nearest_approved(build, "").await? {
+    if let Some(best) = nearest_approved(build, &[]).await? {
         return Ok(Some(best));
     }
     let (project_id, name, id) = (build.project_id, build.name.as_str(), build.id);
@@ -277,7 +278,7 @@ pub async fn resolve(
     build: &Build,
     project: &Project,
 ) -> laravel::Result<(HashMap<(String, String), Resolved>, Option<Build>)> {
-    resolve_inner(build, project, false, "").await
+    resolve_inner(build, project, false, &[]).await
 }
 
 /// [`resolve`] as at the build's commit, for a gallery version (`domain::gallery_versions`): only what was approved at
@@ -290,14 +291,14 @@ pub async fn resolve_at_commit(
     build: &Build,
     project: &Project,
 ) -> laravel::Result<(HashMap<(String, String), Resolved>, Option<Build>)> {
-    resolve_inner(build, project, true, "").await
+    resolve_inner(build, project, true, &[]).await
 }
 
 /// What a pull request's build is measured against in its changeset (`domain::changeset`): its base branch as at the
-/// build's commit, where it last forked from or merged in the base branch. [`resolve_at_commit`] with nothing from the
-/// build's own branch: the nearest approved build of another branch in its history (the base branch's, where the pull
-/// request forked or merged it in, or rebased onto it), and the approvals and merges in its history made on other
-/// branches since. `None` when its history has no approved build of another branch.
+/// build's commit, where it last forked from, merged in or rebased onto the base branch. [`resolve_at_commit`] with
+/// only the base branch's (and the default branch's) anchors and approvals, merges into them included: none of its
+/// own, nor of another branch it merged in (that's its change too). `None` when the build is on one of those branches,
+/// or its history has no approved build of them.
 ///
 /// # Errors
 /// On a database error.
@@ -305,19 +306,26 @@ pub async fn resolve_base_side(
     build: &Build,
     project: &Project,
 ) -> laravel::Result<Option<(HashMap<(String, String), Resolved>, Build)>> {
-    let (resolved, anchor) = resolve_inner(build, project, true, &build.branch).await?;
+    let mut only = vec![base_branch(build, project).to_string()];
+    if !only.contains(&project.default_branch) {
+        only.push(project.default_branch.clone());
+    }
+    if only.contains(&build.branch) {
+        return Ok(None);
+    }
+    let (resolved, anchor) = resolve_inner(build, project, true, &only).await?;
     Ok(anchor.map(|a| (resolved, a)))
 }
 
-/// [`resolve`] (as at the build's commit with `at_commit`), leaving out the anchors and approvals of `not_branch`
-/// (none when empty).
+/// [`resolve`] (as at the build's commit with `at_commit`), with only the anchors and approvals of the branches in
+/// `only` (all when it's empty).
 async fn resolve_inner(
     build: &Build,
     project: &Project,
     at_commit: bool,
-    not_branch: &str,
+    only: &[String],
 ) -> laravel::Result<(HashMap<(String, String), Resolved>, Option<Build>)> {
-    let anchor = if at_commit { nearest_approved(build, not_branch).await? } else { anchor(build, project).await? };
+    let anchor = if at_commit { nearest_approved(build, only).await? } else { anchor(build, project).await? };
     let from_anchor = match &anchor {
         Some(a) => effective(a, build, project).await?,
         None => HashMap::new(),
@@ -340,11 +348,13 @@ async fn resolve_inner(
     // other branches.
     let trusted = trusted_branches(build, project, anchor.as_ref());
     let (project_id, build_name, id) = (build.project_id, build.name.as_str(), build.id);
+    let (any_branch, only_branches) =
+        (only.is_empty(), if only.is_empty() { vec![String::new()] } else { only.to_vec() });
     // As at a commit, no row counts for its branch alone.
     let branch = build.branch.as_str();
     let rows: Vec<Baseline> = db::query!(
         "SELECT * FROM baselines WHERE project_id = {project_id} AND build_name = {build_name} AND build_id <> {id} \
-           AND branch <> {not_branch} AND ( \
+           AND ({any_branch} OR branch IN ({...only_branches})) AND ( \
              (approval <> 'merged' AND (build_id > {after} OR commit_sha IN ({...nearer_or_none})) \
                AND ((mode = 'ci' AND commit_sha IN ({...history})) OR (branch = {branch} AND NOT {at_commit}))) \
              OR (approval = 'merged' AND commit_sha IN ({...history})) \

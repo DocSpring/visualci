@@ -1031,13 +1031,19 @@ pub fn git_context(environment: Option<&str>) -> serde_json::Value {
         let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some();
         json!({ "user": env("USER").or_else(|| env("USERNAME")), "machine": machine, "dirty": dirty })
     };
-    let parents: Vec<String> = git(&["rev-list", "--max-count=100", &format!("{commit}^")])
-        .map(|out| out.lines().map(str::to_string).collect())
-        .unwrap_or_default();
+    let parents = parents_of(&commit, git);
     json!({
         "commit": commit, "branch": branch, "pr_number": pr_number, "base_branch": base_branch, "parent_commits": parents,
         "environment": environment, "environment_info": environment_info,
     })
+}
+
+/// A commit's ancestors, the nearest 100, through every parent: a merge commit's history has both lines (a pull
+/// request that merged its base branch in has the base branch's commits, sc-10572). `git` runs git and gives its output.
+fn parents_of(commit: &str, git: impl Fn(&[&str]) -> Option<String>) -> Vec<String> {
+    git(&["rev-list", "--max-count=100", &format!("{commit}^@")])
+        .map(|out| out.lines().map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 /// Files to send, as (snapshot name, path), and files left out, as (path, why).
@@ -1186,6 +1192,42 @@ mod tests {
         let (found, _) = super::collect(&[dir.path().to_path_buf()], "crate\\snapshots\\", false).unwrap();
         let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["crate/snapshots/charts/dark/bar"]);
+    }
+
+    /// A merge commit's history has both its parents' lines: the base branch merged in is in it.
+    #[test]
+    fn a_merge_commits_ancestors_include_both_lines() {
+        let dir = std::env::temp_dir().join(format!("visualci-parents-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| -> Option<String> {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .ok()?;
+            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        };
+        let commit = |message: &str| {
+            git(&["commit", "-q", "--allow-empty", "-m", message]).unwrap();
+            git(&["rev-parse", "HEAD"]).unwrap()
+        };
+        git(&["init", "-q", "-b", "main"]).unwrap();
+        let m1 = commit("m1");
+        git(&["checkout", "-q", "-b", "feature"]).unwrap();
+        let f1 = commit("f1");
+        git(&["checkout", "-q", "main"]).unwrap();
+        let m2 = commit("m2");
+        git(&["checkout", "-q", "feature"]).unwrap();
+        git(&["merge", "-q", "--no-ff", "--no-edit", "main"]).unwrap();
+        let merge = git(&["rev-parse", "HEAD"]).unwrap();
+        let mut parents = super::parents_of(&merge, git);
+        parents.sort();
+        let mut want = vec![m1, f1, m2];
+        want.sort();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(parents, want);
     }
 
     /// A storage server for one test: answers each PUT with the next status in `statuses` (then 200), and counts
