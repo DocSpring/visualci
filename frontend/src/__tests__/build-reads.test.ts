@@ -70,6 +70,17 @@ describe('readBuild', () => {
     }
   })
 
+  it('reads whole next time when a whole read was called off', async () => {
+    const state = { full: true, lastFull: 0 }
+    const off = new AbortController()
+    mockGet.mockImplementationOnce(async () => {
+      off.abort()
+      return data([row('a')])
+    })
+    await readBuild(qc, 'acme', 'web', 1, state, off.signal)
+    expect(state).toEqual({ full: true, lastFull: 0 })
+  })
+
   it('reads whole next time when a whole read fails', async () => {
     const state = { full: true, lastFull: 0 }
     mockGet.mockRejectedValueOnce(new Error('offline'))

@@ -143,6 +143,15 @@ async fn a_read_since_the_last_one_reads_only_the_changed_snapshots(app: Applica
     let odd = app.get(format!("{page}?since=yesterday")).acting_as(&ada).await;
     odd.assert_ok();
     assert_eq!(odd.json()["snapshots"].as_array().map(Vec::len), Some(2_000));
+    // And a build that's done, which concluding may have moved into groups read from earlier builds.
+    db::query!("DELETE FROM build_groups WHERE build_id = {build_id}").delete().await?;
+    let still = app.get(&since).acting_as(&ada).await;
+    assert_eq!(still.json()["partial"], true, "processing, no new group: partial again");
+    db::query!("UPDATE builds SET state = 'completed' WHERE id = {build_id}").update().await?;
+    let done = app.get(&since).acting_as(&ada).await;
+    done.assert_ok();
+    assert!(done.json().get("partial").is_none(), "a finished build is read whole");
+    assert_eq!(done.json()["snapshots"].as_array().map(Vec::len), Some(2_000));
     Ok(())
 }
 

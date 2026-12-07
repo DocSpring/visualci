@@ -26,8 +26,11 @@ pub struct BuildQuery {
     since: Option<String>,
 }
 
-/// How far before the oldest open transaction's start a read's cursor goes. A write stamps `updated_at` with its
-/// transaction's start, and commits later: the cursor must come before any write this read can't see yet.
+/// How far before the oldest open transaction's start a read's cursor goes. A raw write stamps `updated_at` with its
+/// transaction's start, and commits later: the cursor must come before any write this read can't see yet. A model
+/// write stamps it with the app's clock before it has a connection, so a pod's clock running behind the database's, or
+/// a long wait for a connection, can stamp a row before the cursor: the page's full read every minute while the build
+/// processes, and once it's done, puts such a row right.
 const CURSOR_MARGIN_SECONDS: i32 = 5;
 
 /// Where the next read starts: the database's clock, or the start of the oldest transaction still open (a row it
@@ -61,7 +64,8 @@ async fn partial_ok(build_id: i64, since: Timestamp) -> Result<bool> {
 }
 
 /// `GET …/builds/{number}`: the build, its snapshots in review order (the largest change first, then added, removed
-/// and the rest) with their hints, and its reviews. With `since` (an earlier read's `read_at`), only the snapshots
+/// and the rest) with their hints, and its reviews. With `since` (an earlier read's `read_at`), while the build
+/// processes, only the snapshots
 /// that changed since then, marked `partial`, with `count`, how many the build has, so the page can tell when its
 /// merged list is missing some (or has some too many) and read it all again. Every read returns `read_at`, the next
 /// read's `since`.
@@ -77,8 +81,12 @@ pub async fn show_build(
             let (project, member, role) = (&viewer.project, viewer.member, viewer.role);
             let build = build_by_number(project, number).await?;
             let read_at = read_cursor().await?;
+            // A build that's done is read whole: concluding moves rows into groups read from earlier builds
+            // (`groups::source_unchanged`, whose rows keep their own older `updated_at`), and the page's last read of
+            // it should hold every hint fresh.
+            let processing = matches!(build.state.as_str(), "receiving" | "processing");
             let since = match q.since.as_deref().and_then(|t| t.parse::<Timestamp>().ok()) {
-                Some(t) if partial_ok(build.id, t).await? => Some(t),
+                Some(t) if processing && partial_ok(build.id, t).await? => Some(t),
                 _ => None,
             };
             let (mut list, sizes) = if let Some(since) = since {

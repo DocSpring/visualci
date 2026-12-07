@@ -22,7 +22,8 @@ export function mergeRows(prev: SnapshotRow[], next: SnapshotRow[]): SnapshotRow
 /**
  * Read a build for its page. While it processes, the page reads again on every change, so after a full read it asks
  * only for the snapshots that changed since (`?since=`, the last read's `read_at`; sc-10101) and merges them in. It
- * reads everything when `full` says so (the first read, the stream opening again), once the build is done, every
+ * reads everything when `full` says so (the first read, the stream opening again, a whole read called off), once the
+ * build is done (the server reads a finished build whole too), every
  * {@link FULL_READ_EVERY}, and when the merged list's length isn't the build's count (a snapshot came or went).
  */
 export async function readBuild(
@@ -31,12 +32,15 @@ export async function readBuild(
   project: string,
   n: number,
   state: { full: boolean; lastFull: number },
+  signal?: AbortSignal,
 ): Promise<BuildData> {
   const path = buildPath(org, project, n)
   const prev = qc.getQueryData<BuildData>(keys.build(org, project, n))
   const readAll = async () => {
     const data = await get<BuildData>(path)
-    state.lastFull = Date.now()
+    // A read that was called off (a newer one took its place) never reaches the page: the next one is whole.
+    if (signal?.aborted) state.full = true
+    else state.lastFull = Date.now()
     return data
   }
   if (
@@ -75,7 +79,7 @@ export function useBuild(org: string, project: string, n: number) {
   )
   return useQuery({
     queryKey: keys.build(org, project, n),
-    queryFn: () => readBuild(qc, org, project, n, state.current),
+    queryFn: ({ signal }) => readBuild(qc, org, project, n, state.current, signal),
     staleTime: 30_000,
     refetchInterval: (q) => (live(q.state.data?.build.state) ? (streaming ? STREAM_BACKSTOP : 3000) : IMAGE_URL_TTL),
   })
