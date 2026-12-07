@@ -1,0 +1,1 @@
+A pull request's changes no longer count the default branch's own changes it took in, by merging the default branch in or rebasing onto it: they're measured against the default branch as it was where the pull request last took it in.

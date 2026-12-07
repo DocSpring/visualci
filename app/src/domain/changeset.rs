@@ -1,8 +1,9 @@
-//! "This PR vs base": everything a pull request (or branch) changes, across all of its builds, against the baseline
-//! it forked from. A per-build diff loses things: a snapshot removed and approved in build 2 looks unchanged by build 5,
-//! because build 5 compares with build 2's approvals. Here the base is fixed (what the PR's first build of each suite
-//! compared with) and the head is the newest build, so in-PR approvals don't hide anything, and the answer stays the
-//! same after the merge.
+//! "This PR vs base": everything a pull request (or branch) changes, across all of its builds, against its base
+//! branch. A per-build diff loses things: a snapshot removed and approved in build 2 looks unchanged by build 5,
+//! because build 5 compares with build 2's approvals. Here the base is the base branch as at the newest build's commit,
+//! nothing of the pull request's own approvals in it ([`baselines::resolve_base_side`]), and the head is the newest
+//! build, so in-PR approvals don't hide anything, the base branch's changes it merged in or rebased onto aren't
+//! counted as its own (sc-10572), and the answer stays the same after the merge.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -239,8 +240,13 @@ pub async fn changeset(project: &Project, target: &Target) -> laravel::Result<Ve
     let mut out = Vec::new();
     for (name, list) in by_suite {
         let (Some(first), Some(head)) = (list.first(), list.last()) else { continue };
-        // The base: what the first build compared each snapshot with, at the fork point.
-        let (base, anchor) = baselines::resolve(first, project).await?;
+        // The base: the base branch as at the newest build's commit (sc-10572), where the pull request forked, last
+        // merged the base branch in or rebased onto it, so the base branch's own changes it took in aren't its own.
+        // Without an approved base-branch build in its history, what the first build compared with.
+        let (base, anchor) = match baselines::resolve_base_side(head, project).await? {
+            Some((base, anchor)) => (base, Some(anchor)),
+            None => baselines::resolve(first, project).await?,
+        };
         let base: HashMap<(String, String), Snapshot> = base
             .into_iter()
             .filter(|(_, r)| r.snapshot.platform != CONFIG_PLATFORM)

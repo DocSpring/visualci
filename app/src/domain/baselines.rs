@@ -31,6 +31,9 @@ use super::environments::{SHARED, search_order};
 use super::snapshots::is_config_item;
 use crate::models::{Baseline, Build, Project, Snapshot};
 
+mod elsewhere;
+pub use elsewhere::{ApprovedElsewhere, approved_elsewhere};
+
 /// A snapshot's baseline: the snapshot to compare with, and the approval row it came from (`None` when it came from the
 /// anchor build).
 #[derive(Clone, Debug)]
@@ -76,15 +79,16 @@ fn trusted_branches(build: &Build, project: &Project, anchor: Option<&Build>) ->
     out
 }
 
-/// The nearest ancestor commit's approved CI build of this suite. Never the build itself, nor an empty build that
-/// follows another (`domain::reruns`: it holds no snapshots, and the build it follows is on the same commit).
-async fn nearest_approved(build: &Build) -> laravel::Result<Option<Build>> {
+/// The nearest ancestor commit's approved CI build of this suite, on any branch but `not_branch`. Never the build
+/// itself, nor an empty build that follows another (`domain::reruns`: it holds no snapshots, and the build it follows
+/// is on the same commit).
+async fn nearest_approved(build: &Build, not_branch: &str) -> laravel::Result<Option<Build>> {
     let commits = ancestry(build);
     let (project_id, name, id) = (build.project_id, build.name.as_str(), build.id);
     let candidates: Vec<Build> = db::query!(
         "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND mode = 'ci' \
            AND state = 'completed' AND id <> {id} AND commit_sha IN ({...commits}) AND covered_by_build_id IS NULL \
-           AND review_state IN ('approved', 'auto_approved') ORDER BY id DESC"
+           AND review_state IN ('approved', 'auto_approved') AND branch <> {not_branch} ORDER BY id DESC"
     )
     .select_as()
     .await?;
@@ -99,7 +103,7 @@ async fn nearest_approved(build: &Build) -> laravel::Result<Option<Build>> {
 /// # Errors
 /// On a database error.
 pub async fn anchor(build: &Build, project: &Project) -> laravel::Result<Option<Build>> {
-    if let Some(best) = nearest_approved(build).await? {
+    if let Some(best) = nearest_approved(build, "").await? {
         return Ok(Some(best));
     }
     let (project_id, name, id) = (build.project_id, build.name.as_str(), build.id);
@@ -273,7 +277,7 @@ pub async fn resolve(
     build: &Build,
     project: &Project,
 ) -> laravel::Result<(HashMap<(String, String), Resolved>, Option<Build>)> {
-    resolve_inner(build, project, false).await
+    resolve_inner(build, project, false, "").await
 }
 
 /// [`resolve`] as at the build's commit, for a gallery version (`domain::gallery_versions`): only what was approved at
@@ -286,15 +290,34 @@ pub async fn resolve_at_commit(
     build: &Build,
     project: &Project,
 ) -> laravel::Result<(HashMap<(String, String), Resolved>, Option<Build>)> {
-    resolve_inner(build, project, true).await
+    resolve_inner(build, project, true, "").await
 }
 
+/// What a pull request's build is measured against in its changeset (`domain::changeset`): its base branch as at the
+/// build's commit, where it last forked from or merged in the base branch. [`resolve_at_commit`] with nothing from the
+/// build's own branch: the nearest approved build of another branch in its history (the base branch's, where the pull
+/// request forked or merged it in, or rebased onto it), and the approvals and merges in its history made on other
+/// branches since. `None` when its history has no approved build of another branch.
+///
+/// # Errors
+/// On a database error.
+pub async fn resolve_base_side(
+    build: &Build,
+    project: &Project,
+) -> laravel::Result<Option<(HashMap<(String, String), Resolved>, Build)>> {
+    let (resolved, anchor) = resolve_inner(build, project, true, &build.branch).await?;
+    Ok(anchor.map(|a| (resolved, a)))
+}
+
+/// [`resolve`] (as at the build's commit with `at_commit`), leaving out the anchors and approvals of `not_branch`
+/// (none when empty).
 async fn resolve_inner(
     build: &Build,
     project: &Project,
     at_commit: bool,
+    not_branch: &str,
 ) -> laravel::Result<(HashMap<(String, String), Resolved>, Option<Build>)> {
-    let anchor = if at_commit { nearest_approved(build).await? } else { anchor(build, project).await? };
+    let anchor = if at_commit { nearest_approved(build, not_branch).await? } else { anchor(build, project).await? };
     let from_anchor = match &anchor {
         Some(a) => effective(a, build, project).await?,
         None => HashMap::new(),
@@ -321,7 +344,7 @@ async fn resolve_inner(
     let branch = build.branch.as_str();
     let rows: Vec<Baseline> = db::query!(
         "SELECT * FROM baselines WHERE project_id = {project_id} AND build_name = {build_name} AND build_id <> {id} \
-           AND ( \
+           AND branch <> {not_branch} AND ( \
              (approval <> 'merged' AND (build_id > {after} OR commit_sha IN ({...nearer_or_none})) \
                AND ((mode = 'ci' AND commit_sha IN ({...history})) OR (branch = {branch} AND NOT {at_commit}))) \
              OR (approval = 'merged' AND commit_sha IN ({...history})) \
@@ -688,86 +711,6 @@ pub async fn local_notes(ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
         }
         note.push_str(&format!(" ({env})"));
         out.insert(id, note);
-    }
-    Ok(out)
-}
-
-/// Where a snapshot's new version was already approved: the same name and platform, the same content (its
-/// fingerprint), approved in a review in another build of the suite, on another branch or on this one (an earlier run
-/// before a rebase), and not rejected since in a later build of that branch. A hint for the reviewer: it approves
-/// nothing. On its own branch a CI build carries such an approval itself when the reviewer saw exactly that change
-/// (`super::carried_approvals`); the hint covers the rest.
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
-pub struct ApprovedElsewhere {
-    pub branch: String,
-    pub pr_number: Option<i32>,
-    /// The build it was approved in, and the snapshot there.
-    pub build: i32,
-    pub snapshot_id: laravel::str::Uuid,
-    /// Who approved it ("Claude Code for Ada Lovelace").
-    pub approved_by: Option<String>,
-    pub approved_at: String,
-}
-
-/// For a build's changed and added snapshots, and those that passed by matching an approval elsewhere, the newest
-/// matching approval in another build of the suite (any branch, this one included), by snapshot id. Changes are always
-/// the build's own rows.
-///
-/// # Errors
-/// On a database error.
-pub async fn approved_elsewhere(build_id: i64) -> laravel::Result<HashMap<i64, ApprovedElsewhere>> {
-    let rows = db::query!(
-        "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, bl.branch, b2.pr_number, b2.number, s2.pid AS other, \
-           u.name AS approver, r.source, r.client_name, r.agent, r.token_name, bl.created_at \
-         FROM snapshots s \
-         JOIN builds b ON b.id = s.build_id \
-         JOIN baselines bl ON bl.project_id = b.project_id AND bl.build_name = b.name AND bl.name = s.name \
-           AND bl.platform = s.platform \
-           AND bl.approval = 'review' AND bl.build_id <> b.id AND bl.snapshot_id IS NOT NULL \
-         JOIN snapshots s2 ON s2.id = bl.snapshot_id AND s2.source_fingerprint = s.source_fingerprint \
-           AND s.source_fingerprint <> '' \
-         JOIN builds b2 ON b2.id = bl.build_id \
-         LEFT JOIN users u ON u.id = bl.approved_by \
-         LEFT JOIN reviews r ON r.id = bl.review_id \
-         WHERE s.build_id = {build_id} AND (s.state IN ('changed', 'added') \
-           OR EXISTS (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id AND p.state = 'variant')) \
-           AND NOT EXISTS ( \
-             SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
-               JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
-                 AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
-             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = bl.branch \
-               AND s3.name = s.name AND s3.platform = s.platform \
-               AND s3.source_fingerprint = s.source_fingerprint AND s3.review = 'rejected' \
-               AND r3.created_at > bl.created_at) \
-         ORDER BY s.id, bl.created_at DESC"
-    )
-    .select()
-    .await?;
-    let mut out = HashMap::new();
-    for r in rows {
-        let at: laravel::time::Timestamp = r.try_get("created_at")?;
-        let person: Option<String> = r.try_get("approver")?;
-        let approved_by = match r.try_get::<Option<String>>("source")? {
-            Some(source) => Some(super::reviews::by(
-                &source,
-                r.try_get::<Option<String>>("client_name")?.as_deref(),
-                r.try_get::<Option<String>>("agent")?.as_deref(),
-                r.try_get::<Option<String>>("token_name")?.as_deref(),
-                person.as_deref(),
-            )),
-            None => person,
-        };
-        out.insert(
-            r.try_get::<i64>("snapshot_id")?,
-            ApprovedElsewhere {
-                branch: r.try_get("branch")?,
-                pr_number: r.try_get("pr_number")?,
-                build: r.try_get("number")?,
-                snapshot_id: r.try_get("other")?,
-                approved_by,
-                approved_at: at.to_string(),
-            },
-        );
     }
     Ok(out)
 }
