@@ -1,9 +1,9 @@
 ---
 title: Your Sentry error says the job timed out, but not which job
 description: A background job in our Rust server timed out in production, and Sentry got one line and a source location. The job's name and ID were on a tracing span, and Sentry's tracing layer dropped them because we don't sample traces. How we found the job without Sentry, why the fields vanished, and the fix for both the report and the job.
-date: 2026-12-10T12:00:00+13:00
+date: 2026-12-07T17:00:00+13:00
 author: Nathan Broadbent
-draft: true
+draft: false
 ---
 
 On 5 December this reached Sentry from one of VisualCI's queue workers:
