@@ -101,7 +101,7 @@ async fn same_as_base(
             let unchanged = step.unchanged && step.variants.iter().all(|page| known.is_some_and(|k| k.contains(page)));
             let met =
                 chains.get(&key).is_some_and(|(ids, prints)| ids.contains(&id) || prints.contains(&step.fingerprint));
-            if hop > 0 && (id == b.id || step.fingerprint == b.source_fingerprint || met) {
+            if met || hop > 0 && (id == b.id || step.fingerprint == b.source_fingerprint) {
                 same.insert(key);
             } else if unchanged && let Some(up) = &step.up {
                 further.push((key, *up));

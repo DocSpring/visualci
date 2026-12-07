@@ -1038,12 +1038,38 @@ pub fn git_context(environment: Option<&str>) -> serde_json::Value {
     })
 }
 
-/// A commit's ancestors, the nearest 100, through every parent: a merge commit's history has both lines (a pull
-/// request that merged its base branch in has the base branch's commits, sc-10572). `git` runs git and gives its output.
+/// A commit's ancestors, the nearest 100, nearest first, through every parent: a merge commit's history has both lines
+/// (a pull request that merged its base branch in has the base branch's commits, sc-10572). Nearest by the number of
+/// steps back, the first parent's first at each step, not by date as `git rev-list` sorts: the server takes the first
+/// approved build in this list as the build's baseline, so after merging main in, the pull request's own approved
+/// commit (one step back) stays ahead of main's newer one (one step back on the second line). `git` runs git and gives
+/// its output.
 fn parents_of(commit: &str, git: impl Fn(&[&str]) -> Option<String>) -> Vec<String> {
-    git(&["rev-list", "--max-count=100", &format!("{commit}^@")])
-        .map(|out| out.lines().map(str::to_string).collect())
-        .unwrap_or_default()
+    const MOST: usize = 100;
+    // The newest 400 commits of its history with their parents: enough for the nearest 100 on most histories.
+    let Some(out) = git(&["rev-list", "--parents", "--max-count=400", commit]) else { return Vec::new() };
+    let graph: std::collections::HashMap<&str, Vec<&str>> = out
+        .lines()
+        .filter_map(|line| {
+            let mut ids = line.split_whitespace();
+            Some((ids.next()?, ids.collect()))
+        })
+        .collect();
+    let head = out.split_whitespace().next().unwrap_or(commit);
+    let mut seen = std::collections::HashSet::from([head]);
+    let mut queue: std::collections::VecDeque<&str> = graph.get(head).into_iter().flatten().copied().collect();
+    let mut found = Vec::new();
+    while let Some(id) = queue.pop_front() {
+        if found.len() == MOST {
+            break;
+        }
+        if !seen.insert(id) {
+            continue;
+        }
+        found.push(id.to_string());
+        queue.extend(graph.get(id).into_iter().flatten().copied());
+    }
+    found
 }
 
 /// Files to send, as (snapshot name, path), and files left out, as (path, why).
@@ -1194,7 +1220,8 @@ mod tests {
         assert_eq!(names, ["crate/snapshots/charts/dark/bar"]);
     }
 
-    /// A merge commit's history has both its parents' lines: the base branch merged in is in it.
+    /// A merge commit's history has both its parents' lines, nearest first: the base branch merged in is in it, and the
+    /// branch's own commit comes before main's newer one.
     #[test]
     fn a_merge_commits_ancestors_include_both_lines() {
         let dir = std::env::temp_dir().join(format!("visualci-parents-{}", std::process::id()));
@@ -1222,12 +1249,10 @@ mod tests {
         git(&["checkout", "-q", "feature"]).unwrap();
         git(&["merge", "-q", "--no-ff", "--no-edit", "main"]).unwrap();
         let merge = git(&["rev-parse", "HEAD"]).unwrap();
-        let mut parents = super::parents_of(&merge, git);
-        parents.sort();
-        let mut want = vec![m1, f1, m2];
-        want.sort();
+        let parents = super::parents_of(&merge, git);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(parents, want);
+        // Nearest first: both parents one step back, the branch's own first, then their parent.
+        assert_eq!(parents, [f1, m2, m1]);
     }
 
     /// A storage server for one test: answers each PUT with the next status in `statuses` (then 200), and counts
