@@ -61,7 +61,9 @@ inputs:
     required: false
     default: ""
   github-token:
-    description: In a workflow_run workflow, reads the pull request and downloads the artifact (needs actions and pull-requests read).
+    description: >
+      Checks the installed CLI's attestation (any token that can read public repositories), and in a workflow_run
+      workflow, reads the pull request and downloads the artifact (needs actions and pull-requests read).
     required: false
     default: ${{ github.token }}
 
@@ -161,11 +163,15 @@ runs:
         github-token: ${{ inputs.github-token }}
 
     # zizmor flags the GITHUB_PATH writes: the directory is under RUNNER_TEMP, named by the workflow author's own inputs.
+    # A release is installed by install-cli.sh, which checks its attestation (built by DocSpring/visualci's release
+    # workflow) with gh and this token before running it.
     - if: steps.token.outputs.skipped == 'false'
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
         CLI: ${{ inputs.cli }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        ACTION_PATH: ${{ github.action_path }}
       run: | # zizmor: ignore[github-env]
         # On Windows (Git Bash) the CLI is visualci.exe, which bash finds as `visualci`; the shell works with Unix
         # paths (cygpath), and GITHUB_PATH takes a Windows one.
@@ -184,7 +190,9 @@ runs:
         fi
         dir="$tmp/visualci-$VERSION"
         if [ ! -x "$dir/$exe" ]; then
-          curl -fsSL --retry 3 https://visualci.com/install.sh | VISUALCI_VERSION="$VERSION" VISUALCI_INSTALL_DIR="$dir" sh
+          script=$ACTION_PATH/install-cli.sh
+          [ "$RUNNER_OS" = Windows ] && script=$(cygpath -u "$ACTION_PATH")/install-cli.sh
+          bash "$script" "$VERSION" "$dir"
         fi
         add_path "$dir"
 

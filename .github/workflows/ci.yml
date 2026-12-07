@@ -220,6 +220,17 @@ jobs:
           [ "$RUNNER_OS" = Windows ] && exe=visualci.exe
           echo "cli=$inst/$exe" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/empty"
+      # The action's own installer refuses that same archive: no release workflow built it, so it has no attestation.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dist=$RUNNER_TEMP/dist
+          url=file://$dist
+          [ "$RUNNER_OS" = Windows ] && url=file:///$(cygpath -m "$dist")
+          if VISUALCI_RELEASES_URL=$url bash src/clients/github-action/install-cli.sh 0.0.0 "$RUNNER_TEMP/unattested" 2>err.txt; then
+            echo "::error::install-cli.sh installed an archive with no attestation"; exit 1
+          fi
+          grep -q "has no attestation" err.txt || { cat err.txt; echo "::error::install-cli.sh failed for another reason"; exit 1; }
       - uses: ./src/clients/github-action
         with:
           token: ${{ secrets.VISUALCI_SMOKE_TOKEN }}
@@ -227,6 +238,31 @@ jobs:
           name: action-${{ runner.os }}
           upload: ${{ runner.temp }}/empty
           allow-empty: "true"
+
+  # The GitHub Action's installer (clients/github-action/install-cli.sh) on each runner OS, as a user's workflow runs it:
+  # the newest release, downloaded and checked against its attestation, with a token that has no permissions at all.
+  action-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/DocSpring/visualci/releases/latest)
+          version=${latest##*/v}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no release version in $latest"; exit 1; }
+          bash clients/github-action/install-cli.sh "$version" "$RUNNER_TEMP/visualci"
 
   # The CircleCI orb's scripts (clients/circleci-orb), rendered and linted: validating it with CircleCI needs a token.
   orb:
