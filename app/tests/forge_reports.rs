@@ -172,6 +172,10 @@ fn an_unstable_snapshot_says_so() {
     assert_eq!(body.matches(UNSTABLE).count(), 1, "{body}");
     let body = render(&[suite(vec![change("home", false)])], "PR");
     assert!(!body.contains("unstable") && !body.contains(UNSTABLE), "{body}");
+    // One that isn't among the images is counted in the row that names the rest, and the note still explains it.
+    let body = render(&[Suite { more_changes: 3, more_unstable: 1, ..suite(vec![change("home", false)]) }], "PR");
+    assert!(body.contains("| and 3 more (1 unstable) in [the build]"), "{body}");
+    assert_eq!(body.matches(UNSTABLE).count(), 1, "{body}");
 }
 
 /// A GitHub App key made once per run (base64 of its PEM).

@@ -535,7 +535,7 @@ function SnapshotItem({
             {isEncrypted(s.warning) ? 'encrypted' : 'drawn with a warning'}
           </Pill>
         )}
-        {s.unstable ? (
+        {s.unstable && s.state !== 'unchanged' && s.state !== 'ignored' ? (
           <UnstablePill how={s.unstable} />
         ) : s.flaky && (
           <Pill
