@@ -16,7 +16,9 @@ commands:
       version:
         type: string
         default: "0.2.42"
-        description: The CLI release to install, such as 0.2.32. Pin it, so a new release never changes a build.
+        description: >
+          The CLI release to install. The default is the release this orb version pins, with each platform's SHA-256;
+          for another release, pass its sha256 too. Pin it, so a new release never changes a build.
       install-dir:
         type: string
         default: $HOME/.local/bin
@@ -71,7 +73,11 @@ commands:
               exit 1
             fi
             case $archive in
-              *.zip) (cd "$tmp" && unzip -q "$archive") ;;
+              *.zip)
+                if command -v unzip >/dev/null 2>&1; then (cd "$tmp" && unzip -q "$archive")
+                else (cd "$tmp" && powershell.exe -NoProfile -Command "Expand-Archive -Path '$archive' -DestinationPath .")
+                fi
+                ;;
               *) tar xzf "$tmp/$archive" -C "$tmp" ;;
             esac
             dir=<< parameters.install-dir >>
