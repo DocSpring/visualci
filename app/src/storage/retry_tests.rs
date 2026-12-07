@@ -87,9 +87,27 @@ fn each_wait_is_longer_and_retry_after_is_honoured_up_to_the_longest() {
 }
 
 #[tokio::test]
-async fn a_write_refused_every_time_counts_when_the_blob_is_there() {
-    // Identical bytes share a key, and R2 limits writes to one key: another snapshot's write already stored them.
-    let (blobs, seen) = store(vec![429; TRIES as usize], b"");
+async fn a_write_refused_every_time_counts_when_the_blob_is_there_with_its_bytes() {
+    // R2 limits writes to one key: another process's write of the same bytes can keep this one refused.
+    let (blobs, seen) = store(vec![429; TRIES as usize], b"hello");
     blobs.put(b"hello".to_vec(), "text/plain").await.expect("the blob is there");
-    assert_eq!(seen.load(Ordering::SeqCst), TRIES as usize + 1);
+    assert_eq!(seen.load(Ordering::SeqCst), TRIES as usize + 1, "every write, then one read");
+
+    // Other bytes under the hash (put through an upload URL) aren't the blob: deleted, and the write fails.
+    let (blobs, seen) = store(vec![429; TRIES as usize], b"junk");
+    let e = blobs.put(b"hello".to_vec(), "text/plain").await.unwrap_err();
+    assert!(e.to_string().contains("HTTP 429"), "{e}");
+    assert_eq!(seen.load(Ordering::SeqCst), TRIES as usize + 2, "every write, a read, and the delete");
+}
+
+#[tokio::test]
+async fn writes_of_the_same_bytes_at_once_make_one_request() {
+    let (blobs, seen) = store(vec![], b"");
+    let other = blobs.clone();
+    let (a, b) = tokio::join!(blobs.put(b"hello".to_vec(), "text/plain"), other.put(b"hello".to_vec(), "text/plain"));
+    assert_eq!(a.expect("the write"), b.expect("the second caller's answer"));
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
+    // Once it's done, a write goes to the store again.
+    blobs.put(b"hello".to_vec(), "text/plain").await.expect("the write");
+    assert_eq!(seen.load(Ordering::SeqCst), 2);
 }

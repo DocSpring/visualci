@@ -36,12 +36,17 @@ enum Checked {
     Wrong,
 }
 
+/// A write under way, its answer shared with every caller writing the same blob.
+type Writing = std::sync::Arc<tokio::sync::OnceCell<std::result::Result<(), String>>>;
+
 #[derive(Clone)]
 pub struct BlobStore {
     bucket: Bucket,
     public_bucket: Bucket,
     credentials: Credentials,
     http: reqwest::Client,
+    /// The blobs being written, by hash: shared by the store's clones ([`Self::put_hashed`]).
+    writing: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Writing>>>,
 }
 
 pub fn key(sha256: &str) -> Result<String> {
@@ -75,6 +80,7 @@ impl BlobStore {
                 .timeout(Duration::from_secs(120))
                 .build()
                 .map_err(|e| error(e.to_string()))?,
+            writing: std::sync::Arc::default(),
         })
     }
 
@@ -216,15 +222,33 @@ impl BlobStore {
     /// # Errors
     /// When the store can't be reached or refuses.
     pub async fn put_hashed(&self, sha256: &str, bytes: bytes::Bytes, content_type: &str) -> Result<()> {
+        // Identical bytes share a key (the same diff overlay in many snapshots), and R2 limits writes to one key: a
+        // blob already being written isn't written again at the same time, its caller waits for that write's answer.
+        let lock = || self.writing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cell = lock().entry(sha256.to_string()).or_default().clone();
+        let answer = cell
+            .get_or_init(|| async { self.write(sha256, bytes, content_type).await.map_err(|e| e.to_string()) })
+            .await
+            .clone();
+        let mut writing = lock();
+        if writing.get(sha256).is_some_and(|c| std::sync::Arc::ptr_eq(c, &cell)) {
+            writing.remove(sha256);
+        }
+        answer.map_err(error)
+    }
+
+    /// Write a blob, tried again while the store is busy ([`super::retry`]).
+    async fn write(&self, sha256: &str, bytes: bytes::Bytes, content_type: &str) -> Result<()> {
         let url = self.bucket.put_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
         let response =
             super::retry::send(|| self.http.put(url.clone()).header("content-type", content_type).body(bytes.clone()))
                 .await
                 .map_err(|e| error(e.to_string()))?;
         let status = response.status();
-        // R2 limits writes to one key, and identical bytes (the same diff overlay in many snapshots) share a key: a
-        // write still refused after every try is fine when the blob is already there.
-        if status.is_success() || ((status == 429 || status == 503) && self.exists(sha256).await.unwrap_or(false)) {
+        // Another process's write of the same blob can keep this one refused: fine when the blob is there and its bytes
+        // hash to its name (bytes that don't, put under the hash through an upload URL, are deleted).
+        if status.is_success() || ((status == 429 || status == 503) && matches!(self.verify(sha256).await, Ok(Some(_))))
+        {
             return Ok(());
         }
         Err(error(format!("storing blob {sha256}: HTTP {status}")))
@@ -342,7 +366,8 @@ impl BlobStore {
     /// When the store can't be reached.
     pub async fn ensure_bucket(&self) -> Result<()> {
         let url = self.bucket.create_bucket(&self.credentials).sign(URL_TTL);
-        let response = super::retry::send(|| self.http.put(url.clone())).await.map_err(|e| error(e.to_string()))?;
+        // Not tried again (development and tests only): a store that isn't up fails at once.
+        let response = self.http.put(url).send().await.map_err(|e| error(e.to_string()))?;
         let status = response.status();
         if !(status.is_success() || status.as_u16() == 409) {
             return Err(error(format!("creating bucket: HTTP {status}")));
@@ -351,7 +376,7 @@ impl BlobStore {
         // it), and an upload straight after then gets NoSuchBucket: wait until the bucket answers.
         for _ in 0..100 {
             let url = self.bucket.head_bucket(Some(&self.credentials)).sign(URL_TTL);
-            if super::retry::send(|| self.http.head(url.clone())).await.is_ok_and(|r| r.status().is_success()) {
+            if self.http.head(url).send().await.is_ok_and(|r| r.status().is_success()) {
                 return Ok(());
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -421,7 +446,9 @@ impl Multipart {
         let response = super::retry::send(|| self.store.http.post(url.clone()).body(body.clone()))
             .await
             .map_err(|e| error(e.to_string()))?;
-        if !response.status().is_success() {
+        // A retried completion whose first try finished the upload (its answer lost) finds no upload: the object's there.
+        let done = response.status().as_u16() == 404 && self.store.object_size(&self.key).await?.is_some();
+        if !(response.status().is_success() || done) {
             return Err(error(format!("finishing upload of {}: HTTP {}", self.key, response.status())));
         }
         Ok(())

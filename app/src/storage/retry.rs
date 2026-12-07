@@ -12,7 +12,7 @@ use std::time::Duration;
 pub const TRIES: u32 = 5;
 /// The wait after the first failure, doubled after each, and the longest wait.
 const FIRST_WAIT: Duration = Duration::from_millis(250);
-pub const LONGEST_WAIT: Duration = Duration::from_secs(10);
+pub const LONGEST_WAIT: Duration = Duration::from_secs(4);
 
 /// Whether the store's answer says to try again: busy, or failing for a moment.
 fn busy(status: reqwest::StatusCode) -> bool {
