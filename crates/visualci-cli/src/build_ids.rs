@@ -37,5 +37,7 @@ mod tests {
             "01a250c2-911e-04b9-cf3c-f4de5e55ed81"
         );
         assert_eq!(checked(Some("b1".into())).unwrap(), "b1");
+        // `build download` takes a build's number, with or without its `#` (stripped before this check)
+        assert_eq!(checked(Some("12".into())).unwrap(), "12");
     }
 }
