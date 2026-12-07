@@ -41,7 +41,9 @@ fn deliveries(github: &client::HttpFake) -> usize {
 }
 
 #[laravel::test]
-async fn a_timeout_or_a_5xx_from_github_is_tried_again_and_a_4xx_is_not(_app: Application) -> laravel::Result<()> {
+async fn a_failed_connection_or_a_5xx_from_github_is_tried_again_and_a_4xx_is_not(
+    _app: Application,
+) -> laravel::Result<()> {
     use app::forge::github_app::hook_deliveries;
     let github = client::fake().with(
         "api.github.com/app/hook/deliveries*",
@@ -84,5 +86,20 @@ async fn the_heartbeat_alerts_once_two_runs_in_a_row_have_failed(_app: Applicati
     push_after(Heartbeat::WebhookRedelivery, Ok(()), 2).await;
     push_after(Heartbeat::WebhookRedelivery, fail(), 2).await;
     assert_eq!(pushed(&gatus), ["failed", "ok"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn passing_failures_are_no_answer_429_and_5xx(_app: Application) -> laravel::Result<()> {
+    use app::forge::retries::passing;
+    let _github = client::fake().with("status.test/*", |r: &client::Request| {
+        r.url().rsplit('/').next().and_then(|code| code.parse::<u16>().ok()).unwrap_or(200)
+    });
+    for (code, retried) in [(429, true), (500, true), (503, true), (403, false), (404, false), (422, false)] {
+        let error = client::get(format!("https://status.test/{code}")).ensure_successful().await.unwrap_err();
+        assert_eq!(passing(&error), retried, "{code}");
+    }
+    let _down = client::fake().with("down.test/*", client::failed_connection());
+    assert!(passing(&client::get("https://down.test/x").await.unwrap_err()));
     Ok(())
 }
