@@ -149,11 +149,12 @@ fn a_tall_pages_jpeg_before_and_after_are_decoded_one_at_a_time_or_not_at_all() 
             // Past the budget (120 MB) neither is decoded: the overlay and a little more, as with PNGs
             assert!(p < overlay + 48 * MIB, "1440 x {h}: peak {} MiB", p / MIB);
         } else if moved {
-            // The head beside the overlay for the moved band; the close-up's after it, one image at a time
-            assert!(p < overlay + whole + 48 * MIB, "1440 x {h}: peak {} MiB", p / MIB);
+            // The head beside the overlay for the moved band; the close-up's after it, one image at a time. Before:
+            // the close-up held both decoded at once (2 x whole, 158 MiB here)
+            assert!(p < overlay + whole + 16 * MIB, "1440 x {h}: peak {} MiB", p / MIB);
         } else {
-            // Before: the close-up held both decoded at once (2 x whole)
-            assert!(p < overlay.max(whole) + 48 * MIB, "1440 x {h}: peak {} MiB", p / MIB);
+            // Before: the base held while the head decoded whole (about 125 MiB here)
+            assert!(p < whole + 16 * MIB, "1440 x {h}: peak {} MiB", p / MIB);
         }
     }
 }

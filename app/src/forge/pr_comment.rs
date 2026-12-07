@@ -239,7 +239,9 @@ async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::Result<PageI
     let Some(diff) = crate::models::Diff::find(diff_id).await? else { return Ok(PageImages::default()) };
     let made: Option<Kept> = diff.comment_images.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
     if let Some(Kept { shas, moved }) = made {
-        // None to make: the page is too big for them, or its overlay doesn't decode (its blobs never change)
+        // None to make: the page is too big for them, or its overlay doesn't decode (its blobs never change). Raising
+        // `comment_images::MAX_PIXELS` later leaves these without images until their column is cleared
+        // (`UPDATE diffs SET comment_images = NULL WHERE comment_images->'shas' = '[]'`).
         if shas.is_empty() {
             return Ok(PageImages::default());
         }
