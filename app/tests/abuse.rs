@@ -848,7 +848,7 @@ async fn a_redelivery_that_fails_again_is_retried_then_given_up(_app: Applicatio
 /// delivery being read.
 #[laravel::test(app = limited)]
 async fn slow_bodies_do_not_starve_a_normal_delivery(_app: Application) -> laravel::Result<()> {
-    use app::forge::webhooks::read_delivery_body;
+    use app::forge::webhook_body::read_delivery_body;
     use std::pin::Pin;
     use std::task::{Context, Poll};
     /// A body that sends one small chunk, then nothing.
@@ -888,7 +888,7 @@ async fn slow_bodies_do_not_starve_a_normal_delivery(_app: Application) -> larav
 /// nothing).
 #[tokio::test(start_paused = true)]
 async fn a_stalled_body_is_cut_off_inside_the_request_limit() {
-    use app::forge::webhooks::{MAX_BODY_SECONDS, read_delivery_body};
+    use app::forge::webhook_body::{MAX_BODY_SECONDS, read_delivery_body};
     /// One small chunk, then nothing.
     fn stalled() -> axum::body::Body {
         use futures_util::stream::{StreamExt, once, pending};
