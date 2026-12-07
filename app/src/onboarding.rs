@@ -150,7 +150,8 @@ pub async fn collect() -> laravel::Result<u64> {
              'failed' || COALESCE(' (' || r.error_code || ')', '') || COALESCE(': ' || left(r.error, 300), '')), \
            ('build_rejected', r.review_state = 'rejected', 'was rejected in review'), \
            ('snapshots_failed', r.state = 'completed' AND r.failed_snapshots > 0, \
-             'has ' || r.failed_snapshots || ' failed snapshot(s)' \
+             'has ' || r.failed_snapshots || CASE WHEN r.failed_snapshots = 1 THEN ' failed snapshot' \
+               ELSE ' failed snapshots' END \
              || COALESCE(': ' || left(r.snapshot_error, 300), '')) \
          ) AS e(kind, happened, text) \
          WHERE e.happened \
@@ -224,7 +225,7 @@ pub async fn collect() -> laravel::Result<u64> {
            || CASE WHEN w.projects = 1 THEN '1 project' ELSE w.projects || ' projects' END \
            || ' and no build yet: ' || w.names || ' (the first made ' \
            || floor(extract(epoch FROM now() - w.since) / 3600)::bigint || ' hours ago), ' \
-           || w.tokens || ' token(s), ' \
+           || CASE w.tokens WHEN 0 THEN 'no tokens' WHEN 1 THEN '1 token' ELSE w.tokens || ' tokens' END || ', ' \
            || CASE WHEN w.linked = w.projects THEN CASE WHEN w.projects = 1 THEN 'linked' ELSE 'all linked' END \
                 || ' to GitHub' \
              WHEN w.linked = 0 THEN 'not linked to a forge' \
@@ -246,7 +247,8 @@ pub async fn collect() -> laravel::Result<u64> {
            'Stuck? Build ' || o.slug || '/' || p.slug || ' #' || b.number || ' on ' || b.branch || ' has been ' \
            || b.state || ' for ' \
            || floor(extract(epoch FROM now() - COALESCE(b.finalized_at, b.created_at)) / 60)::bigint || ' minutes' \
-           || ' (' || jsonb_array_length(b.shards_finalized) || ' of ' || b.shard_total || ' shard(s) finalized)' \
+           || ' (' || jsonb_array_length(b.shards_finalized) || ' of ' || b.shard_total \
+           || CASE WHEN b.shard_total = 1 THEN ' shard' ELSE ' shards' END || ' finalized)' \
          FROM builds b JOIN projects p ON p.id = b.project_id JOIN outside o ON o.id = p.organization_id \
          WHERE b.created_at > now() - interval '3 days' AND p.deleted_at IS NULL \
            AND ((b.state = 'processing' AND COALESCE(b.finalized_at, b.created_at) < now() - interval '15 minutes') \

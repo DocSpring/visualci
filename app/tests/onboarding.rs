@@ -145,7 +145,7 @@ async fn someone_stuck_is_posted_once_and_a_refused_post_is_retried(_app: Applic
     assert_eq!(stuck["subject"], "docs-co");
     assert_eq!(
         stuck["summary"],
-        "Stuck? docs-co has 1 project and no build yet: site (the first made 3 hours ago), 0 token(s), \
+        "Stuck? docs-co has 1 project and no build yet: site (the first made 3 hours ago), no tokens, \
          not linked to a forge"
     );
     PostOnboardingEvents.dispatch().await?;
@@ -162,6 +162,14 @@ async fn an_organization_stuck_with_several_projects_is_one_post(_app: Applicati
     member(&many, &dee, "admin").await?;
     for (slug, hours) in [("app", 5), ("api", 4), ("docs", 3)] {
         let id = project(&many, slug).await?.id;
+        if slug == "app" {
+            db::query!(
+                "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+                 VALUES ({id}, 'ci', 'hash-many', 'vci_', now(), now())"
+            )
+            .insert()
+            .await?;
+        }
         db::query!("UPDATE projects SET created_at = now() - make_interval(hours => {hours}::int) WHERE id = {id}")
             .update()
             .await?;
@@ -194,7 +202,7 @@ async fn an_organization_stuck_with_several_projects_is_one_post(_app: Applicati
     assert_eq!(
         stuck[0]["summary"],
         "Stuck? many-repos has 3 projects and no build yet: app, api, docs (the first made 5 hours ago), \
-         0 token(s), not linked to a forge"
+         1 token, not linked to a forge"
     );
 
     // A fourth project later adds no second post
