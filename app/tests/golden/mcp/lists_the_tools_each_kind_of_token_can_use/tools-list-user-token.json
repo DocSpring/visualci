@@ -897,6 +897,7 @@
             ]
           },
           "snapshot": {
+            "default": null,
             "description": "Only this snapshot's threads (its name, or its id from `get_build`).",
             "type": [
               "string",
@@ -992,6 +993,7 @@
             ]
           },
           "snapshot": {
+            "default": null,
             "description": "To start a thread: the snapshot's name (or its id from `get_build`).",
             "type": [
               "string",
@@ -1104,6 +1106,7 @@
             ]
           },
           "snapshots": {
+            "default": null,
             "description": "Snapshot names to review; all changed snapshots when left out.",
             "items": {
               "type": "string"

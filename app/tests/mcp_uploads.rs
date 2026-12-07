@@ -146,3 +146,50 @@ async fn mcp_upload(app: Application) -> laravel::Result<()> {
     assert_eq!(build.state, "completed");
     Ok(())
 }
+
+/// A name with backslashes is stored with `/` (`domain::snapshot_names`), from the REST API and from MCP alike: the
+/// same snapshot keeps one name whatever built it (a Windows path, a shell that kept a backslash).
+#[laravel::test]
+async fn backslashes_in_snapshot_names_are_stored_as_slashes(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (err, build) = call(&app, &token, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    assert!(!err, "{build}");
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let shot = png([10, 200, 30]);
+    let files = json!([{ "name": r"screens\login", "content_base64": b64.encode(&shot), "filename": "login.png" }]);
+    let (err, up) = call(&app, &token, "upload_snapshots", json!({ "build": 1, "files": files })).await;
+    assert!(!err, "{up}");
+
+    let pid = build["id"].as_str().expect("the build's id");
+    let other = png([200, 10, 30]);
+    let sent = json!({ "snapshots": [{
+        "name": r"crates/egui_demo_app\/clock", "kind": "image", "sha256": visualci_core::sha256_hex(&other),
+        "size": other.len(), "content_type": "image/png"
+    }]});
+    let registered = app
+        .post(format!("/api/v1/builds/{pid}/snapshots"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(sent)
+        .await;
+    registered.assert_ok();
+    assert_eq!(
+        registered.json()["snapshots"][0]["name"],
+        "crates/egui_demo_app/clock",
+        "answered with the stored name"
+    );
+
+    let build = Build::query().filter(Build::number.eq(1)).first().await?.expect("the build");
+    let mut names: Vec<String> =
+        Snapshot::query().filter(Snapshot::build_id.eq(build.id)).get().await?.into_iter().map(|s| s.name).collect();
+    names.sort();
+    assert_eq!(names, ["crates/egui_demo_app/clock", "screens/login"]);
+
+    // Looked up by the name it was sent with, it's found.
+    let args = json!({ "build": 1, "name": r"screens\login", "images": "none" });
+    let (err, found) = call(&app, &token, "get_snapshot", args).await;
+    assert!(!err, "{found}");
+    let found: serde_json::Value = serde_json::from_str(found.as_str().expect("its answer")).expect("JSON");
+    assert_eq!(found["name"], "screens/login", "{found}");
+    Ok(())
+}

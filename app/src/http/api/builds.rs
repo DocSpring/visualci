@@ -462,6 +462,7 @@ pub struct CompareParams {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CompareTarget {
+    #[serde(deserialize_with = "crate::domain::snapshot_names::deserialize")]
     name: String,
     #[serde(default)]
     platform: String,

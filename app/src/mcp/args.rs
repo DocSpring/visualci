@@ -249,7 +249,7 @@ pub struct SnapshotArgs {
     /// The build number or id.
     pub build: BuildRef,
     /// The snapshot's name, as `get_build` lists it, or its `id` from `get_build`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::domain::snapshot_names::deserialize")]
     pub name: String,
     /// The snapshot's id, as `get_build` lists it: instead of `name` and `platform`.
     pub id: Option<String>,
@@ -308,6 +308,7 @@ pub struct ChangesetArgs {
 pub struct HistoryArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
+    #[serde(deserialize_with = "crate::domain::snapshot_names::deserialize")]
     pub name: String,
     #[serde(default)]
     pub platform: String,
@@ -325,6 +326,7 @@ pub struct ReviewArgs {
     /// `approve` or `reject`.
     pub action: String,
     /// Snapshot names to review; all changed snapshots when left out.
+    #[serde(default, deserialize_with = "crate::domain::snapshot_names::deserialize_list")]
     pub snapshots: Option<Vec<String>>,
     /// Only the build's `added` (new) snapshots, only its `changed` ones, or only its `matching` ones (changes made
     /// only of changes merged pull requests approved: `get_build`'s `matches`), in one call. Not with `snapshots`.
@@ -344,6 +346,7 @@ pub struct ListCommentsArgs {
     /// A build: its branch's threads are listed (threads follow the branch).
     pub build: BuildRef,
     /// Only this snapshot's threads (its name, or its id from `get_build`).
+    #[serde(default, deserialize_with = "crate::domain::snapshot_names::deserialize_opt")]
     pub snapshot: Option<String>,
     #[serde(default)]
     pub platform: String,
@@ -361,6 +364,7 @@ pub struct PostCommentArgs {
     /// To reply: the thread's id. Leave out to start a thread.
     pub thread: Option<String>,
     /// To start a thread: the snapshot's name (or its id from `get_build`).
+    #[serde(default, deserialize_with = "crate::domain::snapshot_names::deserialize_opt")]
     pub snapshot: Option<String>,
     #[serde(default)]
     pub platform: String,
@@ -401,6 +405,7 @@ pub struct ReviewPageArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
     pub build: BuildRef,
+    #[serde(deserialize_with = "crate::domain::snapshot_names::deserialize")]
     pub name: String,
     #[serde(default)]
     pub platform: String,

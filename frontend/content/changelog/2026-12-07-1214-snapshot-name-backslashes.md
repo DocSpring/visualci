@@ -1,0 +1,1 @@
+A backslash in a snapshot name is stored as /, from the API and MCP uploads as from the CLI, so a snapshot keeps one name whatever OS or shell built it. A test title with a backslash in it is stored with / as well, and the MCP tools that look a snapshot up by name read a backslash as / too.

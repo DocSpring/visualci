@@ -5,6 +5,7 @@ mod ci;
 mod client;
 mod config_file;
 mod credentials;
+mod names;
 mod stability;
 
 use std::collections::BTreeMap;
@@ -786,6 +787,7 @@ fn run() -> Result<()> {
             if let Some(manifest) = manifest {
                 snapshots.extend(read_manifest(&manifest)?);
             }
+            names::normalize_names(&mut snapshots);
             client::check_unique(&snapshots)?;
             if snapshots.is_empty() {
                 if !allow_empty {
@@ -925,8 +927,9 @@ fn run() -> Result<()> {
                             let uploads: Option<&dyn Fn() -> Result<Vec<Snapshot>>> = upload.then_some(&uploads);
                             let run =
                                 |dir: &std::path::Path| run_tests(&command, &build.id, mode, &connection, Some(dir));
-                            let done = stability::run_all(runs, run, uploads)?;
+                            let mut done = stability::run_all(runs, run, uploads)?;
                             stability::report(runs, &done);
+                            names::normalize_names(&mut done.last);
                             client::check_unique(&done.last)?;
                             if !done.last.is_empty() {
                                 send_snapshots(&client, &build.id, &done.last)?;
@@ -936,7 +939,8 @@ fn run() -> Result<()> {
                     }
                 };
                 if upload && runs.is_none() {
-                    let snapshots = configured_uploads(&snapshot)?;
+                    let mut snapshots = configured_uploads(&snapshot)?;
+                    names::normalize_names(&mut snapshots);
                     client::check_unique(&snapshots)?;
                     if !snapshots.is_empty() {
                         send_snapshots(&client, &build.id, &snapshots)?;
@@ -984,7 +988,8 @@ fn run() -> Result<()> {
                 );
             }
             let environment = environment.unwrap_or_else(|| publish_environment(config));
-            let snapshots = snapshots_for(&paths, &snapshot)?;
+            let mut snapshots = snapshots_for(&paths, &snapshot)?;
+            names::normalize_names(&mut snapshots);
             client::check_unique(&snapshots)?;
             if snapshots.is_empty() {
                 bail!("nothing to publish: no images or snapshot files in {}", describe_paths(&paths));
@@ -1031,7 +1036,8 @@ fn run() -> Result<()> {
             };
             let build = create_build(&client, &options)?;
             closing_on_error(&client, &build.id, || {
-                let snapshots = snapshots_for(&paths, &snapshot)?;
+                let mut snapshots = snapshots_for(&paths, &snapshot)?;
+                names::normalize_names(&mut snapshots);
                 client::check_unique(&snapshots)?;
                 if snapshots.is_empty() {
                     bail!("nothing to check: no snapshot files in {}", describe_paths(&paths));

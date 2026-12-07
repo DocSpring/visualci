@@ -80,7 +80,7 @@ impl VisualCi {
             .iter()
             .zip(&decoded)
             .map(|(f, (bytes, kind, fingerprint, content_type))| snaps::SnapshotParams {
-                name: f.name.clone(),
+                name: crate::domain::snapshot_names::normalize(&f.name).into_owned(),
                 platform: f.platform.clone(),
                 kind: (*kind).to_string(),
                 fingerprint: fingerprint.clone(),
