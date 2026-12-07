@@ -262,15 +262,14 @@ pub async fn hook_deliveries(app: &GithubApp, cursor: Option<&str>) -> laravel::
     if let Some(cursor) = cursor {
         query.push(("cursor", cursor.to_string()));
     }
-    let response = client::get(format!("{}/app/hook/deliveries", api()))
+    let request = client::get(format!("{}/app/hook/deliveries", api()))
         .token(app_jwt(app)?)
         .header("accept", "application/vnd.github+json")
         .header("user-agent", "visualci")
-        .query(query)
-        .await?;
-    if !response.successful() {
-        return Err(err(format!("GET /app/hook/deliveries: HTTP {}", response.status())));
-    }
+        .query(query);
+    let response = super::retries::retried(request)
+        .await
+        .map_err(|e| err(format!("GET /app/hook/deliveries: {}", super::retries::status_or(&e))))?;
     let next = response.header("link").and_then(next_cursor);
     Ok((response.json()?, next))
 }
@@ -290,14 +289,14 @@ pub fn next_cursor(link: &str) -> Option<String> {
 /// # Errors
 /// When the App isn't configured, or GitHub refuses.
 pub async fn redeliver(app: &GithubApp, delivery_id: i64) -> laravel::Result<()> {
-    let response = client::post(format!("{}/app/hook/deliveries/{delivery_id}/attempts", api()))
+    // Asked twice (a try that timed out after GitHub took it) only redelivers twice: the webhook acts on a delivery once
+    let request = client::post(format!("{}/app/hook/deliveries/{delivery_id}/attempts", api()))
         .token(app_jwt(app)?)
         .header("accept", "application/vnd.github+json")
-        .header("user-agent", "visualci")
-        .await?;
-    if !response.successful() {
-        return Err(err(format!("redelivering {delivery_id}: HTTP {}", response.status())));
-    }
+        .header("user-agent", "visualci");
+    super::retries::retried(request)
+        .await
+        .map_err(|e| err(format!("redelivering {delivery_id}: {}", super::retries::status_or(&e))))?;
     Ok(())
 }
 
