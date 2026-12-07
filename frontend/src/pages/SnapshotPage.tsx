@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
@@ -23,7 +23,7 @@ import { usePersistentState } from '../lib/theme'
 import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { SliderStage } from '../components/SliderStage'
-import { MaskedAreas } from '../components/MaskedAreas'
+import { HIGHLIGHTS, Overlays, type Highlight } from '../components/Regions'
 import { RenderWarning } from '../components/RenderWarning'
 import { opLabel, pageTone, shownOp } from '../lib/pageLabels'
 import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
@@ -41,10 +41,6 @@ const modeLabel: Record<Mode, string> = {
   head: 'This build',
 }
 
-/** How changed regions are marked on a page's images: filled boxes, rings around them, everything else dimmed, or
- *  nothing. */
-const HIGHLIGHTS = ['boxes', 'outline', 'dim', 'off'] as const
-type Highlight = (typeof HIGHLIGHTS)[number]
 const highlightLabel: Record<Highlight, string> = { boxes: 'Boxes', outline: 'Outline', dim: 'Dim the rest', off: 'Off' }
 
 const stateRank: Record<SnapshotState, number> = {
@@ -758,63 +754,6 @@ function hintFor(mode: Mode, p: PageRow): string | undefined {
   return undefined
 }
 
-/** What's drawn over a page's images: the hatched masked areas, and the changed regions in the chosen style. */
-function Overlays({ page, style }: { page: PageRow; style: Highlight }) {
-  if (style === 'off') return null
-  return (
-    <>
-      <MaskedAreas diff={page.diff} />
-      <Regions page={page} style={style} />
-    </>
-  )
-}
-
-function Regions({ page, style }: { page: PageRow; style: Highlight }) {
-  const maskId = `dim${useId().replace(/[^A-Za-z0-9_-]/g, '')}`
-  const d = page.diff
-  if (style === 'off' || !d || d.size_changed || !d.regions.length || !d.width || !d.height) return null
-  if (style === 'dim') {
-    // A veil over the whole image with a hole for each region, a little larger than the region so its edges show.
-    const pad = Math.max(4, Math.round(Math.max(d.width, d.height) * 0.004))
-    const holes = d.regions.map((r) => ({
-      x: r.x - pad,
-      y: r.y - pad,
-      width: r.width + 2 * pad,
-      height: r.height + 2 * pad,
-    }))
-    return (
-      <svg className="regions regions-dim" viewBox={`0 0 ${d.width} ${d.height}`} preserveAspectRatio="none" aria-hidden>
-        <mask id={maskId}>
-          <rect width={d.width} height={d.height} fill="white" />
-          {holes.map((h, i) => (
-            <rect key={i} {...h} fill="black" />
-          ))}
-        </mask>
-        <rect className="dim-veil" width={d.width} height={d.height} mask={`url(#${maskId})`} />
-        {holes.map((h, i) => (
-          <rect key={i} className="dim-edge" {...h} vectorEffect="non-scaling-stroke" />
-        ))}
-      </svg>
-    )
-  }
-  return (
-    <span className={`regions regions-${style}`} aria-hidden>
-      {d.regions.map((r, i) => (
-        <span
-          key={i}
-          className="region"
-          style={{
-            left: `${(r.x / d.width) * 100}%`,
-            top: `${(r.y / d.height) * 100}%`,
-            width: `${(r.width / d.width) * 100}%`,
-            height: `${(r.height / d.height) * 100}%`,
-          }}
-        />
-      ))}
-    </span>
-  )
-}
-
 function Frame({ label, children, tone }: { label: string; children: ReactNode; tone?: Tone }) {
   return (
     <figure className="frame">
@@ -942,7 +881,7 @@ export function PageImages({
   const base = p.base_url ? (
     <Shot size={baseSize} scale={scale}>
       <PresignedImg src={p.base_url} draggable={false} alt={`${name}, ${old.toLowerCase()}${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('base')} />
-      <Overlays page={p} style={highlight} />
+      <Overlays page={p} style={highlight} size={baseSize} />
       <Pins page={p.position} side="base" size={p.base_size} />
     </Shot>
   ) : (
@@ -951,7 +890,7 @@ export function PageImages({
   const head = p.head_url ? (
     <Shot size={headSize} scale={scale}>
       <PresignedImg src={p.head_url} draggable={false} alt={`${name}, this build${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('head')} />
-      <Overlays page={p} style={highlight} />
+      <Overlays page={p} style={highlight} size={headSize} />
       <Pins page={p.position} side="head" size={p.head_size} />
     </Shot>
   ) : (
