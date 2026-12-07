@@ -1,5 +1,6 @@
 //! Onboarding events (`app::onboarding`): each step an outside organization takes is posted to the team's webhook
-//! once, with no one's name or email in it; staff organizations send nothing; someone stuck is posted once.
+//! once, with no one's name or email in it; staff organizations send nothing; someone stuck is posted once, one post
+//! per organization however many projects it linked.
 
 use app::onboarding::PostOnboardingEvents;
 use app::testing::fixtures::{member, organization, project};
@@ -116,11 +117,12 @@ async fn someone_stuck_is_posted_once_and_a_refused_post_is_retried(_app: Applic
     let site = project(&docs, "site").await?;
     let site_id = site.id;
     db::query!("UPDATE projects SET created_at = now() - interval '3 hours' WHERE id = {site_id}").update().await?;
+    let docs_id = docs.id;
 
     PostOnboardingEvents.dispatch().await?;
     let found = keys().await?;
     assert!(found.contains(&format!("stuck_no_project:{bo_id}")), "{found:?}");
-    assert!(found.contains(&format!("stuck_no_build:{site_id}")), "{found:?}");
+    assert!(found.contains(&format!("stuck_no_build:org:{docs_id}")), "{found:?}");
     assert!(!found.iter().any(|k| k.starts_with("project_created:")), "older than the window: {found:?}");
     let errors: Vec<String> = db::query!("SELECT last_error FROM onboarding_events WHERE sent_at IS NULL")
         .select()
@@ -140,9 +142,68 @@ async fn someone_stuck_is_posted_once_and_a_refused_post_is_retried(_app: Applic
         db::query!("SELECT count(*) FROM onboarding_events WHERE sent_at IS NULL").scalar().await?;
     assert_eq!(unsent, Some(0));
     let stuck = sent.iter().find(|b| b["event"] == "stuck_no_build").unwrap();
-    assert_eq!(stuck["subject"], "docs-co/site");
-    assert!(stuck["summary"].as_str().unwrap().contains("3 hours old with no build, 0 token(s)"), "{stuck}");
+    assert_eq!(stuck["subject"], "docs-co");
+    assert_eq!(
+        stuck["summary"],
+        "Stuck? docs-co has 1 project and no build yet: site (the first made 3 hours ago), 0 token(s), \
+         not linked to a forge"
+    );
     PostOnboardingEvents.dispatch().await?;
     assert_eq!(http.recorded().len(), sent.len(), "once only");
+    Ok(())
+}
+
+#[laravel::test(app = with_webhook)]
+async fn an_organization_stuck_with_several_projects_is_one_post(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("hooks.visualci.test/*", json!({}));
+    // Three repositories linked at once, none built
+    let dee = person("Dee", "dee@example.com", false).await?;
+    let many = organization("many-repos").await?;
+    member(&many, &dee, "admin").await?;
+    for (slug, hours) in [("app", 5), ("api", 4), ("docs", 3)] {
+        let id = project(&many, slug).await?.id;
+        db::query!("UPDATE projects SET created_at = now() - make_interval(hours => {hours}::int) WHERE id = {id}")
+            .update()
+            .await?;
+    }
+    // An organization with one built project and one new empty project isn't stuck
+    let eve = person("Eve", "eve@example.com", false).await?;
+    let going = organization("going").await?;
+    member(&going, &eve, "admin").await?;
+    let built = project(&going, "built").await?.id;
+    let empty = project(&going, "empty").await?.id;
+    db::query!("UPDATE projects SET created_at = now() - interval '5 hours' WHERE id IN ({built}, {empty})")
+        .update()
+        .await?;
+    db::query!(
+        "INSERT INTO builds (pid, project_id, number, commit_sha, branch, state, created_at) \
+         VALUES (gen_random_uuid(), {built}, 1, 'abc', 'main', 'completed', now() - interval '4 hours')"
+    )
+    .insert()
+    .await?;
+
+    PostOnboardingEvents.dispatch().await?;
+    let stuck: Vec<serde_json::Value> = http
+        .recorded()
+        .iter()
+        .map(|(r, _)| r.json::<serde_json::Value>().unwrap())
+        .filter(|b| b["event"] == "stuck_no_build")
+        .collect();
+    assert_eq!(stuck.len(), 1, "one post for many-repos, none for going: {stuck:?}");
+    assert_eq!(stuck[0]["subject"], "many-repos");
+    assert_eq!(
+        stuck[0]["summary"],
+        "Stuck? many-repos has 3 projects and no build yet: app, api, docs (the first made 5 hours ago), \
+         0 token(s), not linked to a forge"
+    );
+
+    // A fourth project later adds no second post
+    let late = project(&many, "late").await?.id;
+    db::query!("UPDATE projects SET created_at = now() - interval '3 hours 30 minutes' WHERE id = {late}")
+        .update()
+        .await?;
+    let before = http.recorded().len();
+    PostOnboardingEvents.dispatch().await?;
+    assert_eq!(http.recorded().len(), before, "once per organization");
     Ok(())
 }

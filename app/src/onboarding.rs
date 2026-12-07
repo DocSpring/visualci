@@ -7,8 +7,9 @@
 //! posts what the webhook hasn't taken yet. The steps: a sign-up, the GitHub App installed, suspended or removed, a
 //! project made, a token made, a project's first build, a failed or rejected build or failed snapshots on a project
 //! under 30 days old, and a project's first review. Someone looks stuck when they signed up 30 minutes ago and have no
-//! project, when a project is two hours old with no build, or when a build has been processing for 15 minutes or
-//! receiving for an hour.
+//! project, when an organization's first project is two hours old and none of its projects has a build yet (one post
+//! for the organization, naming its projects, however many it linked), or when a build has been processing for 15
+//! minutes or receiving for an hour.
 //!
 //! Only organizations with a member outside VisualCI's team count: staff accounts and the demo send nothing. The text
 //! names organizations and projects, never a person's name or email address: a user is `user:<id>`.
@@ -198,20 +199,38 @@ pub async fn collect() -> laravel::Result<u64> {
     .update()
     .await?;
 
-    // Stuck: a project two hours old (within three days) with no build
+    // Stuck: an organization whose first project is two hours old (within three days) and has no build in any
+    // project. One post per organization, naming its projects: someone who links three repositories at once is one
+    // person stuck, not three.
     added += db::query!(
         "WITH outside AS (SELECT o.id, o.slug FROM organizations o WHERE o.slug <> 'visualci' AND EXISTS ( \
            SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
-           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')) \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com')), \
+         waiting AS ( \
+           SELECT o.id, o.slug, count(*) AS projects, min(p.created_at) AS since, \
+             array_to_string((array_agg(p.slug ORDER BY p.created_at, p.id))[1:10], ', ') \
+             || CASE WHEN count(*) > 10 THEN ' and ' || (count(*) - 10) || ' more' ELSE '' END AS names, \
+             count(*) FILTER (WHERE p.forge_installation IS NOT NULL) AS linked, \
+             (SELECT count(*) FROM project_tokens t JOIN projects p2 ON p2.id = t.project_id \
+              WHERE p2.organization_id = o.id AND p2.deleted_at IS NULL) AS tokens \
+           FROM projects p JOIN outside o ON o.id = p.organization_id \
+           WHERE p.deleted_at IS NULL \
+           GROUP BY o.id, o.slug \
+           HAVING NOT EXISTS (SELECT 1 FROM builds b JOIN projects p3 ON p3.id = b.project_id \
+                              WHERE p3.organization_id = o.id)) \
          INSERT INTO onboarding_events (key, kind, subject, summary) \
-         SELECT 'stuck_no_build:' || p.id, 'stuck_no_build', o.slug || '/' || p.slug, \
-           'Stuck? Project ' || o.slug || '/' || p.slug || ' is ' \
-           || floor(extract(epoch FROM now() - p.created_at) / 3600)::bigint || ' hours old with no build' \
-           || ', ' || (SELECT count(*) FROM project_tokens t WHERE t.project_id = p.id) || ' token(s)' \
-           || CASE WHEN p.forge_installation IS NOT NULL THEN ', linked to GitHub' ELSE ', not linked to a forge' END \
-         FROM projects p JOIN outside o ON o.id = p.organization_id \
-         WHERE p.created_at < now() - interval '2 hours' AND p.created_at > now() - interval '3 days' \
-           AND p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builds b WHERE b.project_id = p.id) \
+         SELECT 'stuck_no_build:org:' || w.id, 'stuck_no_build', w.slug, \
+           'Stuck? ' || w.slug || ' has ' \
+           || CASE WHEN w.projects = 1 THEN '1 project' ELSE w.projects || ' projects' END \
+           || ' and no build yet: ' || w.names || ' (the first made ' \
+           || floor(extract(epoch FROM now() - w.since) / 3600)::bigint || ' hours ago), ' \
+           || w.tokens || ' token(s), ' \
+           || CASE WHEN w.linked = w.projects THEN CASE WHEN w.projects = 1 THEN 'linked' ELSE 'all linked' END \
+                || ' to GitHub' \
+             WHEN w.linked = 0 THEN 'not linked to a forge' \
+             ELSE w.linked || ' of ' || w.projects || ' linked to GitHub' END \
+         FROM waiting w \
+         WHERE w.since < now() - interval '2 hours' AND w.since > now() - interval '3 days' \
          ON CONFLICT (key) DO NOTHING"
     )
     .update()

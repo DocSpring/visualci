@@ -110,13 +110,15 @@ GitLab is parked in app/: production sets none of its variables (`GITLAB_CLIENT_
 
 ## Onboarding events
 
-The scheduler posts each step a new organization takes (sign-up, the GitHub App installed or removed, first project,
-token, build and review, failed builds on new projects) and each sign that someone is stuck (no project 30 minutes
-after signing up, no build two hours after a project, a build stuck processing or receiving) to
+Every minute the scheduler queues `PostOnboardingEvents`, and a worker posts each step a new organization takes
+(sign-up, the GitHub App installed or removed, first project, token, build and review, failed builds on new projects)
+and each sign that someone is stuck (no project 30 minutes after signing up; no build in any of an organization's
+projects two hours after its first, one post naming them all; a build stuck processing or receiving) to
 `VISUALCI_ONBOARDING_WEBHOOK_URL`, Fleetlayer's `visualci-onboarding` channel, where the onboarding agent listens
 (`app/src/onboarding.rs`). Staff and the demo send nothing, and no event names a person. The "VisualCI onboarding
-events" heartbeat fails when the sweep fails or an event waited 10 minutes for the webhook: check the scheduler's logs
-and `SELECT key, attempts, last_error FROM onboarding_events WHERE sent_at IS NULL`.
+events" heartbeat fails when the sweep fails or an event waited 10 minutes for the webhook: check the workers' logs
+(the workers need the webhook URL and heartbeat token, not only the scheduler) and
+`SELECT key, attempts, last_error FROM onboarding_events WHERE sent_at IS NULL`.
 
 ## Monitoring
 
