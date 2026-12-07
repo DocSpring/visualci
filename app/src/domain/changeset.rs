@@ -29,7 +29,7 @@ pub struct Entry {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Suite {
     pub name: String,
-    /// The default branch's build the PR forked from, if it had one.
+    /// The base branch's build the changeset compares with (as at the newest build's commit), if it had one.
     pub base_build: Option<i32>,
     /// The PR's first and newest builds of the suite.
     pub first_build: i32,
@@ -63,7 +63,10 @@ const MAX_HOPS: usize = 50;
 /// of steps each within the threshold counts as the same, however far its ends drift apart. A page matched as a
 /// variant counts as the same when its image is one of the base's own versions of that page ([`base_versions`]):
 /// main's flaky page coming out as it did in an earlier build there (6 Dec 2026, a fork's pull request said 4 changed
-/// for its build's 2). Another page's image doesn't: pages swapped are a change.
+/// for its build's 2). Another page's image doesn't: pages swapped are a change. The base's own chain counts too
+/// ([`base_chains`]): a head chain that meets it anywhere is the same, since the base's build found itself the same as
+/// each version on it (main's newest build rendering a page a pixel off, while the head's chain runs back through an
+/// older main build, sc-10572).
 async fn same_as_base(
     base: &HashMap<(String, String), Snapshot>,
     head: &HashMap<(String, String), Snapshot>,
@@ -77,6 +80,7 @@ async fn same_as_base(
         })
         .map(|(k, h)| (k.clone(), h.id))
         .collect();
+    let chains = base_chains(base, next.iter().map(|(k, _)| k)).await?;
     let mut versions = HashMap::new();
     for hop in 0..=MAX_HOPS {
         if next.is_empty() {
@@ -95,7 +99,9 @@ async fn same_as_base(
             let (Some(b), Some(step)) = (base.get(&key), rows.get(&id)) else { continue };
             let known: Option<&HashSet<(i32, String)>> = versions.get(&key);
             let unchanged = step.unchanged && step.variants.iter().all(|page| known.is_some_and(|k| k.contains(page)));
-            if hop > 0 && (id == b.id || step.fingerprint == b.source_fingerprint) {
+            let met =
+                chains.get(&key).is_some_and(|(ids, prints)| ids.contains(&id) || prints.contains(&step.fingerprint));
+            if hop > 0 && (id == b.id || step.fingerprint == b.source_fingerprint || met) {
                 same.insert(key);
             } else if unchanged && let Some(up) = &step.up {
                 further.push((key, *up));
@@ -104,6 +110,41 @@ async fn same_as_base(
         next = further;
     }
     Ok(same)
+}
+
+/// Each base's own chain: its id and fingerprint, then its baseline's, and on for as long as each compared every page
+/// unchanged (a page matched as a variant ends it).
+async fn base_chains<'a>(
+    base: &HashMap<(String, String), Snapshot>,
+    keys: impl Iterator<Item = &'a (String, String)>,
+) -> laravel::Result<HashMap<(String, String), (HashSet<i64>, HashSet<String>)>> {
+    let mut chains = HashMap::new();
+    let mut next = Vec::new();
+    for key in keys {
+        let Some(b) = base.get(key) else { continue };
+        chains.insert(key.clone(), (HashSet::from([b.id]), HashSet::from([b.source_fingerprint.clone()])));
+        next.push((key.clone(), b.id));
+    }
+    for _ in 0..=MAX_HOPS {
+        if next.is_empty() {
+            break;
+        }
+        let rows = steps(&next.iter().map(|(_, id)| *id).collect::<Vec<_>>()).await?;
+        let mut further = Vec::new();
+        for (key, id) in next {
+            let (Some(step), Some((ids, prints))) = (rows.get(&id), chains.get_mut(&key)) else { continue };
+            prints.insert(step.fingerprint.clone());
+            if step.unchanged
+                && step.variants.is_empty()
+                && let Some(up) = step.up
+                && ids.insert(up)
+            {
+                further.push((key, up));
+            }
+        }
+        next = further;
+    }
+    Ok(chains)
 }
 
 /// A snapshot as a step of a chain: its fingerprint, its baseline, whether it compared the same as that baseline but
