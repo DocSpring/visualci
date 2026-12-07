@@ -11,8 +11,8 @@
 # made anew); stop it with `scripts/agents/preview.sh <name> stop`.
 #
 # It comes back by itself after docspring-dev restarts or its OOM killer strikes (6 Dec 2026): the app, the worker and
-# nginx are containers that Docker restarts (`--restart unless-stopped`), and nginx's healthcheck reads the app's /up
-# through the preview's port. Postgres and MinIO are docspring-dev's own containers, restarted with their ports.
+# nginx are containers that Docker restarts when they exit (`--restart unless-stopped`); their healthchecks only report
+# (`docker ps` says unhealthy), nothing restarts a hung one. Postgres and MinIO are docspring-dev's own containers.
 #
 # The setup script is sourced on docspring-dev with these at hand (scripts/agents/previews/ has examples):
 #   project <org/slug>                   create a project (as ada) and use it for what follows
@@ -40,9 +40,8 @@ if [ "${PREVIEW_ON_DEV:-}" != 1 ]; then
   (cd "$root/frontend" && pnpm build >/dev/null)
   rsync -a --delete "$root/frontend/dist/" "$host:$checkout/frontend/dist/"
   rsync -a "$root/scripts/agents/" "$host:$checkout/scripts/agents/"
-  # The link at the end is what says it worked.
-  ssh "$host" "cd $checkout && PREVIEW_ON_DEV=1 bash scripts/agents/preview.sh $name $port $setup" || echo "ssh exited $?"
-  exit 0
+  # The link at the end is what says it worked; a failure there is this script's.
+  ssh "$host" "cd $checkout && PREVIEW_ON_DEV=1 bash scripts/agents/preview.sh $name $port $setup"
 fi
 
 # On docspring-dev, in the on-dev checkout.
@@ -64,7 +63,9 @@ stop() {
     [ -f "$pid" ] && kill "$(cat "$pid")" 2>/dev/null || true
     rm -f "$pid"
   done
-  docker rm -f "vci-preview-$name" "vci-preview-$name-app" "vci-preview-$name-worker" >/dev/null 2>&1 || true
+  # `-server`: the app's container as an earlier version of this script named it.
+  docker rm -f "vci-preview-$name" "vci-preview-$name-app" "vci-preview-$name-server" "vci-preview-$name-worker" \
+    >/dev/null 2>&1 || true
 }
 if [ "$port" = stop ]; then
   stop
@@ -79,6 +80,7 @@ sleep 1
 # docspring-dev's Postgres and MinIO: started if a restart left them down (each keeps its port mapping).
 docker start visualci-postgres visualci-minio >/dev/null
 for _ in $(seq 1 30); do psql "$base/postgres" -qtAc 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+for _ in $(seq 1 30); do curl -fsS "$s3/minio/health/live" >/dev/null 2>&1 && break; sleep 1; done
 mkdir -p "$run/storage/app" "$run/storage/framework" "$run/storage/logs"
 rm -rf "$run/public" "$run/work" && cp -R "$root/frontend/dist" "$run/public" && mkdir -p "$run/work"
 cp "$root/target/debug/visualci-app" "$run/visualci-app"
@@ -164,7 +166,7 @@ app() {
   restarting "$role" -v "$run:$run" -w "$run" -v /usr/share/zoneinfo:/usr/share/zoneinfo:ro "${@:3}" ubuntu:22.04 \
     bash -c "set -a; . ./env; set +a; exec ./visualci-app $command >>$role.log 2>&1"
 }
-app server serve --health-cmd "bash -c 'exec 3<>/dev/tcp/127.0.0.1/$app_port'" --health-interval 30s --health-retries 3
+app app serve --health-cmd "bash -c 'exec 3<>/dev/tcp/127.0.0.1/$app_port'" --health-interval 30s --health-retries 3
 app worker "queue:work --queue=sign-in,default,bundles"
 docker run -d --name "vci-preview-$name" --network host --restart unless-stopped \
   --health-cmd "wget -q -O /dev/null http://127.0.0.1:$port/up" --health-interval 30s --health-retries 3 \
