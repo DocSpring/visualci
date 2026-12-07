@@ -94,6 +94,7 @@ impl VisualCi {
                 meta: f.meta.clone().unwrap_or(serde_json::Value::Null),
                 ignore: f.ignore.clone(),
                 error: None,
+                unstable: false,
             })
             .collect();
         if build.state != "receiving" {

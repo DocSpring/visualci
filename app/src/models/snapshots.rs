@@ -42,6 +42,9 @@ pub struct Snapshot {
     pub matches_build_id: Option<i64>,
     #[default]
     pub sourced: bool,
+    /// Its content differed between runs at the same commit: `runs` (the CLI's runs) or `rerun` (another build), null
+    /// when not known to (`crate::domain::unstable`).
+    pub unstable: Option<String>,
 }
 
 /// Every snapshot of a build, its own and those read from the build a group is sourced from (`effective_snapshots`,
@@ -77,4 +80,5 @@ pub struct EffectiveSnapshot {
     pub baseline_id: Option<i64>,
     pub matches_build_id: Option<i64>,
     pub sourced: bool,
+    pub unstable: Option<String>,
 }

@@ -930,6 +930,7 @@ fn run() -> Result<()> {
                             let mut done = stability::run_all(runs, run, uploads)?;
                             stability::report(runs, &done);
                             names::normalize_names(&mut done.last);
+                            stability::remember_unstable(&done.unstable);
                             client::check_unique(&done.last)?;
                             if !done.last.is_empty() {
                                 send_snapshots(&client, &build.id, &done.last)?;
@@ -1249,7 +1250,7 @@ fn send_snapshots(client: &Client, build_id: &str, snapshots: &[Snapshot]) -> Re
     let snapshots = &client::empty_as_failed(snapshots);
     let grouped = match std::env::var("VISUALCI_GROUPS").as_deref() {
         // A run of `--runs` keeps every snapshot, and asks the server nothing
-        _ if stability::capture_dir().is_some() => false,
+        _ if stability::capture_dir().is_some() || stability::any_unstable() => false,
         Ok("0" | "false") => false,
         Ok("1" | "true") => true,
         _ => snapshots.len() >= GROUP_MIN,

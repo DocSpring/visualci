@@ -44,6 +44,7 @@ pub mod shutdown;
 pub mod snapshot_names;
 pub mod snapshots;
 pub mod summary;
+pub mod unstable;
 
 /// `Box::pin(make())`, with the future built in this function's stack frame rather than the caller's.
 ///

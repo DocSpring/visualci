@@ -189,6 +189,41 @@ pub fn unstable(runs: &[Vec<Snapshot>]) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
+/// The last run's snapshots that came out differently between runs, by name (normalized, as sent) and platform: each is
+/// sent marked `unstable` (sc-10697). Set once, after the runs.
+static UNSTABLE: std::sync::OnceLock<std::collections::HashSet<(String, String)>> = std::sync::OnceLock::new();
+
+/// Remember the runs' unstable snapshots, by the names they're sent under, for [`mark_unstable`].
+pub fn remember_unstable(unstable: &[(String, String)]) {
+    let names = unstable.iter().map(|(n, p)| (visualci_core::snapshot_name::normalize(n).into_owned(), p.clone()));
+    let _ = UNSTABLE.set(names.collect());
+}
+
+/// Whether any snapshot is to be sent marked unstable: each must reach the server, so nothing is left out by groups.
+pub fn any_unstable() -> bool {
+    UNSTABLE.get().is_some_and(|u| !u.is_empty())
+}
+
+/// Add `unstable: true` to the registrations of the snapshots the runs found unstable.
+pub fn mark_unstable(params: &mut [serde_json::Value], snapshots: &[Snapshot]) {
+    if let Some(unstable) = UNSTABLE.get() {
+        mark(unstable, params, snapshots);
+    }
+}
+
+/// [`mark_unstable`] with these unstable snapshots.
+fn mark(
+    unstable: &std::collections::HashSet<(String, String)>,
+    params: &mut [serde_json::Value],
+    snapshots: &[Snapshot],
+) {
+    for (p, s) in params.iter_mut().zip(snapshots) {
+        if unstable.contains(&(s.name.clone(), s.platform.clone())) {
+            p["unstable"] = true.into();
+        }
+    }
+}
+
 /// How the runs went: the first failing exit status (else 0), the last run's snapshots (each run's are kept in
 /// `dir`), and the unstable ones.
 pub struct Runs {

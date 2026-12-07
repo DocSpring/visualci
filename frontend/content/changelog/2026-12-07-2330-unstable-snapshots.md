@@ -1,0 +1,1 @@
+A snapshot that came out differently between runs at the same commit is now marked unstable on the build: `unstable: "runs"` in `get_build` when `visualci test --runs N` found it, `unstable: "rerun"` when another build of the same commit had other content for it, in both builds. It never changes a build's result. Released in CLI 0.2.41.

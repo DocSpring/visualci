@@ -189,3 +189,13 @@ fn a_run_ended_by_a_signal_stops_the_rest() {
     assert_eq!(count.get(), 1);
     assert!(err.to_string().contains("was stopped (exit 130)"), "{err}");
 }
+
+#[test]
+fn only_the_snapshots_the_runs_found_unstable_are_sent_marked() {
+    let unstable = std::collections::HashSet::from([("web/a".to_string(), String::new())]);
+    let snapshots = [snapshot("web/a", PathBuf::new()), snapshot("web/b", PathBuf::new())];
+    let mut params = vec![serde_json::json!({ "name": "web/a" }), serde_json::json!({ "name": "web/b" })];
+    mark(&unstable, &mut params, &snapshots);
+    assert_eq!(params[0]["unstable"], true);
+    assert!(params[1].get("unstable").is_none());
+}

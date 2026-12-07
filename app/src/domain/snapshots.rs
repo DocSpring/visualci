@@ -59,6 +59,10 @@ pub struct SnapshotParams {
     /// `content_type` left out). Approving it keeps the previous baseline.
     #[serde(default)]
     pub error: Option<String>,
+    /// The CLI ran the tests more than once (`visualci test --runs N`) and this snapshot came out differently between
+    /// runs (sc-10697): it's marked unstable (`runs`). The build's conclusion doesn't change.
+    #[serde(default)]
+    pub unstable: bool,
 }
 
 /// The longest failure message a client may send ([`SnapshotParams::error`]).
@@ -224,6 +228,7 @@ struct Row<'a> {
     environment: String,
     state: &'static str,
     error: Option<&'a str>,
+    unstable: Option<&'static str>,
 }
 
 /// Record a snapshot in a build: [`register_all`] for one, with its row.
@@ -347,6 +352,7 @@ pub async fn register_all(
                 environment: super::environments::for_kind(p.kind(), &build.environment),
                 state: if p.error.is_some() { "failed" } else { "pending" },
                 error: p.error.as_deref(),
+                unstable: p.unstable.then_some(super::unstable::RUNS),
             }
         })
         .collect();
@@ -358,16 +364,17 @@ pub async fn register_all(
         let returned = db::query!(
             "INSERT INTO snapshots (pid, build_id, group_key, name, platform, kind, format, source_fingerprint, \
                source_blob, render_id, engine, threshold, ignore_anti_aliasing, meta, ignore_rules, environment, state, \
-               error) \
+               error, unstable) \
              VALUES {...chunk(pid, build_id, group_key, name, platform, kind, format, fingerprint, sha256, render_id, \
-               engine, threshold, aa, meta, ignore_rules, environment, state, error)} \
+               engine, threshold, aa, meta, ignore_rules, environment, state, error, unstable)} \
              ON CONFLICT (build_id, name, platform) DO UPDATE SET kind = EXCLUDED.kind, format = EXCLUDED.format, \
                source_fingerprint = EXCLUDED.source_fingerprint, source_blob = EXCLUDED.source_blob, \
                render_id = EXCLUDED.render_id, engine = EXCLUDED.engine, threshold = EXCLUDED.threshold, \
                ignore_anti_aliasing = EXCLUDED.ignore_anti_aliasing, meta = EXCLUDED.meta, \
                ignore_rules = EXCLUDED.ignore_rules, environment = EXCLUDED.environment, state = EXCLUDED.state, \
                matched_environment = NULL, baseline_id = NULL, group_key = EXCLUDED.group_key, carried_forward = false, \
-               base_snapshot_id = NULL, review = NULL, error = EXCLUDED.error, updated_at = now() \
+               base_snapshot_id = NULL, review = NULL, error = EXCLUDED.error, unstable = EXCLUDED.unstable, \
+               updated_at = now() \
              WHERE snapshots.carried_forward OR snapshots.source_blob IS NOT DISTINCT FROM EXCLUDED.source_blob \
              RETURNING name, platform"
         )
