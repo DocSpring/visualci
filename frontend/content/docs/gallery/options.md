@@ -103,6 +103,8 @@ labels, so a French site changes those too. These are the options of the gallery
 {
   "credit": true,
   "deepLinks": true,
+  "wrap": false,
+  "transition": "slide",
   "dimensions": [{"key": "theme", "label": "Thème", "values": [{"key": "light", "label": "Clair"}, {"key": "dark", "label": "Sombre"}]}],
   "text": {
     "label": "Captures d'écran",
@@ -227,10 +229,17 @@ screen starts unzoomed. There are no buttons for it, so nothing changes on scree
 
 Previous and next (the buttons and the arrow keys) go to the next picture with the device's transition: a slide on
 phones and tablets, an instant swap on desktop. Set `transition` to `"none"`, `"slide"` or `"crossfade"` for every
-device, or per device:
+device, or per device. These are the options of the gallery contract's `widths` example: crossfade on desktop, the
+tablet's default kept (`null`), and a slower slide on phones:
 
-```js
-{ transition: { mobile: "slide", tablet: "slide", desktop: "crossfade" }, transitionDuration: { desktop: 120 } }
+<!-- example: clients/gallery/contract/fixtures/widths/options.json -->
+
+```json
+{
+  "title": null,
+  "transition": {"desktop": "crossfade", "tablet": null},
+  "transitionDuration": {"mobile": 300}
+}
 ```
 
 The device is decided in the reader's browser when they step: a touch screen (`(pointer: coarse)` and `(hover: none)`)
