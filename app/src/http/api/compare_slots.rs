@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-/// How many compare requests one web process runs at once (`VISUALCI_COMPARE_CONCURRENCY`). Each downloads and diffs
+/// How many of those comparisons one web process runs at once (`VISUALCI_COMPARE_CONCURRENCY`). Each downloads and diffs
 /// files in the request (a few files of up to 64 MiB in flight, a diff holding both sides): with no bound across
 /// builds, a handful of local runs comparing at once could pass a web pod's memory (sc-10076).
 pub fn compare_slots() -> &'static Arc<Semaphore> {

@@ -370,7 +370,8 @@ pub struct Limits {
     pub oauth_unused_clients_ceiling: i64,
 }
 
-/// Processing builds (the worker), and a local run's early comparisons (web).
+/// Processing builds (the worker), and the comparisons the web app computes in requests (a local run's early
+/// comparisons, the previous-build view).
 #[derive(Clone, Settings)]
 #[settings(title = "Build processing")]
 pub struct Processing {
@@ -378,7 +379,8 @@ pub struct Processing {
     /// thread of its own, off the threads that serve requests and keep locks alive.
     #[env("VISUALCI_FINGERPRINT_CONCURRENCY", default = 8)]
     pub fingerprint_concurrency: usize,
-    /// How many comparisons one web process computes in requests at once, whatever builds they're for: early
+    /// How many comparisons one web process computes at once for early comparisons and the previous-build view,
+    /// whatever builds they're for (MCP's `get_snapshot` has its own slots, so a pod's peak is this plus those): early
     /// comparisons (`POST /api/v1/builds/{pid}/compare`, a local run checking each test) and the web app's "Compared
     /// with: previous build" view. Each downloads and diffs files in the request. An early comparison that finds no
     /// free slot within 8 seconds is answered 429 with `Retry-After: 10`, and the CLI asks again; the view waits 10
