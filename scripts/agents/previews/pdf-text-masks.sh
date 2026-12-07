@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # url, project_token and VISUALCI_RENDERER_VERSION come from preview.sh
 # #438's preview (scripts/agents/preview.sh): a project whose ignore rule masks a PDF's footer time and object address
-# (pdf_text_patterns), and a build where the time changed, the address moved down a line, and a paragraph was added.
+# (pdf_text_patterns), and a build where the time and the address changed and a paragraph was added.
 # The preview has no renderer, so this script draws the pages and acts as one through the renderer API: the time and
 # address are hatched as masked text (hover one for its pattern), and only the new paragraph is a change.
 project acme/pdf-text-preview
@@ -52,10 +52,11 @@ ink, grey = (40, 44, 56), (150, 156, 170)
 box(60, 50, 380, 80, ink)                                         # the title
 for i in range(8):                                                # the body
     box(60, 120 + i * 28, 540 - (i % 3) * 60, 134 + i * 28, grey)
-repr_top = 380 + (28 if head else 0)
 address = "0x7f3a2b10c0" if head else "0x7f00aa31d8"
-text(f"style=<ParagraphStyle object at {address}>", 60, repr_top, 9,
-     [(0, 30, grey), (30, 42, (180, 60, 70) if head else (60, 90, 180)), (42, 43, grey)])
+line = f"style=<ParagraphStyle object at {address}>"
+at = line.index("0x")
+text(line, 60, 380, 9, [(0, at, grey), (at, at + len(address), (180, 60, 70) if head else (60, 90, 180)),
+                        (at + len(address), len(line), grey)])
 if head:
     box(60, 470, 470, 484, grey)                                  # a new paragraph: the real change
 time = "09:41" if head else "09:14"
@@ -111,7 +112,7 @@ send_pdf() {
   local time address
   if [ "$side" = head ]; then time=09:41 address=0x7f3a2b10c0; else time=09:14 address=0x7f00aa31d8; fi
   render_next "$work/$side.png" "$work/$side.json" \
-    "Report\nstyle=<ParagraphStyle object at $address>\nGenerated 2026-12-07 $time" "${side:0:1}"
+    "Report\nstyle=<ParagraphStyle object at $address>\nGenerated 2026-12-07 $time" "$([ "$side" = head ] && echo e || echo b)"
   # Compared once its snapshot has a final state.
   for _ in $(seq 1 60); do
     curl -fsS -H "authorization: Bearer $project_token" "$url/api/v1/builds/$id" | python3 -I -c '
