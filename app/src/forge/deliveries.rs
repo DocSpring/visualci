@@ -51,7 +51,7 @@ pub async fn has_deferred(installation: &str) -> laravel::Result<bool> {
 /// locked while it's checked and added to, so its cap holds exactly; the `free` and `total` rows are read without a
 /// lock and added to in one statement each, so deliveries for different installations never wait on each other, and
 /// those two caps may be overshot by the deliveries being kept at that moment (bounded by the bodies in flight: about
-/// 100 MB per web process, `webhooks::IN_FLIGHT_BODY_MB`).
+/// 100 MB per web process, `webhook_body::IN_FLIGHT_BODY_MB`).
 ///
 /// # Errors
 /// On a database or queue error.
