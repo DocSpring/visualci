@@ -2269,7 +2269,7 @@ impl VisualCi {
             nonce: args.nonce,
             config: args.config,
             environment: args.environment,
-            environment_info: None,
+            ..Default::default()
         };
         domain::processing::expire_abandoned(Some(project.id)).await.map_err(internal)?;
         let build = match outcome(domain::builds::create(&project, &params, user_id(&rc)).await)? {

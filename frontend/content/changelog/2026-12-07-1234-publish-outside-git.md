@@ -1,0 +1,1 @@
+`visualci publish` works from a folder outside git: the screenshots go to the project's default branch, under a commit made from the files, so there's no need to set VISUALCI_BRANCH and VISUALCI_COMMIT. The [Publish from your laptop](/docs/gallery/without-ci/) guide now goes from no account to screenshots on your site.

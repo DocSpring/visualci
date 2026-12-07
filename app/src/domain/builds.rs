@@ -24,7 +24,14 @@ pub const MAX_PARENT_COMMITS: usize = 200;
 #[serde(deny_unknown_fields)]
 pub struct CreateParams {
     pub commit: String,
+    /// Required, except with `source: "folder"`, where empty or left out means the project's default branch.
+    #[serde(default)]
     pub branch: String,
+    /// `folder`: screenshots published from a folder outside git (`visualci publish`), with no branch of their own.
+    /// Only then does a build without a branch go to the default branch: a CI run that failed to find its branch must
+    /// not land there.
+    #[serde(default)]
+    pub source: Option<String>,
     #[serde(default, deserialize_with = "super::lenient::optional")]
     pub pr_number: Option<i32>,
     /// The branch the pull request merges into: the build compares with what it approved. Without one, the default
@@ -56,6 +63,13 @@ pub struct CreateParams {
     /// Details for the UI: `{provider, job_url}` in CI, `{user, machine, dirty}` on a laptop.
     #[serde(default)]
     pub environment_info: Option<serde_json::Value>,
+}
+
+/// What a request that sends only a commit gets: serde's own defaults (`ci`, `default`, one shard), never a second copy.
+impl Default for CreateParams {
+    fn default() -> Self {
+        serde_json::from_value(serde_json::json!({ "commit": "" })).expect("every field but commit has a default")
+    }
 }
 
 fn default_mode() -> String {
@@ -139,6 +153,16 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
     if !["ci", "local"].contains(&params.mode.as_str()) {
         return invalid("mode must be ci or local");
     }
+    if params.source.as_ref().is_some_and(|s| s != "folder") {
+        return invalid("source must be folder");
+    }
+    let defaulted;
+    let params = if params.branch.is_empty() && params.source.as_deref() == Some("folder") {
+        defaulted = CreateParams { branch: project.default_branch.clone(), ..params.clone() };
+        &defaulted
+    } else {
+        params
+    };
     if params.commit.is_empty() || params.branch.is_empty() {
         return invalid("commit and branch are required");
     }

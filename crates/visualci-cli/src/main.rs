@@ -259,8 +259,9 @@ enum Command {
         connection: Connection,
     },
     /// Publish a full set of screenshots from any machine, for a project's gallery: a CI-mode build of everything in the
-    /// paths (what it doesn't send is removed), on the current branch and commit, in the gallery's environment
-    /// (visualci.yml's `gallery.environment`, else `ci`). It lands in the builds list like any build: once it's approved
+    /// paths (what it doesn't send is removed), on the current branch and commit (outside git: the project's default
+    /// branch, and a commit made from the files), in the gallery's environment (visualci.yml's `gallery.environment`,
+    /// else `ci`). It lands in the builds list like any build: once it's approved
     /// on the default branch, the gallery serves it. Exits 0 when the build completed (changed or not), 1 when it
     /// failed, 3 when the result didn't come in time and 4 when out of credits.
     ///
@@ -937,7 +938,9 @@ fn run() -> Result<()> {
                 nonce: None,
                 environment: Some(environment.clone()),
             };
-            let build = create_build(&client, &options)?;
+            let mut context = client::git_context(Some(&environment));
+            outside_git(&mut context, &snapshots)?;
+            let build = create_build_from(&client, &options, context)?;
             eprintln!("Build #{} for {} ({environment}): {}", build.number, build.project, build.url);
             closing_on_error(&client, &build.id, || {
                 send_snapshots(&client, &build.id, &snapshots)?;
@@ -1276,7 +1279,34 @@ fn open_browser(link: &str) {
 }
 
 fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build> {
-    let mut params = client::git_context(options.environment.as_deref());
+    create_build_from(client, options, client::git_context(options.environment.as_deref()))
+}
+
+/// Screenshots published from a folder outside git (and outside CI) have no commit or branch: they go to the
+/// project's default branch, under a commit made from the files, so publishing the same files again is the same commit.
+fn outside_git(context: &mut serde_json::Value, snapshots: &[Snapshot]) -> Result<()> {
+    if context["branch"] == "unknown" {
+        // The server puts a folder's build on the project's default branch (and refuses any other build without one).
+        context["branch"] = json!("");
+        context["source"] = json!("folder");
+    }
+    if context["commit"] == "unknown" {
+        let mut files: Vec<String> = Vec::with_capacity(snapshots.len());
+        for s in snapshots {
+            let bytes = match (&s.content, &s.error) {
+                (Some(c), _) => c.clone(),
+                (None, Some(e)) => e.clone().into_bytes(),
+                (None, None) => std::fs::read(&s.path).with_context(|| format!("reading {}", s.path.display()))?,
+            };
+            files.push(format!("{}\0{}", s.name, visualci_core::sha256_hex(&bytes)));
+        }
+        files.sort();
+        context["commit"] = json!(visualci_core::sha256_hex(files.join("\n").as_bytes())[..40]);
+    }
+    Ok(())
+}
+
+fn create_build_from(client: &Client, options: &BuildOptions, mut params: serde_json::Value) -> Result<client::Build> {
     let in_ci = client::running_in_ci();
     if options.mode.is_none() && !in_ci {
         eprintln!("visualci: local build (no CI detected; set VISUALCI_ENVIRONMENT=ci in CI)");
@@ -1671,6 +1701,48 @@ fn truncate_bytes(text: &str, max: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    fn snapshot(name: &str, content: &[u8]) -> crate::Snapshot {
+        crate::Snapshot {
+            name: name.to_string(),
+            platform: "laptop".to_string(),
+            path: format!("screenshots/{name}.png").into(),
+            threshold: None,
+            engine: None,
+            format: None,
+            content: Some(content.to_vec()),
+            ignore: None,
+            error: None,
+            kind: None,
+        }
+    }
+
+    #[test]
+    fn a_folder_outside_git_publishes_to_the_default_branch_under_its_files_hash() {
+        let outside = || json!({ "commit": "unknown", "branch": "unknown" });
+        let (a, b) = (snapshot("billing/1440-light", b"one"), snapshot("billing/1440-dark", b"two"));
+        let mut first = outside();
+        super::outside_git(&mut first, &[a.clone(), b.clone()]).unwrap();
+        // The server takes an empty branch as the project's default branch.
+        assert_eq!(first["branch"], "");
+        assert_eq!(first["source"], "folder");
+        let commit = first["commit"].as_str().unwrap();
+        assert_eq!(commit.len(), 40);
+        assert!(commit.chars().all(|c| c.is_ascii_hexdigit()));
+        // The same files in any order are the same commit; other content is another.
+        let mut again = outside();
+        super::outside_git(&mut again, &[b.clone(), a.clone()]).unwrap();
+        assert_eq!(again["commit"], first["commit"]);
+        let mut changed = outside();
+        super::outside_git(&mut changed, &[a, snapshot("billing/1440-dark", b"three")]).unwrap();
+        assert_ne!(changed["commit"], first["commit"]);
+        // Inside git (or with VISUALCI_BRANCH and VISUALCI_COMMIT), nothing changes.
+        let mut git = json!({ "commit": "abc123", "branch": "main" });
+        super::outside_git(&mut git, &[]).unwrap();
+        assert_eq!(git, json!({ "commit": "abc123", "branch": "main" }));
+    }
+
     #[test]
     fn an_abort_message_keeps_no_query_strings() {
         assert_eq!(
