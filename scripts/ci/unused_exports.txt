@@ -1,5 +1,5 @@
 # Each package's unused exports and exported types as Knip counts them (scripts/ci/check_unused_exports.py): a count
-# only goes down. A new unused export fails CI; when one goes, lower its count here to match.
+# only goes down. A new unused export fails CI; when one goes, lower its count here to match (CI says so).
 # package              exports  types
 frontend                    22     22
 clients/gallery              8      8

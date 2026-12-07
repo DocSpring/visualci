@@ -4,8 +4,8 @@ on them, and this fails when a package has more than its count in scripts/ci/unu
 
 Run in a package's directory after its install (and the gallery's build), with the same pinned Knip as CI's own Knip
 steps. A new unused export fails: use it, stop exporting it, or delete it. Counts only go down: when a package has
-fewer than its line says, the check fails until the line is lowered to match, so the room can't fill up again. Never
-raise a count to make room.
+fewer than its line says, the check says to lower it (a notice, not a failure: two pull requests that each remove one
+and lower the line would otherwise leave main failing once both merge). Never raise a count to make room.
 
   scripts/ci/check_unused_exports.py <package dir>...   (from the repository's root)
 """
@@ -32,17 +32,19 @@ def read_counts(path):
 
 def found(report):
     """Knip's JSON report (the last line starting with `{`: plugins can print warnings first): each kind's names."""
-    line = [l for l in report.splitlines() if l.startswith("{")][-1]
-    issues = json.loads(line)["issues"]
+    lines = [l for l in report.splitlines() if l.startswith("{")]
+    if not lines:
+        raise ValueError("Knip printed no JSON report")
+    issues = json.loads(lines[-1])["issues"]
     return {k: [f"{i['file']}: {e['name']}" for i in issues for e in i.get(k, [])] for k in KINDS}
 
 
 def verdict(package, names, allowed):
-    """The failures for one package: its names of each kind, against its allowed counts (None: no line yet)."""
+    """The failures and notices for one package: its names of each kind against its allowed counts (None: no line)."""
     if allowed is None:
         have = " ".join(str(len(names[k])) for k in KINDS)
-        return [f"{package}: no line in {COUNTS}: add `{package} {have}`."]
-    failed = []
+        return [f"{package}: no line in {COUNTS}: add `{package} {have}`."], []
+    failed, notices = [], []
     for k in KINDS:
         n, cap = len(names[k]), allowed[k]
         if n > cap:
@@ -52,8 +54,8 @@ def verdict(package, names, allowed):
                 f"(never raise the count). Every unused one now:\n{listed}"
             )
         elif n < cap:
-            failed.append(f"{package}: {n} unused {k}: lower its {k} count in {COUNTS} from {cap} to {n}.")
-    return failed
+            notices.append(f"{package}: {n} unused {k}: lower its {k} count in {COUNTS} from {cap} to {n}.")
+    return failed, notices
 
 
 def main(packages):
@@ -61,7 +63,7 @@ def main(packages):
     os.chdir(root)
     counts = read_counts(COUNTS)
     failed = []
-    for package in packages:
+    for package in (p.rstrip("/") for p in packages):
         run = subprocess.run(
             ["pnpm", "dlx", KNIP, "--no-progress", "--include", "exports,types", "--reporter", "json"],
             cwd=package,
@@ -72,9 +74,17 @@ def main(packages):
             print(run.stdout + run.stderr, file=sys.stderr)
             failed.append(f"{package}: Knip failed (exit {run.returncode})")
             continue
-        names = found(run.stdout)
-        mine = verdict(package, names, counts.get(package))
+        try:
+            names = found(run.stdout)
+        except ValueError as e:
+            print(run.stdout + run.stderr, file=sys.stderr)
+            failed.append(f"{package}: {e}")
+            continue
+        mine, notices = verdict(package, names, counts.get(package))
         failed += mine
+        for notice in notices:
+            # A GitHub Actions notice, shown on the run's summary.
+            print(f"::notice::{notice}")
         if not mine:
             print(f"{package}: {len(names['exports'])} unused exports, {len(names['types'])} unused types.")
     for message in failed:
