@@ -266,16 +266,18 @@ async fn page_state(
         return Ok(("variant", None, None));
     }
     // Approved before: a current baseline, in any environment, on the build's own branch or the default branch, with
-    // exactly this image for this snapshot: its own environment's first, then CI's. Covers other environments (a Linux
-    // agent's screenshot that matches the approved Mac one passes). The build's base branch (its pull request's target,
-    // else the default branch) counts, and the default branch through the build's history. Another branch's approvals
-    // never count: a pull request's reach its base branch only at its merge (`baselines::record_merge`).
+    // exactly this image as this page (the same page of a document: a page swapped with another isn't approved): its
+    // own environment's first, then CI's. Covers other environments (a Linux agent's screenshot that matches the
+    // approved Mac one passes). The build's base branch (its pull request's target, else the default branch) counts,
+    // and the default branch through the build's history. Another branch's approvals never count: a pull request's
+    // reach its base branch only at its merge (`baselines::record_merge`).
     let image = head.image.as_str();
     let environment = snapshot.environment.as_str();
     let approved: Option<String> = db::query!(
         "SELECT s.environment FROM baselines bl \
          JOIN snapshots s ON s.id = bl.snapshot_id JOIN snapshot_pages p ON p.snapshot_id = s.id \
          WHERE bl.project_id = {project_id} AND bl.name = {name} AND bl.platform = {platform} AND p.head_image = {image} \
+           AND p.head_index = {page_index} \
            AND bl.build_name = (SELECT name FROM builds WHERE id = {build_id}) \
                AND EXISTS (SELECT 1 FROM builds b JOIN projects pr ON pr.id = b.project_id WHERE b.id = {build_id} \
                  AND (bl.branch = b.branch OR (bl.mode = 'ci' AND ( \
