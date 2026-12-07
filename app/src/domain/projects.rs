@@ -47,10 +47,30 @@ pub fn renderer_key(engine: &str, dpi: i32, renderer_version: &str) -> String {
     format!("{engine}/{dpi}dpi/{renderer_version}")
 }
 
-/// Whether two renderer keys ([`renderer_key`]) differ only in VisualCI's renderer version: the same engine and DPI.
+/// What a renderer key's DPI part ends with when the render also reads each page's text with its position, for
+/// `pdf_text_patterns` (sc-10701): `pdfbox/140dpi+text/2`.
+pub const TEXT_LAYOUT: &str = "+text";
+
+/// A renderer key ([`renderer_key`]) whose render also reads each page's layout ([`TEXT_LAYOUT`]).
+#[must_use]
+pub fn with_text_layout(key: &str) -> String {
+    match key.rsplit_once('/') {
+        Some((settings, version)) if !settings.ends_with(TEXT_LAYOUT) => format!("{settings}{TEXT_LAYOUT}/{version}"),
+        _ => key.to_string(),
+    }
+}
+
+/// Whether a renderer key's render reads each page's layout ([`TEXT_LAYOUT`]).
+#[must_use]
+pub fn has_text_layout(key: &str) -> bool {
+    key.rsplit_once('/').is_some_and(|(settings, _)| settings.ends_with(TEXT_LAYOUT))
+}
+
+/// Whether two renderer keys ([`renderer_key`]) differ only in VisualCI's renderer version or in reading the pages'
+/// layouts ([`TEXT_LAYOUT`]): the same engine and DPI, so the pages look the same.
 #[must_use]
 pub fn only_version_differs(a: &str, b: &str) -> bool {
-    let settings = |k: &str| k.rsplit_once('/').map(|(s, _)| s.to_string());
+    let settings = |k: &str| k.rsplit_once('/').map(|(s, _)| s.trim_end_matches(TEXT_LAYOUT).to_string());
     a != b && settings(a).is_some() && settings(a) == settings(b)
 }
 
@@ -399,6 +419,7 @@ pub async fn change_settings(
                     snapshots: r.snapshots.trim().to_string(),
                     json_paths: clean(r.json_paths),
                     text_patterns: clean(r.text_patterns),
+                    pdf_text_patterns: clean(r.pdf_text_patterns),
                     region: r.region,
                     rects: r.rects,
                 })

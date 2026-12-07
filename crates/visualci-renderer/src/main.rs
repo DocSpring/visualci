@@ -13,7 +13,7 @@
 //!   its timeouts), for the container's liveness probe.
 //! - `VISUALCI_ONCE`: process at most one render, then exit (tests).
 //!
-//! `visualci-renderer draw <pdf> [--engine pdfbox|mutool] [--dpi N]` draws a local PDF the way a render would, with no
+//! `visualci-renderer draw <pdf> [--engine pdfbox|mutool] [--dpi N] [--layout]` draws a local PDF the way a render would, with no
 //! API, and prints what the render would report (its pages' sizes, warnings, or its error and whether it's permanent)
 //! as JSON. CI runs it on the image against `tests/fixtures` (scripts/ci/renderer-fixtures.sh).
 //!
@@ -25,6 +25,7 @@
 
 mod budget;
 mod encrypted;
+mod layout;
 mod text;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -169,6 +170,9 @@ struct Job {
     source_sha256: String,
     /// This claim's token: the server takes this render's uploads and completion only with it.
     token: String,
+    /// Also read each page's text with its position ([`layout`]).
+    #[serde(default)]
+    text_layout: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -179,6 +183,8 @@ struct Page {
     width: u32,
     height: u32,
     text: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    layout: String,
 }
 
 struct Api {
@@ -299,7 +305,10 @@ impl Api {
             job: Option<Job>,
         }
         let claimed: Claimed = self
-            .post("/internal/renderer/claim", &serde_json::json!({ "renderer_version": self.config.version }))
+            .post(
+                "/internal/renderer/claim",
+                &serde_json::json!({ "renderer_version": self.config.version, "text_layout": true }),
+            )
             .await?;
         Ok(claimed.job)
     }
@@ -456,13 +465,13 @@ async fn render(api: &Api, job: &Job, deadline: tokio::time::Instant) -> Result<
     if sha != job.source_sha256 {
         bail!("downloaded PDF has SHA-256 {sha}, expected {}", job.source_sha256);
     }
-    let drawn = draw(&api.config, &job.engine, job.dpi, &bytes, dir.path()).await?;
+    let drawn = draw(&api.config, &job.engine, job.dpi, job.text_layout, &bytes, dir.path()).await?;
     upload(api, job, &drawn.files, deadline).await?;
     Ok(drawn)
 }
 
-/// Draw a PDF's pages in `dir`, with each page's text and fingerprints.
-async fn draw(config: &Config, engine: &str, dpi: u32, bytes: &[u8], dir: &Path) -> Result<Drawn> {
+/// Draw a PDF's pages in `dir`, with each page's text and fingerprints (and layout, when `text_layout`).
+async fn draw(config: &Config, engine: &str, dpi: u32, text_layout: bool, bytes: &[u8], dir: &Path) -> Result<Drawn> {
     let pdf_path = dir.join("source.pdf");
     tokio::fs::write(&pdf_path, bytes).await?;
 
@@ -491,6 +500,11 @@ async fn draw(config: &Config, engine: &str, dpi: u32, bytes: &[u8], dir: &Path)
     };
     let (texts, text_warning) = text::extract(&pdf_path, dir, images.len()).await;
     warnings.extend(text_warning);
+    let mut layouts = Vec::new();
+    if text_layout {
+        let (drawn, warning) = layout::extract(&pdf_path, dir, images.len(), dpi).await;
+        (layouts, warnings) = (drawn, warnings.into_iter().chain(warning).collect());
+    }
 
     let mut pages = Vec::with_capacity(images.len());
     let mut files = Vec::new();
@@ -506,6 +520,7 @@ async fn draw(config: &Config, engine: &str, dpi: u32, bytes: &[u8], dir: &Path)
             width: decoded.width(),
             height: decoded.height(),
             text: texts.get(i).cloned().unwrap_or_default(),
+            layout: layouts.get(i).cloned().unwrap_or_default(),
         });
         files.push((sha256, png));
     }
@@ -538,20 +553,21 @@ async fn upload(api: &Api, job: &Job, files: &[(String, Vec<u8>)], deadline: tok
     Ok(())
 }
 
-/// `visualci-renderer draw <pdf> [--engine E] [--dpi N]`: draw a local PDF as a render would and print the outcome as
+/// `visualci-renderer draw <pdf> [--engine E] [--dpi N] [--layout]`: draw a local PDF as a render would and print the outcome as
 /// JSON: `{"pages": [{"width", "height"}...], "warnings": [...]}` (with `"encrypted": true` and no pages for an encrypted
 /// PDF it can't open), or `{"error", "permanent"}` (and exit 1).
 async fn draw_local(args: &[String]) -> Result<()> {
-    let (mut pdf, mut engine, mut dpi) = (None, "pdfbox".to_string(), 72u32);
+    let (mut pdf, mut engine, mut dpi, mut text_layout) = (None, "pdfbox".to_string(), 72u32, false);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--engine" => engine = it.next().context("--engine needs a value")?.clone(),
             "--dpi" => dpi = it.next().context("--dpi needs a value")?.parse()?,
+            "--layout" => text_layout = true,
             other => pdf = Some(PathBuf::from(other)),
         }
     }
-    let pdf = pdf.context("usage: visualci-renderer draw <pdf> [--engine pdfbox|mutool] [--dpi N]")?;
+    let pdf = pdf.context("usage: visualci-renderer draw <pdf> [--engine pdfbox|mutool] [--dpi N] [--layout]")?;
     let config = Config {
         api_url: String::new(),
         token: String::new(),
@@ -567,12 +583,16 @@ async fn draw_local(args: &[String]) -> Result<()> {
     let bytes = tokio::fs::read(&pdf).await.with_context(|| format!("reading {}", pdf.display()))?;
     let dir = tempfile::tempdir()?;
     let started = std::time::Instant::now();
-    let result = tokio::time::timeout(RENDER_TIMEOUT, draw(&config, &engine, dpi, &bytes, dir.path())).await;
+    let drawn = draw(&config, &engine, dpi, text_layout, &bytes, dir.path());
+    let result = tokio::time::timeout(RENDER_TIMEOUT, drawn).await;
     let seconds = started.elapsed().as_secs_f64();
     let (body, ok) = match result {
         Ok(Ok(drawn)) => {
-            let pages: Vec<_> =
-                drawn.pages.iter().map(|p| serde_json::json!({ "width": p.width, "height": p.height })).collect();
+            let pages: Vec<_> = drawn
+                .pages
+                .iter()
+                .map(|p| serde_json::json!({ "width": p.width, "height": p.height, "layout": p.layout }))
+                .collect();
             let mut body = serde_json::json!({ "pages": pages, "warnings": drawn.warnings, "seconds": seconds });
             if drawn.encrypted {
                 body["encrypted"] = serde_json::json!(true);
@@ -787,6 +807,7 @@ mod tests {
             source_url: String::new(),
             source_sha256: String::new(),
             token: "claim".to_string(),
+            text_layout: false,
         }
     }
 

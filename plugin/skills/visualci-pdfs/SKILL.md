@@ -62,6 +62,8 @@ Embedded fonts count apart from what changes from run to run without changing th
 
 When `compare-runs` reports PDFs that draw the same but whose embedded fonts still differ, the generator is writing something else that changes into its fonts: set `SOURCE_DATE_EPOCH` (for example `SOURCE_DATE_EPOCH=0`) when you generate them. WeasyPrint, fpdf2 and other tools that subset fonts with fontTools honour it, and so do many other generators for their creation dates.
 
+A date, a time or an object's address that the PDF itself prints differs on every run, and no fingerprint can leave it out. Mask it with `pdf_text_patterns` in an ignore rule ([Masking text on PDF pages](https://visualci.com/docs/reference/config.md#masking-text-on-pdf-pages)): wherever matching text is drawn, the page's pixels aren't compared.
+
 ## What a change looks like
 
 For each changed page, `get_snapshot` (and the web app) shows:

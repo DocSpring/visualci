@@ -484,6 +484,8 @@ impl Seeder<'_> {
                         width: PAGE_W,
                         height: PAGE_H,
                         text_sha: String::new(),
+                        layout_sha: String::new(),
+                        layout: String::new(),
                         text,
                     });
                 }

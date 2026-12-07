@@ -1,6 +1,6 @@
 ---
 name: visualci-config
-description: "Writes and edits visualci.yml: ignore rules scoped to snapshot globs (JSON paths and regular expressions for text, masked regions and rectangles for screenshots), thresholds, a tolerance for how much of a page may change, PDF rendering, the CI mode and what to upload. Use when the user wants to ignore volatile values such as timestamps or IDs, leave a part of a screenshot that differs on every run (a status bar, a tab bar's glass effect) out of the diff, change thresholds or the CI mode, or keep VisualCI settings in the repository. Not for per-snapshot ignores in a single test."
+description: "Writes and edits visualci.yml: ignore rules scoped to snapshot globs (JSON paths and regular expressions for text, masked regions and rectangles for screenshots, text patterns masked on PDF pages), thresholds, a tolerance for how much of a page may change, PDF rendering, the CI mode and what to upload. Use when the user wants to ignore volatile values such as timestamps or IDs, leave a part of a screenshot that differs on every run (a status bar, a tab bar's glass effect) out of the diff, mask a date or object address printed in a PDF, change thresholds or the CI mode, or keep VisualCI settings in the repository. Not for per-snapshot ignores in a single test."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/reference/config.md
@@ -95,6 +95,27 @@ ignore:
 Pixels inside a masked area aren't compared. A page that differs only inside them is `masked` and its snapshot unchanged; a change partly outside is reported by the regions outside alone. The review page hatches the masked areas over the images and the diff, `get_snapshot` lists them per page as `masked` (with `masked_pixels`, the differing pixels they hid), and the pull request comment says how many areas of each image it shows were masked. Masks are applied when VisualCI compares, so a new mask takes effect on the next build without approving the baseline again. A rule can combine a mask with `json_paths` or `text_patterns`; each part applies to the snapshots it fits. At most 100 regions and rectangles in all.
 
 Mask only what really varies from run to run. A masked area hides every change in it, real ones too.
+
+### Masking text on PDF pages
+
+A date, a time or an object's address printed in a PDF moves around with the text, so a fixed rectangle doesn't fit it. `pdf_text_patterns` mask wherever matching text is drawn instead:
+
+```yaml
+ignore:
+  - snapshots: "reports/**"
+    pdf_text_patterns:
+      - 'Generated \d{4}-\d{2}-\d{2} \d{2}:\d{2}'   # a footer's date and time
+      - '0x[0-9a-f]+'                               # <Style object at 0x7f3a2b10c0>
+```
+
+- Each pattern is a regular expression, matched against each line of a page's text. Where it matches, the box around the matched characters isn't compared, on the base page and the head page alike: text that moved is masked where it was and where it is now.
+- The matched text also drops out of the page's text diff (it reads `[ignored]`), so it doesn't make the page a change through its text either.
+- A match covers only the characters it matched. When the replacement is longer or shorter (`9:59` becoming `10:00`), the rest of its line moves along, and that shift isn't masked: anchor the pattern to the end of a line, or mask the whole line with a rectangle.
+- A match stays within one line, and text that isn't horizontal isn't matched.
+- `text_patterns` don't apply to PDF pages, so an existing rule never starts masking PDFs. Only `pdf_text_patterns` do.
+- At most 20 patterns per rule, and 200 masked matches per page.
+
+The review page hatches each match like any masked area, and hovering over one names its pattern. The first build after you add a rule draws the matching PDFs again, base included, to read where their text is. A build may take longer then; nothing needs approving again. The CLI reads `pdf_text_patterns` from version 0.2.38. Older versions refuse the file because of the unknown field.
 
 Rules can also be set next to the assertion, for one snapshot only. The [Ruby helpers](https://visualci.com/docs/screenshots/rspec.md) take `ignore:`, and an upload manifest entry takes `"ignore": {"json_paths": [...], "text_patterns": [...]}`.
 

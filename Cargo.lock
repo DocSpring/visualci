@@ -5501,6 +5501,7 @@ dependencies = [
  "image",
  "lopdf",
  "png",
+ "regex",
  "schemars",
  "serde",
  "serde_json",

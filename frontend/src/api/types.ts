@@ -541,10 +541,12 @@ export type DiffResult = {
   anti_aliased_pixels: number
   regions: Region[]
   fingerprint: string
-  /** Areas an ignore rule's `region` or `rects` left out of the diff, in canvas pixels. */
+  /** Areas an ignore rule's `region`, `rects` or `pdf_text_patterns` left out of the diff, in canvas pixels. */
   masked: Region[]
   /** Pixels inside the masked areas that differ: changes the mask hid. */
   masked_pixels: number
+  /** The `pdf_text_patterns` pattern behind each masked area, in `masked`'s order (`''` for a region or rect). */
+  masked_labels?: string[]
 }
 
 export type PageOp = 'unchanged' | 'changed' | 'inserted' | 'removed'

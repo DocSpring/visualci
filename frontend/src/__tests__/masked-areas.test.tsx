@@ -33,6 +33,23 @@ describe('masked areas', () => {
     expect(container.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
   })
 
+  it('names the pattern behind an area a PDF text pattern made, and only there', () => {
+    const { container } = render(
+      <MaskedAreas
+        diff={{
+          ...diff([
+            { x: 0, y: 650, width: 400, height: 150 },
+            { x: 40, y: 20, width: 60, height: 12 },
+          ]),
+          masked_labels: ['', '\\d{2}:\\d{2}'],
+        }}
+      />,
+    )
+    const areas = [...container.querySelectorAll<HTMLElement>('.masked-area')]
+    expect(areas[0].getAttribute('title')).toBeNull()
+    expect(areas[1].getAttribute('title')).toBe('Masked text: \\d{2}:\\d{2}')
+  })
+
   it('draws nothing without masked areas or a diff', () => {
     expect(render(<MaskedAreas diff={diff([])} />).container.innerHTML).toBe('')
     expect(render(<MaskedAreas diff={null} />).container.innerHTML).toBe('')

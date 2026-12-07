@@ -185,6 +185,13 @@
           },
           "type": "array"
         },
+        "pdf_text_patterns": {
+          "description": "PDFs: regular expressions; where text matching one is drawn on a page, base and head alike, the pixels aren't\ncompared, and the text drops out of the page's text diff. Each match stays within one line of text.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "rects": {
           "description": "Images: rectangles whose pixels aren't compared, in pixels of the image from its top-left corner.",
           "items": {

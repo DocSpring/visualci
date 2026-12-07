@@ -72,6 +72,10 @@ pub struct DiffResult {
     /// Pixels inside the masked areas that differ: changes the mask hid.
     #[serde(default)]
     pub masked_pixels: u64,
+    /// The pattern that made each masked area, in `masked`'s order: `""` for an edge band or a rectangle. Empty when
+    /// no area came from a pattern.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masked_labels: Vec<String>,
 }
 
 impl DiffResult {
@@ -189,7 +193,7 @@ fn diff_streams(
 ) -> Result<(DiffResult, Option<Vec<u8>>), Failed> {
     use crate::overlay_png::{OverlayPng, StoredOverlay};
     let (width, height) = (base.width().max(head.width()), base.height().max(head.height()));
-    let masked = mask.resolve(width, height);
+    let (masked, labels): (Vec<_>, Vec<_>) = mask.resolve_labelled(width, height).into_iter().unzip();
     let (mut base, mut head) = (Window::new(base), Window::new(head));
     let (result, png) = if stored {
         let mut png = StoredOverlay::new(width, height).map_err(Failed::Encode)?;
@@ -200,6 +204,10 @@ fn diff_streams(
         let result = diff_rows(&mut base, &mut head, options, &masked, |row| png.row(row).map_err(Failed::Encode))?;
         (result, png.finish().map_err(Failed::Encode)?.map_err(|_| Failed::TooLarge)?)
     };
+    let mut result = result;
+    if labels.iter().any(|l| !l.is_empty()) {
+        result.masked_labels = labels;
+    }
     let identical = result.is_identical();
     Ok((result, (!identical).then_some(png)))
 }
@@ -373,6 +381,7 @@ fn diff_rows<B: Pixels, H: Pixels>(
         fingerprint,
         masked: masked.to_vec(),
         masked_pixels,
+        masked_labels: Vec::new(),
     })
 }
 
@@ -662,6 +671,7 @@ mod tests {
                 fingerprint,
                 masked: masked.to_vec(),
                 masked_pixels,
+                masked_labels: Vec::new(),
             };
             (result, overlay)
         }
@@ -836,10 +846,11 @@ mod tests {
         ];
         let masks = [
             ImageMask::default(),
-            ImageMask { edges: vec![], rects: vec![Rect { x: 5, y: 3, width: 20, height: 8 }] },
+            ImageMask { rects: vec![Rect { x: 5, y: 3, width: 20, height: 8 }], ..Default::default() },
             ImageMask {
                 edges: vec![Edges { top: Some(4), bottom: None, left: None, right: Some(6) }],
                 rects: vec![Rect { x: 50, y: 50, width: 100, height: 100 }],
+                text: vec![crate::pdf_text::TextMask { x: 10, y: 20, width: 30, height: 12, pattern: "\\d+".into() }],
             },
         ];
         let (mut cases, mut seen_aa, mut seen_masked, mut seen_changed) = (0, false, false, false);
@@ -863,7 +874,12 @@ mod tests {
                         assert_eq!(serde_json::to_string(&got).unwrap(), want_json);
                         assert_eq!(overlay.as_raw(), want_overlay.as_raw());
 
-                        let (got, png) = diff_files(&base_png, &head_png, o, mask).unwrap();
+                        let (mut got, png) = diff_files(&base_png, &head_png, o, mask).unwrap();
+                        let labels = std::mem::take(&mut got.masked_labels);
+                        let want_labels: Vec<String> =
+                            mask.resolve_labelled(bw.max(hw), bh.max(hh)).into_iter().map(|(_, l)| l).collect();
+                        let labelled = want_labels.iter().any(|l| !l.is_empty());
+                        assert_eq!(labels, if labelled { want_labels } else { Vec::new() });
                         assert_eq!(serde_json::to_string(&got).unwrap(), want_json, "{bw}x{bh} {o:?} {mask:?}");
                         assert_eq!(png.is_some(), !want.is_identical());
                         if let Some(png) = png {

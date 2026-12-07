@@ -499,7 +499,7 @@ async fn redraw_base(
     if head.kind != "document" || base.kind != "document" {
         return Ok(Redraw::Ready(Box::new(base.clone())));
     }
-    let head_key = settings.renderer_key(head.engine.as_deref(), renderer_version);
+    let head_key = settings.renderer_key(&head.name, head.engine.as_deref(), renderer_version);
     redraw_as(settings, &head_key, head.build_id, base).await
 }
 
@@ -991,7 +991,7 @@ async fn confirm(cx: &Steps<'_>) -> laravel::Result<Option<Confirmed>> {
                     mark_failed(snapshot, "the PDF was never uploaded").await?;
                     continue;
                 }
-                let key = cx.settings.renderer_key(snapshot.engine.as_deref(), cx.renderer_version);
+                let key = cx.settings.renderer_key(&snapshot.name, snapshot.engine.as_deref(), cx.renderer_version);
                 let render = queue_render(cx.settings.project.id, &key, snapshot).await?;
                 let render_id = Some(render.id);
                 update!(snapshot { render_id }).await?;
@@ -1958,7 +1958,7 @@ pub async fn compare_now(
         }
         if snapshot.kind == "document" {
             if snapshot.render_id.is_none() {
-                let key = settings.renderer_key(snapshot.engine.as_deref(), renderer_version);
+                let key = settings.renderer_key(&snapshot.name, snapshot.engine.as_deref(), renderer_version);
                 let render = queue_render(project.id, &key, &mut snapshot).await?;
                 let render_id = Some(render.id);
                 update!(snapshot { render_id }).await?;

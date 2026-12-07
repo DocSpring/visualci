@@ -43,6 +43,13 @@ pub struct RenderPage {
     /// The page's extracted text: sent by the renderer, and filled from `texts` by [`with_text`]. Never stored here.
     #[serde(default, skip_serializing)]
     pub text: String,
+    /// SHA-256 of the page's text with its position (`texts`), for `pdf_text_patterns` ([`visualci_core::pdf_text`]):
+    /// only in a render whose key has `+text`, and `""` when the page has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub layout_sha: String,
+    /// The page's layout as JSON: sent by the renderer, and loaded from `texts` by [`layouts`]. Never stored here.
+    #[serde(default, skip_serializing)]
+    pub layout: String,
 }
 
 /// A render's pages, without their text.
@@ -64,6 +71,21 @@ pub async fn with_text(mut pages: Vec<RenderPage>) -> laravel::Result<Vec<Render
         }
     }
     Ok(pages)
+}
+
+/// The layouts of these pages, by `layout_sha`: pages without one, or whose layout doesn't parse, have none.
+///
+/// # Errors
+/// On a database error.
+pub async fn layouts(
+    pages: &[&RenderPage],
+) -> laravel::Result<std::collections::HashMap<String, visualci_core::pdf_text::Layout>> {
+    let shas: Vec<String> = pages.iter().filter(|p| !p.layout_sha.is_empty()).map(|p| p.layout_sha.clone()).collect();
+    if shas.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let texts = crate::storage::texts::load(&shas).await?;
+    Ok(texts.into_iter().filter_map(|(sha, json)| Some((sha, serde_json::from_str(&json).ok()?))).collect())
 }
 
 /// The render for this source, queued when it doesn't exist yet (or failed before, under [`MAX_ATTEMPTS`]). A new one
@@ -294,12 +316,21 @@ pub async fn complete(
         .ok_or_else(|| laravel::Error::msg("the render wasn't saved"))
 }
 
-/// Store the pages' texts in `texts` (a statement per 10,000), and return the pages with their texts' hashes in place
-/// of the texts.
+/// Store the pages' texts and layouts in `texts` (a statement per 10,000), and return the pages with their hashes in
+/// place of them.
 async fn store_texts(pages: &[RenderPage]) -> laravel::Result<Vec<RenderPage>> {
     let bodies: Vec<&str> = pages.iter().map(|p| p.text.as_str()).collect();
     let shas = crate::storage::texts::store(&bodies).await?;
-    Ok(pages.iter().zip(shas).map(|(p, text_sha)| RenderPage { text_sha, text: String::new(), ..p.clone() }).collect())
+    let layouts: Vec<&str> = pages.iter().map(|p| p.layout.as_str()).filter(|l| !l.is_empty()).collect();
+    let mut layout_shas = crate::storage::texts::store(&layouts).await?.into_iter();
+    Ok(pages
+        .iter()
+        .zip(shas)
+        .map(|(p, text_sha)| {
+            let layout_sha = if p.layout.is_empty() { String::new() } else { layout_shas.next().unwrap_or_default() };
+            RenderPage { text_sha, text: String::new(), layout_sha, layout: String::new(), ..p.clone() }
+        })
+        .collect())
 }
 
 /// The render is done, while `guard` holds: its pages (their texts already stored), its warnings, and each page image's
@@ -834,11 +865,11 @@ pub async fn wake_all(renders: &[Render]) -> laravel::Result<()> {
 /// hold the renderers from everyone else. A claim older than [`CLAIM_TIMEOUT_SECONDS`] is handed out again, until
 /// [`MAX_ATTEMPTS`]; past that the render fails ([`fail_exhausted_claims`]). A deleted project's render is never handed
 /// out (the sweep fails it, [`fail_deleted_projects`]). The version must match the render's exactly (the last part of
-/// `engine/dpi/version`).
+/// `engine/dpi/version`), and a render keyed `+text` goes only to a renderer that reads layouts (`text_layout`).
 ///
 /// # Errors
 /// On a database error.
-pub async fn claim(renderer_version: &str) -> laravel::Result<Option<(Render, String)>> {
+pub async fn claim(renderer_version: &str, text_layout: bool) -> laravel::Result<Option<(Render, String)>> {
     fail_exhausted_claims().await?;
     let token = laravel::str::random(40);
     let hash = visualci_core::sha256_hex(token.as_bytes());
@@ -851,6 +882,7 @@ pub async fn claim(renderer_version: &str) -> laravel::Result<Option<(Render, St
            WHERE substring(r.renderer from '^[^/]*/[^/]*/(.*)$') = {renderer_version} \
              AND (r.state = 'queued' OR (r.state = 'rendering' AND r.claimed_at < now() - make_interval(secs => {timeout}))) \
              AND r.attempts < {attempts} \
+             AND ({text_layout} OR r.renderer NOT LIKE '%+text/%') \
              AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
            ORDER BY (SELECT COUNT(*) FROM renders o WHERE o.project_id IS NOT DISTINCT FROM r.project_id \
                       AND o.state = 'rendering'), r.id \
@@ -895,6 +927,12 @@ pub fn validate_pages(render: &Render, pages: &[RenderPage]) -> Result<(), Strin
         }
         if p.text.len() > MAX_PAGE_TEXT_BYTES {
             return Err(format!("page {n}: more than {MAX_PAGE_TEXT_BYTES} bytes of text"));
+        }
+        if p.layout.len() > visualci_core::pdf_text::MAX_LAYOUT_BYTES {
+            return Err(format!("page {n}: a layout of more than {} bytes", visualci_core::pdf_text::MAX_LAYOUT_BYTES));
+        }
+        if !p.layout.is_empty() && serde_json::from_str::<visualci_core::pdf_text::Layout>(&p.layout).is_err() {
+            return Err(format!("page {n}: its layout isn't one"));
         }
         if !uploads.is_some_and(|u| u.contains_key(&p.image)) {
             return Err(format!("page {n}: image {:?} wasn't uploaded for this render", p.image));
@@ -950,6 +988,9 @@ pub fn claimed_with(render: &Render, token: &str) -> bool {
 pub fn engine_and_dpi(render: &Render) -> (String, u32) {
     let mut parts = render.renderer.split('/');
     let engine = parts.next().unwrap_or("pdfbox").to_string();
-    let dpi = parts.next().and_then(|d| d.trim_end_matches("dpi").parse().ok()).unwrap_or(140);
+    let dpi = parts
+        .next()
+        .and_then(|d| d.trim_end_matches(super::projects::TEXT_LAYOUT).trim_end_matches("dpi").parse().ok())
+        .unwrap_or(140);
     (engine, dpi)
 }

@@ -2968,6 +2968,12 @@ a.stat-cell:hover {
   background: repeating-linear-gradient(135deg, var(--color-mask) 0 2px, transparent 2px 8px);
 }
 
+/* An area a pdf_text_patterns pattern made takes the pointer, so its tooltip names the pattern. */
+.masked-area[title] {
+  pointer-events: auto;
+  cursor: help;
+}
+
 /* Outline: a ring just outside each region, nothing over the change itself. */
 .regions-outline .region {
   border: 0;

@@ -1483,7 +1483,7 @@
         "readOnlyHint": false,
         "title": "Update project"
       },
-      "description": "Change a project's settings. Fields left out stay as they are. These are defaults: a build's visualci.yml overrides them field by field. `ignore_rules` replaces the project's rules for what changes on every run, as a list of `{snapshots, json_paths, text_patterns}`: `snapshots` is a required glob over snapshot names (`api/invoices/**`, `**` for all), `json_paths` like `$.generated_at`, `$.items[*].id`, `$..request_id`, and `text_patterns` regular expressions. For screenshots and pages, `region` (`{\"bottom\": 150}`: bands along the image's edges, in pixels) and `rects` (`[{\"x\": 0, \"y\": 0, \"width\": 300, \"height\": 40}]`) are left out of the image diff.",
+      "description": "Change a project's settings. Fields left out stay as they are. These are defaults: a build's visualci.yml overrides them field by field. `ignore_rules` replaces the project's rules for what changes on every run, as a list of `{snapshots, json_paths, text_patterns}`: `snapshots` is a required glob over snapshot names (`api/invoices/**`, `**` for all), `json_paths` like `$.generated_at`, `$.items[*].id`, `$..request_id`, and `text_patterns` regular expressions. For screenshots and pages, `region` (`{\"bottom\": 150}`: bands along the image's edges, in pixels) and `rects` (`[{\"x\": 0, \"y\": 0, \"width\": 300, \"height\": 40}]`) are left out of the image diff. For PDFs, `pdf_text_patterns` (regular expressions) leave out wherever matching text is drawn on a page, base and head alike.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1580,6 +1580,13 @@
               "properties": {
                 "json_paths": {
                   "description": "JSON paths whose values are ignored: `$.generated_at`, `$.items[*].id`, `$..request_id`.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "pdf_text_patterns": {
+                  "description": "PDFs: regular expressions; where text matching one is drawn on a page, base and head alike, the pixels aren't\ncompared, and the text drops out of the page's text diff. Each match stays within one line of text.",
                   "items": {
                     "type": "string"
                   },

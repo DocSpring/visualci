@@ -992,8 +992,8 @@ async fn visualci_yml_overrides(app: Application) -> laravel::Result<()> {
     // The file has `ignore`, so the project's rule doesn't apply, and its glob doesn't match `other`.
     assert_eq!(applied(1), json!([]));
     assert_eq!(settings.ci_mode(), "strict");
-    assert_eq!(settings.renderer_key(None, "v1"), "mutool/200dpi/v1");
-    assert_eq!(settings.renderer_key(Some("pdfbox"), "v1"), "pdfbox/200dpi/v1");
+    assert_eq!(settings.renderer_key("x", None, "v1"), "mutool/200dpi/v1");
+    assert_eq!(settings.renderer_key("x", Some("pdfbox"), "v1"), "pdfbox/200dpi/v1");
     let mut shot = regs[1].clone();
     shot.name = "screenshots/home".into();
     assert!((settings.diff_options(&shot).threshold - 0.2).abs() < 1e-9);
@@ -1065,7 +1065,7 @@ async fn visualci_yml_overrides(app: Application) -> laravel::Result<()> {
         app::domain::snapshots::register(&plain, &settings, "test", &text("other", None)).await?.unwrap().snapshot;
     assert_eq!(settings.ci_mode(), "strict");
     assert_eq!(serde_json::to_value(settings.applied_rules(&other)).unwrap()[0]["source"], "project");
-    assert_eq!(settings.renderer_key(None, "v1"), format!("{}/{}dpi/v1", project.renderer, project.dpi));
+    assert_eq!(settings.renderer_key("x", None, "v1"), format!("{}/{}dpi/v1", project.renderer, project.dpi));
     Ok(())
 }
 

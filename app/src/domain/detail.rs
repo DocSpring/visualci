@@ -123,6 +123,11 @@ pub async fn review_detail_against(
     // The build's own settings decide what counts as a change here too: its threshold, masks and tolerance.
     let (options, mask) = (settings.diff_options(snapshot), settings.image_mask(snapshot));
     let max_changed = settings.max_changed(snapshot);
+    let pdf_patterns = &settings.compiled_pdf_text_patterns(snapshot);
+    let (old_layouts, new_layouts) = (
+        super::compare::layouts_by_index(earlier, pdf_patterns).await?,
+        super::compare::layouts_by_index(snapshot, pdf_patterns).await?,
+    );
     let heads = async |s: &Snapshot| -> laravel::Result<Vec<Page>> {
         let mut rows: Vec<Page> = pages::of(store, s).await?.into_iter().filter(|r| r.head_index.is_some()).collect();
         rows.sort_by_key(|r| r.head_index);
@@ -164,6 +169,9 @@ pub async fn review_detail_against(
                 let (bp, hp) = (&old[b], &new[h]);
                 match (&bp.head_image, &hp.head_image) {
                     (Some(bi), Some(hi)) => {
+                        let bl = bp.head_index.and_then(|i| old_layouts.get(&i));
+                        let hl = hp.head_index.and_then(|i| new_layouts.get(&i));
+                        let mask = super::compare::with_text_masks(&mask, pdf_patterns, bl, hl);
                         let diff = super::diffs::find_or_compute(store, bi, hi, options, &mask, None).await?;
                         let state = super::diffs::state_of(&diff, max_changed);
                         row(position, "changed", state, Some(bp), Some(hp), Some(diff.id))

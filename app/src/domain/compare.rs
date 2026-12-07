@@ -40,6 +40,8 @@ pub async fn snapshot_pages(snapshot: &Snapshot, store: &BlobStore) -> laravel::
                 width,
                 height,
                 text_sha: String::new(),
+                layout_sha: String::new(),
+                layout: String::new(),
                 text: String::new(),
             }])
         }
@@ -53,6 +55,8 @@ pub async fn snapshot_pages(snapshot: &Snapshot, store: &BlobStore) -> laravel::
                 width: 0,
                 height: 0,
                 text_sha: String::new(),
+                layout_sha: String::new(),
+                layout: String::new(),
                 text,
             }])
         }
@@ -113,10 +117,14 @@ pub async fn compare(
     // the project's, and the test's own).
     let rules = settings.compiled_rules(snapshot);
     let format = text_format(snapshot);
+    // A document's pdf_text_patterns: matched text drops out of its pages' text, and is masked on their images.
+    let pdf_patterns = settings.compiled_pdf_text_patterns(snapshot);
     let normalize = |mut pages: Vec<RenderPage>| {
-        if let Some(format) = format {
-            for p in &mut pages {
+        for p in &mut pages {
+            if let Some(format) = format {
                 p.text = snapshot_text::normalize(format, &p.text, &rules).text;
+            } else if !pdf_patterns.is_empty() {
+                p.text = visualci_core::pdf_text::strip(&p.text, &pdf_patterns);
             }
         }
         pages
@@ -151,6 +159,11 @@ pub async fn compare(
     let options = settings.diff_options(snapshot);
     let mask = settings.image_mask(snapshot);
     let max_changed = settings.max_changed(snapshot);
+    let layouts = if pdf_patterns.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        super::renders::layouts(&base_pages.iter().chain(&head_pages).collect::<Vec<_>>()).await?
+    };
     let (mut changed, mut ignored) = (false, false);
     let mut matched_environment: Option<String> = None;
     for (position, op) in ops.iter().enumerate() {
@@ -168,8 +181,9 @@ pub async fn compare(
             }
             PageOp::Changed { base: b, head: h } => {
                 let (bp, hp) = (&base_pages[b], &head_pages[h]);
-                let (state, diff_id, matched) =
-                    page_state(snapshot, store, project, h, bp, hp, options, &mask, max_changed).await?;
+                let layout = |p: &RenderPage| layouts.get(&p.layout_sha);
+                let mask = with_text_masks(&mask, &pdf_patterns, layout(bp), layout(hp));
+                let (state, diff_id, matched) = page_state(snapshot, store, project, h, bp, hp, options, &mask, max_changed).await?;
                 if matched.is_some() {
                     matched_environment = matched;
                 }
@@ -206,6 +220,40 @@ pub async fn compare(
         update!(snapshot { matched_environment }).await?;
     }
     set_state(snapshot, state, Some(base.id)).await
+}
+
+/// A document snapshot's page layouts by page index (from its render), for `pdf_text_patterns`: none when `patterns`
+/// is empty or the snapshot has no render.
+///
+/// # Errors
+/// On a database error.
+pub async fn layouts_by_index(
+    snapshot: &Snapshot,
+    patterns: &[(String, regex::Regex)],
+) -> laravel::Result<std::collections::HashMap<i32, visualci_core::pdf_text::Layout>> {
+    let Some(render_id) = snapshot.render_id.filter(|_| !patterns.is_empty()) else { return Ok(Default::default()) };
+    let Some(render) = crate::models::Render::find(render_id).await? else { return Ok(Default::default()) };
+    let pages = super::renders::pages(&render);
+    let layouts = super::renders::layouts(&pages.iter().collect::<Vec<_>>()).await?;
+    Ok(pages
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| Some((i32::try_from(i).ok()?, layouts.get(&p.layout_sha).cloned()?)))
+        .collect())
+}
+
+/// `mask` with the areas where `patterns` match the base and head pages' text ([`visualci_core::pdf_text`]).
+pub fn with_text_masks(
+    mask: &visualci_core::config::ImageMask,
+    patterns: &[(String, regex::Regex)],
+    base: Option<&visualci_core::pdf_text::Layout>,
+    head: Option<&visualci_core::pdf_text::Layout>,
+) -> visualci_core::config::ImageMask {
+    let mut out = mask.clone();
+    if !patterns.is_empty() {
+        out.text = visualci_core::pdf_text::masks_for_pages(base, head, patterns);
+    }
+    out
 }
 
 /// The state of a page whose fingerprint changed: identical pixels (a change when its text differs), an accepted
@@ -354,6 +402,8 @@ pub async fn record_config_change(
         width: 0,
         height: 0,
         text_sha: String::new(),
+        layout_sha: String::new(),
+        layout: String::new(),
         text: t.to_string(),
     };
     let source_fingerprint = visualci_core::sha256_hex(head_text.as_bytes());
