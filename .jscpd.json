@@ -1,19 +1,30 @@
 {
-  "format": ["rust", "typescript", "tsx", "javascript", "python", "bash", "css", "ruby"],
+  "format": [
+    "rust",
+    "typescript",
+    "tsx",
+    "javascript",
+    "python",
+    "bash",
+    "css",
+    "ruby"
+  ],
   "ignore": [
     "**/node_modules/**",
     "**/target/**",
     "**/dist/**",
     "**/fixtures/**",
-    "**/golden/**",
-    "**/goldens/**",
     "**/__snapshots__/**",
     "**/testdata/**",
     "plugin/skills/**",
     "clients/gallery/contract/**",
     "frontend/content/**",
-    "app/database/migrations/**"
+    "app/database/migrations/**",
+    "**/.venv/**",
+    "**/vendor/**"
   ],
-  "reporters": ["json"],
+  "reporters": [
+    "json"
+  ],
   "output": "target/jscpd"
 }

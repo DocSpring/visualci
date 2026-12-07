@@ -18,7 +18,7 @@ lychee = "0.24.2"
 "github:sbdchd/squawk" = "2.74.0"
 "github:Boshen/cargo-shear" = "1.14.1"
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.3"
-jscpd = "5.4.3"
+"github:kucherenko/jscpd" = "5.4.3"
 
 [tasks.fix-typos]
 description = "Fix the spelling typos is sure of, in place (the pre-commit hook and CI only check)"

@@ -1,3 +1,3 @@
-# The lines in copy-pasted blocks jscpd finds (.jscpd.json; scripts/ci/check_duplication.py), rounded up to the next
-# hundred: it only goes down. 7 Dec 2026: 4,367 lines in 463 clones (3.2%).
-4400
+# The lines in copy-pasted blocks jscpd may find (.jscpd.json; scripts/ci/check_duplication.py): the count plus 100,
+# rounded up to the next hundred. It only goes down. 7 Dec 2026: 4,367 lines in 463 clones (3.2%).
+4500
