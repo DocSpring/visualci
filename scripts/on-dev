@@ -163,7 +163,10 @@ case $cmd in
     # On the test database's host, its shared Postgres and MinIO must answer: start or recreate them if they don't
     # (scripts/dev/test-services.sh; docs/test-services.md).
     if [ -n "$needs_db" ] && [ "$host" = "$db_host" ]; then
-      ssh "$host" bash -s <"$dir/scripts/dev/test-services.sh" ||
+      # The base databases the command's URLs name, for tests that connect to the base itself (tests/hosts.rs).
+      bases=()
+      mapfile -t bases < <(printf '%s\n' "$@" | grep -oE ':55433/visualci_app_test[a-z0-9_]*' | cut -d/ -f2 | sort -u)
+      ssh "$host" bash -s -- "${bases[@]}" <"$dir/scripts/dev/test-services.sh" ||
         die "the test Postgres (55433) or MinIO (59000) on $host isn't up and couldn't be brought back (above)"
     fi
     if [ -n "$app_tests" ] && [ "$host" != "$db_host" ]; then

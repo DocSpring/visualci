@@ -21,6 +21,11 @@
 # databases VisualCI's runs leave behind are dropped, up to 100 at a time: test copies (visualci_app_…_<n>, which a test
 # run makes again) and previews' (visualci_preview_…) whose containers are gone, when nobody is connected and their newest
 # file is over 6 hours old. Other projects' databases, and VisualCI's development ones, are never touched.
+#
+# Laravel's test pool makes only the numbered copies (visualci_app_test_1, …), but tests that boot a production app
+# (app/tests/hosts.rs) connect to the base database itself: visualci_app_test, and every base a run names as its
+# arguments (scripts/on-dev passes the ones its command's URL names, visualci_app_test_<story>), is made when missing.
+# A base is never dropped: a name ending in _<number> is a copy's, so a story's base must not (visualci_app_test_sc123).
 set -euo pipefail
 state_dir=${VISUALCI_TEST_SERVICES_STATE:-$HOME/.config/visualci-test-services}
 say() { echo "test services: $*" >&2; }
@@ -186,6 +191,31 @@ ours() {
   return 1
 }
 
+# Whether a name is a base test database this may make: visualci_app_test or visualci_app_test_<story>, never a name
+# the cleanup would drop. scripts/dev/test_test_services.py tests it.
+base() {
+  [[ $1 =~ ^visualci_app_test(_[abcdefghijklmnopqrstuvwxyz0123456789_]+)?$ ]] && ! ours "$1" ""
+}
+
+# Makes the base test databases (see the top) that are missing, owned by the visualci role: `$1` is the container, the
+# rest the bases a run names.
+bases() {
+  local name=$1 db
+  shift
+  for db in visualci_app_test "$@"; do
+    if ! base "$db"; then
+      say "not making $db: a base test database is visualci_app_test or visualci_app_test_<story>, not ending in _<number>"
+      continue
+    fi
+    [ "$(superuser_sql "$name" <<<"SELECT 1 FROM pg_database WHERE datname = '$db'" 2>/dev/null)" != 1 ] || continue
+    if superuser_sql "$name" <<<"CREATE DATABASE \"$db\" OWNER visualci" >/dev/null 2>&1; then
+      say "made the base test database $db in $name"
+    else
+      say "couldn't make the base test database $db in $name: tests that boot a production app (tests/hosts.rs) will fail"
+    fi
+  done
+}
+
 # Drops the databases VisualCI's runs left behind (see the top), at most once an hour.
 prune() {
   local stamp=$state_dir/.pruned db dropped=0
@@ -240,6 +270,7 @@ for entry in "${services[@]}"; do
       if [ "$name" = visualci-postgres ]; then
         locks "$name" "$port" "$cport" "$vars" "$data" "$need_volume" "$check" || failed=1
         test_role "$name"
+        bases "$name" "$@"
         prune "$name"
         health "$name"
       fi
@@ -265,7 +296,7 @@ for entry in "${services[@]}"; do
   if wait_healthy "$check" 180; then
     say "$name answers on 127.0.0.1:$port"
     record "$name" "$vars" "$data"
-    [ "$name" != visualci-postgres ] || test_role "$name"
+    [ "$name" != visualci-postgres ] || { test_role "$name" && bases "$name" "$@"; }
   else
     say "$name still doesn't answer on 127.0.0.1:$port after 3 minutes; its last log lines:"
     last_logs "$name"
