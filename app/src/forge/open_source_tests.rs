@@ -84,6 +84,8 @@ fn a_licence_github_cant_name_is_read_from_its_file() {
         ("a copyright line after it", format!("{MIT}\nCopyright 2024: no military use.\n")),
         ("a sentence in the copyright line", MIT.replace("Jane Doe", "Acme. Free for individuals, companies pay.")),
         ("a motto in the copyright line", MIT.replace("Jane Doe", "Acme. Don't be evil.")),
+        ("terms in brackets in the copyright line", MIT.replace("2021 Jane Doe", "2024 Acme (noncommercial only)")),
+        ("terms in brackets under the copyright line", MIT.replace("Jane Doe", "Jane Doe\n2024 Acme (personal use)")),
         (
             "a clause in the copyright line",
             MIT.replace("Jane Doe", "Acme - individuals exclusively; corporations need a separate written agreement"),
