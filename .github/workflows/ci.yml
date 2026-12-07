@@ -259,7 +259,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          install_args: actionlint shellcheck zizmor betterleaks hadolint typos oxlint
+          install_args: actionlint shellcheck zizmor betterleaks hadolint typos oxlint jscpd
       # Every check in one script (scripts/ci/security.sh says what each does), which `mise run ci:security` runs too.
       # It goes on after a failure, so one run names every check that failed. zizmor's online audits only on pull
       # requests: a new advisory against a pinned action shouldn't turn main red, which holds back the CLI release.

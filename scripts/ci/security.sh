@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # CI's security job, and `mise run ci:security`: the workflows (actionlint, zizmor), spelling (typos), JS/TS (oxlint),
-# shell scripts (ShellCheck), source files' length, lint suppressions, the Dockerfiles (hadolint), the merge script's
-# and the PDF allowlist's tests, PDFs not on .pdf-allowlist, and secrets (Betterleaks) in the commits since the base
+# shell scripts (ShellCheck), source files' length, lint suppressions, duplicated code (jscpd, a ratchet), the
+# Dockerfiles (hadolint), the merge script's and the PDF allowlist's tests, PDFs not on .pdf-allowlist, and secrets
+# (Betterleaks) in the commits since the base
 # (scripts/ci/checks.sh: CI's BASE, else where this branch left origin/main). mise.toml pins the tools.
 #
 # zizmor's online audits (impostor commits, actions with known vulnerabilities) run only with ZIZMOR_ONLINE=1, which CI
@@ -24,6 +25,8 @@ check merge-pr-tests python3 -m unittest scripts/agents/test_merge_pr.py
 check pdf-allowlist-tests python3 -m unittest scripts/ci/test_pdf_allowlist.py
 check test-services-tests python3 -m unittest scripts/dev/test_test_services.py
 check unused-exports-tests python3 -m unittest scripts/ci/test_unused_exports.py
+check duplication scripts/ci/check_duplication.py
+check duplication-tests python3 -m unittest scripts/ci/test_duplication.py
 # Every PDF in the repository, and every PDF any commit since the base adds (even one a later commit deletes), is on
 # .pdf-allowlist with its bytes: the repository is public (sc-10019).
 if [ -n "$base" ]; then
