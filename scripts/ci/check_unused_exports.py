@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Unused exports only go down (sc-9611): Knip reports each package's unused exports and exported types without failing
+on them, and this fails when a package has more than its count in scripts/ci/unused_exports.txt.
+
+Run in a package's directory after its install (and the gallery's build), with the same pinned Knip as CI's own Knip
+steps. A new unused export fails: use it, stop exporting it, or delete it. Counts only go down: when a package has
+fewer than its line says, the check fails until the line is lowered to match, so the room can't fill up again. Never
+raise a count to make room.
+
+  scripts/ci/check_unused_exports.py <package dir>...   (from the repository's root)
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+KNIP = "knip@6.49.0"
+COUNTS = "scripts/ci/unused_exports.txt"
+KINDS = ("exports", "types")
+
+
+def read_counts(path):
+    counts = {}
+    for line in open(path):
+        line = line.split("#", 1)[0].strip()
+        if line:
+            package, exports, types = line.split()
+            counts[package] = {"exports": int(exports), "types": int(types)}
+    return counts
+
+
+def found(report):
+    """Knip's JSON report (the last line starting with `{`: plugins can print warnings first): each kind's names."""
+    line = [l for l in report.splitlines() if l.startswith("{")][-1]
+    issues = json.loads(line)["issues"]
+    return {k: [f"{i['file']}: {e['name']}" for i in issues for e in i.get(k, [])] for k in KINDS}
+
+
+def verdict(package, names, allowed):
+    """The failures for one package: its names of each kind, against its allowed counts (None: no line yet)."""
+    if allowed is None:
+        have = " ".join(str(len(names[k])) for k in KINDS)
+        return [f"{package}: no line in {COUNTS}: add `{package} {have}`."]
+    failed = []
+    for k in KINDS:
+        n, cap = len(names[k]), allowed[k]
+        if n > cap:
+            listed = "\n".join(f"  {name}" for name in names[k])
+            failed.append(
+                f"{package}: {n} unused {k}, more than {cap} ({COUNTS}). Use, unexport or delete the new one "
+                f"(never raise the count). Every unused one now:\n{listed}"
+            )
+        elif n < cap:
+            failed.append(f"{package}: {n} unused {k}: lower its {k} count in {COUNTS} from {cap} to {n}.")
+    return failed
+
+
+def main(packages):
+    root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
+    os.chdir(root)
+    counts = read_counts(COUNTS)
+    failed = []
+    for package in packages:
+        run = subprocess.run(
+            ["pnpm", "dlx", KNIP, "--no-progress", "--include", "exports,types", "--reporter", "json"],
+            cwd=package,
+            capture_output=True,
+            text=True,
+        )
+        if run.returncode not in (0, 1):
+            print(run.stdout + run.stderr, file=sys.stderr)
+            failed.append(f"{package}: Knip failed (exit {run.returncode})")
+            continue
+        names = found(run.stdout)
+        mine = verdict(package, names, counts.get(package))
+        failed += mine
+        if not mine:
+            print(f"{package}: {len(names['exports'])} unused exports, {len(names['types'])} unused types.")
+    for message in failed:
+        print(message, file=sys.stderr)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

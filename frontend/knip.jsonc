@@ -1,5 +1,6 @@
 // Knip (unused files, dependencies and exports), run by CI's clients job after the frontend's install. Unused files and
-// dependencies fail it; unused exports are reported only, for now. Ignore something here only with the reason beside it.
+// dependencies fail it; unused exports are reported, and their count only goes down (scripts/ci/unused_exports.txt).
+// Ignore something here only with the reason beside it.
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // Scripts run by name where Knip can't see: CI runs scripts/site.mjs and `changelog-entry.mjs --check-new` (ci.yml),

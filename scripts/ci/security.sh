@@ -23,6 +23,7 @@ check hadolint hadolint docker/app.Dockerfile docker/renderer.Dockerfile
 check merge-pr-tests python3 -m unittest scripts/agents/test_merge_pr.py
 check pdf-allowlist-tests python3 -m unittest scripts/ci/test_pdf_allowlist.py
 check test-services-tests python3 -m unittest scripts/dev/test_test_services.py
+check unused-exports-tests python3 -m unittest scripts/ci/test_unused_exports.py
 # Every PDF in the repository, and every PDF any commit since the base adds (even one a later commit deletes), is on
 # .pdf-allowlist with its bytes: the repository is public (sc-10019).
 if [ -n "$base" ]; then

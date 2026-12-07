@@ -1,6 +1,6 @@
 // Knip (unused files, dependencies and exports) for the gallery's pnpm workspace, run by CI's clients job after the
-// workspace's build. Unused files and dependencies fail it; unused exports are reported only, for now. Ignore
-// something here only with the reason beside it.
+// workspace's build. Unused files and dependencies fail it; unused exports are reported, and their count only goes down
+// (scripts/ci/unused_exports.txt). Ignore something here only with the reason beside it.
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
