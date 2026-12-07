@@ -1890,8 +1890,10 @@ tr.row-clickable button,
   flex: none;
 }
 
+/* Red text on the surface: 6.2:1 in light, 8.6:1 in dark (WCAG AA). */
 .toast[data-tone='error'] {
   border-color: var(--color-removed);
+  color: var(--color-removed);
 }
 
 .toast[data-tone='error'] > svg {
