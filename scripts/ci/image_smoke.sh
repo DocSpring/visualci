@@ -28,6 +28,8 @@ cleanup() {
   rm -rf "${work:?}"
 }
 trap cleanup EXIT
+# A command that fails outside fail() (a pipeline, a $(…)) still says which.
+trap 'echo "::error::image smoke: line $LINENO failed: $BASH_COMMAND"' ERR
 
 "$root/scripts/ci/pull.sh" "$postgres" "$awscli"
 docker rm -f "$pg" "$app" >/dev/null 2>&1 || true
@@ -39,7 +41,7 @@ docker exec "$pg" pg_isready -q -U visualci -d visualci || fail "Postgres didn't
 psql() { docker exec -i "$pg" psql -qAt -v ON_ERROR_STOP=1 -U visualci -d visualci; }
 
 # The blob store: RustFS from s3.sh under this run's name, and its bucket (production's exists; the app makes none).
-s3=$(GITHUB_JOB="${GITHUB_JOB:-job}" GITHUB_ENV='' "$root/scripts/ci/s3.sh" | sed -n 's/^RustFS (\(.*\)) on \(.*\)$/\2/p')
+s3=$(GITHUB_ENV='' "$root/scripts/ci/s3.sh" | tee /dev/stderr | sed -n 's/^RustFS (\(.*\)) on \(.*\)$/\2/p')
 [ -n "$s3" ] || fail "RustFS didn't start"
 bucket=visualci-smoke
 keys=(-e AWS_ACCESS_KEY_ID=visualci -e AWS_SECRET_ACCESS_KEY=visualci-dev-secret -e AWS_DEFAULT_REGION=us-east-1)
