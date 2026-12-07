@@ -12,8 +12,10 @@ docspring-dev keeps two long-lived ones that every checkout there shares:
 
 Both run with `--restart unless-stopped`. Their credentials are in the containers' environment
 (`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`, `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD`). MinIO's are the ones
-`app/src/testing.rs` uses. Postgres's superuser isn't `visualci`: a test run names its database in
-`VISUALCI_APP_TEST_DATABASE_URL` (AGENTS.md).
+`app/src/testing.rs` uses. Postgres's superuser isn't `visualci`, but every time Postgres answers the script below
+creates a `visualci` login (password `visualci`, allowed to create databases, not a superuser) when it's missing, so
+`testing.rs`'s default `postgres://visualci:visualci@127.0.0.1:55433/visualci_app_test` works there too. A test run can
+still name its own database in `VISUALCI_APP_TEST_DATABASE_URL` (AGENTS.md).
 
 ## When they stop
 
