@@ -840,6 +840,8 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
         });
         let superseded_by_build_id = earlier.superseded_by_build_id;
         let covered_by_build_id = Some(earlier.id);
+        // Its counts too, for the lists of builds: its page shows that build's snapshots (`http::ui::builds`).
+        let stats = earlier.stats.clone();
         // A twin was sent rows; a follower of its commit or branch wasn't, whether or not its groups matched.
         let warnings = with_warning(&build, earlier, sent(build.id).await? == 0);
         let unchanged = build.state == "completed"
@@ -848,6 +850,7 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
             && build.error == error
             && build.superseded_by_build_id == superseded_by_build_id
             && build.covered_by_build_id == covered_by_build_id
+            && build.stats == stats
             && build.warnings == warnings;
         if unchanged {
             return Ok(false);
@@ -860,6 +863,7 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
             error,
             superseded_by_build_id,
             covered_by_build_id,
+            stats,
             warnings,
             completed_at
         })

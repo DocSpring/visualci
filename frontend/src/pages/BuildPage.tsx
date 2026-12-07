@@ -15,7 +15,8 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { useBuild } from '../api/build'
-import { type Download, useDownload, useProject, useReview } from '../api/hooks'
+import { type Download, buildPath, keys, useDownload, useProject, useReview } from '../api/hooks'
+import { livePath, useLive } from '../api/live'
 import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
@@ -77,6 +78,7 @@ export function BuildPage() {
   const projectQ = useProject(org, project)
   // A build that shows another's result shows that build's snapshots: reviews, downloads and snapshot pages are its.
   const shown = q.data?.build.follows?.build ?? number
+  useLive(shown !== number ? livePath(buildPath(org, project, shown)) : null, [keys.build(org, project, number)])
   const review = useReview(org, project, shown)
   // The review's note (sc-8799): every review action on this page sends it, and it clears once one is made.
   const note = useReviewNote()

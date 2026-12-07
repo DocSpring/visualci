@@ -362,6 +362,7 @@ async fn a_second_run_that_sent_the_same_snapshots_follows_the_first(app: Applic
     // Under its own number and pull request, #1's result: its counts and snapshots, never #2's uncompared ones.
     assert_eq!((&shown["number"], &shown["pr_number"]), (&json!(2), &json!(7)), "{shown}");
     assert_eq!(shown["stats"], json!(app::domain::builds::stats(&one)), "{shown}");
+    assert_eq!(two.stats, one.stats, "the lists of builds count #1's snapshots for it too");
     let ids: Vec<&str> = body["snapshots"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
     let ones: Vec<String> = app::models::Snapshot::query()
         .filter(app::models::Snapshot::build_id.eq(one.id))

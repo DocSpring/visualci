@@ -119,14 +119,20 @@ pub async fn show_build(
             }
             summary["base_build_number"] = json!(base_number);
             summary["ci_mode"] = json!(BuildSettings::shown(project, &build).ci_mode());
-            summary["config"] = json!(own.config);
-            // The follower's own warnings, but those that say which build it follows: the notice says it (`kind`, the
-            // reason), and one naming a build it followed before is stale.
-            let mut warnings = domain::build_settings::warnings_of(project, &own);
+            summary["config"] = json!(build.config);
+            // The shown build's warnings, but those that say which build a build follows: the notice says it. Why
+            // this one follows (`kind`) is in its own warning, naming the build it follows now; a twin or a covered
+            // rerun is of the same commit, so after a supersede moved it on to another commit's build it only shows
+            // that build's result.
+            let warnings: Vec<String> = domain::build_settings::warnings_of(project, &build)
+                .into_iter()
+                .filter(|w| domain::reruns::followed_in(w).is_none())
+                .collect();
             summary["follows"] = json!(followed.as_ref().map(|f| {
-                let (why, rest) = warnings.drain(..).partition(|w| domain::reruns::followed_in(w).is_some());
-                warnings = rest;
-                let kind = why.iter().find_map(|w: &String| domain::reruns::follow_kind(w, f.number));
+                let kind = domain::build_settings::warnings_of(project, &own)
+                    .iter()
+                    .find_map(|w| domain::reruns::follow_kind(w, f.number))
+                    .filter(|k| *k == "behind" || f.commit_sha == own.commit_sha);
                 json!({ "build": f.number, "kind": kind })
             }));
             summary["warnings"] = json!(warnings);

@@ -35,7 +35,7 @@ export function FollowsNotice({
           </>
         ) : follows.kind === 'behind' ? (
           <>
-            {who} sent no snapshots, and {link} before it isn&rsquo;t approved yet{result}
+            {who} sent no snapshots on purpose, so it shows the result of {link}.
           </>
         ) : (
           <>
