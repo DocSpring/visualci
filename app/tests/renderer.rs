@@ -77,10 +77,11 @@ async fn every_renderer_route_needs_its_token_whatever_the_host(app: Application
         metrics.text()
     );
     // Every tool is listed from the start, at 0 until it counts one, so the first count after a deploy is an increase
-    // (sc-10050): public tools, admin tools and calls to a tool that doesn't exist.
+    // (sc-10050): public tools, admin tools and calls to a tool that doesn't exist. The series' presence, not its value:
+    // the other tests in this binary share the counters.
     for tool in ["get_build", "find_user", "unknown"] {
         for metric in ["visualci_mcp_tool_timeouts_total", "visualci_mcp_tool_busy_total"] {
-            let line = format!("{metric}{{tool=\"{tool}\"}} 0");
+            let line = format!("{metric}{{tool=\"{tool}\"}} ");
             assert!(metrics.text().contains(&line), "{line} in {}", metrics.text());
         }
     }
