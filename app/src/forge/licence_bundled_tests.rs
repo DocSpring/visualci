@@ -48,6 +48,16 @@ fn any_other_sentence_around_it_and_it_doesnt_count() {
         THREEDMOL.replacen("3Dmol.js incorporates", "~~3Dmol.js~~ incorporates", 1),
         format!("{THREEDMOL}\nFor per\u{200B}sonal u\u{200B}se on\u{200B}ly."),
         format!("{THREEDMOL}\nN\u{043E}t for resale."),
+        // A restriction written as a credit's name, a licence line's name, a heading or a copyright line.
+        format!("{THREEDMOL}\nNoncommercial Use Only"),
+        format!("{THREEDMOL}\nAll Rights Reserved"),
+        format!("{THREEDMOL}\nCommercial-use-requires-a-paid-licence Contact-sales"),
+        THREEDMOL.replacen("License: dual license of MIT or LGPL3", "License: MIT-noncommercial-use-only", 1),
+        THREEDMOL.replacen("License: dual license of MIT or LGPL3", "License: BSD-like", 1),
+        format!("{THREEDMOL}\n* Commons Clause\nhttps://commonsclause.com/"),
+        format!("{THREEDMOL}\n* PolyForm Shield (1.0.0)"),
+        format!("{THREEDMOL}\nCopyright 2024 Acme (noncommercial only)"),
+        format!("{THREEDMOL}\nCopyright 2024 Acme, redistribution requires written consent"),
         // Too many lines above it.
         format!("{}{THREEDMOL}", "Copyright (c) 2020 Someone\n".repeat(MOST_LINES)),
     ];
@@ -69,7 +79,13 @@ fn a_costly_file_is_given_up_on() {
     let text = format!("{mit}\n{}", "it is in the software\n\n".repeat(10_000));
     let started = std::time::Instant::now();
     assert_eq!(licence(&text, PROJECT, "MIT"), None);
-    assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+    // Long paragraphs that aren't notices, each ending as MIT does: each stretch is bounded by the longest licence.
+    let long = format!("{} in the software\n\n", "it is a long line of words ".repeat(110));
+    let text = format!("{mit}\n{}", long.repeat(80));
+    let started = std::time::Instant::now();
+    assert_eq!(licence(&text, PROJECT, "MIT"), None);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
 }
 
 #[test]

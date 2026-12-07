@@ -35,7 +35,7 @@ const TYPOGRAPHIC: [char; 9] =
 const MAX_BYTES: usize = 256 * 1024;
 pub(crate) const MOST_LINES: usize = 6;
 const MOST_PARAGRAPHS: usize = 80;
-const MOST_READS: usize = 64;
+const MOST_READS: usize = 24;
 
 /// Words a heading's or a credit's few words may not have, beyond [`TERMS`] and [`RESTRICTING`]: verbs, and words of
 /// terms none of those lists has.
@@ -125,6 +125,24 @@ const NOT_NAMES: &[&str] = &[
     "could",
     "would",
     "please",
+    "clause",
+    "commons",
+    "polyform",
+    "shield",
+    "sspl",
+    "busl",
+    "bsl",
+    "elastic",
+    "nc",
+    "nd", // Creative Commons NoDerivatives: spellchecker:disable-line
+    "students",
+    "student",
+    "teachers",
+    "education",
+    "sponsors",
+    "sponsor",
+    "patrons",
+    "members",
 ];
 
 fn regex(pattern: &str) -> regex::Regex {
@@ -151,36 +169,66 @@ static LINK: LazyLock<regex::Regex> = LazyLock::new(|| regex(r"^<?https?://[^\s<
 static LICENCE_LINE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex(r"^Licen[cs]e:\s*(?:dual licen[cs]e of\s+)?(?P<ids>[A-Za-z0-9 ,.\-+]{1,80}?)\.?$"));
 
-/// A licence's short name in a [`LICENCE_LINE`].
-static SHORT_NAME: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex(r"^(?:MIT|BSD|ISC|Apache|MPL|Zlib|Unlicense|[AL]?GPL)[A-Za-z0-9.\-+]*$"));
+/// A licence's short name in a [`LICENCE_LINE`]: a name, and perhaps a version ("LGPL3", "GPL-2.0+", "BSD-3-Clause").
+static SHORT_NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex(r"^(?:MIT|ISC|Zlib|Unlicense|BSD-[234]-Clause|(?:BSD|Apache|MPL|[AL]?GPL)(?:-?v?[0-9](?:\.[0-9])?\+?)?)$")
+});
 
 /// "Robert Hanson for parseXYZ, deferred instantiation": a contributor's name, and what for in a few plain words.
 static CREDIT: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex(r"^(?P<name>[A-Z][A-Za-z'\-]+(?: [A-Z][A-Za-z'\-]+){0,3})(?: for (?P<what>[A-Za-z0-9 ,]{1,60}))?$")
 });
 
-/// The last words of every OSI licence's text: a stretch that ends otherwise isn't one, so isn't matched as one.
-static ENDINGS: LazyLock<Vec<Vec<String>>> = LazyLock::new(|| {
+/// The last words of every OSI licence's text, and how many words it has: a stretch that ends otherwise, or is much
+/// longer or shorter, isn't one, so isn't matched against them all.
+static ENDINGS: LazyLock<Vec<(Vec<String>, usize)>> = LazyLock::new(|| {
     spdx::identifiers::LICENSES
         .iter()
         .filter_map(|l| spdx::license_id(l.name))
         .filter(|l| l.is_osi_approved() && !l.is_deprecated())
         .map(|l| words(l.text()))
         .filter(|w| w.len() >= 3)
-        .map(|w| w[w.len() - 3..].to_vec())
+        .map(|w| (w[w.len() - 3..].to_vec(), w.len()))
         .collect()
 });
+
+/// Whether a stretch could be an OSI licence's text: it ends as one does, with about as many words (a title and
+/// copyright lines more, or the licence's own ones fewer).
+fn may_be_licence(stretch: &str) -> bool {
+    let w = words(stretch);
+    ENDINGS.iter().any(|(end, n)| w.ends_with(end) && w.len() + 40 >= *n && w.len() <= n + n / 10 + 40)
+}
+
+/// The longest OSI licence's text, and half again: a longer stretch isn't one, so isn't matched against them all.
+static LONGEST: LazyLock<usize> = LazyLock::new(|| {
+    let most = spdx::identifiers::LICENSES
+        .iter()
+        .filter_map(|l| spdx::license_id(l.name))
+        .filter(|l| l.is_osi_approved() && !l.is_deprecated())
+        .map(|l| l.text().len())
+        .max()
+        .unwrap_or(0);
+    most + most / 2
+});
+
+/// Whether a word could carry terms.
+fn blocked(w: &str) -> bool {
+    TERMS.contains(&w) || RESTRICTING.contains(&w) || NOT_NAMES.contains(&w)
+}
 
 /// Whether a few words are plain: at most `most`, at least one, none that could carry terms.
 fn plain(text: &str, most: usize) -> bool {
     let w = words(text);
-    !w.is_empty()
-        && w.len() <= most
-        && w.iter().all(|w| {
-            let w = w.as_str();
-            !(TERMS.contains(&w) || RESTRICTING.contains(&w) || NOT_NAMES.contains(&w))
-        })
+    !w.is_empty() && w.len() <= most && !w.iter().any(|w| blocked(w))
+}
+
+/// A copyright line ([`copyright_notice`]) none of whose words, but "copyright" and "All rights reserved", could carry
+/// terms: `copyright_notice` sets a short bracketed phrase aside ("Copyright 2024 Acme (noncommercial only)").
+fn copyright(line: &str) -> bool {
+    copyright_notice(line)
+        && words(&line.replace("All rights reserved", "").replace("all rights reserved", ""))
+            .iter()
+            .all(|w| w == "copyright" || !blocked(w))
 }
 
 /// Whether two names are the same, case, spaces and punctuation aside.
@@ -194,7 +242,7 @@ fn same_name(a: &str, b: &str) -> bool {
 fn above(lines: &[&str], repo: &str, id: spdx::LicenseId) -> bool {
     let notices = lines.iter().all(|l| {
         let l = l.trim();
-        copyright_notice(l) || same_name(l.trim_start_matches(['*', '#', '-', ' ']), repo)
+        copyright(l) || same_name(l.trim_start_matches(['*', '#', '-', ' ']), repo)
     });
     let sentence = lines.iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ");
     notices
@@ -211,8 +259,8 @@ fn above(lines: &[&str], repo: &str, id: spdx::LicenseId) -> bool {
 fn notice_line(line: &str, id: spdx::LicenseId) -> bool {
     let l = line.trim();
     // "(C) Copyright 2011-2012, biochem_fan" is GLmol's copyright line: the mark first, a handle for a name.
-    copyright_notice(l)
-        || copyright_notice(&l.replacen("(C) Copyright", "Copyright (C)", 1).replace('_', " "))
+    copyright(l)
+        || copyright(&l.replacen("(C) Copyright", "Copyright (C)", 1).replace('_', " "))
         || LINK.is_match(l)
         || l == id.name
         || l.trim_end_matches(':') == "Contributors"
@@ -223,7 +271,9 @@ fn notice_line(line: &str, id: spdx::LicenseId) -> bool {
                 .all(|t| SHORT_NAME.is_match(t) || spdx::license_id(t).is_some_and(|l| osi(l.name)))
         })
         || HEADING.captures(l).is_some_and(|c| plain(&c["title"], 8))
-        || CREDIT.captures(l).is_some_and(|c| c.name("what").is_none_or(|w| plain(w.as_str(), 6)))
+        || CREDIT
+            .captures(l)
+            .is_some_and(|c| plain(&c["name"], 4) && c.name("what").is_none_or(|w| plain(w.as_str(), 6)))
 }
 
 /// The file's lines in paragraphs: each a range of lines, none of them blank.
@@ -267,8 +317,10 @@ pub fn licence(text: &str, repo: &str, declared: &str) -> Option<&'static str> {
             .iter()
             .filter(|(_, e)| *e > s)
             .take(MOST_PARAGRAPHS)
-            .find(|(_, e)| same_words(&lines[s..*e].join("\n"), id.text(), id))
-            .map(|(_, e)| (s, *e))
+            .map(|(_, e)| (*e, lines[s..*e].join("\n")))
+            .take_while(|(_, stretch)| stretch.len() <= id.text().len() * 3 / 2)
+            .find(|(_, stretch)| same_words(stretch, id.text(), id))
+            .map(|(e, _)| (s, e))
     })?;
     let head = paragraphs(&lines[..start]);
     if !head.iter().all(|(s, e)| above(&lines[*s..*e], repo, id)) {
@@ -285,8 +337,10 @@ pub fn licence(text: &str, repo: &str, declared: &str) -> Option<&'static str> {
         // Another licence's text: one or more whole paragraphs, ending as an OSI licence ends.
         let mut matched = None;
         for j in i..after.len().min(i + MOST_PARAGRAPHS) {
-            let last = words(&lines[after[j].0..after[j].1].join("\n"));
-            if !ENDINGS.iter().any(|end| last.ends_with(end)) {
+            if lines[s..after[j].1].iter().map(|l| l.len() + 1).sum::<usize>() > *LONGEST {
+                break;
+            }
+            if !may_be_licence(&lines[s..after[j].1].join("\n")) {
                 continue;
             }
             reads += 1;
