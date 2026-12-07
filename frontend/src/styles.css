@@ -3532,84 +3532,6 @@ svg.regions-dim {
   gap: var(--space-2);
 }
 
-/* The header's links on a phone (SiteMenu): a menu button, then the same links in a panel under the header. */
-.site-menu {
-  display: none;
-}
-
-/* The narrowest phones: the logo, theme button, Sign in and the menu button share 288px. */
-@media (max-width: 380px) {
-  .lp-nav-inner {
-    gap: var(--space-3);
-  }
-
-  .lp-nav-end {
-    gap: var(--space-1);
-  }
-
-  .lp-nav .site-auth {
-    min-width: 6rem;
-    padding-inline: var(--space-3);
-  }
-
-  .lp-nav .site-auth svg {
-    display: none;
-  }
-}
-
-.site-menu summary {
-  list-style: none;
-}
-
-.site-menu summary::-webkit-details-marker {
-  display: none;
-}
-
-.site-menu summary:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
-.site-menu[open] summary {
-  background: var(--color-hover);
-}
-
-/* Chrome lays out a closed <details>'s content, with the closed details as the panel's containing block, so the hidden
-   panel would hang off the right edge of the page. */
-.site-menu:not([open]) .site-menu-panel {
-  display: none;
-}
-
-.site-menu-panel {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  display: grid;
-  padding: var(--space-2) var(--space-4) var(--space-4);
-  background: var(--color-paper);
-  border-bottom: 1px solid var(--color-rule);
-  box-shadow: var(--shadow-pop);
-}
-
-.site-menu-panel a {
-  padding: 10px var(--space-2);
-  border-radius: var(--radius);
-  color: var(--color-ink-2);
-  font-size: var(--text-base);
-}
-
-.site-menu-panel a:hover,
-.site-menu-panel a[aria-current='page'] {
-  background: var(--color-hover);
-  color: var(--color-ink);
-  text-decoration: none;
-}
-
-.site-menu-panel a:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: -2px;
-}
 
 .lp-hero {
   display: grid;
@@ -4293,10 +4215,6 @@ svg.regions-dim {
 
   .lp-links {
     display: none;
-  }
-
-  .site-menu {
-    display: block;
   }
 
   .lp-hero {

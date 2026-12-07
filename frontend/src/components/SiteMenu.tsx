@@ -1,4 +1,5 @@
 import { ListIcon } from '@phosphor-icons/react'
+import './site-menu.css'
 import type { MouseEvent, ReactNode } from 'react'
 
 /** The site header's links on a phone, where the header has no room for them: a menu button that opens the same links
