@@ -133,6 +133,28 @@ pub struct Snapshot {
     pub kind: Option<String>,
 }
 
+/// The snapshots with every empty file (0 bytes) sent as a failed snapshot under its own name, saying so, so one empty
+/// file doesn't refuse the whole upload (a tool that left a 0-byte PDF, sc-10698). Each is noted on stderr.
+#[must_use]
+pub fn empty_as_failed(snapshots: &[Snapshot]) -> Vec<Snapshot> {
+    snapshots
+        .iter()
+        .map(|s| {
+            let empty = s.error.is_none()
+                && match &s.content {
+                    Some(c) => c.is_empty(),
+                    None => std::fs::metadata(&s.path).is_ok_and(|m| m.is_file() && m.len() == 0),
+                };
+            if !empty {
+                return s.clone();
+            }
+            let error = format!("the file is empty (0 bytes): {}", s.path.display());
+            eprintln!("visualci: {}: {error}; sent as a failed snapshot", s.name);
+            Snapshot { error: Some(error), ..s.clone() }
+        })
+        .collect()
+}
+
 /// A failure's kind: the one given, else from the name's extension (`.png` an image, `.json` text), else a document.
 #[must_use]
 pub fn failure_kind(name: &str, given: Option<&str>) -> String {
@@ -426,6 +448,7 @@ impl Client {
     /// lets one client write only about once a second (sc-9174: 14 identical files written at once were refused with
     /// 429, and the upload failed).
     pub fn add_snapshots(&self, build_id: &str, snapshots: &[Snapshot]) -> Result<(usize, usize)> {
+        let snapshots = &empty_as_failed(snapshots);
         let mut uploaded = 0;
         let mut sent: HashSet<String> = HashSet::new();
         for chunk in snapshots.chunks(BATCH) {
@@ -1771,6 +1794,25 @@ mod tests {
         let (registered, uploaded) = api_client(&url).add_snapshots("b1", &[failure]).unwrap();
         assert_eq!((registered, uploaded), (1, 0));
         assert_eq!(puts.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn an_empty_file_is_sent_as_a_failed_snapshot_and_the_rest_upload() {
+        let dir = std::env::temp_dir().join(format!("visualci-empty-{}", std::process::id()));
+        let mut snapshots = distinct_files(&dir, 2);
+        let empty = dir.join("issue252.pdf");
+        std::fs::write(&empty, b"").unwrap();
+        snapshots.push(Snapshot { name: "issue252".into(), path: empty, ..snapshots[0].clone() });
+        let marked = empty_as_failed(&snapshots);
+        assert!(marked[..2].iter().all(|s| s.error.is_none()));
+        assert!(
+            marked[2].error.as_deref().is_some_and(|e| e.contains("empty (0 bytes)") && e.contains("issue252.pdf"))
+        );
+        let (url, puts) = server_and_store(Vec::new());
+        let (registered, uploaded) = api_client(&url).add_snapshots("b1", &snapshots).unwrap();
+        assert_eq!((registered, uploaded), (3, 2));
+        assert_eq!(puts.load(std::sync::atomic::Ordering::SeqCst), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

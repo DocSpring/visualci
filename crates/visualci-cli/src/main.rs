@@ -1160,6 +1160,7 @@ const GROUP_MIN: usize = 500;
 /// Send snapshots to a build and say what happened. A large suite (`GROUP_MIN`) asks first which groups of names
 /// match their baselines, and sends only the others: the server carries the matched ones forward, charged per group.
 fn send_snapshots(client: &Client, build_id: &str, snapshots: &[Snapshot]) -> Result<()> {
+    let snapshots = &client::empty_as_failed(snapshots);
     let grouped = match std::env::var("VISUALCI_GROUPS").as_deref() {
         Ok("0" | "false") => false,
         Ok("1" | "true") => true,
