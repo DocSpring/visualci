@@ -15,7 +15,7 @@ const FIRST_WAIT: Duration = Duration::from_millis(250);
 pub const LONGEST_WAIT: Duration = Duration::from_secs(4);
 
 /// Whether the store's answer says to try again: busy, or failing for a moment.
-fn busy(status: reqwest::StatusCode) -> bool {
+pub(crate) fn busy(status: reqwest::StatusCode) -> bool {
     matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504)
 }
 

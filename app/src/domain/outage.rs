@@ -1,8 +1,8 @@
-//! Errors that mean the database was out of reach for a moment, not that the work was wrong: a connection refused,
-//! dropped or timed out, or Postgres shutting down or starting up (a restart or a failover). Work that meets one is
-//! tried again rather than recorded as failed: a build's run goes back to the queue with its snapshots as they were
-//! (`processing`, which clears its run's mark once the database is back: [`when_back`]), and a render's check is left
-//! for the renders sweep (`jobs::finish_render`). Postgres's planned restart (6 Dec 2026, 21:22 to 21:24) failed four
+//! Errors that mean the database (or the object store: [`store_unavailable`]) was out of reach for a moment, not that
+//! the work was wrong: a connection refused, dropped or timed out, or Postgres shutting down or starting up (a restart
+//! or a failover). Work that meets one is tried again rather than recorded as failed: a build's run goes back to the
+//! queue with its snapshots as they were (`processing`, which clears its run's mark once the database is back:
+//! [`when_back`]), and a render's check is left for the renders sweep (`jobs::finish_render`). Postgres's planned restart (6 Dec 2026, 21:22 to 21:24) failed four
 //! of a build's comparisons for good, saying "couldn't connect to database".
 
 use laravel::db::sqlx::Error as Sqlx;
@@ -30,6 +30,21 @@ pub fn database_unavailable(e: &laravel::Error) -> bool {
     laravel::db::is_lost_connection(e)
         || e.downcast_ref::<Sqlx>().is_some_and(unavailable)
         || e.chain().any(|c| c.downcast_ref::<Sqlx>().is_some_and(unavailable))
+}
+
+/// Whether `e`, or any error in its chain, is the object store out of reach or failing after its own tries
+/// ([`crate::storage::errors::StoreUnavailable`]): R2's 500s during a Cloudflare incident (7 Dec 2026) failed a
+/// comparison for good.
+#[must_use]
+pub fn store_unavailable(e: &laravel::Error) -> bool {
+    e.chain().any(|c| c.is::<crate::storage::errors::StoreUnavailable>())
+}
+
+/// Either: the database ([`database_unavailable`]) or the object store ([`store_unavailable`]) out of reach. Work that
+/// meets one is tried again later rather than recorded as failed.
+#[must_use]
+pub fn out_of_reach(e: &laravel::Error) -> bool {
+    database_unavailable(e) || store_unavailable(e)
 }
 
 /// How long [`when_back`] waits for the database: longer than a restart or a failover (two minutes on 6 Dec 2026).

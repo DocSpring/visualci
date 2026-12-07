@@ -325,7 +325,7 @@ async fn process_exclusively(id: i64, store: &BlobStore, renderer_version: &str)
             return Err(laravel::Error::msg(died_message(build.number, died)));
         }
         let out = boxed(|| process(build, store, renderer_version)).await;
-        if matches!(&out, Err(e) if super::outage::database_unavailable(e)) {
+        if matches!(&out, Err(e) if super::outage::out_of_reach(e)) {
             if let Some(mark) = mark {
                 mark.end_after_outage().await;
             }
@@ -362,9 +362,9 @@ async fn after_run(id: i64, project_id: i64, result: laravel::Result<bool>) -> l
         Err(e) if e.is::<laravel::cache::LockTimeout>() => {
             tracing::info!(build_id = id, "another run is processing the build; it runs it again when it's done");
         }
-        Err(e) if super::outage::database_unavailable(&e) => {
+        Err(e) if super::outage::out_of_reach(&e) => {
             // Not the build's fault: the queue tries the job again (`ProcessBuild`'s backoff), then the sweep.
-            tracing::warn!(build_id = id, error = %e, "the database was out of reach; the build is tried again");
+            tracing::warn!(build_id = id, error = %e, "the database or store was out of reach; the build is tried again");
             return Err(e);
         }
         Err(e) if e.is::<super::shutdown::Stopped>() => {
@@ -1129,8 +1129,8 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
         let work = Box::pin(async move {
             match boxed(|| compare(&mut snapshot, store, settings, base)).await {
                 Ok(()) => set_baseline_id(&mut snapshot, baseline).await,
-                // The database out of reach (a restart): the run stops, and the build is tried again.
-                Err(e) if super::outage::database_unavailable(&e) => Err(e),
+                // The database or the store out of reach: the run stops, and the build is tried again.
+                Err(e) if super::outage::out_of_reach(&e) => Err(e),
                 Err(e) => {
                     tracing::warn!(build = id, snapshot = snapshot.id, error = %e, "comparing a snapshot failed");
                     mark_failed(&mut snapshot, &format!("comparison failed: {e}")).await
