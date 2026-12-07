@@ -14,6 +14,10 @@ import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "merge-pr.sh")
 PR = "7"
+# How long a holder may take to say it holds the PR (or a run of the script to finish, which runs the same cargo
+# check) before the test calls it hung: slow CI runners need more than a
+# laptop, so this is generous; the wait ends as soon as the line or an exit comes.
+HOLDER_HANG_SECONDS = 180
 
 FLEETLAYER = """#!/usr/bin/env bash
 if [ "$1" = me ]; then
@@ -98,7 +102,8 @@ class HoldingAPullRequest(unittest.TestCase):
 
     def run_script(self, *args):
         return subprocess.run(
-            [SCRIPT, PR, *args], cwd=self.work, env=self.env, capture_output=True, text=True, timeout=60
+            [SCRIPT, PR, *args], cwd=self.work, env=self.env, capture_output=True, text=True,
+            timeout=HOLDER_HANG_SECONDS,
         )
 
     def start_holder(self):
@@ -111,14 +116,17 @@ class HoldingAPullRequest(unittest.TestCase):
                 [SCRIPT, PR], cwd=self.work, env=self.env, stdout=log, stderr=subprocess.STDOUT, text=True
             )
         self.holders.append(p)
-        for _ in range(200):
+        # Wait for the holder's own signal, its "when CI completes, run" line, or its exit. A short deadline flaked on
+        # slow CI runners (a cold cargo took longer than the 20 seconds allowed); this one only catches a hang.
+        deadline = time.monotonic() + HOLDER_HANG_SECONDS
+        while time.monotonic() < deadline:
             with open(path) as log:
                 self.output = log.read()
             if "when CI completes, run" in self.output:
                 return p
             self.assertIsNone(p.poll(), f"the holder exited early: {self.output}")
             time.sleep(0.1)
-        self.fail("the holder never started holding")
+        self.fail(f"the holder hung: no line saying it holds the PR in {HOLDER_HANG_SECONDS} seconds: {self.output}")
 
     def leave_lock_files(self, pid):
         os.makedirs(os.path.dirname(self.fifo))
