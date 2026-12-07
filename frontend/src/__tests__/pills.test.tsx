@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BuildResult, Pill, ReviewPill, StatCounts, StatePill, UNSTABLE, UnstablePill } from '../components/ui'
+import { BuildResult, Pill, ReviewPill, SnapshotHints, StatCounts, StatePill, UNSTABLE, UnstablePill } from '../components/ui'
 import type { BuildSummary, ReviewState, SnapshotState, Stats } from '../api/types'
 import { renderStatic } from './render'
 
@@ -59,6 +59,21 @@ describe('UnstablePill', () => {
     // Never a native title: the explanation is the (?)'s tooltip.
     expect(html).not.toContain('title=')
     expect(UNSTABLE[how]).toContain('Check it before approving')
+  })
+})
+
+describe('SnapshotHints', () => {
+  const text = (s: Parameters<typeof SnapshotHints>[0]['s']) => {
+    const div = document.createElement('div')
+    div.append(renderStatic(<SnapshotHints s={s} />))
+    return div.textContent ?? ''
+  }
+
+  it('shows unstable in place of flaky?, only on a change', () => {
+    expect(text({ state: 'changed', unstable: 'rerun', flaky: true })).toBe('unstable')
+    expect(text({ state: 'changed', flaky: true })).toBe('flaky?')
+    expect(text({ state: 'unchanged', unstable: 'rerun' })).toBe('')
+    expect(text({ state: 'changed', same_as_build: 4 })).toBe('Same as build #4 (a revert?)')
   })
 })
 

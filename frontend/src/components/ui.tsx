@@ -35,6 +35,32 @@ export function UnstablePill({ how }: { how: keyof typeof UNSTABLE }) {
   )
 }
 
+/**
+ * The hints beside a snapshot's state, on the build page and the snapshot page: unstable (it differed between runs of
+ * its commit), else flaky? (it flipped back and forth over recent builds), and "Same as build #N" (a revert?).
+ */
+export function SnapshotHints({ s }: { s: { state: SnapshotState; unstable?: keyof typeof UNSTABLE | null; flaky?: boolean; same_as_build?: number } }) {
+  return (
+    <>
+      {s.unstable && s.state !== 'unchanged' && s.state !== 'ignored' ? (
+        <UnstablePill how={s.unstable} />
+      ) : s.flaky && (
+        <Pill
+          tone="neutral"
+          hint="Its content flipped back and forth over this branch's recent builds. It may differ from run to run (the time, an animation, a late font) rather than have really changed: check before approving."
+        >
+          flaky?
+        </Pill>
+      )}
+      {s.same_as_build != null && (
+        <Pill tone="neutral" hint="Its content is what this earlier build had: a revert, a flip whose baseline changed in between, or a branch behind the default branch. Check whether the change meant to undo something.">
+          Same as build #{s.same_as_build} (a revert?)
+        </Pill>
+      )}
+    </>
+  )
+}
+
 const snapshotTone: Record<SnapshotState, Tone> = {
   changed: 'changed',
   added: 'added',

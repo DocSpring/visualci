@@ -609,6 +609,10 @@ export type SnapshotData = {
     meta: Record<string, unknown>
     /** Text snapshots: the ignore rules applied to both sides, and where each came from. */
     ignore_rules?: AppliedIgnoreRule[] | null
+    /** The build page's hints: see SnapshotRow. */
+    unstable?: 'runs' | 'rerun' | null
+    flaky?: boolean
+    same_as_build?: number
   }
   pages: PageRow[]
   moved_lines: MovedLine[]

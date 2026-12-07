@@ -20,7 +20,7 @@ import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, Snapshot
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
-import { Ago, BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, StatePill, UnstablePill, type Tone } from '../components/ui'
+import { Ago, BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, SnapshotHints, StatePill, type Tone } from '../components/ui'
 import { toastError } from '../components/Toast'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, plural, shortSha } from '../lib/format'
@@ -535,21 +535,7 @@ function SnapshotItem({
             {isEncrypted(s.warning) ? 'encrypted' : 'drawn with a warning'}
           </Pill>
         )}
-        {s.unstable && s.state !== 'unchanged' && s.state !== 'ignored' ? (
-          <UnstablePill how={s.unstable} />
-        ) : s.flaky && (
-          <Pill
-            tone="neutral"
-            hint="Its content flipped back and forth over this branch's recent builds. It may differ from run to run (the time, an animation, a late font) rather than have really changed: check before approving."
-          >
-            flaky?
-          </Pill>
-        )}
-        {s.same_as_build != null && (
-          <Pill tone="neutral" hint="Its content is what this earlier build had: a revert, a flip whose baseline changed in between, or a branch behind the default branch. Check whether the change meant to undo something.">
-            Same as build #{s.same_as_build} (a revert?)
-          </Pill>
-        )}
+        <SnapshotHints s={s} />
         <StatePill state={s.state} />
         <ReviewPill review={s.review} />
         {canReview && reviewable(build, s) && (

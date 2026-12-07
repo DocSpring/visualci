@@ -3,9 +3,10 @@
 //! comparison found the same as their baseline count as the same version.
 
 use app::domain::flaky;
-use app::models::Build;
+use app::models::{Build, User};
 use app::testing::fixtures;
 use laravel::db;
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -540,8 +541,19 @@ async fn marked_by_runs(app: Application) -> laravel::Result<()> {
     let all = app::domain::snapshots::of_build(b.id).await?;
     let hints = flaky::hints(&b).await?;
     let mut shown = json!({});
-    flaky::show(&hints, all.iter().find(|s| s.name == "web/a").unwrap(), &mut shown);
+    let web_a = all.iter().find(|s| s.name == "web/a").unwrap();
+    flaky::show(&hints, web_a, &mut shown);
     assert_eq!(shown["unstable"], "runs");
+    // The snapshot page, where people approve, shows it too.
+    let project = app::models::Project::find_or_fail(b.project_id).await?;
+    let org = app::models::Organization::find_or_fail(project.organization_id).await?;
+    let email = format!("{}@example.com", laravel::str::uuid7());
+    let owner = create!(User { pid: laravel::str::uuid7(), name: "owner", email: email, staff: false }).await?;
+    fixtures::member(&org, &owner, "admin").await?;
+    let path = format!("/api/ui/orgs/{}/projects/web/builds/{}/snapshots/{}", org.slug, b.number, web_a.pid);
+    let ui = app.get(path).acting_as(&owner).await;
+    ui.assert_ok();
+    assert_eq!(ui.json()["snapshot"]["unstable"], "runs", "{}", ui.json());
     Ok(())
 }
 

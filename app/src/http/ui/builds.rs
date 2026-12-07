@@ -184,6 +184,8 @@ pub async fn show_snapshot(
             // Drawn, but not quite as the PDF is written (sc-10019), or encrypted, with what changed (sc-10569).
             let (render, base) = (snapshot.render_id, snapshot.base_snapshot_id);
             domain::structure::show(render, base, &snapshot.state, &mut body["snapshot"]).await?;
+            // The hints the build page shows beside it: unstable, flaky? or "Same as build #N".
+            domain::flaky::show(&domain::flaky::hints(&build).await?, &snapshot, &mut body["snapshot"]);
             Ok(body)
         }
         .await,
