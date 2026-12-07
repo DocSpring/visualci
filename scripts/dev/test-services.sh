@@ -152,6 +152,23 @@ locks() {
   recreate "$1" "$2" "$3" "$4" "$5" "$6" && wait_healthy "$7" 180 && say "$1 answers with max_locks_per_transaction=$LOCKS"
 }
 
+# Whether a database is one of VisualCI's leftovers this may drop, by its name alone: a test copy (visualci_app_…) or
+# the database of a preview none of whose containers exist (`$2`: the live previews' slugs, as preview.sh makes them).
+# Plain names only, so one can't be quoted out of its DROP. scripts/dev/test_test_services.py tests it.
+ours() {
+  # Spelt out: a range like a-z follows the locale, and matched é.
+  [[ $1 =~ ^[abcdefghijklmnopqrstuvwxyz0123456789_]+$ ]] || return 1
+  case $1 in
+    visualci_app_?*) return 0 ;;
+    visualci_preview_?*)
+      local slug
+      for slug in $2; do [ "$slug" != "${1#visualci_preview_}" ] || return 1; done
+      return 0
+      ;;
+  esac
+  return 1
+}
+
 # Drops the databases VisualCI's runs left behind (see the top), at most once an hour.
 prune() {
   local stamp=$state_dir/.pruned db dropped=0
@@ -160,15 +177,10 @@ prune() {
   local live
   live=$(docker ps -a --format '{{.Names}}' | sed -n 's/^vci-preview-\(.*\)$/\1/p' | tr -c 'a-z0-9\n' _ | sort -u | paste -sd' ' -)
   while read -r db; do
-    [[ $db =~ ^[a-z0-9_]+$ ]] || continue
-    if [[ $db == visualci_preview_* ]]; then
-      local rest=${db#visualci_preview_} found=
-      for c in $live; do [ "$c" != "$rest" ] || found=1; done
-      [ -z "$found" ] || continue
-    fi
+    ours "$db" "$live" || continue
     # Without FORCE: one someone connected to since the list was made stays.
     superuser_sql "$1" <<<"DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 && dropped=$((dropped + 1))
-  done < <(superuser_sql "$1" <<'SQL' || true
+  done < <(superuser_sql "$1" <<'SQL' || say "couldn't list the leftover databases in $1: nothing dropped this hour"
 SELECT d.datname FROM pg_database d
 WHERE (d.datname LIKE 'visualci\_app\_%' OR d.datname LIKE 'visualci\_preview\_%')
   AND NOT d.datistemplate
@@ -182,6 +194,22 @@ SQL
   [ "$dropped" -eq 0 ] || say "dropped $dropped databases left behind by test runs and previews in $1"
 }
 
+# Every run says so while the cleanup isn't keeping up (or failed: the hourly pass prints why), or the locks are short.
+# It runs only before test runs, so a heartbeat would fire on every night nobody tests; this checks the state instead.
+health() {
+  local count locks
+  count=$(superuser_sql "$1" <<<"SELECT count(*) FROM pg_database WHERE datname LIKE 'visualci\_%'" 2>/dev/null) || {
+    say "couldn't count the databases in $1"
+    return 0
+  }
+  locks=$(superuser_sql "$1" <<<'SHOW max_locks_per_transaction' 2>/dev/null || echo '?')
+  [ "$count" -le 300 ] || say "warning: $1 has $count VisualCI databases, more than 300: the hourly cleanup isn't keeping up; see scripts/dev/test-services.sh"
+  [ "$locks" = "$LOCKS" ] || say "warning: $1 runs with max_locks_per_transaction=$locks, not $LOCKS: parallel test runs may fail with 'out of shared memory'"
+}
+
+# The test sources this file for its functions alone.
+[ -z "${TEST_SERVICES_FUNCTIONS_ONLY:-}" ] || return 0
+
 failed=
 for entry in "${services[@]}"; do
   IFS='|' read -r name port cport vars data need_volume check <<<"$entry"
@@ -192,6 +220,7 @@ for entry in "${services[@]}"; do
         locks "$name" "$port" "$cport" "$vars" "$data" "$need_volume" "$check" || failed=1
         test_role "$name"
         prune "$name"
+        health "$name"
       fi
       continue
     fi
