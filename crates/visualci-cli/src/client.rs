@@ -148,9 +148,15 @@ pub fn empty_as_failed(snapshots: &[Snapshot]) -> Vec<Snapshot> {
             if !empty {
                 return s.clone();
             }
-            let error = format!("the file is empty (0 bytes): {}", s.path.display());
+            // Its kind from the file it is (names usually leave the extension out): a framework snapshot's is text
+            let (error, kind) = if s.content.is_some() {
+                (format!("the snapshot's content is empty (in {})", s.path.display()), "text".to_string())
+            } else {
+                let path = s.path.to_string_lossy();
+                (format!("the file is empty (0 bytes): {path}"), failure_kind(&path, s.kind.as_deref()))
+            };
             eprintln!("visualci: {}: {error}; sent as a failed snapshot", s.name);
-            Snapshot { error: Some(error), ..s.clone() }
+            Snapshot { error: Some(error), kind: Some(kind), ..s.clone() }
         })
         .collect()
 }
@@ -1808,6 +1814,14 @@ mod tests {
         assert!(
             marked[2].error.as_deref().is_some_and(|e| e.contains("empty (0 bytes)") && e.contains("issue252.pdf"))
         );
+        assert_eq!(marked[2].kind.as_deref(), Some("document"));
+        let shot = dir.join("home.png");
+        std::fs::write(&shot, b"").unwrap();
+        let framework = Snapshot { name: "suite/empty".into(), content: Some(Vec::new()), ..snapshots[0].clone() };
+        let more = empty_as_failed(&[Snapshot { name: "home".into(), path: shot, ..snapshots[0].clone() }, framework]);
+        assert_eq!(more[0].kind.as_deref(), Some("image"), "from the file's extension, not the name");
+        assert_eq!(more[1].kind.as_deref(), Some("text"));
+        assert!(more[1].error.as_deref().is_some_and(|e| e.contains("content is empty")));
         let (url, puts) = server_and_store(Vec::new());
         let (registered, uploaded) = api_client(&url).add_snapshots("b1", &snapshots).unwrap();
         assert_eq!((registered, uploaded), (3, 2));
