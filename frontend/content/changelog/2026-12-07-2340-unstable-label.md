@@ -1,0 +1,1 @@
+The build page labels an unstable snapshot "unstable", with a (?) that says how it was found and to check it before approving, in place of the "flaky?" hint. The pull request comment marks it too: "(changed, unstable)" in its row, with one line under the table saying what that means.

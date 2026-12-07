@@ -19,6 +19,22 @@ export function Pill({ tone = 'neutral', children, hint }: { tone?: Tone; childr
   return hint ? <Hint content={hint}>{pill}</Hint> : pill
 }
 
+/** What an unstable snapshot's (?) says, by how it was found (`snapshots.unstable`). */
+export const UNSTABLE = {
+  runs: "It came out differently between this build's own runs of the tests (visualci test --runs), so the change may be the test's, not the code's. Check it before approving.",
+  rerun: "Another build of this commit had other content for it, so the change may be the test's (a clock, an animation, a late font), not the code's. Check it before approving.",
+} as const
+
+/** A snapshot that came out differently between runs of its commit: the word, and a (?) saying what it means. */
+export function UnstablePill({ how }: { how: keyof typeof UNSTABLE }) {
+  return (
+    <span className="pill" data-tone="neutral">
+      unstable
+      <Help label="What does unstable mean?">{UNSTABLE[how]}</Help>
+    </span>
+  )
+}
+
 const snapshotTone: Record<SnapshotState, Tone> = {
   changed: 'changed',
   added: 'added',

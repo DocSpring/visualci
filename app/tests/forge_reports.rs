@@ -6,7 +6,7 @@ use app::domain::builds::Stats;
 use app::domain::reviews::Shown;
 use app::events::BuildChanged;
 use app::forge::checks::check_state;
-use app::forge::pr_comment::{Change, MARKER, Suite, posts, render};
+use app::forge::pr_comment::{Change, MARKER, Suite, UNSTABLE, posts, render};
 use app::models::{Build, User};
 use app::testing::fixtures;
 use laravel::db;
@@ -68,6 +68,7 @@ fn the_comment_shows_counts_images_and_removals() {
         rows: (name == "list").then_some([29_519, 30_480, 52_000]),
         masked: usize::from(name == "home|1440"),
         text_only: false,
+        unstable: false,
     };
     let web = Suite {
         project: "acme/web".into(),
@@ -142,6 +143,35 @@ fn the_comment_says_who_approved_and_why() {
         ..Default::default()
     };
     golden("pr_comment_approved.md", &render(&[suite], "MR"));
+}
+
+/// An unstable snapshot says so in its row, and the comment says once what that means; a stable one says nothing.
+#[test]
+fn an_unstable_snapshot_says_so() {
+    let change = |name: &str, unstable: bool| Change {
+        name: name.into(),
+        state: "changed".into(),
+        kind: "image".into(),
+        unstable,
+        ..Default::default()
+    };
+    let suite = |changes| Suite {
+        project: "acme/web".into(),
+        name: "default".into(),
+        number: 12,
+        url: "https://app.visualci.com/acme/web/builds/12".into(),
+        state: "completed".into(),
+        review_state: "pending".into(),
+        stats: Stats { changed: 2, total: 2, ..Default::default() },
+        changes,
+        ..Default::default()
+    };
+    let body = render(&[suite(vec![change("clock", true), change("home", false)])], "PR");
+    assert!(body.contains("`clock` (changed, unstable)"), "{body}");
+    assert!(body.contains("`home` (changed)"), "{body}");
+    assert_eq!(body.matches(UNSTABLE).count(), 1, "{body}");
+    let body = render(&[suite(vec![change("home", false)])], "PR");
+    assert!(!body.contains("unstable") && !body.contains(UNSTABLE), "{body}");
 }
 
 /// A GitHub App key made once per run (base64 of its PEM).

@@ -457,6 +457,8 @@ export type SnapshotRow = {
   thumbnail_url: string | null
   /** Its content differed on another run of the commit, or flipped back and forth over recent builds: a hint only. */
   flaky: boolean
+  /** It came out differently between runs of this commit: `runs` in the CLI's own runs, `rerun` in another build. */
+  unstable?: 'runs' | 'rerun' | null
   /** A change back to the content this earlier build had: a revert, or a flip the history can't tell from one. */
   same_as_build?: number
 }

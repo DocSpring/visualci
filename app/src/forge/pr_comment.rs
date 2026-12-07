@@ -31,6 +31,9 @@ use crate::storage::BlobStore;
 pub const MARKER: &str = "<!-- visualci:pr-comment -->";
 /// At most this many changed snapshots get images; the rest are counted, with a link to the build.
 pub const MAX_IMAGES: usize = 4;
+/// What an unstable snapshot is, under the table when one is shown.
+pub const UNSTABLE: &str = "Unstable: it came out differently between runs of the same commit, so the change may not \
+                            be the code's. Check it before approving.";
 /// At most this many removed snapshots are named.
 pub const MAX_REMOVED: usize = 20;
 
@@ -59,6 +62,8 @@ pub struct Change {
     /// The shown page draws the same pixels with other text (an invisible OCR layer redone): the row says so, since its
     /// images show no change.
     pub text_only: bool,
+    /// It came out differently between runs of the same commit (`snapshots.unstable`): the change may not be the code's.
+    pub unstable: bool,
 }
 
 /// One suite's newest build for the pull request.
@@ -151,6 +156,10 @@ pub fn render(suites: &[Suite], request: &str) -> String {
                 out.push(format!("| and {} more in [the build]({}) | | |", s.more_changes, s.url));
             }
             out.push(String::new());
+            if s.changes.iter().any(|c| c.unstable) {
+                out.push(format!("<sub>{UNSTABLE}</sub>"));
+                out.push(String::new());
+            }
         }
         if !s.removed.is_empty() {
             let mut names: Vec<String> = s.removed.iter().map(|n| format!("`{n}`")).collect();
@@ -173,7 +182,8 @@ fn change_row(c: &Change) -> String {
         1 => ", 1 masked area not compared".to_string(),
         n => format!(", {n} masked areas not compared"),
     };
-    let mut name = format!("`{}` ({}{masked})", c.name.replace('|', "\\|"), c.state);
+    let unstable = if c.unstable { ", unstable" } else { "" };
+    let mut name = format!("`{}` ({}{unstable}{masked})", c.name.replace('|', "\\|"), c.state);
     if c.kind == "text" {
         return format!("| {name} | text, see the build | – |");
     }
@@ -314,6 +324,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                 rows: page_images.rows,
                 masked,
                 text_only: s.kind != "text" && page.is_some_and(|p| p.state == "changed" && p.diff_id.is_none()),
+                unstable: s.unstable.is_some(),
             });
         }
         let removed: Vec<String> = list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect();
