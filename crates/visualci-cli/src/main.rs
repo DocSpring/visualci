@@ -1,5 +1,6 @@
 //! `visualci`: VisualCI's command-line client.
 
+mod ancestors;
 mod ci;
 mod client;
 mod config_file;
