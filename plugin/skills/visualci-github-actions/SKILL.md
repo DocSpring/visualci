@@ -217,10 +217,11 @@ removed, and an upload that finds nothing still fails.
 The skipped build passes only when the branch's last build of the suite is approved (or had nothing to approve). If
 that build is still being compared, waiting for review, rejected or failed, the skipped build shows its result
 instead, with a warning naming it, and turns green when that build is approved: a skipped push can't pass on the old
-baseline while the branch has a change nobody approved. When the skipped build's visualci.yml differs from that
-build's (a pull request that changed only the file), it doesn't show that build's result, which is the old file's: it
-compares that build's unapproved versions under the new file, so the review shows what the new thresholds, masks and
-ignores pass or hide, along with the file's own change. A subset build that sent some snapshots carries the branch's
+baseline while the branch has a change nobody approved. When the skipped build's visualci.yml compares differently
+from that build's (a pull request that changed only the file), it doesn't show that build's result, which is the old
+file's: it compares every snapshot of that build that wasn't approved under the new file, unchanged ones too, so a
+stricter file brings back a change the old one tolerated, and the build page lists what the new file's threshold or
+masks hide, beside the file's own change. A failed last build is still followed. A subset build that sent some snapshots carries the branch's
 last unapproved version of each snapshot it wasn't sent, for review in this build (a rejected one stays rejected),
 waiting up to 30 minutes for that build to finish comparing. A last build superseded by a pull request's review goes by
 that review: only an approval lets the skipped build pass. A last build that was sent its snapshots but never

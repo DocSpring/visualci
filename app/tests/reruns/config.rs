@@ -3,7 +3,8 @@
 //! carrying that build's unreviewed versions under its own settings, with its own visualci.yml item to review.
 
 use super::*;
-use app::models::Snapshot;
+use app::domain::reruns::UnreviewedCarry;
+use app::models::{Snapshot, SnapshotPage};
 
 /// A red only a little less red: a change at threshold 0, none at 0.2.
 const NEAR_RED: [u8; 3] = [245, 0, 0];
@@ -20,6 +21,18 @@ async fn states(number: i64) -> laravel::Result<Vec<(String, String)>> {
         .collect();
     rows.sort();
     Ok(rows)
+}
+
+/// The states of the named snapshot's pages in build #number.
+async fn page_states(number: i64, name: &str) -> laravel::Result<Vec<String>> {
+    let id = build(number).await?.id;
+    let snapshot = Snapshot::query()
+        .filter(Snapshot::build_id.eq(id) & Snapshot::name.eq(name))
+        .first()
+        .await?
+        .expect("the snapshot");
+    let pages = SnapshotPage::query().filter(SnapshotPage::snapshot_id.eq(snapshot.id)).get().await?;
+    Ok(pages.into_iter().map(|p| p.state).collect())
 }
 
 #[laravel::test]
@@ -49,6 +62,11 @@ async fn config_only(app: Application) -> laravel::Result<()> {
         [("invoice.png".to_string(), "unchanged".to_string()), ("visualci.yml".to_string(), "changed".to_string())]
     );
     assert_eq!((&skipped["conclusion"], &skipped["review_state"]), (&json!("changes"), &json!("pending")), "{skipped}");
+    // One short line says what happened; the invoice's page says the threshold hid its difference (the build page lists
+    // it as hidden by visualci.yml).
+    let notice = UnreviewedCarry { number: 2, rows: Default::default(), unfinished: None, config_changed: true };
+    assert!(warnings(&skipped).contains(&notice.warning()), "{skipped}");
+    assert_eq!(page_states(3, "invoice.png").await?, ["within_threshold"]);
 
     // #4: another skip with the same file follows #3 as before: nothing new to compare.
     let again = skip_with(&app, &token, &pdf("f3", "w4"), threshold).await;
@@ -67,5 +85,17 @@ async fn config_only(app: Application) -> laravel::Result<()> {
     let six = states(6).await?;
     assert!(six.contains(&("visualci.yml".to_string(), "changed".to_string())), "{six:?}");
     assert!(six.iter().any(|(name, state)| name == "invoice.png" && state != "changed"), "{six:?}");
+    assert_eq!(page_states(6, "invoice.png").await?, ["masked"]);
+
+    // A stricter file brings back what the old one tolerated: #7 sends the invoice under a threshold that hides the
+    // change (unchanged), then #8 skips with a file that compares exactly, and the invoice is a change again.
+    let strict = |commit, nonce| Run { name: "pdf", commit, branch: "strict", nonce };
+    let loose = json!({ "config": { "threshold": { "**": 0.2 } } });
+    let id = send_with(&app, &token, &strict("s1", "w7"), &[("invoice.png", NEAR_RED)], loose).await;
+    finalize(&app, &token, &id, false).await;
+    assert!(states(7).await?.contains(&("invoice.png".to_string(), "unchanged".to_string())));
+    skip_with(&app, &token, &strict("s2", "w8"), json!({ "config": { "threshold": { "**": 0 } } })).await;
+    assert_eq!(build(8).await?.covered_by_build_id, None);
+    assert!(states(8).await?.contains(&("invoice.png".to_string(), "changed".to_string())), "{:?}", states(8).await?);
     Ok(())
 }

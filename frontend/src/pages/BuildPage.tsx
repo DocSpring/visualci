@@ -11,7 +11,6 @@ import {
   GitCommitIcon,
   GitPullRequestIcon,
   ImageIcon,
-  LockSimpleIcon,
   TextAaIcon,
   XIcon,
 } from '@phosphor-icons/react'
@@ -26,6 +25,7 @@ import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/
 import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { isEncrypted } from '../components/RenderWarning'
+import { EncryptedThumb, TextThumb, ThumbGrid } from '../components/Thumbs'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -98,8 +98,11 @@ export function BuildPage() {
   const canReviewBuild = build.review_state === 'pending' && q.data.can_review !== false && !q.data.review_refused
   // Each snapshot's own buttons: hidden for someone the project's approver lists leave out (review_refused says why)
   const canReviewSnapshots = q.data.can_review !== false && !q.data.review_refused
-  const unchanged = byState.get('unchanged') ?? []
   const configItems = q.data.snapshots.filter(isConfigItem)
+  // With a visualci.yml change to review, what its threshold or masks hide is listed apart from the unchanged.
+  const allUnchanged = byState.get('unchanged') ?? []
+  const hidden = configItems.length > 0 ? allUnchanged.filter((s) => s.hidden) : []
+  const unchanged = allUnchanged.filter((s) => !hidden.includes(s))
   // Approving one kind of change at a time only helps when the build has more than one kind.
   const kindsOfChange = (['changed', 'added', 'removed'] as const).filter((k) => byState.get(k)?.length).length
 
@@ -277,37 +280,22 @@ export function BuildPage() {
         )
       })}
 
+      {hidden.length > 0 && (
+        <section id="group-hidden" className="snap-group">
+          <h2 className="group-title">
+            Hidden by visualci.yml <span className="muted mono">{hidden.length}</span>
+            <Help>They differ from the baseline, but this build&rsquo;s threshold or masks hide it.</Help>
+          </h2>
+          <ThumbGrid list={hidden} org={org} project={project} number={number} onExpired={onExpired} />
+        </section>
+      )}
+
       {unchanged.length > 0 && (
         <details id="group-unchanged" className="snap-group unchanged-group" open={unchanged.length === build.stats.total}>
           <summary className="group-title">
             Unchanged <span className="muted mono">{unchanged.length}</span>
           </summary>
-          <ul className="thumb-grid">
-            {unchanged.map((s) => (
-              <li key={s.id}>
-                <Link
-                  to="/$org/$project/builds/$number/snapshots/$id"
-                  params={{ org, project, number, id: s.id }}
-                  className="thumb-tile"
-                >
-                  {s.kind === 'text' ? (
-                    <TextThumb s={s} />
-                  ) : isEncrypted(s.warning) ? (
-                    <EncryptedThumb />
-                  ) : (
-                    <span className="thumb">
-                      {s.thumbnail_url && (
-                        <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />
-                      )}
-                    </span>
-                  )}
-                  <span className="mono thumb-name" title={s.name}>
-                    {s.name}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <ThumbGrid list={unchanged} org={org} project={project} number={number} onExpired={onExpired} />
         </details>
       )}
 
@@ -459,27 +447,7 @@ const kindIcon = { document: FileTextIcon, image: ImageIcon, text: TextAaIcon }
 /** The build's "visualci.yml" item: its settings could hide changes, so it's reviewed like one. */
 const isConfigItem = (s: Pick<SnapshotRow, 'platform'>) => s.platform === 'visualci'
 
-const formatGlyph = { json: '{ }', html: '</>', text: 'Aa' } as const
 export const formatLabel = { json: 'JSON', html: 'HTML', text: 'text' } as const
-
-/** Text snapshots have no image: a tile with the format in its place. */
-function TextThumb({ s, large }: { s: SnapshotRow; large?: boolean }) {
-  const format = s.format ?? 'text'
-  return (
-    <span className={`thumb thumb-text${large ? ' thumb-lg' : ''}`} data-format={format} aria-hidden>
-      <span className="mono">{formatGlyph[format]}</span>
-    </span>
-  )
-}
-
-/** An encrypted PDF has no pages to show: a lock in place of an empty page (sc-10424). */
-function EncryptedThumb({ large }: { large?: boolean }) {
-  return (
-    <span className={`thumb thumb-text${large ? ' thumb-lg' : ''}`} aria-hidden>
-      <LockSimpleIcon size={large ? 22 : 18} />
-    </span>
-  )
-}
 
 function SnapshotItem({
   org,

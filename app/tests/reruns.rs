@@ -1122,5 +1122,4 @@ async fn waking(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[path = "reruns_config.rs"]
 mod config;

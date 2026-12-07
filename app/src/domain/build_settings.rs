@@ -98,6 +98,15 @@ pub fn stored_config(build: &Build) -> Result<Option<Config>, ConfigInvalid> {
     }
 }
 
+/// What the build's visualci.yml says about comparing, without where uploads come from, the gallery or the project:
+/// whether a skipped build's file changed (`reruns`, sc-10932). `None` for no file (a stored `null` too).
+#[must_use]
+pub fn comparing_config(build: &Build) -> Option<serde_json::Value> {
+    let mut config = build.config.clone().filter(|c| !c.is_null())?;
+    config.as_object_mut().map(|o| ["project", "group_depth", "uploads", "gallery"].map(|k| o.remove(k)));
+    Some(config)
+}
+
 /// The warning for a build whose visualci.yml asks for a gallery the project has turned off (or never turned on).
 pub const GALLERY_OFF: &str = "visualci.yml's gallery names screenshots to publish, but this project's gallery is off, \
      so none of them is public. Turn the gallery on in the project's settings (gallery_enabled) to publish them.";
