@@ -1,6 +1,7 @@
 //! `visualci`: VisualCI's command-line client.
 
 mod ancestors;
+mod build_ids;
 mod ci;
 mod client;
 mod config_file;
@@ -751,9 +752,11 @@ fn run() -> Result<()> {
                 "sides": if sides.is_empty() { None } else { Some(sides) },
                 "glob": glob,
             });
+            // `#12` is a build number too, and a `#` in the URL would end its path (sc-9034's review).
+            let build = build_ids::checked(Some(build.trim().trim_start_matches('#').to_string()))?;
             let download = client.download(&build, &without_nulls(filter), Duration::from_secs(timeout))?;
             let url = download["url"].as_str().context("the ready download has no URL")?;
-            let dir = out.unwrap_or_else(|| PathBuf::from(format!("visualci-build-{}", build.trim_start_matches('#'))));
+            let dir = out.unwrap_or_else(|| PathBuf::from(format!("visualci-build-{build}")));
             let files = client.unpack_download(url, &dir)?;
             if json {
                 let mut shown = download.clone();
@@ -1499,7 +1502,7 @@ fn describe_paths(paths: &[PathBuf]) -> String {
 }
 
 fn build_id(arg: Option<String>) -> Result<String> {
-    arg.or_else(|| std::env::var("VISUALCI_BUILD_ID").ok()).context("pass --build or set VISUALCI_BUILD_ID")
+    build_ids::checked(arg.or_else(|| std::env::var("VISUALCI_BUILD_ID").ok()))
 }
 
 fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Snapshot>> {
