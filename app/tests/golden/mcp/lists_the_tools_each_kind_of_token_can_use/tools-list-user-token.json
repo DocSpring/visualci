@@ -1069,6 +1069,7 @@
         "additionalProperties": false,
         "properties": {
           "build": {
+            "description": "The build number or id.",
             "type": [
               "integer",
               "string"
@@ -1106,6 +1107,7 @@
             "type": "string"
           },
           "build": {
+            "description": "The build number or id.",
             "type": [
               "integer",
               "string"

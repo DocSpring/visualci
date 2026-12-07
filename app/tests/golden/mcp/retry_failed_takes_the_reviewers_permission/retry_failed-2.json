@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "only a member (not read-only) of the organization can retry builds; you're read",
+        "text": "read-only members can't retry builds: an admin can make you a member",
         "type": "text"
       }
     ],

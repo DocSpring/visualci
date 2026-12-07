@@ -59,6 +59,23 @@ impl Role {
             _ => None,
         }
     }
+
+    /// Why someone with `role` in an organization (`None`: not a member) can't `what`, which takes `needed`.
+    #[must_use]
+    pub fn refusal(role: Option<Self>, needed: Self, what: &str) -> String {
+        let who = match needed {
+            Self::Admin => "an admin",
+            Self::Member => "a member (not read-only)",
+            Self::Read => "a member",
+        };
+        let you = match role {
+            Some(Self::Read) => return format!("read-only members can't {what}: an admin can make you a member"),
+            Some(Self::Member) => "a member",
+            Some(Self::Admin) => "an admin",
+            None => "not a member",
+        };
+        format!("only {who} of the organization can {what}; you're {you}")
+    }
 }
 
 /// Anything that belongs to a project: the domain's `Project` model implements it (and builds or snapshots can, by
