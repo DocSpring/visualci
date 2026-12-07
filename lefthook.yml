@@ -20,6 +20,11 @@ pre-commit:
       glob: "clients/gallery/**/*.{ts,tsx,js,mjs,cjs,css,json,vue}"
       run: oxfmt -c clients/gallery/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
+    # plugin/skills/ and the plugin files, generated from the docs pages: when a staged file is one the generator reads or
+    # writes, they're generated from the index and staged (scripts/ci/plugin_skills.sh, which picks the files itself:
+    # a glob here missed top-level pages and dotfiles). CI checks them too (`skills.mjs --check`).
+    plugin-skills:
+      run: scripts/ci/plugin_skills.sh
     # Spelling: checks only, never rewrites. A fix at commit time changed what was committed from what was tested
     # (#338: a test's misspelled-on-purpose key became a real one, and CI failed on code that passed locally). It fails
     # naming each typo and its line: fix it (`mise run fix-typos` writes typos' own fixes), or keep it on purpose as
