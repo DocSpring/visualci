@@ -355,6 +355,13 @@ const BODY_WAIT_SECONDS: u64 = 5;
 pub const MIN_BODY_RATE: usize = 1024 * 1024;
 const BODY_GRACE_SECONDS: u64 = 5;
 
+/// The longest a body may take, whatever its declared size, well inside the 30-second request limit: a body that stops
+/// arriving gets a 408 and a log line, not a 503 from the request limit with nothing logged. Without it a delivery that
+/// declared no length (or 25 MB) had 5 + 25 seconds, the whole limit (7 Dec 2026, Sentry VISUALCI-PROD-SERVER-7: two
+/// deliveries timed out while Cloudflare had an incident). GitHub gives up on a delivery after 10 seconds anyway, and
+/// the redelivery check sends it again.
+pub const MAX_BODY_SECONDS: u64 = 20;
+
 fn body_budget(outside: bool) -> &'static tokio::sync::Semaphore {
     static GITHUB: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
     static OUTSIDE: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
@@ -373,19 +380,21 @@ enum BodyError {
 }
 
 /// Read a delivery's body, taking a megabyte of the budget for each megabyte as it arrives, within a deadline from its
-/// declared size at [`MIN_BODY_RATE`]. The budget is given back when the returned permits are dropped.
+/// declared size at [`MIN_BODY_RATE`], at most [`MAX_BODY_SECONDS`]. The budget is given back when the returned permits
+/// are dropped.
 async fn read_body(
     body: axum::body::Body,
     declared: Option<usize>,
     outside: bool,
 ) -> Result<(Vec<u8>, Vec<tokio::sync::SemaphorePermit<'static>>), BodyError> {
     use laravel::stream::StreamExt;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use tokio::time::Instant;
     const MB_BYTES: usize = 1024 * 1024;
     let budget = body_budget(outside);
     let size = declared.unwrap_or(MAX_BODY);
-    let deadline =
-        Instant::now() + Duration::from_secs(BODY_GRACE_SECONDS) + Duration::from_secs((size / MIN_BODY_RATE) as u64);
+    let seconds = (BODY_GRACE_SECONDS + (size / MIN_BODY_RATE) as u64).min(MAX_BODY_SECONDS);
+    let deadline = Instant::now() + Duration::from_secs(seconds);
     let mut buf: Vec<u8> = Vec::with_capacity(size.min(MB_BYTES));
     let mut held: Vec<tokio::sync::SemaphorePermit<'static>> = Vec::new();
     let mut stream = body.into_data_stream();

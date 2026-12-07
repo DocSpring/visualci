@@ -883,6 +883,27 @@ async fn slow_bodies_do_not_starve_a_normal_delivery(_app: Application) -> larav
     Ok(())
 }
 
+/// A body that stops arriving is cut off with "too slow" inside the 30-second request limit, whatever length it declared
+/// or when it declared none (Sentry VISUALCI-PROD-SERVER-7: such deliveries ran into the request limit and logged
+/// nothing).
+#[tokio::test(start_paused = true)]
+async fn a_stalled_body_is_cut_off_inside_the_request_limit() {
+    use app::forge::webhooks::{MAX_BODY_SECONDS, read_delivery_body};
+    /// One small chunk, then nothing.
+    fn stalled() -> axum::body::Body {
+        use futures_util::stream::{StreamExt, once, pending};
+        let first = once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"{\"a\":")) });
+        axum::body::Body::from_stream(first.chain(pending()))
+    }
+    const { assert!(MAX_BODY_SECONDS < 30, "inside the 30-second request limit") };
+    for declared in [None, Some(25 * 1024 * 1024), Some(1024)] {
+        let started = tokio::time::Instant::now();
+        assert_eq!(read_delivery_body(stalled(), declared, false).await, Err("too slow"), "{declared:?}");
+        let took = started.elapsed();
+        assert!(took <= std::time::Duration::from_secs(MAX_BODY_SECONDS), "{declared:?}: {took:?}");
+    }
+}
+
 /// Deliveries kept for two installations at once both go in, and the byte counters match what's kept.
 #[laravel::test(app = limited)]
 async fn defers_for_different_installations_count_their_bytes(_app: Application) -> laravel::Result<()> {
