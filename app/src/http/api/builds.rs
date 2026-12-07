@@ -123,7 +123,7 @@ impl BuildResponse {
     }
 }
 
-fn respond<T: Serialize>(result: Result<T, ApiError>) -> Response {
+pub(super) fn respond<T: Serialize>(result: Result<T, ApiError>) -> Response {
     match result {
         Ok(body) => axum::response::IntoResponse::into_response(axum::Json(body)),
         Err(e) => axum::response::IntoResponse::into_response(e),
@@ -131,7 +131,7 @@ fn respond<T: Serialize>(result: Result<T, ApiError>) -> Response {
 }
 
 /// The project's build with this id.
-async fn own_build(project: &Project, pid: Uuid) -> Result<Build, ApiError> {
+pub(super) async fn own_build(project: &Project, pid: Uuid) -> Result<Build, ApiError> {
     Build::query()
         .filter(Build::pid.eq(pid) & Build::project_id.eq(project.id))
         .first()

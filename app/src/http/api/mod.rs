@@ -6,6 +6,7 @@ pub mod builds;
 mod compare_slots;
 pub mod downloads;
 pub mod organizations;
+mod retries;
 pub mod support;
 pub mod versions;
 
@@ -24,6 +25,7 @@ pub fn routes(route: &mut Router) {
     });
     route.get("/v1/whoami", crate::auth::whoami);
     builds::routes(route);
+    retries::routes(route);
     route.post("/v1/support/feedback", support::feedback);
     organizations::routes(route);
     downloads::routes(route);

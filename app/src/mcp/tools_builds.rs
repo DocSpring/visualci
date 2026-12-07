@@ -94,6 +94,31 @@ impl VisualCi {
     }
 
     #[tool(
+        description = "Compare a completed build's failed snapshots again: for a failure that may pass (\"comparison failed: … HTTP 500\", a render that failed during an outage), without a new CI run. The failed snapshots go back to pending and the whole build is processed again (diffs are reused, and credits charge only what's new); poll get_build until it's completed. Only the branch's newest build of its suite, once a minute. A snapshot that failed for a real reason (a file never uploaded, a PDF that can't be drawn) fails again: fix the test instead.",
+        annotations(
+            title = "Retry failed snapshots",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn retry_failed(
+        &self,
+        Parameters(args): Parameters<RetryArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "retry builds"));
+        need!(Self::may_review(&rc, &project, "retry"));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", &*args.build)));
+        };
+        let build = refuse!(domain::retries::retry_failed(&build, &project));
+        Ok(structured(Self::build_json(&project, &build, true).await?))
+    }
+
+    #[tool(
         description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix, in `groups`) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved in another build, on another branch or earlier on this one (a hint: it approves nothing; on its own branch a CI build carries an earlier approval of the same added content, or of the same change over the same base, by itself). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content differed on another run of the same commit, or flipped back and forth over the recent builds of its branch or the default branch: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. `same_as_build: N` marks a change back to the content build N had: a revert, or a flip whose baseline moved in between, which the history can't tell apart: check whether the change meant to undo something. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`. A build whose CI client sent its suite in groups has `suite_groups`: the groups whose files were the same as their approved baselines' (`same_files_as_base`: carried forward without uploading, so unchanged) and those whose files differed (`files_changed`: uploaded and compared, and they may still compare unchanged). A group's key is by default its snapshots' names without their last two segments, so keys nest: `a/b/c/story` is in group `a/b`, while group `a/b/c` holds only names one level deeper. The snapshots' own states decide what to review. A build that failed as a whole has `error` and `error_code`; `timed_out: true` marks one closed because nothing arrived for the project's `receive_timeout_minutes` (its CI job most likely stopped before finalizing: re-run the job).",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]

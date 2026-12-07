@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": 99,
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "only a member (not read-only) of the organization can retry builds; you're read",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
