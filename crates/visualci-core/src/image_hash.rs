@@ -24,9 +24,10 @@ pub const MAX_HEIGHT: u32 = 65_535;
 pub const MAX_ALLOC: u64 = 256 * 1024 * 1024;
 /// The most pixels decoded: [`MAX_ALLOC`] at 3 bytes a pixel, about 89.5 million, which is what the decoder's
 /// allocation limit let through for an 8-bit RGB image before this limit existed (a 1440 x 55,000 full-page
-/// screenshot is 79 million), so no image that was compared before is refused now. What the comparisons and
-/// thumbnails cost is bounded by this, not by either side. An RGBA or 16-bit image past [`MAX_ALLOC`] decoded is still
-/// refused by the decoder.
+/// screenshot is 79 million), so no colour image that was compared before is refused now. An 8-bit greyscale image
+/// could go to about 268 million before; past 89.5 million it's refused now. What the comparisons and thumbnails cost
+/// is bounded by this, not by either side. An RGBA, CMYK or 16-bit image past [`MAX_ALLOC`] decoded is still refused
+/// by the decoder.
 pub const MAX_PIXELS: u64 = MAX_ALLOC / 3;
 /// The largest area two images are compared on (the larger of each side): what the old 20,000 x 60,000 sides allowed.
 /// A comparison streams rows, so this bounds its time and its overlay's size, not its memory.
@@ -43,7 +44,7 @@ pub fn describe_error(bytes: &[u8], error: &image::ImageError) -> String {
     match (error, dimensions(bytes)) {
         (image::ImageError::Limits(_), Some((w, h))) => size_refusal(w, h).unwrap_or_else(|| {
             format!(
-                "{w}x{h} pixels takes more than {} MiB to decode at its bit depth (16-bit or with transparency)",
+                "{w}x{h} pixels takes more than {} MiB to decode at its colour depth (16-bit, transparency or CMYK)",
                 MAX_ALLOC / 1024 / 1024
             )
         }),
@@ -348,7 +349,7 @@ mod tests {
         image::RgbaImage::new(30, 20).write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         assert_eq!(
             describe_error(&png, &too_big()),
-            "30x20 pixels takes more than 256 MiB to decode at its bit depth (16-bit or with transparency)"
+            "30x20 pixels takes more than 256 MiB to decode at its colour depth (16-bit, transparency or CMYK)"
         );
     }
 
