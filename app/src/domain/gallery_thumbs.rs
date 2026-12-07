@@ -54,9 +54,14 @@ pub const RULE: i16 = 3;
 /// The most a scaled thumbnail's source may be longer than it's wide, or wider than it's tall: an image wider than
 /// [`THUMB_WIDTH`] past this shape is cropped to it from its top-left corner (where a page or a music score starts)
 /// before it's scaled, so a card shows something recognisable rather than a sliver: a 24,000 x 500 score becomes a
-/// 640 x 160 thumbnail of its first 2,000 pixels, not 640 x 13. A narrower image's thumbnail is a lighter copy of the
-/// whole of it, never cropped. The full-size view shows the whole image.
+/// 1,600 x 400 thumbnail of its first 2,000 pixels ([`WIDE_HEIGHT`]), not 640 x 13. A narrower image's thumbnail is a
+/// lighter copy of the whole of it, never cropped. The full-size view shows the whole image.
 const MAX_ASPECT: u32 = 4;
+
+/// The height of a thumbnail of an image cropped sideways to [`MAX_ASPECT`] (a score), or the crop's own height when
+/// it's less: a 2,000 x 500 crop becomes 1,600 x 400 rather than 640 x 160, which a gallery card filled at its width
+/// (`cover`, about 380 x 240 CSS pixels, twice that on a high-density screen) would stretch about three times.
+const WIDE_HEIGHT: u32 = 400;
 
 /// WebP's largest height: a narrow image taller than this (a phone's very long full-page shot) gets no copy.
 const MAX_HEIGHT: u32 = 16_383;
@@ -90,7 +95,8 @@ pub struct Scaled {
 }
 
 /// Scale an image to a thumbnail: [`shown_area`] of one wider than [`THUMB_WIDTH`], scaled to that width with its
-/// aspect ratio (or kept at its size, when the area is narrower), or all of a narrower one at its own size. `None`
+/// aspect ratio (or kept at its size, when the area is narrower; or to [`WIDE_HEIGHT`] tall when it was cropped
+/// sideways), or all of a narrower one at its own size. `None`
 /// when there's none to make: a narrow image that isn't a PNG of at least [`MIN_BYTES`] (a small one is small enough
 /// as it is, a lossy one would only look worse) or is taller than WebP allows ([`MAX_HEIGHT`]), or one too big to
 /// decode whole ([`MAX_WHOLE_PIXELS`]). CPU-bound: call it on the blocking pool. The pixels are read a row at a time where
@@ -124,6 +130,13 @@ pub fn scale(bytes: &[u8]) -> Result<Option<Scaled>, String> {
     let (src_w, src_h) = if narrow { (width, height) } else { shown_area(width, height) };
     let (out_w, out_h) = if src_w <= THUMB_WIDTH {
         (src_w, src_h)
+    } else if src_w < width {
+        // Cropped sideways (a score): as tall as the crop, up to WIDE_HEIGHT, so a cover card stays sharp.
+        let h = src_h.clamp(1, WIDE_HEIGHT);
+        let w = u32::try_from((u64::from(src_w) * u64::from(h) + u64::from(src_h) / 2) / u64::from(src_h))
+            .unwrap_or(u32::MAX)
+            .max(1);
+        (w, h)
     } else {
         let h = u32::try_from((u64::from(src_h) * u64::from(THUMB_WIDTH) + u64::from(src_w) / 2) / u64::from(src_w))
             .unwrap_or(u32::MAX)

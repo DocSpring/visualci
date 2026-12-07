@@ -24,16 +24,25 @@ fn a_very_wide_or_tall_image_is_cropped_from_its_top_left_to_4_to_1() {
     assert_eq!(shown_area(24_000, 500), (2_000, 500));
     assert_eq!(shown_area(700, 18_000), (700, 2_800));
     assert_eq!(shown_area(1, 1_000), (1, 4));
-    // A one-line music score (alphaTab), 24,000 x 500: its first 2,000 pixels, not a 640 x 13 sliver of all of it.
+    // A one-line music score (alphaTab), 24,000 x 500: its first 2,000 pixels, not a 640 x 13 sliver of all of it,
+    // 400 px tall so a gallery card filled with it stays sharp.
     let (webp, w, h) = make(&png(24_000, 500)).unwrap().unwrap();
-    assert_eq!((w, h), (640, 160));
+    assert_eq!((w, h), (1_600, 400));
     let decoded = image::load_from_memory(&webp).unwrap().to_rgba8();
-    assert_eq!((decoded.width(), decoded.height()), (640, 160));
-    // png() colours each pixel's red by its own x (mod 256). Thumbnail pixel 10 covers source x 31 to 34 of the first
-    // 2,000 (red about 33), where all 24,000 squeezed in would put x 375 to 412 there (red about 137).
+    assert_eq!((decoded.width(), decoded.height()), (1_600, 400));
+    // png() colours each pixel's red by its own x (mod 256). Thumbnail pixel 40 covers source x 50 to 51 of the first
+    // 2,000 (red about 50), where all 24,000 squeezed in would put x 600 to 614 there (red about 95).
     let small = scale(&png(24_000, 500)).unwrap().unwrap();
-    let red = small.rgba[10 * 4];
-    assert!((31..=35).contains(&red), "red {red}");
+    let red = small.rgba[40 * 4];
+    assert!((49..=52).contains(&red), "red {red}");
+    // A crop shorter than 400 px keeps its own height; one 640 px wide or narrower keeps its own size.
+    let small = scale(&png(24_000, 300)).unwrap().unwrap();
+    assert_eq!((small.width, small.height), (1_200, 300));
+    let small = scale(&png(3_000, 100)).unwrap().unwrap();
+    assert_eq!((small.width, small.height), (400, 100));
+    // An image just wide enough to be shown whole isn't cropped, so it's 640 wide as before.
+    let small = scale(&png(2_000, 500)).unwrap().unwrap();
+    assert_eq!((small.width, small.height), (640, 160));
     // A page too tall for a whole-page WebP (WebP's limit is 16,383 high) gets one of its top.
     let small = scale(&png(700, 18_000)).unwrap().unwrap();
     assert_eq!((small.width, small.height, small.narrow), (640, 2_560, false));
