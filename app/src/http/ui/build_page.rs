@@ -1,0 +1,244 @@
+//! The build page's read (`GET …/builds/{number}`): the build, its snapshots with their hints, and its reviews. While
+//! a build processes, the page asks again on every change, so it can ask for only the snapshots that changed since its
+//! last read (sc-10101).
+
+use std::collections::HashMap;
+
+use axum::response::Response;
+use laravel::auth::Auth;
+use laravel::db;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::Deserialize;
+use serde_json::json;
+
+use super::builds::{build_by_number, can_review, review_refused, reviews_of};
+use super::projects::build_summary;
+use super::{Result, respond, rfc3339, signed_in, viewer_project};
+use crate::domain::build_settings::BuildSettings;
+use crate::domain::{self, detail, snapshots as snaps};
+use crate::models::{Blob, Build, Snapshot, User};
+use crate::storage::BlobStore;
+
+#[derive(Deserialize)]
+pub struct BuildQuery {
+    /// The `read_at` of the page's last read: only the snapshots that changed since then.
+    since: Option<String>,
+}
+
+/// How far before the oldest open transaction's start a read's cursor goes. A write stamps `updated_at` with its
+/// transaction's start, and commits later: the cursor must come before any write this read can't see yet.
+const CURSOR_MARGIN_SECONDS: i32 = 5;
+
+/// Where the next read starts: the database's clock, or the start of the oldest transaction still open (a row it
+/// writes is stamped with that start but isn't visible yet), less [`CURSOR_MARGIN_SECONDS`]. Taken before anything
+/// is read, so a change made during this read is in the next one too.
+async fn read_cursor() -> Result<Timestamp> {
+    let row = db::query!(
+        "SELECT LEAST(now(), (SELECT min(xact_start) FROM pg_stat_activity WHERE datname = current_database())) \
+           - make_interval(secs => {CURSOR_MARGIN_SECONDS}) AS at"
+    )
+    .select_one()
+    .await?;
+    Ok(row.map(|r| r.try_get("at")).transpose()?.unwrap_or_else(|| laravel::now().timestamp()))
+}
+
+/// The build's snapshots whose rows changed at or after `since`, a sourced group's included (its rows change with
+/// the build they're read from).
+async fn changed_since(build_id: i64, since: Timestamp) -> Result<Vec<Snapshot>> {
+    Ok(db::query!("SELECT * FROM effective_snapshots WHERE build_id = {build_id} AND updated_at >= {since}")
+        .select_as()
+        .await?)
+}
+
+/// Whether a read since `since` can be partial: a group read from another build since then brings rows whose own
+/// `updated_at` is older, so the page needs a full read.
+async fn partial_ok(build_id: i64, since: Timestamp) -> Result<bool> {
+    let added = db::query!("SELECT 1 FROM build_groups WHERE build_id = {build_id} AND created_at >= {since} LIMIT 1")
+        .select()
+        .await?;
+    Ok(added.is_empty())
+}
+
+/// `GET …/builds/{number}`: the build, its snapshots in review order (the largest change first, then added, removed
+/// and the rest) with their hints, and its reviews. With `since` (an earlier read's `read_at`), only the snapshots
+/// that changed since then, marked `partial`, with `count`, how many the build has, so the page can tell when its
+/// merged list is missing some (or has some too many) and read it all again. Every read returns `read_at`, the next
+/// read's `since`.
+pub async fn show_build(
+    auth: Auth<User>,
+    Params((org, project, number)): Params<(String, String, i32)>,
+    axum::extract::Query(q): axum::extract::Query<BuildQuery>,
+) -> Response {
+    respond(
+        async {
+            let user = signed_in(&auth).await?;
+            let viewer = viewer_project(user.as_ref(), &org, &project).await?;
+            let (project, member, role) = (&viewer.project, viewer.member, viewer.role);
+            let build = build_by_number(project, number).await?;
+            let read_at = read_cursor().await?;
+            let since = match q.since.as_deref().and_then(|t| t.parse::<Timestamp>().ok()) {
+                Some(t) if partial_ok(build.id, t).await? => Some(t),
+                _ => None,
+            };
+            let (mut list, sizes) = if let Some(since) = since {
+                let list = changed_since(build.id, since).await?;
+                let own: Vec<i64> = list.iter().filter(|s| !s.sourced).map(|s| s.id).collect();
+                let sizes = detail::change_sizes_of(&own).await?;
+                (list, sizes)
+            } else {
+                (snaps::of_build(build.id).await?, detail::change_sizes(build.id).await?)
+            };
+            detail::sort_for_review(&mut list, &sizes, detail::ReviewOrder::Change);
+            let inherited = domain::inherited::of_build(&build, project).await?;
+            let rows = rows_of(&build, member, &list, &sizes, inherited.as_ref()).await?;
+            let base_number = match build.base_build_id {
+                Some(id) => Build::find(id).await?.map(|b| b.number),
+                None => None,
+            };
+            let mut summary = build_summary(&build, member);
+            summary["base_build_number"] = json!(base_number);
+            summary["ci_mode"] = json!(BuildSettings::shown(project, &build).ci_mode());
+            summary["config"] = json!(build.config);
+            summary["warnings"] = json!(domain::build_settings::warnings_of(project, &build));
+            summary["error"] = json!(build.error);
+            // What changed, computed from the comparison.
+            summary["summary"] = json!(domain::summary::summary_line(&build).await?);
+            summary["inherited"] = json!(inherited.as_ref().map(domain::inherited::Inherited::json));
+            // A large suite's groups (sc-8868): how many matched their baselines and were carried forward.
+            summary["groups"] = json!(domain::groups::summary(&build).await?);
+            let mut out = json!({
+                "build": summary, "snapshots": rows, "reviews": reviews_of(build.id).await?,
+                "can_review": can_review(role),
+                "review_refused": review_refused(project, user.as_ref(), role).await?,
+                "read_at": rfc3339(read_at),
+            });
+            if since.is_some() {
+                let build_id = build.id;
+                let count = db::query!("SELECT count(*) AS n FROM effective_snapshots WHERE build_id = {build_id}")
+                    .select_one()
+                    .await?
+                    .map_or(Ok(0), |r| r.try_get::<i64>("n"))?;
+                out["partial"] = json!(true);
+                out["count"] = json!(count);
+            }
+            Ok(out)
+        }
+        .await,
+    )
+}
+
+/// The rows of `list` for the page, in its order, with their hints: page counts, thumbnails, matches and the rest.
+/// Each lookup reads only these rows' data, so a read of a few changed rows stays small however large the build.
+async fn rows_of(
+    build: &Build,
+    member: bool,
+    list: &[Snapshot],
+    sizes: &HashMap<i64, detail::ChangeSize>,
+    inherited: Option<&domain::inherited::Inherited>,
+) -> Result<Vec<serde_json::Value>> {
+    let store = BlobStore::current().await?;
+    let mut elsewhere = domain::baselines::approved_elsewhere(build.id).await?;
+    let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
+    let notes = domain::baselines::local_notes(&ids).await?;
+    let hints = domain::flaky::hints(build).await?;
+    let mut matching = domain::matching::of_build(build.id).await?;
+    let refs: Vec<&Snapshot> = list.iter().collect();
+    // Page counts and thumbnails, without any page's text: a large build's texts don't belong in memory here.
+    let pages_of = domain::pages::of_many_without_text(&refs).await?;
+    let lines = text_line_counts(list).await?;
+    // Thumbnails: the first changed page (else the first page), while its image still exists (retention
+    // deletes old ones), checked in one query.
+    let thumb_of = |s: &Snapshot| -> Option<String> {
+        let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
+        let page = pages.iter().find(|p| p.state == "changed").or(pages.first())?;
+        page.head_image.clone().or_else(|| page.base_image.clone())
+    };
+    let wanted: Vec<String> = list.iter().filter_map(thumb_of).collect();
+    let mut stored = std::collections::HashSet::new();
+    for chunk in wanted.chunks(10_000) {
+        for b in Blob::query().filter(Blob::sha256.is_in(chunk.to_vec())).get().await? {
+            stored.insert(b.sha256);
+        }
+    }
+    let render_ids: Vec<i64> = list.iter().filter_map(|s| s.render_id).collect();
+    let render_warnings = domain::renders::warnings(&render_ids).await?;
+    let mut rows = Vec::new();
+    for s in list {
+        let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
+        let changed = pages.iter().filter(|p| p.state == "changed").count();
+        let counts = crate::domain::pages::side_counts(pages.iter().map(|p| (p.base_index, p.head_index)));
+        let thumb = thumb_of(s).filter(|sha| stored.contains(sha)).and_then(|sha| store.download_url(&sha).ok());
+        // Text snapshots: lines added and removed by the change, for the build's list.
+        let text_stats = (s.kind == "text").then(|| lines.get(&s.id).copied().unwrap_or((0, 0)));
+        let mut row = json!({
+            "id": s.pid,
+            "name": s.name,
+            "platform": s.platform,
+            "kind": s.kind,
+            "environment": s.environment,
+            "matched_environment": s.matched_environment,
+            // It names who approved locally and on which machine: members only, like the build's environment.
+            "baseline_note": s.baseline_id.filter(|_| member).and_then(|id| notes.get(&id).cloned()),
+            "format": snaps::text_format(s).map(|f| f.as_str()),
+            "lines_added": text_stats.map(|t| t.0),
+            "lines_removed": text_stats.map(|t| t.1),
+            "state": s.state,
+            "review": s.review,
+            "error": s.error,
+            // The head's page count (the base's for a removed snapshot), and the base's: a comparison's rows
+            // are aligned positions, more than either side's pages when pages were added and removed.
+            "pages": crate::domain::pages::shown_count(counts),
+            "base_pages": counts.0,
+            "changed_pages": changed,
+            "change": sizes.get(&s.id),
+            "approved_elsewhere": elsewhere.remove(&s.id),
+            "thumbnail_url": thumb,
+            "flaky": false,
+            "matches": matching.remove(&s.id),
+            "on_main_unreviewed": inherited.is_some_and(|i| i.snapshot_ids.contains(&s.id)),
+        });
+        // `flaky`, or `same_as_build`: the earlier build whose content it came back to.
+        domain::flaky::show(&hints, s, &mut row);
+        // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
+        if let Some(warning) = s.render_id.and_then(|id| render_warnings.get(&id)) {
+            row["warning"] = json!(warning);
+        }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+/// Lines added and removed in each changed text snapshot's first changed page, by snapshot id: only those pages'
+/// texts are read, in one query for their hashes and one for the texts.
+async fn text_line_counts(list: &[Snapshot]) -> Result<std::collections::HashMap<i64, (usize, usize)>> {
+    let ids: Vec<i64> =
+        list.iter().filter(|s| s.kind == "text" && !s.sourced && s.state == "changed").map(|s| s.id).collect();
+    let mut firsts: Vec<(i64, Option<String>, Option<String>)> = Vec::new();
+    for chunk in ids.chunks(10_000) {
+        let chunk = chunk.to_vec();
+        for r in db::query!(
+            "SELECT DISTINCT ON (snapshot_id) snapshot_id, base_text_sha, head_text_sha FROM snapshot_pages \
+             WHERE snapshot_id IN ({...chunk}) AND state = 'changed' ORDER BY snapshot_id, position"
+        )
+        .select()
+        .await?
+        {
+            firsts.push((
+                r.try_get("snapshot_id")?,
+                r.try_get::<Option<String>>("base_text_sha")?,
+                r.try_get::<Option<String>>("head_text_sha")?,
+            ));
+        }
+    }
+    let shas: Vec<String> = firsts.iter().flat_map(|(_, b, h)| [b.clone(), h.clone()]).flatten().collect();
+    let texts = crate::storage::texts::load(&shas).await?;
+    let text = |sha: &Option<String>| sha.as_ref().and_then(|s| texts.get(s)).map_or("", String::as_str);
+    Ok(firsts
+        .iter()
+        .map(|(id, base, head)| {
+            let d = visualci_core::text::page_diff(text(base), text(head), 0);
+            (*id, (d.iter().filter(|l| l.tag == "+").count(), d.iter().filter(|l| l.tag == "-").count()))
+        })
+        .collect())
+}

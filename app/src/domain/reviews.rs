@@ -315,6 +315,8 @@ pub async fn page_action(
     };
     update!(page { state: new_state }).await?;
     let id = snapshot.id;
+    // Its changed-page count changed: the build page rereads the rows changed since its last read (sc-10101).
+    db::query!("UPDATE snapshots SET updated_at = now() WHERE id = {id}").update().await?;
     let remaining = SnapshotPage::query()
         .filter(SnapshotPage::snapshot_id.eq(id) & SnapshotPage::state.eq("changed"))
         .count()

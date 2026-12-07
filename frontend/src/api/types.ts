@@ -511,6 +511,11 @@ export type BuildData = {
   can_review?: boolean
   /** Why this member can't review here though they can comment: the project's approver lists. */
   review_refused?: string | null
+  /** When this read began, for the next read's `since`: only the snapshots that changed since (sc-10101). */
+  read_at?: string
+  /** A read with `since`: `snapshots` holds only the changed ones, and `count` is how many the build has. */
+  partial?: boolean
+  count?: number
 }
 
 export type Region = { x: number; y: number; width: number; height: number }

@@ -13,7 +13,6 @@ import type {
   Changeset,
   Member,
   Role,
-  BuildData,
   BuildSummary,
   Me,
   Org,
@@ -35,7 +34,7 @@ import type {
 const enc = encodeURIComponent
 const orgPath = (org: string) => `/api/ui/orgs/${enc(org)}`
 const projectPath = (org: string, project: string) => `${orgPath(org)}/projects/${enc(project)}`
-const buildPath = (org: string, project: string, n: number) => `${projectPath(org, project)}/builds/${n}`
+export const buildPath = (org: string, project: string, n: number) => `${projectPath(org, project)}/builds/${n}`
 
 export const keys = {
   me: ['me'] as const,
@@ -89,12 +88,12 @@ export function useOrg(org: string) {
   })
 }
 
-const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
+export const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
 // While a stream is open, an in-progress build is still read now and then, in case the stream stopped hearing.
-const STREAM_BACKSTOP = 60_000
+export const STREAM_BACKSTOP = 60_000
 
 // Each page's live stream: the same path under /api/ui/live.
-const livePath = (path: string) => path.replace(/^\/api\/ui\//, '/api/ui/live/')
+export const livePath = (path: string) => path.replace(/^\/api\/ui\//, '/api/ui/live/')
 
 export function useProject(org: string, project: string, options: { enabled?: boolean } = {}) {
   const enabled = options.enabled ?? true
@@ -110,23 +109,7 @@ export function useProject(org: string, project: string, options: { enabled?: bo
 }
 
 // Presigned image URLs last an hour: refetch well before that.
-const IMAGE_URL_TTL = 45 * 60_000
-
-export function useBuild(org: string, project: string, n: number) {
-  // The build's stream says when it, its snapshots or its pull request's changes change; without one, poll while
-  // it's in progress.
-  const streaming = useLive(livePath(buildPath(org, project, n)), [
-    keys.build(org, project, n),
-    ['snapshot', org, project, n],
-    ['pull', org, project],
-  ])
-  return useQuery({
-    queryKey: keys.build(org, project, n),
-    queryFn: () => get<BuildData>(buildPath(org, project, n)),
-    staleTime: 30_000,
-    refetchInterval: (q) => (live(q.state.data?.build.state) ? (streaming ? STREAM_BACKSTOP : 3000) : IMAGE_URL_TTL),
-  })
-}
+export const IMAGE_URL_TTL = 45 * 60_000
 
 /** Everything a pull request changes, across all its builds, against the baseline it forked from. */
 export function usePrChangeset(org: string, project: string, n: number) {

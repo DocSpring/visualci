@@ -9,7 +9,8 @@ import {
   KeyboardIcon,
   XIcon,
 } from '@phosphor-icons/react'
-import { useBuild, usePageAction, useReview, useSnapshot } from '../api/hooks'
+import { useBuild } from '../api/build'
+import { usePageAction, useReview, useSnapshot } from '../api/hooks'
 import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
 import { errorMessage } from '../api/client'
 import { CommentButton, CommentHint, CommentsProvider, PageThreads, Pins } from '../components/Comments'

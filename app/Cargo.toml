@@ -29,6 +29,10 @@ name = "build_detail_fanout"
 path = "tests/build_detail_fanout.rs"
 
 [[test]]
+name = "build_page_since"
+path = "tests/build_page_since.rs"
+
+[[test]]
 name = "live"
 path = "tests/live.rs"
 

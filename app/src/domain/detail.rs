@@ -334,12 +334,7 @@ pub async fn change_sizes(build_id: i64) -> laravel::Result<HashMap<i64, ChangeS
     )
     .select()
     .await?;
-    for r in pixels {
-        sizes.insert(
-            r.try_get::<i64>("snapshot_id")?,
-            ChangeSize { fraction: r.try_get("fraction")?, amount: r.try_get("amount")? },
-        );
-    }
+    add_pixel_sizes(&mut sizes, pixels)?;
     let texts = db::query!(
         "SELECT p.snapshot_id, bt.body AS base_text, ht.body AS head_text FROM snapshot_pages p \
          JOIN snapshots s ON s.id = p.snapshot_id \
@@ -348,7 +343,56 @@ pub async fn change_sizes(build_id: i64) -> laravel::Result<HashMap<i64, ChangeS
     )
     .select()
     .await?;
-    for r in texts {
+    add_text_sizes(&mut sizes, texts)?;
+    Ok(sizes)
+}
+
+/// [`change_sizes`] for some of a build's own snapshots only (`ids`; never a sourced row's, whose pages are another
+/// build's): the build page's read of the rows that changed since its last one (sc-10101).
+///
+/// # Errors
+/// On a database error.
+pub async fn change_sizes_of(ids: &[i64]) -> laravel::Result<HashMap<i64, ChangeSize>> {
+    let mut sizes = HashMap::new();
+    for chunk in ids.chunks(10_000) {
+        let chunk = chunk.to_vec();
+        let pixels = db::query!(
+            "SELECT p.snapshot_id, \
+               MAX(CASE WHEN p.op IN ('inserted', 'removed') THEN 1.0 ELSE COALESCE(d.changed_fraction, 0) END)::FLOAT8 \
+                 AS fraction, \
+               COALESCE(SUM(d.changed_pixels), 0)::BIGINT AS amount \
+             FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id LEFT JOIN diffs d ON d.id = p.diff_id \
+             WHERE p.snapshot_id IN ({...chunk}) AND s.kind <> 'text' AND p.state = 'changed' GROUP BY p.snapshot_id"
+        )
+        .select()
+        .await?;
+        add_pixel_sizes(&mut sizes, pixels)?;
+        let texts = db::query!(
+            "SELECT p.snapshot_id, bt.body AS base_text, ht.body AS head_text FROM snapshot_pages p \
+             JOIN snapshots s ON s.id = p.snapshot_id \
+             LEFT JOIN texts bt ON bt.sha256 = p.base_text_sha LEFT JOIN texts ht ON ht.sha256 = p.head_text_sha \
+             WHERE p.snapshot_id IN ({...chunk}) AND s.kind = 'text' AND p.state = 'changed'"
+        )
+        .select()
+        .await?;
+        add_text_sizes(&mut sizes, texts)?;
+    }
+    Ok(sizes)
+}
+
+fn add_pixel_sizes(sizes: &mut HashMap<i64, ChangeSize>, rows: Vec<db::AnyRow>) -> laravel::Result<()> {
+    for r in rows {
+        sizes.insert(
+            r.try_get::<i64>("snapshot_id")?,
+            ChangeSize { fraction: r.try_get("fraction")?, amount: r.try_get("amount")? },
+        );
+    }
+    Ok(())
+}
+
+/// A text page's size is the share of its lines added or removed; a snapshot's is its largest page's.
+fn add_text_sizes(sizes: &mut HashMap<i64, ChangeSize>, rows: Vec<db::AnyRow>) -> laravel::Result<()> {
+    for r in rows {
         let base: String = r.try_get::<Option<String>>("base_text")?.unwrap_or_default();
         let head: String = r.try_get::<Option<String>>("head_text")?.unwrap_or_default();
         let changed = visualci_core::text::page_diff(&base, &head, 0).iter().filter(|l| l.tag != " ").count();
@@ -363,7 +407,7 @@ pub async fn change_sizes(build_id: i64) -> laravel::Result<HashMap<i64, ChangeS
             *entry = size;
         }
     }
-    Ok(sizes)
+    Ok(())
 }
 
 /// The review order of a state: what needs a decision first.

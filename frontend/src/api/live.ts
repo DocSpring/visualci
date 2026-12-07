@@ -1,5 +1,5 @@
 import { type QueryKey, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /** How long a page waits before opening its stream again after the server refused it or closed it for good. */
 export const REOPEN_AFTER_MS = 30_000
@@ -7,7 +7,8 @@ export const REOPEN_AFTER_MS = 30_000
 /**
  * Follow a page's live stream (server-sent events under `/api/ui/live`): read `keys` again when the stream opens (its
  * first event, `snapshot`, so a reconnection never misses what changed meanwhile) and whenever it says `changed`.
- * Returns whether the stream is open, so the page polls only while it isn't. When the server refuses the stream (a
+ * `onOpen` runs as the stream opens (or opens again), before that read: a page that reads only what changed reads
+ * everything then. Returns whether the stream is open, so the page polls only while it isn't. When the server refuses the stream (a
  * limit's 429, or an older server's 404) the browser gives up on it, and the page opens it again after
  * {@link REOPEN_AFTER_MS}.
  *
@@ -16,9 +17,11 @@ export const REOPEN_AFTER_MS = 30_000
  * requests running on the server (they can't be called off), so a few open tabs on a busy build kept web reading it
  * back to back (sc-10076).
  */
-export function useLive(path: string | null, keys: readonly QueryKey[]): boolean {
+export function useLive(path: string | null, keys: readonly QueryKey[], onOpen?: () => void): boolean {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
+  const opened = useRef(onOpen)
+  opened.current = onOpen
   const id = JSON.stringify(keys)
   useEffect(() => {
     if (!path || typeof EventSource === 'undefined') return
@@ -49,7 +52,10 @@ export function useLive(path: string | null, keys: readonly QueryKey[]): boolean
       const s = new EventSource(path)
       source = s
       s.addEventListener('open', () => setOpen(true))
-      s.addEventListener('snapshot', onChange)
+      s.addEventListener('snapshot', () => {
+        opened.current?.()
+        onChange()
+      })
       s.addEventListener('changed', onChange)
       s.addEventListener('error', () => {
         setOpen(s.readyState === EventSource.OPEN)
