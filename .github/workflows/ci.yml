@@ -264,6 +264,40 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no release version in $latest"; exit 1; }
           bash clients/github-action/install-cli.sh "$version" "$RUNNER_TEMP/visualci"
 
+  # The same installer inside a job's container image, where the action's steps run and gh usually isn't installed: it
+  # downloads the GitHub CLI release it pins (checked against its SHA-256) to check the visualci CLI with. Playwright's
+  # image (glibc, which the screenshots docs recommend) and node's Alpine one (musl, with bash and curl added).
+  action-container:
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - ghcr.io/docspring/visualci/mirror/playwright:v1.65.0-noble@sha256:f6fe3cf9a493670b9a20f33597a807262abb25c40c31839ba4ac1dbc51fe7366
+          - ghcr.io/docspring/visualci/mirror/node:24-alpine@sha256:799beaca4211c16c8f7f2694f74cb730473e3eb1828521ffbd3cc618d3db7b22
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ matrix.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - shell: sh
+        run: command -v bash >/dev/null || apk add --no-cache bash curl
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ! command -v gh || { echo "::error::this image has gh, so the pinned-gh path isn't tested"; exit 1; }
+          latest=$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/DocSpring/visualci/releases/latest)
+          bash clients/github-action/install-cli.sh "${latest##*/v}" /tmp/visualci
+
   # The CircleCI orb's scripts (clients/circleci-orb), rendered and linted: validating it with CircleCI needs a token.
   orb:
     runs-on: ubuntu-latest

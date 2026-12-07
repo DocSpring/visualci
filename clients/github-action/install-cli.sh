@@ -8,7 +8,15 @@
 #
 # GH_TOKEN: any token that can read the public repository (the job's GITHUB_TOKEN). VISUALCI_RELEASES_URL replaces the
 # release's download URL (CI checks that an archive no release workflow built is refused).
+#
+# A runner without gh (a job's `container:` image, such as Playwright's or node's) gets the GitHub CLI release pinned
+# here, checked against its pinned SHA-256s, in the temporary directory. Renovate opens a pull request when gh has a
+# new release (renovate.json's customManagers): put that release's SHA-256s (gh_<version>_checksums.txt) in the same
+# pull request; CI's action-container job fails until they match.
 set -euo pipefail
+gh_version=2.106.1 # renovate: datasource=github-releases depName=cli/cli
+gh_sha256_linux_amd64=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d
+gh_sha256_linux_arm64=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024
 version=${1:?usage: install-cli.sh <version> <install directory>} dir=${2:?usage: install-cli.sh <version> <install directory>}
 version=${version#v}
 repo=DocSpring/visualci
@@ -31,17 +39,38 @@ case $target in
   *) archive=visualci-$target.tar.gz exe=visualci ;;
 esac
 
-command -v gh >/dev/null 2>&1 ||
-  fail "the visualci CLI is checked with the GitHub CLI (gh attestation verify), which this runner doesn't have: install gh, or pass a visualci binary as the action's cli input"
 [ -n "${GH_TOKEN:-}" ] || fail "no token to check the visualci CLI's attestation with: pass github-token (the default is the job's GITHUB_TOKEN)"
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+gh=gh
+if ! command -v gh >/dev/null 2>&1; then
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64 | Linux-amd64) arch=amd64 want=$gh_sha256_linux_amd64 ;;
+    Linux-aarch64 | Linux-arm64) arch=arm64 want=$gh_sha256_linux_arm64 ;;
+    *) fail "the visualci CLI is checked with the GitHub CLI (gh attestation verify), which this runner doesn't have: install gh, or pass a visualci binary as the action's cli input" ;;
+  esac
+  name=gh_${gh_version}_linux_$arch
+  curl -fsSL --retry 3 -o "$tmp/$name.tar.gz" "https://github.com/cli/cli/releases/download/v$gh_version/$name.tar.gz" ||
+    fail "this runner has no GitHub CLI, and downloading gh $gh_version to check the visualci CLI with failed"
+  [ "$(sha256 "$tmp/$name.tar.gz")" = "$want" ] || fail "the GitHub CLI download ($name.tar.gz) doesn't match its pinned SHA-256: not using it"
+  tar xzf "$tmp/$name.tar.gz" -C "$tmp"
+  gh=$tmp/$name/bin/gh
+fi
+
 curl -fsSL --retry 3 -o "$tmp/$archive" "$releases/$archive" ||
-  fail "couldn't download $releases/$archive: is $version a visualci release (https://github.com/$repo/releases)?"
-if ! out=$(gh attestation verify "$tmp/$archive" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" 2>&1); then
+  fail "couldn't download $releases/$archive: is $version a visualci release (https://github.com/$repo/releases)? Windows has releases from 0.2.35."
+# Signed by release.yml run from main or a release tag, on GitHub's own runners.
+identity="^https://github\\.com/$repo/\\.github/workflows/release\\.yml@refs/(heads/main|tags/v[0-9]+\\.[0-9]+\\.[0-9]+)\$"
+if ! out=$("$gh" attestation verify "$tmp/$archive" --repo "$repo" --cert-identity-regex "$identity" --deny-self-hosted-runners 2>&1); then
   echo "$out" >&2
-  fail "$archive (visualci $version) has no attestation from $repo's release workflow, so it isn't installed. Releases before 0.2.34 have none: pin a later version. Otherwise the download isn't the one the release workflow built."
+  case $out in
+    *"HTTP 404"*) fail "$archive (visualci $version) has no attestation from $repo's release workflow, so it isn't installed. Releases before 0.2.34 have none: pin a later version. Otherwise the download isn't the one the release workflow built." ;;
+    *) fail "couldn't check $archive's attestation (above), so it isn't installed. Check github-token, and that the runner can reach api.github.com and Sigstore (tuf-repo-cdn.sigstore.dev)." ;;
+  esac
 fi
 
 cd "$tmp"

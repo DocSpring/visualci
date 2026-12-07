@@ -41,7 +41,7 @@ jobs:
 
 Run it on `pull_request` and on pushes to your main branch only: with `push` on every branch too, each commit to a pull request runs twice and sends two builds.
 
-The action installs the CLI, creates the build, uploads and finalizes it. It downloads the CLI from its GitHub release and runs `gh attestation verify` first, so it only runs an archive DocSpring/visualci's release workflow built. That needs the GitHub CLI, which GitHub's runners have; on a self-hosted runner without it, pass a binary as `cli`. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](https://visualci.com/docs/reference/config.md). Without a token the step fails, so a misnamed secret can't pass quietly. The token comes from `token`, or from `VISUALCI_TOKEN` in the workflow's or job's `env`. The exceptions are where GitHub passes no repository secrets: a fork's pull request and runs in a fork get none, and Dependabot's pull requests get only Dependabot secrets. The action skips those with a notice; [send a fork's from a second workflow](#pull-requests-from-forks), and add `VISUALCI_TOKEN` to the Dependabot secrets to review Dependabot's.
+The action installs the CLI, creates the build, uploads and finalizes it. It downloads the CLI from its GitHub release and runs `gh attestation verify` first, so it only runs an archive DocSpring/visualci's release workflow built. It uses the runner's GitHub CLI, or in a job whose `container:` image has none, downloads the GitHub CLI release the action pins and checks its SHA-256 first. Steps in an Alpine container need `bash` and `curl` installed. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](https://visualci.com/docs/reference/config.md). Without a token the step fails, so a misnamed secret can't pass quietly. The token comes from `token`, or from `VISUALCI_TOKEN` in the workflow's or job's `env`. The exceptions are where GitHub passes no repository secrets: a fork's pull request and runs in a fork get none, and Dependabot's pull requests get only Dependabot secrets. The action skips those with a notice; [send a fork's from a second workflow](#pull-requests-from-forks), and add `VISUALCI_TOKEN` to the Dependabot secrets to review Dependabot's.
 
 | Input | What it does |
 | --- | --- |
@@ -51,7 +51,7 @@ The action installs the CLI, creates the build, uploads and finalizes it. It dow
 | `wait` | Wait for the result, and fail the step when the project's CI mode says CI should fail. |
 | `allow-empty` | The build may have no snapshots on purpose. |
 | `finalize`, `finalize-only` | For several jobs sharing one build (below). |
-| `version` | The CLI release to install (0.2.34 or later: earlier releases have no attestation). Default: the release that tag of the action came with. |
+| `version` | The CLI release to install (0.2.34 or later, 0.2.35 on Windows: earlier releases have no attestation). Default: the release that tag of the action came with. |
 
 ### Several jobs, one build
 

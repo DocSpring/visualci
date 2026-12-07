@@ -93,5 +93,18 @@
       ]
     }
   ],
-  "prHourlyLimit": 2
+  "prHourlyLimit": 2,
+  "customManagers": [
+    {
+      "description": "The GitHub CLI release clients/github-action/install-cli.sh downloads on a runner without gh. Update its two SHA-256s (gh_<version>_checksums.txt) in the same pull request: CI's action-container job fails until they match.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^clients/github-action/install-cli\\.sh$/"
+      ],
+      "matchStrings": [
+        "gh_version=(?<currentValue>\\d+\\.\\d+\\.\\d+) # renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)"
+      ],
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    }
+  ]
 }
