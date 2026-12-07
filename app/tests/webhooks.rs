@@ -595,3 +595,16 @@ async fn a_renamed_account_moves_its_installations_projects(app: Application) ->
     assert_eq!(name.as_deref(), Some("acmehq/web"), "the repository picker shows the new name");
     Ok(())
 }
+
+/// A webhook's call to GitHub is given up well inside the 30-second request limit, so a slow GitHub fails the delivery
+/// (the redelivery job sends it again) instead of the request timing out (7 Dec 2026, VISUALCI-PROD-SERVER-7).
+#[tokio::test(start_paused = true)]
+async fn a_webhooks_call_to_github_gives_up_inside_the_request_limit() {
+    use app::forge::webhooks::{INLINE_GITHUB_SECONDS, inline_github};
+    let started = tokio::time::Instant::now();
+    let answer = inline_github(std::future::pending::<laravel::Result<bool>>()).await;
+    assert!(answer.is_err());
+    assert_eq!(started.elapsed().as_secs(), INLINE_GITHUB_SECONDS);
+    const _: () = assert!(INLINE_GITHUB_SECONDS < 30, "inside the request limit");
+    assert!(inline_github(async { Ok(true) }).await.unwrap(), "an answer in time passes through");
+}
