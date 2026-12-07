@@ -110,6 +110,20 @@ recreate() {
   return "$status"
 }
 
+# app/src/testing.rs's default test database URL signs in as visualci/visualci, a test-only login that isn't the
+# container's superuser. Created when missing, every time Postgres answers, so a container run again (or set up again
+# from scratch) still has it. psql runs inside the container over its socket, as the container's own superuser.
+test_role() {
+  docker exec -i "$1" sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}"' >/dev/null <<'SQL' ||
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'visualci') THEN
+    CREATE ROLE visualci LOGIN CREATEDB PASSWORD 'visualci';
+  END IF;
+END $$;
+SQL
+    say "couldn't create the visualci role in $1: tests using app/src/testing.rs's default database URL will fail to sign in"
+}
+
 # The container's last log lines, without any that could carry a credential (MinIO's banner names its root user).
 last_logs() { docker logs --tail 20 "$1" 2>&1 | grep -viE 'pass|secret|root ?user|access ?key|credential' | sed 's/^/  /' >&2 || true; }
 
@@ -119,6 +133,7 @@ for entry in "${services[@]}"; do
   if docker inspect "$name" >/dev/null 2>&1; then
     if healthy "$check"; then
       record "$name" "$vars" "$data"
+      [ "$name" != visualci-postgres ] || test_role "$name"
       continue
     fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ]; then
@@ -141,6 +156,7 @@ for entry in "${services[@]}"; do
   if wait_healthy "$check" 180; then
     say "$name answers on 127.0.0.1:$port"
     record "$name" "$vars" "$data"
+    [ "$name" != visualci-postgres ] || test_role "$name"
   else
     say "$name still doesn't answer on 127.0.0.1:$port after 3 minutes; its last log lines:"
     last_logs "$name"
