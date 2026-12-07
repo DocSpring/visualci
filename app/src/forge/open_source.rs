@@ -368,12 +368,9 @@ impl LicenceFile {
         self.read_with(&[], None, None)
     }
 
-    /// Read it, and when it isn't a licence word for word but a GNU notice or an SPDX summary, find its licences' texts
-    /// among the repository's other files (`beside`, [`super::gnu_notice::resolve`], [`super::spdx_notice::resolve`]);
-    /// or when it's several licences one after another, read each ([`super::licence_parts`]), one under a line saying so
-    /// ([`super::licence_preamble`], naming the repository, `repo`), a choice of licences ([`super::licence_choice`]), or
-    /// the licence the package manifest names with bundled code's notices (`manifest`: its name and licence,
-    /// [`super::licence_manifest`]).
+    /// Read it, and when it isn't a licence word for word, as a GNU notice or SPDX summary with texts `beside` it, several
+    /// licences, one under a line naming the repository `repo`, a choice, or the licence the manifest names (`manifest`:
+    /// its file and licence) with bundled code's notices: the `super::licence_*`, gnu and spdx readers below.
     #[must_use]
     pub fn read_with(
         &self,
@@ -390,7 +387,7 @@ impl LicenceFile {
                 .or_else(|| super::licence_exception::read(self))
                 .or_else(|| super::licence_preamble::read(self, repo?))
                 .or_else(|| super::licence_choice::read(self, beside))
-                .or_else(|| manifest.and_then(|(name, id)| super::licence_manifest::read(self, name, id)))
+                .or_else(|| manifest.and_then(|(name, id)| super::licence_bundled::read(self, repo?, name, id)))
         {
             return Some(Read {
                 path: path.clone(),
