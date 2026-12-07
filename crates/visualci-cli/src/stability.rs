@@ -240,7 +240,7 @@ pub fn run_all(
         let code = run(&folder)?;
         eprintln!("visualci: run {i} of {runs} took {:.0} s (exit {code})", started.elapsed().as_secs_f64());
         // Ctrl-C (or another signal) ended it: stop here, nothing compared or sent
-        if code >= 128 {
+        if (129..160).contains(&code) {
             anyhow::bail!("run {i} of {runs} was stopped (exit {code}); each run so far is kept in {}", dir.display());
         }
         if status == 0 {

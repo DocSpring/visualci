@@ -1093,7 +1093,9 @@ impl Drop for KeepAlive {
 /// effort: when closing fails too, the timeout still catches the build. Returns `work`'s own result.
 fn closing_on_error<T>(client: &Client, build_id: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
     let result = work();
+    // In a run of `--runs` the build isn't this process's: the `visualci test` that started the runs closes it
     if let Err(e) = &result
+        && stability::capture_dir().is_none()
         && let Err(closing) = client.abort(build_id, &without_query_strings(&format!("{e:#}")))
     {
         eprintln!("visualci: couldn't close the build ({closing:#}); it times out on its own");
@@ -1148,8 +1150,12 @@ fn run_tests(
     // A run of `--runs`: its snapshots go to its own folder, not the build (`stability`)
     if let Some(dir) = capture {
         child.env(stability::CAPTURE_ENV, dir);
-        // Client libraries send nothing without a token (the Ruby gem); nothing is sent from a run anyway
-        if std::env::var_os("VISUALCI_TOKEN").is_none_or(|t| t.is_empty()) && connection.token.is_none() {
+        // `visualci stability` needs no token, but client libraries send nothing without one (the Ruby gem); nothing
+        // is sent from a run anyway. `test --runs` has a real one, and the child keeps the person's sign-in.
+        if build_id == "stability"
+            && std::env::var_os("VISUALCI_TOKEN").is_none_or(|t| t.is_empty())
+            && connection.token.is_none()
+        {
             child.env("VISUALCI_TOKEN", "capture");
         }
     }
