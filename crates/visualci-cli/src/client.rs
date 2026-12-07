@@ -1128,7 +1128,7 @@ pub fn check_unique(snapshots: &[Snapshot]) -> Result<()> {
     bail!(
         "{} {} would be the same snapshot, so nothing was uploaded:\n{}\nNames drop the file's extension. Pass \
          --keep-extension (or `keep_extension: true` on the visualci.yml upload) to keep it in the name, or upload \
-         them with different --prefix values.",
+         them with different --prefix values. A backslash in a name counts as / (`a\\b` and `a/b` are one name).",
         clashes.len(),
         if clashes.len() == 1 { "pair of files" } else { "pairs of files" },
         clashes.join("\n")

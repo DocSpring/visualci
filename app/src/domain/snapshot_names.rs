@@ -21,6 +21,23 @@ pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> 
     })
 }
 
+/// An optional snapshot name field (or a snapshot's id, which [`normalize`] leaves as it is), [`normalize`]d.
+///
+/// # Errors
+/// When the value isn't a string or null.
+pub fn deserialize_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.map(|name| normalize(&name).into_owned()))
+}
+
+/// An optional list of snapshot names, each [`normalize`]d.
+///
+/// # Errors
+/// When the value isn't a list of strings or null.
+pub fn deserialize_list<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
+    Ok(Option::<Vec<String>>::deserialize(d)?
+        .map(|names| names.iter().map(|name| normalize(name).into_owned()).collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

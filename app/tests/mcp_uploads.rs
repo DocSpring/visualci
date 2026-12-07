@@ -184,5 +184,12 @@ async fn backslashes_in_snapshot_names_are_stored_as_slashes(app: Application) -
         Snapshot::query().filter(Snapshot::build_id.eq(build.id)).get().await?.into_iter().map(|s| s.name).collect();
     names.sort();
     assert_eq!(names, ["crates/egui_demo_app/clock", "screens/login"]);
+
+    // Looked up by the name it was sent with, it's found.
+    let args = json!({ "build": 1, "name": r"screens\login", "images": "none" });
+    let (err, found) = call(&app, &token, "get_snapshot", args).await;
+    assert!(!err, "{found}");
+    let found: serde_json::Value = serde_json::from_str(found.as_str().expect("its answer")).expect("JSON");
+    assert_eq!(found["name"], "screens/login", "{found}");
     Ok(())
 }
