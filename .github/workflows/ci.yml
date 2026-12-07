@@ -924,8 +924,10 @@ jobs:
             echo "::notice::Renderer inputs unchanged: reusing $digest"
           fi
       # On main, the reused renderer gets this commit's tag too, as a rebuilt one does: the Audit workflow scans the live
-      # renderer daily by the commit https://api.visualci.com/status reports.
+      # renderer daily by the commit https://api.visualci.com/status reports. Only the Audit needs it, so a registry error
+      # here doesn't hold back the deploy (the Audit then fails on the missing tag, which says so).
       - if: env.PUSH == 'true' && steps.renderer_inputs.outputs.existing != ''
+        continue-on-error: true
         env:
           DIGEST: ${{ steps.renderer_inputs.outputs.existing }}
         run: docker buildx imagetools create -t "ghcr.io/docspring/visualci-renderer:$GITHUB_SHA" "ghcr.io/docspring/visualci-renderer@$DIGEST"
@@ -973,10 +975,12 @@ jobs:
         run: |
           trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml "$IMAGE"
           trivy image --scanners license --severity CRITICAL --exit-code 1 "$IMAGE"
-      # The renderer's Debian packages come from snapshot.debian.org at DEBIAN_SNAPSHOT: a finding is fixed by moving that
-      # date, which can move pixels (docker/renderer.Dockerfile says what to check).
+      # The renderer's Debian packages come from snapshot.debian.org at DEBIAN_SNAPSHOT, so a fix Debian publishes after
+      # that date shows up here on every pull request until the date moves, which can move pixels
+      # (docker/renderer.Dockerfile says what to check). So it gates only a pull request that rebuilds the renderer; for
+      # one that reuses it, it reports, and the Audit workflow's daily scan of the live renderer fails instead.
       - name: Trivy (renderer image)
-        continue-on-error: ${{ env.PUSH == 'true' }}
+        continue-on-error: ${{ env.PUSH == 'true' || steps.renderer_inputs.outputs.existing != '' }}
         env:
           IMAGE: ${{ steps.renderer_inputs.outputs.tag }}
         run: trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml "$IMAGE"
