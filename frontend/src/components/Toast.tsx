@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { CheckCircleIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react'
+import './toast.css'
 
 /** One short message that outlives a navigation (a deleted project's page is gone, so its toast shows on the next).
  * An error stays longer, and is read out at once: an action that failed says why here, so the button that started it

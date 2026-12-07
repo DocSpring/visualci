@@ -1,0 +1,65 @@
+/* Toast: the short messages from components/Toast.tsx. Imported by Toast.tsx, so it comes after styles.css in the
+   bundle (the entries import styles.css first). */
+
+/* Bottom right; on a phone, across the bottom. */
+.toast-region {
+  position: fixed;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  z-index: 60;
+  width: max-content;
+  max-width: min(28rem, calc(100vw - 2 * var(--space-4)));
+  pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  .toast-region {
+    left: var(--space-4);
+    right: var(--space-4);
+    bottom: var(--space-4);
+    width: auto;
+  }
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+  animation: toast-in var(--dur) var(--ease-out);
+}
+
+.toast > svg {
+  color: var(--color-added);
+  flex: none;
+}
+
+/* Red text on the surface: 6.2:1 in light, 8.6:1 in dark (WCAG AA). */
+.toast[data-tone='error'] {
+  border-color: var(--color-removed);
+  color: var(--color-removed);
+}
+
+.toast[data-tone='error'] > svg {
+  color: var(--color-removed);
+}
+
+.toast > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
