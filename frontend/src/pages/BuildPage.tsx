@@ -175,6 +175,12 @@ export function BuildPage() {
             </a>
           )
         })}
+        {hidden.length > 0 && (
+          <a href="#group-hidden" className="stat-cell" data-tone="neutral">
+            <b className="mono">{n(hidden.length)}</b>
+            <span>hidden</span>
+          </a>
+        )}
         {unchanged.length > 0 && (
           <a href="#group-unchanged" className="stat-cell" data-tone="neutral">
             <b className="mono">{n(unchanged.length)}</b>
