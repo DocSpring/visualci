@@ -171,6 +171,19 @@ async fn masked_areas(app: Application) -> laravel::Result<()> {
     let ui = ui.json().clone();
     assert_eq!(ui["pages"][0]["diff"]["masked"], json!([{ "x": 0, "y": 24, "width": 32, "height": 8 }]), "{ui}");
 
+    // "Compared with: previous build" diffs in the request, so it waits for one of the process's compare slots
+    // (sc-10076): with every slot taken it doesn't answer, and it does once one comes free.
+    let path = format!("/api/ui/orgs/{}/projects/web/builds/3/snapshots/{}?against=previous", org.slug, ios.pid);
+    let slots = app::http::api::compare_slots::compare_slots().clone();
+    let all = u32::try_from(slots.available_permits()).expect("a few slots");
+    let held = slots.clone().acquire_many_owned(all).await.expect("every slot");
+    let waited = tokio::time::timeout(std::time::Duration::from_millis(500), app.get(&path).acting_as(&owner)).await;
+    assert!(waited.is_err(), "the view waits while every compare slot is taken");
+    drop(held);
+    let previous = app.get(&path).acting_as(&owner).await;
+    previous.assert_ok();
+    assert_eq!(previous.json()["against"], "previous", "{}", previous.json());
+
     // A file that adds a mask hides more than one without it: the build shows a visualci.yml change to review.
     let plain = Build::query().filter(Build::number.eq(1)).first().await?.unwrap();
     let mut without = plain.clone();

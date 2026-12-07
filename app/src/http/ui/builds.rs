@@ -244,6 +244,9 @@ pub struct SnapshotQuery {
     against: Option<String>,
 }
 
+/// How long the "previous build" view waits for a compare slot before it answers 429 (the page tries again).
+const VIEW_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// `GET …/builds/{number}/snapshots/{pid}`: one snapshot's comparison, page by page, with its comment threads.
 pub async fn show_snapshot(
     auth: Auth<User>,
@@ -276,7 +279,18 @@ pub async fn show_snapshot(
                 Some((_, earlier)) => {
                     let options = settings.diff_options(&snapshot);
                     let mask = settings.image_mask(&snapshot);
-                    detail::review_detail_against(&snapshot, &store, earlier, options, &mask, context).await?
+                    // Diffs computed here, in the request (each holding both files, up to 64 MiB a side): in one of the
+                    // process's compare slots, like an early comparison, so a few viewers can't pass the web pod's
+                    // memory together (sc-10076).
+                    let slots = crate::http::api::compare_slots::compare_slots();
+                    let work = detail::review_detail_against(&snapshot, &store, earlier, options, &mask, context);
+                    crate::http::api::compare_slots::in_compare_slot(slots, VIEW_SLOT_WAIT, work).await.ok_or_else(
+                        || {
+                            UiError::too_many_requests(
+                                "Comparing with the previous build is busy: try again in a moment",
+                            )
+                        },
+                    )??
                 }
                 None => detail::review_detail(&snapshot, &store, context).await?,
             };

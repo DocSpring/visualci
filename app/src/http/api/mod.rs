@@ -3,7 +3,7 @@
 //! is a 422 `{"error": "invalid body: …"}`.
 
 pub mod builds;
-mod compare_slots;
+pub mod compare_slots;
 pub mod downloads;
 pub mod organizations;
 mod retries;
