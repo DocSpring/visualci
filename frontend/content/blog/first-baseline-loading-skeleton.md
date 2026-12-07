@@ -1,9 +1,9 @@
 ---
 title: Your first screenshot baseline can be a loading skeleton
 description: We added Playwright screenshot tests to a new app, and one of the first six screenshots caught a section halfway through loading. Two identical local runs hadn't shown it. Then a second flake, 23 pixels on rounded corners. What caused each, and the waits and Chromium flags that fixed them.
-date: 2026-12-07T12:00:00+13:00
+date: 2026-12-07T15:30:00+13:00
 author: Nathan Broadbent
-draft: true
+draft: false
 ---
 
 On 5 December we added end-to-end tests to one of our apps, a Rust server with a React front end. Four Playwright tests click through it, and each step takes a full-page screenshot: six in all, sent to VisualCI as the first build.
