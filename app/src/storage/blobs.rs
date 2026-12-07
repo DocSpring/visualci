@@ -224,17 +224,20 @@ impl BlobStore {
     pub async fn put_hashed(&self, sha256: &str, bytes: bytes::Bytes, content_type: &str) -> Result<()> {
         // Identical bytes share a key (the same diff overlay in many snapshots), and R2 limits writes to one key: a
         // blob already being written isn't written again at the same time, its caller waits for that write's answer.
-        let lock = || self.writing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let cell = lock().entry(sha256.to_string()).or_default().clone();
+        let cell = self.writing().entry(sha256.to_string()).or_default().clone();
         let answer = cell
-            .get_or_init(|| async { self.write(sha256, bytes, content_type).await.map_err(|e| e.to_string()) })
+            .get_or_init(|| async {
+                // Out of the map when the write ends, or its caller drops it: a caller after that writes again.
+                let _done = Done { store: self, sha256, cell: &cell };
+                self.write(sha256, bytes, content_type).await.map_err(|e| e.to_string())
+            })
             .await
             .clone();
-        let mut writing = lock();
-        if writing.get(sha256).is_some_and(|c| std::sync::Arc::ptr_eq(c, &cell)) {
-            writing.remove(sha256);
-        }
         answer.map_err(error)
+    }
+
+    fn writing(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Writing>> {
+        self.writing.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Write a blob, tried again while the store is busy ([`super::retry`]).
@@ -463,6 +466,22 @@ impl Multipart {
             .sign(URL_TTL);
         if let Err(e) = super::retry::send(|| self.store.http.delete(url.clone())).await {
             tracing::warn!(key = %self.key, error = %e, "aborting a multipart upload failed");
+        }
+    }
+}
+
+/// A write under way ([`BlobStore::put_hashed`]): dropped, it takes its blob out of the store's map.
+struct Done<'a> {
+    store: &'a BlobStore,
+    sha256: &'a str,
+    cell: &'a Writing,
+}
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        let mut writing = self.store.writing();
+        if writing.get(self.sha256).is_some_and(|c| std::sync::Arc::ptr_eq(c, self.cell)) {
+            writing.remove(self.sha256);
         }
     }
 }
