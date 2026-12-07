@@ -71,9 +71,11 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 - **Images are linted and scanned.** hadolint checks the Dockerfiles (`.hadolint.yaml`), and Trivy scans the built
   images in CI's images job: fixable HIGH/CRITICAL vulnerabilities and forbidden licences fail a pull request (the
   renderer's only when the pull request rebuilds it; on main they only report, and the Audit workflow scans the live app
-  and renderer images daily). The Dockerfiles' `FROM` lines keep plain tags: CI replaces each with the digest-pinned
-  mirror copy (`build-contexts`, `.github/mirror.txt`), whose digests are linux/amd64 only, so pinning them in `FROM`
-  would break local builds on arm64. The app's runtime stage takes Debian's security updates on every build. The
+  and renderer images daily). The Dockerfiles' `FROM` lines pin each base image as `<image>:<tag>@<digest>`, the
+  multi-platform index's digest (so local builds on arm64 still work), and that's the only place its version is
+  written. CI builds from the image's linux/amd64 copy in the mirror (`scripts/ci/base_images.sh` writes the
+  `build-contexts`; `mirror.yml` copies each FROM image once it reaches main, and until then CI builds from Docker Hub at
+  the same digest, with a warning). The app's runtime stage takes Debian's security updates on every build. The
   renderer doesn't: its packages (fonts, MuPDF, Java and their libraries, and the base image's own packages, which it
   upgrades) come from snapshot.debian.org at `DEBIAN_SNAPSHOT` in `docker/renderer.Dockerfile`, so a rebuild installs
   the same versions and can't move pixels by itself (sc-10019). Moving that date, or editing anything that changes how a
@@ -198,6 +200,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   key in the secret `RENOVATE_APP_PRIVATE_KEY` and in 1Password `docspring-renovate-app-private-key` (nathans-ai-agents). The app is
   installed only on repos that use it; another DocSpring repo opts in by being added to the installation and copying
   the workflow. Updates wait 7 days after release, and routine PRs open on Tuesday mornings (Auckland). Nothing
-  automerges: merge a Renovate PR like any other (CI, the VisualCI review, the main-merge lease). Base images are
-  bumped by hand in .github/mirror.txt, as is the Rust toolchain. Rust dependency updates wait for a tick on the
-  dependency dashboard, because any change to the root Cargo.toml or Cargo.lock rebuilds the renderer.
+  automerges: merge a Renovate PR like any other (CI, the VisualCI review, the main-merge lease). The app's base
+  images update through their `FROM` digests (a rolling tag's new digest has no release date, so it skips the 7-day
+  wait). The renderer's are bumped by hand with `DEBIAN_SNAPSHOT` (above), and so is the Rust toolchain:
+  rust-toolchain.toml, the rust `FROM`s, the rust line in .github/mirror.txt and ci.yml's rust container, which
+  `scripts/ci/base_images.sh` checks agree. The workflows' other images are bumped by hand in .github/mirror.txt. Rust
+  dependency updates wait for a tick on the dependency dashboard, because any change to the root Cargo.toml or
+  Cargo.lock rebuilds the renderer.

@@ -18,15 +18,44 @@
   ],
   "packageRules": [
     {
-      "description": "Base images: CI builds from the digest-pinned linux/amd64 copies in .github/mirror.txt (build-contexts), not from the FROM tags, so a tag bump alone changes nothing CI builds. Bump an image in mirror.txt by hand (its header says how).",
+      "description": "The rust image is bumped by hand with the Rust toolchain (rust-toolchain.toml, the rust FROMs, .github/mirror.txt's rust line and ci.yml's rust container, which scripts/ci/base_images.sh checks agree).",
       "matchManagers": [
-        "dockerfile",
+        "dockerfile"
+      ],
+      "matchDepNames": [
+        "rust"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The renderer's base images are bumped by hand: they rebuild the renderer, and a newer base image carries packages newer than DEBIAN_SNAPSHOT, which the renderer's apt-get upgrade can't take back. Move DEBIAN_SNAPSHOT with it, compare the old and new images' PNGs byte for byte on real PDFs, and bump renderer.version if anything moves (AGENTS.md, \"Images are linted and scanned\").",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchFileNames": [
+        "docker/renderer.Dockerfile"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Base images: each Dockerfile's FROM pins <image>:<tag>@<multi-platform digest>, the one place it's written (CI builds from its linux/amd64 copy in the mirror: scripts/ci/base_images.sh). A rolling tag's new digest (trixie-slim) has no release timestamp, so minimumReleaseAge can't date it; without this it would stay pending for good. The weekly Tuesday window still spaces them out.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "No docker-compose files are deployed.",
+      "matchManagers": [
         "docker-compose"
       ],
       "enabled": false
     },
     {
-      "description": "Images in the workflows (services: and container:) are the digest-pinned mirror copies (.github/mirror.txt), private and bumped by hand like the base images.",
+      "description": "Images in the workflows (services: and container:) are the digest-pinned mirror copies (.github/mirror.txt), private and bumped by hand.",
       "matchManagers": [
         "github-actions"
       ],
@@ -36,7 +65,7 @@
       "enabled": false
     },
     {
-      "description": "Rust dependencies: the root Cargo.toml and Cargo.lock are in the renderer's inputs hash, so any change to them rebuilds the renderer, which can move pixels in every customer's diffs. Listed on the dependency dashboard, a PR only when someone ticks it there; its VisualCI build is reviewed before it merges. The Rust toolchain (rust-toolchain.toml, and the rust image in mirror.txt) is bumped by hand.",
+      "description": "Rust dependencies: the root Cargo.toml and Cargo.lock are in the renderer's inputs hash, so any change to them rebuilds the renderer, which can move pixels in every customer's diffs. Listed on the dependency dashboard, a PR only when someone ticks it there; its VisualCI build is reviewed before it merges. The Rust toolchain is bumped by hand (the rust rule above).",
       "matchManagers": [
         "cargo"
       ],
