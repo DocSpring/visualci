@@ -310,14 +310,14 @@ pub fn continuation(line: &str) -> bool {
     !name.contains(',') && plain_name(&name, 3)
 }
 
-/// A notice line with what a name may carry set aside: email addresses, links, the brackets of a short part in
-/// brackets (its words stay, and are checked as the name's: `Acme (noncommercial only)` isn't a name), the dot of
-/// "Inc." or an initial, a dot inside a word (`three.js`), and a closing "All rights reserved." or full stop.
+/// A notice line with what a name may carry set aside: email addresses, links, a short part's brackets (its words are
+/// checked as the name's), the dot of "Inc." or an initial, a dot inside a word, a closing "All rights reserved.".
 fn tidy(line: &str) -> String {
-    static EXTRAS: LazyLock<[regex::Regex; 6]> = LazyLock::new(|| {
+    static EXTRAS: LazyLock<[regex::Regex; 7]> = LazyLock::new(|| {
         [
             regex::Regex::new(r"<[^<>\s]+@[^<>\s]+>|\S+@\S+\.\S+|\(?https?://\S+\)?").expect("a valid pattern"),
-            // Not `(c)`, which the notice's pattern reads.
+            // A letter in brackets after the start (`Acme (R)`): never terms. A first `(c)` stays for the pattern.
+            regex::Regex::new(r"(\S)\s*\(\p{L}\)").expect("a valid pattern"),
             regex::Regex::new(r"\((\p{L}{2,}(?:\s\p{L}+)?)\)").expect("a valid pattern"),
             regex::Regex::new(r"(?i)\b(inc|ltd|llc|co|corp|jr|sr|gmbh|bv|ag|pty|plc|\p{L})\.")
                 .expect("a valid pattern"),
@@ -329,8 +329,9 @@ fn tidy(line: &str) -> String {
     let mut line = line.trim().to_string();
     for (i, pattern) in EXTRAS.iter().enumerate() {
         let with = match i {
-            1 | 2 => "$1",
-            3 => "$1$2",
+            1 => "$1 ",
+            2 | 3 => "$1",
+            4 => "$1$2",
             _ => "",
         };
         line = pattern.replace_all(&line, with).trim().to_string();

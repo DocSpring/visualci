@@ -60,6 +60,8 @@ fn a_licence_github_cant_name_is_read_from_its_file() {
         MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright © 2010-2026 three.js authors"),
         MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors"),
         MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright (c) Isaac Z. Schlueter and Contributors"),
+        MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright (c) 2020 Acme(R) and Acme (R) Inc."),
+        MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright 2020 (c) Acme (C)"),
         MIT.replace(
             "Copyright (c) 2021 Jane Doe",
             "Copyright (c) 2008-2011, AQR Capital Management, LLC, Lambda Foundry, Inc. and PyData Development Team",
