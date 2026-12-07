@@ -15,3 +15,5 @@ debian:trixie-slim               docker.io/library/debian@sha256:ab3b3c8c5159eeb
 aws-cli:2.17.0                   docker.io/amazon/aws-cli@sha256:7b7edf789765c22d75e61ad6f307c06950e15357b79ea1749104641ce3a11fec
 buildkit:buildx-stable-1         docker.io/moby/buildkit@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12
 caddy:2.11.9                     docker.io/library/caddy@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
+playwright:v1.65.0-noble         mcr.microsoft.com/playwright@sha256:f6fe3cf9a493670b9a20f33597a807262abb25c40c31839ba4ac1dbc51fe7366
+node:24-alpine                   docker.io/library/node@sha256:799beaca4211c16c8f7f2694f74cb730473e3eb1828521ffbd3cc618d3db7b22
