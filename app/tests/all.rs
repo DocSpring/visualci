@@ -72,6 +72,7 @@ mod renderer_redraws;
 mod repository_reach;
 mod reruns;
 mod retention;
+mod retries;
 mod rollouts;
 mod scaffold;
 mod scheduler_pool;

@@ -1545,3 +1545,21 @@ async fn a_project_token_answers_to_its_projects_old_name(app: Application) -> l
     assert_eq!(r.json()["result"]["isError"].as_bool(), Some(true), "{}", r.text());
     Ok(())
 }
+
+/// Retrying failed snapshots takes a reviewer's permission: a project token (CI) may, a read-only member may not.
+#[laravel::test]
+async fn retry_failed_takes_the_reviewers_permission(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "retry_failed_takes_the_reviewers_permission";
+    let f = fixture().await?;
+    let (err, r) = call(&app, TEST, &f.project_token, "retry_failed", json!({ "build": 99 })).await;
+    assert!(err && r.to_string().contains("no build 99"), "past the permission check: {r}");
+    let email = format!("{}@example.com", laravel::str::uuid7());
+    let reader = create!(User { pid: laravel::str::uuid7(), name: "reader", email: email, staff: false }).await?;
+    let org = Organization::find_or_fail(f.organization_id).await?;
+    app::testing::fixtures::member(&org, &reader, "read").await?;
+    let token = token("user_tokens", reader.id, "mine", "vcu").await?;
+    let args = json!({ "project": format!("{}/pdfs", f.org), "build": 99 });
+    let (err, r) = call(&app, TEST, &token, "retry_failed", args).await;
+    assert!(err && r.to_string().contains("retry builds"), "{r}");
+    Ok(())
+}

@@ -341,6 +341,11 @@ pub async fn record_config_change(
         text_sha: String::new(),
         text: t.to_string(),
     };
+    let source_fingerprint = visualci_core::sha256_hex(head_text.as_bytes());
+    // Reviewed before a retry ([`super::retries`]): the same settings keep that review.
+    let kept =
+        laravel::cache::get::<(String, String)>(&super::retries::config_review_key(build_id)).await.ok().flatten();
+    let review = kept.filter(|(fingerprint, _)| *fingerprint == source_fingerprint).map(|(_, review)| review);
     let snapshot = laravel::model::create!(Snapshot {
         pid: laravel::str::uuid7(),
         build_id: build_id,
@@ -348,7 +353,7 @@ pub async fn record_config_change(
         platform: CONFIG_PLATFORM,
         kind: "text",
         format: Some("json".to_string()),
-        source_fingerprint: visualci_core::sha256_hex(head_text.as_bytes()),
+        source_fingerprint: source_fingerprint,
         source_blob: None,
         render_id: None,
         engine: None,
@@ -357,7 +362,7 @@ pub async fn record_config_change(
         meta: serde_json::json!({ "config": true, "base_build_id": base_build_id }),
         state: "changed",
         base_snapshot_id: base_id,
-        review: None,
+        review: review,
         error: None,
         matched_environment: None,
         baseline_id: None,

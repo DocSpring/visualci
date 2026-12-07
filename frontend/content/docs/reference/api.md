@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: VisualCI's CI API (builds, snapshots, finalize, abort), its project settings, and the MCP server for everything else.
+description: VisualCI's CI API (builds, snapshots, finalize, abort, retry), its project settings, and the MCP server for everything else.
 ---
 
 The CLI uses this API. Most integrations should use the CLI, which hashes files and uploads the new ones for you. Coding agents use the [MCP server](/docs/agents/), which covers everything the web app does.
@@ -90,6 +90,10 @@ A bundle is a tar archive compressed with zstd (`.tar.zst`). It holds one regula
 ## Abort
 
 `POST /api/v1/builds/{id}/abort`, with `{"message": "uploading snapshots failed: 409 Conflict"}` or an empty body, when the CI job sending the build fails and won't finalize it. A build still `receiving` fails at once, with `error_code` `aborted` and the error "The CI job sending this build failed, so VisualCI closed it:" followed by your message (trimmed, at most 1,000 characters), or by "the CI job stopped before `visualci build finalize`" without one. Its check and pages follow. A build that's already processing, completed or failed is left as it is, so calling it again is safe. The response is the build. It takes the same tokens as finalize. Every shard and job sends to the same build, so one job's abort closes it for all of them: the others' later uploads are refused with a message saying to re-run the CI job.
+
+## Retry
+
+`POST /api/v1/builds/{id}/retry` compares a completed build's failed snapshots again, for a failure that may pass (a comparison or a render that failed while storage was failing) without a new CI run. The failed snapshots go back to `pending`, a failed render behind one is drawn again, and the whole build is processed again: diffs are reused, and only what's new is charged. The response is the build, `processing`; it completes like any other build, and its check and pull request comment follow. A snapshot that failed for a real reason fails again, and a failure your test sent itself (`error`) stays as it is: run the test again for those. It takes the project's token, or a personal token whose person may review the project. It's refused with 409 and the reason when the build isn't completed, shows another build's result, isn't the branch's newest build of its suite, has no failed snapshots, has approved changes (run the CI job again instead), was retried under a minute ago, or its organization is out of credits.
 
 A CI build that's never finalized or aborted times out once nothing has arrived for it for the project's `receive_timeout_minutes` (60 by default), counted from its last upload, or from its creation before the first one: it fails with `error_code` `timed_out`, the error "Timed out: no uploads for 60 minutes, so VisualCI closed this build…", and its GitHub check completes as timed out. A timed-out build isn't charged. A later empty rerun of the suite can still finalize an aborted or timed-out build and follow it.
 

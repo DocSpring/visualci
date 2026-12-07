@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": 99,
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "read-only members can't retry builds: an admin can make you a member",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

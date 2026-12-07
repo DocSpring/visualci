@@ -319,9 +319,18 @@ pub struct HistoryArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct RetryArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// The build number or id.
+    pub build: BuildRef,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ReviewArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
+    /// The build number or id.
     pub build: BuildRef,
     /// `approve` or `reject`.
     pub action: String,

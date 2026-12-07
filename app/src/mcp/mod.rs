@@ -425,15 +425,7 @@ impl VisualCi {
         if role.is_some_and(|r| r >= needed) {
             return Ok(Ok(()));
         }
-        let who = match needed {
-            Role::Admin => "an admin",
-            Role::Member => "a member (not read-only)",
-            Role::Read => "a member",
-        };
-        Ok(Err(format!(
-            "only {who} of the organization can {what}; you're {}",
-            role.map_or("not a member", Role::as_str)
-        )))
+        Ok(Err(Role::refusal(role, needed, what)))
     }
 
     /// Whether the caller may take this review action in the project ([`domain::approvers::may_review`]): the
