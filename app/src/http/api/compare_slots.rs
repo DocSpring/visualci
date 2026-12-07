@@ -1,5 +1,6 @@
-//! How many early comparisons (`POST /api/v1/builds/{pid}/compare`, [`super::builds::compare`]) one web process runs at
-//! once, and what a request that finds none free is told (sc-10076).
+//! How many comparisons computed in a request one web process runs at once: early comparisons (`POST
+//! /api/v1/builds/{pid}/compare`, [`super::builds::compare`]) and the web app's "Compared with: previous build" view
+//! (`ui::builds::show_snapshot`), and what a request that finds none free is told (sc-10076).
 
 use std::sync::Arc;
 
@@ -8,7 +9,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 /// How many compare requests one web process runs at once (`VISUALCI_COMPARE_CONCURRENCY`). Each downloads and diffs
 /// files in the request (a few files of up to 64 MiB in flight, a diff holding both sides): with no bound across
 /// builds, a handful of local runs comparing at once could pass a web pod's memory (sc-10076).
-pub(super) fn compare_slots() -> &'static Arc<Semaphore> {
+pub fn compare_slots() -> &'static Arc<Semaphore> {
     static SLOTS: std::sync::LazyLock<Arc<Semaphore>> = std::sync::LazyLock::new(|| {
         let n = laravel::config().section::<crate::config::Processing>().compare_concurrency;
         Arc::new(Semaphore::new(n.max(1)))
@@ -30,7 +31,7 @@ async fn compare_slot(slots: &Arc<Semaphore>, wait: std::time::Duration) -> Opti
 
 /// Run `work` in a slot of `slots`, waiting at most `wait` for one; `None` when none came free. The slot goes with
 /// `work`'s blocking work (`crate::held_slot`): a client that disconnects mid-diff frees it only when the diff ends.
-pub(super) async fn in_compare_slot<F: Future>(
+pub(crate) async fn in_compare_slot<F: Future>(
     slots: &Arc<Semaphore>,
     wait: std::time::Duration,
     work: F,

@@ -26,7 +26,8 @@ const queryClient: QueryClient = new QueryClient({
   }),
   defaultOptions: {
     queries: {
-      retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+      retry: (count, error) =>
+        !(error instanceof ApiError && error.status < 500 && error.status !== 429) && count < 2,
       refetchOnWindowFocus: false,
     },
   },
