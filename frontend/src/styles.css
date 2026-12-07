@@ -3640,11 +3640,27 @@ svg.regions-dim {
 
 .lp-ci-logos li {
   display: flex;
+  white-space: nowrap;
+}
+
+.lp-ci-logos a {
+  display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
   color: var(--color-muted);
-  white-space: nowrap;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.lp-ci-logos a:hover,
+.lp-ci-logos a:hover span {
+  color: var(--color-ink);
+}
+
+.lp-ci-logos a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
 }
 
 .lp-ci-logos svg {
@@ -5027,7 +5043,8 @@ html.vci-signed-in .site-auth-out {
 .agent-prompt-text {
   font-size: var(--text-sm);
   min-width: 0;
-  overflow-wrap: anywhere;
+  /* Wraps at its spaces and after the URL's host (a <wbr> there), not inside a word. */
+  overflow-wrap: break-word;
 }
 
 .setup-step-body .agent-prompt {
