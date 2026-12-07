@@ -15,9 +15,17 @@
 # The record (~/.config/visualci-test-services/<name>.env, mode 600) is written only from a container that answers, and
 # its volume never changes once set. Credentials are read from the container and go back through an env file: never
 # printed, never on a command line. One run at a time per host (flock), so parallel runs never restart each other's.
+#
+# Postgres runs with max_locks_per_transaction=256 (the default 64 ran out with every test dropping ~70 tables at once:
+# "out of shared memory", 7 Dec 2026); a container running with less is run again on its own volume. Once an hour, the
+# databases VisualCI's runs leave behind are dropped: test copies (visualci_app_*) nobody is connected to whose newest
+# file is over 6 hours old (a test run makes them again), and previews' (visualci_preview_*) whose containers are gone.
+# Other projects' databases on the same Postgres are never touched.
 set -euo pipefail
 state_dir=${VISUALCI_TEST_SERVICES_STATE:-$HOME/.config/visualci-test-services}
 say() { echo "test services: $*" >&2; }
+# Postgres's max_locks_per_transaction: enough for many tests dropping ~70 tables each at once.
+LOCKS=256
 
 # name|host port|container port|credential variables|data path|volume required|health check
 services=(
@@ -85,6 +93,8 @@ recreate() {
   image=$(sed -n 's/^IMAGE=//p' "$file")
   volume=$(sed -n 's/^VOLUME=//p' "$file")
   mapfile -t cmd < <(sed -n 's/^CMD=//p' "$file")
+  # Postgres always gets its lock table size, whatever the record says.
+  [ "$name" != visualci-postgres ] || cmd=(postgres -c "max_locks_per_transaction=$LOCKS")
   if [ "$need_volume" = yes ]; then
     if [ -z "$volume" ] || ! docker volume inspect "$volume" >/dev/null 2>&1; then
       say "$name is gone and so is its data volume (${volume:-none recorded}): not starting an empty one in its place; see docs/test-services.md"
@@ -127,13 +137,62 @@ SQL
 # The container's last log lines, without any that could carry a credential (MinIO's banner names its root user).
 last_logs() { docker logs --tail 20 "$1" 2>&1 | grep -viE 'pass|secret|root ?user|access ?key|credential' | sed 's/^/  /' >&2 || true; }
 
+# SQL as the container's own superuser, over its socket.
+superuser_sql() { docker exec -i "$1" sh -c 'psql -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}"'; }
+
+# A Postgres running with a smaller lock table than LOCKS is run again with LOCKS, on the same volume (the record keeps
+# it). Tests connected at that moment fail once; it happens once per container.
+locks() {
+  local have
+  have=$(superuser_sql "$1" <<<'SHOW max_locks_per_transaction' 2>/dev/null || true)
+  [[ $have =~ ^[0-9]+$ ]] && [ "$have" -lt "$LOCKS" ] || return 0
+  say "$1 runs with max_locks_per_transaction=$have: running it again with $LOCKS on the same volume"
+  docker rm -f "$1" >/dev/null
+  # name, port, container port, credential variables, data path, volume required; then the health check.
+  recreate "$1" "$2" "$3" "$4" "$5" "$6" && wait_healthy "$7" 180 && say "$1 answers with max_locks_per_transaction=$LOCKS"
+}
+
+# Drops the databases VisualCI's runs left behind (see the top), at most once an hour.
+prune() {
+  local stamp=$state_dir/.pruned db dropped=0
+  [ -z "$(find "$stamp" -mmin -60 2>/dev/null)" ] || return 0
+  touch "$stamp"
+  local live
+  live=$(docker ps -a --format '{{.Names}}' | sed -n 's/^vci-preview-\(.*\)$/\1/p' | tr -c 'a-z0-9\n' _ | sort -u | paste -sd' ' -)
+  while read -r db; do
+    [[ $db =~ ^[a-z0-9_]+$ ]] || continue
+    if [[ $db == visualci_preview_* ]]; then
+      local rest=${db#visualci_preview_} found=
+      for c in $live; do [ "$c" != "$rest" ] || found=1; done
+      [ -z "$found" ] || continue
+    fi
+    # Without FORCE: one someone connected to since the list was made stays.
+    superuser_sql "$1" <<<"DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 && dropped=$((dropped + 1))
+  done < <(superuser_sql "$1" <<'SQL' || true
+SELECT d.datname FROM pg_database d
+WHERE (d.datname LIKE 'visualci\_app\_%' OR d.datname LIKE 'visualci\_preview\_%')
+  AND NOT d.datistemplate
+  AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datid = d.oid)
+  AND (d.datname LIKE 'visualci\_preview\_%' OR (
+    SELECT max((pg_stat_file('base/' || d.oid || '/' || f)).modification)
+    FROM pg_ls_dir('base/' || d.oid) f) < now() - interval '6 hours')
+ORDER BY 1;
+SQL
+  )
+  [ "$dropped" -eq 0 ] || say "dropped $dropped databases left behind by test runs and previews in $1"
+}
+
 failed=
 for entry in "${services[@]}"; do
   IFS='|' read -r name port cport vars data need_volume check <<<"$entry"
   if docker inspect "$name" >/dev/null 2>&1; then
     if healthy "$check"; then
       record "$name" "$vars" "$data"
-      [ "$name" != visualci-postgres ] || test_role "$name"
+      if [ "$name" = visualci-postgres ]; then
+        locks "$name" "$port" "$cport" "$vars" "$data" "$need_volume" "$check" || failed=1
+        test_role "$name"
+        prune "$name"
+      fi
       continue
     fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ]; then
