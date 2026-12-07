@@ -1,7 +1,8 @@
-# Copies the images in .github/mirror.txt from Docker Hub to ghcr.io/<org>/<repo>/mirror/<name>, keeping their
-# digests, so CI pulls them from GitHub's own registry. Runs on main when the list changes, weekly to repair a deleted
-# copy, and by hand. Only main runs it; CI pins the copies by digest, so a tag overwritten from a branch changes nothing
-# CI runs. A private package needs a login with GITHUB_TOKEN (packages: read), which forks' pull requests have too; a
+# Copies the images in .github/mirror.txt, and the Dockerfiles' FROM images (their linux/amd64 image, tagged
+# <name>:<tag>--<index digest prefix>: scripts/ci/base_images.sh), from Docker Hub to ghcr.io/<org>/<repo>/mirror/<name>,
+# keeping their digests, so CI pulls them from GitHub's own registry. Runs on main when the list or a Dockerfile
+# changes, weekly to repair a deleted copy, and by hand. Only main runs it; CI pins the copies by digest, so a tag
+# overwritten from a branch changes nothing CI runs. A private package needs a login with GITHUB_TOKEN (packages: read), which forks' pull requests have too; a
 # public one needs none.
 name: Mirror base images
 
@@ -63,6 +64,7 @@ jobs:
           done < .github/mirror.txt
           # The Dockerfiles' base images (scripts/ci/base_images.sh): FROM pins the multi-platform index, and the copy
           # is its linux/amd64 image, tagged <image>:<tag>--<first 16 hex of the index digest>, which CI looks up.
+          refs=$(scripts/ci/base_images.sh refs)
           while read -r ref; do
             name=${ref%%@*} index=${ref#*@sha256:}
             image=${name%%:*}
@@ -83,12 +85,12 @@ jobs:
             done
             got=$(crane digest "$dest" 2>/dev/null || true)
             if [ "$got" = "$want" ]; then echo "copied: $dest@$want"; else echo "::error::$dest is ${got:-missing}, want $want"; status=1; fi
-          done < <(scripts/ci/base_images.sh refs)
+          done <<<"$refs"
           exit $status
       # Copies take storage (billed when private): a copy that's neither listed nor pinned anywhere in this checkout's
-      # workflows or scripts goes once it's a week old (pinned ones stay, so a bump never breaks main's CI before it
-      # switches; the week gives branches time to rebase). Only images still listed are looked at: when a line goes,
-      # delete its package by hand. Only the workflow's own packages (this repo's mirror) are touched.
+      # workflows or scripts, nor the copy of a Dockerfile's FROM, goes once it's a week old (pinned ones stay, so a bump
+      # never breaks main's CI before it switches; the week gives branches time to rebase). Only images still listed or
+      # in a FROM are looked at: when the last goes, delete its package by hand. Only the workflow's own packages (this repo's mirror) are touched.
       - name: Remove copies no longer listed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,13 +103,17 @@ jobs:
             case "$name" in ''|\#*) continue ;; esac
             wanted[${name%%:*}]+=" ${source##*@}"
           done < .github/mirror.txt
-          # The Dockerfiles' base images: their copies' digests, read from the tags the copy step wrote.
+          # The Dockerfiles' base images: their copies' digests, read from the tags the copy step wrote. One that can't
+          # be read stops the cleanup, which could otherwise delete a copy CI still builds from.
+          refs=$(scripts/ci/base_images.sh refs)
           while read -r ref; do
             name=${ref%%@*} index=${ref#*@sha256:}
-            if digest=$(crane digest "ghcr.io/${GITHUB_REPOSITORY,,}/mirror/$name--${index:0:16}" 2>/dev/null); then
-              wanted[${name%%:*}]+=" $digest"
+            if ! digest=$(crane digest "ghcr.io/${GITHUB_REPOSITORY,,}/mirror/$name--${index:0:16}"); then
+              echo "::warning::couldn't read the copy of $ref, so nothing was removed"
+              exit 0
             fi
-          done < <(scripts/ci/base_images.sh refs)
+            wanted[${name%%:*}]+=" $digest"
+          done <<<"$refs"
           while IFS=@ read -r image digest; do
             wanted[${image%%:*}]+=" $digest"
           done < <(grep -rshoE "$repo_name/mirror/[a-z0-9._-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}" .github scripts docker |

@@ -200,8 +200,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   key in the secret `RENOVATE_APP_PRIVATE_KEY` and in 1Password `docspring-renovate-app-private-key` (nathans-ai-agents). The app is
   installed only on repos that use it; another DocSpring repo opts in by being added to the installation and copying
   the workflow. Updates wait 7 days after release, and routine PRs open on Tuesday mornings (Auckland). Nothing
-  automerges: merge a Renovate PR like any other (CI, the VisualCI review, the main-merge lease). Base images update
-  through their `FROM` digests (the renderer's only after a tick on the dependency dashboard, since they rebuild it).
-  The Rust toolchain is bumped by hand: rust-toolchain.toml, the rust `FROM`s and the rust line in .github/mirror.txt,
-  which the images job checks agree. The workflows' other images are bumped by hand in .github/mirror.txt. Rust dependency updates wait for a tick on the
-  dependency dashboard, because any change to the root Cargo.toml or Cargo.lock rebuilds the renderer.
+  automerges: merge a Renovate PR like any other (CI, the VisualCI review, the main-merge lease). The app's base
+  images update through their `FROM` digests (a rolling tag's new digest has no release date, so it skips the 7-day
+  wait). The renderer's are bumped by hand with `DEBIAN_SNAPSHOT` (above), and so is the Rust toolchain:
+  rust-toolchain.toml, the rust `FROM`s, the rust line in .github/mirror.txt and ci.yml's rust container, which
+  `scripts/ci/base_images.sh` checks agree. The workflows' other images are bumped by hand in .github/mirror.txt. Rust
+  dependency updates wait for a tick on the dependency dashboard, because any change to the root Cargo.toml or
+  Cargo.lock rebuilds the renderer.
