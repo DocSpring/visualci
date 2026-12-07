@@ -5,9 +5,10 @@
 # Debian's packages come from snapshot.debian.org at DEBIAN_SNAPSHOT, not the live archive, so a rebuild (an edit to
 # this file, the renderer's code or the toolchain) installs the same fonts, MuPDF, Java and libraries byte for byte.
 # Unlike the app image, the renderer doesn't take Debian's security updates on every build: they can move pixels, and
-# every customer's baselines with them. Move the date on purpose, with a renderer.version bump and a check of renders
-# (sc-9674 for the security updates). 20261204T051600Z installs the same versions as production's renderer at version 1
-# (its apt layer was built on 4 Dec 2026 and cached since).
+# every customer's baselines with them. Move the date on purpose, with a renderer.version bump and a check of renders.
+# 20261204T051600Z installs the same versions as production's renderer at version 1 (its apt layer was built on 4 Dec
+# 2026 and cached since). The runtime stage upgrades too: `apt-get install` alone leaves the base image's own packages
+# (libzstd1, passwd) at the base image's versions, missing that snapshot's security fixes (sc-9674).
 #
 # PDFBox matches DocSpring's document worker: 3.0.8 with TwelveMonkeys 3.15.3 JPEG support and JAI Image I/O 1.4.0
 # (JPEG 2000), Java 21, Noto and Liberation fonts.
@@ -88,6 +89,7 @@ RUN printf '%s\n' \
       'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
       > /etc/apt/sources.list.d/debian.sources \
  && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 upgrade -y \
  && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
       ca-certificates curl openjdk-21-jre-headless mupdf-tools \
       fonts-noto-core fonts-noto-extra fonts-noto-cjk fonts-noto-color-emoji fonts-liberation fonts-dejavu-core \
