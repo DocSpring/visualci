@@ -47,8 +47,12 @@ impl Heartbeats {
     }
 }
 
-/// Push a run's result. A failed push only logs: Gatus alerts on the missing heartbeat instead.
+/// Push a run's result. A failed push only logs: Gatus alerts on the missing heartbeat instead. Each push waits at most
+/// 10 seconds, and one slower than a second says how long it took. On 7 Dec 2026 the builds sweep's logged work ended within
+/// 0.2 s but the task took 5-10 s: its push waited on name lookups through a DNS server losing packets, holding the task and its
+/// overlap lock (Sentry VISUALCI-PROD-SERVER-D).
 pub async fn push(heartbeat: Heartbeat, result: Result<(), String>) {
+    use laravel::time::ToSpan;
     let config = laravel::config();
     let (url, token) = config.section::<Heartbeats>().of(heartbeat);
     let Some(url) = url.map(str::to_string) else { return };
@@ -57,11 +61,21 @@ pub async fn push(heartbeat: Heartbeat, result: Result<(), String>) {
         Ok(()) => ("true", String::new()),
         Err(e) => ("false", e),
     };
-    let sent = client::post(url).token(token).query([("success", success), ("error", error.as_str())]).await;
+    let started = std::time::Instant::now();
+    let sent = client::post(url)
+        .token(token)
+        .timeout(10.seconds())
+        .query([("success", success), ("error", error.as_str())])
+        .await;
+    let ms = started.elapsed().as_millis();
     match sent {
-        Ok(response) if response.successful() => {}
-        Ok(response) => tracing::warn!(?heartbeat, status = %response.status(), "heartbeat refused"),
-        Err(e) => tracing::warn!(?heartbeat, error = %e, "heartbeat failed"),
+        Ok(response) if response.successful() => {
+            if ms > 1000 {
+                tracing::warn!(?heartbeat, ms, "heartbeat slow");
+            }
+        }
+        Ok(response) => tracing::warn!(?heartbeat, status = %response.status(), ms, "heartbeat refused"),
+        Err(e) => tracing::warn!(?heartbeat, error = %e, ms, "heartbeat failed"),
     }
 }
 
