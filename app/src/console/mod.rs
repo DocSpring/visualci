@@ -39,7 +39,7 @@ async fn purge_projects() -> laravel::Result<()> {
 /// `/status` reports `oldest_processing_seconds` and `oldest_receiving_seconds`, which stay low while it runs.
 async fn sweep_builds() -> laravel::Result<()> {
     // Each part's time is logged, so a slow sweep says which part was slow (7 Dec 2026, Sentry
-    // VISUALCI-PROD-SERVER-D: three sweeps took 5-10 s instead of 0.35 s)
+    // VISUALCI-PROD-SERVER-D: three runs of this task took 5-10 s instead of the usual 0.35 s)
     let started = std::time::Instant::now();
     let outcome = crate::domain::processing::sweep().await;
     let ms = started.elapsed().as_millis();
@@ -48,8 +48,8 @@ async fn sweep_builds() -> laravel::Result<()> {
         Err(e) => tracing::error!(error = %e, ms, "sweeping builds failed"),
     }
     // Bundle uploads too (sc-8868): a lost dispatch, an unpacking that stopped, and old objects.
-    let store = crate::storage::BlobStore::current().await.ok();
     let started = std::time::Instant::now();
+    let store = crate::storage::BlobStore::current().await.ok();
     let bundles = crate::domain::bundles::sweep(store.as_ref()).await;
     let ms = started.elapsed().as_millis();
     match &bundles {

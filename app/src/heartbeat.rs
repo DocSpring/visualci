@@ -48,8 +48,8 @@ impl Heartbeats {
 }
 
 /// Push a run's result. A failed push only logs: Gatus alerts on the missing heartbeat instead. Each push waits at most
-/// 10 seconds, and one slower than a second says how long it took. On 7 Dec 2026 the builds sweep's work took 0.2 s but
-/// the task 5-10 s: its push waited on name lookups through a DNS server losing packets, holding the task and its
+/// 10 seconds, and one slower than a second says how long it took. On 7 Dec 2026 the builds sweep's logged work ended within
+/// 0.2 s but the task took 5-10 s: its push waited on name lookups through a DNS server losing packets, holding the task and its
 /// overlap lock (Sentry VISUALCI-PROD-SERVER-D).
 pub async fn push(heartbeat: Heartbeat, result: Result<(), String>) {
     use laravel::time::ToSpan;
