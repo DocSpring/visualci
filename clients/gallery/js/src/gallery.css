@@ -316,7 +316,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: top;
+  object-position: top left;
 }
 /* A group shown whole (a Mac app's windows): centred in its card with room around it. */
 .vg-card[data-vg-fit="contain"] .vg-img {
