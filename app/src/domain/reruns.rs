@@ -30,9 +30,11 @@
 //! forward and pass. When no build of its commit covers it (above), it follows the branch's newest earlier build of
 //! the suite and environment, whatever its commit, if that build's result isn't settled-good ([`behind`]): still
 //! processing, waiting for review, rejected or failed; a superseded build stands for the review that superseded it
-//! ([`superseder`]). It waits, is rejected or fails with it, and turns green when that build is approved. A subset
-//! build that sent some groups and skipped others carries, for each skipped snapshot
-//! the branch's previous build changed or added without an approval, that build's version instead of the baseline
+//! ([`superseder`]). It waits, is rejected or fails with it, and turns green when that build is approved. One whose
+//! visualci.yml differs from that build's (a pull request that changed only the file) doesn't follow it: that result is
+//! the old file's, so it's compared, carrying that build's unreviewed versions (below) under its own settings, with
+//! its own visualci.yml item when they hide more (sc-10932). A subset build that sent some groups and skipped others
+//! carries, for each skipped snapshot the branch's previous build changed or added without an approval, that build's version instead of the baseline
 //! ([`unreviewed_carry`]): it's compared with the baseline and waits for a review here, and a rejected one stays
 //! rejected. While that build is still processing, the subset build waits for it ([`waits_for_previous`]), and past
 //! [`WAIT_FOR_PREVIOUS_MINUTES`] it carries what's known and waits for a review rather than passing.
@@ -289,6 +291,12 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     // (waiting for a head build still running), and `unreviewed_carry` brings in this branch's own unapproved ones.
     // Only a failed earlier build still shows here: nothing else would.
     let failed = earlier.state == "failed" || earlier.conclusion.as_deref() == Some("failed");
+    // Its visualci.yml changed (a pull request that changed only the file, so CI skipped the suite's jobs): that
+    // build's result is the old file's. It's compared instead, carrying that build's unreviewed versions
+    // ([`unreviewed_carry`]) under its own settings, with its own visualci.yml item when they hide more (sc-10932).
+    if !failed && config_of(build) != config_of(&earlier) {
+        return Ok(None);
+    }
     let (project_id, branch, commit) = (build.project_id, build.branch.as_str(), build.commit_sha.as_str());
     let merged: Option<i32> = db::query!(
         "SELECT 1 FROM merges WHERE project_id = {project_id} AND base_branch = {branch} AND merge_commit = {commit} \
@@ -297,6 +305,11 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     .scalar()
     .await?;
     Ok((failed || merged.is_none()).then_some(earlier))
+}
+
+/// The visualci.yml the build was sent: `None` for none (a stored `null` too).
+fn config_of(build: &Build) -> Option<&serde_json::Value> {
+    build.config.as_ref().filter(|c| !c.is_null())
 }
 
 /// The build whose review stands for this one: a superseded build's superseding build (or the build that one follows),
