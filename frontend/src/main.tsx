@@ -8,6 +8,9 @@ import './styles.css'
 import { ApiError } from './api/client'
 import { keys } from './api/hooks'
 import { makeRouter } from './router'
+import { rootErrorHandlers, startErrorReporting } from './lib/errors'
+
+startErrorReporting()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('No root element found')
@@ -31,7 +34,7 @@ const queryClient: QueryClient = new QueryClient({
 
 const router = makeRouter(queryClient)
 
-ReactDOM.createRoot(root).render(
+ReactDOM.createRoot(root, rootErrorHandlers).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

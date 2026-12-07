@@ -23,6 +23,8 @@ const ANALYTICS: &str = "https://pa.docspring.com";
 /// Cloudflare's Web Analytics beacon, which Cloudflare adds to pages it serves, and where it reports.
 const CLOUDFLARE_SCRIPT: &str = "https://static.cloudflareinsights.com";
 const CLOUDFLARE_REPORT: &str = "https://cloudflareinsights.com";
+/// Sentry's ingest for the app's browser errors (frontend/src/lib/errors.ts, the visualci-prod-js project).
+const SENTRY_INGEST: &str = "https://o97821.ingest.us.sentry.io";
 
 static POLICY: OnceLock<HeaderValue> = OnceLock::new();
 /// The page the policy was built from, served as it was read (`app_shell`), so the hashes always match it.
@@ -72,7 +74,7 @@ pub fn policy(hashes: &[String], storage: Option<&str>) -> String {
         .join(" ");
     format!(
         "default-src 'self'; script-src {scripts}; style-src 'self' 'unsafe-inline'; img-src {images}; \
-         font-src 'self' data:; connect-src 'self' {ANALYTICS} {CLOUDFLARE_REPORT}; frame-src 'self'; object-src 'none'; \
+         font-src 'self' data:; connect-src 'self' {ANALYTICS} {CLOUDFLARE_REPORT} {SENTRY_INGEST}; frame-src 'self'; object-src 'none'; \
          base-uri 'self'; frame-ancestors 'none'"
     )
 }
@@ -178,6 +180,12 @@ mod tests {
             "{p}"
         );
         assert!(p.contains("img-src 'self' data: blob: https: http://docspring-dev.hs:5190;"), "{p}");
+        assert!(
+            p.contains(
+                "connect-src 'self' https://pa.docspring.com https://cloudflareinsights.com https://o97821.ingest.us.sentry.io;"
+            ),
+            "{p}"
+        );
         assert!(p.contains("frame-ancestors 'none'"));
         assert!(!p.contains("unsafe-eval") && !p.contains("form-action"));
         assert_eq!(origin("http://Docspring-Dev.hs:5190/bucket").as_deref(), Some("http://docspring-dev.hs:5190"));
