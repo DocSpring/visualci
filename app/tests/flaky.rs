@@ -58,11 +58,26 @@ async fn build(
     parents: &[&str],
     files: &[(&str, [u8; 3], u8)],
 ) -> Build {
+    build_for(app, token, branch, commit, parents, files, (branch != "main").then_some(1)).await
+}
+
+/// [`build`], for pull request `pr` (`None`: a push build).
+async fn build_for(
+    app: &Application,
+    token: &str,
+    branch: &str,
+    commit: &str,
+    parents: &[&str],
+    files: &[(&str, [u8; 3], u8)],
+    pr: Option<i32>,
+) -> Build {
     let auth = format!("Bearer {token}");
     let mut body = json!({ "commit": commit, "branch": branch, "parent_commits": parents });
     if branch != "main" {
         body["base_branch"] = json!("main");
-        body["pr_number"] = json!(1);
+    }
+    if let Some(pr) = pr {
+        body["pr_number"] = json!(pr);
     }
     let created = app.post("/api/v1/builds").header("authorization", &auth).json(body).await;
     created.assert_ok();
@@ -342,5 +357,44 @@ async fn changeset_earlier_main_version(app: Application) -> laravel::Result<()>
         suites[0].entries.iter().map(|e| format!("{} {}", e.name, e.change)).collect()
     };
     assert_eq!(names(changeset(&project, &Target::Pr(1)).await?), ["web/b changed"]);
+    Ok(())
+}
+
+/// A workflow that runs on both push and pull_request: the push's build compares, and the pull request's build of the
+/// same commit, sent the same snapshots, follows it (`reruns::follow`). The pull request's changeset is the push
+/// build's change against main, before and after that build is approved, as for a pull request's own build.
+#[laravel::test]
+async fn a_pull_requests_build_that_follows_the_push_build_shows_its_changes(app: Application) -> laravel::Result<()> {
+    Box::pin(changeset_follower(app)).await
+}
+
+async fn changeset_follower(app: Application) -> laravel::Result<()> {
+    use app::domain::changeset::{Target, changeset};
+    let token = project_token().await?;
+    let main = build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/b", BLUE, 0)]).await;
+    let project = app::models::Project::find(main.project_id).await?.unwrap();
+    let files = [("web/a", RED, 0), ("web/b", GREEN, 0)];
+    let push = build_for(&app, &token, "feature", "f1", &["m1"], &files, None).await;
+    let pr = build_for(&app, &token, "feature", "f1", &["m1"], &files, Some(1)).await;
+    assert_eq!(pr.covered_by_build_id, Some(push.id), "the pull request's build follows the push's");
+    let entries = |suites: Vec<app::domain::changeset::Suite>| -> (i32, Option<i32>, Vec<String>) {
+        let s = &suites[0];
+        (
+            s.first_build,
+            s.base_build,
+            s.entries.iter().map(|e| format!("{} {} {}", e.name, e.change, e.review)).collect(),
+        )
+    };
+    let (first, base, changes) = entries(changeset(&project, &Target::Pr(1)).await?);
+    assert_eq!((first, base), (push.number, Some(main.number)));
+    assert_eq!(changes, ["web/b changed pending"]);
+
+    let push = app::models::Build::find(push.id).await?.unwrap();
+    app::domain::reviews::review(push, None, &app::domain::reviews::Via::default(), "approve", None, None)
+        .await?
+        .unwrap();
+    let (_, base, changes) = entries(changeset(&project, &Target::Pr(1)).await?);
+    assert_eq!(base, Some(main.number), "still against main, not the approved push build");
+    assert_eq!(changes, ["web/b changed approved"]);
     Ok(())
 }

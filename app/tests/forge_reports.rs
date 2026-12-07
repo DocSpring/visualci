@@ -607,3 +607,40 @@ async fn a_comment_the_pull_request_cant_take_fails_once(_app: Application) -> l
     assert_eq!(posts, 1, "tried once");
     Ok(())
 }
+
+/// A workflow that runs on both push and pull_request: the push's build compares the snapshots, and the pull request's
+/// build of the same commit, sent the same ones, follows it (`reruns::follow`: covered by it, nothing of its own). The
+/// pull request still gets its comment, showing and linking to the push's build: the one with the changes.
+#[laravel::test(app = github_app)]
+async fn a_pull_request_build_that_follows_the_push_build_gets_its_comment(_app: Application) -> laravel::Result<()> {
+    let push = linked_build(counts(1, 2)).await?;
+    let (push_id, project_id) = (push.id, push.project_id);
+    db::query!("UPDATE builds SET pr_number = NULL, branch = 'feature' WHERE id = {push_id}").update().await?;
+    let follower = create!(Build {
+        pid: laravel::str::uuid7(),
+        project_id: project_id,
+        number: 2,
+        commit_sha: "abc123",
+        branch: "feature",
+        pr_number: Some(5),
+        mode: "ci",
+        state: "completed",
+        review_state: "pending",
+        stats: counts(0, 0),
+        base_build_id: None,
+    })
+    .await?;
+    let follower_id = follower.id;
+    db::query!("UPDATE builds SET covered_by_build_id = {push_id} WHERE id = {follower_id}").update().await?;
+    let github = github();
+    BuildChanged { build_id: follower_id }.dispatch().await?;
+
+    let sent = github.sent();
+    let comment = sent.iter().find(|r| r.url().ends_with("/issues/5/comments")).expect("a comment");
+    let body: serde_json::Value = comment.json().unwrap();
+    let body = body["body"].as_str().unwrap();
+    assert!(body.contains("· 1 changed, 2 unchanged · waiting for review"), "the push build's result: {body}");
+    assert!(body.contains("/builds/1)"), "links to the push build: {body}");
+    assert!(!body.contains("/builds/2)"), "not to the empty one: {body}");
+    Ok(())
+}
