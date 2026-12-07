@@ -38,25 +38,33 @@ async fn purge_projects() -> laravel::Result<()> {
 /// [`crate::domain::processing::sweep`], with its heartbeat (`VISUALCI_BUILDS_EXPIRE_HEARTBEAT_URL` and `_TOKEN`).
 /// `/status` reports `oldest_processing_seconds` and `oldest_receiving_seconds`, which stay low while it runs.
 async fn sweep_builds() -> laravel::Result<()> {
+    // Each part's time is logged, so a slow sweep says which part was slow (7 Dec 2026, Sentry
+    // VISUALCI-PROD-SERVER-D: three sweeps took 5-10 s instead of 0.35 s)
+    let started = std::time::Instant::now();
     let outcome = crate::domain::processing::sweep().await;
+    let ms = started.elapsed().as_millis();
     match &outcome {
-        Ok(swept) => tracing::info!(?swept, "builds swept"),
-        Err(e) => tracing::error!(error = %e, "sweeping builds failed"),
+        Ok(swept) => tracing::info!(?swept, ms, "builds swept"),
+        Err(e) => tracing::error!(error = %e, ms, "sweeping builds failed"),
     }
     // Bundle uploads too (sc-8868): a lost dispatch, an unpacking that stopped, and old objects.
     let store = crate::storage::BlobStore::current().await.ok();
+    let started = std::time::Instant::now();
     let bundles = crate::domain::bundles::sweep(store.as_ref()).await;
+    let ms = started.elapsed().as_millis();
     match &bundles {
-        Ok(swept) => tracing::info!(?swept, "bundle uploads swept"),
-        Err(e) => tracing::error!(error = %e, "sweeping bundle uploads failed"),
+        Ok(swept) => tracing::info!(?swept, ms, "bundle uploads swept"),
+        Err(e) => tracing::error!(error = %e, ms, "sweeping bundle uploads failed"),
     }
     // Renders a renderer or a job left behind (5 Dec 2026, render 798): expired claims queued again or failed, deleted
     // projects' renders failed, lost checks queued again. `/internal/renderer/metrics` reports what's past its budget
     // (`visualci_renders_overdue`) whether this runs or not.
+    let started = std::time::Instant::now();
     let renders = crate::domain::renders::sweep().await;
+    let ms = started.elapsed().as_millis();
     match &renders {
-        Ok(swept) => tracing::info!(?swept, "renders swept"),
-        Err(e) => tracing::error!(error = %e, "sweeping renders failed"),
+        Ok(swept) => tracing::info!(?swept, ms, "renders swept"),
+        Err(e) => tracing::error!(error = %e, ms, "sweeping renders failed"),
     }
     let outcome = outcome.and_then(|_| bundles.map(|_| ())).and_then(|()| renders.map(|_| ()));
     heartbeat::push(heartbeat::Heartbeat::BuildsExpire, outcome.as_ref().map(|_| ()).map_err(ToString::to_string))
