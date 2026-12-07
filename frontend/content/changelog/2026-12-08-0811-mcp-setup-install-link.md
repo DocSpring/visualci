@@ -1,0 +1,1 @@
+Agents that connect to VisualCI before you've set anything up now know where to start. The MCP server tells them to call `whoami` first on a new account, and each organization's setup checklist gives the GitHub App's install link as a full address they can pass on to you. Before, it was a path (`/github/install`) that led nowhere outside the web app.

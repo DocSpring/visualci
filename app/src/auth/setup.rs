@@ -86,7 +86,8 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
         "next": next,
         "complete": complete,
         "shown": row.try_get::<Option<bool>>("shown")?.unwrap_or(!complete),
-        "install_url": "/github/install",
+        // A full address: agents pass it on from MCP answers, where a path leads nowhere
+        "install_url": format!("{}/github/install", crate::http::api::builds::app_url()),
         "installations": offers,
         // How the listing after their last GitHub sign-in is going (`sign_in_sync::State`): the offers above wait for it
         "github_sync": github_sync,
