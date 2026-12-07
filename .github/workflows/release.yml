@@ -1,6 +1,6 @@
-# Release the visualci CLI: static binaries for Linux (musl) and macOS, attached to a GitHub release v<version>; and
-# publish the snapshot-diff crate (crates/snapshot-diff) to crates.io when its version isn't there yet (and, once their
-# Cargo.toml files drop `publish = false`, envschema-derive and envschema).
+# Release the visualci CLI: static binaries for Linux (musl), macOS and Windows (a .zip holding visualci.exe), attached
+# to a GitHub release v<version>; and publish the snapshot-diff crate (crates/snapshot-diff) to crates.io when its
+# version isn't there yet (and, once their Cargo.toml files drop `publish = false`, envschema-derive and envschema).
 # A release happens by itself once CI passes on main with a workspace version (Cargo.toml) that has no release yet, so
 # a version bump is all it takes and the docs never describe a CLI nobody can download. The cli-version job in ci.yml
 # fails when the CLI changed since its last release without a bump. Pushing a vX.Y.Z tag by hand still works too.
