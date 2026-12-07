@@ -49,6 +49,10 @@ name = "gallery_thumb_memory"
 path = "tests/gallery_thumb_memory.rs"
 
 [[test]]
+name = "comment_images_memory"
+path = "tests/comment_images_memory.rs"
+
+[[test]]
 name = "bundle_store_memory"
 path = "tests/bundle_store_memory.rs"
 
