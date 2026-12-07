@@ -18,6 +18,9 @@ the same on every run, and scripts/ci/renderer-fixtures.sh says what each must d
   nested form XObject stress test does: 8^8 draws from an 18 KB file (sc-10424). Drawn up to the renderer's form budget,
   with a warning, instead of running into its timeout.
 
+- text_lines.pdf: two lines of text in Helvetica, a date and time with an object's address, and a footer time, for
+  the layouts pdf_text_patterns match (sc-10701). Draws cleanly; `--layout` gives both lines.
+
 Encrypted PDFs (sc-10424), with the standard security handler's RC4 (revision 3, 128-bit), as many generators write:
 
 - owner_password_only.pdf: an owner password and an empty user password, its page encrypted with the key the empty
@@ -270,6 +273,17 @@ def nested_forms(levels: int = 8, fanout: int = 8) -> bytes:
     ])
 
 
+def text_lines() -> bytes:
+    return pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        stream(b"BT /F1 12 Tf 72 720 Td (Generated 2026-12-07 at 0x7f3a2b) Tj ET "
+               b"BT /F1 10 Tf 72 100 Td (Page footer 12:34) Tj ET"),
+        HELV,
+    ])
+
+
 FIXTURES = {
     "annots_indirect_array.pdf": annots_indirect_array,
     "form_field_kids.pdf": form_field_kids,
@@ -280,6 +294,7 @@ FIXTURES = {
     "owner_password_only.pdf": owner_password_only,
     "user_password.pdf": user_password,
     "public_key.pdf": public_key,
+    "text_lines.pdf": text_lines,
 }
 
 if __name__ == "__main__":
