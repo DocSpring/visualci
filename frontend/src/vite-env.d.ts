@@ -6,3 +6,5 @@ declare const __VISUALCI_BLOG__: boolean
 declare const __VISUALCI_CLI_VERSION__: string
 declare const __VISUALCI_CLI_SHA256__: string
 declare const __VISUALCI_HOSTS__: { site: string; app: string; api: string; mcp: string }
+/** Whether this build reports browser errors to Sentry (lib/errors.ts): VISUALCI_ANALYTICS=1, production builds. */
+declare const __VISUALCI_SENTRY__: boolean

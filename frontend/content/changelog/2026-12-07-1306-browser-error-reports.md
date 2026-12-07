@@ -1,0 +1,1 @@
+When the app hits an error in your browser, VisualCI now hears about it, so we can fix it without waiting for you to report it. Reports go to Sentry and carry the error and the page, never your IP address, cookies or what you typed. Sentry is now on the [subprocessors](/subprocessors/) page, where it was missing for the server's error reports too.

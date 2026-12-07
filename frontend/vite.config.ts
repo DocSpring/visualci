@@ -24,12 +24,16 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
       // The CLI release the docs' snippets install (scripts/cli-version.mjs), for the add-to-CI step's copies of them
       __VISUALCI_CLI_VERSION__: JSON.stringify(await latestCliVersion()),
       __VISUALCI_CLI_SHA256__: JSON.stringify(await latestCliSha256()),
+      // Browser errors go to Sentry from production builds only (src/lib/errors.ts)
+      __VISUALCI_SENTRY__: JSON.stringify(env.VISUALCI_ANALYTICS === '1'),
     },
     // Three pages: the app (index.html), the landing page (landing.html) and the docs template (docs.html), which
     // scripts/prerender.mjs fills with server-rendered HTML. The SSR build (`vite build --ssr`) has one entry for each
     // prerendered page.
     build: {
       ...(isSsrBuild ? {} : { outDir: 'dist' }),
+      // Source maps next to the bundles, for Sentry to read a browser error's stack from (the repository is public)
+      sourcemap: !isSsrBuild,
       rollupOptions: {
         input: isSsrBuild
           ? ({ 'landing-server': 'src/landing-server.tsx', 'docs-server': 'src/docs-server.tsx' } as Record<string, string>)

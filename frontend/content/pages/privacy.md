@@ -3,7 +3,7 @@ title: Privacy policy
 description: What VisualCI stores, why, who processes it, how long it's kept, and how to reach us.
 ---
 
-_Last updated: 1 December 2026_
+_Last updated: 7 December 2026_
 
 ## Who we are
 
@@ -46,6 +46,9 @@ about someone else, you decide what goes into it. Please send test data, not rea
 - **Analytics.** Pages viewed on visualci.com and app.visualci.com, with the referring site, browser, operating
   system, screen size and country, counted by Plausible. Plausible sets no cookies and stores no IP addresses: it
   tells visits apart by a hash of the IP address and browser that changes every day.
+- **Error reports.** When our servers or the web app in your browser hit an error, Sentry records it: the error,
+  where in our code it happened, the page or request (with the organization or project it names), and the browser
+  and operating system. They carry no IP address, cookies, request bodies or what you typed.
 - **Logs.** Requests to our servers, with IP addresses, times, paths and errors, to run and secure the service.
 
 ## How we use it

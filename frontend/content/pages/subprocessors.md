@@ -3,7 +3,7 @@ title: Subprocessors
 description: The companies that handle VisualCI customer data, what each one does, and where.
 ---
 
-_Last updated: 1 December 2026_
+_Last updated: 7 December 2026_
 
 VisualCI is run by DocSpring, Inc. These companies process data for us. Each one gets only what its job needs.
 
@@ -14,6 +14,7 @@ VisualCI is run by DocSpring, Inc. These companies process data for us. Each one
 | GitHub | Sign-in, check runs and pull request comments | Your GitHub profile, repositories' check results | United States |
 | Stripe | Payments and invoices for paid plans | Billing details and payments | United States |
 | Postmark | Email from notifications@visualci.com | Your email address and the emails we send you | United States |
+| Sentry (Functional Software, Inc.) | Error reports from our servers and from the web app in your browser | The error, the page or request it happened on, and the organization or project in its URL; never IP addresses, cookies or request bodies | United States |
 | Render | Hosts DocSpring's Plausible analytics for our website and app | Page views, without cookies or IP addresses | — |
 
 DocSpring NZ Limited, our affiliate in New Zealand, provides development, operations and support, and authorized
