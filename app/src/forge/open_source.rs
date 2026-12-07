@@ -365,15 +365,22 @@ impl LicenceFile {
     /// Read it ([`detect`]). `None` only when the licence texts couldn't be loaded.
     #[must_use]
     pub fn read(&self) -> Option<Read> {
-        self.read_with(&[], None)
+        self.read_with(&[], None, None)
     }
 
     /// Read it, and when it isn't a licence word for word but a GNU notice or an SPDX summary, find its licences' texts
     /// among the repository's other files (`beside`, [`super::gnu_notice::resolve`], [`super::spdx_notice::resolve`]);
     /// or when it's several licences one after another, read each ([`super::licence_parts`]), one under a line saying so
-    /// ([`super::licence_preamble`], naming the repository, `repo`), or a choice of licences ([`super::licence_choice`]).
+    /// ([`super::licence_preamble`], naming the repository, `repo`), a choice of licences ([`super::licence_choice`]), or
+    /// the licence the package manifest names with bundled code's notices (`manifest`: its name and licence,
+    /// [`super::licence_manifest`]).
     #[must_use]
-    pub fn read_with(&self, beside: &[LicenceFile], repo: Option<&str>) -> Option<Read> {
+    pub fn read_with(
+        &self,
+        beside: &[LicenceFile],
+        repo: Option<&str>,
+        manifest: Option<(&str, &str)>,
+    ) -> Option<Read> {
         let found = detect(&self.text)?;
         let path = &self.path;
         if !found.exact
@@ -383,6 +390,7 @@ impl LicenceFile {
                 .or_else(|| super::licence_exception::read(self))
                 .or_else(|| super::licence_preamble::read(self, repo?))
                 .or_else(|| super::licence_choice::read(self, beside))
+                .or_else(|| manifest.and_then(|(name, id)| super::licence_manifest::read(self, name, id)))
         {
             return Some(Read {
                 path: path.clone(),
@@ -521,26 +529,21 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
         } else {
             None
         };
-        // A GNU notice's licence text is beside it; a choice's where its links say; an SPDX summary's anywhere.
-        let beside = match &file {
-            Some(f) if super::gnu_notice::grant(&f.text).is_some() => {
-                github_app::root_licence_files(&token, &repo_api, &f.path).await?
-            }
-            Some(f) => {
-                let mut texts = super::spdx_notice::texts_in_repo(&token, &repo_api, &repo, &f.text).await?;
-                texts.extend(super::licence_choice::texts_in_repo(&token, &repo_api, f).await?);
-                texts
-            }
-            _ => Vec::new(),
+        let (beside, manifest) = match &file {
+            Some(f) => super::licence_manifest::companions(&token, &repo_api, &repo, f).await?,
+            None => (Vec::new(), None),
         };
-        Ok::<_, laravel::Error>(Some((repo, file, beside)))
+        Ok::<_, laravel::Error>(Some((repo, file, beside, manifest)))
     };
     match answer.await {
-        Ok(Some((repo, file, beside))) => {
+        Ok(Some((repo, file, beside, manifest))) => {
             // Matching a text against every licence takes a moment: off the async threads. When the licence texts
             // couldn't be loaded, the project keeps what it had.
             let read = tokio::task::spawn_blocking(move || match file {
-                Some(file) => file.read_with(&beside, repo["name"].as_str()).map(|read| (repo, Some(read))),
+                Some(file) => {
+                    let manifest = manifest.as_ref().map(|(name, id)| (name.as_str(), *id));
+                    file.read_with(&beside, repo["name"].as_str(), manifest).map(|read| (repo, Some(read)))
+                }
                 None => Some((repo, None)),
             })
             .await;

@@ -45,11 +45,12 @@ pub const SIGN_IN_SYNC_BUDGET: u32 = 1 + super::github::SIGN_IN_REPOSITORY_PAGES
 /// Linking a repository checks it live (`link::link_repository`): the installation that reaches it, the person's
 /// permission (a token, their login, collaborator and permission), its ID (6), then its visibility and licence
 /// (`open_source::refresh`: a token, the repository by its ID and its licence file (3), then when GitHub can't name
-/// the licence at most 13 more: the tree and up to 6 texts an SPDX expression names, and up to 6 a choice of
-/// licences links to; a GNU notice's 7 are fewer). With a second token when it isn't cached, 23 at most. Checked at
-/// once so the project shows whether it can be public and open source; a relink of the same repository queues the
-/// check instead (`open_source_refresh`).
-pub const LINK_BUDGET: u32 = 24;
+/// the licence at most 15 more: the tree and up to 6 texts an SPDX expression names, up to 6 a choice of licences
+/// links to (a GNU notice's 7 are fewer), and the root's listing and the package manifest there
+/// (`licence_manifest`). With a second token when it isn't cached, 25 at most. Checked at once so the project shows
+/// whether it can be public and open source; a relink of the same repository queues the check instead
+/// (`open_source_refresh`).
+pub const LINK_BUDGET: u32 = 26;
 
 /// Requests allowed more (or fewer) than [`DEFAULT_BUDGET`]: method, path (`*` is one segment), the most calls, and
 /// why. Each is still a fixed number, whatever the size of the organization.

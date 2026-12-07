@@ -122,6 +122,51 @@ async fn a_licence_github_cant_name_is_read_from_the_file(_app: Application) -> 
     Ok(())
 }
 
+/// 3Dmol.js's LICENSE is BSD-3-Clause followed by the notices of code it bundles (GLmol, Three.js, jQuery), and GitHub
+/// says NOASSERTION; its package.json says BSD-3-Clause. Linking reads the manifest, and the project is open source.
+#[laravel::test(app = forges)]
+async fn a_licence_its_package_manifest_names_counts(_app: Application) -> laravel::Result<()> {
+    use base64::Engine;
+    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    let (ada, web) = ada_and_web().await?;
+    let noassertion = json!({ "key": "other", "spdx_id": "NOASSERTION" });
+    let _github = client::fake()
+        .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
+        .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
+        .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": "admin" }))
+        .with(
+            "api.github.com/repositories/42/license",
+            json!({
+                "path": "LICENSE",
+                "content": b64(include_str!("../src/forge/licences/3dmol-LICENSE")),
+                "license": noassertion
+            }),
+        )
+        .with(
+            "api.github.com/repositories/42/contents/package.json",
+            json!({ "content": b64(r#"{ "name": "3dmol", "license": "BSD-3-Clause" }"#) }),
+        )
+        .with(
+            "api.github.com/repositories/42/contents",
+            json!([
+                { "name": "LICENSE", "type": "file", "size": 4096 },
+                { "name": "package.json", "type": "file", "size": 3000 },
+                { "name": "src", "type": "dir", "size": 0 },
+            ]),
+        )
+        .with(
+            "api.github.com/repositories/42",
+            json!({ "id": 42, "name": "3Dmol.js", "full_name": "acme/web", "private": false, "license": noassertion }),
+        )
+        .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": true, "license": null }));
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert!(linked.open_source, "{:?}", linked.open_source_note);
+    assert_eq!(linked.open_source_note.as_deref(), Some("Public, BSD-3-Clause, read from LICENSE and package.json."));
+    Ok(())
+}
+
 /// OpenPDF's LICENSE.md names `MPL-2.0 OR LGPL-2.1+` and GitHub says NOASSERTION: linking finds the licences' texts by
 /// name in the repository's tree (a module's resources, not the root) and reads them, and the project is open source.
 #[laravel::test(app = forges)]

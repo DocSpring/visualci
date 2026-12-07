@@ -1,0 +1,1 @@
+A repository whose licence GitHub can't name (NOASSERTION) counts as open source when its package manifest (package.json, Cargo.toml, pyproject.toml, composer.json or a .gemspec) names an OSI licence and its licence file has that licence word for word, with only the notices of code it bundles after it (3Dmol.js's BSD-3-Clause, with GLmol's, Three.js's and jQuery's notices).
