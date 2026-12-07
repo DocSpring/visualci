@@ -1,0 +1,1 @@
+The CLI gives up on a connection that doesn't open within 10 seconds and tries the request again, resolving VisualCI's address again. Before, a connection to an address that never answered waited about 2 minutes for the operating system to give up (os error 110) before each retry, so one unreachable edge server could hold a CI job for many minutes. Released in CLI 0.2.43.
