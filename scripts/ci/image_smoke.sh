@@ -52,8 +52,9 @@ docker run --rm --network host "${keys[@]}" "$awscli" --endpoint-url "$s3" s3 mb
 port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 url="http://127.0.0.1:$port"
 openssl genrsa 2048 2>/dev/null >"$work/github-app.pem"
-key=$(docker run --rm --entrypoint /usr/local/bin/visualci-app "$image" key:generate --show 2>/dev/null | tail -1)
-[ -n "$key" ] || fail "key:generate printed no key"
+# APP_KEY as key:generate writes it (32 bytes for AES-256), made here: every command in the image checks production's
+# settings first, key:generate included.
+key="base64:$(openssl rand -base64 32)"
 # Every setting production requires; the image sets APP_ENV=production itself. Made-up values: nothing here reaches
 # GitHub, Stripe or Postmark.
 cat >"$work/env" <<ENV
