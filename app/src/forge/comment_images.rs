@@ -73,7 +73,8 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
     // read a row at a time, for the rows they're needed in ([`Rows`]): a tall page's comment once decoded four
     // full-size images (VISUALCI-PROD-SERVER-6).
     // A page past MAX_PIXELS has no comment images: its overlay alone would be most of a worker's memory
-    let (w, h) = visualci_core::image_hash::dimensions(overlay)?;
+    let (w, h) =
+        image::ImageReader::new(std::io::Cursor::new(overlay)).with_guessed_format().ok()?.into_dimensions().ok()?;
     if u64::from(w) * u64::from(h) > MAX_PIXELS {
         tracing::info!(width = w, height = h, "a page too big for comment images; the comment goes without them");
         return None;
