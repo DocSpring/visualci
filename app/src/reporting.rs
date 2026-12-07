@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use sentry::integrations::tracing::EventMapping;
+use sentry::integrations::tracing::ErrorLayer;
 use tracing::field::{Field, Visit};
 use tracing::{Level, Metadata, Subscriber, span};
 use tracing_subscriber::Layer;
@@ -230,26 +230,48 @@ pub fn job_of<S: Subscriber + for<'a> LookupSpan<'a>>(event: &tracing::Event<'_>
     ctx.event_span(event)?.scope().find_map(|span| span.extensions().get::<Job>().cloned())
 }
 
+/// Sentry's [`ErrorLayer`], with each event named after the queued job or HTTP request it was logged in. The layer
+/// takes no event mapper, so this puts an event processor on a scope pushed around the capture: the event is built
+/// and sent inside [`ErrorLayer`]'s `on_event`, on this thread's hub, which runs the processor on it.
+struct Named(ErrorLayer);
+
+impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Named {
+    fn on_event(&self, event: &tracing::Event<'_>, ctx: Context<'_, S>) {
+        if *event.metadata().level() != Level::ERROR {
+            return;
+        }
+        let job = job_of(event, &ctx);
+        let request = request_of(event, &ctx);
+        if job.is_none() && request.is_none() {
+            return self.0.on_event(event, ctx);
+        }
+        sentry::with_scope(
+            |scope| {
+                scope.add_event_processor(move |mut report| {
+                    if let Some(job) = &job {
+                        job.name_on(&mut report);
+                    }
+                    if let Some(request) = &request {
+                        request.name_on(&mut report);
+                    }
+                    Some(report)
+                })
+            },
+            || self.0.on_event(event, ctx),
+        );
+    }
+}
+
 /// The layer that sends to Sentry every line logged at error level, each naming the queued job or the HTTP request it
-/// came from. It sees error lines and the job and request spans only (its filter), and starts no Sentry spans: the app samples no traces.
+/// came from. It sees error lines and the job and request spans only (its filter), and starts no Sentry spans: the app
+/// samples no traces, and [`ErrorLayer`] sends none.
 pub fn layer<S>() -> impl Layer<S> + Send + Sync + 'static
 where
     S: Subscriber + for<'a> LookupSpan<'a> + Send + Sync,
 {
-    let sentry = sentry::integrations::tracing::layer().span_filter(|_| false).event_mapper(|event, ctx| {
-        if *event.metadata().level() != Level::ERROR {
-            return EventMapping::Ignore;
-        }
-        let mut report = sentry::integrations::tracing::event_from_event(event, None::<&Context<'_, S>>);
-        if let Some(job) = job_of(event, &ctx) {
-            job.name_on(&mut report);
-        }
-        if let Some(request) = request_of(event, &ctx) {
-            request.name_on(&mut report);
-        }
-        EventMapping::Event(Box::new(report))
-    });
-    sentry.and_then(JobSpans).and_then(RequestSpans).with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
-        *metadata.level() == Level::ERROR || is_job_span(metadata) || is_request_span(metadata)
-    }))
+    Named(ErrorLayer::new()).and_then(JobSpans).and_then(RequestSpans).with_filter(
+        tracing_subscriber::filter::filter_fn(|metadata| {
+            *metadata.level() == Level::ERROR || is_job_span(metadata) || is_request_span(metadata)
+        }),
+    )
 }
