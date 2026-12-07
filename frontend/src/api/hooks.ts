@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { siteUrl } from '../lib/hosts'
 import { ApiError, del, get, patch, post, request } from './client'
 import { useLive } from './live'
+import { checkedOrg, checkedSetup } from './setup'
 import type {
   EmailPreview,
   FailedEmail,
@@ -82,7 +83,7 @@ export function useProviders(enabled = true) {
 export function useOrg(org: string) {
   return useQuery({
     queryKey: keys.org(org),
-    queryFn: () => get<Org>(orgPath(org)),
+    queryFn: () => get<Org>(orgPath(org)).then(checkedOrg),
     // The checklist's offers wait for the listing after a GitHub sign-in: asked again every second until it's in
     refetchInterval: (q) => (q.state.data?.setup?.github_sync === 'syncing' ? SYNC_POLL : false),
   })
@@ -509,7 +510,7 @@ export function useStaffSignups() {
 export function useUpdateSetup(org: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (shown: boolean) => post<Setup>(`${orgPath(org)}/setup`, { shown }),
+    mutationFn: (shown: boolean) => post<Setup>(`${orgPath(org)}/setup`, { shown }).then((s) => checkedSetup(s, org)),
     // The answer is the checklist as it is now: shown at once, before the page's refetch
     onSuccess: (setup) => {
       qc.setQueryData<Org>(keys.org(org), (o) => (o ? { ...o, setup } : o))
