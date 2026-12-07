@@ -161,6 +161,8 @@ fn text_builder_matches_json_options() {
     let built = Options::default()
         .credit(true)
         .deep_links(true)
+        .wrap(false)
+        .transition("slide")
         .dimension("theme", Some("Thème"), None, &[("light", Some("Clair"), None), ("dark", Some("Sombre"), None)])
         .text("label", "Captures d'écran")
         .text("open", "Agrandir « {title} »")
@@ -182,6 +184,8 @@ fn search_zoom_and_new_badges_builders_match_json_options() {
     let built = Options::default()
         .search_from(3)
         .zoom(false)
+        .transition("crossfade")
+        .transition_duration(400)
         .new_badges_days(14)
         .screen("billing", None, Some("Plans & invoices"))
         .text("search", "Find a screen")
@@ -311,4 +315,26 @@ fn screenshot_builder() {
     )
     .unwrap();
     assert_eq!(screenshot(&manifest, &json).unwrap(), screenshot(&manifest, &built).unwrap());
+}
+
+#[test]
+fn transition_builders_set_each_device() {
+    let dir = contract().join("fixtures/widths");
+    let manifest = read(&dir.join("manifest.json"));
+    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let built =
+        Options::default().title(None).transition_on("desktop", "crossfade").transition_duration_on("mobile", 300);
+    assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
+    // One value for every device first, then one device of its own: the others keep the first.
+    let model =
+        build_model(&manifest, &Options::default().transition("crossfade").transition_on("mobile", "slide")).unwrap();
+    assert_eq!(
+        [model.transition.mobile.as_str(), model.transition.tablet.as_str(), model.transition.desktop.as_str()],
+        ["slide", "crossfade", "crossfade"]
+    );
+    assert_eq!([model.transition_duration.mobile, model.transition_duration.desktop], [250, 150]);
+    let invalid = Options::default().transition_on("watch", "slide");
+    assert!(
+        matches!(render(&manifest, &invalid), Err(Error::Invalid(m)) if m == "gallery option transition is invalid")
+    );
 }

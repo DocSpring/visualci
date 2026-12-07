@@ -106,6 +106,9 @@ EOF
   (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
   # The gallery library's own (clients/gallery, built by the CI job): no server needed.
   (cd "$root/scripts/screenshots" && node gallery.mjs --out "$out/screenshots")
+  # Its full-size view in Chromium and WebKit: icons centred to the pixel, quick taps never zooming the page, no empty
+  # frame between pictures on a slow network, and the swipe with real touch events.
+  (cd "$root/scripts/screenshots" && node gallery-touch.mjs)
   # Its framework integrations' example sites, built and checked in the browser (GALLERY_PYTHON has MkDocs).
   (cd "$root/scripts/screenshots" && node gallery-frameworks.mjs --out "$out/screenshots")
   # Files the site serves to agents.

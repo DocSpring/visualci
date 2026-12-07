@@ -1,6 +1,8 @@
 {
   "credit": true,
   "deepLinks": true,
+  "wrap": false,
+  "transition": "slide",
   "dimensions": [{"key": "theme", "label": "Thème", "values": [{"key": "light", "label": "Clair"}, {"key": "dark", "label": "Sombre"}]}],
   "text": {
     "label": "Captures d'écran",

@@ -58,9 +58,9 @@ const VIEWS = [
   // A site's own dimensions: three themes and sizes as buttons, four languages as a combobox, its list open.
   { name: 'dimensions', fixture: 'dimensions' },
   { name: 'dimensions-combo', fixture: 'dimensions', act: (p) => p.click('#vg-panel-web .vg-combo-button'), viewport: true },
-  // One screen's worth (a desktop or phone screen, a window) fits the full-size view whole; a full page scrolls in it.
+  // Every image opens whole in the full-size view: a screen, a window, and a full page too (read by zooming in).
   { name: 'lightbox', fixture: 'fleetlayer', act: (p) => p.click('[data-vg-screen="overview"] a'), viewport: true, fits: true },
-  { name: 'lightbox-page', fixture: 'fleetlayer', act: (p) => openScreen(p, 'access'), viewport: true, fits: false },
+  { name: 'lightbox-page', fixture: 'fleetlayer', act: (p) => openScreen(p, 'access'), viewport: true, fits: true },
   {
     name: 'lightbox-window',
     fixture: 'fleetlayer',
@@ -195,16 +195,10 @@ async function main() {
             const at = `${view.name} at ${width} px ${theme}`
             if (v.fits !== view.fits) throw new Error(`${at}: data-vg-fit is ${v.fits}, expected ${view.fits}`)
             if (v.pageScrolls) throw new Error(`${at}: the page behind the open view can still scroll`)
-            if (view.fits) {
-              // Whole, with no scroll, as large as the view's width or height allows.
-              if (v.scrolls || v.h > v.roomH + 1 || v.w > v.roomW + 1) throw new Error(`${at}: the image (${v.w}×${v.h}) doesn't fit ${v.roomW}×${v.roomH}`)
-              if (v.h < v.roomH - 2 && v.w < Math.min(v.roomW, v.natural, v.cap) - 2) {
-                throw new Error(`${at}: the image (${v.w}×${v.h}) is smaller than ${v.roomW}×${v.roomH} allows`)
-              }
-            } else {
-              // The full page at its own size (up to the view's width), scrolling in the view.
-              if (v.w < Math.min(v.roomW, v.natural) - 2) throw new Error(`${at}: shows the image ${v.w}px wide in ${v.roomW}px`)
-              if (v.h > v.roomH + 1 && !v.scrolls) throw new Error(`${at}: a full-page capture taller than the view should scroll in it`)
+            // Whole, with no scroll, as large as the view's width or height allows.
+            if (v.scrolls || v.h > v.roomH + 1 || v.w > v.roomW + 1) throw new Error(`${at}: the image (${v.w}×${v.h}) doesn't fit ${v.roomW}×${v.roomH}`)
+            if (v.h < v.roomH - 2 && v.w < Math.min(v.roomW, v.natural, v.cap) - 2) {
+              throw new Error(`${at}: the image (${v.w}×${v.h}) is smaller than ${v.roomW}×${v.roomH} allows`)
             }
           }
           // No sideways scrolling, at any width, even on a page with no margin around the gallery.

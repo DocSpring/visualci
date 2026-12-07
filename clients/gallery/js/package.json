@@ -1,6 +1,6 @@
 {
   "name": "visualci-gallery",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "A screenshots page from VisualCI's public gallery: render it into an empty element, or hydrate markup a server rendered.",
   "homepage": "https://visualci.com/docs/gallery/",
   "license": "Apache-2.0",
@@ -31,7 +31,7 @@
     "./iife": "./dist/gallery.iife.js"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/gallery.css dist/ && node scripts/iife.mjs",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cat src/gallery.css src/gallery-view.css > dist/gallery.css && node scripts/iife.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

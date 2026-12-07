@@ -40,7 +40,7 @@ which sets `window.VisualCIGallery`), then
 
 `Options::default()` and its setters (`title`, `heading_level`, `id`, `dimension`, `screen`, `order`, `group`,
 `group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `preload_caps`, `deep_links`, `text`, `search`,
-`search_from`, `zoom`, `new_badges`, `new_badges_days`, `versions`), or
+`search_from`, `zoom`, `wrap`, `transition`, `transition_on`, `transition_duration`, `transition_duration_on`, `new_badges`, `new_badges_days`, `versions`), or
 `Options::from_json` with the contract's JSON names.
 
 Shots differ by theme (light, dark) and size (desktop, phone) out of the box. `.dimension(key, label, missing, values)`
@@ -76,7 +76,11 @@ let options = Options::default().deep_links(true).text("label", "Captures d'écr
 The grid gets a search box, which filters the cards by title and caption across tabs, once the gallery has 40
 screens: `.search_from(n)` changes that number (0 to 1000000), `.search(true)` always shows it and `.search(false)`
 never does. The strip has none. Zoom in the full-size view (pinch, ctrl-wheel, double-click, `+` and `-`) is on by
-default; `.zoom(false)` turns it off. `.new_badges(true)` puts a New badge on each screen whose picture changed in the
+default; `.zoom(false)` turns it off. Previous and next in the full-size view go round from the last screen to the first;
+`.wrap(false)` stops them at the ends. The view slides to the next picture on phones and tablets and swaps it at once
+on desktop: `.transition("crossfade")` sets every device (`"none"`, `"slide"` or `"crossfade"`),
+`.transition_on("desktop", "slide")` one of them, and `.transition_duration(ms)` and `.transition_duration_on(device,
+ms)` the length. `.new_badges(true)` puts a New badge on each screen whose picture changed in the
 last 30 days, decided in the reader's browser; `.new_badges_days(days)` sets the window (1 to 3650):
 
 ```rust

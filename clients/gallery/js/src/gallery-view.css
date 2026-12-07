@@ -1,0 +1,162 @@
+/* The gallery's full-size view. The build appends this file to gallery.css: dist/gallery.css is the one stylesheet a
+   site loads. */
+
+/* The full-size view: the screen's whole image inside the dialog. */
+.vg-box {
+  /* A swipe that reaches the dialog's end stays in it, not handed to the page. */
+  overscroll-behavior: contain;
+  width: min(100vw - 2rem, 92rem);
+  max-width: none;
+  /* One size from open to close, whatever the screen's shape, the zoom or the browser's toolbar (svh, unlike dvh,
+     doesn't change as a phone's toolbar shows and hides): a shorter shot sits in the middle, a taller one scrolls. */
+  height: calc(100svh - 2rem);
+  max-height: calc(100svh - 2rem);
+  padding: 0;
+  border: var(--vg-rule-width) solid var(--vg-rule);
+  border-radius: var(--vg-radius-lg);
+  background: var(--vg-paper);
+  color: var(--vg-ink-2);
+  box-shadow: var(--vg-shadow);
+}
+.vg-box,
+.vg-box::backdrop {
+  /* Quick taps on the header, the buttons and around the image never zoom the page (the view's own rule below lets
+     the gallery zoom the image). */
+  touch-action: manipulation;
+}
+.vg-box[open] {
+  display: flex;
+  flex-direction: column;
+}
+.vg-box::backdrop {
+  background: var(--vg-backdrop);
+}
+.vg-box-bar .vg-icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.vg-box-bar {
+  padding: 0.75rem 1rem;
+  border-bottom: var(--vg-rule-width) solid var(--vg-rule);
+}
+.vg[data-vg] .vg-box-title {
+  flex: 1;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--vg-ink);
+}
+/* On a narrow screen the header is two rows: the title with ‹ › × beside it, then the switches. */
+@media (max-width: 40rem) {
+  .vg-box-bar {
+    column-gap: 0.5rem;
+  }
+  .vg-box-bar .vg-controls {
+    display: contents;
+  }
+  .vg-box-bar .vg-icon {
+    order: 1;
+  }
+  .vg-box-bar:has(.vg-seg:not([hidden]), .vg-combo:not([hidden]))::after {
+    content: "";
+    order: 2;
+    flex-basis: 100%;
+  }
+  .vg-box-bar .vg-seg,
+  .vg-box-bar .vg-combo {
+    order: 3;
+  }
+}
+.vg-box-view {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1rem;
+  background: var(--vg-paper-2);
+  min-height: 0;
+  flex: 1;
+}
+/* Over its neighbours: the next segment would cover the right of a switch button's ring. */
+.vg-seg button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+/* The dialog takes the focus when it opens (its own name is read out); it needs no ring. */
+.vg-box:focus {
+  outline: none;
+}
+/* Inside the edge: the view fills the dialog, which would clip a ring outside it. */
+.vg-box-view:focus-visible {
+  outline: 2px solid var(--vg-accent);
+  outline-offset: -2px;
+}
+/* The image sits in the middle while it's smaller than the view and starts at its edge when it's larger (auto
+   margins, unlike centring, never push it past the scrollable start), zoomed or not, so a pinch ends where it showed. */
+.vg-box-view {
+  display: flex;
+  flex-direction: column;
+}
+.vg-box-view img {
+  display: block;
+  flex: none;
+  margin: auto;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--vg-radius-sm);
+  border: var(--vg-rule-width) solid var(--vg-rule);
+}
+.vg-box-view[data-vg-shape="portrait"] img {
+  max-width: min(100%, 390px);
+}
+/* A shot of one screen (a phone's, a window) fits the view whole; a full-page capture scrolls. */
+.vg-box-view[data-vg-fit] img {
+  width: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+/* Zoom: the browser leaves two-finger gestures to the gallery, and a zoomed image grows past the view, which scrolls. */
+.vg[data-vg]:not([data-vg-zoom="off"]) .vg-box-view {
+  touch-action: pan-x pan-y;
+}
+.vg-box-view[data-vg-zoomed] {
+  cursor: grab;
+}
+.vg-box-view[data-vg-zoomed] img {
+  max-width: none;
+  max-height: none;
+  height: auto;
+}
+/* A transition (data-vg-transition, transition.ts): the old picture leaves from where it was, over the new, and
+   neither scrolls the view while they move. */
+.vg-box-view {
+  position: relative;
+}
+.vg-box-view[data-vg-moving] {
+  overflow: hidden;
+}
+/* A swipe (transition.ts): the browser leaves one finger on a fitted picture to the gallery, and the neighbour comes
+   in beside it in a pane laid out like the view. */
+.vg[data-vg] .vg-box-view[data-vg-fit]:not([data-vg-zoomed]) {
+  touch-action: none;
+}
+.vg-box-pane {
+  position: absolute;
+  inset: 0;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+.vg-box-view img[data-vg-leaving] {
+  position: absolute;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
+}
+/* The next picture is still decoding: the one shown stays, dimmed. */
+.vg-box-view[data-vg-loading] img {
+  opacity: 0.6;
+}
+.vg-box-view .vg-missing {
+  display: grid;
+  min-height: 12rem;
+}

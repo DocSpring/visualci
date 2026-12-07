@@ -123,7 +123,14 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
     frame: number;
   }
   let pinch: Pinch | null = null;
-  const touchPair = (e: TouchEvent) => (e.targetTouches.length === 2 ? [e.targetTouches[0], e.targetTouches[1]] : null);
+  // The fingers anywhere in the view, on the image or the space around it: targetTouches would count only those that
+  // came down on the same element, so one finger on the image and one beside it wouldn't pinch.
+  const inView = (e: TouchEvent) =>
+    Array.prototype.filter.call(e.touches, (t: Touch) => view.contains(t.target as Node)) as Touch[];
+  const touchPair = (e: TouchEvent) => {
+    const t = inView(e);
+    return t.length === 2 ? [t[0], t[1]] : null;
+  };
   function startPinch(a: Touch, b: Touch) {
     const img = view.querySelector<HTMLImageElement>("img");
     if (!img) return;
@@ -219,11 +226,12 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
   let press: { x: number; y: number; at: number; moved: boolean } | null = null;
   let lastTap: { x: number; y: number; at: number } | null = null;
   const onTouchStart = (e: TouchEvent) => {
+    const fingers = inView(e);
     press =
-      e.targetTouches.length === 1 && e.touches.length === 1
-        ? { x: e.targetTouches[0].clientX, y: e.targetTouches[0].clientY, at: e.timeStamp, moved: false }
+      fingers.length === 1 && e.touches.length === 1
+        ? { x: fingers[0].clientX, y: fingers[0].clientY, at: e.timeStamp, moved: false }
         : null;
-    if (e.targetTouches.length > 1) lastTap = null;
+    if (fingers.length > 1) lastTap = null;
     const pair = touchPair(e);
     if (!pair) return;
     // The browser neither pans nor zooms the page with these two fingers.
@@ -232,7 +240,7 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
     startPinch(pair[0], pair[1]);
   };
   const onTouchMove = (e: TouchEvent) => {
-    const t = e.targetTouches[0];
+    const t = inView(e)[0];
     if (press && t && Math.hypot(t.clientX - press.x, t.clientY - press.y) > 10) press.moved = true;
     const pair = touchPair(e);
     if (!pinch || !pair) return;
@@ -245,7 +253,7 @@ export function attachZoom(view: HTMLElement, zoomable: boolean): Zoom {
     if (!p.frame) p.frame = requestAnimationFrame(() => drawPinch(p));
   };
   const onTouchEnd = (e: TouchEvent) => {
-    if (pinch && e.targetTouches.length < 2) endPinch(true);
+    if (pinch && inView(e).length < 2) endPinch(true);
     const tap = press && !press.moved && e.touches.length === 0 && e.timeStamp - press.at < 300 ? press : null;
     press = null;
     if (!tap) {

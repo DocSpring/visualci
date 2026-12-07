@@ -463,6 +463,8 @@ jobs:
       - uses: ./.github/actions/playwright
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
+          # WebKit too, for the gallery's full-size view check (scripts/screenshots/gallery-touch.mjs)
+          browsers: chromium webkit
       - run: scripts/ci/visual.sh capture
         env:
           DATABASE_URL: postgres://loco:loco@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_screenshots

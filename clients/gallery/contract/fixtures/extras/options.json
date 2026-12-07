@@ -1,6 +1,8 @@
 {
   "search": 3,
   "zoom": false,
+  "transition": "crossfade",
+  "transitionDuration": 400,
   "newBadges": 14,
   "screens": {"billing": {"caption": "Plans & invoices"}},
   "text": {"search": "Find a screen", "empty": "Nothing found", "new": "Fresh", "change": "{title} changed: open it in VisualCI"}

@@ -6,6 +6,7 @@
 //
 // Every attribute it reads or sets starts with data-vg-, so a site's own [data-theme] rules never reach the gallery.
 
+import { attachSwipe, currentTransition, swapIn, transitionsOf } from "./transition.js";
 import { attachZoom } from "./zoom.js";
 import { buildModel, type Manifest, type Options, type PreloadCaps } from "./model.js";
 import { render } from "./render.js";
@@ -392,7 +393,29 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   /** The full-size view's values for a card: the choice's where the card has them, else its first. */
   const boxChoice = (card: HTMLElement) => effective(card, choice);
 
-  function show(card: HTMLElement) {
+  let swaps = 0;
+  let loadingHint: number | undefined;
+  const transitions = transitionsOf(root);
+  /** The full-size picture for a card's image: the original, not the thumbnail. */
+  function fullImage(shown: HTMLImageElement): HTMLImageElement {
+    const big = document.createElement("img");
+    const src = shown.getAttribute("data-src-full") ?? shown.getAttribute("src") ?? "";
+    big.alt = shown.alt;
+    // The image's own size from the markup (its .width is the thumbnail's rendered width).
+    big.setAttribute("width", shown.getAttribute("width") ?? "");
+    big.setAttribute("height", shown.getAttribute("height") ?? "");
+    big.decoding = "async";
+    const x2 = shown.getAttribute("data-src-2x");
+    if (x2) {
+      big.srcset = `${src} 1x, ${x2} 2x`;
+      // A 2x copy that can't load: the 1x one.
+      big.addEventListener("error", () => big.removeAttribute("srcset"), { once: true });
+    }
+    big.src = src;
+    return big;
+  }
+  /** `dir` is the step that led here (1 forward, -1 back) for the transition; 0 for an opening or a switch. */
+  function show(card: HTMLElement, dir = 0) {
     current = card;
     zoom.reset();
     writeLink(card);
@@ -409,40 +432,40 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     const shown = imageFor(card, eff);
     const shape = shapeOf(eff.size);
     view.setAttribute("data-vg-shape", shape);
-    // One screen's worth fits the view whole: a window (a group shown whole), a portrait screen at most 2.4 times as
-    // tall as it is wide, or a landscape one at most 0.8 times. A taller full-page capture scrolls. The dialog
-    // carries the mark too, so its height is set without :has().
-    const tall = Number(shown?.getAttribute("height")) / Number(shown?.getAttribute("width"));
-    const whole =
-      shown instanceof HTMLImageElement &&
-      (card.getAttribute("data-vg-fit") === "contain" || tall <= (shape === "portrait" ? 2.4 : 0.8));
+    // An image opens whole, fitting the view; a tall full-page capture is read by zooming in. The dialog carries the
+    // mark too, so its height is set without :has().
+    const whole = shown instanceof HTMLImageElement;
     for (const el of [box, view]) {
       if (whole) el.setAttribute("data-vg-fit", "");
       else el.removeAttribute("data-vg-fit");
     }
-    // A new element each time: reusing one keeps the previous picture on screen until the new one loads.
-    view.replaceChildren();
+    // A new element each time, swapped in once it has decoded: until then the previous picture stays (marked
+    // data-vg-loading after a moment), so stepping never flashes the empty view.
+    const swap = ++swaps;
+    window.clearTimeout(loadingHint);
+    view.removeAttribute("data-vg-loading");
+    const prior = view.querySelector("img");
+    const put = (el: Node | null) => {
+      if (swap !== swaps) return;
+      window.clearTimeout(loadingHint);
+      view.removeAttribute("data-vg-loading");
+      swapIn(view, el, currentTransition(transitions), dir);
+    };
     if (shown instanceof HTMLImageElement) {
-      const big = document.createElement("img");
-      // The original, not the card's thumbnail.
-      const src = shown.getAttribute("data-src-full") ?? shown.getAttribute("src") ?? "";
-      big.alt = shown.alt;
-      // The image's own size from the markup (its .width is the thumbnail's rendered width).
-      big.setAttribute("width", shown.getAttribute("width") ?? "");
-      big.setAttribute("height", shown.getAttribute("height") ?? "");
-      big.decoding = "async";
-      const x2 = shown.getAttribute("data-src-2x");
-      if (x2) {
-        big.srcset = `${src} 1x, ${x2} 2x`;
-        // A 2x copy that can't load: the 1x one.
-        big.addEventListener("error", () => big.removeAttribute("srcset"), { once: true });
+      const big = fullImage(shown);
+      if (!prior || big.complete || typeof big.decode !== "function") put(big);
+      else {
+        loadingHint = window.setTimeout(() => swap === swaps && view.setAttribute("data-vg-loading", ""), 150);
+        // One that can't load is swapped in too: it shows its description.
+        big.decode().then(
+          () => put(big),
+          () => put(big),
+        );
       }
-      big.src = src;
-      view.append(big);
-    } else if (shown) {
-      view.append(shown.cloneNode(true));
+    } else {
+      put(shown ? shown.cloneNode(true) : null);
     }
-    view.scrollTop = 0;
+    showSteps(card);
     // The screens either side, in the order the reader is likely to step.
     if (preloader && !light()) {
       const list = cards();
@@ -511,13 +534,34 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     };
   }
 
-  function step(by: number) {
+  // Previous and next go round, unless the section has data-vg-wrap="off": then they stop at the ends, and the button
+  // that can't move is disabled. With one screen (or none) to move to, both are hidden.
+  const wrap = root.getAttribute("data-vg-wrap") !== "off";
+  const stepButtons = toArray(box.querySelectorAll<HTMLButtonElement>("[data-vg-step]"));
+  /** The screen `by` steps from the shown one, or null when there's nowhere to go. */
+  function stepTarget(card: HTMLElement, by: number): HTMLElement | null {
     const list = cards();
-    if (!current || list.length === 0) return;
-    const i = list.indexOf(current);
+    if (list.length === 0) return null;
+    const i = list.indexOf(card);
     // From a screen that isn't in the list (it lacks this size): the first or the last.
-    const next = i === -1 ? (by > 0 ? 0 : list.length - 1) : (i + by + list.length) % list.length;
-    show(list[next]);
+    if (i === -1) return list[by > 0 ? 0 : list.length - 1];
+    if (list.length === 1) return null;
+    const j = i + by;
+    if (wrap) return list[(j + list.length) % list.length];
+    return j < 0 || j >= list.length ? null : list[j];
+  }
+  function showSteps(card: HTMLElement) {
+    const alone = cards().length <= 1 && cards().indexOf(card) !== -1;
+    for (const b of stepButtons) {
+      b.hidden = alone;
+      b.disabled = !alone && stepTarget(card, Number(b.getAttribute("data-vg-step"))) === null;
+    }
+  }
+
+  function step(by: number) {
+    if (!current) return;
+    const next = stepTarget(current, by);
+    if (next) show(next, by);
   }
 
   // --- Search (the grid's .vg-search-input): every word typed must be in a card's title or caption, ignoring case and
@@ -585,6 +629,22 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
 
   // --- Zoom in the full-size view (zoom.ts), on unless data-vg-zoom="off".
   const zoom = attachZoom(view, root.getAttribute("data-vg-zoom") !== "off");
+  const detachSwipe = attachSwipe(view, {
+    zoomed: () => zoom.zoomed(),
+    neighbour(by) {
+      const next = current && stepTarget(current, by);
+      if (!next) return null;
+      const shown = imageFor(next, boxChoice(next));
+      if (shown instanceof HTMLImageElement) return fullImage(shown);
+      return shown ? (shown.cloneNode(true) as HTMLElement) : document.createElement("div");
+    },
+    go: (by) => {
+      const next = current && stepTarget(current, by);
+      if (next) show(next);
+    },
+    close: () => box.close(),
+    transition: () => currentTransition(transitions),
+  });
 
   // --- Deep links (data-vg-links): `#<id>[/<tab>][/<screen>][?<dimension>=<value>&…]` names the shown tab, the open
   // screen and the chosen values. Written with replaceState once the reader changes something, read on load and
@@ -987,12 +1047,27 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     e.preventDefault();
     select(shownTabs[(next + shownTabs.length) % shownTabs.length], true);
   };
+  // Quick taps on the view's header and buttons step, never zoom the page: touch-action: manipulation (gallery.css)
+  // rules out the browser's double-tap zoom, and where a browser zooms anyway, a second tap within 350 ms is cancelled
+  // and its button clicked here. The image itself keeps its own double tap (zoom.ts).
+  let chromeTap = -Infinity;
+  const onChromeTap = (e: TouchEvent) => {
+    if (view.contains(e.target as Node) || e.touches.length > 0) return;
+    if (e.timeStamp - chromeTap < 350 && e.cancelable) {
+      e.preventDefault();
+      (e.target as Element).closest?.<HTMLElement>("button, [role='option']")?.click();
+      chromeTap = -Infinity;
+    } else chromeTap = e.timeStamp;
+  };
   const onClose = () => {
     closeCombo();
     unlock?.();
     current = null;
     writeLink();
     zoom.reset();
+    swaps++;
+    window.clearTimeout(loadingHint);
+    view.removeAttribute("data-vg-loading");
     view.replaceChildren();
     if (opener?.isConnected) opener.focus();
     opener = null;
@@ -1029,6 +1104,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   root.addEventListener("keydown", onKey);
   root.addEventListener("keyup", onKeyUp);
   box.addEventListener("close", onClose);
+  box.addEventListener("touchend", onChromeTap);
   track?.addEventListener("scroll", edges, { passive: true });
   searchBox?.addEventListener("input", onSearch);
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
@@ -1104,9 +1180,11 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       root.removeEventListener("keydown", onKey);
       root.removeEventListener("keyup", onKeyUp);
       box.removeEventListener("close", onClose);
+      box.removeEventListener("touchend", onChromeTap);
       track?.removeEventListener("scroll", edges);
       searchBox?.removeEventListener("input", onSearch);
       zoom.detach();
+      detachSwipe();
       observer?.disconnect();
       resize?.disconnect();
       scheme.removeEventListener?.("change", onScheme);

@@ -54,7 +54,11 @@ puts the shown tab, open screen and chosen values in the URL's hash), `text` (th
 and `latest`:
 `{ label: 'Captures', close: 'Fermer' }`), `search` (the grid's search box, filtering cards by title and caption: a
 number, default `40`, shows it once the gallery has that many screens; `true` always, `false` never), `zoom` (`false`
-turns off zooming in the full-size view), `new_badges` (`true` marks screens whose picture changed in the last 30
+turns off zooming in the full-size view), `wrap` (`false` stops previous and next in the full-size view at the first and
+last screens, instead of going round), `transition` (`'none'`, `'slide'` or `'crossfade'`, or a Hash of any of
+`mobile`, `tablet` and `desktop`: how the full-size view goes to the next picture; default slide on phones and tablets,
+none on desktop), `transition_duration` (milliseconds from 0 to 5000, or a Hash by device; default 250 for slide, 150 for
+crossfade), `new_badges` (`true` marks screens whose picture changed in the last 30
 days New, or a number of days from 1 to 3650; default off) and `versions` (`true` shows a Version switch, Latest and
 each release the manifest lists, when it lists any; the grid only, default off).
 Hash keys may be strings or symbols.

@@ -149,19 +149,16 @@ describe("hydrate", () => {
     expect([big.getAttribute("width"), big.getAttribute("height")]).toEqual(["1440", "1252"]);
   });
 
-  it("fits one screen's worth in the full-size view whole, and lets a full-page capture scroll", () => {
+  it("opens every image whole in the full-size view, a full-page capture too, and marks the dialog", () => {
     const g = page("fleetlayer");
-    const view = q(".vg-box-view");
-    const fits = () => view.hasAttribute("data-vg-fit");
+    const fits = () => q(".vg-box-view").hasAttribute("data-vg-fit") && q(".vg-box").hasAttribute("data-vg-fit");
     g.open("overview"); // 1440×900: one desktop screen
     expect(fits()).toBe(true);
-    g.open("access"); // 1440×1252: a full page, taller than a desktop screen
-    expect(fits()).toBe(false);
-    g.open("mac/proposal"); // a window, in a group shown whole, though taller than wide
+    g.open("access"); // 1440×1252: a full page, taller than a desktop screen (read by zooming in)
+    expect(fits()).toBe(true);
+    g.open("mac/proposal"); // a window, in a group shown whole
     expect(fits()).toBe(true);
     g.setSize("phone");
-    g.open("overview"); // 390×844: one phone screen
-    expect(fits()).toBe(true);
     g.open("ios/sessions"); // 1206×2622, a phone's own screenshot
     expect(fits()).toBe(true);
     g.close();
@@ -169,15 +166,7 @@ describe("hydrate", () => {
     const tall = hydrate(document.querySelector("main")!);
     tall.setSize("phone");
     tall.open("overview"); // 390×2400: a full-page phone capture
-    expect(q(".vg-box-view").hasAttribute("data-vg-fit")).toBe(false);
-  });
-
-  it("marks the dialog too when the view fits, so its height needs no :has()", () => {
-    const g = page("fleetlayer");
-    g.open("overview");
-    expect(q(".vg-box").hasAttribute("data-vg-fit")).toBe(true);
-    g.open("access");
-    expect(q(".vg-box").hasAttribute("data-vg-fit")).toBe(false);
+    expect(fits()).toBe(true);
   });
 
   it("stops the page behind an open full-size view from scrolling, and gives it back on close", () => {
@@ -204,7 +193,7 @@ describe("hydrate", () => {
     g.destroy();
     expect(html.style.overflow).toBe("clip");
     html.style.overflow = "";
-    const css = readFileSync(join(import.meta.dirname, "../src/gallery.css"), "utf8");
+    const css = readFileSync(join(import.meta.dirname, "../src/gallery-view.css"), "utf8");
     expect(css).toMatch(/\.vg-box-view \{[^}]*overscroll-behavior: contain;/);
     expect(css).toMatch(/\.vg-box \{[^}]*overscroll-behavior: contain;/);
   });
@@ -776,6 +765,44 @@ describe("search, zoom and New badges", () => {
     ]);
     touch("touchend", []);
     expect(img.style.width).toBe(`${Number(img.getAttribute("width")) * 8}px`);
+  });
+
+  it("pinch with one finger on the image and one on the space around it", () => {
+    page("visualci");
+    click(document.querySelector<HTMLElement>(".vg-panel:not([hidden]) .vg-card a")!);
+    const view = q(".vg-box-view");
+    const img = view.querySelector("img")!;
+    // Each finger's target is where it came down; targetTouches lists only those on the element the event is for.
+    const touch = (type: string, pts: [number, number, Element][], on: Element) => {
+      const list = pts.map(([clientX, clientY, target], i) => ({ identifier: i, target, clientX, clientY }));
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "touches", { value: list });
+      Object.defineProperty(e, "targetTouches", { value: list.filter((t) => t.target === on) });
+      Object.defineProperty(e, "changedTouches", { value: list });
+      on.dispatchEvent(e);
+      return e;
+    };
+    expect(
+      touch(
+        "touchstart",
+        [
+          [100, 100, img],
+          [140, 100, view],
+        ],
+        img,
+      ).defaultPrevented,
+    ).toBe(true);
+    touch(
+      "touchmove",
+      [
+        [40, 100, img],
+        [200, 100, view],
+      ],
+      img,
+    );
+    touch("touchend", [[40, 100, img]], img);
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(true);
+    expect(img.style.width).toBe(`${Number(img.getAttribute("width")) * 4}px`);
   });
 
   it("double tap: in to 2.5 and back out; slow taps, far-apart taps and a tap before a pinch don't count", () => {

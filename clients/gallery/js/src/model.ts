@@ -125,12 +125,39 @@ export interface Options {
   search?: boolean | number;
   /** Zoom in the full-size view: pinch, ctrl-wheel, double-click and the + and - keys, with no buttons. Default true. */
   zoom?: boolean;
+  /** Previous and next in the full-size view go round, from the last screen to the first and back. Default true;
+   * false stops them at the ends. */
+  wrap?: boolean;
+  /** How the full-size view goes from one picture to the next: "none" (an instant swap), "slide" (the old one leaves
+   * to the left as the new one comes in from the right; mirrored going back) or "crossfade". One for every device, or
+   * an object setting any of mobile, tablet and desktop (see DEVICES). Default: slide on mobile and tablet, none on
+   * desktop. Every kind waits for the next picture to decode; prefers-reduced-motion turns it off. */
+  transition?: TransitionKind | PerDevice<TransitionKind>;
+  /** The transition's length in milliseconds, 0 to 5000, for every device or per device. Default: 250 for slide,
+   * 150 for crossfade. */
+  transitionDuration?: number | PerDevice<number>;
   /** A New badge on screens whose picture changed in the last `days` days (true: 30). Default false. */
   newBadges?: boolean | number;
   /** The Version switch, when the manifest lists versions: Latest and each reported release. Default false. The grid
    * only. */
   versions?: boolean;
 }
+
+export type TransitionKind = "none" | "slide" | "crossfade";
+/** The devices a transition can differ on. Mobile: a coarse pointer and a viewport under 768 px wide; tablet: a
+ * coarse pointer, wider; desktop: a fine pointer. */
+export const DEVICES = ["mobile", "tablet", "desktop"] as const;
+export type Device = (typeof DEVICES)[number];
+export type PerDevice<T> = { [d in Device]?: T | null };
+/** The transition's length when the options set none, per kind. */
+export const TRANSITION_MS: Record<TransitionKind, number> = { none: 0, slide: 250, crossfade: 150 };
+/** The transition per device when the options set none. */
+export const TRANSITION_DEFAULTS: Record<Device, TransitionKind> = {
+  mobile: "slide",
+  tablet: "slide",
+  desktop: "none",
+};
+const KINDS = ["none", "slide", "crossfade"];
 
 /** The options' names, in the contract's order: what the Version switch carries to the browser. */
 const OPTION_KEYS = [
@@ -151,6 +178,9 @@ const OPTION_KEYS = [
   "text",
   "search",
   "zoom",
+  "wrap",
+  "transition",
+  "transitionDuration",
   "newBadges",
   "versions",
 ];
@@ -268,6 +298,11 @@ export interface Model {
   /** Whether the grid shows its search box. */
   search: boolean;
   zoom: boolean;
+  wrap: boolean;
+  /** Resolved per device: the option, else TRANSITION_DEFAULTS. */
+  transition: Record<Device, TransitionKind>;
+  /** Resolved per device: the option, else the device's kind's TRANSITION_MS. */
+  transitionDuration: Record<Device, number>;
   /** The New badge's window in days, or null: no badges. */
   newBadges: number | null;
   dimensions: Dimension[];
@@ -638,6 +673,23 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       "search",
     ) ?? SEARCH_FROM;
   const zoom = opt<boolean>(o.zoom, (v) => typeof v === "boolean", "zoom") ?? true;
+  const wrap = opt<boolean>(o.wrap, (v) => typeof v === "boolean", "wrap") ?? true;
+  const isKind = (v: unknown) => typeof v === "string" && KINDS.includes(v);
+  const isMs = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 5000;
+  const perDevice = (check: (v: unknown) => boolean) => (v: unknown) =>
+    check(v) ||
+    (isObject(v) &&
+      Object.entries(v).every(([k, x]) => (DEVICES as readonly string[]).includes(k) && (x === null || check(x))));
+  const kindOpt = opt<TransitionKind | PerDevice<TransitionKind>>(o.transition, perDevice(isKind), "transition");
+  const msOpt = opt<number | PerDevice<number>>(o.transitionDuration, perDevice(isMs), "transitionDuration");
+  const pick = <T>(v: T | PerDevice<T> | undefined, d: Device): T | undefined =>
+    v !== null && typeof v === "object" ? ((v as PerDevice<T>)[d] ?? undefined) : v;
+  const transition = {} as Record<Device, TransitionKind>;
+  const transitionDuration = {} as Record<Device, number>;
+  for (const d of DEVICES) {
+    transition[d] = pick(kindOpt, d) ?? TRANSITION_DEFAULTS[d];
+    transitionDuration[d] = pick(msOpt, d) ?? TRANSITION_MS[transition[d]];
+  }
   const newOpt =
     opt<boolean | number>(
       o.newBadges,
@@ -788,6 +840,9 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     text,
     search: layout === "grid" && (searchOpt === true || (typeof searchOpt === "number" && screenCount >= searchOpt)),
     zoom,
+    wrap,
+    transition,
+    transitionDuration,
     newBadges: newOpt === false ? null : newOpt === true ? NEW_DAYS : newOpt,
     dimensions: withShapes(dimensions, groups),
     groups,

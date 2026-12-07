@@ -28,6 +28,17 @@
   },
   "search": true,
   "zoom": false,
+  "wrap": true,
+  "transition": {
+    "mobile": "crossfade",
+    "tablet": "crossfade",
+    "desktop": "crossfade"
+  },
+  "transitionDuration": {
+    "mobile": 400,
+    "tablet": 400,
+    "desktop": 400
+  },
   "newBadges": 14,
   "dimensions": [
     {

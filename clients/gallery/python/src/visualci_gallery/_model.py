@@ -353,6 +353,28 @@ def _check_manifest(manifest: Any) -> None:
 
 
 # The options of the contract's table, by their contract names, in its order: what the Version switch carries.
+# The transition's length when the options set none, per kind.
+TRANSITION_MS = {"none": 0, "slide": 250, "crossfade": 150}
+# The devices a transition can differ on, and its kind on each when the options set none.
+DEVICES = ("mobile", "tablet", "desktop")
+TRANSITION_DEFAULTS = {"mobile": "slide", "tablet": "slide", "desktop": "none"}
+
+
+def _per_device(check):
+    """One value for every device, or a dict of any of DEVICES, each None or a value."""
+
+    def ok(v: Any) -> bool:
+        if isinstance(v, dict):
+            return all(k in DEVICES and (x is None or check(x)) for k, x in v.items())
+        return check(v)
+
+    return ok
+
+
+def _pick(v: Any, device: str) -> Any:
+    return v.get(device) if isinstance(v, dict) else v
+
+
 OPTION_KEYS = (
     "title",
     "headingLevel",
@@ -371,6 +393,9 @@ OPTION_KEYS = (
     "text",
     "search",
     "zoom",
+    "wrap",
+    "transition",
+    "transitionDuration",
     "newBadges",
     "versions",
 )
@@ -570,6 +595,9 @@ def build_model(
     text: Any = None,
     search: Any = None,
     zoom: Any = None,
+    wrap: Any = None,
+    transition: Any = None,
+    transition_duration: Any = None,
     new_badges: Any = None,
     versions: Any = None,
 ) -> dict[str, Any]:
@@ -594,6 +622,9 @@ def build_model(
         "text": text,
         "search": search,
         "zoom": zoom,
+        "wrap": wrap,
+        "transition": transition,
+        "transitionDuration": transition_duration,
         "newBadges": new_badges,
         "versions": versions,
     }
@@ -642,6 +673,15 @@ def build_model(
     search = SEARCH_FROM if search is None else search
     zoom = _opt(zoom, lambda v: isinstance(v, bool), "zoom")
     zoom = True if zoom is None else zoom
+    wrap = _opt(wrap, lambda v: isinstance(v, bool), "wrap")
+    wrap = True if wrap is None else wrap
+    transition = _opt(transition, _per_device(lambda v: v in TRANSITION_MS), "transition")
+    transition_duration = _opt(
+        transition_duration, _per_device(lambda v: _integral(v) and 0 <= v <= 5000), "transitionDuration"
+    )
+    kinds = {d: _pick(transition, d) or TRANSITION_DEFAULTS[d] for d in DEVICES}
+    durations = {d: _pick(transition_duration, d) for d in DEVICES}
+    durations = {d: TRANSITION_MS[kinds[d]] if ms is None else int(ms) for d, ms in durations.items()}
     new_badges = _opt(new_badges, lambda v: isinstance(v, bool) or (_integral(v) and 1 <= v <= 3650), "newBadges")
     new_badges = False if new_badges is None else new_badges
     versions = _opt(versions, lambda v: isinstance(v, bool), "versions") or False
@@ -799,6 +839,9 @@ def build_model(
         "text": words,
         "search": layout == "grid" and (search is True or (search is not False and screen_count >= search)),
         "zoom": zoom,
+        "wrap": wrap,
+        "transition": kinds,
+        "transitionDuration": durations,
         "newBadges": None if new_badges is False else NEW_DAYS if new_badges is True else int(new_badges),
         "dimensions": _with_shapes(dims, built),
         "groups": built,

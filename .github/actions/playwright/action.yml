@@ -4,9 +4,13 @@
 # screenshots are taken with don't change: apt only reads the .deb files from the cache instead of the mirror, and
 # downloads whatever the cache lacks.
 name: Playwright
-description: pnpm install in scripts/screenshots and Playwright's Chromium with its system packages, from a .deb cache.
+description: pnpm install in scripts/screenshots and Playwright's browsers with their system packages, from a .deb cache.
 
 inputs:
+  browsers:
+    description: The browsers to install, separated by spaces.
+    required: false
+    default: chromium
   save:
     description: Save the .deb cache when its packages changed (main only).
     required: false
@@ -38,7 +42,9 @@ runs:
         echo "$(find "$dir" -name '*.deb' | wc -l) cached .deb files"
     - shell: bash
       working-directory: scripts/screenshots
-      run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps $BROWSERS
     # apt's settings go back, and the folder becomes the runner's, even when the install failed.
     - if: always()
       shell: bash

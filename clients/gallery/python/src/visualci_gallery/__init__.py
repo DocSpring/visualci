@@ -87,7 +87,8 @@ def fetch(url: str, *, ref: Any = None, timeout: float = 20, attempts: int = 3) 
 def render(manifest: Any, **options: Any) -> str:
     """The gallery's HTML for a parsed manifest. Options are the contract's, in Python spelling: title (None for no
     heading), heading_level, id, dimensions, screens, order, groups, group_order, credit, layout, theme_switch, see_all, preload,
-    deep_links, text, search, zoom, new_badges, versions.
+    deep_links, text, search, zoom, wrap, transition, transition_duration, new_badges,
+    versions.
     Raises GalleryError when the manifest or the options are invalid or nothing in the manifest can be shown."""
     return render_model(build_model(manifest, **options))
 

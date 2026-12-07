@@ -4,7 +4,7 @@ invalid one's message, or "". .o is the options. */ -}}
 {{- $sizeKeys := slice -}}
 {{- range .dims }}{{ if eq .key "size" }}{{ range .values }}{{ $sizeKeys = $sizeKeys | append .key }}{{ end }}{{ end }}{{ end -}}
 {{- $bad := "" -}}
-{{- range $name := slice "screens" "groups" "order" "groupOrder" "credit" "themeSwitch" "layout" "seeAll" "preload" "deepLinks" "text" "search" "zoom" "newBadges" "versions" -}}
+{{- range $name := slice "screens" "groups" "order" "groupOrder" "credit" "themeSwitch" "layout" "seeAll" "preload" "deepLinks" "text" "search" "zoom" "wrap" "transition" "transitionDuration" "newBadges" "versions" -}}
   {{- $v := index $o $name -}}
   {{- if eq $v nil }}{{ continue }}{{ end -}}
   {{- $kind := partial "visualci-gallery/kind.html" $v -}}
@@ -33,7 +33,7 @@ invalid one's message, or "". .o is the options. */ -}}
   {{- else if in (slice "order" "groupOrder") $name -}}
     {{- $ok = eq $kind "list" -}}
     {{- if $ok }}{{ range $v }}{{ if ne (printf "%T" .) "string" }}{{ $ok = false }}{{ end }}{{ end }}{{ end -}}
-  {{- else if in (slice "credit" "themeSwitch" "deepLinks" "zoom" "versions") $name -}}
+  {{- else if in (slice "credit" "themeSwitch" "deepLinks" "zoom" "wrap" "versions") $name -}}
     {{- $ok = eq $kind "bool" -}}
   {{- else if eq $name "text" -}}
     {{- $ok = eq $kind "map" -}}
@@ -45,6 +45,18 @@ invalid one's message, or "". .o is the options. */ -}}
     {{- end -}}
   {{- else if eq $name "search" -}}
     {{- $ok = or (eq $kind "bool") (and (partial "visualci-gallery/whole.html" $v) (ge $v 0) (le $v 1000000)) -}}
+  {{- else if in (slice "transition" "transitionDuration") $name -}}
+    {{- /* One value for every device, or a map of any of mobile, tablet and desktop, each null or a value. */ -}}
+    {{- $each := cond (eq $kind "map") $v (dict "all" $v) -}}
+    {{- range $k, $x := $each -}}
+      {{- if and (eq $kind "map") (not (in (slice "mobile" "tablet" "desktop") $k)) -}}{{ $ok = false -}}
+      {{- else if and (eq $kind "map") (eq $x nil) -}}
+      {{- else if eq $name "transition" -}}
+        {{- if not (in (slice "none" "slide" "crossfade") $x) }}{{ $ok = false }}{{ end -}}
+        {{- if ne (partial "visualci-gallery/kind.html" $x) "string" }}{{ $ok = false }}{{ end -}}
+      {{- else if not (and (partial "visualci-gallery/whole.html" $x) (ge $x 0) (le $x 5000)) }}{{ $ok = false -}}
+      {{- end -}}
+    {{- end -}}
   {{- else if eq $name "newBadges" -}}
     {{- $ok = or (eq $kind "bool") (and (partial "visualci-gallery/whole.html" $v) (ge $v 1) (le $v 3650)) -}}
   {{- else if eq $name "layout" -}}
