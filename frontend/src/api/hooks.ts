@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { siteUrl } from '../lib/hosts'
 import { ApiError, del, get, patch, post, request } from './client'
-import { useLive } from './live'
+import { STREAM_BACKSTOP, live, livePath, useLive } from './live'
 import { checkedOrg, checkedSetup } from './setup'
 import type {
   EmailPreview,
@@ -87,13 +87,6 @@ export function useOrg(org: string) {
     refetchInterval: (q) => (q.state.data?.setup?.github_sync === 'syncing' ? SYNC_POLL : false),
   })
 }
-
-export const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
-// While a stream is open, an in-progress build is still read now and then, in case the stream stopped hearing.
-export const STREAM_BACKSTOP = 60_000
-
-// Each page's live stream: the same path under /api/ui/live.
-export const livePath = (path: string) => path.replace(/^\/api\/ui\//, '/api/ui/live/')
 
 export function useProject(org: string, project: string, options: { enabled?: boolean } = {}) {
   const enabled = options.enabled ?? true

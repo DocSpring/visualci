@@ -1,6 +1,14 @@
 import { type QueryKey, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+/** Whether a build in this state is still changing. */
+export const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
+/** While a stream is open, an in-progress build is still read now and then, in case the stream stopped hearing. */
+export const STREAM_BACKSTOP = 60_000
+
+/** Each page's live stream: the same path under /api/ui/live. */
+export const livePath = (path: string) => path.replace(/^\/api\/ui\//, '/api/ui/live/')
+
 /** How long a page waits before opening its stream again after the server refused it or closed it for good. */
 export const REOPEN_AFTER_MS = 30_000
 
