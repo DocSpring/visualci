@@ -37,11 +37,13 @@ if [ "${PREVIEW_ON_DEV:-}" != 1 ]; then
   if [ "${4:-}" != --no-build ]; then
     (cd "$root" && ON_DEV_HOST=$host scripts/on-dev build -p visualci-app -p visualci-cli)
   fi
-  (cd "$root/frontend" && pnpm build >/dev/null)
+  # Quiet, but a failing build's output is shown (tsc writes its errors to stdout).
+  build_log=$(mktemp)
+  (cd "$root/frontend" && pnpm build >"$build_log" 2>&1) || { tail -30 "$build_log"; exit 1; }
   rsync -a --delete "$root/frontend/dist/" "$host:$checkout/frontend/dist/"
   rsync -a "$root/scripts/agents/" "$host:$checkout/scripts/agents/"
   # The link at the end is what says it worked; a failure there is this script's.
-  ssh "$host" "cd $checkout && PREVIEW_ON_DEV=1 bash scripts/agents/preview.sh $name $port $setup"
+  exec ssh "$host" "cd $checkout && PREVIEW_ON_DEV=1 bash scripts/agents/preview.sh $name $port $setup"
 fi
 
 # On docspring-dev, in the on-dev checkout.
