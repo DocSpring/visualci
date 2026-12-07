@@ -422,6 +422,37 @@ async fn changeset_earlier_main_version(app: Application) -> laravel::Result<()>
     Ok(())
 }
 
+/// sc-10572's review: main's m2 renders web/a a pixel off m1's, which it finds the same. The pull request, approved at
+/// f1, merges main in, and its merge commit's build comes out as m1's web/a again. That build's own chain runs back
+/// through f1 to m1, while the changeset's base is m2: the base's own chain meeting the head's makes it the same.
+#[laravel::test]
+async fn a_pull_request_matching_mains_older_version_after_merging_main_changes_nothing(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(changeset_base_chain(app)).await
+}
+
+async fn changeset_base_chain(app: Application) -> laravel::Result<()> {
+    use app::domain::changeset::{Target, changeset};
+    let token = project_token().await?;
+    let m1 = build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/b", BLUE, 0)]).await;
+    let project = app::models::Project::find(m1.project_id).await?.unwrap();
+    let f1 = build(&app, &token, "feature", "f1", &["m1"], &[("web/a", RED, 0), ("web/b", GREEN, 0)]).await;
+    app::domain::reviews::review(f1, None, &app::domain::reviews::Via::default(), "approve", None, None)
+        .await?
+        .unwrap();
+    let m2 = build(&app, &token, "main", "m2", &["m1"], &[("web/a", RED, 1), ("web/b", BLUE, 0)]).await;
+    assert_eq!(state(&m2, "web/a").await, "unchanged");
+    let files = [("web/a", RED, 0), ("web/b", GREEN, 0)];
+    let f2 = build(&app, &token, "feature", "f2", &["f1", "m2", "m1"], &files).await;
+    assert_eq!(state(&f2, "web/a").await, "unchanged");
+    let names = |suites: Vec<app::domain::changeset::Suite>| -> Vec<String> {
+        suites[0].entries.iter().map(|e| format!("{} {}", e.name, e.change)).collect()
+    };
+    assert_eq!(names(changeset(&project, &Target::Pr(1)).await?), ["web/b changed"]);
+    Ok(())
+}
+
 /// A workflow that runs on both push and pull_request: the push's build compares, and the pull request's build of the
 /// same commit, sent the same snapshots, follows it (`reruns::follow`). The pull request's changeset is the push
 /// build's change against main, before and after that build is approved, as for a pull request's own build.

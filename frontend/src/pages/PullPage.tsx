@@ -64,7 +64,7 @@ function SuiteChanges({
       </div>
       <p className="hint">
         {changed} changed, {added} added, {removed} removed
-        {suite.base_build != null && <> since build #{suite.base_build} on the default branch</>}, across {suite.builds}{' '}
+        {suite.base_build != null && <> since build #{suite.base_build} on the base branch</>}, across {suite.builds}{' '}
         {suite.builds === 1 ? 'build' : 'builds'} (
         <Link to="/$org/$project/builds/$number" params={{ org, project, number: suite.first_build }}>
           #{suite.first_build}
