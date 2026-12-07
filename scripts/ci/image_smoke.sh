@@ -125,8 +125,15 @@ upload=$(json snapshots.0.upload_url <<<"$snapshots")
 curl -fsS -X PUT -H 'content-type: image/png' --data-binary "@$work/smoke.png" -o /dev/null "$upload" ||
   fail "uploading to the signed URL failed"
 api POST "/builds/$pid/finalize" >/dev/null || fail "finalizing the build failed"
-in_image queue:work --stop-when-empty --queue=sign-in,default,bundles >"$work/worker.log" 2>&1 ||
-  { tail -40 "$work/worker.log"; fail "queue:work failed"; }
-state=$(api GET "/builds/$pid" | json state) || fail "reading the build failed"
-[ "$state" = completed ] || { tail -40 "$work/worker.log"; fail "the build is $state after queue:work, not completed"; }
+# ProcessBuild is queued a few seconds out (finalizes close together run once), so the worker runs until the build
+# concludes, as production's do: each pass works what's due and stops when nothing is.
+state=
+for _ in $(seq 1 40); do
+  in_image queue:work --stop-when-empty --queue=sign-in,default,bundles >>"$work/worker.log" 2>&1 ||
+    { tail -40 "$work/worker.log"; fail "queue:work failed"; }
+  state=$(api GET "/builds/$pid" | json state) || fail "reading the build failed"
+  [ "$state" = processing ] || break
+  sleep 3
+done
+[ "$state" = completed ] || { tail -40 "$work/worker.log"; fail "the build is $state after its runs, not completed"; }
 echo "image smoke passed: migrate, serve, and one build sent, worked and completed"
