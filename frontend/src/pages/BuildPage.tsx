@@ -29,6 +29,7 @@ import { byStructure, isEncrypted } from '../components/RenderWarning'
 import { EncryptedThumb, KeptGroup, TextThumb, ThumbGrid, keptGroups } from '../components/Thumbs'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { GroupsNotice } from '../components/GroupsNotice'
+import { FollowsNotice } from '../components/FollowsNotice'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -74,11 +75,22 @@ export function BuildPage() {
   const { org, project, number } = route.useParams()
   const q = useBuild(org, project, number)
   const projectQ = useProject(org, project)
-  const review = useReview(org, project, number)
+  // A build that shows another's result shows that build's snapshots: reviews, downloads and snapshot pages are its.
+  const shown = q.data?.build.follows?.build ?? number
+  const review = useReview(org, project, shown)
   // The review's note (sc-8799): every review action on this page sends it, and it clears once one is made.
   const note = useReviewNote()
   const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching' }) =>
-    review.mutate({ ...v, note: note.value }, { onSuccess: note.clear, onError: (e) => toastError(errorMessage(e)) })
+    review.mutate(
+      { ...v, note: note.value },
+      {
+        onSuccess: () => {
+          note.clear()
+          if (shown !== number) void q.refetch()
+        },
+        onError: (e) => toastError(errorMessage(e)),
+      },
+    )
   const onExpired = useExpiredRefetch(q.refetch)
   const [order, setOrder] = useReviewOrder()
 
@@ -155,15 +167,7 @@ export function BuildPage() {
           <strong>Build error:</strong> {build.error}
         </p>
       )}
-      {build.follows && (
-        <p className="notice">
-          <strong>Shows build #{build.follows.build}&rsquo;s result:</strong>{' '}
-          {build.follows.note ?? 'this build follows another build of its suite.'}{' '}
-          <Link to="/$org/$project/builds/$number" params={{ org, project, number: build.follows.build }}>
-            Go to build #{build.follows.build}
-          </Link>
-        </p>
-      )}
+      {build.follows && <FollowsNotice org={org} project={project} build={build} follows={build.follows} />}
       {build.warnings?.map((w) => (
         <p className="notice" key={w}>
           {w}
@@ -245,7 +249,7 @@ export function BuildPage() {
                 )}
               </h2>
               {g.state === 'changed' && projectQ.data?.member !== false && (
-                <DownloadChanged org={org} project={project} number={number} count={list.length} />
+                <DownloadChanged org={org} project={project} number={shown} count={list.length} />
               )}
               {canReviewBuild && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
                 <Button
@@ -276,7 +280,7 @@ export function BuildPage() {
       })}
 
       {kept.groups.map((g) => (
-        <KeptGroup key={g.id} group={g} org={org} project={project} number={number} onExpired={onExpired} />
+        <KeptGroup key={g.id} group={g} org={org} project={project} number={shown} onExpired={onExpired} />
       ))}
 
       {unchanged.length > 0 && (
@@ -284,7 +288,7 @@ export function BuildPage() {
           <summary className="group-title">
             Unchanged <span className="muted mono">{unchanged.length}</span>
           </summary>
-          <ThumbGrid list={unchanged} org={org} project={project} number={number} onExpired={onExpired} />
+          <ThumbGrid list={unchanged} org={org} project={project} number={shown} onExpired={onExpired} />
         </details>
       )}
 
@@ -463,7 +467,7 @@ function SnapshotItem({
     <li className="snap-item" data-review={s.review ?? undefined}>
       <Link
         to="/$org/$project/builds/$number/snapshots/$id"
-        params={{ org, project, number: build.number, id: s.id }}
+        params={{ org, project, number: build.follows?.build ?? build.number, id: s.id }}
         className="snap-link"
       >
         {isConfigItem(s) ? (

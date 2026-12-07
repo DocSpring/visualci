@@ -785,6 +785,15 @@ fn with_warning(build: &Build, earlier: &Build, empty: bool) -> serde_json::Valu
     serde_json::json!(warnings)
 }
 
+/// Why a build follows build #`number`, from its warning: `twin` ([`twin_warning`]), `covered` ([`covered_warning`]) or
+/// `behind` ([`behind_warning`]).
+#[must_use]
+pub fn follow_kind(warning: &str, number: i32) -> Option<&'static str> {
+    [("twin", twin_warning(number)), ("covered", covered_warning(number)), ("behind", behind_warning(number))]
+        .into_iter()
+        .find_map(|(kind, w)| (w == warning).then_some(kind))
+}
+
 /// The build a warning says this build follows: the number in a [`twin_warning`], [`covered_warning`] or
 /// [`behind_warning`].
 #[must_use]

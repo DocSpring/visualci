@@ -355,9 +355,23 @@ async fn a_second_run_that_sent_the_same_snapshots_follows_the_first(app: Applic
     let page =
         app.get(format!("/api/ui/orgs/{}/projects/{}/builds/2", org.slug, project.slug)).acting_as(&member).await;
     page.assert_ok();
-    let shown = page.json()["build"].clone();
-    assert_eq!(shown["follows"], json!({ "build": 1, "note": twin_warning(1) }), "{shown}");
+    let body = page.json();
+    let shown = body["build"].clone();
+    assert_eq!(shown["follows"], json!({ "build": 1, "kind": "twin" }), "{shown}");
     assert!(!shown["warnings"].as_array().unwrap().contains(&json!(twin_warning(1))), "{shown}");
+    // Under its own number and pull request, #1's result: its counts and snapshots, never #2's uncompared ones.
+    assert_eq!((&shown["number"], &shown["pr_number"]), (&json!(2), &json!(7)), "{shown}");
+    assert_eq!(shown["stats"], json!(app::domain::builds::stats(&one)), "{shown}");
+    let ids: Vec<&str> = body["snapshots"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    let ones: Vec<String> = app::models::Snapshot::query()
+        .filter(app::models::Snapshot::build_id.eq(one.id))
+        .get()
+        .await?
+        .into_iter()
+        .map(|s| s.pid.to_string())
+        .collect();
+    assert_eq!(ids, ones, "{body}");
+    assert_eq!(body["snapshots"][0]["state"], "added", "{body}");
     // Its snapshots were checked as they came in, as any build's are; nothing was compared again.
     assert_eq!(
         (&two.charged["image_diffs"], &two.charged["rendered_pages"]),

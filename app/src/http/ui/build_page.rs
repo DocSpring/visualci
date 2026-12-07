@@ -79,7 +79,15 @@ pub async fn show_build(
             let user = signed_in(&auth).await?;
             let viewer = viewer_project(user.as_ref(), &org, &project).await?;
             let (project, member, role) = (&viewer.project, viewer.member, viewer.role);
-            let build = build_by_number(project, number).await?;
+            let own = build_by_number(project, number).await?;
+            // A build that shows another's result (`reruns::follow`) shows that build in full (its snapshots, counts,
+            // base, review state and reviews) under its own number, branch and commit: its own snapshots were never
+            // compared. Review actions go to the followed build (`follows`).
+            let followed = match own.covered_by_build_id {
+                Some(id) => Build::find(id).await?.filter(|b| b.project_id == project.id),
+                None => None,
+            };
+            let build = followed.clone().unwrap_or_else(|| own.clone());
             let read_at = read_cursor().await?;
             // A build that's done is read whole: concluding moves rows into groups read from earlier builds
             // (`groups::source_unchanged`, whose rows keep their own older `updated_at`), and the page's last read of
@@ -105,22 +113,21 @@ pub async fn show_build(
                 None => None,
             };
             let mut summary = build_summary(&build, member);
+            let mine = build_summary(&own, member);
+            for key in ["number", "branch", "commit_sha", "pr_number", "environment_info", "created_at"] {
+                summary[key] = mine[key].clone();
+            }
             summary["base_build_number"] = json!(base_number);
             summary["ci_mode"] = json!(BuildSettings::shown(project, &build).ci_mode());
-            summary["config"] = json!(build.config);
-            // A build that shows another's result (`reruns::follow`): a notice linking that build, with the warning
-            // that says why, rather than the warning alone.
-            let mut warnings = domain::build_settings::warnings_of(project, &build);
-            let followed = match build.covered_by_build_id {
-                Some(id) => Build::find(id).await?.filter(|b| b.project_id == project.id),
-                None => None,
-            };
-            // Only the warning naming the build it follows now: one naming a build it followed before is stale.
-            summary["follows"] = json!(followed.map(|f| {
+            summary["config"] = json!(own.config);
+            // The follower's own warnings, but those that say which build it follows: the notice says it (`kind`, the
+            // reason), and one naming a build it followed before is stale.
+            let mut warnings = domain::build_settings::warnings_of(project, &own);
+            summary["follows"] = json!(followed.as_ref().map(|f| {
                 let (why, rest) = warnings.drain(..).partition(|w| domain::reruns::followed_in(w).is_some());
                 warnings = rest;
-                let note = why.into_iter().find(|w: &String| domain::reruns::followed_in(w) == Some(f.number));
-                json!({ "build": f.number, "note": note })
+                let kind = why.iter().find_map(|w: &String| domain::reruns::follow_kind(w, f.number));
+                json!({ "build": f.number, "kind": kind })
             }));
             summary["warnings"] = json!(warnings);
             summary["error"] = json!(build.error);
