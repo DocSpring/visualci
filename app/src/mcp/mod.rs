@@ -1567,8 +1567,6 @@ impl VisualCi {
                 // `only: "matching"` approves these. A hint: it approves nothing by itself.
                 item["matches"] = json!(m);
             }
-            // `flaky`: its content differed between runs or flipped back lately; `same_as_build`: it came back to that
-            // build's content (a revert?). Hints, not verdicts.
             domain::flaky::show(&hints, &s, &mut item);
             if let Some(format) = snaps::text_format(&s) {
                 item["format"] = json!(format.as_str());
@@ -1747,8 +1745,7 @@ impl VisualCi {
             .map_err(internal)?;
         let org = Self::organization_of(&project).await?.slug;
         let url = format!("{}/{org}/{}/builds/{}/snapshots/{}", app_url(), project.slug, build.number, snapshot.pid);
-        let key = (snapshot.name.clone(), snapshot.platform.clone());
-        let hints = domain::flaky::hints_of(&build, Some(&key)).await.map_err(internal)?;
+        let hints = domain::flaky::hints_of(&build, Some(&snapshot)).await.map_err(internal)?;
         // Text, JSON and HTML: the unified diff and the JSON changes by path, with no images.
         if let Some(text) = &review_detail.text {
             let mut header = json!({

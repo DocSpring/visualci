@@ -139,12 +139,12 @@ pub async fn hints(build: &Build) -> laravel::Result<Hints> {
     hints_of(build, None).await
 }
 
-/// [`hints`] for one snapshot of the build (by name and platform) only, as `get_snapshot` shows them: the same
+/// [`hints`] for one snapshot of the build only, as `get_snapshot` shows them: the same
 /// answer for it, reading its history alone.
 ///
 /// # Errors
 /// On a database error.
-pub async fn hints_of(build: &Build, only: Option<&(String, String)>) -> laravel::Result<Hints> {
+pub async fn hints_of(build: &Build, only: Option<&crate::models::Snapshot>) -> laravel::Result<Hints> {
     let (project_id, name, id, environment, commit) =
         (build.project_id, build.name.as_str(), build.id, build.environment.as_str(), build.commit_sha.as_str());
     let default_branch: String =
@@ -196,7 +196,8 @@ pub async fn hints_of(build: &Build, only: Option<&(String, String)>) -> laravel
         return Ok(Hints::default());
     }
     // The cap is the build's, so one snapshot's answer is the build page's.
-    let mine: HashSet<(String, String)> = mine.into_iter().filter(|k| only.is_none_or(|o| o == k)).collect();
+    let mine: HashSet<(String, String)> =
+        mine.into_iter().filter(|k| only.is_none_or(|o| o.name == k.0 && o.platform == k.1)).collect();
     let mut all: Vec<i64> = recent.iter().flatten().copied().chain(same_commit.iter().copied()).collect();
     all.push(id);
     all.sort_unstable();

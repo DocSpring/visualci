@@ -277,7 +277,7 @@ async fn same_as_earlier(app: Application) -> laravel::Result<()> {
         flaky::show(&hints, &s, &mut shown);
         let expected = if s.name == "web/switch" { json!({ "same_as_build": first.number }) } else { json!({}) };
         assert_eq!(shown, expected, "{}", s.name);
-        let one = flaky::hints_of(&pr, Some(&(s.name.clone(), s.platform.clone()))).await?;
+        let one = flaky::hints_of(&pr, Some(&s)).await?;
         let mut alone = json!({});
         flaky::show(&one, &s, &mut alone);
         assert_eq!(alone, expected, "{} alone", s.name);
