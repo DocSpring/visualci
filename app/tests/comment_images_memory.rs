@@ -110,4 +110,13 @@ fn a_tall_pages_comment_images_take_its_overlay_and_a_little_more() {
     let (p, made) = peak(1_440, 25_000, false);
     assert!(!made);
     assert!(p < 8 * MIB, "peak {} MiB", p / MIB);
+    // An overlay that isn't 8-bit RGBA (the head image standing in) counts its own bytes and its RGBA copy's: 16-bit
+    // grey at 1440 x 14,000 is 20 million pixels, but 6 bytes each
+    let grey = png(image::ImageBuffer::<image::Luma<u16>, Vec<u16>>::new(1_440, 14_000));
+    let before = LIVE.load(Ordering::SeqCst);
+    PEAK.store(before, Ordering::SeqCst);
+    let made = app::forge::comment_images::render(&grey, None, None, &[]);
+    let p = PEAK.load(Ordering::SeqCst) - before;
+    assert!(made.is_none());
+    assert!(p < 8 * MIB, "peak {} MiB", p / MIB);
 }

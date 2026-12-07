@@ -66,17 +66,31 @@ pub struct Images {
 
 /// The comment images for one changed page: its diff `overlay` (or the head image, when the overlay is gone), the
 /// `base` and `head` images, and the diff's `regions` (canvas pixels). `None` when the overlay doesn't decode or has
-/// more than [`MAX_PIXELS`].
+/// more than [`MAX_PIXELS`] (fewer for an overlay that isn't 8-bit RGBA).
 #[must_use]
 pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> Option<Images> {
     // The overlay is the one image decoded whole (only its window is scaled down, [`boxed`]); the before and after are
     // read a row at a time, for the rows they're needed in ([`Rows`]): a tall page's comment once decoded four
     // full-size images (VISUALCI-PROD-SERVER-6).
-    // A page past MAX_PIXELS has no comment images: its overlay alone would be most of a worker's memory
-    let (w, h) =
-        image::ImageReader::new(std::io::Cursor::new(overlay)).with_guessed_format().ok()?.into_dimensions().ok()?;
-    if u64::from(w) * u64::from(h) > MAX_PIXELS {
-        tracing::info!(width = w, height = h, "a page too big for comment images; the comment goes without them");
+    // A page past MAX_PIXELS has no comment images: its overlay alone would be most of a worker's memory. Counted in
+    // bytes, as 8-bit RGBA: an overlay in another colour depth (the head image standing in, 16-bit or without
+    // transparency) is held while its RGBA copy is made, so it counts both.
+    let ((w, h), color) = {
+        let decoder =
+            image::ImageReader::new(std::io::Cursor::new(overlay)).with_guessed_format().ok()?.into_decoder().ok()?;
+        (image::ImageDecoder::dimensions(&decoder), image::ImageDecoder::color_type(&decoder))
+    };
+    let per_pixel = match color {
+        image::ColorType::Rgba8 => 4,
+        other => u64::from(other.bytes_per_pixel()) + 4,
+    };
+    if u64::from(w) * u64::from(h) * per_pixel > MAX_PIXELS * 4 {
+        tracing::warn!(
+            width = w,
+            height = h,
+            ?color,
+            "a page too big for comment images; the comment goes without them"
+        );
         return None;
     }
     let mut overlay = visualci_core::image_hash::decode(overlay).ok()?;
