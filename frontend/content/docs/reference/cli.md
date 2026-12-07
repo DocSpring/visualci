@@ -123,7 +123,7 @@ It refuses to run without a `gallery` section in visualci.yml. It waits until th
 - `--upload` also sends visualci.yml's `uploads` after the command.
 - `--no-wait` finalizes without waiting for the result.
 - `--timeout` sets how long to wait, in seconds (default 900).
-- `--runs N` (2 to 5) runs the command N times and lists the snapshots that came out differently between runs, then sends the last run. It takes about N times as long. See `visualci stability`.
+- `--runs N` (2 to 5) runs the command N times and lists the snapshots that came out differently between runs, then sends the last run with those snapshots marked unstable (`unstable: "runs"` in `get_build`). It takes about N times as long. See `visualci stability`.
 
 It exits with the command's status when that failed. Otherwise, like `build finalize --wait`, it exits 0 when CI should pass, 1 when it shouldn't, 3 when the result didn't come in time, and 4 when the organization is out of credits.
 

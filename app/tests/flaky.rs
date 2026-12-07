@@ -58,10 +58,27 @@ async fn build(
     parents: &[&str],
     files: &[(&str, [u8; 3], u8)],
 ) -> Build {
-    build_for(app, token, branch, commit, parents, files, (branch != "main").then_some(1)).await
+    build_for(
+        app,
+        token,
+        branch,
+        commit,
+        parents,
+        files,
+        Sent { pr: (branch != "main").then_some(1), ..Sent::default() },
+    )
+    .await
 }
 
-/// [`build`], for pull request `pr` (`None`: a push build).
+/// How a build is sent: for pull request `pr` (`None`: a push build), with the snapshots named in `unstable` marked
+/// unstable as `visualci test --runs N` sends them.
+#[derive(Default)]
+struct Sent<'a> {
+    pr: Option<i32>,
+    unstable: &'a [&'a str],
+}
+
+/// [`build`], sent as [`Sent`] says.
 async fn build_for(
     app: &Application,
     token: &str,
@@ -69,8 +86,9 @@ async fn build_for(
     commit: &str,
     parents: &[&str],
     files: &[(&str, [u8; 3], u8)],
-    pr: Option<i32>,
+    sent: Sent<'_>,
 ) -> Build {
+    let Sent { pr, unstable } = sent;
     let auth = format!("Bearer {token}");
     let mut body = json!({ "commit": commit, "branch": branch, "parent_commits": parents });
     if branch != "main" {
@@ -89,6 +107,7 @@ async fn build_for(
         list.push(json!({
             "name": name, "kind": "image", "sha256": visualci_core::sha256_hex(&bytes), "size": bytes.len(),
             "content_type": "image/png", "fingerprint": visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+            "unstable": unstable.contains(name),
         }));
         bodies.push(bytes);
     }
@@ -467,8 +486,8 @@ async fn changeset_follower(app: Application) -> laravel::Result<()> {
     let main = build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/b", BLUE, 0)]).await;
     let project = app::models::Project::find(main.project_id).await?.unwrap();
     let files = [("web/a", RED, 0), ("web/b", GREEN, 0)];
-    let push = build_for(&app, &token, "feature", "f1", &["m1"], &files, None).await;
-    let pr = build_for(&app, &token, "feature", "f1", &["m1"], &files, Some(1)).await;
+    let push = build_for(&app, &token, "feature", "f1", &["m1"], &files, Sent::default()).await;
+    let pr = build_for(&app, &token, "feature", "f1", &["m1"], &files, Sent { pr: Some(1), ..Sent::default() }).await;
     assert_eq!(pr.covered_by_build_id, Some(push.id), "the pull request's build follows the push's");
     let entries = |suites: Vec<app::domain::changeset::Suite>| -> (i32, Option<i32>, Vec<String>) {
         let s = &suites[0];
@@ -489,5 +508,65 @@ async fn changeset_follower(app: Application) -> laravel::Result<()> {
     let (_, base, changes) = entries(changeset(&project, &Target::Pr(1)).await?);
     assert_eq!(base, Some(main.number), "still against main, not the approved push build");
     assert_eq!(changes, ["web/b changed approved"]);
+    Ok(())
+}
+
+/// A snapshot's `unstable` in a build's own rows (sc-10697).
+async fn unstable(build: &Build, name: &str) -> Option<String> {
+    let id = build.id;
+    db::query!("SELECT unstable FROM snapshots WHERE build_id = {id} AND name = {name}")
+        .scalar()
+        .await
+        .unwrap()
+        .flatten()
+}
+
+/// `visualci test --runs N` found a snapshot that came out differently between its runs, and says so as it sends it: it's
+/// marked `runs`, shown with the snapshot, and the build's conclusion is what the comparison made it.
+#[laravel::test]
+async fn a_snapshot_the_clis_runs_found_unstable_is_marked(app: Application) -> laravel::Result<()> {
+    Box::pin(marked_by_runs(app)).await
+}
+
+async fn marked_by_runs(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/b", BLUE, 0)]).await;
+    let files = [("web/a", GREEN, 0), ("web/b", BLUE, 0)];
+    let b =
+        build_for(&app, &token, "main", "m2", &["m1"], &files, Sent { unstable: &["web/a"], ..Sent::default() }).await;
+    assert_eq!(unstable(&b, "web/a").await.as_deref(), Some("runs"));
+    assert_eq!(unstable(&b, "web/b").await, None);
+    assert_eq!(b.conclusion.as_deref(), Some("changes"), "unstable never changes the conclusion");
+    let all = app::domain::snapshots::of_build(b.id).await?;
+    let hints = flaky::hints(&b).await?;
+    let mut shown = json!({});
+    flaky::show(&hints, all.iter().find(|s| s.name == "web/a").unwrap(), &mut shown);
+    assert_eq!(shown["unstable"], "runs");
+    Ok(())
+}
+
+/// A commit built twice whose screenshot came out the same as the baseline once and changed the other time: the
+/// snapshot is unstable in both builds. One that came out the same both times (a pixel apart counts as the same) isn't,
+/// and a snapshot the CLI already marked keeps its own reason.
+#[laravel::test]
+async fn a_rerun_with_other_content_marks_both_builds(app: Application) -> laravel::Result<()> {
+    Box::pin(marked_by_rerun(app)).await
+}
+
+async fn marked_by_rerun(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    let base = [("web/a", RED, 0), ("web/b", BLUE, 0), ("web/c", BLUE, 0)];
+    build(&app, &token, "main", "m1", &[], &base).await;
+    let first =
+        build(&app, &token, "main", "m2", &["m1"], &[("web/a", RED, 1), ("web/b", BLUE, 1), ("web/c", RED, 0)]).await;
+    assert_eq!(unstable(&first, "web/a").await, None, "one run says nothing");
+    let files = [("web/a", GREEN, 0), ("web/b", BLUE, 2), ("web/c", GREEN, 0)];
+    let again =
+        build_for(&app, &token, "main", "m2", &["m1"], &files, Sent { unstable: &["web/c"], ..Sent::default() }).await;
+    assert_eq!(unstable(&again, "web/a").await.as_deref(), Some("rerun"));
+    assert_eq!(unstable(&first, "web/a").await.as_deref(), Some("rerun"), "the earlier build is marked too");
+    assert_eq!((unstable(&first, "web/b").await, unstable(&again, "web/b").await), (None, None));
+    assert_eq!(unstable(&again, "web/c").await.as_deref(), Some("runs"), "the CLI's own finding stays");
+    assert_eq!(unstable(&first, "web/c").await.as_deref(), Some("rerun"));
     Ok(())
 }

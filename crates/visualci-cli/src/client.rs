@@ -464,7 +464,8 @@ impl Client {
         let mut uploaded = 0;
         let mut sent: HashSet<String> = HashSet::new();
         for chunk in snapshots.chunks(BATCH) {
-            let (params, files): (Vec<_>, Vec<_>) = registrations(chunk)?.into_iter().unzip();
+            let (mut params, files): (Vec<_>, Vec<_>) = registrations(chunk)?.into_iter().unzip();
+            crate::stability::mark_unstable(&mut params, chunk);
             let response =
                 self.post(&format!("/api/v1/builds/{build_id}/snapshots"), &json!({ "snapshots": params }))?;
             let results = response["snapshots"].as_array().cloned().unwrap_or_default();

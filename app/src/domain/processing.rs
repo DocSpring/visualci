@@ -1398,7 +1398,7 @@ async fn settle(
         groups::source_unchanged(&build).await?;
         // Changes this branch already approved in an earlier build, content for content (after a rebase).
         super::carried_approvals::apply(&build).await?;
-
+        super::unstable::mark_reruns(&build).await;
         let warnings = warnings.clone();
         update!(build { warnings }).await?;
         let build = boxed(|| conclude(build, default_branch, base_build_id, has_base, sent, hold)).await?;

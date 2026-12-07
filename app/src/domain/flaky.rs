@@ -233,10 +233,13 @@ pub async fn hints_of(build: &Build, only: Option<&crate::models::Snapshot>) -> 
     Ok(Hints { flaky, same_as })
 }
 
-/// Add a snapshot's hints to its JSON as the build page and the MCP tools show them: `flaky: true`, or
-/// `same_as_build` with the number of the earlier build whose content it came back to. Only a change gets either: an
-/// unchanged snapshot has nothing to review.
+/// Add a snapshot's hints to its JSON as the build page and the MCP tools show them: `unstable` (`runs` or `rerun`)
+/// when its content differed between runs at the same commit ([`super::unstable`]), whatever its state; and for a change
+/// only, `flaky: true`, or `same_as_build` with the number of the earlier build whose content it came back to.
 pub fn show(hints: &Hints, s: &crate::models::Snapshot, into: &mut serde_json::Value) {
+    if let Some(unstable) = &s.unstable {
+        into["unstable"] = unstable.as_str().into();
+    }
     if !super::snapshots::is_change(s) {
         return;
     }
