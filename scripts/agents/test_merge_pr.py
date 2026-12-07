@@ -14,7 +14,8 @@ import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "merge-pr.sh")
 PR = "7"
-# How long a holder may take to say it holds the PR before the test calls it hung: slow CI runners need more than a
+# How long a holder may take to say it holds the PR (or a run of the script to finish, which runs the same cargo
+# check) before the test calls it hung: slow CI runners need more than a
 # laptop, so this is generous; the wait ends as soon as the line or an exit comes.
 HOLDER_HANG_SECONDS = 180
 
@@ -101,7 +102,8 @@ class HoldingAPullRequest(unittest.TestCase):
 
     def run_script(self, *args):
         return subprocess.run(
-            [SCRIPT, PR, *args], cwd=self.work, env=self.env, capture_output=True, text=True, timeout=60
+            [SCRIPT, PR, *args], cwd=self.work, env=self.env, capture_output=True, text=True,
+            timeout=HOLDER_HANG_SECONDS,
         )
 
     def start_holder(self):
