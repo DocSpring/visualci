@@ -155,9 +155,18 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   merging. A migration on main is never edited either (deployed databases won't run it again): fix it with a new one.
   scripts/ci/check_migrations.sh checks all of this in CI's `migrations` job.
 - **New migrations are linted by Squawk** (`.squawk.toml`, `scripts/ci/squawk_migrations.sh`, in the hook and the
-  `migrations` job): start each with `SET LOCAL lock_timeout = '5s';`, and add a foreign key to an existing table
-  `NOT VALID`, then `VALIDATE` it in a later migration. Silence a finding only with `-- squawk-ignore <rule>` above the
-  statement, listed with its reason in `scripts/ci/suppressions.txt`.
+  `migrations` job; both skip migrations already on main, `--all-files` too). Keep the SQL in string literals (a raw
+  string, a const or straight in `tx.query(...)`), never a `format!`, so the script can read it. Start each with
+  `SET LOCAL lock_timeout = '5s';`, and add a foreign key to an existing table `NOT VALID`, then `VALIDATE` it in a
+  later migration. Silence a finding only with `-- squawk-ignore <rule>` above the statement, listed with its reason in
+  `scripts/ci/suppressions.txt`.
+- **An index on a big existing table** needs `CREATE INDEX CONCURRENTLY`, which can't run in a transaction: write that
+  migration as `migrate(db: &AnyConnection)`, one statement per query (`2026_12_16_010001_render_queue_index.rs`
+  shows the form). Squawk lints it without assuming a transaction, so `CONCURRENTLY` passes. Outside a transaction
+  `SET LOCAL lock_timeout` does nothing, and each query may run on a different pooled connection, so there is no lock
+  timeout. Keep to statements that take only `SHARE UPDATE EXCLUSIVE` (`CREATE`/`DROP INDEX CONCURRENTLY`,
+  `VALIDATE CONSTRAINT`: reads and writes go on), and make each one safe to run again (`IF [NOT] EXISTS`). Then
+  silence `require-lock-timeout` and `prefer-robust-stmts` ("missing transaction") with listed ignores that say so.
 - The server connects with sqlx's prepared-statement cache off (`config::without_statement_cache`): a migration that
   adds a column makes Postgres refuse an old pod's cached `SELECT table.*` ("cached plan must not change result type").
   Keep it off. `tests/rollouts.rs` fails if it comes back on. (4 Dec 2026, #178's rollout.)
