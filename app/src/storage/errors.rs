@@ -20,7 +20,7 @@ impl std::fmt::Display for StoreUnavailable {
 
 impl std::error::Error for StoreUnavailable {}
 
-pub(super) fn unavailable(message: impl Into<String>) -> laravel::Error {
+pub(crate) fn unavailable(message: impl Into<String>) -> laravel::Error {
     laravel::Error::from(StoreUnavailable(message.into()))
 }
 

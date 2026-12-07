@@ -3,9 +3,9 @@
 //! it (`domain::renders::finish`). Queued by the report, and again by the renders sweep for a render `verifying` that no
 //! run is working on (`renders::VERIFY_RECHECK_SECONDS`): a lost job, or one an old worker refused during a deploy
 //! ("no job named renders.finish" in failed jobs; the sweep queues it again within about two minutes). A run holds the
-//! render while it works (`finishing_until`), so two runs never check it at once. A check that keeps failing fails the render on its
-//! last try, unless the database or the blob store is out of reach: that render stays verifying, and the sweep fails it
-//! only once it still can't be checked an hour after its report.
+//! render while it works (`finishing_until`), so two runs never check it at once. A check that keeps failing fails the
+//! render on its last try, unless the database or the blob store is out of reach: that render stays verifying, and the
+//! sweep fails it only once it still can't be checked an hour after its report.
 
 use laravel::queue::{Attempt, Queueable, job};
 

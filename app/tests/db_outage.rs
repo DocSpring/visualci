@@ -260,13 +260,32 @@ async fn a_store_failing_mid_run_leaves_the_build_to_run_again(app: Application)
         .expect("the build");
     let version = app::http::api::builds::renderer_version();
 
-    // Every read of the store fails, after its tries: the run stops for the queue, and nothing is failed
-    let stopped = processing::run(build.id, &failing_store(), &version).await;
-    let error = stopped.expect_err("the run stops for the queue to try again");
-    assert!(outage::store_unavailable(&error), "{error:#}");
-    let after = Build::find_or_fail(build.id).await?;
-    assert_eq!(after.state, "processing", "the build isn't failed: {:?}", after.error);
-    assert_eq!(count(build.id, "failed").await?, 0, "no snapshot is failed for the store's outage");
+    // Uploads already confirmed (a bundle's, or a run before the outage), so the run gets past checking them and reads
+    // the images themselves: their sizes, and (sent without one) their pixel fingerprints.
+    let build_id = build.id;
+    db::query!(
+        "UPDATE blobs SET uploaded_at = now(), width = NULL, height = NULL \
+         WHERE sha256 IN (SELECT source_blob FROM snapshots WHERE build_id = {build_id})"
+    )
+    .update()
+    .await?;
+    let sent: Vec<(i64, String)> =
+        db::query!("SELECT id, source_fingerprint FROM snapshots WHERE build_id = {build_id}").select_as().await?;
+    db::query!("UPDATE snapshots SET source_fingerprint = '' WHERE build_id = {build_id}").update().await?;
+
+    // Every read of the store fails, after its tries: the run stops for the queue, and nothing is failed. First at the
+    // fingerprints, then (fingerprints sent) at the sizes read before comparing.
+    for step in ["fingerprints", "sizes"] {
+        let stopped = processing::run(build.id, &failing_store(), &version).await;
+        let error = stopped.expect_err("the run stops for the queue to try again");
+        assert!(outage::store_unavailable(&error), "{step}: {error:#}");
+        let after = Build::find_or_fail(build.id).await?;
+        assert_eq!(after.state, "processing", "{step}: the build isn't failed: {:?}", after.error);
+        assert_eq!(count(build.id, "failed").await?, 0, "{step}: no snapshot is failed for the store's outage");
+        for (id, fingerprint) in &sent {
+            db::query!("UPDATE snapshots SET source_fingerprint = {fingerprint} WHERE id = {id}").update().await?;
+        }
+    }
     drop(jobs);
 
     // The store is back: the next try compares every snapshot

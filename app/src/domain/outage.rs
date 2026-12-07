@@ -2,8 +2,9 @@
 //! the work was wrong: a connection refused, dropped or timed out, or Postgres shutting down or starting up (a restart
 //! or a failover). Work that meets one is tried again rather than recorded as failed: a build's run goes back to the
 //! queue with its snapshots as they were (`processing`, which clears its run's mark once the database is back:
-//! [`when_back`]), and a render's check is left for the renders sweep (`jobs::finish_render`). Postgres's planned restart (6 Dec 2026, 21:22 to 21:24) failed four
-//! of a build's comparisons for good, saying "couldn't connect to database".
+//! [`when_back`]), and a render's check is left for the renders sweep (`jobs::finish_render`). Postgres's planned
+//! restart (6 Dec 2026, 21:22 to 21:24) failed four of a build's comparisons for good, saying "couldn't connect to
+//! database".
 
 use laravel::db::sqlx::Error as Sqlx;
 
