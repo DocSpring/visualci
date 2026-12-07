@@ -15,7 +15,7 @@
 
 ARG DEBIAN_SNAPSHOT=20261204T051600Z
 
-FROM rust:1.99.1-trixie AS build
+FROM rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p visualci-renderer
@@ -30,7 +30,7 @@ COPY --from=build /src/target/release/visualci-renderer /visualci-renderer
 # compiled against them with the JDK of the same Debian release as the runtime's JRE. Each jar comes from Maven Central,
 # or from Google's mirror of it when Maven Central refuses (it answers 429 to busy CI runners): the pinned SHA-256 makes
 # both sources the same bytes. curl retries each source with backoff, honouring Retry-After.
-FROM debian:trixie-slim AS pdfbox
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS pdfbox
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG PDFBOX_VERSION=3.0.8
 ARG PDFBOX_SHA256=f6b3a80c39747ff0ef5d06708bc03882152403de58dbef4a1fbffbee568eceb1
@@ -80,7 +80,7 @@ COPY docker/renderer/VisualciRender.java /tmp/render/
 RUN javac --release 21 -Xlint:all -Werror -cp pdfbox-app.jar -d /tmp/render/classes /tmp/render/VisualciRender.java \
  && jar --create --date=2026-12-04T00:00:00Z --file libs/visualci-render.jar -C /tmp/render/classes .
 
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG DEBIAN_SNAPSHOT
 RUN printf '%s\n' \
       'Types: deb' "URIs: http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}" 'Suites: trixie trixie-updates' \

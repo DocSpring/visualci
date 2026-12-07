@@ -6,12 +6,13 @@
 # To add or bump one: change its line here (`crane digest --platform linux/amd64 <image>`), merge, and once the
 # workflow has run on main, use the new digest in CI. The same format in every repo: <org>/<repo>/mirror/<name>.
 # amd64 only: a job on an arm64 runner (vars.CI_RUNNER) or building for linux/arm64 needs a platform column first.
+# The Dockerfiles' base images aren't listed here: their FROM lines pin them (tag@multi-platform digest, updated by
+# Renovate), and this workflow copies those too (scripts/ci/base_images.sh). The rust image is listed for the
+# workflows' container: it must be the same image as the Dockerfiles' rust FROM, which the images job checks.
 # <name:tag>                     <source>@<linux/amd64 manifest digest>
 postgres:17                      docker.io/library/postgres@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7
 rustfs:1.0.6                     docker.io/rustfs/rustfs@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
 rust:1.99.1-trixie               docker.io/library/rust@sha256:3ddd9771c00ed2c214d75ba497ad28691ebeaf2279476068dd191cf39b4be033
-node:24-trixie-slim              docker.io/library/node@sha256:efb444a6c8b45a1ebdd70974912147dc2be917714174f52334e236aa23c0e3a6
-debian:trixie-slim               docker.io/library/debian@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
 aws-cli:2.17.0                   docker.io/amazon/aws-cli@sha256:7b7edf789765c22d75e61ad6f307c06950e15357b79ea1749104641ce3a11fec
 buildkit:buildx-stable-1         docker.io/moby/buildkit@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12
 caddy:2.11.9                     docker.io/library/caddy@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424

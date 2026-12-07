@@ -18,9 +18,18 @@
   ],
   "packageRules": [
     {
-      "description": "Base images: CI builds from the digest-pinned linux/amd64 copies in .github/mirror.txt (build-contexts), not from the FROM tags, so a tag bump alone changes nothing CI builds. Bump an image in mirror.txt by hand (its header says how).",
+      "description": "Base images: each Dockerfile's FROM pins <image>:<tag>@<multi-platform digest>, the one place it's written. CI builds from its linux/amd64 copy in the mirror (scripts/ci/base_images.sh; mirror.yml copies it once the bump reaches main, and until then CI builds from Docker Hub at the same digest). The rust image is bumped by hand with the Rust toolchain (below).",
       "matchManagers": [
-        "dockerfile",
+        "dockerfile"
+      ],
+      "matchDepNames": [
+        "rust"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "No docker-compose files are deployed.",
+      "matchManagers": [
         "docker-compose"
       ],
       "enabled": false
@@ -90,6 +99,20 @@
         "patch",
         "pin",
         "digest"
+      ]
+    },
+    {
+      "description": "The renderer's base images rebuild the renderer, which can move pixels in every customer's diffs: listed on the dependency dashboard, a PR only when someone ticks it there. After the weekly group (above), so this group name wins.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchFileNames": [
+        "docker/renderer.Dockerfile"
+      ],
+      "groupName": "renderer base images",
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": [
+        "This rebuilds the renderer. Review this PR's VisualCI build and the renderer fixtures for moved pixels before merging."
       ]
     }
   ],

@@ -8,7 +8,7 @@ name: Mirror base images
 on:
   push:
     branches: [main]
-    paths: [.github/mirror.txt, .github/workflows/mirror.yml]
+    paths: [.github/mirror.txt, .github/workflows/mirror.yml, docker/*.Dockerfile, scripts/ci/base_images.sh]
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
@@ -61,6 +61,29 @@ jobs:
             got=$(crane digest "$dest" 2>/dev/null || true)
             if [ "$got" = "$want" ]; then echo "copied: $dest@$want"; else echo "::error::$dest is ${got:-missing}, want $want"; status=1; fi
           done < .github/mirror.txt
+          # The Dockerfiles' base images (scripts/ci/base_images.sh): FROM pins the multi-platform index, and the copy
+          # is its linux/amd64 image, tagged <image>:<tag>--<first 16 hex of the index digest>, which CI looks up.
+          while read -r ref; do
+            name=${ref%%@*} index=${ref#*@sha256:}
+            image=${name%%:*}
+            library=$image
+            [[ "$image" == */* ]] || library=library/$image
+            source=docker.io/$library@sha256:$index
+            dest=ghcr.io/$repo/mirror/$name--${index:0:16}
+            want=
+            for attempt in 1 2 3 4 5; do
+              want=$(crane digest --platform linux/amd64 "$source") && break
+              [ "$attempt" = 5 ] || sleep $((attempt * 20))
+            done
+            if [ -z "$want" ]; then echo "::error::couldn't read $source's linux/amd64 digest"; status=1; continue; fi
+            if [ "$(crane digest "$dest" 2>/dev/null)" = "$want" ]; then echo "up to date: $dest"; continue; fi
+            for attempt in 1 2 3 4 5; do
+              crane copy --platform linux/amd64 "$source" "$dest" && break
+              [ "$attempt" = 5 ] || { echo "attempt $attempt failed; retrying in $((attempt * 20)) s"; sleep $((attempt * 20)); }
+            done
+            got=$(crane digest "$dest" 2>/dev/null || true)
+            if [ "$got" = "$want" ]; then echo "copied: $dest@$want"; else echo "::error::$dest is ${got:-missing}, want $want"; status=1; fi
+          done < <(scripts/ci/base_images.sh refs)
           exit $status
       # Copies take storage (billed when private): a copy that's neither listed nor pinned anywhere in this checkout's
       # workflows or scripts goes once it's a week old (pinned ones stay, so a bump never breaks main's CI before it
@@ -78,6 +101,13 @@ jobs:
             case "$name" in ''|\#*) continue ;; esac
             wanted[${name%%:*}]+=" ${source##*@}"
           done < .github/mirror.txt
+          # The Dockerfiles' base images: their copies' digests, read from the tags the copy step wrote.
+          while read -r ref; do
+            name=${ref%%@*} index=${ref#*@sha256:}
+            if digest=$(crane digest "ghcr.io/${GITHUB_REPOSITORY,,}/mirror/$name--${index:0:16}" 2>/dev/null); then
+              wanted[${name%%:*}]+=" $digest"
+            fi
+          done < <(scripts/ci/base_images.sh refs)
           while IFS=@ read -r image digest; do
             wanted[${image%%:*}]+=" $digest"
           done < <(grep -rshoE "$repo_name/mirror/[a-z0-9._-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}" .github scripts docker |
