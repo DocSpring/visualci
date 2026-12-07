@@ -203,6 +203,7 @@ impl Client {
         let token = token
             .or_else(|| std::env::var("VISUALCI_TOKEN").ok().filter(|t| !t.is_empty()))
             .or_else(|| crate::credentials::load(&api_url))
+            .or_else(|| crate::stability::capture_dir().map(|_| String::new()))
             .context("set VISUALCI_TOKEN (a project token, vci_...), pass --token, or run `visualci login`")?;
         let project = project
             .or_else(|| std::env::var("VISUALCI_PROJECT").ok().filter(|p| !p.is_empty()))
@@ -455,6 +456,11 @@ impl Client {
     /// 429, and the upload failed).
     pub fn add_snapshots(&self, build_id: &str, snapshots: &[Snapshot]) -> Result<(usize, usize)> {
         let snapshots = &empty_as_failed(snapshots);
+        // A run of `--runs` keeps them for comparing, and the last run's are sent after (sc-10697)
+        if let Some(dir) = crate::stability::capture_dir() {
+            crate::stability::capture(&dir, snapshots)?;
+            return Ok((snapshots.len(), 0));
+        }
         let mut uploaded = 0;
         let mut sent: HashSet<String> = HashSet::new();
         for chunk in snapshots.chunks(BATCH) {

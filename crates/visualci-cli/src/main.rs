@@ -5,6 +5,7 @@ mod ci;
 mod client;
 mod config_file;
 mod credentials;
+mod stability;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -238,8 +239,33 @@ enum Command {
         /// Seconds to wait for the result.
         #[arg(long, default_value_t = 900)]
         timeout: u64,
+        /// Run the tests this many times (2 to 5) and list the snapshots that came out differently between runs; the
+        /// last run is sent. It takes that many times as long.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(2..=i64::from(stability::MAX_RUNS)))]
+        runs: Option<u32>,
         #[command(flatten)]
         options: BuildOptions,
+        #[command(flatten)]
+        snapshot: SnapshotOptions,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// Run a test command more than once and list the snapshots that come out differently between runs, sending
+    /// nothing: images compared by their pixels, PDFs by what they draw, text after its ignore rules. Each run starts
+    /// from an empty output folder. Exits 1 when any snapshot differs, else with the command's status.
+    ///
+    ///   visualci stability -- npx playwright test
+    ///   visualci stability --runs 3 --upload -- npm test
+    Stability {
+        /// The test command and its arguments, after `--`.
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true, value_name = "COMMAND")]
+        command: Vec<String>,
+        /// How many runs, 2 to 5.
+        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(2..=i64::from(stability::MAX_RUNS)))]
+        runs: u32,
+        /// Also compare visualci.yml's `uploads` (for test runners that write snapshot files).
+        #[arg(long)]
+        upload: bool,
         #[command(flatten)]
         snapshot: SnapshotOptions,
         #[command(flatten)]
@@ -860,7 +886,15 @@ fn run() -> Result<()> {
             let (_, uploaded) = client.add_snapshots(&build_id(build)?, &[s])?;
             eprintln!("1 snapshot, {uploaded} uploaded");
         }
-        Command::Test { command, upload, no_wait, timeout, mut options, snapshot, connection } => {
+        Command::Stability { command, runs, upload, snapshot, connection } => {
+            let uploads = || configured_uploads(&snapshot);
+            let uploads: Option<&dyn Fn() -> Result<Vec<Snapshot>>> = upload.then_some(&uploads);
+            let run = |dir: &std::path::Path| run_tests(&command, "stability", "local", &connection, Some(dir));
+            let done = stability::run_all(runs, run, uploads)?;
+            stability::report(runs, &done);
+            std::process::exit(if done.unstable.is_empty() { done.status } else { 1 });
+        }
+        Command::Test { command, upload, no_wait, timeout, runs, mut options, snapshot, connection } => {
             let client =
                 Client::from_env(connection.api_url.clone(), connection.token.clone(), connection.project.clone())?;
             // A local run usually runs some of the tests: what it didn't send isn't removed.
@@ -873,11 +907,28 @@ fn run() -> Result<()> {
                 eprintln!("visualci: {message}");
             }
             let (status, mut build) = closing_on_error(&client, &build.id, || {
+                let mode = if local { "local" } else { "ci" };
                 let status = {
                     let _alive = KeepAlive::start(&client, &build.id);
-                    run_tests(&command, &build.id, if local { "local" } else { "ci" }, &connection)?
+                    match runs {
+                        None => run_tests(&command, &build.id, mode, &connection, None)?,
+                        // Every run captured, compared, and the last one sent (sc-10697)
+                        Some(runs) => {
+                            let uploads = || configured_uploads(&snapshot);
+                            let uploads: Option<&dyn Fn() -> Result<Vec<Snapshot>>> = upload.then_some(&uploads);
+                            let run =
+                                |dir: &std::path::Path| run_tests(&command, &build.id, mode, &connection, Some(dir));
+                            let done = stability::run_all(runs, run, uploads)?;
+                            stability::report(runs, &done);
+                            client::check_unique(&done.last)?;
+                            if !done.last.is_empty() {
+                                send_snapshots(&client, &build.id, &done.last)?;
+                            }
+                            done.status
+                        }
+                    }
                 };
-                if upload {
+                if upload && runs.is_none() {
                     let snapshots = configured_uploads(&snapshot)?;
                     client::check_unique(&snapshots)?;
                     if !snapshots.is_empty() {
@@ -1074,12 +1125,23 @@ fn without_query_strings(message: &str) -> String {
 
 /// Run the test command with VISUALCI_BUILD_ID and VISUALCI_MODE (`local` or `ci`, as the build was created: test
 /// helpers fail a test on its changes in a local run, and leave them to review in CI) in its environment, with the
-/// connection's options when given on the command line, and return its exit status: its code, or 128 + the signal that ended it. While it runs this process
+/// connection's options when given on the command line (and, for a run of `--runs`, the folder it captures into),
+/// and return its exit status: its code, or 128 + the signal that ended it. While it runs this process
 /// ignores Ctrl-C (the command, in the same process group, still gets it), so an interrupted run is still finalized.
-fn run_tests(command: &[String], build_id: &str, mode: &str, connection: &Connection) -> Result<i32> {
+fn run_tests(
+    command: &[String],
+    build_id: &str,
+    mode: &str,
+    connection: &Connection,
+    capture: Option<&std::path::Path>,
+) -> Result<i32> {
     let (program, args) = command.split_first().context("give the test command after --")?;
     let mut child = std::process::Command::new(program);
     child.args(args).env("VISUALCI_BUILD_ID", build_id).env("VISUALCI_MODE", mode);
+    // A run of `--runs`: its snapshots go to its own folder, not the build (`stability`)
+    if let Some(dir) = capture {
+        child.env(stability::CAPTURE_ENV, dir);
+    }
     if let Some(url) = &connection.api_url {
         child.env("VISUALCI_API_URL", url);
     }
@@ -1702,187 +1764,5 @@ fn truncate_bytes(text: &str, max: usize) -> &str {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    fn snapshot(name: &str, content: &[u8]) -> crate::Snapshot {
-        crate::Snapshot {
-            name: name.to_string(),
-            platform: "laptop".to_string(),
-            path: format!("screenshots/{name}.png").into(),
-            threshold: None,
-            engine: None,
-            format: None,
-            content: Some(content.to_vec()),
-            ignore: None,
-            error: None,
-            kind: None,
-        }
-    }
-
-    #[test]
-    fn a_folder_outside_git_publishes_to_the_default_branch_under_its_files_hash() {
-        let outside = || json!({ "commit": "unknown", "branch": "unknown" });
-        let (a, b) = (snapshot("billing/1440-light", b"one"), snapshot("billing/1440-dark", b"two"));
-        let mut first = outside();
-        super::outside_git(&mut first, &[a.clone(), b.clone()]).unwrap();
-        // The server takes an empty branch as the project's default branch.
-        assert_eq!(first["branch"], "");
-        assert_eq!(first["source"], "folder");
-        let commit = first["commit"].as_str().unwrap();
-        assert_eq!(commit.len(), 40);
-        assert!(commit.chars().all(|c| c.is_ascii_hexdigit()));
-        // The same files in any order are the same commit; other content is another.
-        let mut again = outside();
-        super::outside_git(&mut again, &[b.clone(), a.clone()]).unwrap();
-        assert_eq!(again["commit"], first["commit"]);
-        let mut changed = outside();
-        super::outside_git(&mut changed, &[a, snapshot("billing/1440-dark", b"three")]).unwrap();
-        assert_ne!(changed["commit"], first["commit"]);
-        // Inside git (or with VISUALCI_BRANCH and VISUALCI_COMMIT), nothing changes.
-        let mut git = json!({ "commit": "abc123", "branch": "main" });
-        super::outside_git(&mut git, &[]).unwrap();
-        assert_eq!(git, json!({ "commit": "abc123", "branch": "main" }));
-    }
-
-    #[test]
-    fn an_abort_message_keeps_no_query_strings() {
-        assert_eq!(
-            super::without_query_strings(
-                "uploading page 3: error sending request for url (https://r2.example.com/b/x.png?X-Amz-Signature=abc&y=1): timed out"
-            ),
-            "uploading page 3: error sending request for url (https://r2.example.com/b/x.png?…): timed out"
-        );
-        assert_eq!(super::without_query_strings("no url here"), "no url here");
-        assert_eq!(super::without_query_strings("see https://visualci.com/docs#x"), "see https://visualci.com/docs#…");
-        assert_eq!(super::without_query_strings("at http://h/p ok"), "at http://h/p ok");
-    }
-
-    #[test]
-    fn a_download_summary_counts_snapshots_by_state() {
-        let download =
-            json!({"bytes": 4_200_000, "summary": {"snapshots": 12, "by_state": {"added": 2, "changed": 10}}});
-        assert_eq!(
-            download_summary(&download, Path::new("visualci-build-7"), 37),
-            "12 snapshots (2 added, 10 changed), 37 files, 4.2 MB compressed, into visualci-build-7/ (manifest.json \
-             lists them)"
-        );
-    }
-
-    #[test]
-    fn publish_sends_to_the_gallerys_environment_else_ci() {
-        use visualci_core::config::Config;
-        assert_eq!(publish_environment(None), "ci");
-        let plain = Config::from_json(&serde_json::json!({ "project": "acme/web" })).unwrap();
-        assert_eq!(publish_environment(Some(&plain)), "ci");
-        let laptop = Config::from_json(&serde_json::json!({ "gallery": {
-            "environment": "laptop", "groups": [{ "name": "Web", "include": ["web/**"] }],
-        } }))
-        .unwrap();
-        assert_eq!(publish_environment(Some(&laptop)), "laptop");
-    }
-    use super::*;
-
-    #[test]
-    fn a_manifest_entry_with_an_error_and_no_path_is_a_failure() {
-        let dir = std::env::temp_dir().join(format!("visualci-manifest-fail-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let manifest = dir.join("manifest.jsonl");
-        std::fs::write(
-            &manifest,
-            "{\"name\": \"invoices/acme\", \"path\": \"acme.pdf\"}\n{\"name\": \"invoices/globex\", \"error\": \"boom\", \"kind\": \"document\"}\n",
-        )
-        .unwrap();
-        let snapshots = read_manifest(&manifest).unwrap();
-        assert_eq!(snapshots[0].error, None);
-        assert_eq!(snapshots[0].path, PathBuf::from("acme.pdf"));
-        assert_eq!((snapshots[1].error.as_deref(), snapshots[1].kind.as_deref()), (Some("boom"), Some("document")));
-
-        std::fs::write(&manifest, "{\"name\": \"a\", \"path\": \"a.pdf\", \"error\": \"boom\"}\n").unwrap();
-        assert!(format!("{:#}", read_manifest(&manifest).unwrap_err()).contains("not both"));
-        std::fs::write(&manifest, "{\"name\": \"a\"}\n").unwrap();
-        assert!(format!("{:#}", read_manifest(&manifest).unwrap_err()).contains("give the file's path"));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_long_message_is_cut_at_a_character() {
-        assert_eq!(truncate_bytes("héllo", 2), "h");
-        assert_eq!(truncate_bytes("héllo", 3), "hé");
-        assert_eq!(truncate_bytes("hi", 10), "hi");
-    }
-
-    #[test]
-    fn names_saved_images_by_their_label() {
-        assert_eq!(
-            image_file_name(2, "Page 2 (changed), diff, cropped to the changes:", "png"),
-            "02-page-2-changed-diff-cropped-to-the-changes.png"
-        );
-        assert_eq!(image_file_name(1, "", "jpg"), "01.jpg");
-        assert_eq!(image_file_name(3, &"x".repeat(200), "png"), "03.png");
-    }
-
-    #[test]
-    fn saves_a_results_images_in_order() {
-        use base64::Engine as _;
-        let dir = std::env::temp_dir().join(format!("visualci-cli-test-{}", std::process::id()));
-        let png = base64::engine::general_purpose::STANDARD.encode(b"png bytes");
-        let result = json!({ "content": [
-            { "type": "text", "text": "{\"name\": \"receipt.pdf\"}" },
-            { "type": "text", "text": "Page 1 (changed), base:" },
-            { "type": "image", "data": png, "mimeType": "image/png" },
-            { "type": "text", "text": "Page 1 (changed), head:" },
-            { "type": "image", "data": png, "mimeType": "image/jpeg" },
-        ] });
-        let paths = save_tool_images(&result, &dir).unwrap();
-        let names: Vec<_> = paths.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["01-page-1-changed-base.png", "02-page-1-changed-head.jpg"]);
-        assert_eq!(std::fs::read(&paths[0]).unwrap(), b"png bytes");
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn indents_json_text() {
-        assert_eq!(readable(r#"{"a":1}"#), "{\n  \"a\": 1\n}");
-        assert_eq!(readable("Page 1 (changed), base:"), "Page 1 (changed), base:");
-    }
-
-    fn build(passed: Option<bool>, blocked: bool) -> client::Build {
-        serde_json::from_value(json!({
-            "id": "b", "number": 1, "project": "acme/web", "state": "completed", "review_state": "none",
-            "conclusion": null, "ci_mode": "review", "passed": passed, "stats": {}, "error": null, "url": "u",
-            "blocked": if blocked { json!({ "message": "Out of credits", "resolved": false }) } else { json!(null) },
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn test_exits_with_the_commands_failure_first() {
-        assert_eq!(test_exit_code(101, &build(Some(true), false), false), 101);
-        assert_eq!(test_exit_code(0, &build(Some(true), false), false), 0);
-        assert_eq!(test_exit_code(0, &build(Some(false), false), false), 1);
-        assert_eq!(test_exit_code(0, &build(None, false), false), 3);
-        assert_eq!(test_exit_code(0, &build(None, false), true), 0);
-        assert_eq!(test_exit_code(0, &build(Some(true), true), false), BLOCKED);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn runs_the_test_command_with_the_build() {
-        let connection = Connection { api_url: None, token: None, project: Some("acme/web".into()) };
-        let sh = |script: &str| vec!["sh".to_string(), "-c".to_string(), script.to_string()];
-        let ok =
-            r#"[ "$VISUALCI_BUILD_ID" = b-1 ] && [ "$VISUALCI_MODE" = local ] && [ "$VISUALCI_PROJECT" = acme/web ]"#;
-        assert_eq!(run_tests(&sh(ok), "b-1", "local", &connection).unwrap(), 0);
-        assert_eq!(run_tests(&sh(r#"[ "$VISUALCI_MODE" = ci ]"#), "b-1", "ci", &connection).unwrap(), 0);
-        assert_eq!(run_tests(&sh("exit 7"), "b-1", "local", &connection).unwrap(), 7);
-        // Interrupted: 128 + SIGINT, and this process is still here to finalize. The command itself still stops on
-        // Ctrl-C (an ignored SIGINT would leave it running).
-        assert_eq!(run_tests(&sh("kill -INT $$; sleep 5"), "b-1", "local", &connection).unwrap(), 130);
-    }
-
-    #[test]
-    fn leaves_out_null_arguments() {
-        assert_eq!(without_nulls(json!({ "build": "12", "only": null })), json!({ "build": "12" }));
-    }
-}
+#[path = "main_tests.rs"]
+mod tests;
