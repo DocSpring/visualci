@@ -146,3 +146,46 @@ fn each_run_starts_from_an_empty_output_folder_and_the_last_is_kept() {
     std::fs::remove_dir_all(&dir).unwrap();
     std::fs::remove_dir_all(&done.dir).unwrap();
 }
+
+#[test]
+fn uploaded_images_go_by_pixels_from_a_folder_the_tests_make() {
+    use image::codecs::png::CompressionType::{Best, Fast};
+    let dir = folder("images");
+    let out = dir.join("shots");
+    let count = std::cell::Cell::new(0);
+    let run = |capture: &Path| {
+        count.set(count.get() + 1);
+        std::fs::create_dir_all(&out)?;
+        // The same pixels, written differently every run; sent through the CLI and listed in uploads both
+        let bytes = png([200, 10, 10], if count.get() % 2 == 1 { Fast } else { Best });
+        std::fs::write(out.join("home.png"), &bytes)?;
+        crate::stability::capture(capture, &[snapshot("home", out.join("home.png"))])?;
+        Ok(0)
+    };
+    let uploads = || -> Result<Vec<Snapshot>> {
+        // Like client::collect: a folder that isn't there yet is listed as itself
+        if !out.exists() {
+            return Ok(vec![snapshot("shots", out.clone())]);
+        }
+        Ok(vec![snapshot("home", out.join("home.png"))])
+    };
+    let done = run_all(3, run, Some(&uploads)).unwrap();
+    assert!(done.unstable.is_empty(), "{:?}", done.unstable);
+    assert_eq!(done.last.len(), 1, "sent once, though both the CLI and uploads had it");
+    let first = captured(&done.dir.join("run-1")).unwrap();
+    assert_eq!(client::classify(&first[0].path, &std::fs::read(&first[0].path).unwrap()).unwrap().0, "image");
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&done.dir).unwrap();
+}
+
+#[test]
+fn a_run_ended_by_a_signal_stops_the_rest() {
+    let count = std::cell::Cell::new(0);
+    let run = |_: &Path| {
+        count.set(count.get() + 1);
+        Ok(130)
+    };
+    let err = run_all(3, run, None).err().unwrap();
+    assert_eq!(count.get(), 1);
+    assert!(err.to_string().contains("was stopped (exit 130)"), "{err}");
+}

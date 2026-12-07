@@ -61,7 +61,11 @@ pub fn capture(dir: &Path, snapshots: &[Snapshot]) -> Result<()> {
                 Some(c) => c.clone(),
                 None => std::fs::read(&s.path).with_context(|| format!("reading {}", s.path.display()))?,
             };
-            let copy = files.join(visualci_core::sha256_hex(&bytes));
+            // The extension stays: a file's kind and text format go by it, as when it's sent
+            let mut copy = files.join(visualci_core::sha256_hex(&bytes));
+            if let Some(ext) = s.path.extension().filter(|_| s.content.is_none()) {
+                copy.set_extension(ext);
+            }
             if !copy.exists() {
                 std::fs::write(&copy, &bytes).with_context(|| format!("writing {}", copy.display()))?;
             }
@@ -206,12 +210,20 @@ pub fn run_all(
     run: impl Fn(&Path) -> Result<i32>,
     uploads: Option<&dyn Fn() -> Result<Vec<Snapshot>>>,
 ) -> Result<Runs> {
-    let dir = std::env::temp_dir().join(format!("visualci-runs-{}-{}", std::process::id(), unix_seconds()));
+    static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("visualci-runs-{}-{}-{call}", std::process::id(), unix_seconds()));
     eprintln!(
         "visualci: running the tests {runs} times, so this takes about {runs}x as long; each run is kept in {}",
         dir.display()
     );
-    if let Some(uploads) = uploads {
+    // Only files that are there: an output folder the tests haven't made yet is listed as itself
+    let uploads = uploads.map(|list| {
+        move || -> Result<Vec<Snapshot>> {
+            Ok(list()?.into_iter().filter(|s| s.content.is_some() || s.error.is_some() || s.path.is_file()).collect())
+        }
+    });
+    if let Some(uploads) = &uploads {
         let left = uploads()?;
         if !left.is_empty() {
             let before = dir.join("before");
@@ -227,17 +239,25 @@ pub fn run_all(
         let started = Instant::now();
         let code = run(&folder)?;
         eprintln!("visualci: run {i} of {runs} took {:.0} s (exit {code})", started.elapsed().as_secs_f64());
+        // Ctrl-C (or another signal) ended it: stop here, nothing compared or sent
+        if code >= 128 {
+            anyhow::bail!("run {i} of {runs} was stopped (exit {code}); each run so far is kept in {}", dir.display());
+        }
         if status == 0 {
             status = code;
         }
         let mut snapshots = captured(&folder)?;
-        if let Some(uploads) = uploads {
+        if let Some(uploads) = &uploads {
             let files = uploads()?;
             if i < runs {
                 take(&folder, &files)?;
                 snapshots = captured(&folder)?;
             } else {
-                snapshots.extend(files);
+                // Left where the tests wrote them, to be sent; one sent through the CLI too counts once, as above
+                for f in files {
+                    snapshots.retain(|s| (&s.name, &s.platform) != (&f.name, &f.platform));
+                    snapshots.push(f);
+                }
             }
         }
         all.push(snapshots);
@@ -251,14 +271,20 @@ pub fn run_all(
 fn take(dir: &Path, files: &[Snapshot]) -> Result<()> {
     capture(dir, files)?;
     for f in files.iter().filter(|f| f.content.is_none() && f.error.is_none()) {
-        std::fs::remove_file(&f.path).with_context(|| format!("moving {}", f.path.display()))?;
+        match std::fs::remove_file(&f.path) {
+            // Listed twice (uploads entries that overlap)
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            other => other.with_context(|| format!("moving {}", f.path.display()))?,
+        }
     }
     Ok(())
 }
 
 /// Say which snapshots are unstable, or that none are, and where each run's snapshots are.
 pub fn report(runs: u32, done: &Runs) {
-    if done.unstable.is_empty() {
+    if done.unstable.is_empty() && done.last.is_empty() {
+        eprintln!("visualci: no run made a snapshot, so there was nothing to compare");
+    } else if done.unstable.is_empty() {
         eprintln!("visualci: every snapshot came out the same in all {runs} runs");
     } else {
         let n = done.unstable.len();

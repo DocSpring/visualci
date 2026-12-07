@@ -251,8 +251,8 @@ enum Command {
         connection: Connection,
     },
     /// Run a test command more than once and list the snapshots that come out differently between runs, sending
-    /// nothing: images compared by their pixels, PDFs by what they draw, text after its ignore rules. Each run starts
-    /// from an empty output folder. Exits 1 when any snapshot differs, else with the command's status.
+    /// nothing: images compared by their pixels, PDFs by what they draw, text after its ignore rules. With `--upload`,
+    /// each run starts from an empty output folder. Exits 1 when any snapshot differs, else with the command's status.
     ///
     ///   visualci stability -- npx playwright test
     ///   visualci stability --runs 3 --upload -- npm test
@@ -656,6 +656,11 @@ fn run() -> Result<()> {
             empty_reason,
             connection,
         }) => {
+            // A run of `--runs` (a client library's own finalize): the build is finalized after the last run
+            if stability::capture_dir().is_some() {
+                let _ = (build, shard, wait, timeout, allow_empty, empty_reason, connection);
+                return Ok(());
+            }
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let id = build_id(build)?;
             let mut build = client.finalize(&id, shard, allow_empty, empty_reason.as_deref())?;
@@ -797,6 +802,8 @@ fn run() -> Result<()> {
             // Only a failed send closes the build: one upload of several finding nothing (above) leaves it open.
             closing_on_error(&client, &id, || send_snapshots(&client, &id, &snapshots))?;
         }
+        // A run of `--runs` compares nothing as it goes: the runs are compared with each other at the end
+        Command::Compare { .. } if stability::capture_dir().is_some() => {}
         Command::Compare { names, platform, build, wait, timeout, json, connection } => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let id = build_id(build)?;
@@ -889,7 +896,7 @@ fn run() -> Result<()> {
         Command::Stability { command, runs, upload, snapshot, connection } => {
             let uploads = || configured_uploads(&snapshot);
             let uploads: Option<&dyn Fn() -> Result<Vec<Snapshot>>> = upload.then_some(&uploads);
-            let run = |dir: &std::path::Path| run_tests(&command, "stability", "local", &connection, Some(dir));
+            let run = |dir: &std::path::Path| run_tests(&command, "stability", "ci", &connection, Some(dir));
             let done = stability::run_all(runs, run, uploads)?;
             stability::report(runs, &done);
             std::process::exit(if done.unstable.is_empty() { done.status } else { 1 });
@@ -1141,6 +1148,10 @@ fn run_tests(
     // A run of `--runs`: its snapshots go to its own folder, not the build (`stability`)
     if let Some(dir) = capture {
         child.env(stability::CAPTURE_ENV, dir);
+        // Client libraries send nothing without a token (the Ruby gem); nothing is sent from a run anyway
+        if std::env::var_os("VISUALCI_TOKEN").is_none_or(|t| t.is_empty()) && connection.token.is_none() {
+            child.env("VISUALCI_TOKEN", "capture");
+        }
     }
     if let Some(url) = &connection.api_url {
         child.env("VISUALCI_API_URL", url);
@@ -1225,6 +1236,8 @@ const GROUP_MIN: usize = 500;
 fn send_snapshots(client: &Client, build_id: &str, snapshots: &[Snapshot]) -> Result<()> {
     let snapshots = &client::empty_as_failed(snapshots);
     let grouped = match std::env::var("VISUALCI_GROUPS").as_deref() {
+        // A run of `--runs` keeps every snapshot, and asks the server nothing
+        _ if stability::capture_dir().is_some() => false,
         Ok("0" | "false") => false,
         Ok("1" | "true") => true,
         _ => snapshots.len() >= GROUP_MIN,
