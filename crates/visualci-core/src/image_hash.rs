@@ -22,9 +22,15 @@ pub const MAX_WIDTH: u32 = 65_535;
 pub const MAX_HEIGHT: u32 = 65_535;
 /// The most a decoder may allocate. A small file can declare a huge image, and decoding it would exhaust the server.
 pub const MAX_ALLOC: u64 = 256 * 1024 * 1024;
-/// The most pixels decoded: [`MAX_ALLOC`] at 4 bytes a pixel (RGBA, as a whole decode holds it), 64 Mi pixels. What
-/// the comparisons and thumbnails cost is bounded by this, not by either side.
-pub const MAX_PIXELS: u64 = MAX_ALLOC / 4;
+/// The most pixels decoded: [`MAX_ALLOC`] at 3 bytes a pixel, about 89.5 million, which is what the decoder's
+/// allocation limit let through for an 8-bit RGB image before this limit existed (a 1440 x 55,000 full-page
+/// screenshot is 79 million), so no image that was compared before is refused now. What the comparisons and
+/// thumbnails cost is bounded by this, not by either side. An RGBA or 16-bit image past [`MAX_ALLOC`] decoded is still
+/// refused by the decoder.
+pub const MAX_PIXELS: u64 = MAX_ALLOC / 3;
+/// The largest area two images are compared on (the larger of each side): what the old 20,000 x 60,000 sides allowed.
+/// A comparison streams rows, so this bounds its time and its overlay's size, not its memory.
+pub const MAX_COMPARE_PIXELS: u64 = 20_000 * 60_000;
 
 /// Whether an image this size is decoded: within [`MAX_WIDTH`], [`MAX_HEIGHT`] and [`MAX_PIXELS`].
 pub fn size_allowed(width: u32, height: u32) -> bool {
@@ -32,25 +38,37 @@ pub fn size_allowed(width: u32, height: u32) -> bool {
 }
 
 /// Why an image file was refused, for a person: the decoder's own error, or for one over the limits, its size and
-/// the limit it passed (the decoder's "Image size exceeds limit" names neither).
+/// the limit it passed (the decoder's "Image size exceeds limit" and "Memory limit exceeded" name neither).
 pub fn describe_error(bytes: &[u8], error: &image::ImageError) -> String {
-    let size = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()
-        .and_then(|r| r.into_dimensions().ok());
-    match (error, size) {
-        (image::ImageError::Limits(_), Some((w, h))) if w > MAX_WIDTH || h > MAX_HEIGHT => {
-            format!("{w}x{h} pixels: an image may be at most {MAX_WIDTH} pixels on a side")
-        }
-        (image::ImageError::Limits(_), Some((w, h))) => {
-            let millions = |n: u64| format!("{:.1}", n as f64 / 1e6);
+    match (error, dimensions(bytes)) {
+        (image::ImageError::Limits(_), Some((w, h))) => size_refusal(w, h).unwrap_or_else(|| {
             format!(
-                "{w}x{h} pixels ({} million): an image may have at most {} million",
-                millions(u64::from(w) * u64::from(h)),
-                millions(MAX_PIXELS)
+                "{w}x{h} pixels takes more than {} MiB to decode at its bit depth (16-bit or with transparency)",
+                MAX_ALLOC / 1024 / 1024
             )
-        }
+        }),
         _ => error.to_string(),
+    }
+}
+
+/// An image file's width and height, from its header.
+pub fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+/// Why an image this size isn't decoded, or `None` when it is ([`size_allowed`]).
+pub fn size_refusal(width: u32, height: u32) -> Option<String> {
+    let millions = |n: u64| format!("{:.1}", n as f64 / 1e6);
+    if width > MAX_WIDTH || height > MAX_HEIGHT {
+        Some(format!("{width}x{height} pixels: an image may be at most {MAX_WIDTH} pixels on a side"))
+    } else if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        Some(format!(
+            "{width}x{height} pixels ({} million): an image may have at most {} million",
+            millions(u64::from(width) * u64::from(height)),
+            millions(MAX_PIXELS)
+        ))
+    } else {
+        None
     }
 }
 
@@ -313,15 +331,25 @@ mod tests {
         let whole = decode(&png).unwrap().into_rgba8();
         assert_eq!(fingerprint, fingerprint_rgba(&whole), "the same pixels streamed or decoded whole");
 
-        // Past the pixel limit, however it's shaped: 10,000 x 7,000 is 70 million.
-        let big = blank_png(10_000, 7_000);
+        // Past the pixel limit, however it's shaped: 10,000 x 10,000 is 100 million.
+        let big = blank_png(10_000, 10_000);
         assert!(!Rows::streams(&big));
         let e = info(&big).unwrap_err();
         assert_eq!(
             describe_error(&big, &e),
-            "10000x7000 pixels (70.0 million): an image may have at most 67.1 million"
+            "10000x10000 pixels (100.0 million): an image may have at most 89.5 million"
         );
-        assert!(!size_allowed(10_000, 7_000) && size_allowed(24_000, 500) && size_allowed(1_000, 65_535));
+        assert!(!size_allowed(10_000, 10_000) && size_allowed(24_000, 500) && size_allowed(1_000, 65_535));
+        // A tall RGB full-page screenshot that was compared before this limit still is: 1440 x 55,000 is 79 million.
+        assert!(size_allowed(1_440, 55_000));
+        // Within the size limits, the decoder's own memory refusal (an RGBA or 16-bit image past MAX_ALLOC) is said as
+        // that, not blamed on the pixel count.
+        let mut png = Vec::new();
+        image::RgbaImage::new(30, 20).write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
+        assert_eq!(
+            describe_error(&png, &too_big()),
+            "30x20 pixels takes more than 256 MiB to decode at its bit depth (16-bit or with transparency)"
+        );
     }
 
     /// A PNG written by the png crate itself, for the colour types and depths the image crate doesn't write.
