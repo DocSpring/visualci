@@ -1,0 +1,1 @@
+`visualci stability -- <command>` runs your tests more than once (2 to 5 times) and lists the snapshots that come out differently between runs, sending nothing: images compared by their pixels, PDFs by what they draw, text after its ignore rules. `visualci test --runs N` does the same and then sends the last run. Released in CLI 0.2.39.

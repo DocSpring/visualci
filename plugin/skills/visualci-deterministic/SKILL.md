@@ -41,7 +41,17 @@ more pixels than anti-aliasing does.
 
 ## Find what's flaky
 
-Run the suite twice on the same commit and compare the files. Each file that differs has something on this list:
+Run the suite twice on the same commit and compare what came out. Each snapshot that differs has something on this
+list. The CLI does it for you:
+
+```sh
+visualci stability -- npx --no-install playwright test
+visualci stability --runs 5 --upload -- npm test   # a runner that writes files listed in visualci.yml's uploads
+```
+
+It runs the command, keeps each run's snapshots instead of sending them, and lists the ones that came out differently,
+compared the way VisualCI compares: images by their pixels, PDFs by what they draw, text after its ignore rules.
+`visualci test --runs 2 -- …` does the same and then sends the last run as a build. By hand:
 
 ```sh
 npx --no-install playwright test && mv screenshots run1

@@ -123,8 +123,18 @@ It refuses to run without a `gallery` section in visualci.yml. It waits until th
 - `--upload` also sends visualci.yml's `uploads` after the command.
 - `--no-wait` finalizes without waiting for the result.
 - `--timeout` sets how long to wait, in seconds (default 900).
+- `--runs N` (2 to 5) runs the command N times and lists the snapshots that came out differently between runs, then sends the last run. It takes about N times as long. See `visualci stability`.
 
 It exits with the command's status when that failed. Otherwise, like `build finalize --wait`, it exits 0 when CI should pass, 1 when it shouldn't, 3 when the result didn't come in time, and 4 when the organization is out of credits.
+
+## visualci stability
+
+`visualci stability -- <command>` runs a test command more than once and lists the snapshots that come out differently between runs, sending nothing. Each run's snapshots are kept in a temporary folder instead of being sent: every `visualci snapshot`, `upload` and `fail` the tests run (the client libraries call the CLI) writes there. Runs are compared the way VisualCI compares: images by their pixels, PDFs by what they draw (not their timestamps or IDs), text after the snapshot's ignore rules. A snapshot that differs, or that only some runs made, is unstable. It prints how long each run took and where each run's snapshots are. It needs no token. Options:
+
+- `--runs N` sets how many runs, 2 to 5 (default 2). It takes about N times as long.
+- `--upload` also compares visualci.yml's `uploads`, for test runners that write snapshot files. After each run but the last, its files are moved into that run's folder, so every run starts from an empty output folder; the last run's files are left where the tests wrote them. Files under `uploads` from before the first run are moved aside too, so don't point `uploads` at files kept in git. Snapshot files read with `from` (Jest's `.snap` files) stay where they are.
+
+Inside a run, a client library's `build finalize` and `compare` do nothing: the runs are compared with each other at the end. Ctrl-C stops after the run it interrupts, comparing and sending nothing. It exits 1 when any snapshot differs, else with the command's status. Being unstable never changes a build's result: `visualci test --runs N` sends the last run as usual.
 
 ## Reviewing builds
 
