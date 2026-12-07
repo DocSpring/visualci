@@ -2,7 +2,8 @@
 //! OOM-killed at 512 MiB on 7 Dec 2026 while a `forge.pr_comment` job made them: the overlay decoded whole, and the
 //! whole page scaled down through a floating-point copy before it was cut to the comment's window).
 //!
-//! Its own test binary: the allocator below counts every allocation in the process, and this is its only test.
+//! Its own test binary: the allocator below counts every allocation in the process. Its tests run one at a time
+//! (`--test-threads=1` isn't needed: a mutex below keeps them apart).
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -47,9 +48,16 @@ static ALLOCATOR: Counting = Counting;
 
 const MIB: usize = 1024 * 1024;
 
+/// The tests one at a time: the allocator counts every thread's allocations.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn png(img: impl Into<image::DynamicImage>) -> Vec<u8> {
+    encoded(img, image::ImageFormat::Png)
+}
+
+fn encoded(img: impl Into<image::DynamicImage>, format: image::ImageFormat) -> Vec<u8> {
     let mut out = Vec::new();
-    img.into().write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+    img.into().write_to(&mut std::io::Cursor::new(&mut out), format).unwrap();
     out
 }
 
@@ -80,9 +88,14 @@ fn overlay(width: u32, height: u32, band: (u32, u32)) -> RgbaImage {
 /// The peak memory of one page's comment images, with the content below `band` moved (a tall red region to the bottom)
 /// or one small change, and whether it had any.
 fn peak(width: u32, height: u32, moved: bool) -> (usize, bool) {
+    peak_as(width, height, moved, image::ImageFormat::Png)
+}
+
+/// [`peak`], with the before and after images in `format` (a JPEG doesn't stream: it's decoded whole).
+fn peak_as(width: u32, height: u32, moved: bool, format: image::ImageFormat) -> (usize, bool) {
     let band = if moved { (height / 3, height) } else { (height / 2, height / 2 + 60) };
-    let base = png(page(width, height, None));
-    let head = png(page(width, height, Some(band)));
+    let base = encoded(page(width, height, None), format);
+    let head = encoded(page(width, height, Some(band)), format);
     let over = png(overlay(width, height, band));
     let regions = [Region { x: 0, y: band.0, width, height: band.1 - band.0 }];
     let before = LIVE.load(Ordering::SeqCst);
@@ -97,6 +110,7 @@ fn peak(width: u32, height: u32, moved: bool) -> (usize, bool) {
 
 #[test]
 fn a_tall_pages_comment_images_take_its_overlay_and_a_little_more() {
+    let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     for (h, moved) in [(2_000, false), (8_256, false), (8_256, true), (20_000, false), (20_000, true)] {
         let (p, made) = peak(1_440, h, moved);
         let overlay = 1_440 * h as usize * 4;
@@ -119,4 +133,28 @@ fn a_tall_pages_comment_images_take_its_overlay_and_a_little_more() {
     let p = PEAK.load(Ordering::SeqCst) - before;
     assert!(made.is_none());
     assert!(p < 8 * MIB, "peak {} MiB", p / MIB);
+}
+
+#[test]
+fn a_tall_pages_jpeg_before_and_after_are_decoded_one_at_a_time_or_not_at_all() {
+    let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // A JPEG decodes whole: RGB, then its RGBA copy, 7 bytes a pixel
+    for (h, moved) in [(8_256, false), (8_256, true), (20_000, false), (20_000, true)] {
+        let (p, made) = peak_as(1_440, h, moved, image::ImageFormat::Jpeg);
+        let overlay = 1_440 * h as usize * 4;
+        let whole = 1_440 * h as usize * 7;
+        eprintln!("1440 x {h} JPEG (moved {moved}): peak {} MiB, overlay {} MiB", p / MIB, overlay / MIB);
+        assert!(made);
+        if h == 20_000 {
+            // Past the budget (120 MB) neither is decoded: the overlay and a little more, as with PNGs
+            assert!(p < overlay + 48 * MIB, "1440 x {h}: peak {} MiB", p / MIB);
+        } else if moved {
+            // The head beside the overlay for the moved band; the close-up's after it, one image at a time. Before:
+            // the close-up held both decoded at once (2 x whole, 158 MiB here)
+            assert!(p < overlay + whole + 16 * MIB, "1440 x {h}: peak {} MiB", p / MIB);
+        } else {
+            // Before: the base held while the head decoded whole (about 125 MiB here)
+            assert!(p < whole + 16 * MIB, "1440 x {h}: peak {} MiB", p / MIB);
+        }
+    }
 }
