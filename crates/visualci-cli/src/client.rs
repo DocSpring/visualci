@@ -208,10 +208,7 @@ impl Client {
         let project = project
             .or_else(|| std::env::var("VISUALCI_PROJECT").ok().filter(|p| !p.is_empty()))
             .or_else(|| crate::config_file::discover().ok().flatten().and_then(|f| f.config.project));
-        let http = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(300))
-            .user_agent(concat!("visualci-cli/", env!("CARGO_PKG_VERSION")))
-            .build()?;
+        let http = crate::http::client(Duration::from_secs(300))?;
         Ok(Self { api_url, token, project, http })
     }
 
@@ -238,11 +235,12 @@ impl Client {
         )
     }
 
-    /// Send one API request, trying again while the server can't be reached: a 429, a gateway's 502, 503 or 504 (a
-    /// deploy restarting the server answers "no healthy upstream", 4 Dec 2026: an upload stopped after six batches
-    /// and the build never finished), or a connection that failed or timed out. Up to ten tries over about a minute,
-    /// longer than a deploy takes, waiting as `Retry-After` asks when it does. Every API call is safe to repeat:
-    /// builds are created with a nonce, snapshots are upserted by name, and finalizing twice answers the build.
+    /// Send one API request, trying again while the server can't be reached: a 429, a gateway's 502, 503, 504 or
+    /// Cloudflare's 520 to 524 (a deploy restarting the server answers "no healthy upstream", 4 Dec 2026: an upload
+    /// stopped after six batches and the build never finished), or a connection that failed or timed out (connecting
+    /// gives up after `http::CONNECT_TIMEOUT`). Up to ten tries over about a minute of waits, longer than a deploy
+    /// takes, waiting as `Retry-After` asks. Every API call is safe to repeat: builds are created with a nonce,
+    /// snapshots are upserted by name, and finalizing twice answers the build.
     fn send_api(
         &self,
         path: &str,
@@ -1151,10 +1149,11 @@ fn retryable(status: reqwest::StatusCode) -> bool {
     status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
 }
 
-/// An API answer worth trying again: too many requests, or a gateway that couldn't reach the server (the request
-/// never ran). A 500 is the server's own error: trying again won't help.
+/// An API answer worth trying again: too many requests, or a gateway that couldn't reach the server, Cloudflare's
+/// 520 to 524 included (a 522 after 40 s failed a `build create`, 7 Dec 2026). With a 524 the request may have run:
+/// every API call is safe to repeat. A 500 is the server's own error: trying again won't help.
 fn gateway_retryable(status: reqwest::StatusCode) -> bool {
-    matches!(status.as_u16(), 429 | 502 | 503 | 504)
+    matches!(status.as_u16(), 429 | 502 | 503 | 504 | 520..=524)
 }
 
 /// How long `Retry-After` (in seconds) asks to wait, at most 30 s.
@@ -1373,6 +1372,13 @@ mod tests {
         let answer = api_client(&url).post("/api/v1/builds/b1/snapshots", &json!({"snapshots": []})).unwrap();
         assert_eq!(answer, json!({}));
         assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 5);
+    }
+
+    #[test]
+    fn api_calls_try_again_through_cloudflares_origin_errors() {
+        let (url, seen) = flaky_api(vec![522, 520, 521, 523, 524]);
+        assert_eq!(api_client(&url).post("/api/v1/builds", &json!({})).unwrap(), json!({}));
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 6);
     }
 
     #[test]

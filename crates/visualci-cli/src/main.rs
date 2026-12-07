@@ -6,6 +6,7 @@ mod ci;
 mod client;
 mod config_file;
 mod credentials;
+mod http;
 mod names;
 mod stability;
 
@@ -1298,10 +1299,7 @@ fn send_snapshots(client: &Client, build_id: &str, snapshots: &[Snapshot]) -> Re
 /// The device-code sign-in: ask for a code pair, show the link and code, wait for the person to approve it in the
 /// browser, then keep the personal access token it gives.
 fn login(api: &str, no_browser: bool) -> Result<()> {
-    let http = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .user_agent(concat!("visualci-cli/", env!("CARGO_PKG_VERSION")))
-        .build()?;
+    let http = http::client(Duration::from_secs(30))?;
     let host = std::env::var("HOSTNAME")
         .ok()
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|h| h.trim().to_string()))
