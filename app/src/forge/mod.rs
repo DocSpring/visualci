@@ -2,6 +2,7 @@
 //! side). These are the forge-neutral types: kinds, permissions, repository URLs, and what a sign-in learns. Each
 //! forge's API calls are in its own module.
 
+pub mod account_renames;
 pub mod calls;
 pub mod checks;
 pub mod comment_images;

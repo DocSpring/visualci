@@ -274,7 +274,7 @@ async fn role_in(organization_id: i64, user_id: i64) -> laravel::Result<Option<R
 
 /// Act on the App's `installation` deliveries: record installations made, suspended or removed. Returns what it did,
 /// for the delivery's log; `Value::Null` when the delivery isn't about installations. An account renamed
-/// (`installation_target`) is `webhooks::account_renamed`'s, which checks the rename isn't stale first.
+/// (`installation_target`) is `account_renames::account_renamed`'s, which checks the rename isn't stale first.
 ///
 /// # Errors
 /// On a database error.

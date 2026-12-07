@@ -731,12 +731,36 @@ pub async fn github(
     let outside = !from_github(request.ip()).await;
     let busy =
         || Ok(laravel::http::Response::new("busy: try again shortly").with_status(503).with_header("retry-after", "5"));
-    let (body, permits) = match read_body(request.into_http().into_body(), declared, outside).await {
+    // Each delivery's arrival and how long its body took, so a slow body can be told from a slow handler (headers from
+    // an unverified caller: clipped)
+    let clip = |s: &str| s.chars().take(64).collect::<String>();
+    let (kind_log, delivery_log) = (clip(&kind), clip(&delivery));
+    tracing::info!(forge = "github", kind = kind_log, delivery = delivery_log, content_length = ?declared, outside, "webhook received");
+    let started = std::time::Instant::now();
+    let read = read_body(request.into_http().into_body(), declared, outside).await;
+    let body_ms = started.elapsed().as_millis();
+    let (body, permits) = match read {
         Ok(read) => read,
-        Err(BodyError::TooLarge) => return Err(laravel::abort_with(413, "a delivery is at most 25 MB")),
-        Err(BodyError::TooSlow) => return Err(laravel::abort_with(408, "the delivery's body arrived too slowly")),
-        Err(BodyError::Busy) => return busy(),
+        Err(e) => {
+            let (why, answer) = match e {
+                BodyError::TooLarge => ("too large", Err(laravel::abort_with(413, "a delivery is at most 25 MB"))),
+                BodyError::TooSlow => {
+                    ("too slow", Err(laravel::abort_with(408, "the delivery's body arrived too slowly")))
+                }
+                BodyError::Busy => ("busy", busy()),
+            };
+            tracing::warn!(forge = "github", kind = kind_log, delivery = delivery_log, content_length = ?declared, body_ms, why, "webhook body");
+            return answer;
+        }
     };
+    tracing::info!(
+        forge = "github",
+        kind = kind_log,
+        delivery = delivery_log,
+        bytes = body.len(),
+        body_ms,
+        "webhook body"
+    );
     if !signed(&secret, &signature, &body) {
         return Err(laravel::abort_with(401, "bad signature"));
     }
@@ -878,7 +902,7 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
             json!({ "moved": moved })
         }
         ForgeEvent::AccountRenamed { installation, from, to } => {
-            match account_renamed(app, &installation, &from, &to).await? {
+            match inline_github(super::account_renames::account_renamed(app, &installation, &from, &to)).await? {
                 Some(moved) => json!({ "moved": moved, "installation": "renamed" }),
                 None => json!({ "moved": 0, "installation": "stale" }),
             }
@@ -898,7 +922,7 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
             // A stale or redelivered "created" mustn't attach an installation that's gone
             if !changes.is_empty()
                 && let Some(id) = &installation
-                && !github_app::installation_exists(app, id).await?
+                && !inline_github(github_app::installation_exists(app, id)).await?
             {
                 return Ok(json!({ "ignored": "no such installation" }));
             }
@@ -956,67 +980,20 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
     })
 }
 
-/// The account an installation is on was renamed from `from` to `to`: the installation's login, its linked projects'
-/// URLs under the old login (any case) and the repository picker's cached names move to the new one. Links match by
-/// repository ID, so this only keeps URLs, checks' paths and what people see current; the hourly sync would follow it
-/// too ([`super::sync`]). Returns how many projects moved, or `None` for a stale delivery, which changes nothing.
-///
-/// A delivery can arrive late (the recovery job redelivers missed ones), after a newer rename: a late `acme→beta` after
-/// `beta→acme` would move everything back to `beta`, and its logins can't tell it from a new rename. So GitHub is asked
-/// what the account is called now (one call), and only a rename to that name is applied. Once GitHub has confirmed it,
-/// the installation's login becomes GitHub's, whatever VisualCI had stored, and URLs move from both `from` and the
-/// login VisualCI had: after quick renames (`acme→beta→gamma`, both delivered once GitHub says `gamma`, so the first is
-/// ignored as stale) or a lost delivery, VisualCI still reads `acme` while this delivery says `beta`.
+/// How long a webhook waits for one of its few calls to GitHub (whether an installation exists, an account's name):
+/// well inside the 30-second request limit. Past it the delivery fails, GitHub logs it as failed, and the redelivery
+/// job sends it again ([`super::deliveries`]), still in order with the installation's other deliveries.
+pub const INLINE_GITHUB_SECONDS: u64 = 8;
+
+/// `call`, given up after [`INLINE_GITHUB_SECONDS`] with a 503 (GitHub slow to answer).
 ///
 /// # Errors
-/// When GitHub can't be asked (the delivery fails, so it's redelivered), or on a database error.
-pub async fn account_renamed(
-    app: &GithubApp,
-    installation: &str,
-    from: &str,
-    to: &str,
-) -> laravel::Result<Option<u64>> {
-    let now = github_app::installation(app, installation).await?;
-    let Some(current) = now
-        .as_ref()
-        .and_then(|i| i["account"]["login"].as_str())
-        .filter(|c| c.eq_ignore_ascii_case(to) && login(c))
-        .map(str::to_string)
-    else {
-        tracing::info!(installation, from, to, "a stale installation_target rename: ignored");
-        return Ok(None);
-    };
-    let id = installation.to_string();
-    let from = from.to_lowercase();
-    let stored: Option<String> =
-        db::query!("SELECT account_login FROM github_installations WHERE installation_id = {id}").scalar().await?;
-    // The login VisualCI had, when there's a row: its URLs are under it if a delivery before this one was missed
-    let old = stored.map_or_else(|| from.clone(), |l| l.to_lowercase());
-    db::query!(
-        "UPDATE github_installations SET account_login = {current}, updated_at = now() \
-         WHERE installation_id = {id} AND account_login IS DISTINCT FROM {current}"
-    )
-    .update()
-    .await?;
-    let moved = db::query!(
-        "UPDATE projects \
-           SET repository_url = 'https://github.com/' || {current} || '/' || split_part(repository_url, '/', 5), \
-           updated_at = now() \
-         WHERE forge = 'github' AND forge_installation = {id} AND deleted_at IS NULL \
-           AND split_part(repository_url, '/', 3) = 'github.com' \
-           AND lower(split_part(repository_url, '/', 4)) IN ({from}, {old}) \
-           AND split_part(repository_url, '/', 4) <> {current}"
-    )
-    .update()
-    .await?;
-    db::query!(
-        "UPDATE user_repositories SET full_name = {current} || '/' || split_part(full_name, '/', 2) \
-         WHERE installation_id = {id} AND lower(split_part(full_name, '/', 1)) IN ({from}, {old}) \
-           AND split_part(full_name, '/', 1) <> {current}"
-    )
-    .update()
-    .await?;
-    Ok(Some(moved))
+/// `call`'s error, or the 503.
+pub async fn inline_github<T>(call: impl std::future::Future<Output = laravel::Result<T>>) -> laravel::Result<T> {
+    let budget = std::time::Duration::from_secs(INLINE_GITHUB_SECONDS);
+    tokio::time::timeout(budget, call)
+        .await
+        .unwrap_or_else(|_| Err(laravel::abort_with(503, "GitHub didn't answer in time: the delivery is sent again")))
 }
 
 /// Recheck everyone whose membership in these organizations GitHub decides.
