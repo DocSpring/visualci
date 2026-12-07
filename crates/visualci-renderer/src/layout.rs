@@ -11,6 +11,10 @@ use visualci_core::pdf_text::{Layout, MAX_LAYOUT_BYTES, from_stext};
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 /// The most memory MuPDF may take reading it, in bytes.
 pub const MEMORY: u64 = 1 << 30;
+/// The largest file MuPDF may write for one page, in bytes: a page of a million tiny glyphs can't fill the disk.
+pub const FILE_SIZE: u64 = 64 << 20;
+/// The largest page file read, in bytes: a bigger one would make a layout past `MAX_LAYOUT_BYTES` anyway.
+const READ_LIMIT: u64 = 16 << 20;
 /// The warning when the layout couldn't be read: text-matched masks then don't apply to this document.
 pub const WARNING: &str = "no text positions, so pdf_text_patterns masked nothing";
 
@@ -35,6 +39,7 @@ async fn extract_within(
     // prlimit caps MuPDF's address space: a page that would take more fails on its own, not the renderer.
     let status = crate::engine("prlimit")
         .arg(format!("--as={MEMORY}"))
+        .arg(format!("--fsize={FILE_SIZE}"))
         .args(["--", "mutool", "draw", "-q", "-F", "stext", "-o"])
         .arg(out.join("page-%d.xml"))
         .arg(pdf)
@@ -54,7 +59,12 @@ async fn extract_within(
     let mut warning = None;
     let layouts = (1..=pages)
         .map(|n| {
-            let Ok(xml) = std::fs::read_to_string(out.join(format!("page-{n}.xml"))) else {
+            let path = out.join(format!("page-{n}.xml"));
+            if std::fs::metadata(&path).is_ok_and(|m| m.len() > READ_LIMIT) {
+                warning = Some(format!("{WARNING} on page {n}: its text is too long"));
+                return String::new();
+            }
+            let Ok(xml) = std::fs::read_to_string(path) else {
                 warning = Some(WARNING.to_string());
                 return String::new();
             };

@@ -93,6 +93,9 @@ fn patterns_are_checked_and_limited() {
 fn matched_text_drops_out_of_the_page_text() {
     let p = patterns(&[r"0x[0-9a-f]+", r"\d{2}:\d{2}"]);
     assert_eq!(strip("at 0x7f3a, printed 12:34\nfine", &p), "at [ignored], printed [ignored]\nfine");
+    // Line by line, as the masks are matched: anchors are each line's, and no match crosses a line.
+    let anchored = patterns(&[r"^Generated .*$", r"a\s+b"]);
+    assert_eq!(strip("Title\nGenerated 12:34\na\nb", &anchored), "Title\n[ignored]\na\nb");
 }
 
 #[test]

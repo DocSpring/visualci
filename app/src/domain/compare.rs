@@ -159,11 +159,6 @@ pub async fn compare(
     let options = settings.diff_options(snapshot);
     let mask = settings.image_mask(snapshot);
     let max_changed = settings.max_changed(snapshot);
-    let layouts = if pdf_patterns.is_empty() {
-        std::collections::HashMap::new()
-    } else {
-        super::renders::layouts(&base_pages.iter().chain(&head_pages).collect::<Vec<_>>()).await?
-    };
     let (mut changed, mut ignored) = (false, false);
     let mut matched_environment: Option<String> = None;
     for (position, op) in ops.iter().enumerate() {
@@ -181,8 +176,14 @@ pub async fn compare(
             }
             PageOp::Changed { base: b, head: h } => {
                 let (bp, hp) = (&base_pages[b], &head_pages[h]);
-                let layout = |p: &RenderPage| layouts.get(&p.layout_sha);
-                let mask = with_text_masks(&mask, &pdf_patterns, layout(bp), layout(hp));
+                // Only a changed pair's layouts, two at a time: a long document's would take a lot of memory at once.
+                let layouts = if pdf_patterns.is_empty() {
+                    std::collections::HashMap::new()
+                } else {
+                    super::renders::layouts(&[bp, hp]).await?
+                };
+                let (bl, hl) = (layouts.get(&bp.layout_sha), layouts.get(&hp.layout_sha));
+                let mask = with_text_masks(&mask, &pdf_patterns, bl, hl);
                 let (state, diff_id, matched) = page_state(snapshot, store, project, h, bp, hp, options, &mask, max_changed).await?;
                 if matched.is_some() {
                     matched_environment = matched;
@@ -222,24 +223,17 @@ pub async fn compare(
     set_state(snapshot, state, Some(base.id)).await
 }
 
-/// A document snapshot's page layouts by page index (from its render), for `pdf_text_patterns`: none when `patterns`
-/// is empty or the snapshot has no render.
+/// A document snapshot's pages from its render (their layouts' hashes, no text), for `pdf_text_patterns`: none when
+/// `patterns` is empty or the snapshot has no render.
 ///
 /// # Errors
 /// On a database error.
-pub async fn layouts_by_index(
+pub async fn render_pages(
     snapshot: &Snapshot,
     patterns: &[(String, regex::Regex)],
-) -> laravel::Result<std::collections::HashMap<i32, visualci_core::pdf_text::Layout>> {
-    let Some(render_id) = snapshot.render_id.filter(|_| !patterns.is_empty()) else { return Ok(Default::default()) };
-    let Some(render) = crate::models::Render::find(render_id).await? else { return Ok(Default::default()) };
-    let pages = super::renders::pages(&render);
-    let layouts = super::renders::layouts(&pages.iter().collect::<Vec<_>>()).await?;
-    Ok(pages
-        .iter()
-        .enumerate()
-        .filter_map(|(i, p)| Some((i32::try_from(i).ok()?, layouts.get(&p.layout_sha).cloned()?)))
-        .collect())
+) -> laravel::Result<Vec<RenderPage>> {
+    let Some(render_id) = snapshot.render_id.filter(|_| !patterns.is_empty()) else { return Ok(Vec::new()) };
+    Ok(crate::models::Render::find(render_id).await?.map(|r| super::renders::pages(&r)).unwrap_or_default())
 }
 
 /// `mask` with the areas where `patterns` match the base and head pages' text ([`visualci_core::pdf_text`]).

@@ -124,9 +124,9 @@ pub async fn review_detail_against(
     let (options, mask) = (settings.diff_options(snapshot), settings.image_mask(snapshot));
     let max_changed = settings.max_changed(snapshot);
     let pdf_patterns = &settings.compiled_pdf_text_patterns(snapshot);
-    let (old_layouts, new_layouts) = (
-        super::compare::layouts_by_index(earlier, pdf_patterns).await?,
-        super::compare::layouts_by_index(snapshot, pdf_patterns).await?,
+    let (old_pages, new_pages) = (
+        super::compare::render_pages(earlier, pdf_patterns).await?,
+        super::compare::render_pages(snapshot, pdf_patterns).await?,
     );
     let heads = async |s: &Snapshot| -> laravel::Result<Vec<Page>> {
         let mut rows: Vec<Page> = pages::of(store, s).await?.into_iter().filter(|r| r.head_index.is_some()).collect();
@@ -169,8 +169,16 @@ pub async fn review_detail_against(
                 let (bp, hp) = (&old[b], &new[h]);
                 match (&bp.head_image, &hp.head_image) {
                     (Some(bi), Some(hi)) => {
-                        let bl = bp.head_index.and_then(|i| old_layouts.get(&i));
-                        let hl = hp.head_index.and_then(|i| new_layouts.get(&i));
+                        // Only this pair's layouts: a long document's would take a lot of memory at once.
+                        let at = |i: Option<i32>| usize::try_from(i?).ok();
+                        let base_page = at(bp.head_index).and_then(|i| old_pages.get(i));
+                        let head_page = at(hp.head_index).and_then(|i| new_pages.get(i));
+                        let pair: Vec<_> = [base_page, head_page].into_iter().flatten().collect();
+                        let layouts = super::renders::layouts(&pair).await?;
+                        let (bl, hl) = (
+                            base_page.and_then(|p| layouts.get(&p.layout_sha)),
+                            head_page.and_then(|p| layouts.get(&p.layout_sha)),
+                        );
                         let mask = super::compare::with_text_masks(&mask, pdf_patterns, bl, hl);
                         let diff = super::diffs::find_or_compute(store, bi, hi, options, &mask, None).await?;
                         let state = super::diffs::state_of(&diff, max_changed);

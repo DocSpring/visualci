@@ -498,13 +498,13 @@ async fn draw(config: &Config, engine: &str, dpi: u32, text_layout: bool, bytes:
         }
         Err(e) => return Err(e),
     };
-    let (texts, text_warning) = text::extract(&pdf_path, dir, images.len()).await;
-    warnings.extend(text_warning);
-    let mut layouts = Vec::new();
-    if text_layout {
-        let (drawn, warning) = layout::extract(&pdf_path, dir, images.len(), dpi).await;
-        (layouts, warnings) = (drawn, warnings.into_iter().chain(warning).collect());
-    }
+    // The layout pass runs beside the text's, so it adds no time to the render's own budget.
+    let layouts = async {
+        if text_layout { layout::extract(&pdf_path, dir, images.len(), dpi).await } else { (Vec::new(), None) }
+    };
+    let ((texts, text_warning), (layouts, layout_warning)) =
+        tokio::join!(text::extract(&pdf_path, dir, images.len()), layouts);
+    warnings.extend(text_warning.into_iter().chain(layout_warning));
 
     let mut pages = Vec::with_capacity(images.len());
     let mut files = Vec::new();

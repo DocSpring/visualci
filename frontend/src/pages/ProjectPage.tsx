@@ -3,7 +3,7 @@ import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { keys, useAddGitlabWebhook, useCreateToken, useDeleteProject, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
-import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, Renderer, ScopedIgnoreRule } from '../api/types'
+import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, Renderer } from '../api/types'
 import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
@@ -14,6 +14,7 @@ import { shortSha, timeAgo } from '../lib/format'
 import { apiUrl } from '../lib/hosts'
 import { Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
+import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
 
 export type ProjectTab = 'settings' | 'tokens'
 
@@ -258,7 +259,6 @@ const RENDERERS: { value: Renderer; label: string }[] = [
 ]
 
 /** An ignore rule as edited: its paths and patterns as text, one per line. */
-type RuleDraft = { snapshots: string; json_paths: string; text_patterns: string }
 
 type Draft = Omit<
   ProjectSettings,
@@ -301,17 +301,9 @@ const toDraft = (s: ProjectSettings): Draft => ({
   comment_when_unchanged: s.comment_when_unchanged,
   receive_timeout_minutes: s.receive_timeout_minutes,
   public: s.public,
-  rules: s.ignore_rules.map((r) => ({
-    snapshots: r.snapshots,
-    json_paths: r.json_paths.join('\n'),
-    text_patterns: r.text_patterns.join('\n'),
-  })),
+  rules: toRuleDrafts(s.ignore_rules),
 })
 
-const toRules = (rules: RuleDraft[]): ScopedIgnoreRule[] =>
-  rules
-    .map((r) => ({ snapshots: r.snapshots.trim(), json_paths: lines(r.json_paths), text_patterns: lines(r.text_patterns) }))
-    .filter((r) => r.snapshots || r.json_paths.length || r.text_patterns.length)
 
 /** A GitLab project's webhook: working (a verified delivery, or VisualCI added it), or how to add it. Without it,
  * merged merge requests don't carry their approvals to the target branch. */
@@ -453,7 +445,7 @@ function Settings({
     setSaved(false)
     setDraft((d) => ({ ...d, [k]: v }))
   }
-  const setRule = (i: number, k: keyof RuleDraft, v: string) =>
+  const setRule = (i: number, k: 'snapshots' | 'json_paths' | 'text_patterns', v: string) =>
     set(
       'rules',
       draft.rules.map((r, j) => (j === i ? { ...r, [k]: v } : r)),

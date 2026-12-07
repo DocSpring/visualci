@@ -259,16 +259,14 @@ impl<'a> BuildSettings<'a> {
         out
     }
 
-    /// A document's `pdf_text_patterns`, compiled: at most [`visualci_core::pdf_text::MAX_PATTERNS`], and none for a
-    /// snapshot that isn't a document. A pattern that doesn't compile (rules are checked when they're saved) is left
-    /// out.
+    /// A document's `pdf_text_patterns`, compiled (each rule has at most [`visualci_core::pdf_text::MAX_PATTERNS`]),
+    /// and none for a snapshot that isn't a document. A pattern that doesn't compile (rules are checked when they're
+    /// saved) is left out.
     pub fn compiled_pdf_text_patterns(&self, snapshot: &Snapshot) -> Vec<(String, regex::Regex)> {
         if snapshot.kind != "document" {
             return Vec::new();
         }
-        let mut patterns = self.pdf_text_patterns(&snapshot.name);
-        patterns.truncate(visualci_core::pdf_text::MAX_PATTERNS);
-        patterns
+        self.pdf_text_patterns(&snapshot.name)
             .into_iter()
             .filter_map(|p| visualci_core::pdf_text::compile(std::slice::from_ref(&p)).ok()?.pop())
             .collect()

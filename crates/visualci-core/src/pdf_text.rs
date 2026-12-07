@@ -117,15 +117,19 @@ pub fn masks_for_pages(base: Option<&Layout>, head: Option<&Layout>, patterns: &
     out
 }
 
-/// The text with every match of the patterns replaced by `[ignored]`, as `text_patterns` do for text snapshots.
+/// The text with every match of the patterns replaced by `[ignored]`, as `text_patterns` do for text snapshots. Line
+/// by line, as [`matches`] matches, so `^` and `$` mean the same in both and no match crosses a line.
 pub fn strip(text: &str, patterns: &[(String, Regex)]) -> String {
-    let mut text = text.to_string();
-    for (_, regex) in patterns {
-        if let std::borrow::Cow::Owned(replaced) = regex.replace_all(&text, snapshot_diff::IGNORED) {
-            text = replaced;
+    let lines = text.split('\n').map(|line| {
+        let mut line = std::borrow::Cow::Borrowed(line);
+        for (_, regex) in patterns {
+            if let std::borrow::Cow::Owned(replaced) = regex.replace_all(&line, snapshot_diff::IGNORED) {
+                line = std::borrow::Cow::Owned(replaced);
+            }
         }
-    }
-    text
+        line
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// A page's layout from MuPDF's structured text (`mutool draw -F stext`), its points scaled by `scale` (the render's

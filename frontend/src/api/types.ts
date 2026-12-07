@@ -392,8 +392,14 @@ export type ProjectSettings = {
 /** Values in text snapshots that change on every run, replaced with `[ignored]` before comparing. */
 export type IgnoreRules = { json_paths: string[]; text_patterns: string[] }
 
-/** Ignore rules for the snapshots whose names match a glob (`api/**`; `**` for every snapshot). */
-export type ScopedIgnoreRule = IgnoreRules & { snapshots: string }
+/** Ignore rules for the snapshots whose names match a glob (`api/**`; `**` for every snapshot). The settings form
+ * edits the text parts; the rest (masked areas, PDF text patterns) come from MCP or the API and are kept as they are. */
+export type ScopedIgnoreRule = IgnoreRules & {
+  snapshots: string
+  region?: { top?: number; bottom?: number; left?: number; right?: number }
+  rects?: { x: number; y: number; width: number; height: number }[]
+  pdf_text_patterns?: string[]
+}
 
 export type Token = { id: number; name: string; prefix: string; last_used_at: string | null; created_at: string }
 
