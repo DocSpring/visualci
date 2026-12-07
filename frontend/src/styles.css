@@ -969,6 +969,10 @@ select.input {
   max-width: 720px;
 }
 
+.empty.empty-wide {
+  max-width: none;
+}
+
 .empty > p {
   max-width: 60ch;
 }

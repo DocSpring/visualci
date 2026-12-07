@@ -149,7 +149,7 @@ function PublicList({ gallery }: { gallery: PublicGallery }) {
 
 function EmptyProjectSetup({ org, project }: { org: string; project: string }) {
   const [manual, setManual] = useState(false)
-  return <ProjectCiSetup org={org} project={project} manual={manual} onManual={() => setManual(true)} />
+  return <ProjectCiSetup org={org} project={project} manual={manual} setManual={setManual} />
 }
 
 function setupSnippet(token?: string) {
@@ -178,7 +178,7 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
   if (data.builds.length === 0) {
     // An admin gets the setup checklist's CI step for this project, so linking a repository leads straight on to CI
     return data.role === 'admin' ? (
-      <Empty title="No builds yet">
+      <Empty title="No builds yet" wide>
         <p className="muted">Add VisualCI to this project’s CI, and each run’s snapshots show up here.</p>
         <EmptyProjectSetup org={org} project={project} />
       </Empty>

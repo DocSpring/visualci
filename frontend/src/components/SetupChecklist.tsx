@@ -240,19 +240,39 @@ function AddToCi({ org, projects }: { org: string; projects: Org['projects'] }) 
           </select>
         </div>
       )}
-      <ProjectCiSetup org={org} project={project} manual={manual} onManual={() => setManual(true)} />
+      <ProjectCiSetup org={org} project={project} manual={manual} setManual={setManual} />
     </>
   )
 }
 
-/** One project's way into CI: the prompt for a coding agent, or (`manual`) a token and the CI provider's snippet. The
- * setup checklist shows it for the project picked, and an empty project's page for that project. */
-export function ProjectCiSetup({ org, project, manual, onManual }: { org: string; project: string; manual: boolean; onManual: () => void }) {
-  if (manual) return <ManualCi key={project} org={org} project={project} />
+/** One project's way into CI: the prompt for a coding agent, or (`manual`) a token and the CI provider's snippet, with
+ * a link to switch between them. The setup checklist shows it for the project picked, and an empty project's page for
+ * that project. */
+export function ProjectCiSetup({
+  org,
+  project,
+  manual,
+  setManual,
+}: {
+  org: string
+  project: string
+  manual: boolean
+  setManual: (manual: boolean) => void
+}) {
+  if (manual) {
+    return (
+      <>
+        <ManualCi key={project} org={org} project={project} />
+        <button type="button" className="link-btn setup-manual-link" onClick={() => setManual(false)}>
+          Use a coding agent instead
+        </button>
+      </>
+    )
+  }
   return (
     <>
       <CodeBlock code={setupPrompt(`${org}/${project}`, apiUrl(), mcpUrl())} label="Paste this into your coding agent" wrap />
-      <button type="button" className="link-btn setup-manual-link" onClick={onManual}>
+      <button type="button" className="link-btn setup-manual-link" onClick={() => setManual(true)}>
         I’ll set it up myself
       </button>
     </>
