@@ -54,11 +54,6 @@ db=visualci_preview_$slug
 bucket=visualci-preview-$(printf %s "$name" | tr -c 'a-z0-9\n' -)
 base=postgres://loco:loco@127.0.0.1:55433
 s3=http://127.0.0.1:59000
-url=http://127.0.0.1:$port
-# The app listens here, behind nginx on $port: nginx sends the bucket's paths to MinIO (which listens on localhost
-# only, and only some ports reach docspring-dev from outside), so the browser loads images through the preview's port.
-app_port=$((port + 20000))
-public=http://$(hostname -s).hs:$port
 
 stop() {
   for pid in "$run"/*.pid; do
@@ -75,6 +70,12 @@ if [ "$port" = stop ]; then
   exit 0
 fi
 case $port in 518[89] | 519[0-3]) echo "port $port belongs to another preview" >&2; exit 1 ;; esac
+# Past `stop`: with port `stop`, `$((port + 20000))` reads a variable named stop, which `set -u` refuses.
+url=http://127.0.0.1:$port
+# The app listens here, behind nginx on $port: nginx sends the bucket's paths to MinIO (which listens on localhost
+# only, and only some ports reach docspring-dev from outside), so the browser loads images through the preview's port.
+app_port=$((port + 20000))
+public=http://$(hostname -s).hs:$port
 setup=$root/${3:?setup script}
 
 stop
