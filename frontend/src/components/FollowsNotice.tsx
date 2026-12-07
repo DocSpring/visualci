@@ -21,25 +21,28 @@ export function FollowsNotice({
   )
   const result = <>, so it shows that build&rsquo;s result.</>
   return (
+    // One child: the notice is a flex row, which would space the link out from the words around it.
     <p className="notice">
-      {follows.kind === 'twin' ? (
-        <>
-          {who} sent the same snapshots as {link}
-          {result}
-        </>
-      ) : follows.kind === 'covered' ? (
-        <>
-          {who} sent no snapshots, and {link} already covers this commit{result}
-        </>
-      ) : follows.kind === 'behind' ? (
-        <>
-          {who} sent no snapshots, and {link} before it isn&rsquo;t approved yet{result}
-        </>
-      ) : (
-        <>
-          {who} shows the result of {link}.
-        </>
-      )}
+      <span>
+        {follows.kind === 'twin' ? (
+          <>
+            {who} sent the same snapshots as {link}
+            {result}
+          </>
+        ) : follows.kind === 'covered' ? (
+          <>
+            {who} sent no snapshots, and {link} already covers this commit{result}
+          </>
+        ) : follows.kind === 'behind' ? (
+          <>
+            {who} sent no snapshots, and {link} before it isn&rsquo;t approved yet{result}
+          </>
+        ) : (
+          <>
+            {who} shows the result of {link}.
+          </>
+        )}
+      </span>
     </p>
   )
 }
