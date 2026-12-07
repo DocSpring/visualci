@@ -33,7 +33,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
-use crate::encrypted::{ENCRYPTED_WARNING, Encrypted, failure_is_encrypted};
+use crate::encrypted::{ENCRYPTED_STRUCTURE_WARNING, ENCRYPTED_WARNING, Encrypted, failure_is_encrypted};
 
 const IDLE_POLL: Duration = Duration::from_secs(2);
 const ERROR_BACKOFF: Duration = Duration::from_secs(10);
@@ -477,7 +477,13 @@ async fn draw(config: &Config, engine: &str, dpi: u32, bytes: &[u8], dir: &Path)
                 pages: Vec::new(),
                 files: Vec::new(),
                 document_fingerprint: fingerprint.document,
-                warnings: vec![ENCRYPTED_WARNING.to_string()],
+                warnings: vec![
+                    match fingerprint.method {
+                        visualci_core::pdf::Method::Structure => ENCRYPTED_STRUCTURE_WARNING,
+                        _ => ENCRYPTED_WARNING,
+                    }
+                    .to_string(),
+                ],
                 encrypted: true,
             });
         }

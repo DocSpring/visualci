@@ -2,10 +2,16 @@
 //! encryption): not a failure, but a render with no pages and a warning, which the server compares by the file
 //! (sc-10424).
 
-/// The warning an encrypted PDF the engine can't open is reported with. The server compares such a PDF by its bytes;
-/// it recognizes one by `"encrypted": true` in the report, never by this text.
+/// The warning an encrypted PDF the engine can't open is reported with, when its fingerprint is its bytes (its
+/// structure couldn't be read either). The server recognizes such a PDF by `"encrypted": true` in the report, never by
+/// this text.
 pub const ENCRYPTED_WARNING: &str = "encrypted: VisualCI can't open this PDF without its password, so it has no pages to \
                                  show. It's compared by its file: unchanged only when the bytes are the same.";
+
+/// The same, when its fingerprint is its structure (`visualci_core::pdf::Method::Structure`, sc-10569). The app shows
+/// the blind spot (an edit that keeps every encrypted length the same) in a tooltip, by "compared by its structure".
+pub const ENCRYPTED_STRUCTURE_WARNING: &str = "encrypted: VisualCI can't open this PDF without its password, so it has \
+                                 no pages to show. It's compared by its structure: the content is encrypted.";
 
 /// The engine refused the PDF as encrypted with a password it doesn't have, or a certificate.
 #[derive(Debug)]
