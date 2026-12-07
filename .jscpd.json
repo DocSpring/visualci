@@ -1,0 +1,30 @@
+{
+  "format": [
+    "rust",
+    "typescript",
+    "tsx",
+    "javascript",
+    "python",
+    "bash",
+    "css",
+    "ruby"
+  ],
+  "ignore": [
+    "**/node_modules/**",
+    "**/target/**",
+    "**/dist/**",
+    "**/fixtures/**",
+    "**/__snapshots__/**",
+    "**/testdata/**",
+    "plugin/skills/**",
+    "clients/gallery/contract/**",
+    "frontend/content/**",
+    "app/database/migrations/**",
+    "**/.venv/**",
+    "**/vendor/**"
+  ],
+  "reporters": [
+    "json"
+  ],
+  "output": "target/jscpd"
+}
