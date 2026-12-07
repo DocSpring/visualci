@@ -125,6 +125,18 @@ async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) 
     let kept: Vec<String> = serde_json::from_value(kept.unwrap()["shas"].clone()).unwrap();
     assert_eq!(kept[0], shas[0]);
 
+    // A page that can't have any (too big, or an overlay that won't decode) is kept as none: no image, and no new
+    // render each time the comment is posted (sc-10636)
+    let none = json!({ "shas": [], "moved": false });
+    db::query!("UPDATE diffs SET comment_images = {none} WHERE id = {diff_id}").update().await?;
+    let again = app::forge::pr_comment::suites(&project, &org, 5).await?;
+    assert!(again[0].changes[0].boxed.is_none() && again[0].changes[0].closeup.is_none());
+    let still: Option<serde_json::Value> =
+        db::query!("SELECT comment_images FROM diffs WHERE id = {diff_id}").scalar().await?;
+    assert_eq!(still.unwrap()["shas"], json!([]), "not made again");
+    let back = json!({ "shas": kept, "moved": false });
+    db::query!("UPDATE diffs SET comment_images = {back} WHERE id = {diff_id}").update().await?;
+
     // A project's purge deletes its comment images with its other images
     db::query!("UPDATE projects SET deleted_at = now() - interval '8 days' WHERE id = {project_id}").update().await?;
     db::query!("UPDATE blobs SET updated_at = now() - interval '2 days', created_at = now() - interval '2 days'")

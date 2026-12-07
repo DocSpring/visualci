@@ -239,6 +239,10 @@ async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::Result<PageI
     let Some(diff) = crate::models::Diff::find(diff_id).await? else { return Ok(PageImages::default()) };
     let made: Option<Kept> = diff.comment_images.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
     if let Some(Kept { shas, moved }) = made {
+        // None to make: the page is too big for them, or its overlay doesn't decode (its blobs never change)
+        if shas.is_empty() {
+            return Ok(PageImages::default());
+        }
         let shown = links(store, &shas, moved).await?;
         if shown.boxed.is_some() {
             return Ok(shown);
@@ -281,7 +285,8 @@ async fn links(store: &BlobStore, shas: &[String], moved: bool) -> laravel::Resu
 
 /// Render and store a changed page's comment images: their SHA-256s (the boxed page, then the before and after
 /// close-ups when there are any), whether its content moved, and whether every source image was there (the overlay,
-/// and the before and after the page has). `None` when the diff's result or every image is gone.
+/// and the before and after the page has). `None` when the diff's result or every image is gone; no SHA-256s when the
+/// page can't have any ([`super::comment_images::render`]).
 async fn make_images(
     store: &BlobStore,
     page: &SnapshotPage,
@@ -316,7 +321,15 @@ async fn make_images(
     })
     .await
     .map_err(|e| laravel::Error::msg(format!("rendering a comment's images stopped: {e}")))?;
-    let Some(rendered) = rendered else { return Ok(None) };
+    let Some(rendered) = rendered else {
+        // Kept as none (when every source was there), so the next update of the comment doesn't fetch and refuse them
+        // again (sc-10636)
+        tracing::warn!(
+            diff_id = diff.id,
+            "a changed page without comment images: too big, or its overlay won't decode"
+        );
+        return Ok(Some((Vec::new(), false, complete)));
+    };
     let mut shas = vec![crate::domain::blobs::put(store, rendered.boxed.0, rendered.boxed.1).await?.sha256];
     if let Some((before, after)) = rendered.closeup {
         shas.push(crate::domain::blobs::put(store, before.0, before.1).await?.sha256);

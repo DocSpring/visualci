@@ -66,29 +66,19 @@ pub struct Images {
 
 /// The comment images for one changed page: its diff `overlay` (or the head image, when the overlay is gone), the
 /// `base` and `head` images, and the diff's `regions` (canvas pixels). `None` when the overlay doesn't decode or has
-/// more than [`MAX_PIXELS`] (fewer for an overlay that isn't 8-bit RGBA).
+/// more than [`MAX_PIXELS`] (fewer for an overlay that isn't 8-bit RGBA, [`whole_decode`]).
 #[must_use]
 pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> Option<Images> {
     // The overlay is the one image decoded whole (only its window is scaled down, [`boxed`]); the before and after are
     // read a row at a time, for the rows they're needed in ([`Rows`]): a tall page's comment once decoded four
     // full-size images (VISUALCI-PROD-SERVER-6).
-    // A page past MAX_PIXELS has no comment images: its overlay alone would be most of a worker's memory. Counted in
-    // bytes, as 8-bit RGBA: an overlay in another colour depth (the head image standing in, 16-bit or without
-    // transparency) is held while its RGBA copy is made, so it counts both.
-    let ((w, h), color) = {
-        let decoder =
-            image::ImageReader::new(std::io::Cursor::new(overlay)).with_guessed_format().ok()?.into_decoder().ok()?;
-        (image::ImageDecoder::dimensions(&decoder), image::ImageDecoder::color_type(&decoder))
-    };
-    let per_pixel = match color {
-        image::ColorType::Rgba8 => 4,
-        other => u64::from(other.bytes_per_pixel()) + 4,
-    };
-    if u64::from(w) * u64::from(h) * per_pixel > MAX_PIXELS * 4 {
+    // A page past MAX_PIXELS has no comment images: its overlay alone would be most of a worker's memory
+    let Some(((w, h), bytes)) = whole_decode(overlay) else { return None };
+    if bytes > MAX_WHOLE_BYTES {
         tracing::warn!(
             width = w,
             height = h,
-            ?color,
+            bytes,
             "a page too big for comment images; the comment goes without them"
         );
         return None;
@@ -114,7 +104,9 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
             height: groups[0].height.saturating_sub(MOVED_BAND),
             ..groups[0]
         };
-        if let Some(head) = head.and_then(|h| Rows::open(h).ok()) {
+        // A head image that won't stream is decoded whole beside the overlay: past the budget, the band below keeps
+        // its red rather than the worker its memory (sc-10636)
+        if let Some(head) = head.filter(|h| fits_beside(h)).and_then(|h| Rows::open(h).ok()) {
             let mut marked = std::mem::replace(&mut overlay, DynamicImage::new_rgba8(0, 0)).into_rgba8();
             // A file the streaming decoder gives up on part-way leaves the rows before unmarked; the after image was
             // decoded whole for its diff already, so that doesn't happen.
@@ -126,15 +118,40 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
     let boxed = crate::mcp::images::encode(&DynamicImage::ImageRgba8(boxed(&overlay, &groups)));
     drop(overlay);
     let closeup = largest.and_then(|largest| {
-        let (base, head) = (Rows::open(base?).ok()?, Rows::open(head?).ok()?);
-        let canvas = (base.width().max(head.width()), base.height().max(head.height()));
-        let area = closeup_area(largest, canvas.0, canvas.1);
-        Some((
-            crate::mcp::images::encode(&DynamicImage::ImageRgba8(closeup_of(crop(base, area).ok()?, area))),
-            crate::mcp::images::encode(&DynamicImage::ImageRgba8(closeup_of(crop(head, area).ok()?, area))),
-        ))
+        // One at a time, each cropped before the other is opened: a pair that won't stream (JPEG, 16-bit) is decoded
+        // whole, and two at once doubled that (sc-10636). One past the budget: no close-up.
+        let (base, head) = (base.filter(|b| fits_beside(b))?, head.filter(|h| fits_beside(h))?);
+        let ((bw, bh), _) = whole_decode(base)?;
+        let ((hw, hh), _) = whole_decode(head)?;
+        let area = closeup_area(largest, bw.max(hw), bh.max(hh));
+        let before = closeup_of(crop(Rows::open(base).ok()?, area).ok()?, area);
+        let before = crate::mcp::images::encode(&DynamicImage::ImageRgba8(before));
+        let after = closeup_of(crop(Rows::open(head).ok()?, area).ok()?, area);
+        Some((before, crate::mcp::images::encode(&DynamicImage::ImageRgba8(after))))
     });
     Some(Images { boxed, closeup, moved })
+}
+
+/// The most bytes one image decoded whole may take: an overlay of [`MAX_PIXELS`] as 8-bit RGBA (120 MB).
+const MAX_WHOLE_BYTES: u64 = MAX_PIXELS * 4;
+
+/// An image's size (from its header) and the bytes decoding it whole takes on its way to 8-bit RGBA: its own pixels
+/// and, unless it's 8-bit RGBA already, the RGBA copy made while they're held. `None` when it isn't an image.
+fn whole_decode(bytes: &[u8]) -> Option<((u32, u32), u64)> {
+    let decoder =
+        image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+    let ((w, h), color) = (image::ImageDecoder::dimensions(&decoder), image::ImageDecoder::color_type(&decoder));
+    let per_pixel = match color {
+        image::ColorType::Rgba8 => 4,
+        other => u64::from(other.bytes_per_pixel()) + 4,
+    };
+    Some(((w, h), u64::from(w) * u64::from(h) * per_pixel))
+}
+
+/// Whether a before or after image may be read for a comment: one [`Rows`] reads a row at a time always may; one it
+/// decodes whole (JPEG, WebP, 16-bit or interlaced PNG) only within [`MAX_WHOLE_BYTES`].
+fn fits_beside(bytes: &[u8]) -> bool {
+    Rows::streams(bytes) || whole_decode(bytes).is_some_and(|(_, b)| b <= MAX_WHOLE_BYTES)
 }
 
 /// Whether a group is content that moved: over [`MOVED_SHARE`] of a page at least [`MOVED_MIN_HEIGHT`] tall,
