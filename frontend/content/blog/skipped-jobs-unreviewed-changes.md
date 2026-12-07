@@ -1,9 +1,9 @@
 ---
-title: Skipping unchanged CI jobs let unreviewed visual changes pass our gate
+title: "Fixing a CI bug: skipped jobs let unreviewed visual changes pass our gate"
 description: We gate deploys on a visual review, and our CI skips test jobs whose inputs haven't changed. In one day we found three ways those two features undid each other, two of them turning a check green over a change nobody had approved. What went wrong, and the rule that fixed it.
-date: 2026-12-08T12:00:00+13:00
+date: 2026-12-07T16:00:00+13:00
 author: Nathan Broadbent
-draft: true
+draft: false
 ---
 
 DocSpring, the company that makes VisualCI, runs VisualCI on its own Rails monorepo. Its CI on CircleCI takes long enough that it skips work: when a test suite's inputs hash to the same value as a run that already passed, the suite's jobs don't run. The job that finalizes the suite's VisualCI build still runs, and it finalizes an empty build on purpose (`visualci build finalize --allow-empty`), so the commit still gets a check.
