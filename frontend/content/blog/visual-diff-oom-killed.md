@@ -1,9 +1,9 @@
 ---
 title: "Our visual diff was OOM-killed three times, and the queue only said 'too many tries'"
 description: A build of 578 screenshots failed in production with one line about a retry limit. Kubernetes had killed the worker three times, out of memory, because comparing one tall full-page screenshot held four copies of it at once. How we found the kills, why kubectl top missed the peak, and how comparing a row at a time took peak memory from 665 MiB to 82.
-date: 2026-12-09T12:00:00+13:00
+date: 2026-12-07T16:30:00+13:00
 author: Nathan Broadbent
-draft: true
+draft: false
 ---
 
 On 5 December a VisualCI build failed in production with this error, and nothing else:
