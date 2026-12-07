@@ -16,10 +16,18 @@ commands:
       version:
         type: string
         default: "0.2.42"
-        description: The CLI release to install, such as 0.2.32. Pin it, so a new release never changes a build.
+        description: >
+          The CLI release to install. The default is the release this orb version pins, with each platform's SHA-256;
+          for another release, pass its sha256 too. Pin it, so a new release never changes a build.
       install-dir:
         type: string
         default: $HOME/.local/bin
+      sha256:
+        type: string
+        default: ""
+        description: >
+          The SHA-256 of this platform's archive (the release's visualci-<target>.tar.gz.sha256), to install a version
+          other than the one this orb release pins. Leave it empty for the pinned one.
     steps:
       - run:
           name: Install VisualCI
@@ -28,9 +36,55 @@ commands:
             case "$(visualci --version 2>/dev/null)" in
               *" << parameters.version >>") exit 0 ;;
             esac
+            case "$(uname -s)-$(uname -m)" in
+              Linux-x86_64 | Linux-amd64) target=x86_64-unknown-linux-musl ;;
+              Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-musl ;;
+              Darwin-arm64) target=aarch64-apple-darwin ;;
+              Darwin-x86_64) target=x86_64-apple-darwin ;;
+              MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) target=x86_64-pc-windows-msvc ;;
+              *) echo "VisualCI: no visualci release for $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+            esac
+            # The CLI release this orb pins and its archives' SHA-256s, written by scripts/release/orb.sh when the orb
+            # is published, after it checks each archive's attestation. Empty in the repository, so an unpublished
+            # copy installs nothing it hasn't pinned.
+            pinned=""
+            case $target in
+              x86_64-unknown-linux-musl) want="" ;;
+              aarch64-unknown-linux-musl) want="" ;;
+              aarch64-apple-darwin) want="" ;;
+              x86_64-apple-darwin) want="" ;;
+              x86_64-pc-windows-msvc) want="" ;;
+            esac
+            [ "<< parameters.version >>" = "$pinned" ] || want=""
+            [ -z "<< parameters.sha256 >>" ] || want="<< parameters.sha256 >>"
+            case $target in
+              *-windows-*) archive=visualci-$target.zip exe=visualci.exe ;;
+              *) archive=visualci-$target.tar.gz exe=visualci ;;
+            esac
+            if [ -z "$want" ]; then
+              echo "VisualCI: no pinned SHA-256 for visualci << parameters.version >> on $target. Use this orb's version (${pinned:-none}), or pass sha256 (from https://github.com/DocSpring/visualci/releases/download/v<< parameters.version >>/$archive.sha256)." >&2
+              exit 1
+            fi
+            tmp=$(mktemp -d)
+            curl -fsSL --retry 3 -o "$tmp/$archive" "https://github.com/DocSpring/visualci/releases/download/v<< parameters.version >>/$archive"
+            if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp/$archive"); else got=$(shasum -a 256 "$tmp/$archive"); fi
+            if [ "${got%% *}" != "$want" ]; then
+              echo "VisualCI: $archive's SHA-256 is ${got%% *}, not the pinned $want: not installing it" >&2
+              exit 1
+            fi
+            case $archive in
+              *.zip)
+                if command -v unzip >/dev/null 2>&1; then (cd "$tmp" && unzip -q "$archive")
+                else (cd "$tmp" && powershell.exe -NoProfile -Command "Expand-Archive -Path '$archive' -DestinationPath .")
+                fi
+                ;;
+              *) tar xzf "$tmp/$archive" -C "$tmp" ;;
+            esac
             dir=<< parameters.install-dir >>
             mkdir -p "$dir"
-            curl -fsSL --retry 3 https://visualci.com/install.sh | VISUALCI_VERSION=<< parameters.version >> VISUALCI_INSTALL_DIR="$dir" sh
+            install -m 755 "$tmp/visualci-$target/$exe" "$dir/$exe"
+            rm -rf "$tmp"
+            "$dir/$exe" --version
             echo "export PATH=\"$dir:\$PATH\"" >> "$BASH_ENV"
 
   upload:
@@ -72,9 +126,14 @@ commands:
       version:
         type: string
         default: "0.2.42"
+      sha256:
+        type: string
+        default: ""
+        description: The SHA-256 of this platform's CLI archive, for a version other than the one this orb release pins.
     steps:
       - install:
           version: << parameters.version >>
+          sha256: << parameters.sha256 >>
       - run:
           name: Send << parameters.name >> snapshots to VisualCI
           command: |
@@ -119,9 +178,14 @@ commands:
       version:
         type: string
         default: "0.2.42"
+      sha256:
+        type: string
+        default: ""
+        description: The SHA-256 of this platform's CLI archive, for a version other than the one this orb release pins.
     steps:
       - install:
           version: << parameters.version >>
+          sha256: << parameters.sha256 >>
       - run:
           name: Finish the << parameters.name >> build on VisualCI
           command: |
@@ -162,9 +226,14 @@ jobs:
       version:
         type: string
         default: "0.2.42"
+      sha256:
+        type: string
+        default: ""
+        description: The SHA-256 of this platform's CLI archive, for a version other than the one this orb release pins.
     steps:
       - install:
           version: << parameters.version >>
+          sha256: << parameters.sha256 >>
       - run:
           name: Finish the builds on VisualCI
           command: |

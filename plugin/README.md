@@ -40,9 +40,10 @@ repository. Read it before you run it. It downloads the latest
 [GitHub release](https://github.com/DocSpring/visualci/releases) for your platform, checks its SHA-256 and installs
 the binary. Set `VISUALCI_VERSION` and `VISUALCI_SHA256` to install one release and refuse anything else.
 
-In CI, the skills either use VisualCI's GitHub Action or CircleCI orb, which install the CLI release they're pinned
-to, or download a pinned release tarball and check it against its pinned SHA-256 with `sha256sum -c`. Either way you
-review those lines in the pull request that adds them.
+In CI, the skills use VisualCI's GitHub Action, which downloads the CLI release it's pinned to and checks its
+attestation (`gh attestation verify`: built by DocSpring/visualci's release workflow), or download a pinned release
+tarball and check it against its pinned SHA-256 with `sha256sum -c`. The CircleCI orb, once published, checks each
+download against the SHA-256 pinned in it. Either way you review those lines in the pull request that adds them.
 
 ## Feedback
 

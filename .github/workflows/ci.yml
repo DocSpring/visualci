@@ -313,6 +313,13 @@ jobs:
           install_args: shellcheck
       - run: python3 -c 'import yaml' 2>/dev/null || pip install pyyaml
       - run: python3 scripts/ci/check_orb.py
+      # The copy scripts/release/orb.sh writes for publishing (the newest release's attested archives and SHA-256s),
+      # through the same checks.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/DocSpring/visualci/releases/latest)
+          scripts/release/orb.sh "${latest##*/v}" "$RUNNER_TEMP/orb.yml"
 
   # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml, with its
   # online audits on pull requests: impostor commits, actions with known vulnerabilities); the Dockerfiles (hadolint);
