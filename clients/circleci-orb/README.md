@@ -15,9 +15,16 @@ Needs a CircleCI token for the DocSpring organization, and the `visualci` namesp
 ```sh
 circleci namespace create visualci --org-id <DocSpring's CircleCI org id>
 circleci orb create visualci/visualci
-circleci orb validate clients/circleci-orb/orb.yml
-circleci orb publish clients/circleci-orb/orb.yml visualci/visualci@1.0.0
+scripts/release/orb.sh 0.2.42   # the released CLI it installs: writes target/orb/orb.yml
+circleci orb validate target/orb/orb.yml
+circleci orb publish target/orb/orb.yml visualci/visualci@1.0.0
 ```
+
+Publish `target/orb/orb.yml`, never `orb.yml` itself. `scripts/release/orb.sh` checks each platform's archive of that
+CLI release with `gh attestation verify` (built by DocSpring/visualci's release workflow), then writes its SHA-256 and
+the version into the copy. The orb's `install` downloads the archive straight from the release and refuses one that
+doesn't match. `orb.yml` keeps those values empty, so an unpublished copy installs nothing. A user who pins another
+`version` passes that release's `sha256` for their platform.
 
 Bump the orb's version for each change (semver), and keep the CLI version its parameters default to in step with the
 docs' `VISUALCI_VERSION`.
