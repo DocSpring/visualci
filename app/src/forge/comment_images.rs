@@ -73,7 +73,7 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
     // read a row at a time, for the rows they're needed in ([`Rows`]): a tall page's comment once decoded four
     // full-size images (VISUALCI-PROD-SERVER-6).
     // A page past MAX_PIXELS has no comment images: its overlay alone would be most of a worker's memory
-    let Some(((w, h), bytes)) = whole_decode(overlay) else { return None };
+    let ((w, h), bytes) = whole_decode(overlay)?;
     if bytes > MAX_WHOLE_BYTES {
         tracing::warn!(
             width = w,
