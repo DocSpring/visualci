@@ -71,25 +71,25 @@ fn any_other_sentence_around_it_and_it_doesnt_count() {
 }
 
 /// A file made to be costly (MIT, then thousands of paragraphs that are no notice's lines but end as MIT does) is given
-/// up on after at most MOST_READS detections. The work is counted, not timed, so a slow runner can't fail it.
+/// up on after MOST_READS detections. The work is counted, not timed, so a slow runner can't fail it.
 #[test]
 fn a_costly_file_is_given_up_on() {
     let mit =
         &THREEDMOL[THREEDMOL.find("     Permission is hereby granted").unwrap()..THREEDMOL.find("* jQuery").unwrap()];
-    let bound = MOST_READS;
     let detections = |text: &str| {
         DETECTED.with(|c| c.set(0));
         assert_eq!(licence(text, PROJECT, "MIT"), None);
         DETECTED.with(std::cell::Cell::get)
     };
+    // Short paragraphs: dozens of stretches have a licence's length and ending, and the guard stops it at MOST_READS
+    // (without it, 53).
     let text = format!("{mit}\n{}", "it is in the software\n\n".repeat(10_000));
-    let made = detections(&text);
-    assert!(made <= bound, "{made} detections, more than {bound}");
-    // Long paragraphs that aren't notices, each ending as MIT does: each stretch is bounded by the longest licence.
+    assert_eq!(detections(&text), MOST_READS);
+    // Long paragraphs that aren't notices, each ending as MIT does: none has the word count of a licence that ends so,
+    // so nothing reaches detection.
     let long = format!("{} in the software\n\n", "it is a long line of words ".repeat(110));
     let text = format!("{mit}\n{}", long.repeat(80));
-    let made = detections(&text);
-    assert!(made <= bound, "{made} detections, more than {bound}");
+    assert_eq!(detections(&text), 0);
 }
 
 #[test]

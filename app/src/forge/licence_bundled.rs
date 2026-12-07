@@ -303,7 +303,7 @@ thread_local! {
     static DETECTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// One stretch detected (counted in tests).
+/// Detection is about to run on one stretch (counted in tests).
 fn detecting() {
     #[cfg(test)]
     DETECTED.with(|c| c.set(c.get() + 1));
