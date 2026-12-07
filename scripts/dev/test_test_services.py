@@ -20,7 +20,7 @@ def ours(name, live=""):
 
 class Ours(unittest.TestCase):
     def test_visualcis_test_copies_may_go(self):
-        for name in ["visualci_app_test_1", "visualci_app_test_sc10700_4", "visualci_app_cutover_12", "visualci_app_x"]:
+        for name in ["visualci_app_test_1", "visualci_app_test_sc10700_4", "visualci_app_cutover_12", "visualci_app_x_123"]:
             self.assertTrue(ours(name), name)
 
     def test_other_projects_and_visualcis_other_databases_never_do(self):
@@ -34,6 +34,12 @@ class Ours(unittest.TestCase):
             "visualci_screenshots_1",
             "visualci_app",
             "visualci_app_",
+            "visualci_app_x",
+            "visualci_app_development",
+            "visualci_app_test",
+            "visualci_app_test_sc10700",
+            "visualci_app_1",
+            "visualci_app_x_1a",
             "visualci_apps_1",
             "my_visualci_app_test_1",
         ]:
@@ -44,8 +50,8 @@ class Ours(unittest.TestCase):
             self.assertFalse(ours(name), name)
 
     def test_a_previews_database_goes_only_once_its_containers_are_gone(self):
-        self.assertTrue(ours("visualci_preview_old_one", "max_changed boxes_worker"))
-        self.assertFalse(ours("visualci_preview_max_changed", "max_changed boxes_worker"))
+        self.assertTrue(ours("visualci_preview_old_one", "max_changed boxes"))
+        self.assertFalse(ours("visualci_preview_max_changed", "max_changed boxes"))
         self.assertFalse(ours("visualci_preview_", ""))
 
 
