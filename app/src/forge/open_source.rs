@@ -275,14 +275,10 @@ pub fn without_notices(text: &str, id: spdx::LicenseId) -> String {
 }
 
 /// A copyright notice's shape, and nothing more: `Copyright`, `(c)` or `©`, years, and a name of at most twelve words
-/// (letters, digits, spaces, `,&'-`, an initial's dot, a dot inside a word, a short part in brackets, an email address
-/// or link, "Inc." and the like, "All rights reserved."), with none of the [`TERMS`] words. A sentence after the name
-/// (`Acme. Commercial use is prohibited.`) isn't a notice.
-///
-/// What's left (a decision, 5 Dec 2026): a few words of terms that are none of the [`TERMS`] words, written into a
-/// copyright line as if a name, still read as a notice. A name can't be told from such words by its shape. GitHub's
-/// own licence detection sets aside every line that starts with "copyright", so this is stricter than GitHub; a
-/// project counted wrongly is corrected by support.
+/// (letters, digits, `,&'-`, a short part in brackets, an email address or link, "Inc.", "All rights reserved."), none
+/// of them [`TERMS`] words. A sentence after the name (`Acme. Commercial use is prohibited.`) isn't a notice. Left (5
+/// Dec 2026): terms that are no [`TERMS`] words, written as a name, still read as one; GitHub sets aside every line
+/// starting "copyright", so this is stricter, and a project counted wrongly is corrected by support.
 #[must_use]
 pub fn copyright_notice(line: &str) -> bool {
     static NOTICE: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -310,13 +306,15 @@ pub fn continuation(line: &str) -> bool {
     !name.contains(',') && plain_name(&name, 3)
 }
 
-/// A notice line with what a name may carry set aside: email addresses, links, a short part in brackets, the dot of
-/// "Inc." or an initial, a dot inside a word (`three.js`), and a closing "All rights reserved." or full stop.
+/// A notice line with what a name may carry set aside: email addresses, links, a short part's brackets (its words are
+/// checked as the name's), the dot of "Inc." or an initial, a dot inside a word, a closing "All rights reserved.".
 fn tidy(line: &str) -> String {
-    static EXTRAS: LazyLock<[regex::Regex; 5]> = LazyLock::new(|| {
+    static EXTRAS: LazyLock<[regex::Regex; 7]> = LazyLock::new(|| {
         [
-            regex::Regex::new(r"<[^<>\s]+@[^<>\s]+>|\S+@\S+\.\S+|\(?https?://\S+\)?|\((?:\p{L}+\s?){1,2}\)")
-                .expect("a valid pattern"),
+            regex::Regex::new(r"<[^<>\s]+@[^<>\s]+>|\S+@\S+\.\S+|\(?https?://\S+\)?").expect("a valid pattern"),
+            // A letter in brackets after the start (`Acme (R)`): never terms. A first `(c)` stays for the pattern.
+            regex::Regex::new(r"(\S)\s*\(\p{L}\)").expect("a valid pattern"),
+            regex::Regex::new(r"\((\p{L}{2,}(?:\s\p{L}+)?)\)").expect("a valid pattern"),
             regex::Regex::new(r"(?i)\b(inc|ltd|llc|co|corp|jr|sr|gmbh|bv|ag|pty|plc|\p{L})\.")
                 .expect("a valid pattern"),
             regex::Regex::new(r"(\w)\.(\w)").expect("a valid pattern"),
@@ -327,8 +325,9 @@ fn tidy(line: &str) -> String {
     let mut line = line.trim().to_string();
     for (i, pattern) in EXTRAS.iter().enumerate() {
         let with = match i {
-            1 => "$1",
-            2 => "$1$2",
+            1 => "$1 ",
+            2 | 3 => "$1",
+            4 => "$1$2",
             _ => "",
         };
         line = pattern.replace_all(&line, with).trim().to_string();
