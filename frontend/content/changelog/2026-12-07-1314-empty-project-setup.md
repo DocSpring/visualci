@@ -1,0 +1,1 @@
+A project with no builds yet now shows how to add it to CI: a prompt to paste into your coding agent, or a token and the snippet for your CI provider, the same as the setup checklist on your organization's page.
