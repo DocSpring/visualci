@@ -1,9 +1,9 @@
 ---
-title: Your link checker says 114 anchors are broken. They aren't.
+title: Setting up lychee in CI for broken link detection
 description: We added lychee to CI to check every link and anchor on our static site, offline. Its first run reported 114 missing anchors, and every one of them existed. Why folder-style URLs fool it, the one setting that fixes it, and how we split link checking so it blocks bad deploys without flaking.
-date: 2026-12-11T12:00:00+13:00
+date: 2026-12-07T17:30:00+13:00
 author: Nathan Broadbent
-draft: true
+draft: false
 ---
 
 We wanted every link on visualci.com checked before a deploy: every page, every file, and every `#anchor`. The site is static, built by Vite and prerendered, so the check can run on the build in CI without a network. We used [lychee](https://lychee.cli.rs/):
