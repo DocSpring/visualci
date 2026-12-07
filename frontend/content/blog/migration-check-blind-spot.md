@@ -1,9 +1,9 @@
 ---
 title: The migration check that couldn't see a one-line migration
 description: After a dropped column took VisualCI down for 20 seconds, we added a CI check for unsafe migrations, with unit tests. Its tests passed, and it couldn't see the simplest migration there is. How we found the gap by planting a bad migration, and what we changed in the tests.
-date: 2026-12-06T12:00:00+13:00
+date: 2026-12-07T15:00:00+13:00
 author: Nathan Broadbent
-draft: true
+draft: false
 ---
 
 On 4 December the first build of a new VisualCI project failed with a 500. The same build, run again 90 seconds later, worked. The web pod's log said `no column found for name: setup_dismissed_at`.
