@@ -1,6 +1,7 @@
 //! How many comparisons computed in a request one web process runs at once: early comparisons (`POST
 //! /api/v1/builds/{pid}/compare`, [`super::builds::compare`]) and the web app's "Compared with: previous build" view
-//! (`ui::builds::show_snapshot`), and what a request that finds none free is told (sc-10076).
+//! (`ui::builds::show_snapshot`), and what a request that finds none free is told (sc-10076). Visitors to a public
+//! project share them without ever making a customer wait ([`in_visitor_slot`]).
 
 use std::sync::Arc;
 
@@ -40,6 +41,39 @@ pub(crate) async fn in_compare_slot<F: Future>(
     Some(crate::held_slot::scope(slot, work).await)
 }
 
+/// How often a visitor's view looks for a free slot while it waits ([`in_visitor_slot`]).
+const VISITOR_POLL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// A free slot for a visitor: only while another stays free for members, and one visitor at a time.
+fn visitor_slot(slots: &Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
+    static VISITORS: std::sync::LazyLock<Arc<Semaphore>> = std::sync::LazyLock::new(|| Arc::new(Semaphore::new(1)));
+    // One visitor checks and takes at a time, so two can't both see two slots free and take both.
+    let _turn = VISITORS.clone().try_acquire_owned().ok()?;
+    (slots.available_permits() >= 2).then(|| slots.clone().try_acquire_owned().ok()).flatten()
+}
+
+/// [`in_compare_slot`] for someone who isn't a member of the project (a public project's visitor, signed in or not).
+/// It never joins the queue for a slot, so it never gets ahead of a customer's comparison waiting there, and takes one
+/// only while another stays free: visitors hold at most one slot between them, and a member's comparison always finds
+/// one. It looks again every [`VISITOR_POLL`] for at most `wait`.
+pub(crate) async fn in_visitor_slot<F: Future>(
+    slots: &Arc<Semaphore>,
+    wait: std::time::Duration,
+    work: F,
+) -> Option<F::Output> {
+    let deadline = tokio::time::Instant::now() + wait;
+    let slot = loop {
+        if let Some(slot) = visitor_slot(slots) {
+            break slot;
+        }
+        if tokio::time::Instant::now() + VISITOR_POLL > deadline {
+            return None;
+        }
+        tokio::time::sleep(VISITOR_POLL).await;
+    };
+    Some(crate::held_slot::scope(slot, work).await)
+}
+
 #[cfg(test)]
 mod compare_slot_tests {
     use super::*;
@@ -57,6 +91,25 @@ mod compare_slot_tests {
             assert!(compare_slot(&slots, wait).await.is_none(), "a third is refused while two run");
             drop(first);
             assert!(compare_slot(&slots, wait).await.is_some(), "and gets in once one ends");
+        });
+    }
+
+    /// A visitor takes a slot only while another stays free, one visitor at a time, and gives up after its wait.
+    #[test]
+    fn visitors_leave_a_slot_for_members() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().expect("a runtime");
+        rt.block_on(async {
+            let slots = Arc::new(Semaphore::new(2));
+            let visitor = visitor_slot(&slots).expect("two free: a visitor gets one");
+            assert!(visitor_slot(&slots).is_none(), "the last free slot stays for members");
+            let member = compare_slot(&slots, std::time::Duration::from_millis(50)).await;
+            assert!(member.is_some(), "a member's comparison never waits behind the visitor");
+            drop(visitor);
+            assert!(visitor_slot(&slots).is_none(), "with a member in one slot, a visitor waits");
+            let wait = std::time::Duration::from_millis(500);
+            assert!(in_visitor_slot(&slots, wait, async {}).await.is_none(), "and gives up after its wait");
+            drop(member);
+            assert_eq!(in_visitor_slot(&slots, wait, async { 7 }).await, Some(7));
         });
     }
 
