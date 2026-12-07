@@ -278,7 +278,7 @@ pub async fn image_infos(
 /// than on a worker, since each file in flight is held whole (up to 64 MiB).
 ///
 /// # Errors
-/// On a database error.
+/// On a database error, or the store out of reach ([`crate::storage::errors::StoreUnavailable`]).
 pub async fn image_infos_at(
     blobs: Vec<Blob>,
     store: &BlobStore,
@@ -303,9 +303,25 @@ pub async fn image_infos_at(
     }
     let files: Vec<(String, u64)> =
         known.keys().map(|sha| (sha.clone(), sizes.get(sha).copied().unwrap_or(0))).collect();
-    let computed =
-        fingerprint_files(files, concurrency, FINGERPRINT_BUDGET_BYTES, |sha| async move { store.get(&sha).await })
-            .await;
+    // The store out of reach isn't the file's fault: the first such read ends the call as an outage
+    // (`outage::store_unavailable`), so the run is tried again instead of failing the snapshot (7 Dec 2026).
+    let outage: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let computed = fingerprint_files(files, concurrency, FINGERPRINT_BUDGET_BYTES, |sha| {
+        let outage = &outage;
+        async move {
+            let got = store.get(&sha).await;
+            if let Err(e) = &got
+                && super::outage::store_unavailable(e)
+            {
+                outage.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| e.to_string());
+            }
+            got
+        }
+    })
+    .await;
+    if let Some(message) = outage.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
+        return Err(crate::storage::errors::unavailable(message));
+    }
     let mut rows: Vec<(String, String, i32, i32)> = Vec::new();
     for (sha, info) in computed {
         let info = info.map(|(fp, w, h)| (known.get(&sha).cloned().flatten().unwrap_or(fp), w, h));

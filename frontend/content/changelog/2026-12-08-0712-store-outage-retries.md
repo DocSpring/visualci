@@ -1,0 +1,1 @@
+A comparison or a render's check that can't reach storage (the store failing for a while, as in Cloudflare incidents) no longer fails the snapshot or the render: it waits and runs again once storage answers.

@@ -69,9 +69,15 @@ async fn a_store_busy_every_time_fails_after_the_last_try() {
     let e = blobs.put(b"hello".to_vec(), "text/plain").await.unwrap_err();
     assert!(e.to_string().contains("HTTP 429"), "{e}");
     assert_eq!(seen.load(Ordering::SeqCst), 2 * TRIES as usize, "every write, then every look for the blob");
-    // Not found isn't busy: tried once.
+    assert!(crate::domain::outage::store_unavailable(&e), "the store's outage: tried again later");
+    // A read failing every time is the store's outage too (R2's 500s, 7 Dec 2026)
+    let (blobs, _) = store(vec![500; 20], b"");
+    let e = blobs.get(&"a".repeat(64)).await.unwrap_err();
+    assert!(e.to_string().contains("HTTP 500") && crate::domain::outage::store_unavailable(&e), "{e}");
+    // Not found isn't busy: tried once, and the blob's own failure
     let (blobs, seen) = store(vec![404], b"");
-    assert!(blobs.get(&"a".repeat(64)).await.is_err());
+    let e = blobs.get(&"a".repeat(64)).await.unwrap_err();
+    assert!(!crate::domain::outage::store_unavailable(&e), "{e}");
     assert_eq!(seen.load(Ordering::SeqCst), 1);
 }
 

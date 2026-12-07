@@ -884,9 +884,10 @@ async fn recheck_once(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-/// A check that keeps failing (the blob store down) is tried again, and its last try fails the render saying why.
+/// A check that keeps failing because the blob store is down isn't the render's fault: even its last try leaves it
+/// verifying for the sweep, which fails it, saying why, once it still can't be checked an hour after its report.
 #[laravel::test]
-async fn a_check_failing_on_its_last_try_fails_the_render(app: Application) -> laravel::Result<()> {
+async fn a_store_down_through_the_last_try_leaves_the_render_to_the_sweep(app: Application) -> laravel::Result<()> {
     Box::pin(last_try(app)).await
 }
 
@@ -904,7 +905,12 @@ async fn last_try(app: Application) -> laravel::Result<()> {
     assert!(finish_render::run(render_id, &down, false).await.is_err(), "tried again");
     let render = Render::find_or_fail(render_id).await?;
     assert_eq!((render.state.as_str(), render.finishing_until), ("verifying", None), "let go for the retry");
-    finish_render::run(render_id, &down, true).await?;
+    let last = finish_render::run(render_id, &down, true).await.expect_err("the store is down");
+    assert!(app::domain::outage::store_unavailable(&last), "{last}");
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!((render.state.as_str(), render.finishing_until), ("verifying", None), "left to the sweep");
+    db::query!("UPDATE renders SET reported_at = now() - interval '2 hours' WHERE id = {render_id}").update().await?;
+    assert_eq!(app::domain::renders::sweep().await?.unverified, 1);
     let render = Render::find_or_fail(render_id).await?;
     assert_eq!(render.state, "failed");
     assert!(render.error.as_deref().unwrap_or_default().contains("couldn't be checked"), "{:?}", render.error);

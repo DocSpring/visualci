@@ -1,5 +1,6 @@
 //! A database restart in the middle of a build's run (`domain::outage`): the comparisons it interrupts aren't failed
-//! for good, the run leaves the build processing for the queue's retry, and the next run compares every snapshot.
+//! for good, the run leaves the build processing for the queue's retry, and the next run compares every snapshot. The
+//! object store failing after its own tries (R2's 500s, 7 Dec 2026) is treated the same way.
 //! Postgres going away is simulated before the query reaches it (`before_executing`): the comparisons' writes fail with
 //! a reset connection, as when the server stops, while the test's own transaction goes on.
 
@@ -200,5 +201,98 @@ async fn giving_up_leaves_a_mark_the_outage_stopped_run_still_clears(_app: Appli
     let (gave_up, ()) = tokio::join!(processing::give_up(build_id), clears);
     assert!(matches!(gave_up?, processing::GaveUp::Tries(_)), "no worker died");
     assert_eq!(Build::find_or_fail(build_id).await?.state, "processing");
+    Ok(())
+}
+
+/// An object store that answers every request with HTTP 500, as R2 did during a Cloudflare incident (7 Dec 2026, a
+/// comparison failed for good on "blob …: HTTP 500").
+fn failing_store() -> app::storage::BlobStore {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a local port");
+    let endpoint = format!("http://{}", listener.local_addr().expect("its address"));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut reader = BufReader::new(stream.try_clone().expect("the stream"));
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                line.clear();
+            }
+            let _ = stream.write_all(b"HTTP/1.1 500 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    });
+    let settings = app::config::Storage {
+        endpoint,
+        public_endpoint: None,
+        bucket: "visualci".into(),
+        region: "auto".into(),
+        access_key_id: "visualci".into(),
+        secret_access_key: "visualci-dev-secret".into(),
+    };
+    app::storage::BlobStore::new(&settings).expect("a store")
+}
+
+#[laravel::test]
+async fn a_store_failing_mid_run_leaves_the_build_to_run_again(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let org = fixtures::organization("r2").await?;
+    let project = fixtures::project(&org, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    let auth = format!("Bearer {token}");
+    let shots = |blue: u8| -> Vec<(String, [u8; 3])> {
+        (0..4u8).map(|i| (format!("page-{i}.png"), [i * 40, 0, blue])).collect()
+    };
+    send(&app, &auth, "c1", "c0", &shots(0)).await;
+    let jobs = laravel::queue::fake();
+    send(&app, &auth, "c2", "c1", &shots(100)).await;
+    let build = Build::query()
+        .filter(Build::number.eq(2))
+        .filter(Build::project_id.eq(project_id))
+        .first()
+        .await?
+        .expect("the build");
+    let version = app::http::api::builds::renderer_version();
+
+    // Uploads already confirmed (a bundle's, or a run before the outage), so the run gets past checking them and reads
+    // the images themselves: their sizes, and (sent without one) their pixel fingerprints.
+    let build_id = build.id;
+    db::query!(
+        "UPDATE blobs SET uploaded_at = now(), width = NULL, height = NULL \
+         WHERE sha256 IN (SELECT source_blob FROM snapshots WHERE build_id = {build_id})"
+    )
+    .update()
+    .await?;
+    let sent: Vec<(i64, String)> =
+        db::query!("SELECT id, source_fingerprint FROM snapshots WHERE build_id = {build_id}").select_as().await?;
+    db::query!("UPDATE snapshots SET source_fingerprint = '' WHERE build_id = {build_id}").update().await?;
+
+    // Every read of the store fails, after its tries: the run stops for the queue, and nothing is failed. First at the
+    // fingerprints, then (fingerprints sent) at the sizes read before comparing.
+    for step in ["fingerprints", "sizes"] {
+        let stopped = processing::run(build.id, &failing_store(), &version).await;
+        let error = stopped.expect_err("the run stops for the queue to try again");
+        assert!(outage::store_unavailable(&error), "{step}: {error:#}");
+        let after = Build::find_or_fail(build.id).await?;
+        assert_eq!(after.state, "processing", "{step}: the build isn't failed: {:?}", after.error);
+        assert_eq!(count(build.id, "failed").await?, 0, "{step}: no snapshot is failed for the store's outage");
+        for (id, fingerprint) in &sent {
+            db::query!("UPDATE snapshots SET source_fingerprint = {fingerprint} WHERE id = {id}").update().await?;
+        }
+    }
+    drop(jobs);
+
+    // The store is back: the next try compares every snapshot
+    let store = app::storage::BlobStore::current().await?;
+    processing::run(build.id, &store, &version).await?;
+    let done = Build::find_or_fail(build.id).await?;
+    assert_ne!(done.state, "failed", "{:?}", done.error);
+    assert_eq!(count(build.id, "changed").await?, 4);
     Ok(())
 }

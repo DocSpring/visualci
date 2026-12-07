@@ -3,8 +3,9 @@
 //! it (`domain::renders::finish`). Queued by the report, and again by the renders sweep for a render `verifying` that no
 //! run is working on (`renders::VERIFY_RECHECK_SECONDS`): a lost job, or one an old worker refused during a deploy
 //! ("no job named renders.finish" in failed jobs; the sweep queues it again within about two minutes). A run holds the
-//! render while it works (`finishing_until`), so two runs never check it at once. A check that keeps failing (the blob
-//! store down) fails the render on its last try.
+//! render while it works (`finishing_until`), so two runs never check it at once. A check that keeps failing fails the
+//! render on its last try, unless the database or the blob store is out of reach: that render stays verifying, and the
+//! sweep fails it only once it still can't be checked an hour after its report.
 
 use laravel::queue::{Attempt, Queueable, job};
 
@@ -50,9 +51,9 @@ impl FinishRender {
 pub async fn run(render_id: i64, store: &BlobStore, last_try: bool) -> laravel::Result<()> {
     match renders::finish(render_id, store).await {
         Ok(_) => Ok(()),
-        // The database out of reach (a restart) isn't the render's fault: left verifying, the renders sweep queues it
-        // again.
-        Err(e) if last_try && !crate::domain::outage::database_unavailable(&e) => {
+        // The database or the store out of reach isn't the render's fault: left verifying, the renders sweep queues it
+        // again, and fails it if it still can't be checked an hour after its report.
+        Err(e) if last_try && !crate::domain::outage::out_of_reach(&e) => {
             tracing::error!(render = render_id, error = %e, "checking a render's page images failed on its last try");
             renders::fail_unverified(render_id, &e.to_string()).await
         }

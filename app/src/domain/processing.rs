@@ -325,7 +325,7 @@ async fn process_exclusively(id: i64, store: &BlobStore, renderer_version: &str)
             return Err(laravel::Error::msg(died_message(build.number, died)));
         }
         let out = boxed(|| process(build, store, renderer_version)).await;
-        if matches!(&out, Err(e) if super::outage::database_unavailable(e)) {
+        if matches!(&out, Err(e) if super::outage::out_of_reach(e)) {
             if let Some(mark) = mark {
                 mark.end_after_outage().await;
             }
@@ -362,9 +362,9 @@ async fn after_run(id: i64, project_id: i64, result: laravel::Result<bool>) -> l
         Err(e) if e.is::<laravel::cache::LockTimeout>() => {
             tracing::info!(build_id = id, "another run is processing the build; it runs it again when it's done");
         }
-        Err(e) if super::outage::database_unavailable(&e) => {
+        Err(e) if super::outage::out_of_reach(&e) => {
             // Not the build's fault: the queue tries the job again (`ProcessBuild`'s backoff), then the sweep.
-            tracing::warn!(build_id = id, error = %e, "the database was out of reach; the build is tried again");
+            tracing::warn!(build_id = id, error = %e, "the database or store was out of reach; the build is tried again");
             return Err(e);
         }
         Err(e) if e.is::<super::shutdown::Stopped>() => {
@@ -1129,8 +1129,7 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
         let work = Box::pin(async move {
             match boxed(|| compare(&mut snapshot, store, settings, base)).await {
                 Ok(()) => set_baseline_id(&mut snapshot, baseline).await,
-                // The database out of reach (a restart): the run stops, and the build is tried again.
-                Err(e) if super::outage::database_unavailable(&e) => Err(e),
+                Err(e) if super::outage::out_of_reach(&e) => Err(e), // the run stops; the build is tried again
                 Err(e) => {
                     tracing::warn!(build = id, snapshot = snapshot.id, error = %e, "comparing a snapshot failed");
                     mark_failed(&mut snapshot, &format!("comparison failed: {e}")).await
@@ -1414,8 +1413,8 @@ async fn settle(
 }
 
 /// Carry a snapshot the build didn't send into it as its own row, compared with its base: the base itself (unchanged),
-/// the branch's previous build's unapproved version of it, or at a merge commit the pull request's version of it
-/// (changed, or added when there's no base).
+/// the branch's previous build's unapproved version, or at a merge commit the pull request's (changed, or added). An
+/// outage (`outage::out_of_reach`) leaves it pending, for the run that retries the build.
 async fn carry_forward(
     build: &Build,
     settings: &BuildSettings<'_>,
@@ -1440,8 +1439,7 @@ async fn carry_forward(
         source.ignore_anti_aliasing,
         &source.meta,
     );
-    // A second run of this processing (the job retried after a run that stopped part-way) finds the row there
-    // already: it compares it again only when that run stopped before comparing it.
+    // A retried run finds the row there already, and compares it again only if the run before stopped first.
     let inserted = db::query!(
         "INSERT INTO snapshots (pid, build_id, group_key, name, platform, kind, format, source_fingerprint, source_blob, \
            render_id, engine, ignore_rules, environment, threshold, ignore_anti_aliasing, meta, state, carried_forward) \
@@ -1460,11 +1458,13 @@ async fn carry_forward(
     if inserted == 0 && !(carried.carried_forward && carried.state == "pending") {
         return Ok(());
     }
-    if let Err(e) = boxed(|| compare(&mut carried, store, settings, base)).await {
-        tracing::warn!(build = id, snapshot = carried.id, error = %e, "carrying a snapshot forward failed");
-        mark_failed(&mut carried, &format!("comparison failed: {e}")).await?;
+    match boxed(|| compare(&mut carried, store, settings, base)).await {
+        Err(e) if !super::outage::out_of_reach(&e) => {
+            tracing::warn!(build = id, snapshot = carried.id, error = %e, "carrying a snapshot forward failed");
+            mark_failed(&mut carried, &format!("comparison failed: {e}")).await
+        }
+        other => other,
     }
-    Ok(())
 }
 
 /// Count snapshot states (a config item counts apart).
