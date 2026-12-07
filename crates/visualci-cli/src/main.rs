@@ -1,6 +1,7 @@
 //! `visualci`: VisualCI's command-line client.
 
 mod ancestors;
+mod build_ids;
 mod ci;
 mod client;
 mod config_file;
@@ -1499,7 +1500,7 @@ fn describe_paths(paths: &[PathBuf]) -> String {
 }
 
 fn build_id(arg: Option<String>) -> Result<String> {
-    arg.or_else(|| std::env::var("VISUALCI_BUILD_ID").ok()).context("pass --build or set VISUALCI_BUILD_ID")
+    build_ids::checked(arg.or_else(|| std::env::var("VISUALCI_BUILD_ID").ok()))
 }
 
 fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Snapshot>> {
