@@ -1,0 +1,300 @@
+//! The MCP server's tools ([`super::VisualCi`]), part of them: Builds: listing, reading, downloading and contact sheets.
+
+use super::*;
+
+#[tool_router(router = builds_tools, vis = "pub(super)")]
+impl VisualCi {
+    #[tool(
+        description = "Download a build's images as one tar.zst, for a close look at a big build or for checks of your own: a URL (it lasts an hour) and a summary, never the images themselves. Filter by `state` (changed by default, added, removed, unchanged, all), `sides` (base, head, diff, regions: the head cropped to the changes) and a `glob` on snapshot names. The archive has `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and `manifest.json` (each snapshot's state, pages, changed fraction, regions and files). It's built in the background: while `state` is `pending` or `building` the answer shows `progress` (files written of the total); call again with the same arguments. Free.",
+        annotations(
+            title = "Download a build's images",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn download_build(
+        &self,
+        Parameters(args): Parameters<DownloadArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", &*args.build)));
+        };
+        let filter = domain::downloads::Filter { state: args.state, sides: args.sides, glob: args.glob };
+        let (mut download, new) = match domain::downloads::request(&build, &filter).await.map_err(internal)? {
+            Ok(d) => d,
+            Err(domain::downloads::Refused::Invalid(m) | domain::downloads::Refused::Busy(m)) => {
+                return Ok(tool_error(m));
+            }
+        };
+        if new {
+            crate::jobs::build_download::BuildDownload { download_id: download.id }
+                .dispatch()
+                .await
+                .map_err(internal)?;
+        }
+        // The job runs on a worker; wait a little for a small archive, never past the request's limit.
+        let (wait, clamped) = download_wait(args.wait);
+        let deadline = std::time::Instant::now() + wait;
+        loop {
+            download = crate::models::Download::find_or_fail(download.id).await.map_err(internal)?;
+            if !domain::downloads::building(&download) || std::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+        let store = BlobStore::current().await.map_err(internal)?;
+        let mut answer = domain::downloads::to_json(&download, &store);
+        if domain::downloads::building(&download) {
+            answer["message"] = json!(format!(
+                "The archive is still being built ({}). Call download_build again with the same arguments.",
+                domain::downloads::progress_words(&download)
+            ));
+        }
+        if let Some(note) = clamped {
+            answer["note"] = json!(note);
+        }
+        Ok(structured(answer))
+    }
+
+    #[tool(
+        description = "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and as numbers (`stats`), `blocked` when it's out of credits, `error_code` when it failed as a whole (`timed_out: true` when nothing arrived for the project's receive timeout, so its CI job most likely stopped before finalizing), and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review. state: only builds that are receiving, processing, completed, failed (as a whole, not counting timed out) or timed_out.",
+        annotations(title = "List builds", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn list_builds(
+        &self,
+        Parameters(args): Parameters<ListBuildsArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let organization = Self::organization_of(&project).await?;
+        let limit = usize::try_from(args.limit.unwrap_or(20).clamp(1, 100)).unwrap_or(20);
+        let user = user_id(&rc);
+        let waiting = args.waiting_for_review == Some(true);
+        // Waiting builds include local ones that wait only for their own person: read a few more than asked for.
+        let scan = if waiting { 1000 } else { limit as u64 };
+        let mut list = Vec::new();
+        let state = args.state.map(ListState::as_str);
+        let builds = domain::builds::recent_in_state(project.id, args.branch.as_deref(), waiting, state, scan)
+            .await
+            .map_err(internal)?;
+        for b in builds {
+            let waits = domain::builds::waits_for(&b, user);
+            if waiting && !waits {
+                continue;
+            }
+            list.push(Self::build_line(&organization, &project, &b, waits).await?);
+            if list.len() >= limit {
+                break;
+            }
+        }
+        Ok(structured(json!({ "builds": list })))
+    }
+
+    #[tool(
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix, in `groups`) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved in another build, on another branch or earlier on this one (a hint: it approves nothing; on its own branch a CI build carries an earlier approval of the same added content, or of the same change over the same base, by itself). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content differed on another run of the same commit, or flipped back and forth over the recent builds of its branch or the default branch: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. `same_as_build: N` marks a change back to the content build N had: a revert, or a flip whose baseline moved in between, which the history can't tell apart: check whether the change meant to undo something. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`. A build whose CI client sent its suite in groups has `suite_groups`: the groups whose files were the same as their approved baselines' (`same_files_as_base`: carried forward without uploading, so unchanged) and those whose files differed (`files_changed`: uploaded and compared, and they may still compare unchanged). A group's key is by default its snapshots' names without their last two segments, so keys nest: `a/b/c/story` is in group `a/b`, while group `a/b/c` holds only names one level deeper. The snapshots' own states decide what to review. A build that failed as a whole has `error` and `error_code`; `timed_out: true` marks one closed because nothing arrived for the project's `receive_timeout_minutes` (its CI job most likely stopped before finalizing: re-run the job).",
+        annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn get_build(
+        &self,
+        Parameters(args): Parameters<BuildArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let store = BlobStore::current().await.map_err(internal)?;
+        let org = Self::organization_of(&project).await?.slug;
+        let project_url = format!("{}/{org}/{}", app_url(), project.slug);
+        let build_url = format!("{project_url}/builds/{}", build.number);
+        let mut listed: Vec<Snapshot> = snaps::of_build(build.id)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|s| args.include_unchanged || snaps::is_change(s) || s.state == "failed")
+            .collect();
+        let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
+        detail::sort_for_review(&mut listed, &sizes, args.order);
+        let elsewhere = domain::baselines::approved_elsewhere(build.id).await.map_err(internal)?;
+        let matching = domain::matching::of_build(build.id).await.map_err(internal)?;
+        let inherited = domain::inherited::of_build(&build, &project).await.map_err(internal)?;
+        let snapshot_url = |e: &domain::baselines::ApprovedElsewhere| {
+            format!("{project_url}/builds/{}/snapshots/{}", e.build, e.snapshot_id)
+        };
+        // Long lists: a page of them (details only for those), with every listed snapshot grouped by state and the
+        // start of its name ("added: screenshots/landing/ ×110").
+        let total = listed.len();
+        let offset = args.offset.unwrap_or(0) as usize;
+        let limit = args.limit.unwrap_or(30).clamp(1, 200) as usize;
+        let paged = total > limit || offset > 0;
+        let mut groups: std::collections::BTreeMap<(String, String), usize> = std::collections::BTreeMap::new();
+        if paged {
+            for s in &listed {
+                let prefix = s.name.rfind('/').map_or_else(String::new, |i| s.name[..=i].to_string());
+                *groups.entry((s.state.clone(), prefix)).or_default() += 1;
+            }
+        }
+        let hints = domain::flaky::hints(&build).await.map_err(internal)?;
+        let render_ids: Vec<i64> = listed.iter().skip(offset).take(limit).filter_map(|s| s.render_id).collect();
+        let render_warnings = domain::renders::warnings(&render_ids).await.map_err(internal)?;
+        let mut items = Vec::new();
+        for s in listed.into_iter().skip(offset).take(limit) {
+            let attention = snaps::is_change(&s) || s.state == "failed";
+            let review_detail = if attention {
+                Some(detail::review_detail(&s, &store, detail::DEFAULT_CONTEXT).await.map_err(internal)?)
+            } else {
+                None
+            };
+            let pages = review_detail.as_ref().map(|d| &d.pages);
+            let mut item = json!({
+                "id": s.pid, "url": format!("{build_url}/snapshots/{}", s.pid),
+                "name": s.name, "platform": s.platform, "kind": s.kind, "state": s.state, "review": s.review,
+                "environment": s.environment, "matched_environment": s.matched_environment,
+                "error": s.error,
+                // How big the change is: the largest share of a page (or of the lines) that changed, and how many
+                // pixels (or lines). The list puts the biggest first.
+                "change": sizes.get(&s.id),
+                // The same new version was already approved in another build (another branch, or earlier on this one): a hint.
+                "approved_elsewhere": elsewhere.get(&s.id).map(|e| {
+                    let mut v = json!(e);
+                    v["url"] = json!(snapshot_url(e));
+                    v
+                }),
+                // The head's page count (the base's for a removed snapshot), and the base's: the comparison's
+                // positions outnumber both when a reflow added and removed pages (sc-9184).
+                "pages": pages.map(|p| crate::domain::pages::shown_count(page_counts(p))),
+                "base_pages": pages.map(|p| page_counts(p).0),
+                "changed_pages": pages.map(|p| p.iter().filter(|p| p.state == "changed").count()),
+                "moved_lines": review_detail.as_ref().map_or(0, |d| d.moved.len()),
+            });
+            if let Some(warning) = s.render_id.and_then(|id| render_warnings.get(&id)) {
+                // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
+                item["warning"] = json!(warning);
+            }
+            if inherited.as_ref().is_some_and(|i| i.snapshot_ids.contains(&s.id)) {
+                // Not this pull request's change: the base build on the default branch has it too, unreviewed.
+                item["on_main_unreviewed"] = json!(true);
+            }
+            if let Some(m) = matching.get(&s.id) {
+                // Every changed region is exactly a change a merged pull request approved: `review` with
+                // `only: "matching"` approves these. A hint: it approves nothing by itself.
+                item["matches"] = json!(m);
+            }
+            domain::flaky::show(&hints, &s, &mut item);
+            if let Some(format) = snaps::text_format(&s) {
+                item["format"] = json!(format.as_str());
+                if let Some(text) = review_detail.as_ref().and_then(|d| d.text.as_ref()) {
+                    let lines = pages.and_then(|p| p.first()).map(|p| &p.text_diff);
+                    item["lines_added"] = json!(lines.map_or(0, |l| l.iter().filter(|l| l.tag == "+").count()));
+                    item["lines_removed"] = json!(lines.map_or(0, |l| l.iter().filter(|l| l.tag == "-").count()));
+                    if text.format == "json" {
+                        item["json_changes"] = json!(text.json_changes.len());
+                    }
+                }
+            }
+            items.push(item);
+        }
+        let mut out = Self::build_json(&project, &build, Self::role_in(&rc, &project).await?.is_some()).await?;
+        if let Some(base) = build.base_build_id {
+            out["base_build"] = json!(Build::find(base).await.map_err(internal)?.map(|b| b.number));
+        }
+        // The visualci.yml the build was sent (null without one), and the CI mode it ran under.
+        out["config"] = json!(build.config);
+        // What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added").
+        out["summary"] = json!(domain::summary::summary_line(&build).await.map_err(internal)?);
+        out["warnings"] = json!(domain::build_settings::warnings_of(&project, &build));
+        out["ci_mode"] = json!(BuildSettings::shown(&project, &build).ci_mode());
+        if paged {
+            out["groups"] = json!(
+                groups
+                    .into_iter()
+                    .map(|((state, prefix), count)| json!({ "state": state, "prefix": prefix, "count": count }))
+                    .collect::<Vec<_>>()
+            );
+            out["listed"] = json!(format!("{} to {} of {total}", (offset + 1).min(total), (offset + limit).min(total)));
+            out["next_offset"] = json!((offset + limit < total).then_some(offset + limit));
+        }
+        out["snapshots"] = json!(items);
+        if let Some(i) = &inherited {
+            // "3 changes are already on main and unreviewed (build #77)": they're main's, not this pull request's.
+            out["inherited"] = i.json();
+        }
+        // Open comment threads on this build's branch: each blocks approving its snapshot until it's resolved.
+        let threads = comments::list(project.id, &build.branch, None, false).await.map_err(internal)?;
+        if !threads.is_empty() {
+            out["open_comment_threads"] = json!(threads);
+        }
+        Ok(structured(out))
+    }
+
+    #[tool(
+        description = "Many snapshots of a build at a glance: one image with a grid of thumbnails (each snapshot's first page, the new version, or the old one for a removed snapshot), and the list of what's in it in the same order, left to right and top to bottom, with each one's name, state and link. For checking a build with many added or changed snapshots in a few calls; page through with offset. Text snapshots have no thumbnail: look at them with get_snapshot.",
+        annotations(title = "Contact sheet", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn contact_sheet(
+        &self,
+        Parameters(args): Parameters<ContactSheetArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let states: Vec<String> = args
+            .states
+            .as_deref()
+            .unwrap_or("changed,added")
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let mut all: Vec<Snapshot> = snaps::of_build(build.id)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|s| s.kind != "text" && !snaps::is_config_item(s) && states.contains(&s.state))
+            .collect();
+        let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
+        detail::sort_for_review(&mut all, &sizes, args.order);
+        let offset = args.offset.unwrap_or(0) as usize;
+        let limit = args.limit.unwrap_or(24).clamp(1, 48) as usize;
+        let page: Vec<&Snapshot> = all.iter().skip(offset).take(limit).collect();
+        let store = BlobStore::current().await.map_err(internal)?;
+        let org = Self::organization_of(&project).await?.slug;
+        let build_url = format!("{}/{org}/{}/builds/{}", app_url(), project.slug, build.number);
+        let pages = domain::pages::of_many(None, &page).await.map_err(internal)?;
+        let columns = args.columns.unwrap_or(4).clamp(1, 8);
+        let mut sources = Vec::with_capacity(page.len());
+        let mut list = Vec::with_capacity(page.len());
+        for (i, s) in page.iter().enumerate() {
+            let first = pages.get(&s.id).and_then(|p| p.iter().min_by_key(|p| p.position));
+            sources.push(first.and_then(|p| p.head_image.clone().or_else(|| p.base_image.clone())));
+            list.push(json!({
+                "n": offset + i + 1, "name": s.name, "platform": s.platform, "state": s.state, "review": s.review,
+                "change": sizes.get(&s.id),
+                "url": format!("{build_url}/snapshots/{}", s.pid),
+            }));
+        }
+        let header = json!({
+            "build": build.number,
+            "total": all.len(),
+            "showing": format!("{} to {} of {}", if page.is_empty() { 0 } else { offset + 1 }, offset + page.len(), all.len()),
+            "columns": columns,
+            "next_offset": (offset + page.len() < all.len()).then_some(offset + page.len()),
+            "snapshots": list,
+        });
+        let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
+        if !sources.is_empty() {
+            // One file at a time, made into its small thumbnail straight away: never all the files, or their decodes,
+            // at once (sc-10076).
+            let store = &store;
+            let fetch = |sha: String| async move { store.get(&sha).await.ok() };
+            let (bytes, media_type) = images::sheet_of(sources, fetch, columns, 1200).await.map_err(internal)?;
+            content.push(Content::image(base64::engine::general_purpose::STANDARD.encode(bytes), media_type));
+        }
+        Ok(CallToolResult::success(content))
+    }
+}

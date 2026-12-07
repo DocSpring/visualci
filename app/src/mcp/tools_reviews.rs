@@ -1,0 +1,258 @@
+//! The MCP server's tools ([`super::VisualCi`]), part of them: Reviews and comments.
+
+use super::*;
+
+#[tool_router(router = reviews_tools, vis = "pub(super)")]
+impl VisualCi {
+    #[tool(
+        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds.",
+        annotations(title = "Review build", read_only_hint = false, destructive_hint = true, open_world_hint = false)
+    )]
+    async fn review(
+        &self,
+        Parameters(args): Parameters<ReviewArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
+        need!(Self::may_review(&rc, &project, &args.action));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        // Straight after a run the build may still be comparing: wait for it rather than refusing.
+        let build = refuse!(domain::builds::wait_until_reviewable(build, MAX_WAIT));
+        let all = snaps::of_build(build.id).await.map_err(internal)?;
+        let ids = match (&args.snapshots, args.only.as_deref()) {
+            (Some(_), Some(_)) => return Ok(tool_error("pass `snapshots` or `only`, not both")),
+            (Some(names), None) => {
+                // A name that isn't in the build is a mistake to say, never an empty review.
+                if let Some(missing) = names.iter().find(|n| !all.iter().any(|s| &s.name == *n)) {
+                    return Ok(tool_error(format!("no snapshot {missing:?} in build {}", build.number)));
+                }
+                Some(all.iter().filter(|s| names.contains(&s.name)).map(|s| s.id).collect())
+            }
+            (None, Some(only)) => Some(refuse!(snaps::picked_by(build.id, only))),
+            (None, None) => None,
+        };
+        if args.comment.is_some() && args.action != "reject" {
+            return Ok(tool_error("a comment goes with `reject`; to comment otherwise, use post_comment"));
+        }
+        // A review with a project token is recorded without a user.
+        let via = Self::via(&rc);
+        let rejected_ids = ids.clone();
+        // Under the build's lock, so two approvals at once can't both record the same baselines.
+        let (user, action, note) = (user_id(&rc), args.action.clone(), args.note.clone());
+        let reviewed = laravel::db::transaction(async |_| {
+            domain::processing::lock(build.id).await?;
+            let fresh = Build::find_or_fail(build.id).await?;
+            domain::reviews::review(fresh, user, &via, &action, ids.clone(), note.as_deref()).await
+        })
+        .await
+        .map_err(internal)?;
+        let build = match reviewed {
+            Ok(b) => b,
+            Err(message) => return Ok(tool_error(message)),
+        };
+        if let Some(body) = &args.comment {
+            let author = Self::author(&rc);
+            let place = comments::Place { page: None, side: "head".into(), anchor: comments::Anchor::Image };
+            for s in all {
+                let named = rejected_ids.as_ref().is_none_or(|ids| ids.contains(&s.id));
+                if named && snaps::is_change(&s) && !s.sourced {
+                    refuse!(comments::start(&build, &s, &place, &author, body));
+                }
+            }
+        }
+        let superseded = Self::changed(&build).await?;
+        let mut out = Self::build_json(&project, &build, true).await?;
+        if !superseded.is_empty() {
+            // The older pending builds this review covered.
+            out["superseded_builds"] = json!(superseded.len());
+        }
+        Ok(structured(out))
+    }
+
+    #[tool(
+        description = "Comment threads on a build's branch: each with the build it was drawn on (`started_in_build`; its pin is on that build's image, and an open one still blocks approving the snapshot in newer builds), its snapshot, page, side (base or head), anchor (point, box or the whole image, in that image's pixels), whether it's resolved, and its comments with their authors (a person, or an agent and its name). Open threads only unless `include_resolved`. An open thread blocks approving its snapshot.",
+        annotations(title = "List comments", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn list_comments(
+        &self,
+        Parameters(args): Parameters<ListCommentsArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let snapshot = match &args.snapshot {
+            Some(key) => Some(need!(Self::find_snapshot(&build, key, &args.platform))),
+            None => None,
+        };
+        let threads = comments::list(
+            project.id,
+            &build.branch,
+            snapshot.as_ref().map(|s| (s.name.as_str(), s.platform.as_str())),
+            args.include_resolved,
+        )
+        .await
+        .map_err(internal)?;
+        Ok(structured(json!({ "branch": build.branch, "threads": threads })))
+    }
+
+    #[tool(
+        description = "Comment on a snapshot: start a thread pinned to a point or a box (in that image's pixels, like get_snapshot's regions) or the whole image of a page's head (new) or base (old) side, or reply in a thread (`thread`). Markdown. Use it to ask about a change you can't judge, or to say why you rejected one; a person's open thread on a snapshot stops `review` from approving it until someone resolves the thread. Replying reopens a resolved thread.",
+        annotations(title = "Post comment", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+    )]
+    async fn post_comment(
+        &self,
+        Parameters(args): Parameters<PostCommentArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        // Members only, as in the web app: an open thread blocks approving its snapshot, and its text reaches the
+        // members' agents, so nobody outside (a public project's visitors) or read-only may start or reopen one.
+        need!(Self::need_role(&rc, &project, Role::Member, "comment"));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let author = Self::author(&rc);
+        if let Some(thread) = &args.thread {
+            let Ok(pid) = laravel::str::Uuid::parse_str(thread) else {
+                return Ok(tool_error("thread is the thread's id"));
+            };
+            let Some(t) = comments::thread(project.id, pid).await.map_err(internal)? else {
+                return Ok(tool_error(format!("no thread {thread} in this project")));
+            };
+            let c = refuse!(comments::reply(t, &author, &args.body));
+            return Ok(structured(json!({ "comment": c.pid, "thread": pid })));
+        }
+        let Some(key) = &args.snapshot else {
+            return Ok(tool_error("name the snapshot to start a thread on, or the `thread` to reply in"));
+        };
+        let snapshot = need!(Self::find_snapshot(&build, key, &args.platform));
+        let place = comments::Place {
+            page: args.page,
+            side: args.side.unwrap_or_else(|| "head".into()),
+            anchor: args.anchor.unwrap_or(comments::Anchor::Image),
+        };
+        let t = refuse!(comments::start(&build, &snapshot, &place, &author, &args.body));
+        Ok(structured(json!({ "thread": t.pid, "snapshot": t.snapshot_name, "branch": t.branch })))
+    }
+
+    #[tool(
+        description = "Edit one of your own comments (`body`, Markdown).",
+        annotations(
+            title = "Update comment",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_comment(
+        &self,
+        Parameters(args): Parameters<CommentIdArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Read, "change comments"));
+        let Some(body) = &args.body else { return Ok(tool_error("give the new `body`")) };
+        let Ok(pid) = laravel::str::Uuid::parse_str(&args.comment) else {
+            return Ok(tool_error("comment is the comment's id"));
+        };
+        let Some((c, _)) = comments::comment(project.id, pid).await.map_err(internal)? else {
+            return Ok(tool_error(format!("no comment {} in this project", args.comment)));
+        };
+        let c = refuse!(comments::edit(c, &Self::author(&rc), body));
+        Ok(structured(json!({ "comment": c.pid, "body": c.body })))
+    }
+
+    #[tool(
+        description = "Resolve a comment thread once its question is answered (or reopen it with `resolved: false`). Resolving the open threads on a snapshot lets `review` approve it.",
+        annotations(
+            title = "Resolve comment",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn resolve_comment(
+        &self,
+        Parameters(args): Parameters<ResolveArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "resolve comment threads"));
+        let Ok(pid) = laravel::str::Uuid::parse_str(&args.thread) else {
+            return Ok(tool_error("thread is the thread's id"));
+        };
+        let Some(t) = comments::thread(project.id, pid).await.map_err(internal)? else {
+            return Ok(tool_error(format!("no thread {} in this project", args.thread)));
+        };
+        let resolved = args.resolved.unwrap_or(true);
+        let t = comments::resolve(t, resolved, user_id(&rc)).await.map_err(internal)?;
+        Ok(structured(json!({ "thread": t.pid, "resolved": t.resolved_at.is_some() })))
+    }
+
+    #[tool(
+        description = "Delete a comment (your own; an organization admin can delete anyone's). A thread left with no comments goes too.",
+        annotations(
+            title = "Delete comment",
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_comment(
+        &self,
+        Parameters(args): Parameters<CommentIdArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Read, "change comments"));
+        let Ok(pid) = laravel::str::Uuid::parse_str(&args.comment) else {
+            return Ok(tool_error("comment is the comment's id"));
+        };
+        let Some((c, _)) = comments::comment(project.id, pid).await.map_err(internal)? else {
+            return Ok(tool_error(format!("no comment {} in this project", args.comment)));
+        };
+        let admin = Self::role_in(&rc, &project).await? == Some(Role::Admin);
+        let thread_gone = refuse!(comments::delete(c, &Self::author(&rc), admin));
+        Ok(structured(json!({ "deleted": pid, "thread_deleted": thread_gone })))
+    }
+
+    #[tool(
+        description = "Review one changed page: `variant` keeps the new page as another accepted baseline next to the old one (both are fine, e.g. a page that legitimately renders two ways); `ignore` ignores this exact change, in this build and later ones.",
+        annotations(title = "Review page", read_only_hint = false, destructive_hint = true, open_world_hint = false)
+    )]
+    async fn review_page(
+        &self,
+        Parameters(args): Parameters<ReviewPageArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
+        need!(Self::may_review(&rc, &project, &args.action));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let snapshot = need!(Self::find_snapshot(&build, &args.name, &args.platform));
+        let build = refuse!(domain::reviews::page_action(
+            snapshot,
+            build,
+            project.id,
+            args.position,
+            &args.action,
+            user_id(&rc)
+        ));
+        let superseded = Self::changed(&build).await?;
+        let mut out = Self::build_json(&project, &build, true).await?;
+        if !superseded.is_empty() {
+            // The older pending builds this review covered.
+            out["superseded_builds"] = json!(superseded.len());
+        }
+        Ok(structured(out))
+    }
+}
