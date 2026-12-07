@@ -626,6 +626,8 @@ jobs:
             echo "== $d"; (cd "$d" && pnpm dlx knip@6.49.0 --no-progress) || failed=1
           done
           exit "${failed:-0}"
+      # Their unused exports only go down (scripts/ci/unused_exports.txt).
+      - run: scripts/ci/check_unused_exports.py clients/gallery scripts/screenshots scripts/brand
       # Every package carries the licence's text.
       - run: for p in js astro; do (cd "$p" && npm pack --dry-run 2>&1 | grep -E ' LICENSE$' >/dev/null) || { echo "$p's package has no LICENSE"; exit 1; }; done
         working-directory: clients/gallery
@@ -715,6 +717,10 @@ jobs:
       # vite.config.ts, which reads the CLI release too.
       - run: pnpm dlx knip@6.49.0 --no-progress
         working-directory: frontend
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # Its unused exports only go down (scripts/ci/unused_exports.txt).
+      - run: scripts/ci/check_unused_exports.py frontend
         env:
           GITHUB_TOKEN: ${{ github.token }}
       # visualci.com's static site: assembled from the build and checked (every docs page has its Markdown copy, and
