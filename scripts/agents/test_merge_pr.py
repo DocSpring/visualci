@@ -102,13 +102,18 @@ class HoldingAPullRequest(unittest.TestCase):
         )
 
     def start_holder(self):
-        log = open(os.path.join(self.tmp.name, f"holder{len(self.holders)}.log"), "w+")
-        self.addCleanup(log.close)
-        p = subprocess.Popen([SCRIPT, PR], cwd=self.work, env=self.env, stdout=log, stderr=subprocess.STDOUT, text=True)
+        # The holder writes through a handle of its own, opened for appending, and the log is read through another:
+        # with one shared handle, seeking it back to read moved the holder's write position too, so its next line
+        # overwrote the start of the log (a flake: "… lock files of run N", "…t counted as stale").
+        path = os.path.join(self.tmp.name, f"holder{len(self.holders)}.log")
+        with open(path, "a") as log:
+            p = subprocess.Popen(
+                [SCRIPT, PR], cwd=self.work, env=self.env, stdout=log, stderr=subprocess.STDOUT, text=True
+            )
         self.holders.append(p)
         for _ in range(200):
-            log.seek(0)
-            self.output = log.read()
+            with open(path) as log:
+                self.output = log.read()
             if "when CI completes, run" in self.output:
                 return p
             self.assertIsNone(p.poll(), f"the holder exited early: {self.output}")
