@@ -923,6 +923,12 @@ jobs:
             echo "existing=$digest" >>"$GITHUB_OUTPUT"
             echo "::notice::Renderer inputs unchanged: reusing $digest"
           fi
+      # On main, the reused renderer gets this commit's tag too, as a rebuilt one does: the Audit workflow scans the live
+      # renderer daily by the commit https://api.visualci.com/status reports.
+      - if: env.PUSH == 'true' && steps.renderer_inputs.outputs.existing != ''
+        env:
+          DIGEST: ${{ steps.renderer_inputs.outputs.existing }}
+        run: docker buildx imagetools create -t "ghcr.io/docspring/visualci-renderer:$GITHUB_SHA" "ghcr.io/docspring/visualci-renderer@$DIGEST"
       - id: renderer_build
         if: steps.renderer_inputs.outputs.existing == ''
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -955,7 +961,7 @@ jobs:
         run: scripts/ci/renderer-fixtures.sh "$IMAGE"
       # Trivy on the images: fixable HIGH and CRITICAL vulnerabilities (ignores with an expiry in .trivyignore.yaml),
       # and forbidden licences (AGPL and the like). It gates pull requests. On main it only reports, so a CVE published
-      # today never holds back a deploy; the Audit workflow scans the live app image daily and fails there.
+      # today never holds back a deploy; the Audit workflow scans the live images daily and fails there.
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: trivy
@@ -967,10 +973,10 @@ jobs:
         run: |
           trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml "$IMAGE"
           trivy image --scanners license --severity CRITICAL --exit-code 1 "$IMAGE"
-      # The renderer only reports for now: fixing what it finds means rebuilding it (fresh Debian packages, which can
-      # move pixels, and a renderer.version bump), done on purpose in its own change (sc-9674).
-      - name: Trivy (renderer image, report only)
-        continue-on-error: true
+      # The renderer's Debian packages come from snapshot.debian.org at DEBIAN_SNAPSHOT: a finding is fixed by moving that
+      # date, which can move pixels (docker/renderer.Dockerfile says what to check).
+      - name: Trivy (renderer image)
+        continue-on-error: ${{ env.PUSH == 'true' }}
         env:
           IMAGE: ${{ steps.renderer_inputs.outputs.tag }}
         run: trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml "$IMAGE"

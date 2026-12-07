@@ -55,8 +55,9 @@ jobs:
           cp clients/gallery/ruby/examples/rails/Gemfile.sprockets.lock "$dir/Gemfile.lock"
           trivy fs --scanners vuln --ignore-unfixed --exit-code 1 --ignorefile .trivyignore.yaml "$dir"
 
-  # The app image production runs (the commit https://api.visualci.com/status reports), daily and by hand: CI's scan of
-  # an image only gates pull requests, so a CVE published after a deploy is caught here.
+  # The app and renderer images production runs (the commit https://api.visualci.com/status reports; CI tags both with
+  # every commit on main), daily and by hand: CI's scan of an image only gates pull requests, so a CVE published after
+  # a deploy is caught here.
   live-image:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -79,8 +80,12 @@ jobs:
       - run: |
           commit=$(curl -fsS --retry 3 --max-time 10 https://api.visualci.com/status | jq -r '.commit // empty')
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit from https://api.visualci.com/status"; exit 1; }
-          trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml \
-            "ghcr.io/docspring/visualci-app:$commit"
+          failed=0
+          for image in visualci-app visualci-renderer; do
+            trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml \
+              "ghcr.io/docspring/$image:$commit" || failed=1
+          done
+          exit "$failed"
 
   # Every link on the live site, outside ones included (lychee.toml), daily and by hand: CI checks the site's own links
   # offline, so a page someone else moved or took down turns up here.
