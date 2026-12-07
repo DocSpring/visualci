@@ -1,0 +1,1 @@
+An empty file (0 bytes) in an upload no longer refuses the whole upload. The CLI sends it as a failed snapshot under its own name, saying the file is empty, and the rest of the build is compared as usual. Released in CLI 0.2.37.
