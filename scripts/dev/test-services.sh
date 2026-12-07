@@ -192,9 +192,10 @@ ours() {
 }
 
 # Whether a name is a base test database this may make: visualci_app_test or visualci_app_test_<story>, never a name
-# the cleanup would drop. scripts/dev/test_test_services.py tests it.
+# the cleanup would drop, and at most 63 bytes (Postgres cuts a longer name, which could then end in _<number>).
+# scripts/dev/test_test_services.py tests it.
 base() {
-  [[ $1 =~ ^visualci_app_test(_[abcdefghijklmnopqrstuvwxyz0123456789_]+)?$ ]] && ! ours "$1" ""
+  [ "${#1}" -le 63 ] && [[ $1 =~ ^visualci_app_test(_[abcdefghijklmnopqrstuvwxyz0123456789_]+)?$ ]] && ! ours "$1" ""
 }
 
 # Makes the base test databases (see the top) that are missing, owned by the visualci role: `$1` is the container, the

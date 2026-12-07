@@ -164,9 +164,11 @@ case $cmd in
     # (scripts/dev/test-services.sh; docs/test-services.md).
     if [ -n "$needs_db" ] && [ "$host" = "$db_host" ]; then
       # The base databases the command's URLs name, for tests that connect to the base itself (tests/hosts.rs).
+      # A read loop, not mapfile, and the guarded expansion: on-dev may run under macOS's bash 3.2.
       bases=()
-      mapfile -t bases < <(printf '%s\n' "$@" | grep -oE ':55433/visualci_app_test[a-z0-9_]*' | cut -d/ -f2 | sort -u)
-      ssh "$host" bash -s -- "${bases[@]}" <"$dir/scripts/dev/test-services.sh" ||
+      while read -r b; do [ -z "$b" ] || bases+=("$b"); done < <(printf '%s\n' "$@" |
+        { grep -oE ':55433/visualci_app_test[a-z0-9_]*' || true; } | cut -d/ -f2 | sort -u)
+      ssh "$host" bash -s -- ${bases[@]+"${bases[@]}"} <"$dir/scripts/dev/test-services.sh" ||
         die "the test Postgres (55433) or MinIO (59000) on $host isn't up and couldn't be brought back (above)"
     fi
     if [ -n "$app_tests" ] && [ "$host" != "$db_host" ]; then

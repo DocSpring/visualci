@@ -66,7 +66,7 @@ class Ours(unittest.TestCase):
 
 class Base(unittest.TestCase):
     def test_visualci_app_test_and_a_story_base_are_made_and_never_dropped(self):
-        for name in ["visualci_app_test", "visualci_app_test_sc10697", "visualci_app_test_unstable_snapshots"]:
+        for name in ["visualci_app_test", "visualci_app_test_sc10697", "visualci_app_test_unstable_snapshots", "visualci_app_test_" + "a" * 45]:
             self.assertTrue(base(name), name)
             self.assertFalse(ours(name), name)
 
@@ -82,6 +82,7 @@ class Base(unittest.TestCase):
             "postgres",
             'visualci_app_test_x"; DROP DATABASE postgres; --',
             "visualci_app_test_X",
+            "visualci_app_test_" + "a" * 39 + "_123456",
         ]:
             self.assertFalse(base(name), name)
 
