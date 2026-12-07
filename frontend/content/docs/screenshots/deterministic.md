@@ -1,8 +1,8 @@
 ---
 title: Deterministic screenshots
-description: Make browser screenshots the same on every run, so VisualCI shows only real changes, with recipes for Playwright, Cypress and Storybook.
+description: Make screenshots and rendered images the same on every run, so VisualCI shows only real changes, with recipes for Playwright, Cypress, Storybook, Vitest browser mode, jest-image-snapshot, pytest-mpl and pytest-playwright.
 skill: visualci-deterministic
-skill_description: Makes browser screenshots deterministic so VisualCI shows only real changes, covering seeded randomness, loaded and self-hosted fonts, reduced motion, frozen animations, GIFs and videos, a pinned clock and timezone, a hermetic network, and a fixed viewport, scrollbar and device pixel ratio. Gives recipes for Playwright, Cypress and Storybook. Use when screenshots differ between runs of the same commit (flaky diffs), or when setting up visual tests. Not for uploading screenshots or setting up the CI provider.
+skill_description: Makes browser screenshots deterministic so VisualCI shows only real changes, covering seeded randomness, loaded and self-hosted fonts, reduced motion, frozen animations, GIFs and videos, a pinned clock and timezone, a hermetic network, and a fixed viewport, scrollbar and device pixel ratio. Gives recipes for Playwright, Cypress, Storybook, Vitest browser mode, jest-image-snapshot, pytest-mpl and pytest-playwright. Use when screenshots differ between runs of the same commit (flaky diffs), or when setting up visual tests. Not for uploading screenshots or setting up the CI provider.
 ---
 
 A screenshot test is only useful when the same code gives the same pixels. Anything that changes between runs of
@@ -26,6 +26,9 @@ as a change somebody has to look at. Fix these in the tests, once, rather than a
 | Text cursor, hover, focus | Hide the caret, and move the mouse away |
 | Anti-aliased edges and icons a shade off | Launch Chromium with software raster on one thread ([flags](#steady-rasterising)) |
 | Scroll position | Scroll once the page has stopped changing, never while it still lays out |
+| WebGL jitter and noise textures | Seed `Math.random` before each test, not once per file |
+| Library versions | Pin them in the lockfile: an upgrade (a projection library, a font, a renderer) moves every image it touches |
+| Printed objects (`<Foo object at 0x7f…>`) | Give the class a `__repr__` without the address, or leave that page out |
 
 What's left after this (anti-aliasing that still differs slightly between runs, as between two machines) is what a
 [threshold](/docs/screenshots/#thresholds) is for. A threshold can't fix a clock or an animation: those change far
@@ -350,6 +353,149 @@ visualci upload --platform chromium-linux --threshold 0.1 screenshots
 ```
 
 A story's id (`button--primary`) becomes its snapshot's name.
+
+## Vitest browser mode
+
+Seed `Math.random` in a setup file, before each test rather than once. Each test then gets the same numbers whatever
+ran before it, and a test that draws with random numbers (a WebGL volume renderer filling its jitter texture, a
+generated data set) draws the same pixels every run:
+
+```js
+// vitest.setup.js, listed in test.setupFiles
+import { beforeEach } from 'vitest'
+
+beforeEach(() => {
+  let seed = 1
+  Math.random = () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+})
+```
+
+To send the images a test already compares with its own references, write each one to a folder from the test, with
+`commands.writeFile` from `vitest/browser`. The browser can't write files itself: the command runs on the Vitest
+server, which resolves the path from the project root (since Vitest 3.2) and needs write access (`api.allowWrite`).
+Name each image after its test, so the name stays put when tests are added or reordered:
+
+```js
+import { commands } from 'vitest/browser'
+import { expect } from 'vitest'
+
+export async function saveImage(dataUrl) {
+  const name = expect.getState().currentTestName.replace(/[^A-Za-z0-9._-]+/g, '-')
+  await commands.writeFile(`screenshots/${name}.png`, dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64')
+}
+```
+
+Run WebGL tests on the same rendering path every time. On CI that's Chromium with SwiftShader, its software GPU,
+which draws the same on every run; a machine with a real GPU draws differently, so compare CI's images with CI's.
+
+## jest-image-snapshot
+
+`toMatchImageSnapshot` writes `__image_snapshots__/<test file>-<test name>-<n>-snap.png`. To send every image to
+VisualCI, run the tests with `-u` in the job that uploads, so each file is that commit's own render (on CI, or with
+`--ci`, a missing snapshot fails instead of being written). Upload the snapshot folders, not `__diff_output__`:
+
+```sh
+npx --no-install vitest run -u     # or: npx --no-install jest -u
+visualci upload --threshold 0.1 test/__image_snapshots__
+```
+
+The `<n>` counts calls within a test, so give images a name of their own (`customSnapshotIdentifier`) when a test
+takes several and their order can change. Load fonts from files in the repository, not from the system, so CI and a
+laptop lay out text the same way. `failureThreshold` decides only whether the test passes; VisualCI compares with
+its own `--threshold`, so a change the tests let through still shows up for review.
+
+## pytest-mpl
+
+pytest-mpl writes every figure without comparing when it's given `--mpl-generate-path`:
+
+```sh
+pytest -m mpl_image_compare --mpl --mpl-generate-path=screenshots
+visualci upload --threshold 0.1 screenshots
+```
+
+Matplotlib's text depends on its FreeType build and its version, so pin `matplotlib` (and the libraries that place
+what it draws: `pyproj` and PROJ, `cartopy`, GMT) in the lockfile, and update them in a PR of their own. A projection
+library's minor release can move every gridline. Seed NumPy (`np.random.default_rng(0)`) in each test that draws
+random data, and cache downloaded data (Natural Earth, remote grids) so a changed upstream file can't change a
+figure. With `pytest-randomly` installed, pass `-p no:randomly`: it reseeds `random`, NumPy and Faker before each
+test with a new seed on every run.
+
+## pytest-playwright
+
+Set the context's options once, with pytest-playwright's `browser_context_args` fixture, and pin the clock and
+randomness in an init script:
+
+```python
+# conftest.py
+import pytest
+
+SEED_RANDOM = """
+let seed = 1
+Math.random = () => {
+  seed = (seed + 0x6d2b79f5) | 0
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+"""
+
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args):
+    return {
+        **browser_context_args,
+        "viewport": {"width": 1280, "height": 800},
+        "device_scale_factor": 1,
+        "timezone_id": "UTC",
+        "locale": "en-US",
+        "reduced_motion": "reduce",
+    }
+
+@pytest.fixture
+def page(page):
+    page.clock.install(time="2026-01-15T12:00:00Z")
+    page.add_init_script(SEED_RANDOM)
+    page.route("**/*", lambda route: route.continue_()
+               if route.request.url.startswith("http://localhost") else route.abort())
+    return page
+
+def screenshot(page, name):
+    page.evaluate("document.fonts.ready")
+    page.wait_for_load_state("networkidle")
+    page.mouse.move(0, 0)
+    page.screenshot(path=f"screenshots/{name}.png", full_page=True, animations="disabled", caret="hide")
+```
+
+For a documentation site (Sphinx, MkDocs), build it once and serve the built files, rather than screenshotting a dev
+server that rebuilds while you look.
+
+## Take a screenshot when the page has stopped changing
+
+Playwright's `toHaveScreenshot` takes screenshots until two in a row match. `page.screenshot` takes one, so a chart
+still drawing or a list still loading is caught halfway. Do the same yourself:
+
+```ts
+import { writeFile } from 'node:fs/promises'
+
+export async function steadyScreenshot(page, path, tries = 5) {
+  let previous
+  for (let i = 0; i < tries; i++) {
+    const shot = await page.screenshot({ fullPage: true, animations: 'disabled', caret: 'hide' })
+    if (previous?.equals(shot)) return writeFile(path, shot)
+    previous = shot
+    await page.waitForTimeout(200)
+  }
+  console.warn(`${path}: still changing after ${tries} screenshots`)
+  await writeFile(path, previous)
+}
+```
+
+A page that is still changing after five tries changes on its own (a ticking counter, an autoplaying carousel): pin
+it, or leave it out.
 
 ## Then
 
