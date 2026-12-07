@@ -65,6 +65,13 @@ pub struct CreateParams {
     pub environment_info: Option<serde_json::Value>,
 }
 
+/// What a request that sends only a commit gets: serde's own defaults (`ci`, `default`, one shard), never a second copy.
+impl Default for CreateParams {
+    fn default() -> Self {
+        serde_json::from_value(serde_json::json!({ "commit": "" })).expect("every field but commit has a default")
+    }
+}
+
 fn default_mode() -> String {
     "ci".to_string()
 }

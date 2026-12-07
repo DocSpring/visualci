@@ -2259,7 +2259,6 @@ impl VisualCi {
         let params = domain::builds::CreateParams {
             commit: args.commit,
             branch: args.branch,
-            source: None,
             pr_number: args.pr_number,
             base_branch: args.base_branch,
             parent_commits: args.parent_commits,
@@ -2270,7 +2269,7 @@ impl VisualCi {
             nonce: args.nonce,
             config: args.config,
             environment: args.environment,
-            environment_info: None,
+            ..Default::default()
         };
         domain::processing::expire_abandoned(Some(project.id)).await.map_err(internal)?;
         let build = match outcome(domain::builds::create(&project, &params, user_id(&rc)).await)? {
