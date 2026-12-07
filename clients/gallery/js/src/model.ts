@@ -1,6 +1,8 @@
 // The manifest, grouped and paired: the step every renderer shares (contract/SPEC.md, "The model"). Pure: no DOM, no
 // network, so it runs in the browser, at build time and in tests alike.
 
+import { colorOf, thumbhashOf } from "./item.js";
+
 /** A dimension's value key, such as `light`, `phone` or `fr`. */
 export type Theme = string;
 export type Size = string;
@@ -40,6 +42,10 @@ export interface ManifestItem {
   bytes?: number;
   /** A small copy for the cards (VisualCI serves a 640 px WebP), when the server gives one. */
   thumb?: { url: string; width: number; height: number; bytes?: number };
+  /** The image's average colour, `#rrggbb`: the cards' and the full-size view's background until it loads. */
+  color?: string;
+  /** A ThumbHash of the image (https://evanw.github.io/thumbhash/), base64: a blurred preview until it loads. */
+  thumbhash?: string;
 }
 
 export interface ScreenOptions {
@@ -255,6 +261,9 @@ export interface Variant {
   bytes2x: number | null;
   /** The cards' small copy, when the manifest gives one; the full-size view shows `url`. */
   thumb: Thumb | null;
+  /** The placeholders until the image loads: its average colour (`#rrggbb`, lower case) and its ThumbHash (base64). */
+  color: string | null;
+  thumbhash: string | null;
 }
 
 export interface Thumb {
@@ -738,7 +747,18 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
         const vid = dimensions.map((d) => values[d.key]).join(".");
         const v =
           variants.get(vid) ??
-          ({ values, url: "", url2x: null, width: 0, height: 0, bytes: null, bytes2x: null, thumb: null } as Variant);
+          ({
+            values,
+            url: "",
+            url2x: null,
+            width: 0,
+            height: 0,
+            bytes: null,
+            bytes2x: null,
+            thumb: null,
+            color: null,
+            thumbhash: null,
+          } as Variant);
         if (shot.x2) {
           if (v.url2x === null) {
             v.url2x = item.url;
@@ -754,7 +774,15 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
             : item.height;
           const t = item.thumb;
           const thumb = t ? { url: t.url, width: t.width, height: t.height, bytes: t.bytes ?? null } : null;
-          Object.assign(v, { url: item.url, width, height, bytes: item.bytes ?? null, thumb });
+          Object.assign(v, {
+            url: item.url,
+            width,
+            height,
+            bytes: item.bytes ?? null,
+            thumb,
+            color: colorOf(item.color),
+            thumbhash: thumbhashOf(item.thumbhash),
+          });
         }
         variants.set(vid, v);
       }

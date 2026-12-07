@@ -1,0 +1,242 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": "Screenshots",
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": false,
+  "preload": null,
+  "deepLinks": false,
+  "text": {
+    "label": "Screenshots",
+    "open": "{title}: view full size",
+    "previous": "Previous screen",
+    "next": "Next screen",
+    "close": "Close",
+    "back": "Scroll back",
+    "forward": "Scroll forward",
+    "credit": "Screenshots by {link}",
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New",
+    "change": "New in {title}: see what changed",
+    "version": "Version",
+    "latest": "Latest"
+  },
+  "search": false,
+  "zoom": true,
+  "wrap": true,
+  "transition": {
+    "mobile": "slide",
+    "tablet": "slide",
+    "desktop": "none"
+  },
+  "transitionDuration": {
+    "mobile": 250,
+    "tablet": 250,
+    "desktop": 0
+  },
+  "newBadges": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "App",
+      "title": "App",
+      "slug": "app",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop",
+          "phone"
+        ]
+      },
+      "screens": [
+        {
+          "key": "screenshots/app/billing",
+          "title": "Billing",
+          "caption": null,
+          "since": null,
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-light.png",
+              "url2x": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-light-2x.png",
+              "width": 1440,
+              "height": 1012,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": "#f4f5f8",
+              "thumbhash": "M9YNNYSaeHeBiHdadmh3kKuAuwq4"
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/390-light.png",
+              "url2x": null,
+              "width": 390,
+              "height": 1427,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": "#f4f5f8",
+              "thumbhash": "M9YNMgSagahldpBzq4C7Crg="
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-dark.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1012,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": "#1c1e24",
+              "thumbhash": "k8YNJYZlh4h+d4iliZeIb6uAuwq4"
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/390-dark.png",
+              "url2x": null,
+              "width": 390,
+              "height": 1427,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "screenshots/app/usage",
+          "title": "Usage",
+          "caption": null,
+          "since": null,
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/1440-light.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/390-light.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/1440-dark.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/390-dark.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "versions": null
+}

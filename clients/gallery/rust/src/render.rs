@@ -32,7 +32,7 @@ pub(crate) fn fill(text: &str, name: &str, html: &str) -> String {
 pub(crate) type Choice = Vec<String>;
 
 /// The sizes the preloader caps by, where the manifest gives them: of the card's image (`src`), of the full-size one
-/// when the card shows a thumbnail, and of the 2x copy.
+/// when the card shows a thumbnail, and of the 2x copy; then the placeholders shown until the image loads.
 fn bytes_attrs(v: &Variant) -> String {
     let shown = match &v.thumb {
         Some(t) => t.bytes,
@@ -47,6 +47,13 @@ fn bytes_attrs(v: &Variant) -> String {
     }
     if let (Some(_), Some(b)) = (&v.url2x, v.bytes2x) {
         out.push_str(&format!(r#" data-vg-2x-bytes="{b}""#));
+    }
+    // The placeholders until the image loads (checked when the model is built: neither needs escaping).
+    if let Some(c) = &v.color {
+        out.push_str(&format!(r#" data-vg-color="{c}""#));
+    }
+    if let Some(h) = &v.thumbhash {
+        out.push_str(&format!(r#" data-vg-thumbhash="{h}""#));
     }
     out
 }

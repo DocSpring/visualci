@@ -62,6 +62,9 @@ pub struct Variant {
     pub bytes2x: Option<u64>,
     /// The cards' small copy, when the manifest gives one; the full-size view shows `url`.
     pub thumb: Option<Thumb>,
+    /// Shown until the image loads: its average colour (`#rrggbb`, lower case) and its ThumbHash (base64).
+    pub color: Option<String>,
+    pub thumbhash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1264,6 +1267,8 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
                                 bytes: None,
                                 bytes2x: None,
                                 thumb: None,
+                                color: None,
+                                thumbhash: None,
                             },
                         ));
                         variants.len() - 1
@@ -1287,6 +1292,7 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
                     }
                     v.bytes = bytes_of(item.get("bytes")).unwrap();
                     v.thumb = thumb_of(item.get("thumb")).unwrap();
+                    (v.color, v.thumbhash) = crate::item::placeholders(item);
                 }
             }
         }

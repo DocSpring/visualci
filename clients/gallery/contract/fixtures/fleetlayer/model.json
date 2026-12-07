@@ -115,7 +115,9 @@
               "height": 900,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -128,7 +130,9 @@
               "height": 844,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -141,7 +145,9 @@
               "height": 900,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -154,7 +160,9 @@
               "height": 844,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         },
@@ -176,7 +184,9 @@
               "height": 1252,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -189,7 +199,9 @@
               "height": 1252,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         },
@@ -211,7 +223,9 @@
               "height": 630,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -224,7 +238,9 @@
               "height": 630,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         },
@@ -246,7 +262,9 @@
               "height": 844,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -259,7 +277,9 @@
               "height": 844,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         },
@@ -281,7 +301,9 @@
               "height": 900,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -294,7 +316,9 @@
               "height": 900,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         }
@@ -333,7 +357,9 @@
               "height": 2622,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -346,7 +372,9 @@
               "height": 2622,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         },
@@ -368,7 +396,9 @@
               "height": 2622,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -381,7 +411,9 @@
               "height": 2622,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         }
@@ -420,7 +452,9 @@
               "height": 752,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -433,7 +467,9 @@
               "height": 752,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         },
@@ -455,7 +491,9 @@
               "height": 992,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -468,7 +506,9 @@
               "height": 992,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         }

@@ -41,6 +41,7 @@
     "acorn": "^8.19.0",
     "esbuild": "^0.28.2",
     "jsdom": "^27.4.0",
+    "thumbhash": "^0.1.1",
     "typescript": "^5",
     "vitest": "^4.1.12"
   },

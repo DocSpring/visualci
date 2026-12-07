@@ -125,7 +125,9 @@
                 "width": 640,
                 "height": 450,
                 "bytes": 21093
-              }
+              },
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -138,7 +140,9 @@
               "height": 1427,
               "bytes": 88524,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -156,7 +160,9 @@
                 "width": 640,
                 "height": 450,
                 "bytes": 19870
-              }
+              },
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -169,7 +175,9 @@
               "height": 1427,
               "bytes": 90112,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         },
@@ -196,7 +204,9 @@
                 "width": 640,
                 "height": 400,
                 "bytes": null
-              }
+              },
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -209,7 +219,9 @@
               "height": 900,
               "bytes": 99011,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         }

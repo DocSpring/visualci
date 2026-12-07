@@ -267,6 +267,8 @@ module VisualCI
           (thumb ? %( data-src-full="#{esc(v['url'])}") : '') +
           (v['url2x'] ? %( data-src-2x="#{esc(v['url2x'])}") : '') +
           bytes_attrs(v) +
+          (v['color'] ? %( data-vg-color="#{v['color']}") : '') +
+          (v['thumbhash'] ? %( data-vg-thumbhash="#{v['thumbhash']}") : '') +
           %( width="#{v['width']}" height="#{v['height']}" alt="#{esc(parts.join(', '))}" loading="lazy" decoding="async">)
       end
 

@@ -112,6 +112,13 @@ function bytesAttrs(v: Variant): string {
   );
 }
 
+/** What shows until the image loads (hydrate.ts paints it): its average colour and its ThumbHash. Attributes, not
+ * a style, so a strict style-src still allows the gallery. Both are checked when the model is built: a colour is
+ * #rrggbb and a ThumbHash base64, neither needing escaping. */
+function placeholderAttrs(v: Variant): string {
+  return (v.color ? ` data-vg-color="${v.color}"` : "") + (v.thumbhash ? ` data-vg-thumbhash="${v.thumbhash}"` : "");
+}
+
 const comboOf = (model: Model, values: Choice) => model.dimensions.map((d) => values[d.key]).join(".");
 
 /** A card's combination for a choice: its own first value of each dimension (but a "hide" one, where the card is
@@ -223,6 +230,7 @@ function image(model: Model, g: Group, title: string, i: Img, shown: string | nu
     (v.thumb ? ` data-src-full="${escapeHtml(v.url)}"` : "") +
     (v.url2x ? ` data-src-2x="${escapeHtml(v.url2x)}"` : "") +
     bytesAttrs(v) +
+    placeholderAttrs(v) +
     ` width="${v.width}" height="${v.height}" alt="${escapeHtml(parts.join(", "))}" loading="lazy" decoding="async">`
   );
 }

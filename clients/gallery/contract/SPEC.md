@@ -12,11 +12,17 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
 
 1. **The manifest**, `https://app.visualci.com/g/<org>/<project>/gallery.json` (https://visualci.com/docs/gallery/):
    `{project, groups: [{name, title?, items: [{name, platform, url, width, height, sha256, since, snapshot?, bytes?,
-   thumb?}]}]}`. Only `name`, `title`, `items`, and each item's `name`, `url`, `width`, `height`, `bytes`, `thumb`,
-   `since` and `snapshot` are read. `since` is when that picture first appeared, an RFC 3339 time in UTC (it changes
+   thumb?, color?, thumbhash?}]}]}`. Only `name`, `title`, `items`, and each item's `name`, `url`, `width`, `height`,
+   `bytes`, `thumb`, `since`, `snapshot`, `color` and `thumbhash` are read. `since` is when that picture first appeared, an RFC 3339 time in UTC (it changes
    only when the image does); one that isn't a string is ignored, never an error. `snapshot` is the page in VisualCI
    that shows where the picture came from, in a public project's manifest only; one that isn't an absolute http or
    https URL (as an item's `url`, below) is ignored, never an error.
+   `color` is the image's average colour, `#rrggbb` (composited over white where it's transparent), and `thumbhash`
+   a [ThumbHash](https://evanw.github.io/thumbhash/) of it in standard base64 with padding: what a card and the
+   full-size view show until the image loads (Behaviour). A `color` that isn't a string of `#` and six hex digits
+   (either case; the model has it lower-cased), or a `thumbhash` that isn't a string of 8 to 100 characters of
+   standard padded base64, is ignored, never an error. Both are optional: items published before the server computed
+   them have neither.
    `bytes` is the image's size; `thumb` is a small copy for the cards, `{url, width, height, bytes?}` (VisualCI serves
    a 640 px WebP of each published shot wider than that, and one at its own size of a narrower shot when that's worth it). Both are optional: a manifest without them shows the
    originals in the cards and the preloader estimates sizes.
@@ -186,7 +192,7 @@ order below, a newline at the end). Renderers in other languages compare it as d
  dimensions: [{key, label, missing, values: [{key, label, below | null, shape: "landscape" | "portrait" | null}]}],
  groups: [{name, title, slug, fit, values: {"<dimension key>": ["<value key>", …], …}, screens: [{key, title,
    caption | null, since | null, change | null, variants: [{values: {"<dimension key>": "<value key>", …}, url, url2x | null, width, height,
-     bytes | null, bytes2x | null, thumb: {url, width, height, bytes | null} | null}]}]}],
+     bytes | null, bytes2x | null, thumb: {url, width, height, bytes | null} | null, color | null, thumbhash | null}]}]}],
  versions: null | {current, latest, options, list: [{key, label, manifest}]}}
 ```
 
@@ -233,8 +239,9 @@ For each manifest group, in order:
   gives, or every one of the group's values for a dimension it gives none of (a name with no theme stands for both
   themes). The item is filed under its screen key and each of its combinations:
   - A 2x item sets the variant's `url2x` and `bytes2x` (its `bytes`, else null), unless `url2x` is already set.
-  - Any other item sets the variant's `url`, `width`, `height`, `bytes` (else null) and `thumb` (`{url, width,
-    height, bytes}` from the item's, `bytes` null when absent; else null), unless they are already set (the first
+  - Any other item sets the variant's `url`, `width`, `height`, `bytes` (else null), `thumb` (`{url, width,
+    height, bytes}` from the item's, `bytes` null when absent; else null), `color` and `thumbhash` (as read above,
+    else null), unless they are already set (the first
     wins, so the same name on a second platform is ignored). When the name gives a CSS width `W` and the image is
     wider than `W`, it was taken at a higher density: `width` is `W` and `height` is
     `floor((2 * height * W + width) / (2 * width))` in integers (half rounds up). Otherwise both are the image's.
@@ -431,7 +438,7 @@ Every screen of every group, in order, that isn't off for `C`, in one row:
 An image, for its variants (`v` the first of them):
 
 ```
-<img class="vg-img" data-vg-for="{COMBOS}"[ data-vg-shown="{SHOWN}"][ data-vg-narrow="{NARROW}"] src="{v.thumb.url, else v.url}"[ data-src-full="{v.url}" when thumb][ data-src-2x="{v.url2x}"][ data-vg-bytes="{v.thumb.bytes when thumb, else v.bytes}" when not null][ data-vg-full-bytes="{v.bytes}" when thumb and v.bytes isn't null][ data-vg-2x-bytes="{v.bytes2x}" when url2x and v.bytes2x isn't null] width="{v.width}" height="{v.height}" alt="{ALT}" loading="lazy" decoding="async">
+<img class="vg-img" data-vg-for="{COMBOS}"[ data-vg-shown="{SHOWN}"][ data-vg-narrow="{NARROW}"] src="{v.thumb.url, else v.url}"[ data-src-full="{v.url}" when thumb][ data-src-2x="{v.url2x}"][ data-vg-bytes="{v.thumb.bytes when thumb, else v.bytes}" when not null][ data-vg-full-bytes="{v.bytes}" when thumb and v.bytes isn't null][ data-vg-2x-bytes="{v.bytes2x}" when url2x and v.bytes2x isn't null][ data-vg-color="{v.color}" when not null][ data-vg-thumbhash="{v.thumbhash}" when not null] width="{v.width}" height="{v.height}" alt="{ALT}" loading="lazy" decoding="async">
 ```
 
 - `COMBOS`: each variant's values joined with `.`, in the dimensions' order; the variants' joined with a space.
@@ -556,6 +563,14 @@ punctuation character (`!` to `/`, `:` to `@`, `[` to `` ` ``, `{` to `~`) gets 
   click outside closes. The button shows the chosen value's label, and the chosen option has `aria-selected="true"`.
 - Tabs follow the WAI-ARIA tabs pattern: one panel at a time, arrow keys, Home and End, roving tabindex. The keys
   move only through the tabs the search leaves.
+- Until an image loads, a card shows its placeholder: `data-vg-color` as the image's background colour and, over it,
+  a blur drawn from `data-vg-thumbhash` (soft gradients of the colours the ThumbHash gives over the part of the image
+  the card shows), both cleared when the image loads or fails. They're set through the DOM (`element.style`), never a
+  style attribute, so a strict `style-src` still allows the gallery, and the blur is gradients, so `img-src` needn't
+  allow `data:`. A card shown whole (`data-vg-fit="contain"`) keeps its own background: its picture doesn't fill it.
+  The full-size view's picture, while it loads, has the card's thumbnail stretched over it when that has loaded,
+  else the blur, over the colour; a picture shown whole has, meanwhile, the size it will have once loaded (its own,
+  scaled down to fit the view), since without its pixels it would have none.
 - A card is a link to the image it shows, so it works without the script, with a modified or middle click, and in a
   browser without `<dialog>`. Otherwise a click opens the full-size view: a modal `<dialog>` with the same switches
   (only the values the open screen has; a switch left with one value is hidden), previous and next (buttons and

@@ -112,14 +112,14 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
         {{- $mk := string (jsonify (slice $shot.key (partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" $c)))) -}}
         {{- $v := index ($s.Get "variants") $mk -}}
         {{- if eq $v nil -}}
-          {{- $v = dict "values" $c "url" "" "url2x" nil "width" 0 "height" 0 "bytes" nil "bytes2x" nil "thumb" nil -}}
+          {{- $v = dict "values" $c "url" "" "url2x" nil "width" 0 "height" 0 "bytes" nil "bytes2x" nil "thumb" nil "color" nil "thumbhash" nil -}}
           {{- $ids = $ids | append $mk -}}
         {{- end -}}
         {{- $bytes := index $item "bytes" -}}
         {{- if ne $bytes nil }}{{ $bytes = int $bytes }}{{ end -}}
         {{- if $shot.x2 -}}
           {{- if eq $v.url2x nil -}}
-            {{- $v = dict "values" $v.values "url" $v.url "url2x" $item.url "width" $v.width "height" $v.height "bytes" $v.bytes "bytes2x" $bytes "thumb" $v.thumb -}}
+            {{- $v = dict "values" $v.values "url" $v.url "url2x" $item.url "width" $v.width "height" $v.height "bytes" $v.bytes "bytes2x" $bytes "thumb" $v.thumb "color" $v.color "thumbhash" $v.thumbhash -}}
           {{- end -}}
         {{- else if eq $v.url "" -}}
           {{- /* An image wider than the width its name gives was taken at a higher density: shown at the name's width,
@@ -137,7 +137,8 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
             {{- if ne $tb nil }}{{ $tb = int $tb }}{{ end -}}
             {{- $thumb = dict "url" $t.url "width" (int $t.width) "height" (int $t.height) "bytes" $tb -}}
           {{- end -}}
-          {{- $v = dict "values" $v.values "url" $item.url "url2x" $v.url2x "width" $w "height" $h "bytes" $bytes "bytes2x" $v.bytes2x "thumb" $thumb -}}
+          {{- $ph := partial "visualci-gallery/placeholders.html" $item -}}
+          {{- $v = dict "values" $v.values "url" $item.url "url2x" $v.url2x "width" $w "height" $h "bytes" $bytes "bytes2x" $v.bytes2x "thumb" $thumb "color" $ph.color "thumbhash" $ph.thumbhash -}}
         {{- end -}}
         {{- $s.SetInMap "variants" $mk $v -}}
       {{- end -}}

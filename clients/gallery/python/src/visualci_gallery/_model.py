@@ -109,6 +109,20 @@ def _is_bytes(v: Any) -> bool:
     return _integral(v) and 0 <= v <= MAX_CAP
 
 
+_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+_THUMBHASH = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
+
+
+def _color_or_none(v: Any) -> str | None:
+    """An item's color when it's #rrggbb (either case), lower-cased; anything else is ignored, never an error."""
+    return v.lower() if isinstance(v, str) and _COLOR.fullmatch(v) else None
+
+
+def _thumbhash_or_none(v: Any) -> str | None:
+    """An item's thumbhash when it's 8 to 100 characters of standard padded base64; anything else is ignored."""
+    return v if isinstance(v, str) and 8 <= len(v) <= 100 and _THUMBHASH.fullmatch(v) else None
+
+
 def _is_thumb(t: Any) -> bool:
     return (
         isinstance(t, dict)
@@ -732,6 +746,8 @@ def build_model(
                         "bytes": None,
                         "bytes2x": None,
                         "thumb": None,
+                        "color": None,
+                        "thumbhash": None,
                     },
                 )
                 if shot["x2"]:
@@ -759,6 +775,8 @@ def build_model(
                         if t is not None
                         else None
                     )
+                    v["color"] = _color_or_none(item.get("color"))
+                    v["thumbhash"] = _thumbhash_or_none(item.get("thumbhash"))
         # The screens that have something to show; titles are made from these keys only.
         kept = []
         for key, variants in found.items():

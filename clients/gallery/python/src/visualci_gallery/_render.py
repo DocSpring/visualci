@@ -244,6 +244,8 @@ def _image(
         + (f' data-src-full="{escape(v["url"])}"' if thumb else "")
         + (f' data-src-2x="{escape(v["url2x"])}"' if v["url2x"] else "")
         + _bytes_attrs(v)
+        + (f' data-vg-color="{v["color"]}"' if v["color"] else "")
+        + (f' data-vg-thumbhash="{v["thumbhash"]}"' if v["thumbhash"] else "")
         + f' width="{v["width"]}" height="{v["height"]}" alt="{escape(", ".join(parts))}" loading="lazy" decoding="async">'
     )
 

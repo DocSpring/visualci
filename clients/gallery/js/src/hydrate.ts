@@ -8,6 +8,7 @@
 
 import { attachSwipe, currentTransition, swapIn, transitionsOf } from "./transition.js";
 import { attachZoom } from "./zoom.js";
+import { paintCards, paintFull } from "./placeholder.js";
 import { buildModel, type Manifest, type Options, type PreloadCaps } from "./model.js";
 import { render } from "./render.js";
 import { loadManifest } from "./load.js";
@@ -412,6 +413,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       big.addEventListener("error", () => big.removeAttribute("srcset"), { once: true });
     }
     big.src = src;
+    paintFull(big, shown);
     return big;
   }
   /** `dir` is the step that led here (1 forward, -1 back) for the transition; 0 for an opening or a switch. */
@@ -1108,6 +1110,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   track?.addEventListener("scroll", edges, { passive: true });
   searchBox?.addEventListener("input", onSearch);
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
+  paintCards(root);
   // The view scrolls (a full-page capture, a zoomed image), so a keyboard can reach it; and the title, which names the
   // dialog, is read out when previous or next changes it.
   if (!view.hasAttribute("tabindex")) view.tabIndex = 0;

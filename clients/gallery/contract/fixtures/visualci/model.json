@@ -114,7 +114,9 @@
               "height": 900,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -127,7 +129,9 @@
               "height": 900,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         },
@@ -149,7 +153,9 @@
               "height": 1100,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -162,7 +168,9 @@
               "height": 1100,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         },
@@ -184,7 +192,9 @@
               "height": 2000,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -197,7 +207,9 @@
               "height": 2000,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         }
@@ -236,7 +248,9 @@
               "height": 1200,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -249,7 +263,9 @@
               "height": 1200,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         }
