@@ -222,6 +222,11 @@ pub struct Team {
     /// Where new sign-ups and feedback are sent.
     #[env("VISUALCI_TEAM_EMAIL", default = "support@visualci.com")]
     pub email: String,
+    /// Where each step of a new organization's onboarding is posted as JSON (`summary`, `subject`, `event`, `key`):
+    /// sign-up, the GitHub App installed or removed, first project, token, build and review, failures, and someone
+    /// who looks stuck. Unset: nothing is posted.
+    #[env("VISUALCI_ONBOARDING_WEBHOOK_URL", secret)]
+    pub onboarding_webhook_url: Option<String>,
 }
 
 /// Payments through Stripe. Production refuses to start on a test key, which would take no real payments while
@@ -462,6 +467,12 @@ pub struct Heartbeats {
     /// The platform ranges check's token.
     #[env("VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_TOKEN", secret)]
     pub platform_addresses_token: Option<String>,
+    /// Onboarding events to the team's webhook (every minute; fails when one waited over 10 minutes to be posted).
+    #[env("VISUALCI_ONBOARDING_HEARTBEAT_URL")]
+    pub onboarding_url: Option<String>,
+    /// The onboarding events' token.
+    #[env("VISUALCI_ONBOARDING_HEARTBEAT_TOKEN", secret)]
+    pub onboarding_token: Option<String>,
 }
 
 /// The variables Laravel Rust reads itself. VisualCI keeps the framework's names for them.
