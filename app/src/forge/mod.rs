@@ -15,6 +15,7 @@ pub mod installations;
 pub mod licence_choice;
 pub mod licence_exception;
 pub mod licence_parts;
+pub mod licence_preamble;
 pub mod link;
 pub mod open_source;
 pub mod open_source_refresh;

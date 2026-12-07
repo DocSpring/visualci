@@ -144,7 +144,9 @@ pub fn same_words(file: &str, licence: &str, id: spdx::LicenseId) -> bool {
     licence.windows(end.len()).position(|w| w == end).is_some_and(|at| file == licence[..at + end.len()])
 }
 
-/// A text's words, lowercased, without punctuation or a list marker at the start of a line.
+/// A text's words, lowercased, without punctuation or a list marker at the start of a line. A link's `https` is `http`:
+/// SPDX's matching guidelines leave a link's protocol free (alphaTab's MPL-2.0 has the Mozilla Foundation's
+/// `http://mozilla.org/MPL/2.0/`, SPDX's text `https://`).
 pub(crate) fn words(text: &str) -> Vec<String> {
     static MARKER: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"^\s*(\d{1,2}[.)]|[*\-•]|\(([a-z]|[ivx]{1,4}|\d{1,2})\))\s+").expect("a valid pattern")
@@ -156,7 +158,7 @@ pub(crate) fn words(text: &str) -> Vec<String> {
                 .to_lowercase()
                 .split(|c: char| !c.is_alphanumeric())
                 .filter(|w| !w.is_empty())
-                .map(str::to_string)
+                .map(|w| if w == "https" { "http".to_string() } else { w.to_string() })
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -368,8 +370,8 @@ impl LicenceFile {
 
     /// Read it, and when it isn't a licence word for word but a GNU notice or an SPDX summary, find its licences' texts
     /// among the repository's other files (`beside`, [`super::gnu_notice::resolve`], [`super::spdx_notice::resolve`]);
-    /// or when it's several licences one after another, read each ([`super::licence_parts`]), or a choice of licences,
-    /// one of them OSI ([`super::licence_choice`]).
+    /// or when it's several licences one after another, read each ([`super::licence_parts`]), one under a line saying so
+    /// ([`super::licence_preamble`]), or a choice of licences, one of them OSI ([`super::licence_choice`]).
     #[must_use]
     pub fn read_with(&self, beside: &[LicenceFile]) -> Option<Read> {
         let found = detect(&self.text)?;
@@ -379,6 +381,7 @@ impl LicenceFile {
                 .or_else(|| super::spdx_notice::read(self, beside))
                 .or_else(|| super::licence_parts::read(self))
                 .or_else(|| super::licence_exception::read(self))
+                .or_else(|| super::licence_preamble::read(self))
                 .or_else(|| super::licence_choice::read(self, beside))
         {
             return Some(Read {

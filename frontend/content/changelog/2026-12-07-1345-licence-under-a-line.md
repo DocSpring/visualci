@@ -1,0 +1,1 @@
+Open source: a licence file that is an OSI licence word for word under a line saying so ("alphaTab is licensed under MPL-2.0.", a copyright line, a pointer to the packages' own licence files) counts, and a licence's link may say http:// or https://.
