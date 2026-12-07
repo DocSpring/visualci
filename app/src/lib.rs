@@ -21,6 +21,7 @@ pub mod reporting;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod skills;
+pub mod startup;
 pub mod storage;
 pub mod testing;
 
@@ -82,6 +83,10 @@ pub fn configure() -> ApplicationBuilder {
             billing::check(config.section::<config::Stripe>(), production)?;
             http::security::check(config, production)?;
             config.section::<config::DevLogin>().check(&config.app.env)?;
+            // A new pod's first connections can fail while its network or DNS comes up (Sentry E): wait, then start
+            if startup::long_running(std::env::args_os()) {
+                startup::wait_for_database().await?;
+            }
             Ok(())
         })
         .with_middleware(|middleware, config| {
