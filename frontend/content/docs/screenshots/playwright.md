@@ -28,4 +28,16 @@ visualci build finalize
 
 Use this instead of `toHaveScreenshot`: the baselines live on VisualCI, a change waits for review instead of failing the test, and no PNGs are committed. Hide content that changes on every run (times, avatars) with Playwright's `mask` option, or wait for animations to finish, before the screenshot. [Deterministic screenshots](/docs/screenshots/deterministic/#playwright) has a fixture that pins the clock, randomness and network. Launch Chromium with the [steady rasterising flags](/docs/screenshots/deterministic/#steady-rasterising) too, or rounded corners and icons can differ by a shade between runs.
 
+## Retries
+
+With `retries` on, a test that fails and passes on a retry saves its screenshot again on each attempt, so the file
+`page.screenshot({ path })` leaves is the last attempt's: the one that passed.
+
+If you keep `toHaveScreenshot` and its committed snapshots, don't collect images for VisualCI with
+`--update-snapshots`. In that mode a screenshot that differs is written over the snapshot and the test passes, so
+retries never run, and a first attempt caught in the wrong state (a tooltip open, a list still loading) becomes the
+snapshot. Run the tests as usual, with
+retries, and send the committed snapshot of each test that passed and the `-actual.png` from `test-results/` of each
+test that failed in the end (the JSON reporter's final `status` says which).
+
 Run the tests in CI's browsers, not on a laptop: see [Platforms](/docs/screenshots/#platforms) and [Local runs](/docs/local-runs/).
