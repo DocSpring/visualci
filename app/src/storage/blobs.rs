@@ -119,7 +119,10 @@ impl BlobStore {
             return Err(error(format!("blob {sha256}: larger than {MAX_BLOB_BYTES} bytes")));
         }
         let mut response = response;
-        let mut bytes = Vec::new();
+        // Sized from the store's Content-Length (checked above), not grown by doubling: a 64 MiB file held in 64 MiB,
+        // not briefly 128 (sc-10076).
+        let size = response.content_length().unwrap_or(0);
+        let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
         while let Some(chunk) = response.chunk().await.map_err(|e| error(e.to_string()))? {
             if bytes.len() + chunk.len() > MAX_BLOB_BYTES as usize {
                 return Err(error(format!("blob {sha256}: larger than {MAX_BLOB_BYTES} bytes")));
