@@ -899,6 +899,7 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     // It carried a change from the branch's previous build, which never finished: it waits for a review.
     let hold = unreviewed.as_ref().is_some_and(|u| u.unfinished.is_some()) || bases.merge.hold;
     let concluded = boxed(|| settle(build.id, &project.default_branch, base_build_id, has_base, hold, warnings)).await;
+    super::unstable::mark_reruns(&build).await;
     // Where a slow run's time went: uploads and fingerprints, comparing, and the rest up to the conclusion.
     tracing::info!(
         build = build.id,
@@ -1398,7 +1399,6 @@ async fn settle(
         groups::source_unchanged(&build).await?;
         // Changes this branch already approved in an earlier build, content for content (after a rebase).
         super::carried_approvals::apply(&build).await?;
-        super::unstable::mark_reruns(&build).await;
         let warnings = warnings.clone();
         update!(build { warnings }).await?;
         let build = boxed(|| conclude(build, default_branch, base_build_id, has_base, sent, hold)).await?;

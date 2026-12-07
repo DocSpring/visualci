@@ -5,8 +5,9 @@
 //! - [`RERUN`]: another build of the same commit, name and environment had other content for it ([`mark_reruns`]),
 //!   marked in both builds.
 //!
-//! Neither changes a conclusion or a review: it's for whoever reviews. Content counts as the same by the project's
-//! own threshold, as the flaky hint reads it ([`super::flaky::versions_in`]).
+//! Neither changes a conclusion or a review: it's for whoever reviews. A snapshot unchanged from its baseline counts as
+//! the baseline's content (within the project's threshold); two changed versions count as the same only when their
+//! content is identical.
 
 use std::collections::{HashMap, HashSet};
 
@@ -26,8 +27,9 @@ const OTHER_BUILDS: i64 = 5;
 const MAX_SNAPSHOTS: usize = 5_000;
 
 /// Mark as unstable ([`RERUN`]) the snapshots whose content differs between this build and another build of the same
-/// commit, name and environment, in both builds. A snapshot already unstable keeps its value. Run as a build finishes
-/// comparing; a failure is logged, never the build's.
+/// commit, name, environment and mode, in both builds. Only completed builds are compared, and only the snapshots each
+/// one sent (never one carried forward from an earlier build). A snapshot already unstable keeps its value. Run once a
+/// build has concluded, outside its transaction; a failure is logged, never the build's.
 pub async fn mark_reruns(build: &Build) {
     if let Err(e) = try_mark_reruns(build).await {
         tracing::warn!(build = build.id, error = %e, "marking unstable snapshots failed");
@@ -39,14 +41,22 @@ pub async fn mark_reruns(build: &Build) {
 /// # Errors
 /// On a database error.
 pub async fn try_mark_reruns(build: &Build) -> laravel::Result<u64> {
-    let (project_id, name, commit, environment, id) =
-        (build.project_id, build.name.as_str(), build.commit_sha.as_str(), build.environment.as_str(), build.id);
+    let (project_id, name, commit, environment, mode, id) = (
+        build.project_id,
+        build.name.as_str(),
+        build.commit_sha.as_str(),
+        build.environment.as_str(),
+        build.mode.as_str(),
+        build.id,
+    );
     if commit.is_empty() {
         return Ok(0);
     }
     let others: Vec<i64> = db::query!(
         "SELECT id FROM builds WHERE project_id = {project_id} AND name = {name} AND commit_sha = {commit} \
-         AND environment = {environment} AND id <> {id} ORDER BY id DESC LIMIT {OTHER_BUILDS}"
+         AND environment = {environment} AND mode = {mode} AND state = 'completed' AND id <> {id} \
+         AND EXISTS (SELECT 1 FROM builds me WHERE me.id = {id} AND me.state = 'completed') \
+         ORDER BY id DESC LIMIT {OTHER_BUILDS}"
     )
     .select()
     .await?
@@ -57,7 +67,8 @@ pub async fn try_mark_reruns(build: &Build) -> laravel::Result<u64> {
         return Ok(0);
     }
     let keys: HashSet<(String, String)> = db::query!(
-        "SELECT name, platform FROM snapshots WHERE build_id = {id} AND state NOT IN ('removed', 'failed', 'pending')"
+        "SELECT name, platform FROM effective_snapshots WHERE build_id = {id} AND NOT carried_forward \
+         AND state NOT IN ('removed', 'failed', 'pending')"
     )
     .select()
     .await?
@@ -69,7 +80,7 @@ pub async fn try_mark_reruns(build: &Build) -> laravel::Result<u64> {
     }
     let mut builds = others.clone();
     builds.push(id);
-    let history = super::flaky::versions_in(&builds, &keys).await?;
+    let history = sent_versions(&builds, &keys).await?;
     let mut marks: HashMap<i64, Vec<String>> = HashMap::new();
     for ((name, platform), seen) in differing(&history, id) {
         for build_id in seen {
@@ -86,6 +97,36 @@ pub async fn try_mark_reruns(build: &Build) -> laravel::Result<u64> {
         .await?;
     }
     Ok(marked)
+}
+
+/// The version of each snapshot in `keys` that each of `builds` sent, as [`super::flaky::versions_in`] reads it (an
+/// unchanged snapshot is its baseline's content), leaving out rows carried forward and those still pending.
+async fn sent_versions(
+    builds: &[i64],
+    keys: &HashSet<(String, String)>,
+) -> laravel::Result<HashMap<(String, String), Vec<super::flaky::Seen>>> {
+    let mut names: Vec<&str> = keys.iter().map(|(n, _)| n.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let rows = db::query!(
+        "SELECT s.build_id, s.name, s.platform, \
+           CASE WHEN s.state IN ('unchanged', 'ignored') AND b.source_fingerprint <> '' THEN b.source_fingerprint \
+                ELSE s.source_fingerprint END AS version \
+         FROM effective_snapshots s LEFT JOIN snapshots b ON b.id = s.base_snapshot_id \
+         WHERE s.build_id IN ({...builds}) AND s.name IN ({...names}) AND s.source_fingerprint <> '' \
+         AND NOT s.carried_forward AND s.state NOT IN ('removed', 'failed', 'pending')"
+    )
+    .select()
+    .await?;
+    let mut out: HashMap<(String, String), Vec<super::flaky::Seen>> = HashMap::new();
+    for r in rows {
+        let key: (String, String) = (r.try_get("name")?, r.try_get("platform")?);
+        if keys.contains(&key) {
+            let (build, version) = (r.try_get("build_id")?, r.try_get("version")?);
+            out.entry(key).or_default().push(super::flaky::Seen { build, version, base_build: None });
+        }
+    }
+    Ok(out)
 }
 
 /// One string per name and platform, for matching the pair in SQL (unit separator between them: a name holds none).

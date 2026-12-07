@@ -80,8 +80,9 @@ came out differently.
 
 A snapshot known to differ between runs is marked unstable, which is a finding rather than a hint: `unstable: "runs"`
 in `get_build` when `visualci test --runs N` found it, and `unstable: "rerun"` when another build of the same commit,
-name and environment had other content for it, marked in both builds. Content within the project's threshold counts as
-the same. Like the hint, it never changes a build's result.
+name and environment had other content for it, marked in both builds. A snapshot unchanged from its baseline counts as
+the baseline's content; two changed versions count as the same only when they're identical. Like the hint, it never
+changes a build's result.
 
 ## Fonts
 
