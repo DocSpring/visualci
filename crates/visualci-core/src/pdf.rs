@@ -32,6 +32,10 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[path = "pdf_structure.rs"]
+mod summary;
+pub use summary::{Structure, StructurePage, changes as structure_changes, structure};
+
 /// Bumped whenever a change could let two PDFs that draw differently share a fingerprint, so fingerprints from
 /// before it never match ones from after. A change that only makes fewer things count (sc-9164's font timestamps)
 /// keeps it: an old fingerprint can then only equal a new one for PDFs that draw the same, and only PDFs the change
@@ -112,23 +116,7 @@ const ENCRYPTION_KEYS: &[&[u8]] = &[b"Filter", b"SubFilter", b"V", b"Length", b"
 /// length only. Fails (and the PDF falls back to its bytes) when the page tree can't be read that way, such as one
 /// kept in an object stream, which is itself encrypted.
 fn structure_fingerprint(bytes: &[u8]) -> Result<String, String> {
-    let mut copy = bytes.to_vec();
-    let key = b"/Encrypt";
-    let mut found = false;
-    let mut i = 0;
-    while let Some(at) = copy[i..].windows(key.len()).position(|w| w == key) {
-        let end = i + at + key.len();
-        // The key itself, not /EncryptMetadata: a delimiter or whitespace follows it. Renamed to /Xncrypt.
-        if copy.get(end).is_some_and(|b| b" \t\r\n\x0c\0/<[(".contains(b)) {
-            copy[end - key.len() + 1] = b'X';
-            found = true;
-        }
-        i = end;
-    }
-    if !found {
-        return Err("no /Encrypt key".to_string());
-    }
-    let doc = Document::load_mem(&copy).map_err(|e| e.to_string())?;
+    let doc = open_encrypted(bytes)?;
     let page_ids: Vec<ObjectId> = doc.get_pages().into_values().collect();
     if page_ids.is_empty() {
         return Err("no pages".to_string());
@@ -142,9 +130,38 @@ fn structure_fingerprint(bytes: &[u8]) -> Result<String, String> {
     for id in &page_ids {
         h.update(hasher.page(*id));
     }
+    h.update(encrypted_settings(&mut hasher));
+    Ok(hex::encode(h.finalize()))
+}
+
+/// An encrypted PDF's objects as they're stored: lopdf won't load the objects of an encrypted PDF it can't decrypt, so
+/// the trailer's `/Encrypt` key is renamed to `/Xncrypt` in a copy, keeping every offset.
+fn open_encrypted(bytes: &[u8]) -> Result<Document, String> {
+    let mut copy = bytes.to_vec();
+    let key = b"/Encrypt";
+    let mut found = false;
+    let mut i = 0;
+    while let Some(at) = copy[i..].windows(key.len()).position(|w| w == key) {
+        let end = i + at + key.len();
+        // The key itself, not /EncryptMetadata: a delimiter or whitespace follows it.
+        if copy.get(end).is_some_and(|b| b" \t\r\n\x0c\0/<[(".contains(b)) {
+            copy[end - key.len() + 1] = b'X';
+            found = true;
+        }
+        i = end;
+    }
+    if !found {
+        return Err("no /Encrypt key".to_string());
+    }
+    Document::load_mem(&copy).map_err(|e| e.to_string())
+}
+
+/// The hash of an encrypted PDF's document settings and how it's encrypted ([`ENCRYPTION_KEYS`]).
+fn encrypted_settings(hasher: &mut Hasher) -> [u8; 32] {
+    let mut h = Sha256::new();
     h.update(hasher.document_settings());
     h.update(b"encryption");
-    let encryption = doc.trailer.get(b"Xncrypt").ok().and_then(|o| hasher.resolve(o)).cloned();
+    let encryption = hasher.doc.trailer.get(b"Xncrypt").ok().and_then(|o| hasher.resolve(o)).cloned();
     if let Some(Object::Dictionary(encryption)) = encryption {
         for key in ENCRYPTION_KEYS {
             put_name(&mut h, key);
@@ -157,7 +174,7 @@ fn structure_fingerprint(bytes: &[u8]) -> Result<String, String> {
             }
         }
     }
-    Ok(hex::encode(h.finalize()))
+    h.finalize().into()
 }
 
 /// The document fingerprint with every embedded font program left out (their dictionaries, names and widths still

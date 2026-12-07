@@ -223,6 +223,10 @@ struct CompleteParams {
     /// file's fingerprint. Without it, a report with no pages is a failure.
     #[serde(default)]
     encrypted: bool,
+    /// With `encrypted`: the PDF's structure, when its fingerprint is made of it (sc-10569). Kept so the snapshot page
+    /// can say what changed; one that doesn't parse is left out.
+    #[serde(default)]
+    structure: Option<serde_json::Value>,
 }
 
 /// `POST /internal/renderer/renders/{id}/complete`: the render's pages (their images uploaded first), or its error.
@@ -278,7 +282,12 @@ pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::b
             failed.state
         } else {
             let fingerprint = params.document_fingerprint.as_deref();
-            if renders::accept(&render, &params.pages, fingerprint, &params.warnings).await?.is_none() {
+            let structure = params.structure.clone().and_then(|s| serde_json::from_value(s).ok());
+            let structure = structure.filter(|_| params.encrypted && params.pages.is_empty());
+            if renders::accept(&render, &params.pages, fingerprint, &params.warnings, structure.as_ref())
+                .await?
+                .is_none()
+            {
                 return Ok(Lost);
             }
             // `verifying` while the job checks the images; already finished where jobs run inline (tests).

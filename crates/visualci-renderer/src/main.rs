@@ -33,7 +33,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
-use crate::encrypted::{ENCRYPTED_STRUCTURE_WARNING, ENCRYPTED_WARNING, Encrypted, failure_is_encrypted};
+use crate::encrypted::{Encrypted, failure_is_encrypted};
 
 const IDLE_POLL: Duration = Duration::from_secs(2);
 const ERROR_BACKOFF: Duration = Duration::from_secs(10);
@@ -121,13 +121,15 @@ fn failure_body(e: &anyhow::Error) -> serde_json::Value {
 }
 
 /// A drawn PDF: its pages, the PNGs to upload (by SHA-256), the document's fingerprint and the engine's warnings.
-/// `encrypted` when the engine couldn't open it without a password: no pages, and [`ENCRYPTED_WARNING`] (sc-10424).
+/// `encrypted` when the engine couldn't open it without a password: no pages, and a warning saying so (sc-10424).
 struct Drawn {
     pages: Vec<Page>,
     files: Vec<(String, Vec<u8>)>,
     document_fingerprint: String,
     warnings: Vec<String>,
     encrypted: bool,
+    /// An encrypted PDF's structure, when its fingerprint is made of it.
+    structure: Option<visualci_core::pdf::Structure>,
 }
 
 #[derive(Clone)]
@@ -342,6 +344,7 @@ async fn process(api: &Api, job: &Job) {
                 }
                 if drawn.encrypted {
                     body["encrypted"] = serde_json::json!(true);
+                    body["structure"] = serde_json::json!(drawn.structure);
                 }
                 body
             }
@@ -473,18 +476,15 @@ async fn draw(config: &Config, engine: &str, dpi: u32, bytes: &[u8], dir: &Path)
         Ok(drawn) => drawn,
         Err(e) if e.chain().any(|c| c.is::<Encrypted>()) => {
             eprintln!("{e:#}");
+            let (warning, structure) = encrypted::reported(fingerprint.method, bytes);
+            let document_fingerprint = fingerprint.document;
             return Ok(Drawn {
-                pages: Vec::new(),
-                files: Vec::new(),
-                document_fingerprint: fingerprint.document,
-                warnings: vec![
-                    match fingerprint.method {
-                        visualci_core::pdf::Method::Structure => ENCRYPTED_STRUCTURE_WARNING,
-                        _ => ENCRYPTED_WARNING,
-                    }
-                    .to_string(),
-                ],
+                pages: vec![],
+                files: vec![],
+                document_fingerprint,
+                warnings: vec![warning],
                 encrypted: true,
+                structure,
             });
         }
         Err(e) => return Err(e),
@@ -509,7 +509,7 @@ async fn draw(config: &Config, engine: &str, dpi: u32, bytes: &[u8], dir: &Path)
         });
         files.push((sha256, png));
     }
-    Ok(Drawn { pages, files, document_fingerprint: fingerprint.document, warnings, encrypted: false })
+    Ok(Drawn { pages, files, document_fingerprint: fingerprint.document, warnings, encrypted: false, structure: None })
 }
 
 /// Upload a render's page images to the URLs the API gives.
@@ -576,6 +576,7 @@ async fn draw_local(args: &[String]) -> Result<()> {
             let mut body = serde_json::json!({ "pages": pages, "warnings": drawn.warnings, "seconds": seconds });
             if drawn.encrypted {
                 body["encrypted"] = serde_json::json!(true);
+                body["structure"] = serde_json::json!(drawn.structure);
             }
             (body, true)
         }

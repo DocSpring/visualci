@@ -19,11 +19,23 @@ describe('the render warning', () => {
   })
   it('says what a structure comparison misses, in a tooltip', () => {
     const warning =
-      "encrypted: VisualCI can't open this PDF without its password, so it has no pages to show. It's compared by its structure: the content is encrypted."
+      "encrypted: VisualCI can't open this PDF without its password, so it has no pages to show. It's compared by its structure."
     const { container, getByRole } = render(<RenderWarning warning={warning} />)
     expect(byStructure(warning)).toBe(true)
     expect(getByRole('button', { name: 'What does it miss?' })).toBeTruthy()
     expect(container.textContent).toContain("An edit that keeps every encrypted length the same isn't seen.")
+  })
+  it('lists what changed in an encrypted PDF', () => {
+    const warning =
+      "encrypted: VisualCI can't open this PDF without its password, so it has no pages to show. It's compared by its structure."
+    const { getAllByRole, container } = render(
+      <RenderWarning warning={warning} changes={['Page 1: 612 × 792 pt → 595 × 792 pt', '1 page → 2 pages']} />,
+    )
+    expect(container.textContent).toContain('What changed:')
+    expect(getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Page 1: 612 × 792 pt → 595 × 792 pt',
+      '1 page → 2 pages',
+    ])
   })
   it('gives a PDF compared by its file no tooltip', () => {
     const { queryByRole } = render(

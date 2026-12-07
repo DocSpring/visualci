@@ -894,9 +894,19 @@ select.input {
   font-size: var(--text-sm);
 }
 
-/* A render's warnings, one a line (sc-10019). */
+/* A render's warnings, one a line (sc-10019), and under an encrypted PDF's, what changed (sc-10569). */
+.render-notice {
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .render-warning {
   white-space: pre-line;
+}
+
+.structure-changes ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-5);
 }
 
 /* A large suite's unchanged groups (sc-8868): the sentence, then the groups listed on demand. */

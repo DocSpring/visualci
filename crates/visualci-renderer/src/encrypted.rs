@@ -11,7 +11,18 @@ pub const ENCRYPTED_WARNING: &str = "encrypted: VisualCI can't open this PDF wit
 /// The same, when its fingerprint is its structure (`visualci_core::pdf::Method::Structure`, sc-10569). The app shows
 /// the blind spot (an edit that keeps every encrypted length the same) in a tooltip, by "compared by its structure".
 pub const ENCRYPTED_STRUCTURE_WARNING: &str = "encrypted: VisualCI can't open this PDF without its password, so it has \
-                                 no pages to show. It's compared by its structure: the content is encrypted.";
+                                 no pages to show. It's compared by its structure.";
+
+/// The warning an encrypted PDF is reported with, and its structure when that's what its fingerprint is made of: the
+/// server tells a reviewer what changed from it (page sizes, encrypted lengths).
+pub fn reported(method: visualci_core::pdf::Method, bytes: &[u8]) -> (String, Option<visualci_core::pdf::Structure>) {
+    match method {
+        visualci_core::pdf::Method::Structure => {
+            (ENCRYPTED_STRUCTURE_WARNING.to_string(), visualci_core::pdf::structure(bytes))
+        }
+        _ => (ENCRYPTED_WARNING.to_string(), None),
+    }
+}
 
 /// The engine refused the PDF as encrypted with a password it doesn't have, or a certificate.
 #[derive(Debug)]

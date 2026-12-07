@@ -43,4 +43,6 @@ pub struct Render {
     /// A base's PDF drawn again only because VisualCI's renderer version changed: its pages aren't charged.
     #[default]
     pub renderer_update: bool,
+    /// An encrypted PDF's structure (`visualci_core::pdf::Structure`): what the snapshot page says changed (sc-10569).
+    pub structure: Option<serde_json::Value>,
 }

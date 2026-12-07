@@ -351,6 +351,9 @@ pub struct Report {
     /// What the renderer drew differently from the PDF as written, as `renders.warning` keeps them (sc-10019).
     #[serde(default)]
     pub warning: Option<String>,
+    /// An encrypted PDF's structure (`visualci_core::pdf::Structure`), kept in `renders.structure` (sc-10569).
+    #[serde(default)]
+    pub structure: Option<serde_json::Value>,
 }
 
 /// Accept a renderer's report (its pages already checked by [`validate_pages`]): the texts go to `texts` and the pages
@@ -366,12 +369,14 @@ pub async fn accept(
     pages: &[RenderPage],
     document_fingerprint: Option<&str>,
     warnings: &[String],
+    structure: Option<&visualci_core::pdf::Structure>,
 ) -> laravel::Result<Option<Render>> {
     let stored = store_texts(pages).await?;
     let report = Report {
         pages: stored,
         document_fingerprint: document_fingerprint.map(str::to_string),
         warning: warning_of(warnings),
+        structure: structure.and_then(|s| serde_json::to_value(s).ok()),
     };
     let report =
         serde_json::to_value(report).map_err(|e| laravel::Error::msg(format!("the report couldn't be stored: {e}")))?;
@@ -442,6 +447,10 @@ async fn finish_held(render: Render, store: &crate::storage::BlobStore) -> larav
                 Some(problem) => (fail(&render, Guard::Verifying, &problem).await?, proofs),
                 None => {
                     let fingerprint = report.document_fingerprint.clone();
+                    if let Some(structure) = &report.structure {
+                        let id = render.id;
+                        db::query!("UPDATE renders SET structure = {structure} WHERE id = {id}").update().await?;
+                    }
                     let recorded =
                         record(render.clone(), Guard::Verifying, report.pages, fingerprint.as_deref(), report.warning);
                     (recorded.await?, proofs)

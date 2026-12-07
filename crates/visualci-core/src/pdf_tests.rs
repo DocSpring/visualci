@@ -427,3 +427,34 @@ fn an_encrypted_pdf_whose_pages_cant_be_read_falls_back_to_its_bytes() {
     let f = fingerprint_bytes(&bytes);
     assert_eq!(f.method, Method::Bytes, "{f:?}");
 }
+
+#[test]
+fn an_encrypted_pdfs_structure_says_what_changed() {
+    let of = |text, width, id: &[u8]| structure(&password_encrypted(text, width, id)).unwrap();
+    let base = of("Hello", 612, b"0123456789abcdef");
+    assert_eq!(base.pages.len(), 1);
+    assert_eq!((base.pages[0].width, base.pages[0].height), (612.0, 792.0));
+    assert!(structure_changes(&base, &of("Hello", 612, b"fedcba9876543210")).is_empty(), "written again");
+    assert_eq!(
+        structure_changes(&base, &of("Hello", 595, b"0123456789abcdef")),
+        vec!["Page 1: 612 × 792 pt → 595 × 792 pt"]
+    );
+    let longer = structure_changes(&base, &of("Hello there", 612, b"0123456789abcdef"));
+    assert_eq!(longer.len(), 1, "{longer:?}");
+    assert!(longer[0].starts_with("Page 1: encrypted content "), "{longer:?}");
+    let certificate = structure(&certificate_encrypted(1, 612)).unwrap();
+    assert_eq!(
+        structure_changes(&base, &certificate).last().map(String::as_str),
+        Some("The document's settings or its encryption changed")
+    );
+    assert!(structure(&sample_pdf("Hello", "id", "D:20240101", "ABCDEF")).is_none(), "a PDF that can be drawn");
+}
+
+#[test]
+fn added_pages_are_listed_with_their_size() {
+    let page = |width| StructurePage { width, height: 792.0, content_length: 1204, hash: "a".into() };
+    let base = Structure { pages: vec![page(612.0)], settings: "s".into() };
+    let head = Structure { pages: vec![page(612.0), page(595.28)], settings: "s".into() };
+    assert_eq!(structure_changes(&base, &head), vec!["1 page → 2 pages", "Page 2 added: 595.28 × 792 pt"]);
+    assert_eq!(structure_changes(&head, &base), vec!["2 pages → 1 page", "Page 2 removed: 595.28 × 792 pt"]);
+}

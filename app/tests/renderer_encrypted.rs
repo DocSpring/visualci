@@ -10,14 +10,21 @@ use serde_json::{Value, json};
 
 const WARNING: &str = "encrypted: VisualCI can't open this PDF without its password, so it has no pages to show.";
 
+/// The warning of an encrypted PDF compared by its structure (sc-10569).
+const STRUCTURE_WARNING: &str = "encrypted: VisualCI can't open this PDF without its password, so it has no pages to show. It's compared by its structure.";
+
 /// Report the next claimed render as encrypted, as the renderer does: no pages, `encrypted`, and its warning.
 async fn report_encrypted(app: &Application) -> i64 {
+    report_encrypted_with(app, json!({ "pages": [], "encrypted": true, "warnings": [WARNING] })).await
+}
+
+async fn report_encrypted_with(app: &Application, body: Value) -> i64 {
     let (render_id, claim_token) = claim(app).await;
     let r = app
         .post(format!("/internal/renderer/renders/{render_id}/complete"))
         .header("authorization", RENDERER)
         .header("x-render-token", &claim_token)
-        .json(json!({ "pages": [], "encrypted": true, "warnings": [WARNING] }))
+        .json(body)
         .await;
     r.assert_ok();
     assert_eq!(r.json()["state"], "done", "{}", r.text());
@@ -73,6 +80,40 @@ async fn encrypted(app: Application) -> laravel::Result<()> {
     assert_eq!(snapshot["warning"], WARNING, "{snapshot}");
     let text = metrics(&app).await;
     assert!(text.contains("visualci_renders_finished_24h{state=\"failed\"} 0"), "not a renderer failure: {text}");
+    Ok(())
+}
+
+/// An encrypted PDF compared by its structure keeps it, and a changed one says what changed from its base, page by page,
+/// in get_snapshot as on the snapshot page (sc-10569). A base rendered before structures were kept is explained.
+#[laravel::test]
+async fn a_changed_encrypted_pdf_says_what_changed(app: Application) -> laravel::Result<()> {
+    Box::pin(structure_changes(app)).await
+}
+
+async fn structure_changes(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let structure = |width: u32| {
+        let page = json!({ "width": width, "height": 792, "content_length": 1204, "hash": format!("{width}") });
+        json!({ "pages": [page], "settings": "s" })
+    };
+    let report = |width| json!({ "pages": [], "encrypted": true, "warnings": [STRUCTURE_WARNING], "structure": structure(width) });
+    waiting_build_of(&app, &token, "s1", Some("letter a")).await;
+    let render_id = report_encrypted_with(&app, report(612)).await;
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!(render.structure.as_ref().map(|s| s["pages"][0]["width"].clone()), Some(json!(612.0)));
+
+    waiting_build_of(&app, &token, "s2", Some("letter b")).await;
+    report_encrypted_with(&app, report(595)).await;
+    let snapshot = mcp(&app, &token, "get_snapshot", json!({ "build": 2, "name": "invoice" })).await;
+    assert_eq!(snapshot["state"], "changed", "{snapshot}");
+    assert_eq!(snapshot["warning"], STRUCTURE_WARNING, "{snapshot}");
+    assert_eq!(snapshot["structure_changes"], json!(["Page 1: 612 × 792 pt → 595 × 792 pt"]), "{snapshot}");
+
+    // A base without a structure (rendered before they were kept): said so, never an empty list.
+    db::query!("UPDATE renders SET structure = NULL WHERE id = {render_id}").update().await?;
+    let snapshot = mcp(&app, &token, "get_snapshot", json!({ "build": 2, "name": "invoice" })).await;
+    assert_eq!(snapshot["structure_changes"], json!([app::domain::structure::UNKNOWN]), "{snapshot}");
     Ok(())
 }
 

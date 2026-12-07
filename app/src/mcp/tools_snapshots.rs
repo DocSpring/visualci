@@ -177,11 +177,9 @@ impl VisualCi {
             "moved_lines": moved.iter().map(|m| json!({ "text": m.text, "from_page": m.from_page + 1, "to_page": m.to_page + 1 })).collect::<Vec<_>>(),
         });
         domain::flaky::show(&hints, &snapshot, &mut header);
-        // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
-        let render_ids: Vec<i64> = snapshot.render_id.into_iter().collect();
-        if let Some(warning) = domain::renders::warnings(&render_ids).await.map_err(internal)?.into_values().next() {
-            header["warning"] = json!(warning);
-        }
+        // Drawn, but not quite as the PDF is written (sc-10019), or encrypted, with what changed (sc-10569).
+        let (render, base) = (snapshot.render_id, snapshot.base_snapshot_id);
+        domain::structure::show(render, base, &snapshot.state, &mut header).await.map_err(internal)?;
 
         // Pages with images left out: the changed ones past the first few by default, or past MAX_IMAGE_PAGES of a
         // `pages` list. Named, so a reviewer of a 40-page change fetches the rest instead of missing them.

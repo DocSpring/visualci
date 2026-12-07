@@ -12,11 +12,15 @@ export const isEncrypted = (warning: string | null | undefined) => !!warning?.st
  * than its bytes. */
 export const byStructure = (warning: string | null | undefined) => isEncrypted(warning) && warning!.includes(STRUCTURE)
 
-/** A snapshot's render warning: one a line (a form's fallback, each blank page), or why an encrypted PDF has no pages. */
-export function RenderWarning({ warning }: { warning: string }) {
+/**
+ * A snapshot's render warning: one a line (a form's fallback, each blank page), or why an encrypted PDF has no pages.
+ * For a changed encrypted PDF compared by its structure, `changes` lists what changed from the base, page by page, so
+ * a reviewer doesn't approve or reject it blind (sc-10569).
+ */
+export function RenderWarning({ warning, changes }: { warning: string; changes?: string[] }) {
   const encrypted = isEncrypted(warning)
   return (
-    <p className="notice">
+    <div className="notice render-notice">
       <span className="render-warning">
         <strong>{encrypted ? 'Encrypted:' : 'Drawn with a warning:'}</strong>{' '}
         {encrypted ? warning.slice(ENCRYPTED.length).trim() : warning}
@@ -30,6 +34,16 @@ export function RenderWarning({ warning }: { warning: string }) {
           </>
         )}
       </span>
-    </p>
+      {changes && changes.length > 0 && (
+        <div className="structure-changes">
+          <strong>What changed:</strong>
+          <ul>
+            {changes.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   )
 }
