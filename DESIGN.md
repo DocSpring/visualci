@@ -64,7 +64,8 @@ name. The palette is cool paper, charcoal ink and one cobalt accent.
   `--color-button`, a blue dark enough for white text in both themes.
 - **The state colours mean a snapshot's state, never decoration:** changed (amber), added (green), removed (red), each
   with a `-soft` fill and a `-line` border. Approve is green because approving is what makes a change the baseline.
-- **Red is for failures and destructive actions only.**
+- **Red is for failures and destructive actions**, with one exception: removed is a snapshot's state, shown in the
+  same red as the other state colours are shown (a pill, a line), never as an alarm.
 - **Regions are magenta** (`--color-region`), a colour no screenshot is likely to use, so a changed region always
   stands out from the page under it.
 - **Dark mode is designed, not inverted.** Every screen is checked in both, and follows the system unless the person
@@ -105,7 +106,7 @@ here.
 | Ghost button (`.btn-ghost`) | Cancel, Keep, row actions | Never two that look like primaries |
 | Approve (`.btn-approve`) | Approving snapshots | Green, only on review screens |
 | Danger (`.btn-danger`), then destructive (`.btn-destructive`) | Removing or deleting | Danger is red text; its confirmation is the filled red destructive button. Asks to confirm only when there's no undo |
-| Disabled buttons | An action that can't run yet | A neutral fill (`--color-hover`) with muted ink, whatever the variant, so it never reads as half-active |
+| Disabled buttons | An action that can't run yet | A neutral fill (`--color-hover`) with muted ink, whatever the variant, so it never reads as half-active. **(goal, with #411's `Hint`)** It says why, beside it or as a hint ("Enter an email to invite"), or it isn't shown |
 | Input (`.input`) | Text | 34 px, the same box as a button. A `Field` gives its label, help and error |
 | Select (`Select.tsx`) | Picking one of several values | **(in review: #476)** 34 px or 28 px (`size="sm"`), Radix underneath. CI refuses a native `<select>` in `frontend/` |
 | Segmented control (`.seg`) | One of 2 to about 5 options shown at once | Replaces radio rows. `.seg-sm` in toolbars |
@@ -128,6 +129,11 @@ here.
 
 ## First-run and empty states
 
+- **The moment of value is the first visual diff on the person's own pull request.** Target: under 7 steps from
+  sign-up to it, counting the coding-agent path (MCP server and skill) and the CI path separately.
+- **The baseline** is the stranger run-through (sc-11121; phase 1, 8 Dec 2026: 18 steps before the first sign-in on
+  the coding-agent path and 11 on the GitHub Actions path, with about 15 and 12 more after it, from the docs). A
+  change to the first run gives both paths' numbers against it.
 - **A first screen is never empty when we can avoid it.** A new account opens on its organization with the setup
   checklist, not a blank list.
 - **An empty state is**, in this order:
@@ -140,6 +146,29 @@ here.
   sense; `ErrorBox` has none yet)**
 - **Every state is in the screenshot suite** (`scripts/screenshots`) next to the full demo, at 1440 and 390, light
   and dark, and VisualCI reviews it on every PR.
+
+## Feedback, honesty and trust
+
+VisualCI is a product of waits: builds receiving, PDFs rendering, comparisons running. What a screen says while it
+waits, and after, is where people decide whether to trust it. (After Fleetlayer's DESIGN.md, which credits Orca's UX
+rules.)
+
+- **Feedback matches the wait.** Under 100 ms, nothing. Up to a second, the control disables. Longer, a spinner and
+  words saying what's happening. Past about 10 s, progress and a way to stop or leave ("Comparing 12 of 40
+  snapshots"), and the page can be left: the work goes on, and the build page shows where it got to.
+- **Never claim more than happened.** "Approving…", then "Approved" only once the server says so. On a failure, the
+  reason and Retry, and the control goes back to how it was.
+- **Missing data shows how to get it.** A build with nothing to compare against says why (a first build, a new
+  branch) and what to do (approve this one to make it the baseline).
+- **A token or a permission is shown exactly as granted, once:** its scope in plain words, the secret only at creation,
+  with a copy button.
+- **Numbers are real.** Counts, credits and usage come from the server, never estimated on the page.
+
+## Landing page and docs: crafted, not decorated
+
+The landing page sells, and can carry more craft than product screens, but every piece serves its one promise:
+real snapshots and diffs composed with care, backgrounds from the tokens, motion that shows the review flow and plays
+once. Load the `page-craft` skill before redesigning it, and `copywriting` for its words.
 
 ## Surfaces
 
