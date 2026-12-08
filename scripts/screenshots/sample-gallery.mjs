@@ -54,7 +54,7 @@ function chunk(type, data) {
 }
 
 /** A screen-shaped PNG: `colour`, with a darker bar across the top where a page's header would be. */
-export function standIn(width, height, colour) {
+function standIn(width, height, colour) {
   const bar = Math.round(height * 0.08)
   const row = (y) => {
     const shade = y < bar ? 0.82 : 1
