@@ -977,7 +977,8 @@ pre,
   max-width: 60ch;
 }
 
-.empty .code {
+.empty .code,
+.empty .ci-snippet {
   width: 100%;
 }
 
