@@ -65,6 +65,7 @@ fn the_comment_shows_counts_images_and_removals() {
         boxed: before.map(|_| "https://boxed".into()),
         closeup: before.map(|_| ("https://zoom-before".into(), "https://zoom-after".into())),
         moved: name == "list",
+        rows: (name == "list").then_some([29_519, 30_480, 52_000]),
         masked: usize::from(name == "home|1440"),
     };
     let web = Suite {

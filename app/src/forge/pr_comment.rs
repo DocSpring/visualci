@@ -18,9 +18,11 @@ use laravel::queue::{Attempt, Queueable, job};
 use sha2::Digest;
 
 use super::ForgeKind;
+use super::pr_comment_images::{PageImages, embed, images};
 use super::report::{self, RateLimited, Refused};
 use crate::domain::builds::{Stats, stats};
 use crate::domain::changeset::{self, Target};
+use crate::domain::credits::thousands;
 use crate::domain::reviews::{self, Shown};
 use crate::models::{Build, Organization, Project, SnapshotPage};
 use crate::storage::BlobStore;
@@ -48,6 +50,9 @@ pub struct Change {
     pub closeup: Option<(String, String)>,
     /// Content moved down or up the page: only the band where it starts is boxed, and the row says so.
     pub moved: bool,
+    /// The page is too tall to show whole: the rows its boxed image shows, first and past the last, of how many it
+    /// has. The row says so.
+    pub rows: Option<[u32; 3]>,
     /// How many areas of the shown page an ignore rule masked: left out of its diff, and named in the row, since the
     /// images are shown as they are.
     pub masked: usize,
@@ -183,6 +188,14 @@ fn change_row(c: &Change) -> String {
     if c.moved && c.boxed.is_some() {
         page.push_str("<br><sub>Content below here moved</sub>");
     }
+    if let (Some([first, last, height]), Some(_)) = (c.rows, &c.boxed) {
+        page.push_str(&format!(
+            "<br><sub>Rows {}–{} of {}: the page is too tall to show whole.</sub>",
+            thousands(i64::from(first) + 1),
+            thousands(i64::from(last)),
+            thousands(i64::from(height))
+        ));
+    }
     let closeup =
         c.closeup.as_ref().map_or_else(|| "–".to_string(), |(b, a)| format!("{} {}", img(b, 160), img(a, 160)));
     format!("| {name} | {page} | {closeup} |")
@@ -219,135 +232,6 @@ pub fn all_unchanged(suites: &[Suite]) -> bool {
             && s.stats.removed == 0
             && s.stats.failed == 0
     })
-}
-
-/// A changed page's comment images, as week-long links.
-#[derive(Default)]
-struct PageImages {
-    boxed: Option<String>,
-    closeup: Option<(String, String)>,
-    moved: bool,
-}
-
-/// A changed page's comment images ([`comment_images`]) as week-long links: its page with the changes boxed, and the
-/// before and after close-ups of its largest change. Made once per diff and kept on it (`diffs.comment_images`), so
-/// retention keeps them with the diff's overlay and a project's purge deletes them; made again when retention has
-/// deleted them. A page without a diff, or whose images are gone or don't decode, has none, and so does one whose
-/// images couldn't be made or stored: the comment goes out without them.
-async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::Result<PageImages> {
-    let Some(diff_id) = page.diff_id.filter(|_| page.state == "changed") else { return Ok(PageImages::default()) };
-    let Some(diff) = crate::models::Diff::find(diff_id).await? else { return Ok(PageImages::default()) };
-    let made: Option<Kept> = diff.comment_images.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
-    if let Some(Kept { shas, moved }) = made {
-        // None to make: the page is too big for them, or its overlay doesn't decode (its blobs never change). Raising
-        // `comment_images::MAX_PIXELS` later leaves these without images until their column is cleared
-        // (`UPDATE diffs SET comment_images = NULL WHERE comment_images->'shas' = '[]'`).
-        if shas.is_empty() {
-            return Ok(PageImages::default());
-        }
-        let shown = links(store, &shas, moved).await?;
-        if shown.boxed.is_some() {
-            return Ok(shown);
-        }
-    }
-    let (shas, moved, complete) = match make_images(store, page, &diff).await {
-        Ok(Some(made)) => made,
-        Ok(None) => return Ok(PageImages::default()),
-        Err(e) => {
-            tracing::warn!(diff_id, error = %e, "couldn't make a comment's images; the comment goes without them");
-            return Ok(PageImages::default());
-        }
-    };
-    // Kept only when every source was there: a store that failed to answer once mustn't leave the diff without its
-    // close-ups for good
-    if complete {
-        let kept = serde_json::json!({ "shas": shas, "moved": moved });
-        if let Err(e) = db::query!("UPDATE diffs SET comment_images = {kept} WHERE id = {diff_id}").update().await {
-            tracing::warn!(diff_id, error = %e, "couldn't keep a comment's images");
-        }
-    }
-    links(store, &shas, moved).await
-}
-
-/// `diffs.comment_images`.
-#[derive(serde::Deserialize)]
-struct Kept {
-    shas: Vec<String>,
-    moved: bool,
-}
-
-async fn links(store: &BlobStore, shas: &[String], moved: bool) -> laravel::Result<PageImages> {
-    let boxed = embed(store, shas.first()).await?;
-    let closeup = match (embed(store, shas.get(1)).await?, embed(store, shas.get(2)).await?) {
-        (Some(before), Some(after)) => Some((before, after)),
-        _ => None,
-    };
-    Ok(PageImages { boxed, closeup, moved })
-}
-
-/// Render and store a changed page's comment images: their SHA-256s (the boxed page, then the before and after
-/// close-ups when there are any), whether its content moved, and whether every source image was there (the overlay,
-/// and the before and after the page has). `None` when the diff's result or every image is gone; no SHA-256s when the
-/// page can't have any ([`super::comment_images::render`]).
-async fn make_images(
-    store: &BlobStore,
-    page: &SnapshotPage,
-    diff: &crate::models::Diff,
-) -> laravel::Result<Option<(Vec<String>, bool, bool)>> {
-    let Some(result) = crate::domain::diffs::result(diff) else { return Ok(None) };
-    let fetch = |sha: Option<&String>| {
-        let sha = sha.cloned();
-        async move {
-            match sha {
-                Some(sha) => store
-                    .get(&sha)
-                    .await
-                    .inspect_err(|e| tracing::warn!(sha, error = %e, "a comment image's source is gone"))
-                    .ok(),
-                None => None,
-            }
-        }
-    };
-    let overlay = fetch(diff.overlay_blob.as_ref()).await;
-    let (base, head) = (fetch(page.base_image.as_ref()).await, fetch(page.head_image.as_ref()).await);
-    let complete = overlay.is_some()
-        && (page.base_image.is_none() || base.is_some())
-        && (page.head_image.is_none() || head.is_some());
-    // Without its overlay, the page's after image stands in
-    let Some(shown) = overlay.or_else(|| head.clone()) else { return Ok(None) };
-    let regions = result.regions;
-    let rendered = tokio::task::spawn_blocking(move || {
-        // It decodes the overlay whole: one whole-image decode at a time in the process (VISUALCI-PROD-SERVER-6).
-        let _whole = visualci_core::image_hash::lock_whole_decodes();
-        super::comment_images::render(&shown, base.as_deref(), head.as_deref(), &regions)
-    })
-    .await
-    .map_err(|e| laravel::Error::msg(format!("rendering a comment's images stopped: {e}")))?;
-    let Some(rendered) = rendered else {
-        // Kept as none (when every source was there), so the next update of the comment doesn't fetch and refuse them
-        // again (sc-10636)
-        tracing::warn!(
-            diff_id = diff.id,
-            "a changed page without comment images: too big, or its overlay won't decode"
-        );
-        return Ok(Some((Vec::new(), false, complete)));
-    };
-    let mut shas = vec![crate::domain::blobs::put(store, rendered.boxed.0, rendered.boxed.1).await?.sha256];
-    if let Some((before, after)) = rendered.closeup {
-        shas.push(crate::domain::blobs::put(store, before.0, before.1).await?.sha256);
-        shas.push(crate::domain::blobs::put(store, after.0, after.1).await?.sha256);
-    }
-    Ok(Some((shas, rendered.moved, complete)))
-}
-
-/// A week-long URL for an image, unless retention has deleted it.
-async fn embed(store: &BlobStore, sha: Option<&String>) -> laravel::Result<Option<String>> {
-    let Some(sha) = sha else { return Ok(None) };
-    let kept: Option<bool> = db::query!("SELECT true FROM blobs WHERE sha256 = {sha}").scalar().await?;
-    if kept.is_none() {
-        return Ok(None);
-    }
-    Ok(Some(store.embed_url(sha)?))
 }
 
 /// "This PR vs base" for one suite of the pull request's changeset.
@@ -421,6 +305,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                 boxed: page_images.boxed,
                 closeup: page_images.closeup,
                 moved: page_images.moved,
+                rows: page_images.rows,
                 masked,
             });
         }
