@@ -14,19 +14,44 @@ pub struct Via {
     pub source: &'static str,
     /// The OAuth app's name.
     pub client: Option<String>,
-    /// The agent: an `X-Agent` header, or the MCP client's name and version.
+    /// The agent: the name it gave itself (`agent` on the tool), an `X-Agent` header, or the MCP client's name and
+    /// version.
     pub agent: Option<String>,
     /// The personal or project token's name.
     pub token: Option<String>,
+    /// The agent named itself: several agents sharing one token tell their reviews apart this way, so its name comes
+    /// first ("visualci ci for Ada"), ahead of the token's.
+    pub named: bool,
 }
 
 impl Default for Via {
     fn default() -> Self {
-        Self { source: "web", client: None, agent: None, token: None }
+        Self { source: "web", client: None, agent: None, token: None, named: false }
     }
 }
 
-/// [`by`] for a query row with the review's `source`, `client_name`, `agent` and `token_name`, and its person's name as
+impl Via {
+    /// The agent's own name (`agent` on the tool), when it gave one: it replaces the header's or the MCP client's.
+    #[must_use]
+    pub fn named(self, agent: Option<&str>) -> Self {
+        match agent_name(agent) {
+            Some(name) => Self { agent: Some(name), named: true, ..self },
+            None => self,
+        }
+    }
+}
+
+/// An agent's name as it gave it: control characters dropped, runs of whitespace made one space, trimmed and at most
+/// 100 characters. `None` when nothing is left.
+#[must_use]
+pub fn agent_name(raw: Option<&str>) -> Option<String> {
+    let clean: String = raw?.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let name = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(100).collect::<String>();
+    let name = name.trim_end().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// [`by`] for a query row with the review's `source`, `client_name`, `agent`, `token_name` and `agent_named`, and its person's name as
 /// `approver`: who made it, or `None` with neither a review nor a person.
 ///
 /// # Errors
@@ -40,6 +65,7 @@ pub fn by_row(r: &db::AnyRow) -> laravel::Result<Option<String>> {
             r.try_get::<Option<String>>("agent")?.as_deref(),
             r.try_get::<Option<String>>("token_name")?.as_deref(),
             person.as_deref(),
+            r.try_get::<Option<bool>>("agent_named")?.unwrap_or(false),
         )),
         None => person,
     })
@@ -47,7 +73,8 @@ pub fn by_row(r: &db::AnyRow) -> laravel::Result<Option<String>> {
 
 /// Who made a review, as people read it after "Approved by": the person in the web app ("Ada Lovelace"), the agent for
 /// its person ("Claude Code for Ada Lovelace"), or a project token ("a project token (GitHub Actions)"). VisualCI is
-/// mostly used by agents, so an agent's review never reads as the person's own.
+/// mostly used by agents, so an agent's review never reads as the person's own. An agent that named itself (`named`)
+/// comes first: "visualci ci for Ada Lovelace", "visualci ci with a project token (CI)".
 #[must_use]
 pub fn by(
     source: &str,
@@ -55,11 +82,24 @@ pub fn by(
     agent: Option<&str>,
     token: Option<&str>,
     person: Option<&str>,
+    named: bool,
 ) -> String {
     let person = person.unwrap_or("someone");
     let agent_name = client.or(agent).map(str::trim).filter(|a| !a.is_empty());
+    let own = agent.map(str::trim).filter(|a| named && !a.is_empty());
+    match (source, own) {
+        ("web", _) => person.to_string(),
+        ("oauth" | "personal_token", Some(own)) => format!("{own} for {person}"),
+        (_, Some(own)) => match token {
+            Some(t) => format!("{own} with a project token ({t})"),
+            None => format!("{own} with a project token"),
+        },
+        _ => by_unnamed(source, agent_name, token, person),
+    }
+}
+
+fn by_unnamed(source: &str, agent_name: Option<&str>, token: Option<&str>, person: &str) -> String {
     match source {
-        "web" => person.to_string(),
         "oauth" => format!("{} for {person}", agent_name.unwrap_or("an agent")),
         // A token's name is what its person called it ("Claude Code on the laptop"): it says more than the MCP
         // client's library name ("rmcp 3.12.0"), so it comes first.
@@ -110,7 +150,14 @@ pub async fn shown(build_id: i64, limit: i64) -> laravel::Result<Vec<Shown>> {
         .map(|r| {
             let person = r.user_id.and_then(|id| people.get(&id)).map(String::as_str);
             Shown {
-                by: by(&r.source, r.client_name.as_deref(), r.agent.as_deref(), r.token_name.as_deref(), person),
+                by: by(
+                    &r.source,
+                    r.client_name.as_deref(),
+                    r.agent.as_deref(),
+                    r.token_name.as_deref(),
+                    person,
+                    r.agent_named,
+                ),
                 action: r.action,
                 note: r.note,
                 snapshots: r.snapshot_ids.len(),
@@ -196,6 +243,7 @@ pub async fn review(
         agent: via.agent.clone(),
         source: via.source,
         token_name: via.token.clone(),
+        agent_named: via.named,
         note: note,
     })
     .await?;
@@ -288,8 +336,10 @@ pub async fn page_action(
     position: i32,
     action: &str,
     user_id: Option<i64>,
+    agent: Option<&str>,
 ) -> laravel::Result<Result<Build, String>> {
     use crate::models::{IgnoredChange, SnapshotPage, Variant};
+    let agent = agent_name(agent);
     let refused = || Ok(Err("only a changed page can be accepted as a variant or ignored".to_string()));
     if snapshot.sourced {
         return refused();
@@ -314,6 +364,7 @@ pub async fn page_action(
                 page_index: page.head_index.unwrap_or(0),
                 image: image,
                 created_by: user_id,
+                created_agent: agent,
             })
             .await?;
             "variant"
@@ -329,6 +380,7 @@ pub async fn page_action(
                 platform: snapshot.platform.as_str(),
                 fingerprint: fingerprint,
                 created_by: user_id,
+                created_agent: agent,
             })
             .await?;
             "ignored"
@@ -356,10 +408,11 @@ pub async fn page_action(
 
 #[cfg(test)]
 mod tests {
-    use super::by;
+    use super::{agent_name, by};
 
     #[test]
     fn says_who_and_through_what() {
+        let by = |s, c, a, t, p| by(s, c, a, t, p, false);
         assert_eq!(by("web", None, None, None, Some("Ada")), "Ada");
         assert_eq!(by("oauth", Some("Claude Code"), Some("claude-code 2.1"), None, Some("Ada")), "Claude Code for Ada");
         let named = by("personal_token", None, Some("rmcp 3.12.0"), Some("Claude Code on the laptop"), Some("Ada"));
@@ -368,5 +421,27 @@ mod tests {
         assert_eq!(by("personal_token", None, None, None, Some("Ada")), "an agent for Ada");
         assert_eq!(by("project_token", None, None, Some("GitHub Actions"), None), "a project token (GitHub Actions)");
         assert_eq!(by("project_token", None, Some("claude-code 2.1"), Some("CI"), None), "a project token (CI)");
+    }
+
+    /// An agent that named itself (sc-10641) leads, ahead of the token's name and the OAuth app's.
+    #[test]
+    fn a_named_agent_comes_first() {
+        let named = |s, c, a, t, p| by(s, c, a, t, p, true);
+        assert_eq!(
+            named("personal_token", None, Some("visualci ci"), Some("laptop"), Some("Ada")),
+            "visualci ci for Ada"
+        );
+        assert_eq!(named("oauth", Some("Claude Code"), Some("worker 3"), None, Some("Ada")), "worker 3 for Ada");
+        let ci = named("project_token", None, Some("visualci ci"), Some("CI"), None);
+        assert_eq!(ci, "visualci ci with a project token (CI)");
+        assert_eq!(named("web", None, Some("visualci ci"), None, Some("Ada")), "Ada", "the web app is the person");
+    }
+
+    #[test]
+    fn an_agents_name_is_cleaned_up() {
+        assert_eq!(agent_name(Some("  visualci\u{7}  ci\n")).as_deref(), Some("visualci ci"));
+        assert_eq!(agent_name(Some(&"x".repeat(300))).map(|n| n.chars().count()), Some(100));
+        assert_eq!(agent_name(Some("\n\t\u{1b}")), None);
+        assert_eq!(agent_name(None), None);
     }
 }

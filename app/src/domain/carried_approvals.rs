@@ -201,7 +201,7 @@ async fn carry_config(build: &Build, branches: &[String]) -> laravel::Result<usi
 pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     let rows = db::query!(
         "SELECT DISTINCT ON (o.number, r.id) o.number, COUNT(*) OVER (PARTITION BY o.number, r.id) AS n, \
-           u.name AS approver, r.source, r.client_name, r.agent, r.token_name \
+           u.name AS approver, r.source, r.client_name, r.agent, r.token_name, r.agent_named \
          FROM baselines bl \
          LEFT JOIN reviews r ON r.id = bl.review_id \
          LEFT JOIN builds o ON o.id = r.build_id \
@@ -221,7 +221,7 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
         lines.push(format!("{changes} approved {place} by {}.", approved_by(r)?));
     }
     let config = db::query!(
-        "SELECT o.number, u.name AS approver, r.source, r.client_name, r.agent, r.token_name \
+        "SELECT o.number, u.name AS approver, r.source, r.client_name, r.agent, r.token_name, r.agent_named \
          FROM snapshots s JOIN reviews r ON r.id = (s.meta->>'carried_review_id')::bigint \
          LEFT JOIN builds o ON o.id = r.build_id LEFT JOIN users u ON u.id = r.user_id \
          WHERE s.build_id = {build_id} AND s.platform = 'visualci' AND s.review = 'approved' \

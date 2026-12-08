@@ -939,6 +939,13 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "description": "Your own name (your session or tab), when several agents share one token: shown as \"<agent> for <person>\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "anchor": {
             "description": "Where on the image: `{\"kind\": \"image\"}` (the default), `{\"kind\": \"point\", \"x\": 410, \"y\": 96}` or\n`{\"kind\": \"box\", \"x\": 120, \"y\": 80, \"w\": 300, \"h\": 140}`, in pixels of that side's image from its top left:\nthe same units as `regions` in `get_snapshot`, so a region can be pinned as it is. Where a thread is pinned, in pixels of the pinned side's own image (base or head), from its top left. Pixels, not\nfractions: when a full-page screenshot grows at the bottom in a later build of the branch, a pin stays on the same\ncontent. They're also the units of the regions `get_snapshot` gives. The whole image.",
             "properties": {
@@ -1029,6 +1036,13 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "description": "Your own name (your session or tab), when several agents share one token: shown as \"<agent> for <person>\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "project": {
             "description": "`org/project`. Optional with a project token.",
             "type": [
@@ -1097,7 +1111,7 @@
         "readOnlyHint": false,
         "title": "Review build"
       },
-      "description": "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds.",
+      "description": "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\".",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1105,6 +1119,13 @@
           "action": {
             "description": "`approve` or `reject`.",
             "type": "string"
+          },
+          "agent": {
+            "description": "Your own name (your session or tab), when several agents share one token: shown as \"<agent> for <person>\".",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "build": {
             "description": "The build number or id.",
@@ -1176,6 +1197,13 @@
           "action": {
             "description": "`variant` (both the old and the new page are fine: keep both as baselines) or `ignore` (ignore this exact\nchange in later builds too).",
             "type": "string"
+          },
+          "agent": {
+            "description": "Your own name (your session or tab), when several agents share one token: shown as \"<agent> for <person>\".",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "build": {
             "type": [

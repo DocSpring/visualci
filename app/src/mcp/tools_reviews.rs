@@ -5,7 +5,7 @@ use super::*;
 #[tool_router(router = reviews_tools, vis = "pub(super)")]
 impl VisualCi {
     #[tool(
-        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds.",
+        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\".",
         annotations(title = "Review build", read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn review(
@@ -38,7 +38,7 @@ impl VisualCi {
             return Ok(tool_error("a comment goes with `reject`; to comment otherwise, use post_comment"));
         }
         // A review with a project token is recorded without a user.
-        let via = Self::via(&rc);
+        let via = Self::via(&rc).named(args.agent.as_deref());
         let rejected_ids = ids.clone();
         // Under the build's lock, so two approvals at once can't both record the same baselines.
         let (user, action, note) = (user_id(&rc), args.action.clone(), args.note.clone());
@@ -54,7 +54,7 @@ impl VisualCi {
             Err(message) => return Ok(tool_error(message)),
         };
         if let Some(body) = &args.comment {
-            let author = Self::author(&rc);
+            let author = Self::author_as(&rc, args.agent.as_deref());
             let place = comments::Place { page: None, side: "head".into(), anchor: comments::Anchor::Image };
             for s in all {
                 let named = rejected_ids.as_ref().is_none_or(|ids| ids.contains(&s.id));
@@ -116,7 +116,7 @@ impl VisualCi {
         let Some(build) = Self::find_build(&project, &args.build).await? else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
-        let author = Self::author(&rc);
+        let author = Self::author_as(&rc, args.agent.as_deref());
         if let Some(thread) = &args.thread {
             let Ok(pid) = laravel::str::Uuid::parse_str(thread) else {
                 return Ok(tool_error("thread is the thread's id"));
@@ -192,7 +192,7 @@ impl VisualCi {
             return Ok(tool_error(format!("no thread {} in this project", args.thread)));
         };
         let resolved = args.resolved.unwrap_or(true);
-        let t = comments::resolve(t, resolved, user_id(&rc)).await.map_err(internal)?;
+        let t = comments::resolve(t, resolved, user_id(&rc), args.agent.as_deref()).await.map_err(internal)?;
         Ok(structured(json!({ "thread": t.pid, "resolved": t.resolved_at.is_some() })))
     }
 
@@ -245,7 +245,8 @@ impl VisualCi {
             project.id,
             args.position,
             &args.action,
-            user_id(&rc)
+            user_id(&rc),
+            args.agent.as_deref()
         ));
         let superseded = Self::changed(&build).await?;
         let mut out = Self::build_json(&project, &build, true).await?;
@@ -254,5 +255,17 @@ impl VisualCi {
             out["superseded_builds"] = json!(superseded.len());
         }
         Ok(structured(out))
+    }
+}
+
+impl VisualCi {
+    /// [`Self::author`], with the name the agent gave itself (`agent`) in place of its client's: several agents sharing
+    /// one token tell their comments apart this way.
+    fn author_as(rc: &RequestContext<RoleServer>, agent: Option<&str>) -> comments::Author {
+        let mut author = Self::author(rc);
+        if let Some(name) = domain::reviews::agent_name(agent) {
+            author.agent = Some(name);
+        }
+        author
     }
 }

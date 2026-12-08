@@ -19,4 +19,7 @@ pub struct Review {
     pub source: String,
     pub token_name: Option<String>,
     pub note: Option<String>,
+    /// The agent named itself (`agent` on the tool): it comes first in [`crate::domain::reviews::by`].
+    #[default]
+    pub agent_named: bool,
 }

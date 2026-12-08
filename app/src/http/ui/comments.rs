@@ -138,7 +138,7 @@ pub async fn resolve_thread(
             let (_, project, role) = member_project(&user, &org, &project).await?;
             need(role, Role::Member, "resolve comment threads")?;
             let t = comments::thread(project.id, id).await?.ok_or_else(UiError::not_found)?;
-            let t = comments::resolve(t, p.resolved, Some(user.id)).await?;
+            let t = comments::resolve(t, p.resolved, Some(user.id), None).await?;
             Ok(json!({ "id": t.pid, "resolved": t.resolved_at.is_some() }))
         }
         .await,

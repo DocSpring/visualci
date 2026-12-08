@@ -65,7 +65,7 @@ pub(super) async fn review_refused(project: &Project, user: Option<&User>, role:
 pub(super) async fn reviews_of(build_id: i64) -> Result<Vec<Value>> {
     let rows = db::query!(
         "SELECT r.action, jsonb_array_length(r.snapshot_ids) AS snapshots, r.source, r.note, r.client_name, r.agent, \
-           r.token_name, r.created_at, u.name AS user_name, \
+           r.token_name, r.agent_named, r.created_at, u.name AS user_name, \
            (SELECT i.login FROM identities i WHERE i.user_id = u.id ORDER BY i.id LIMIT 1) AS login \
          FROM reviews r LEFT JOIN users u ON u.id = r.user_id WHERE r.build_id = {build_id} ORDER BY r.id DESC"
     )
@@ -76,8 +76,15 @@ pub(super) async fn reviews_of(build_id: i64) -> Result<Vec<Value>> {
         let get = |c: &str| r.try_get::<Option<String>>(c).ok().flatten();
         let (source, client, agent, token, user_name) =
             (r.try_get::<String>("source")?, get("client_name"), get("agent"), get("token_name"), get("user_name"));
-        let by =
-            domain::reviews::by(&source, client.as_deref(), agent.as_deref(), token.as_deref(), user_name.as_deref());
+        let named = r.try_get::<bool>("agent_named").unwrap_or_default();
+        let by = domain::reviews::by(
+            &source,
+            client.as_deref(),
+            agent.as_deref(),
+            token.as_deref(),
+            user_name.as_deref(),
+            named,
+        );
         let created_at: laravel::time::Timestamp = r.try_get("created_at")?;
         out.push(json!({
             "action": r.try_get::<String>("action")?,
@@ -88,6 +95,8 @@ pub(super) async fn reviews_of(build_id: i64) -> Result<Vec<Value>> {
             "user": user_name.map(|name| json!({ "name": name, "login": get("login") })),
             "client": client,
             "agent": agent,
+            // The token it came through, still there when a named agent leads `by`
+            "token": token,
             "created_at": rfc3339(created_at),
         }));
     }
@@ -291,9 +300,10 @@ pub async fn page_action(
             if !pages.get(&snapshot.id).is_some_and(|p| p.iter().any(|p| p.position == position)) {
                 return Err(UiError::not_found());
             }
-            let build = domain::reviews::page_action(snapshot, build, project.id, position, &action, Some(user.id))
-                .await?
-                .map_err(UiError::bad_request)?;
+            let build =
+                domain::reviews::page_action(snapshot, build, project.id, position, &action, Some(user.id), None)
+                    .await?
+                    .map_err(UiError::bad_request)?;
             crate::events::BuildChanged { build_id: build.id }.dispatch().await?;
             Ok(build_summary(&build, true))
         }

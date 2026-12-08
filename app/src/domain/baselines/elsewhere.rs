@@ -30,7 +30,7 @@ pub struct ApprovedElsewhere {
 pub async fn approved_elsewhere(build_id: i64) -> laravel::Result<HashMap<i64, ApprovedElsewhere>> {
     let rows = db::query!(
         "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, bl.branch, b2.pr_number, b2.number, s2.pid AS other, \
-           u.name AS approver, r.source, r.client_name, r.agent, r.token_name, bl.created_at \
+           u.name AS approver, r.source, r.client_name, r.agent, r.token_name, r.agent_named, bl.created_at \
          FROM snapshots s \
          JOIN builds b ON b.id = s.build_id \
          JOIN baselines bl ON bl.project_id = b.project_id AND bl.build_name = b.name AND bl.name = s.name \

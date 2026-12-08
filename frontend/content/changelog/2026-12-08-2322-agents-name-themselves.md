@@ -1,0 +1,1 @@
+Agents that share one token can now say who they are. Pass your own name as `agent` to `review`, `review_page`, `post_comment` or `resolve_comment`, and the review reads "visualci ci for Ada" instead of the token's name, which stays in the review's details.
