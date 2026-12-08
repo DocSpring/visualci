@@ -729,6 +729,24 @@ async fn processing_gives_a_new_image_its_average_colour_and_thumbhash(app: Appl
     assert_eq!(color.as_deref(), Some("#1e1f22"));
     let drawn = drawn.expect("a ThumbHash");
     assert!(drawn.iter().zip([30, 31, 34]).all(|(&d, w)| d.abs_diff(w) <= 3), "the ThumbHash draws {drawn:?}");
+
+    // The build page gives its thumbnail that colour, to show until the image loads.
+    use app::models::{Organization, Project, User};
+    let build = Build::query().filter(Build::pid.eq(id.parse::<laravel::str::Uuid>().unwrap())).first().await?.unwrap();
+    let project = Project::query().filter(Project::id.eq(build.project_id)).first().await?.unwrap();
+    let o = Organization::query().filter(Organization::id.eq(project.organization_id)).first().await?.unwrap();
+    let ada = laravel::model::create!(User {
+        pid: laravel::str::uuid7(),
+        name: "Ada",
+        email: "ada@example.com",
+        staff: false
+    })
+    .await?;
+    fixtures::member(&o, &ada, "admin").await?;
+    let (org, project, number) = (&o.slug, &project.slug, build.number);
+    let page = app.get(format!("/api/ui/orgs/{org}/projects/{project}/builds/{number}")).acting_as(&ada).await;
+    page.assert_ok();
+    assert_eq!(page.json()["snapshots"][0]["thumbnail_color"], "#1e1f22", "{}", page.json());
     Ok(())
 }
 

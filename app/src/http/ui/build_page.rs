@@ -186,7 +186,8 @@ async fn rows_of(
     let pages_of = domain::pages::of_many_without_text(&refs).await?;
     let lines = text_line_counts(list).await?;
     // Thumbnails: the first changed page (else the first within tolerance, else the first page), while its image
-    // still exists (retention deletes old ones), checked in one query.
+    // still exists (retention deletes old ones), checked in one query that also reads the image's average colour,
+    // what its tile shows until it loads (sc-10575).
     let thumb_of = |s: &Snapshot| -> Option<String> {
         let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
         let shown = |state: &str| pages.iter().find(|p| p.state == state);
@@ -194,10 +195,10 @@ async fn rows_of(
         page.head_image.clone().or_else(|| page.base_image.clone())
     };
     let wanted: Vec<String> = list.iter().filter_map(thumb_of).collect();
-    let mut stored = std::collections::HashSet::new();
+    let mut stored: HashMap<String, Option<String>> = HashMap::new();
     for chunk in wanted.chunks(10_000) {
         for b in Blob::query().filter(Blob::sha256.is_in(chunk.to_vec())).get().await? {
-            stored.insert(b.sha256);
+            stored.insert(b.sha256, b.color.filter(|c| !c.is_empty()));
         }
     }
     let render_ids: Vec<i64> = list.iter().filter_map(|s| s.render_id).collect();
@@ -207,7 +208,9 @@ async fn rows_of(
         let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
         let changed = pages.iter().filter(|p| p.state == "changed").count();
         let counts = crate::domain::pages::side_counts(pages.iter().map(|p| (p.base_index, p.head_index)));
-        let thumb = thumb_of(s).filter(|sha| stored.contains(sha)).and_then(|sha| store.download_url(&sha).ok());
+        let thumb_sha = thumb_of(s).filter(|sha| stored.contains_key(sha));
+        let thumb = thumb_sha.as_ref().and_then(|sha| store.download_url(sha).ok());
+        let thumb_color = thumb.as_ref().and(thumb_sha.as_ref()).and_then(|sha| stored.get(sha).cloned().flatten());
         // Text snapshots: lines added and removed by the change, for the build's list.
         let text_stats = (s.kind == "text").then(|| lines.get(&s.id).copied().unwrap_or((0, 0)));
         // Unchanged only because a mask, or the threshold, hid how its pages differ (sc-10932).
@@ -240,6 +243,7 @@ async fn rows_of(
             "hidden": hidden,
             "approved_elsewhere": elsewhere.remove(&s.id),
             "thumbnail_url": thumb,
+            "thumbnail_color": thumb_color,
             "flaky": false,
             "matches": matching.remove(&s.id),
             "not_carried": not_carried.remove(&s.id),
