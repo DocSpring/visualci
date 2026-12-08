@@ -32,13 +32,14 @@ fn png(rgb: [u8; 3]) -> Vec<u8> {
     bytes
 }
 
-async fn put(url: &str, bytes: Vec<u8>, content_type: &str) {
+pub(super) async fn put(url: &str, bytes: Vec<u8>, content_type: &str) {
     let r = reqwest::Client::new().put(url).header("content-type", content_type).body(bytes).send().await.unwrap();
     assert!(r.status().is_success(), "uploading: {}", r.status());
 }
 
-/// Send a build on `main` of one PDF, `pdf`, and finalize it: it waits for its render.
-async fn send(app: &Application, token: &str, commit: &str, parent: &str, pdf: &[u8]) {
+/// Send a build on `main` of one PDF, `pdf`, and finalize it: it waits for its render. `pdf_text_masks` sends with it
+/// too.
+pub(super) async fn send(app: &Application, token: &str, commit: &str, parent: &str, pdf: &[u8]) {
     let auth = format!("Bearer {token}");
     let created = app
         .post("/api/v1/builds")

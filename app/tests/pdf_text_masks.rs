@@ -8,6 +8,8 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
+use super::page_positions::{put, send};
+
 const RENDERER: &str = "Bearer renderer-test-token";
 const DATE: &str = r"\d{2}:\d{2}";
 const ADDRESS: &str = "0x[0-9a-f]+";
@@ -46,37 +48,6 @@ fn page(blocks: &[(u32, u32, u32, u32, u8)]) -> Vec<u8> {
 fn line(text: &str, x: u32, top: u32, step: u32) -> Value {
     let n = u32::try_from(text.chars().count()).expect("short");
     json!({ "b": [x, top, x + n * step, top + 9], "t": text, "x": (0..=n).map(|i| x + i * step).collect::<Vec<_>>() })
-}
-
-async fn put(url: &str, bytes: Vec<u8>, content_type: &str) {
-    let r = reqwest::Client::new().put(url).header("content-type", content_type).body(bytes).send().await.unwrap();
-    assert!(r.status().is_success(), "uploading: {}", r.status());
-}
-
-/// Send a build on `main` of one PDF and finalize it: it waits for its render.
-async fn send(app: &Application, token: &str, commit: &str, parent: &str, pdf: &[u8]) {
-    let auth = format!("Bearer {token}");
-    let created = app
-        .post("/api/v1/builds")
-        .header("authorization", &auth)
-        .json(json!({ "commit": commit, "branch": "main", "parent_commits": [parent] }))
-        .await;
-    created.assert_ok();
-    let id = created.json()["id"].as_str().unwrap().to_string();
-    let snapshot = json!({
-        "name": "invoice", "kind": "document", "sha256": visualci_core::sha256_hex(pdf), "size": pdf.len(),
-        "content_type": "application/pdf"
-    });
-    let registered = app
-        .post(format!("/api/v1/builds/{id}/snapshots"))
-        .header("authorization", &auth)
-        .json(json!({ "snapshots": [snapshot] }))
-        .await;
-    registered.assert_ok();
-    if let Some(url) = registered.json()["snapshots"][0]["upload_url"].as_str() {
-        put(url, pdf.to_vec(), "application/pdf").await;
-    }
-    app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.assert_ok();
 }
 
 /// Claim the next render as a renderer that reads layouts, and complete it with one page: its PNG, the PDF

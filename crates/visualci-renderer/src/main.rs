@@ -32,6 +32,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tokio::process::Command;
 
 use crate::encrypted::{Encrypted, failure_is_encrypted};
@@ -114,9 +115,9 @@ fn is_permanent(e: &anyhow::Error) -> bool {
 
 /// What the renderer says when a render fails: its error, and whether it's [`Permanent`].
 fn failure_body(e: &anyhow::Error) -> serde_json::Value {
-    let mut body = serde_json::json!({ "error": format!("{e:#}") });
+    let mut body = json!({ "error": format!("{e:#}") });
     if is_permanent(e) {
-        body["permanent"] = serde_json::json!(true);
+        body["permanent"] = json!(true);
     }
     body
 }
@@ -304,12 +305,8 @@ impl Api {
         struct Claimed {
             job: Option<Job>,
         }
-        let claimed: Claimed = self
-            .post(
-                "/internal/renderer/claim",
-                &serde_json::json!({ "renderer_version": self.config.version, "text_layout": true }),
-            )
-            .await?;
+        let body = json!({ "renderer_version": self.config.version, "text_layout": true });
+        let claimed: Claimed = self.post("/internal/renderer/claim", &body).await?;
         Ok(claimed.job)
     }
 
@@ -346,14 +343,13 @@ async fn process(api: &Api, job: &Job) {
         let body = match result {
             Ok(Ok(drawn)) => {
                 eprintln!("render {id}: {} pages", drawn.pages.len());
-                let mut body =
-                    serde_json::json!({ "pages": drawn.pages, "document_fingerprint": drawn.document_fingerprint });
+                let mut body = json!({ "pages": drawn.pages, "document_fingerprint": drawn.document_fingerprint });
                 if !drawn.warnings.is_empty() {
-                    body["warnings"] = serde_json::json!(drawn.warnings);
+                    body["warnings"] = json!(drawn.warnings);
                 }
                 if drawn.encrypted {
-                    body["encrypted"] = serde_json::json!(true);
-                    body["structure"] = serde_json::json!(drawn.structure);
+                    body["encrypted"] = json!(true);
+                    body["structure"] = json!(drawn.structure);
                 }
                 body
             }
@@ -361,7 +357,7 @@ async fn process(api: &Api, job: &Job) {
                 eprintln!("render {id} failed{}: {e:#}", if is_permanent(&e) { " (permanent)" } else { "" });
                 failure_body(&e)
             }
-            Err(_) => serde_json::json!({ "error": format!("timed out after {}s", RENDER_TIMEOUT.as_secs()) }),
+            Err(_) => json!({ "error": format!("timed out after {}s", RENDER_TIMEOUT.as_secs()) }),
         };
         match api.complete(job, body, deadline).await {
             Ok(()) => eprintln!("render {id}: reported"),
@@ -499,11 +495,9 @@ async fn draw(config: &Config, engine: &str, dpi: u32, text_layout: bool, bytes:
         Err(e) => return Err(e),
     };
     // The layout pass runs beside the text's, so it adds no time to the render's own budget.
-    let layouts = async {
-        if text_layout { layout::extract(&pdf_path, dir, images.len(), dpi).await } else { (Vec::new(), None) }
-    };
+    let n = images.len();
     let ((texts, text_warning), (layouts, layout_warning)) =
-        tokio::join!(text::extract(&pdf_path, dir, images.len()), layouts);
+        tokio::join!(text::extract(&pdf_path, dir, n), layout::extract(&pdf_path, dir, n, dpi, text_layout));
     warnings.extend(text_warning.into_iter().chain(layout_warning));
 
     let mut pages = Vec::with_capacity(images.len());
@@ -535,12 +529,12 @@ async fn upload(api: &Api, job: &Job, files: &[(String, Vec<u8>)], deadline: tok
     }
     let manifest: Vec<serde_json::Value> = files
         .iter()
-        .map(|(sha, png)| serde_json::json!({ "sha256": sha, "size": png.len(), "content_type": "image/png" }))
+        .map(|(sha, png)| json!({ "sha256": sha, "size": png.len(), "content_type": "image/png" }))
         .collect();
     let uploads: Uploads = api
         .post_as(
             &format!("/internal/renderer/renders/{}/uploads", job.id),
-            &serde_json::json!({ "files": manifest }),
+            &json!({ "files": manifest }),
             &job.token,
             deadline,
         )
@@ -583,30 +577,30 @@ async fn draw_local(args: &[String]) -> Result<()> {
     let bytes = tokio::fs::read(&pdf).await.with_context(|| format!("reading {}", pdf.display()))?;
     let dir = tempfile::tempdir()?;
     let started = std::time::Instant::now();
-    let drawn = draw(&config, &engine, dpi, text_layout, &bytes, dir.path());
-    let result = tokio::time::timeout(RENDER_TIMEOUT, drawn).await;
+    let result =
+        tokio::time::timeout(RENDER_TIMEOUT, draw(&config, &engine, dpi, text_layout, &bytes, dir.path())).await;
     let seconds = started.elapsed().as_secs_f64();
     let (body, ok) = match result {
         Ok(Ok(drawn)) => {
             let pages: Vec<_> = drawn
                 .pages
                 .iter()
-                .map(|p| serde_json::json!({ "width": p.width, "height": p.height, "layout": p.layout }))
+                .map(|p| json!({ "width": p.width, "height": p.height, "layout": p.layout }))
                 .collect();
-            let mut body = serde_json::json!({ "pages": pages, "warnings": drawn.warnings, "seconds": seconds });
+            let mut body = json!({ "pages": pages, "warnings": drawn.warnings, "seconds": seconds });
             if drawn.encrypted {
-                body["encrypted"] = serde_json::json!(true);
-                body["structure"] = serde_json::json!(drawn.structure);
+                body["encrypted"] = json!(true);
+                body["structure"] = json!(drawn.structure);
             }
             (body, true)
         }
         Ok(Err(e)) => {
             let mut body = failure_body(&e);
-            body["permanent"] = serde_json::json!(is_permanent(&e));
-            body["seconds"] = serde_json::json!(seconds);
+            body["permanent"] = json!(is_permanent(&e));
+            body["seconds"] = json!(seconds);
             (body, false)
         }
-        Err(_) => (serde_json::json!({ "error": "timed out", "permanent": false, "seconds": seconds }), false),
+        Err(_) => (json!({ "error": "timed out", "permanent": false, "seconds": seconds }), false),
     };
     println!("{}", serde_json::to_string(&body)?);
     if !ok {
@@ -814,14 +808,14 @@ mod tests {
     #[tokio::test]
     async fn a_report_answered_with_503s_is_sent_again_until_the_server_takes_it() {
         let (url, count) = server(vec![503, 502, 200]).await;
-        api(&url).complete(&job(), serde_json::json!({ "pages": [] }), within(Duration::from_secs(30))).await.unwrap();
+        api(&url).complete(&job(), json!({ "pages": [] }), within(Duration::from_secs(30))).await.unwrap();
         assert_eq!(count.load(Ordering::SeqCst), 3);
     }
 
     #[tokio::test]
     async fn a_report_the_server_refuses_is_not_sent_again() {
         let (url, count) = server(vec![401]).await;
-        let e = api(&url).complete(&job(), serde_json::json!({}), within(Duration::from_secs(30))).await.unwrap_err();
+        let e = api(&url).complete(&job(), json!({}), within(Duration::from_secs(30))).await.unwrap_err();
         assert!(format!("{e:#}").contains("401"), "{e:#}");
         assert_eq!(count.load(Ordering::SeqCst), 1);
     }
@@ -830,7 +824,7 @@ mod tests {
     async fn a_report_gives_up_after_its_retry_budget() {
         let (url, count) = server(vec![503]).await;
         let started = std::time::Instant::now();
-        let e = api(&url).complete(&job(), serde_json::json!({}), within(Duration::from_secs(3))).await.unwrap_err();
+        let e = api(&url).complete(&job(), json!({}), within(Duration::from_secs(3))).await.unwrap_err();
         assert!(format!("{e:#}").contains("503"), "{e:#}");
         assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
         assert!(count.load(Ordering::SeqCst) >= 2, "tried more than once");
@@ -849,7 +843,7 @@ mod tests {
             }
         });
         let started = std::time::Instant::now();
-        let e = api(&url).complete(&job(), serde_json::json!({}), within(Duration::from_secs(2))).await.unwrap_err();
+        let e = api(&url).complete(&job(), json!({}), within(Duration::from_secs(2))).await.unwrap_err();
         assert!(started.elapsed() < Duration::from_millis(2500), "{:?}: {e:#}", started.elapsed());
     }
 
@@ -901,7 +895,7 @@ mod tests {
             );
             socket.write_all(reply.as_bytes()).await.unwrap();
         });
-        api.complete(&job(), serde_json::json!({}), within(Duration::from_secs(30))).await.unwrap();
+        api.complete(&job(), json!({}), within(Duration::from_secs(30))).await.unwrap();
         up.await.unwrap();
     }
 
@@ -997,11 +991,8 @@ mod tests {
     #[test]
     fn a_failure_body_says_permanent_only_for_a_permanent_failure() {
         let body = failure_body(&permanent("pdfbox failed: End-of-File").context("drawing the PDF"));
-        assert_eq!(
-            body,
-            serde_json::json!({ "error": "drawing the PDF: pdfbox failed: End-of-File", "permanent": true })
-        );
+        assert_eq!(body, json!({ "error": "drawing the PDF: pdfbox failed: End-of-File", "permanent": true }));
         let body = failure_body(&anyhow!("pdfbox failed (exit status: 3): out of memory"));
-        assert_eq!(body, serde_json::json!({ "error": "pdfbox failed (exit status: 3): out of memory" }));
+        assert_eq!(body, json!({ "error": "pdfbox failed (exit status: 3): out of memory" }));
     }
 }

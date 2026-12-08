@@ -45,7 +45,7 @@ crates/visualci-cli/src/main.rs 1800
 crates/visualci-core/src/config.rs 800
 crates/visualci-core/src/diff.rs 1100
 crates/visualci-core/src/pdf.rs 700
-crates/visualci-renderer/src/main.rs 1000
+crates/visualci-renderer/src/main.rs 998
 frontend/src/api/hooks.ts 676
 frontend/src/api/types.ts 700
 frontend/src/components/Comments.tsx 600

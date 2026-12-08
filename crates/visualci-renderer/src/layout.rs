@@ -19,8 +19,11 @@ const READ_LIMIT: u64 = 16 << 20;
 pub const WARNING: &str = "no text positions, so pdf_text_patterns masked nothing";
 
 /// Each page's layout as JSON (`""` for a page without one), and a warning when any page has none because reading
-/// failed, took longer than [`TIMEOUT`] or was larger than [`MAX_LAYOUT_BYTES`].
-pub async fn extract(pdf: &Path, dir: &Path, pages: usize, dpi: u32) -> (Vec<String>, Option<String>) {
+/// failed, took longer than [`TIMEOUT`] or was larger than [`MAX_LAYOUT_BYTES`]. Nothing unless `on` (the job asked).
+pub async fn extract(pdf: &Path, dir: &Path, pages: usize, dpi: u32, on: bool) -> (Vec<String>, Option<String>) {
+    if !on {
+        return (Vec::new(), None);
+    }
     extract_within(pdf, dir, pages, dpi, TIMEOUT).await
 }
 

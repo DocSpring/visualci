@@ -660,6 +660,7 @@ mod tests {
             };
 
             let result = DiffResult {
+                masked_labels: Vec::new(),
                 algorithm: ALGORITHM.to_string(),
                 width,
                 height,
@@ -671,7 +672,6 @@ mod tests {
                 fingerprint,
                 masked: masked.to_vec(),
                 masked_pixels,
-                masked_labels: Vec::new(),
             };
             (result, overlay)
         }

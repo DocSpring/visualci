@@ -115,7 +115,7 @@ ignore:
 - `text_patterns` don't apply to PDF pages, so an existing rule never starts masking PDFs. Only `pdf_text_patterns` do.
 - At most 20 patterns per rule, and 200 masked matches per page.
 
-The review page hatches each match like any masked area, and hovering over one names its pattern. The first build after you add a rule draws the matching PDFs again, base included, to read where their text is. A build may take longer then; nothing needs approving again. The CLI reads `pdf_text_patterns` from version 0.2.38. Older versions refuse the file because of the unknown field.
+The review page hatches each match like any masked area, and hovering over or focusing one names its pattern. The first build after you add a rule draws the matching PDFs again, base included, to read where their text is. A build may take longer then; nothing needs approving again. The CLI reads `pdf_text_patterns` from version 0.2.47. Older versions refuse the file because of the unknown field.
 
 Rules can also be set next to the assertion, for one snapshot only. The [Ruby helpers](https://visualci.com/docs/screenshots/rspec.md) take `ignore:`, and an upload manifest entry takes `"ignore": {"json_paths": [...], "text_patterns": [...]}`.
 
