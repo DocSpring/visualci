@@ -15,7 +15,8 @@ import {
   TextAaIcon,
   XIcon,
 } from '@phosphor-icons/react'
-import { type Download, useBuild, useDownload, useProject, useReview } from '../api/hooks'
+import { useBuild } from '../api/build'
+import { type Download, useDownload, useProject, useReview } from '../api/hooks'
 import type { ApprovedElsewhere, BuildDetail, BuildGroups, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'

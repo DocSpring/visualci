@@ -206,7 +206,10 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         }
         if let Some(their_build) = matched {
             let id = s.id;
-            db::query!("UPDATE snapshots SET matches_build_id = {their_build} WHERE id = {id}").update().await?;
+            // `updated_at` too: the build page rereads the rows changed since its last read (sc-10101).
+            db::query!("UPDATE snapshots SET matches_build_id = {their_build}, updated_at = now() WHERE id = {id}")
+                .update()
+                .await?;
             marked += 1;
         }
     }

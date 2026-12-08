@@ -8,6 +8,7 @@
 //! so private projects stay invisible. Changes need a member's role (`member` to review and comment, `admin` for
 //! settings).
 
+pub mod build_page;
 pub mod builds;
 pub mod comments;
 pub mod downloads;

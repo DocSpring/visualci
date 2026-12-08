@@ -16,11 +16,11 @@ use super::{Result, UiError, member_project, need, required, respond, rfc3339, s
 use crate::auth::Role;
 use crate::domain::build_settings::BuildSettings;
 use crate::domain::{self, detail, snapshots as snaps};
-use crate::models::{Blob, Build, Project, Snapshot, User};
+use crate::models::{Build, Project, Snapshot, User};
 use crate::storage::BlobStore;
 
 pub fn routes(route: &mut Router) {
-    route.get("/api/ui/orgs/{org}/projects/{project}/builds/{number}", show_build);
+    route.get("/api/ui/orgs/{org}/projects/{project}/builds/{number}", super::build_page::show_build);
     route.get("/api/ui/orgs/{org}/projects/{project}/pulls/{number}", pr_changeset);
     route.post("/api/ui/orgs/{org}/projects/{project}/builds/{number}/review", review);
     route.get("/api/ui/orgs/{org}/projects/{project}/builds/{number}/snapshots/{pid}", show_snapshot);
@@ -30,7 +30,7 @@ pub fn routes(route: &mut Router) {
     );
 }
 
-async fn build_by_number(project: &Project, number: i32) -> Result<Build> {
+pub(super) async fn build_by_number(project: &Project, number: i32) -> Result<Build> {
     Build::query()
         .filter(Build::project_id.eq(project.id) & Build::number.eq(number))
         .first()
@@ -39,13 +39,13 @@ async fn build_by_number(project: &Project, number: i32) -> Result<Build> {
 }
 
 /// Read-only members and visitors to a public project (the demo) see no review buttons.
-fn can_review(role: Role) -> bool {
+pub(super) fn can_review(role: Role) -> bool {
     role >= Role::Member
 }
 
 /// Why a member who may comment still can't review here (the project's approver lists), for the page to show in
 /// place of its review buttons; `None` when they can, or can't comment either ([`can_review`]).
-async fn review_refused(project: &Project, user: Option<&User>, role: Role) -> Result<Option<String>> {
+pub(super) async fn review_refused(project: &Project, user: Option<&User>, role: Role) -> Result<Option<String>> {
     let Some(user) = user.filter(|_| can_review(role)) else { return Ok(None) };
     let actor = domain::approvers::Actor::Person { user_id: user.id, role };
     // A GitHub team check that fails (an outage, a rate limit) hides the buttons rather than the page; reviewing itself
@@ -62,7 +62,7 @@ async fn review_refused(project: &Project, user: Option<&User>, role: Role) -> R
 }
 
 /// A build's reviews, newest first: who, through which app and agent, what and when.
-async fn reviews_of(build_id: i64) -> Result<Vec<Value>> {
+pub(super) async fn reviews_of(build_id: i64) -> Result<Vec<Value>> {
     let rows = db::query!(
         "SELECT r.action, jsonb_array_length(r.snapshot_ids) AS snapshots, r.source, r.note, r.client_name, r.agent, \
            r.token_name, r.created_at, u.name AS user_name, \
@@ -92,148 +92,6 @@ async fn reviews_of(build_id: i64) -> Result<Vec<Value>> {
         }));
     }
     Ok(out)
-}
-
-/// Lines added and removed in each changed text snapshot's first changed page, by snapshot id: only those pages'
-/// texts are read, in one query for their hashes and one for the texts.
-async fn text_line_counts(list: &[Snapshot]) -> Result<std::collections::HashMap<i64, (usize, usize)>> {
-    let ids: Vec<i64> =
-        list.iter().filter(|s| s.kind == "text" && !s.sourced && s.state == "changed").map(|s| s.id).collect();
-    let mut firsts: Vec<(i64, Option<String>, Option<String>)> = Vec::new();
-    for chunk in ids.chunks(10_000) {
-        let chunk = chunk.to_vec();
-        for r in db::query!(
-            "SELECT DISTINCT ON (snapshot_id) snapshot_id, base_text_sha, head_text_sha FROM snapshot_pages \
-             WHERE snapshot_id IN ({...chunk}) AND state = 'changed' ORDER BY snapshot_id, position"
-        )
-        .select()
-        .await?
-        {
-            firsts.push((
-                r.try_get("snapshot_id")?,
-                r.try_get::<Option<String>>("base_text_sha")?,
-                r.try_get::<Option<String>>("head_text_sha")?,
-            ));
-        }
-    }
-    let shas: Vec<String> = firsts.iter().flat_map(|(_, b, h)| [b.clone(), h.clone()]).flatten().collect();
-    let texts = crate::storage::texts::load(&shas).await?;
-    let text = |sha: &Option<String>| sha.as_ref().and_then(|s| texts.get(s)).map_or("", String::as_str);
-    Ok(firsts
-        .iter()
-        .map(|(id, base, head)| {
-            let d = visualci_core::text::page_diff(text(base), text(head), 0);
-            (*id, (d.iter().filter(|l| l.tag == "+").count(), d.iter().filter(|l| l.tag == "-").count()))
-        })
-        .collect())
-}
-
-/// `GET …/builds/{number}`: the build, its snapshots in review order (the largest change first, then added, removed
-/// and the rest) with their hints, and its reviews.
-pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params<(String, String, i32)>) -> Response {
-    respond(
-        async {
-            let user = signed_in(&auth).await?;
-            let viewer = viewer_project(user.as_ref(), &org, &project).await?;
-            let (project, member, role) = (&viewer.project, viewer.member, viewer.role);
-            let store = BlobStore::current().await?;
-            let build = build_by_number(project, number).await?;
-            let base_number = match build.base_build_id {
-                Some(id) => Build::find(id).await?.map(|b| b.number),
-                None => None,
-            };
-            let mut list = snaps::of_build(build.id).await?;
-            let sizes = detail::change_sizes(build.id).await?;
-            detail::sort_for_review(&mut list, &sizes, detail::ReviewOrder::Change);
-            let mut elsewhere = domain::baselines::approved_elsewhere(build.id).await?;
-            let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
-            let notes = domain::baselines::local_notes(&ids).await?;
-            let hints = domain::flaky::hints(&build).await?;
-            let mut matching = domain::matching::of_build(build.id).await?;
-            let inherited = domain::inherited::of_build(&build, project).await?;
-            let refs: Vec<&Snapshot> = list.iter().collect();
-            // Page counts and thumbnails, without any page's text: a large build's texts don't belong in memory here.
-            let pages_of = domain::pages::of_many_without_text(&refs).await?;
-            let lines = text_line_counts(&list).await?;
-            // Thumbnails: the first changed page (else the first page), while its image still exists (retention
-            // deletes old ones), checked in one query.
-            let thumb_of = |s: &Snapshot| -> Option<String> {
-                let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
-                let page = pages.iter().find(|p| p.state == "changed").or(pages.first())?;
-                page.head_image.clone().or_else(|| page.base_image.clone())
-            };
-            let wanted: Vec<String> = list.iter().filter_map(thumb_of).collect();
-            let mut stored = std::collections::HashSet::new();
-            for chunk in wanted.chunks(10_000) {
-                for b in Blob::query().filter(Blob::sha256.is_in(chunk.to_vec())).get().await? {
-                    stored.insert(b.sha256);
-                }
-            }
-            let render_ids: Vec<i64> = list.iter().filter_map(|s| s.render_id).collect();
-            let render_warnings = domain::renders::warnings(&render_ids).await?;
-            let mut rows = Vec::new();
-            for s in &list {
-                let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
-                let changed = pages.iter().filter(|p| p.state == "changed").count();
-                let counts = crate::domain::pages::side_counts(pages.iter().map(|p| (p.base_index, p.head_index)));
-                let thumb =
-                    thumb_of(s).filter(|sha| stored.contains(sha)).and_then(|sha| store.download_url(&sha).ok());
-                // Text snapshots: lines added and removed by the change, for the build's list.
-                let text_stats = (s.kind == "text").then(|| lines.get(&s.id).copied().unwrap_or((0, 0)));
-                let mut row = json!({
-                    "id": s.pid,
-                    "name": s.name,
-                    "platform": s.platform,
-                    "kind": s.kind,
-                    "environment": s.environment,
-                    "matched_environment": s.matched_environment,
-                    // It names who approved locally and on which machine: members only, like the build's environment.
-                    "baseline_note": s.baseline_id.filter(|_| member).and_then(|id| notes.get(&id).cloned()),
-                    "format": snaps::text_format(s).map(|f| f.as_str()),
-                    "lines_added": text_stats.map(|t| t.0),
-                    "lines_removed": text_stats.map(|t| t.1),
-                    "state": s.state,
-                    "review": s.review,
-                    "error": s.error,
-                    // The head's page count (the base's for a removed snapshot), and the base's: a comparison's rows
-                    // are aligned positions, more than either side's pages when pages were added and removed.
-                    "pages": crate::domain::pages::shown_count(counts),
-                    "base_pages": counts.0,
-                    "changed_pages": changed,
-                    "change": sizes.get(&s.id),
-                    "approved_elsewhere": elsewhere.remove(&s.id),
-                    "thumbnail_url": thumb,
-                    "flaky": false,
-                    "matches": matching.remove(&s.id),
-                    "on_main_unreviewed": inherited.as_ref().is_some_and(|i| i.snapshot_ids.contains(&s.id)),
-                });
-                // `flaky`, or `same_as_build`: the earlier build whose content it came back to.
-                domain::flaky::show(&hints, s, &mut row);
-                // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
-                if let Some(warning) = s.render_id.and_then(|id| render_warnings.get(&id)) {
-                    row["warning"] = json!(warning);
-                }
-                rows.push(row);
-            }
-            let mut summary = build_summary(&build, member);
-            summary["base_build_number"] = json!(base_number);
-            summary["ci_mode"] = json!(BuildSettings::shown(project, &build).ci_mode());
-            summary["config"] = json!(build.config);
-            summary["warnings"] = json!(domain::build_settings::warnings_of(project, &build));
-            summary["error"] = json!(build.error);
-            // What changed, computed from the comparison.
-            summary["summary"] = json!(domain::summary::summary_line(&build).await?);
-            summary["inherited"] = json!(inherited.as_ref().map(domain::inherited::Inherited::json));
-            // A large suite's groups (sc-8868): how many matched their baselines and were carried forward.
-            summary["groups"] = json!(domain::groups::summary(&build).await?);
-            Ok(json!({
-                "build": summary, "snapshots": rows, "reviews": reviews_of(build.id).await?,
-                "can_review": can_review(role),
-                "review_refused": review_refused(project, user.as_ref(), role).await?,
-            }))
-        }
-        .await,
-    )
 }
 
 #[derive(Deserialize)]

@@ -41,20 +41,24 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function Page({ path }: { path: string | null }) {
-  const open = useLive(path, [
-    ['project', 'acme', 'web'],
-    ['pull', 'acme', 'web'],
-  ])
+function Page({ path, onOpen }: { path: string | null; onOpen?: () => void }) {
+  const open = useLive(
+    path,
+    [
+      ['project', 'acme', 'web'],
+      ['pull', 'acme', 'web'],
+    ],
+    onOpen,
+  )
   return <p>{open ? 'live' : 'polling'}</p>
 }
 
-function setup(path: string | null) {
+function setup(path: string | null, onOpen?: () => void) {
   const qc = new QueryClient()
   const invalidate = vi.spyOn(qc, 'invalidateQueries')
   const view = render(
     <QueryClientProvider client={qc}>
-      <Page path={path} />
+      <Page path={path} onOpen={onOpen} />
     </QueryClientProvider>,
   )
   return { invalidate, view }
@@ -85,6 +89,19 @@ describe('a page following its live stream', () => {
 
     view.unmount()
     expect(source.closed).toBe(true)
+  })
+
+  it('says the stream opened before the read its snapshot starts, and not on a change', async () => {
+    const order: string[] = []
+    const { invalidate } = setup('/api/ui/live/orgs/acme/projects/web', () => order.push('opened'))
+    invalidate.mockImplementation(async () => void order.push('read'))
+    const source = FakeSource.last!
+    source.fire('open', FakeSource.OPEN)
+    source.fire('snapshot')
+    await act(async () => {})
+    source.fire('changed')
+    await act(async () => {})
+    expect(order).toEqual(['opened', 'read', 'read', 'read', 'read'])
   })
 
   it('reads once more after a slow read, however many changes arrived during it', async () => {
