@@ -35,6 +35,9 @@ pub struct PageDetail {
     pub head_size: Option<[i32; 2]>,
     pub diff: Option<visualci_core::diff::DiffResult>,
     pub text_diff: Vec<visualci_core::text::LineChange>,
+    /// A page within tolerance: the `max_changed` it was within (`200px`, `0.5%`), so a reviewer sees how close it came.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_changed: Option<String>,
 }
 
 /// What a reviewer sees of a text snapshot beyond its line diff.
@@ -76,7 +79,23 @@ pub const DEFAULT_CONTEXT: usize = 3;
 /// On a database error.
 pub async fn review_detail(snapshot: &Snapshot, store: &BlobStore, context: usize) -> laravel::Result<ReviewDetail> {
     let rows = pages::of(store, snapshot).await?;
-    detail_of(snapshot, store, context, &rows).await
+    let mut detail = detail_of(snapshot, store, context, &rows).await?;
+    if detail.pages.iter().any(|p| p.state == "within_tolerance") {
+        let build = Build::find_or_fail(snapshot.build_id).await?;
+        let project = crate::models::Project::find_or_fail(build.project_id).await?;
+        let limit = super::build_settings::BuildSettings::shown(&project, &build).max_changed(snapshot);
+        detail.mark_tolerance(limit);
+    }
+    Ok(detail)
+}
+
+impl ReviewDetail {
+    /// Each page within tolerance gets the `max_changed` it was within.
+    fn mark_tolerance(&mut self, limit: Option<visualci_core::tolerance::MaxChanged>) {
+        for page in self.pages.iter_mut().filter(|p| p.state == "within_tolerance") {
+            page.max_changed = limit.map(|m| m.to_string());
+        }
+    }
 }
 
 /// This snapshot in an earlier build of the same project, suite (build name) and branch: build `number`, or the newest earlier one where
@@ -192,7 +211,9 @@ pub async fn review_detail_against(
             }
         });
     }
-    detail_of(snapshot, store, context, &rows).await
+    let mut detail = detail_of(snapshot, store, context, &rows).await?;
+    detail.mark_tolerance(max_changed);
+    Ok(detail)
 }
 
 async fn detail_of(
@@ -254,6 +275,7 @@ async fn detail_of(
             overlay_image: overlay,
             diff: diff.as_ref().and_then(super::diffs::result),
             text_diff,
+            max_changed: None,
         });
     }
     let ordered = |mut v: Vec<(i32, String)>| {

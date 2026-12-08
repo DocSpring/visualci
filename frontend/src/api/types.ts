@@ -187,8 +187,7 @@ export type RepositoryPicker = {
   search: PickerSearch
 }
 
-/** `local`: every installation was listed in full, so no GitHub call; `github`: GitHub was searched too;
- * `rate_limited`, `sign_in_again` (the sign-in's GitHub token expired) and `unavailable`: it wasn't. */
+/** `local`: listed in full, no GitHub call; `github`: GitHub searched too; the rest (`sign_in_again`: token expired): not searched. */
 export type PickerSearch = 'local' | 'github' | 'rate_limited' | 'sign_in_again' | 'unavailable'
 
 /** The "Set up VisualCI" checklist: each step ticks itself from what happened. */
@@ -242,8 +241,7 @@ export type BuildSummary = {
   state: BuildState
   review_state: ReviewState
   conclusion: Conclusion
-  /** Why a failed build failed, as a code: `timed_out` (nothing arrived for the project's receive timeout), `aborted`
-   * (its CI job closed it), `out_of_credits`, `config_invalid` or `bundle_refused`. */
+  /** Why it failed: `timed_out` (nothing arrived in time), `aborted` (its CI job closed it), `out_of_credits`, `config_invalid`, `bundle_refused`. */
   error_code?: string | null
   stats: Stats
   created_at: string
@@ -414,8 +412,9 @@ export type SnapshotRow = {
   change: { fraction: number; amount: number } | null
   /** An unchanged snapshot that differs from its baseline only where a mask covers it, or within the threshold. */
   hidden?: 'masked' | 'within_threshold' | null
-  /** Within the project's or visualci.yml's `max_changed`: the changed pixels let through. Shown apart, never hidden. */
+  /** Within `max_changed` (the limit, `200px` or `0.5%`): the changed pixels let through. Shown apart, never hidden. */
   within_tolerance?: number | null
+  max_changed?: string | null
   /** The same new version was already approved in another build, on another branch or earlier on this one. A hint. */
   approved_elsewhere: ApprovedElsewhere | null
   /** Every changed region is exactly a change a merged pull request approved: "matches PR #8's approved change". */
@@ -554,6 +553,7 @@ export type PageRow = {
   head_size?: [number, number] | null
   diff: DiffResult | null
   text_diff: TextLine[]
+  max_changed?: string // a page within tolerance: the limit it was within
 }
 
 export type MovedLine = { text: string; from_page: number; to_page: number }

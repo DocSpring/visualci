@@ -5,7 +5,7 @@ import type { SnapshotRow } from '../api/types'
 import { n } from '../lib/format'
 import { isEncrypted } from './RenderWarning'
 import { PresignedImg } from './PresignedImg'
-import { Help, Pill } from './ui'
+import { Help, Pill, toleranceHint } from './ui'
 
 const formatGlyph = { json: '{ }', html: '</>', text: 'Aa' } as const
 
@@ -97,7 +97,11 @@ export function ThumbGrid({
               {s.name}
             </span>
             {s.hidden && <Pill tone="info">{hiddenLabel[s.hidden]}</Pill>}
-            {s.within_tolerance != null && <Pill tone="info">within tolerance · {n(s.within_tolerance)} px</Pill>}
+            {s.within_tolerance != null && (
+              <span title={toleranceHint(s.max_changed)}>
+                <Pill tone="info">within tolerance · {n(s.within_tolerance)} px</Pill>
+              </span>
+            )}
           </Link>
         </li>
       ))}
