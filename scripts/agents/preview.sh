@@ -142,8 +142,16 @@ fetch("/auth/dev-login", { method: "POST", headers: { "content-type": "applicati
   .catch((e) => { document.body.textContent = String(e); });
 JS
 # Host passes through unchanged: MinIO checks it against the signed URL, which names the public address.
+# Browsers send Sec-Fetch-Site only over https or localhost, and the app's CSRF check falls back to a token the frontend
+# doesn't send, so on http://docspring-dev.hs every save failed with 419 (8 Dec 2026). nginx says same-origin when a
+# request's Origin is the preview's own address, as a browser would over https; another site's request still gets 419.
 cat >"$run/nginx.conf" <<NGINX
 map \$http_upgrade \$connection_upgrade { default upgrade; '' close; }
+map "\$http_sec_fetch_site|\$http_origin|\$http_host" \$preview_fetch_site {
+  default "";
+  "~^([^|]+)\|" \$1;
+  "~^\|http://([^|]+)\|\1\$" same-origin;
+}
 server {
   listen $port;
   client_max_body_size 0;
@@ -155,6 +163,8 @@ server {
   location /$bucket/ { proxy_pass $s3; }
   location / {
     proxy_pass http://127.0.0.1:$app_port;
+    # Here, not with Host above: a location's own proxy_set_header lines replace the server's.
+    proxy_set_header Sec-Fetch-Site \$preview_fetch_site;
     proxy_set_header Upgrade \$http_upgrade;
     proxy_set_header Connection \$connection_upgrade;
   }
