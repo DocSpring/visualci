@@ -24,7 +24,7 @@ import { Hint, Tooltip } from '../components/Tooltip'
 import { GroupsNotice } from '../components/GroupsNotice'
 import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
-import { baselineBuild, environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
+import { baselineBuild, environmentLabel, onlyCounts, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
 import { BranchName } from '../components/BranchName'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
@@ -138,7 +138,7 @@ export function BuildPage() {
         </p>
       )}
       {build.groups && build.groups.unchanged_groups > 0 && <GroupsNotice org={org} project={project} groups={build.groups} />}
-      {build.summary && <p className="build-summary">{build.summary}</p>}
+      {build.summary && !onlyCounts(build.summary) && <p className="build-summary">{build.summary}</p>}
 
       <nav className="stat-strip" aria-label="Snapshots by state">
         {groups.map((g) => {
