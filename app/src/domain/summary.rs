@@ -19,23 +19,7 @@ pub async fn summary_line(build: &Build) -> laravel::Result<Option<String>> {
         return Ok(None);
     }
     let all = super::snapshots::of_build(build.id).await?;
-    let mut parts = Vec::new();
-    // Finished with nothing of its own on purpose (a CI run that skipped the suite's jobs): say so, and where its
-    // baseline came from, rather than leave "0 unchanged" to read like something broke
-    // What it sent: its own rows, or (once its unchanged groups were read from an earlier build and its own rows of
-    // them deleted) the snapshot checks it was charged for.
-    let charged: super::processing::Usage = serde_json::from_value(build.charged.clone()).unwrap_or_default();
-    let sent = charged.snapshot_checks > 0
-        || charged.groups_checked > 0
-        || all.iter().any(|s| !s.carried_forward && s.state != "removed" && s.platform != CONFIG_PLATFORM);
-    if build.allow_empty && !sent && build.conclusion.as_deref() != Some("failed") {
-        // Carried changes come from a pull request merged at this commit (`processing::from_merges`).
-        let merged = all.iter().any(|s| s.carried_forward && is_change(s) && s.platform != CONFIG_PLATFORM);
-        parts.push(nothing_sent(build, merged).await?);
-    }
-    if all.iter().any(|s| s.platform == CONFIG_PLATFORM && is_change(s)) {
-        parts.push("visualci.yml could hide changes".to_string());
-    }
+    let mut parts = notes(build, &all).await?;
     let changed: Vec<&Snapshot> =
         all.iter().filter(|s| s.state == "changed" && s.platform != CONFIG_PLATFORM).collect();
     for s in changed.iter().take(DESCRIBED) {
@@ -58,6 +42,41 @@ pub async fn summary_line(build: &Build) -> laravel::Result<Option<String>> {
         }
     }
     Ok((!parts.is_empty()).then(|| parts.join("; ")))
+}
+
+/// What the build's list of snapshots doesn't say: that it sent nothing on purpose (and where its baseline came from),
+/// or that a visualci.yml change could hide changes. `None` when there's nothing to add: the build page shows these and
+/// leaves the snapshots to its list, where the summary line repeated them (the API and PR comment keep the whole line).
+///
+/// # Errors
+/// On a database error.
+pub async fn notes_line(build: &Build) -> laravel::Result<Option<String>> {
+    if build.state != "completed" {
+        return Ok(None);
+    }
+    let parts = notes(build, &super::snapshots::of_build(build.id).await?).await?;
+    Ok((!parts.is_empty()).then(|| parts.join("; ")))
+}
+
+async fn notes(build: &Build, all: &[Snapshot]) -> laravel::Result<Vec<String>> {
+    let mut parts = Vec::new();
+    // Finished with nothing of its own on purpose (a CI run that skipped the suite's jobs): say so, and where its
+    // baseline came from, rather than leave "0 unchanged" to read like something broke
+    // What it sent: its own rows, or (once its unchanged groups were read from an earlier build and its own rows of
+    // them deleted) the snapshot checks it was charged for.
+    let charged: super::processing::Usage = serde_json::from_value(build.charged.clone()).unwrap_or_default();
+    let sent = charged.snapshot_checks > 0
+        || charged.groups_checked > 0
+        || all.iter().any(|s| !s.carried_forward && s.state != "removed" && s.platform != CONFIG_PLATFORM);
+    if build.allow_empty && !sent && build.conclusion.as_deref() != Some("failed") {
+        // Carried changes come from a pull request merged at this commit (`processing::from_merges`).
+        let merged = all.iter().any(|s| s.carried_forward && is_change(s) && s.platform != CONFIG_PLATFORM);
+        parts.push(nothing_sent(build, merged).await?);
+    }
+    if all.iter().any(|s| s.platform == CONFIG_PLATFORM && is_change(s)) {
+        parts.push("visualci.yml could hide changes".to_string());
+    }
+    Ok(parts)
 }
 
 /// "No snapshots this run (inputs unchanged): baseline from #12", and when it carried a merged pull request's changes

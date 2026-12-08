@@ -13,10 +13,6 @@ export const becameBaseline = (b: ReviewBuild, s: ReviewSnapshot) =>
 export const baselineBuild = (b: ReviewBuild & { stats: { changed: number; removed: number; failed: number; added: number } }) =>
   b.review_state === 'auto_approved' && b.stats.changed === 0 && b.stats.removed === 0 && b.stats.failed === 0 && b.stats.added > 0
 
-/** A build's summary line that only counts what the stats strip below it counts ("8 added; 1 removed"): the page
- * leaves it out rather than say it twice. */
-export const onlyCounts = (summary: string) => summary.split('; ').every((part) => /^[\d,]+ (added|removed|failed)$/.test(part))
-
 export const reviewable = (b: ReviewBuild, s: ReviewSnapshot) =>
   (s.state === 'changed' || s.state === 'added' || s.state === 'removed') && !becameBaseline(b, s)
 
