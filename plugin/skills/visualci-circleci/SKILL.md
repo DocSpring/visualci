@@ -101,6 +101,7 @@ workflows:
       - rspec
       - visualci/finalize:
           names: pdf
+          subset: true # when some jobs can be skipped, as in their uploads
           requires: [rspec]
 ```
 

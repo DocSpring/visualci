@@ -168,8 +168,9 @@ jobs:
   # The Marketplace copy of the GitHub Action (DocSpring/visualci-action, whose README and LICENSE are its own): its
   # action.yml and install-cli.sh follow each release, as the in-repo action's do through v0, so `@v1` installs the
   # newest CLI. Each sync is the next v1.x.y, and the floating v1 moves to it. The Marketplace lists the release it was
-  # published from (v1.0.0); `@v1` still gets every later one. A write deploy key on that repository, which also signs
-  # the commit.
+  # published from (v1.0.0); `@v1` still gets every later one. A write deploy key on that repository pushes it (GitHub
+  # can't verify a signature made with a deploy key, so the commit isn't signed). The push is atomic, so a rerun after a
+  # failed one finds main unchanged and tries again.
   action-repo:
     needs: [version, release]
     runs-on: ubuntu-latest
@@ -195,10 +196,6 @@ jobs:
           cd action
           git config user.name 'VisualCI CI'
           git config user.email 'ci@visualci.com'
-          git config gpg.format ssh
-          git config user.signingkey "$HOME/.ssh/action"
-          git config commit.gpgsign true
-          git config tag.gpgsign true
           if git diff --quiet; then echo "DocSpring/visualci-action already matches $TAG"; exit 0; fi
           git commit -qam "visualci CLI ${TAG#v}" -m "From DocSpring/visualci's clients/github-action at $TAG."
           last=$(git tag --list 'v1.*.*' --sort=-v:refname | head -1)
@@ -206,8 +203,7 @@ jobs:
           next="v$major.$minor.$((patch + 1))"
           git tag -a "$next" -m "VisualCI GitHub Action ${next#v} (CLI ${TAG#v})"
           git tag -f v1 >/dev/null
-          git push -q origin HEAD:main "$next"
-          git push -q -f origin v1
+          git push -q --atomic origin HEAD:main "refs/tags/$next" +refs/tags/v1:refs/tags/v1
           echo "DocSpring/visualci-action $next (and v1): CLI ${TAG#v}"
 
   # snapshot-diff on crates.io (https://crates.io/crates/snapshot-diff), once per version in its Cargo.toml, with
