@@ -25,6 +25,7 @@ check merge-pr-tests python3 -m unittest scripts/agents/test_merge_pr.py
 check pdf-allowlist-tests python3 -m unittest scripts/ci/test_pdf_allowlist.py
 check test-services-tests python3 -m unittest scripts/dev/test_test_services.py
 check unused-exports-tests python3 -m unittest scripts/ci/test_unused_exports.py
+check cli-version-tests python3 -m unittest scripts/ci/test_cli_version.py
 check duplication scripts/ci/check_duplication.py
 check copy scripts/ci/check_copy.py
 check copy-tests python3 -m unittest scripts/ci/test_check_copy.py

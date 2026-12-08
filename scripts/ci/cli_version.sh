@@ -19,6 +19,32 @@ for orb in $(grep -n 'default: "[0-9]*\.[0-9]*\.[0-9]*"' clients/circleci-orb/or
   fi
 done
 [ "$stale" = 0 ] || exit 1
+# A change to the CLI since the base needs a version above the base's. The tag check below can't see two changes that
+# bump to the same unreleased version: each passed as "not released yet", and the second's changes shipped under a
+# version already released without them (#504 and #438, 8 Dec 2026). The base is CI's BASE (the pull request's base,
+# the merge group's base or the push's previous commit; empty: none), or outside CI where this branch left origin/main.
+if [ -n "${GITHUB_ACTIONS-}" ] || [ -n "${BASE+set}" ]; then
+  base=${BASE-}
+else
+  base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
+fi
+[ "$base" != 0000000000000000000000000000000000000000 ] || base=
+if [ -n "$base" ] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  # Never skip the rule quietly: a shallower checkout would turn it off.
+  echo "The base $base isn't in this clone: fetch it (actions/checkout's fetch-depth: 0)." >&2
+  exit 1
+fi
+# sort -V puts 0.3.0-rc.1 above 0.3.0, unlike semver; the CLI has no pre-release versions.
+if [ -n "$base" ] && ! git diff --quiet "$base" HEAD -- crates/visualci-cli crates/visualci-core; then
+  was=$(git show "$base:Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+  if [ "$was" = "$version" ] || [ "$(printf '%s\n%s\n' "$was" "$version" | sort -V | tail -1)" != "$version" ]; then
+    echo "The CLI changed since the base ($base), but Cargo.toml's workspace version $version isn't above the" >&2
+    echo "base's $was. Bump it past $was (Cargo.toml, Cargo.lock's visualci-* entries, and the action's and the" >&2
+    echo "orb's version defaults): another change has that version already, released or not." >&2
+    git diff --stat "$base" HEAD -- crates/visualci-cli crates/visualci-core >&2
+    exit 1
+  fi
+fi
 last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | head -1)
 if [ -z "$last" ]; then
   echo "No CLI release yet; v$version will be the first."
