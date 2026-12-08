@@ -54,7 +54,6 @@ frontend/src/components/GitlabInstances.tsx 1
 frontend/src/components/Members.tsx 1
 frontend/src/components/SetupChecklist.tsx 3
 frontend/src/pages/BillingPage.tsx 2
-frontend/src/pages/BuildPage.tsx 2
 frontend/src/pages/Landing.tsx 11
 frontend/src/pages/ProjectPage.tsx 3
 frontend/src/pages/PullPage.tsx 1

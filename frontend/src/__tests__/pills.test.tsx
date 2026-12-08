@@ -58,7 +58,7 @@ describe('UnstablePill', () => {
     expect(html).toContain('aria-label="What does unstable mean?"')
     // Never a native title: the explanation is the (?)'s tooltip.
     expect(html).not.toContain('title=')
-    expect(UNSTABLE[how]).toContain('Check it before approving')
+    expect(UNSTABLE[how]).toContain("not the code's")
   })
 })
 

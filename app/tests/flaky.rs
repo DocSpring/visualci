@@ -2,9 +2,11 @@
 //! over the recent builds of its branch or of the default branch, is marked flaky. Runs a few pixels apart that the
 //! comparison found the same as their baseline count as the same version.
 
-use app::domain::flaky;
-use app::models::{Build, User};
-use app::testing::fixtures;
+use app::{
+    domain::flaky,
+    models::{Build, User},
+    testing::fixtures,
+};
 use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;

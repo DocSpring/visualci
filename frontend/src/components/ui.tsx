@@ -21,8 +21,8 @@ export function Pill({ tone = 'neutral', children, hint }: { tone?: Tone; childr
 
 /** What an unstable snapshot's (?) says, by how it was found (`snapshots.unstable`). */
 export const UNSTABLE = {
-  runs: "It came out differently between this build's own runs of the tests (visualci test --runs), so the change may be the test's, not the code's. Check it before approving.",
-  rerun: "Another build of this commit had other content for it, so the change may be the test's (a clock, an animation, a late font), not the code's. Check it before approving.",
+  runs: "It differed between this build's own test runs (visualci test --runs), so the change may be the test's, not the code's. Check before approving.",
+  rerun: "Another build of this commit had other content, so the change may be the test's (a clock, an animation, a font), not the code's.",
 } as const
 
 /** A snapshot that came out differently between runs of its commit: the word, and a (?) saying what it means. */
@@ -47,13 +47,13 @@ export function SnapshotHints({ s }: { s: { state: SnapshotState; unstable?: key
       ) : s.flaky && (
         <Pill
           tone="neutral"
-          hint="Its content flipped back and forth over this branch's recent builds. It may differ from run to run (the time, an animation, a late font) rather than have really changed: check before approving."
+          hint="It flipped back and forth over this branch's recent builds: maybe the time, an animation or a font, not a real change. Check before approving."
         >
           flaky?
         </Pill>
       )}
       {s.same_as_build != null && (
-        <Pill tone="neutral" hint="Its content is what this earlier build had: a revert, a flip whose baseline changed in between, or a branch behind the default branch. Check whether the change meant to undo something.">
+        <Pill tone="neutral" hint="Its content matches this earlier build: a revert, a flip whose baseline changed, or a branch behind the default branch. Was undoing that intended?">
           Same as build #{s.same_as_build} (a revert?)
         </Pill>
       )}

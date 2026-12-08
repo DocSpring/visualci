@@ -1,14 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
-import {
-  ArrowLeftIcon,
-  CaretDownIcon,
-  CaretLeftIcon,
-  CaretRightIcon,
-  CheckIcon,
-  KeyboardIcon,
-  XIcon,
-} from '@phosphor-icons/react'
+import { ArrowLeftIcon, CaretDownIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, KeyboardIcon, XIcon } from '@phosphor-icons/react'
 import { useBuild } from '../api/build'
 import { usePageAction, useReview, useSnapshot } from '../api/hooks'
 import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
