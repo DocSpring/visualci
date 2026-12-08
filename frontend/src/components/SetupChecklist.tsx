@@ -348,12 +348,19 @@ function ManualCi({ org, project }: { org: string; project: string }) {
   )
 }
 
-function ReviewChanges({ org, projects }: { org: string; projects: Org['projects'] }) {
+/** Reviewing: by the coding agent when one is connected, else by the person on the build's page. */
+export function ReviewChanges({ org, projects, agent }: { org: string; projects: Org['projects']; agent: boolean }) {
   const built = projects.find((p) => p.last_build)
   return (
     <p className="muted">
-      Your agent reviews each build with <span className="mono">get_build</span> and approves with{' '}
-      <span className="mono">review</span>.{' '}
+      {agent ? (
+        <>
+          Your agent reviews each build with <span className="mono">get_build</span> and approves with{' '}
+          <span className="mono">review</span>.{' '}
+        </>
+      ) : (
+        <>Each build’s changes wait for you on its page: approve the ones you meant, and fix the code for the rest. </>
+      )}
       {built?.last_build && (
         <Link to="/$org/$project/builds/$number" params={{ org, project: built.slug, number: built.last_build.number }}>
           Open build #{built.last_build.number}
@@ -396,7 +403,9 @@ export function SetupChecklist({
       />
     ),
     add_to_ci: <AddToCi key={String(byHand)} org={org} projects={data.projects} byHand={byHand} />,
-    review_changes: <ReviewChanges org={org} projects={data.projects} />,
+    review_changes: (
+      <ReviewChanges org={org} projects={data.projects} agent={!!setup.steps.find((s) => s.key === 'connect_agent')?.done} />
+    ),
   }
   const doneCount = setup.steps.filter((s) => s.done).length
 
