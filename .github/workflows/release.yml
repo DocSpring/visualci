@@ -209,9 +209,12 @@ jobs:
 
   # The CircleCI orb (docspring/visualci, https://circleci.com/developer/orbs/orb/docspring/visualci) follows each
   # release too: scripts/release/orb.sh pins the release's archives (each checked against this workflow's attestation),
-  # and the next patch version (1.0.x) is published. A rerun finds the newest orb version already pinning this release
-  # (or a later one) and stops. CIRCLECI_ORB_TOKEN is a CircleCI token of the DocSpring organization (1Password, agents vault,
-  # circleci-orb-publish-token). The CircleCI CLI is a pinned release, checked against its SHA-256.
+  # and the next patch version (1.0.x) is published. A rerun finds the newest orb version pinning this release or a
+  # later one and stops. A change to the orb's commands or parameters isn't a patch: the job fails until it's published
+  # by hand as a minor or major version (clients/circleci-orb/README.md). Like action-repo, a failed run is retried only
+  # with "Re-run failed jobs", or made up by the next release, which pins the newer CLI. CIRCLECI_ORB_TOKEN
+  # is a CircleCI token of the DocSpring organization (1Password, agents vault, circleci-orb-publish-token), given only
+  # to the circleci commands. The CircleCI CLI is a pinned release, checked against its SHA-256.
   orb:
     needs: [version, release]
     runs-on: ubuntu-latest
@@ -225,7 +228,7 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.version.outputs.sha }}
       - env:
-          CIRCLE_TOKEN: ${{ secrets.CIRCLECI_ORB_TOKEN }}
+          ORB_TOKEN: ${{ secrets.CIRCLECI_ORB_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
@@ -233,16 +236,23 @@ jobs:
           curl -fsSLo circleci.tar.gz "https://github.com/CircleCI-Public/circleci-cli/releases/download/v$cli/circleci-cli_${cli}_linux_amd64.tar.gz"
           echo "01f230b2ff65ee638a3233a90b969cadd4dc7b1ec3ce400cb4bd81e9717154a4  circleci.tar.gz" | sha256sum -c
           mkdir -p "$HOME/bin" && tar xzf circleci.tar.gz -C "$HOME/bin" circleci
-          export PATH="$HOME/bin:$PATH"
-          # The CLI the newest orb version pins: this release or a later one (a rerun of an older release) stops here.
-          pinned=$(circleci orb source docspring/visualci 2>/dev/null | sed -n 's/.*pinned="\([0-9.]*\)".*/\1/p' | head -1 || true)
+          cci() { CIRCLE_TOKEN="$ORB_TOKEN" "$HOME/bin/circleci" "$@"; }
+          # The newest orb version; failing to read it fails the job, so a rerun can't publish a second patch.
+          cci orb source docspring/visualci >published.yml
+          pinned=$(sed -n 's/.*pinned="\([0-9.]*\)".*/\1/p' published.yml | head -1)
           if [ -n "$pinned" ] && [ "$(printf '%s\n%s\n' "$pinned" "${TAG#v}" | sort -V | tail -1)" = "$pinned" ]; then
             echo "docspring/visualci already pins CLI $pinned (this release: ${TAG#v})"
             exit 0
           fi
           scripts/release/orb.sh "$TAG"
-          circleci orb validate target/orb/orb.yml
-          circleci orb publish increment target/orb/orb.yml docspring/visualci --bump patch
+          # Only the pins may differ from the published version: the CLI version defaults, pinned= and each want=.
+          pins() { sed -E 's/(default: )"[0-9]+\.[0-9]+\.[0-9]+"/\1V/; s/pinned="[0-9.]*"/pinned=V/; s/want="[0-9a-f]*"/want=V/' "$1"; }
+          if ! diff <(pins published.yml) <(pins target/orb/orb.yml); then
+            echo "The orb's commands or parameters changed: publish a minor or major version by hand first" >&2
+            exit 1
+          fi
+          cci orb validate target/orb/orb.yml
+          cci orb publish increment target/orb/orb.yml docspring/visualci --bump patch
 
   # snapshot-diff on crates.io (https://crates.io/crates/snapshot-diff), once per version in its Cargo.toml, with
   # crates.io's trusted publishing: the job trades GitHub's OIDC token for a short-lived crates.io token (configured on
