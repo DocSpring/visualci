@@ -11,6 +11,8 @@
 //! queue build is there to catch), a page added or removed, any overlap, a page with as many regions as a diff keeps
 //! (some may have been dropped), or an approval withdrawn, rejected or made by someone who may no longer approve: it
 //! waits for a human. A change an earlier entry settled by composition is never a part itself: its own parts are.
+//! When the snapshot compares with an earlier entry of its group (approved, so the queue build's base), the changes
+//! of that entry and those ahead of it are in the base, not the diff: only the pull requests after it are asked for.
 //!
 //! [`mark`] finds them while the build compares (it reads images); [`apply`] approves them in the conclusion's
 //! transaction, checking again that each approval still stands. A settled snapshot is approved with a `carried`
@@ -185,7 +187,8 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     let mut marked = 0;
     for s in changed {
         let key = (s.name.clone(), s.platform.clone(), s.environment.clone());
-        let mine: Vec<&(_, i32, i64, i64)> = candidates.iter().filter(|c| c.0 == key).collect();
+        let done = in_base(&s).await?;
+        let mine: Vec<&(_, i32, i64, i64)> = candidates.iter().filter(|c| c.0 == key && !done.contains(&c.1)).collect();
         if mine.is_empty() || !pages_match(s.id).await? {
             continue;
         }
@@ -213,6 +216,19 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         marked += 1;
     }
     Ok(marked)
+}
+
+/// The pull requests whose changes the snapshot's base holds already: when it compares with an earlier entry of its
+/// group (that entry's build was approved), that entry's pull request and those ahead of it in the group. Their changes
+/// aren't in this diff, so they aren't asked for in whole.
+async fn in_base(s: &Snapshot) -> laravel::Result<Vec<i32>> {
+    let Some(base) = s.base_snapshot_id else { return Ok(Vec::new()) };
+    let Some(base) = Snapshot::find(base).await? else { return Ok(Vec::new()) };
+    let Some(build) = Build::find(base.build_id).await? else { return Ok(Vec::new()) };
+    if queued_pr(&build.branch).is_none() {
+        return Ok(Vec::new());
+    }
+    Ok(super::merge_queue::source_branches(&build).await?.iter().filter_map(|b| queued_pr(b)).collect())
 }
 
 /// Whether every page of the snapshot is on both sides (none added or removed), and every changed one has its diff.

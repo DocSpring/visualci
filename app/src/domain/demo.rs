@@ -12,6 +12,7 @@ use laravel::model::create;
 
 mod content;
 mod page_exceptions;
+mod queue;
 
 use content::*;
 
@@ -161,6 +162,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     Box::pin(seeder.queued_after_main_moved(&web, ada.id)).await?;
     page_exceptions::seed(web.id, ada.id).await?;
     seed_webhook(web.id).await?;
+    Box::pin(seeder.queued_composed(&web, ada.id)).await?;
     let c1 = "e5f60718293a4b5c6d7e8f9012345678901a2b3c";
     Box::pin(seeder.build(
         &invoices,
@@ -332,6 +334,15 @@ fn error(e: impl std::fmt::Display) -> laravel::Error {
     laravel::Error::msg(e.to_string())
 }
 
+/// A build call's result, its refusal as an error.
+fn outcome(r: Result<Build, Result<super::builds::Invalid, laravel::Error>>) -> laravel::Result<Build> {
+    match r {
+        Ok(b) => Ok(b),
+        Err(Ok(invalid)) => Err(error(invalid)),
+        Err(Err(e)) => Err(e),
+    }
+}
+
 impl Seeder<'_> {
     /// The web app: a baseline, an unchanged build, a PR with every kind of change, and a branch whose change
     /// `reviewer` approves.
@@ -388,33 +399,22 @@ impl Seeder<'_> {
         Ok(())
     }
 
-    /// For the screenshots: main moves on (a third card on a taller settings page, approved), then #41 enters the merge
-    /// queue. Its footer over the new page is a diff nobody reviewed, so its approval doesn't carry, and the snapshot
-    /// page says why (`not_carried`). Taller, so the footer moved: had main changed only the cards, the footer's region
-    /// would be #41's as approved, and the change would settle by composition.
-    async fn queued_after_main_moved(&self, web: &Project, reviewer: i64) -> laravel::Result<()> {
-        let (c1, c2, base) = (WEB_C1, WEB_C2, web_items);
-        let settings = |footer| Item::Image {
-            name: "settings/1440-light",
-            png: screen(720, 480, Screen { cards: 3, footer, ..Screen::default() }),
-        };
-        let mut moved = base();
-        moved[2] = settings(false);
-        let c5 = "e5f60718293a4b5c6d7e8f9012345678901a2b3d";
-        let main = self.build(web, c5, "main", None, &[c2, c1], moved).await?;
-        Box::pin(super::reviews::review(main, Some(reviewer), &super::reviews::Via::default(), "approve", None, None))
-            .await?
-            .map_err(error)?;
-        let mut queued = base();
-        queued[2] = settings(true);
-        let queue = format!("gh-readonly-queue/main/pr-41-{c5}");
-        let c6 = "f60718293a4b5c6d7e8f9012345678901a2b3c4e";
-        self.build(web, c6, &queue, None, &[c5, c2, c1], queued).await?;
-        Ok(())
-    }
-
     /// Send a build through the pipeline and return it, completed.
     async fn build(
+        &self,
+        project: &Project,
+        commit: &str,
+        branch: &str,
+        pr_number: Option<i32>,
+        parents: &[&str],
+        items: Vec<Item>,
+    ) -> laravel::Result<Build> {
+        let started = Box::pin(self.start(project, commit, branch, pr_number, parents, items)).await?;
+        Box::pin(self.finish(started)).await
+    }
+
+    /// Create a build and send its items, without finalizing it.
+    async fn start(
         &self,
         project: &Project,
         commit: &str,
@@ -439,11 +439,6 @@ impl Seeder<'_> {
             environment: Some("ci".to_string()),
             environment_info: None,
         };
-        let outcome = |r: Result<Build, Result<super::builds::Invalid, laravel::Error>>| match r {
-            Ok(b) => Ok(b),
-            Err(Ok(invalid)) => Err(error(invalid)),
-            Err(Err(e)) => Err(e),
-        };
         let build = outcome(super::builds::create(project, &params, None).await)?;
         let settings = BuildSettings::new(project, &build).map_err(error)?;
         for item in items {
@@ -451,6 +446,11 @@ impl Seeder<'_> {
             snapshot.validate().map_err(error)?;
             super::snapshots::register(&build, &settings, self.renderer_version, &snapshot).await?.map_err(error)?;
         }
+        Ok(build)
+    }
+
+    /// Finalize a build [`Seeder::start`] made, and return it, completed.
+    async fn finish(&self, build: Build) -> laravel::Result<Build> {
         let build = outcome(super::builds::finalize_shard(build, None, false).await)?;
         let id = build.id;
         let concluded = Box::pin(super::processing::exclusive(id, 300, || async {

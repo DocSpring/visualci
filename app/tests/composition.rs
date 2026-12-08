@@ -66,6 +66,24 @@ async fn settles(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// An entry that compares with an earlier entry of its group (approved, so its base) shows only the changes after it:
+/// the earlier pull requests' changes are in the base, not asked for again.
+#[laravel::test]
+async fn an_entry_over_an_earlier_approved_entry_settles_its_own_part(app: Application) -> laravel::Result<()> {
+    Box::pin(over_earlier(app)).await
+}
+
+async fn over_earlier(app: Application) -> laravel::Result<()> {
+    let (w, _) = approved(&app, 1, 2).await?;
+    let q1 = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", boxes(1))]).await;
+    assert_eq!(q1.review_state, "approved", "carried from 5");
+    let q2 = w.build(&app, "q2", &queue(6), &["q1", "m1", "m0"], &[("web/home", boxes(1 | 2))]).await;
+    assert_eq!(q2.review_state, "approved");
+    let composed = app::domain::composition::of_snapshot(&snapshot(&q2, "web/home").await?).expect("settled");
+    assert_eq!(composed["prs"], json!([6]), "5's change is in the base");
+    Ok(())
+}
+
 #[laravel::test]
 async fn a_queue_build_with_anything_nobody_approved_waits(app: Application) -> laravel::Result<()> {
     Box::pin(waits(app)).await

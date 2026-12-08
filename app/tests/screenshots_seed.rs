@@ -59,7 +59,8 @@ async fn seeded() -> laravel::Result<()> {
     assert_eq!(tolerated.as_deref(), Some("unchanged 37"), "pricing/1440-light in build 3");
     // The web app's merge queue build (6) waits on #41's settings page, which main changed after #41's build 4: the
     // snapshot page's not-carried notice the screenshots show.
-    let queue = builds.iter().find(|b| b.branch.starts_with("gh-readonly-queue/")).expect("a merge queue build");
+    let queue =
+        builds.iter().find(|b| b.branch.starts_with("gh-readonly-queue/main/pr-41-")).expect("#41's queue build");
     assert_eq!((queue.number, queue.review_state.as_str()), (6, "pending"));
     let hints = app::domain::not_carried::of_build(queue).await?;
     let labels: Vec<&str> = hints.values().map(|n| n.label.as_str()).collect();
@@ -70,6 +71,17 @@ async fn seeded() -> laravel::Result<()> {
         db::query!("SELECT name FROM ignored_changes").scalar().await?,
     );
     assert_eq!(exceptions, (Some("dashboard/1440-light".into()), Some("receipt.pdf".into())));
+    // The web app's next queue group (#43 then #44) settles its settings page by composition: build 10's page says so.
+    let composed =
+        builds.iter().find(|b| b.branch.starts_with("gh-readonly-queue/main/pr-44-")).expect("#44's queue build");
+    assert_eq!((composed.number, composed.review_state.as_str()), (10, "approved"));
+    let settings = Snapshot::query()
+        .filter(Snapshot::build_id.eq(composed.id) & Snapshot::name.eq("settings/1440-light"))
+        .first()
+        .await?
+        .expect("the settings page");
+    let label = app::domain::composition::of_snapshot(&settings).map(|c| c["label"].clone());
+    assert_eq!(label, Some(serde_json::json!("Settled: made of PR #43's and PR #44's approved changes")));
     // Fixed ids and prefixes.
     // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
     // its own row's id.
