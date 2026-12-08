@@ -1,6 +1,6 @@
 {
   "name": "visualci-gallery",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A screenshots page from VisualCI's public gallery: render it into an empty element, or hydrate markup a server rendered.",
   "homepage": "https://visualci.com/docs/gallery/",
   "license": "Apache-2.0",

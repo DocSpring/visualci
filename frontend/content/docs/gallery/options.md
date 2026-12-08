@@ -306,7 +306,9 @@ On a slow or metered connection it fetches only the open tab's cards: with the b
 
 Where the manifest has a small copy of a screenshot (VisualCI makes one for each published screenshot), the cards show that and the full-size view shows the original, so the page's first load is lighter too.
 
-Until an image arrives, its card shows a blurred preview of it over its average colour, so a dark screenshot's card starts dark rather than flashing white. Both come from the manifest (`color` and `thumbhash`, a [ThumbHash](https://evanw.github.io/thumbhash/) of the screenshot), and the script draws them on the image's own background, so a strict Content Security Policy needs nothing extra: no inline styles and no `data:` images. The full-size view does the same while the original loads, using the card's small copy when it has already arrived. A gallery whose manifest has neither shows the card's plain background, as before. Cards shown whole (`fit: "contain"`) keep their own background.
+Until an image arrives, its card shows a blurred preview of it over its average colour, so a dark screenshot's card starts dark rather than flashing white. Both come from the manifest (`color` and `thumbhash`, a [ThumbHash](https://evanw.github.io/thumbhash/) of the screenshot), and the script draws them on the image's own background, so a strict Content Security Policy needs nothing extra: no inline styles and no `data:` images.
+
+The full-size view does the same while the original loads, using the card's small copy when it has already arrived. A gallery whose manifest has neither shows the card's plain background, as before. Cards shown whole (`fit: "contain"`) keep their own background.
 
 ## The markup
 

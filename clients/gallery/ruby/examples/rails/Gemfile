@@ -10,7 +10,7 @@ gem 'railties', '~> 8.1'
 # The gem from this repository rather than RubyGems, so the tests run the code it ships.
 path '../..' do
   # region: install
-  gem 'visualci-gallery', '~> 0.9.0'
+  gem 'visualci-gallery', '~> 0.10.0'
   # endregion: install
 end
 

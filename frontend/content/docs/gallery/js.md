@@ -24,11 +24,11 @@ Load the stylesheet and the script from jsDelivr, with the version in the URL, a
 <head>
   <meta charset="utf-8">
   <title>Screenshots</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.9.0/dist/gallery.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.10.0/dist/gallery.css">
 </head>
 <body>
   <div id="screenshots"></div>
-  <script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.9.0/dist/gallery.iife.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.10.0/dist/gallery.iife.js"></script>
   <script>
     VisualCIGallery.mount(document.getElementById("screenshots"), {
       manifest: "https://app.visualci.com/g/acme/web/gallery.json",
@@ -49,7 +49,7 @@ Load the stylesheet and the script from jsDelivr, with the version in the URL, a
 The examples use [Vite](https://vite.dev), which serves an `index.html` and the TypeScript it loads with no config. Any bundler that handles CSS imports works the same way. Install the package:
 
 ```sh
-npm install visualci-gallery@0.9.0
+npm install visualci-gallery@0.10.0
 ```
 
 Give the page an empty element, and load the script that mounts the gallery:
@@ -94,7 +94,7 @@ Run `npx vite` in the page's folder to open it, and `npx vite build` to build it
 `visualci-gallery/render` has the half of the library that needs no browser: `load()` reads the manifest and `render()` returns the gallery's HTML. Run it when your site builds, and the screenshots are in the page before any script runs. This build step puts the gallery where the page has a `<!-- gallery -->` comment, then bundles the page's script with [esbuild](https://esbuild.github.io):
 
 ```sh
-npm install visualci-gallery@0.9.0
+npm install visualci-gallery@0.10.0
 npm install --save-dev esbuild
 ```
 
@@ -281,10 +281,10 @@ A site that marks its theme some other way (a `dark` class) can call `setTheme("
 Install an exact version, so an update to the library is a change you make:
 
 ```sh
-npm install --save-exact visualci-gallery@0.9.0
+npm install --save-exact visualci-gallery@0.10.0
 ```
 
-From jsDelivr, keep the full version in both URLs, as above: `https://cdn.jsdelivr.net/npm/visualci-gallery@0.9.0/dist/gallery.css` and `https://cdn.jsdelivr.net/npm/visualci-gallery@0.9.0/dist/gallery.iife.js`. A URL without a version, or with `@latest` or `@0`, changes under you. The stylesheet and the script go together, so update both URLs at once.
+From jsDelivr, keep the full version in both URLs, as above: `https://cdn.jsdelivr.net/npm/visualci-gallery@0.10.0/dist/gallery.css` and `https://cdn.jsdelivr.net/npm/visualci-gallery@0.10.0/dist/gallery.iife.js`. A URL without a version, or with `@latest` or `@0`, changes under you. The stylesheet and the script go together, so update both URLs at once.
 
 ## A band on the homepage
 
