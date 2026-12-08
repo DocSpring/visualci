@@ -109,7 +109,10 @@ async fn render_with_text(app: &Application, pages: &[(&[u8], &str, &str)]) {
         .json(json!({ "pages": done_pages, "document_fingerprint": format!("{id:0>64}") }))
         .await;
     done.assert_ok();
-    assert_eq!(done.json()["state"], "done", "{}", done.json());
+    if done.json()["state"] != "done" {
+        let render = app::models::Render::find(id).await.ok().flatten();
+        panic!("render {id} {}: {:?}", done.json(), render.and_then(|r| r.error));
+    }
 }
 
 /// The build's snapshot's state, and its pages' states in order.
@@ -178,7 +181,10 @@ async fn a_page_that_draws_the_same_pixels_with_other_text_waits_for_review(app:
 async fn text_only(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;
     let token = project_token().await?;
-    let p = png([200, 30, 30]);
+    // A colour no other test draws: tests share the blob bucket, and an image another test also renders is proved by
+    // a proof object keyed by render id and image, which every test's database numbers from 1. The other test's render
+    // deleted that proof before this one's was checked, failing it ("wasn't uploaded for this render").
+    let p = png([60, 150, 90]);
     send(&app, &token, "c1", "c0", b"%PDF-1.4 scan, OCR one").await;
     render_with_text(&app, &[(&p, &"a".repeat(64), "Visible\nOCR text one")]).await;
     send(&app, &token, "c2", "c1", b"%PDF-1.4 scan, OCR two").await;
