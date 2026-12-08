@@ -473,18 +473,15 @@ export type BuildDetail = BuildSummary & {
   summary: string | null
   /** A pull request build's changes that are the default branch's own unreviewed ones ("3 changes are already on main and unreviewed (build #77)"). */
   inherited?: { build: number; branch: string; count: number; note: string } | null
-  /** The build whose result this one shows, and why: `twin` (it sent the same snapshots of its commit as that build,
-   * a pull request's run beside a push run), `covered` (a rerun that sent nothing, that build already covers the
-   * commit) or `behind` (it sent nothing on purpose, behind that unapproved build). Its counts, snapshots, base,
-   * review state and reviews are then that build's, and review actions go to it. */
+  /** The build whose results and reviews this one shows (review actions go to it), and why: `twin` (the same snapshots
+   * as a push run beside it), `covered` (a rerun that sent nothing) or `behind` (sent nothing, behind it unapproved). */
   follows?: { build: number; kind: 'twin' | 'covered' | 'behind' | null } | null
   base_build_number: number | null
   ci_mode: CiMode
   error: string | null
   /** The visualci.yml the build was sent, as JSON; null when it had none. */
   config: Record<string, unknown> | null
-  /** About the build: its settings (a ci_mode the file can't loosen, ignore rules that matched nothing), and how it was
-   * sent (snapshots carried forward, a rerun). */
+  /** About the build: its settings (a ci_mode the file can't loosen, unmatched ignore rules) and how it was sent. */
   warnings?: string[]
   /** A large suite's groups (sc-8868): those that matched their baselines were carried forward, not sent. */
   groups?: BuildGroups | null
