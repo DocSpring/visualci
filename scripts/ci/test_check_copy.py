@@ -79,6 +79,46 @@ note: the hard part
             "A list item is one passage.",
         ])
 
+    def test_server_reads_rust_strings_and_schema_docs(self):
+        path = self.write(".rs", r"""
+// The hard part is never copy, nor /* carried forward */
+#[derive(Deserialize, JsonSchema)]
+pub struct Args {
+    /// The build's number, from list_builds or the
+    /// pull request's comment.
+    pub build: i64,
+}
+
+/// A function's own docs are for the code's readers.
+pub fn describe(n: i64) -> String {
+    let sql = "SELECT id FROM builds WHERE project_id = $1 AND state = 'waiting'";
+    tracing::warn!("the review page failed to load for this build");
+    let help = r#"Approve a change only when the person you work for asked for it."#;
+    format!("Build {n} has changes waiting \
+             for review.")
+}
+
+#[cfg(test)]
+mod tests {
+    const OLD: &str = "A string the tests use, which is never shown to anyone at all.";
+}
+""")
+        texts = [t for _, t in check_copy.server_copy(path)]
+        self.assertIn("The build's number, from list_builds or the pull request's comment.", texts)
+        self.assertIn("Approve a change only when the person you work for asked for it.", texts)
+        self.assertIn("Build X has changes waiting for review.", texts)
+        joined = " ".join(texts)
+        absent = ("hard part", "carried forward", "function's own docs", "SELECT", "review page failed", "tests use")
+        for phrase in absent:
+            self.assertNotIn(phrase, joined)
+
+    def test_server_files_are_the_ones_people_and_agents_read(self):
+        for path in ("app/src/mcp/tools_builds.rs", "app/src/notify/render.rs", "app/src/forge/pr_comment.rs",
+                     "app/src/forge/checks.rs"):
+            self.assertTrue(check_copy.SERVER.match(path), path)
+        for path in ("app/src/forge/github.rs", "app/src/domain/groups.rs", "app/src/http/ui/build_page.rs"):
+            self.assertFalse(check_copy.SERVER.match(path), path)
+
     def test_markdown_drops_link_targets_and_inline_code(self):
         path = self.write(".md", "See [the CLI](/docs/reference/cli/) and `visualci upload --subset` for details.\n")
         self.assertEqual([t for _, t in check_copy.content_copy(path)], ["See the CLI and X for details."])
