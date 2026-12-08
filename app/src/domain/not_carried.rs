@@ -1,8 +1,9 @@
 //! Why a merge queue build's change waits for review although its pull request approved that snapshot: the queue build
-//! carries an approval only of the very diff the reviewer saw (`carried_approvals`), and the base branch may have
-//! changed the snapshot since the pull request's build, or the pull request approved another version of it. Queue
-//! build #3175 waited 13 minutes on 12 such changes (PR #476's Select over a field #434 had added to the page since
-//! #476's build #3158), and only reading every one told why (8 Dec 2026). A hint for the reviewer: it approves nothing.
+//! carries an approval only of the very diff the reviewer saw (`carried_approvals`), and the base branch (or a pull
+//! request ahead in the queue) may have changed the snapshot since the pull request's build, or the pull request
+//! approved its change in steps, or another version. Queue build #3175 waited 13 minutes on 12 such changes (PR #476's
+//! Select over a field #434 had added to the page since #476's build #3158), and only reading every one told why
+//! (8 Dec 2026). A hint for the reviewer: it approves nothing.
 
 use std::collections::HashMap;
 
@@ -15,21 +16,33 @@ use crate::models::Build;
 pub struct NotCarried {
     pub build: i32,
     pub pr_number: Option<i32>,
-    /// `base`: the base branch changed the snapshot since that build. `version`: that build approved another version.
+    /// `base`: the base branch changed the snapshot since that build. `queue`: a pull request ahead in the queue
+    /// changed it. `steps`: that build approved it over the pull request's own earlier version. `version`: that
+    /// build approved other content.
     pub reason: &'static str,
     /// "Not carried: main changed it since PR #476's build #3158".
     pub label: String,
+    /// The label's reason for several changes, for the check ("main changed them since PR #476's build #3158").
+    #[serde(skip)]
+    pub why_many: String,
 }
 
-/// For a merge queue build's changes still waiting for review, the newest approval of the same snapshot in its queued
-/// pull requests' builds, and why it didn't carry, by snapshot id. Empty for any other build. A change whose approval
-/// was of this very diff (it didn't carry for another reason: its approver may no longer approve, an open thread) gets
-/// no hint.
+/// The branch a merge queue merges into, from its branch's name (`gh-readonly-queue/<base>/pr-…`): the CLI sends no
+/// base branch for a merge group's run.
+fn queue_base(branch: &str) -> Option<&str> {
+    branch.strip_prefix("gh-readonly-queue/")?.rsplit_once("/pr-").map(|(base, _)| base)
+}
+
+/// For a merge queue build waiting for review, its changes still waiting whose queued pull requests approved that
+/// snapshot, each with the newest such approval and why it didn't carry, by snapshot id. Empty for any other build.
+/// A change with an approval of this very diff somewhere (it didn't carry for another reason: its approver may no
+/// longer approve, an open thread) gets no hint.
 ///
 /// # Errors
 /// On a database error.
 pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>> {
-    if build.mode != "ci" || super::merge_queue::queued_pr(&build.branch).is_none() {
+    let Some(base_branch) = queue_base(&build.branch) else { return Ok(HashMap::new()) };
+    if build.mode != "ci" || build.state != "completed" || build.review_state != "pending" {
         return Ok(HashMap::new());
     }
     let sources = super::merge_queue::source_branches(build).await?;
@@ -38,72 +51,101 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
         return Ok(HashMap::new());
     }
     let id = build.id;
+    // Per change, its queued pull requests' approvals of the snapshot: a pull request's own build before a queue
+    // build's, the newest first. `exact` when any of them is of this very diff.
+    // The queue build's snapshot `q` (its build `qb`, its base `qbase` from build `qbaseb`) against the pull requests'
+    // approved snapshots `p` (build `pb`, base `pbase` from build `pbaseb`).
     let rows = db::query!(
-        "SELECT DISTINCT ON (s.id) s.id, s.state, b2.number, b2.branch, b2.pr_number, \
-           s2.source_fingerprint = s.source_fingerprint AS same_version, \
-           base.source_fingerprint IS NOT DISTINCT FROM base2.source_fingerprint AS same_base \
-         FROM snapshots s \
-         JOIN builds b ON b.id = s.build_id \
-         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch IN ({...branches}) \
-           AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
-         JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = s.platform \
-           AND s2.environment = s.environment AND s2.state IN ('added', 'changed') AND s2.review = 'approved' \
-         LEFT JOIN snapshots base ON base.id = s.base_snapshot_id \
-         LEFT JOIN snapshots base2 ON base2.id = s2.base_snapshot_id \
-         WHERE s.build_id = {id} AND s.state IN ('added', 'changed') AND s.review IS NULL \
-           AND s.platform <> 'visualci' \
-         ORDER BY s.id, b2.id DESC"
+        "SELECT DISTINCT ON (q.id) q.id, q.state, pb.number, pb.branch, pb.pr_number, qbaseb.branch AS base_from, \
+           p.source_fingerprint = q.source_fingerprint AS same_version, \
+           qbase.source_fingerprint IS NOT DISTINCT FROM pbase.source_fingerprint AS same_base, \
+           pbaseb.branch = pb.branch AS own_base, \
+           BOOL_OR(p.source_fingerprint = q.source_fingerprint \
+             AND qbase.source_fingerprint IS NOT DISTINCT FROM pbase.source_fingerprint) OVER (PARTITION BY q.id) AS exact \
+         FROM snapshots q \
+         JOIN builds qb ON qb.id = q.build_id \
+         JOIN builds pb ON pb.branch IN ({...branches}) AND pb.id < qb.id AND pb.mode = 'ci' \
+           AND (pb.project_id, pb.name, pb.environment) = (qb.project_id, qb.name, qb.environment) \
+         JOIN snapshots p ON p.build_id = pb.id AND p.review = 'approved' AND p.state IN ('added', 'changed') \
+           AND (p.name, p.platform, p.environment) = (q.name, q.platform, q.environment) \
+         LEFT JOIN snapshots qbase ON qbase.id = q.base_snapshot_id \
+         LEFT JOIN builds qbaseb ON qbaseb.id = qbase.build_id \
+         LEFT JOIN snapshots pbase ON pbase.id = p.base_snapshot_id \
+         LEFT JOIN builds pbaseb ON pbaseb.id = pbase.build_id \
+         WHERE q.build_id = {id} AND q.state IN ('added', 'changed') AND q.review IS NULL AND NOT q.sourced \
+           AND q.source_fingerprint <> '' AND q.platform <> 'visualci' \
+         ORDER BY q.id, pb.branch LIKE 'gh-readonly-queue/%', pb.id DESC"
     )
     .select()
     .await?;
-    let project = crate::models::Project::find_or_fail(build.project_id).await?;
-    let base_branch = super::baselines::base_branch(build, &project);
     let mut out = HashMap::new();
     for r in rows {
-        let (state, same_version, same_base): (String, bool, bool) =
-            (r.try_get("state")?, r.try_get("same_version")?, r.try_get("same_base")?);
-        let reason = if state == "changed" && !same_base {
-            "base"
-        } else if !same_version {
-            "version"
-        } else {
+        let (state, same_version, same_base, exact): (String, bool, bool, bool) =
+            (r.try_get("state")?, r.try_get("same_version")?, r.try_get("same_base")?, r.try_get("exact")?);
+        if exact {
             continue;
-        };
+        }
+        let own_base = r.try_get::<Option<bool>>("own_base")?.unwrap_or(false);
+        let base_from = r.try_get::<Option<String>>("base_from")?;
         let (number, branch): (i32, String) = (r.try_get("number")?, r.try_get("branch")?);
         let pr_number = r.try_get::<Option<i32>>("pr_number")?.or_else(|| super::merge_queue::queued_pr(&branch));
+        let ahead = base_from.as_deref().and_then(super::merge_queue::queued_pr).filter(|n| Some(*n) != pr_number);
+        let from_base_branch = base_from.as_deref() == Some(base_branch);
         let theirs = match pr_number {
             Some(n) => format!("PR #{n}'s build #{number}"),
             None => format!("build #{number}"),
         };
-        let label = if reason == "base" {
-            format!("Not carried: {base_branch} changed it since {theirs}")
+        let changed =
+            |who: &str| (format!("{who} changed it since {theirs}"), format!("{who} changed them since {theirs}"));
+        let (reason, (one, many)) = if state == "changed" && !same_base && ahead.is_some() {
+            ("queue", changed(&format!("PR #{}", ahead.unwrap_or_default())))
+        } else if state == "changed" && !same_base && from_base_branch && own_base {
+            // The pull request approved its change over its own earlier version, and the queue shows it over the base
+            // branch's: the diff nobody reviewed is the whole change, whatever the base branch did
+            let why = format!("{theirs} approved it over the pull request's own earlier version");
+            ("steps", (why.clone(), why.replacen(" it ", " them ", 1)))
+        } else if state == "changed" && !same_base && from_base_branch {
+            ("base", changed(base_branch))
+        } else if !same_version {
+            let why = format!("{theirs} approved another version");
+            ("version", (why.clone(), why))
         } else {
-            format!("Not carried: {theirs} approved another version")
+            continue;
         };
-        out.insert(r.try_get::<i64>("id")?, NotCarried { build: number, pr_number, reason, label });
+        let label = format!("Not carried: {one}");
+        out.insert(r.try_get::<i64>("id")?, NotCarried { build: number, pr_number, reason, label, why_many: many });
     }
     Ok(out)
 }
 
-/// For a merge queue build's check: its changes waiting for review whose pull requests approved another version, one
+/// For a merge queue build's check: its changes waiting for review whose pull requests approved them otherwise, one
 /// line per reason and build ("12 changes didn't carry: main changed them since PR #476's build #3158."), or `None`.
 ///
 /// # Errors
 /// On a database error.
 pub async fn summary(build: &Build) -> laravel::Result<Option<String>> {
     let found = of_build(build).await?;
-    let mut counts: std::collections::BTreeMap<(i32, &'static str), (usize, String)> = Default::default();
+    let mut counts: std::collections::BTreeMap<(i32, &'static str), (usize, &NotCarried)> = Default::default();
     for n in found.values() {
-        let entry = counts.entry((n.build, n.reason)).or_insert((0, n.label.clone()));
-        entry.0 += 1;
+        counts.entry((n.build, n.reason)).or_insert((0, n)).0 += 1;
     }
     let lines: Vec<String> = counts
         .values()
-        .map(|(count, label)| {
-            let why = label.strip_prefix("Not carried: ").unwrap_or(label);
-            let changes = if *count == 1 { "1 change".to_string() } else { format!("{count} changes") };
-            format!("{changes} didn't carry ({why}).")
+        .map(|(count, n)| match count {
+            1 => format!("1 change didn't carry: {}.", n.label.trim_start_matches("Not carried: ")),
+            _ => format!("{count} changes didn't carry: {}.", n.why_many),
         })
         .collect();
     Ok((!lines.is_empty()).then(|| lines.join(" ")))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reads_the_base_branch_from_a_queue_branch() {
+        let sha = "a".repeat(40);
+        assert_eq!(super::queue_base(&format!("gh-readonly-queue/main/pr-5-{sha}")), Some("main"));
+        assert_eq!(super::queue_base(&format!("gh-readonly-queue/release/v2/pr-5-{sha}")), Some("release/v2"));
+        assert_eq!(super::queue_base("main"), None);
+    }
 }

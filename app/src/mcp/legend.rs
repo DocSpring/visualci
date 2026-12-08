@@ -35,7 +35,11 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
     ),
     (
         "not_carried",
-        "A merge queue build's change that its pull request approved in another version, so the approval didn't          carry: `base` when the base branch changed the snapshot since that build (the pull request's change over          a new version nobody reviewed), `version` when that build approved other content. Look at what differs.",
+        "A merge queue build's change that a queued pull request approved, but not as this diff, so the approval \
+         didn't carry: `base` when the base branch changed the snapshot since that build (the pull request's change \
+         over a version nobody reviewed it on), `queue` when a pull request ahead in the queue did, `steps` when that \
+         build approved it over the pull request's own earlier version, `version` when it approved other content. \
+         Look at what differs.",
     ),
 ];
 

@@ -207,45 +207,6 @@ export type Setup = {
   github_sync: GithubSync
 }
 
-export type Signup = { name: string; email: string; login: string | null; created_at: string; heard_about: string | null }
-
-/** Someone who signed in while sign-ups were closed, and whether they have an account now (staff). */
-export type WaitlistEntry = {
-  login: string
-  name: string | null
-  email: string | null
-  /** `web`, or `mcp: <client name>`. */
-  source: string
-  created_at: string
-  signed_up: boolean
-  signed_up_at: string | null
-}
-
-/** The waitlist for the staff page: everyone on it, how many have signed up since, and the latest entries. */
-export type Waitlist = { total: number; signed_up_since: number; entries: WaitlistEntry[] }
-
-/** One piece of feedback an agent sent about VisualCI (support_send or the API), for staff. */
-export type StaffFeedback = {
-  id: number
-  title: string
-  kind: string
-  description: string
-  impact: string | null
-  task: string | null
-  tool: string | null
-  error: string | null
-  suggestion: string | null
-  session: string | null
-  channel: string
-  client: string | null
-  request_ids: string[] | null
-  agent: unknown
-  user: { email: string; name: string | null } | null
-  project: string | null
-  created_at: string
-  notified_at: string | null
-}
-
 export type BuildState = 'receiving' | 'processing' | 'completed' | 'failed'
 export type ReviewState = 'none' | 'pending' | 'approved' | 'rejected' | 'auto_approved' | 'superseded' | 'closed'
 export type Conclusion = 'unchanged' | 'changes' | 'failed' | null
@@ -458,7 +419,7 @@ export type SnapshotRow = {
   /** Every changed region is exactly a change a merged pull request approved: "matches PR #8's approved change". */
   matches?: { build: number; branch: string; pr_number: number | null; label: string } | null
   /** A merge queue build's change its pull request approved in another version: "Not carried: main changed it since…". */
-  not_carried?: { build: number; pr_number: number | null; reason: 'base' | 'version'; label: string } | null
+  not_carried?: { build: number; pr_number: number | null; reason: 'base' | 'queue' | 'steps' | 'version'; label: string } | null
   /** This pull request build's change is the default branch's own unreviewed change: review it on main's build. */
   on_main_unreviewed?: boolean
   thumbnail_url: string | null

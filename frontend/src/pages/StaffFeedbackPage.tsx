@@ -1,7 +1,7 @@
 import { useStaffFeedback } from '../api/hooks'
 import { QueryState } from '../components/QueryState'
 import { Ago, Empty, Pill } from '../components/ui'
-import type { StaffFeedback } from '../api/types'
+import type { StaffFeedback } from '../api/staff-types'
 
 /** Staff only: the feedback agents send about VisualCI, newest first. Each piece is also emailed to support. */
 export function StaffFeedbackPage() {

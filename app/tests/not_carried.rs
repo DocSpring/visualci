@@ -1,5 +1,5 @@
 //! Why a merge queue build's change waits although its pull request approved that snapshot (`domain::not_carried`):
-//! the base branch changed it since the pull request's build, or the pull request approved another version.
+//! the base branch changed it since the pull request's build, the pull request approved it in steps, or another version.
 
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -58,11 +58,49 @@ async fn says_why(app: Application) -> laravel::Result<()> {
     // The check says so too
     let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
     let check = app::forge::checks::check_for(&q, &w.project, &org).await?;
-    assert!(check.summary.contains(&format!("1 change didn't carry ({why}).")), "{}", check.summary);
+    assert!(check.summary.contains(&format!("1 change didn't carry: {why}.")), "{}", check.summary);
 
     // A change the pull request approved as it is carries, with no hint
     let carried = w.build(&app, "q2", &queue(5), &["m1", "m0"], &[("web/home", BLUE)]).await;
     assert_eq!(carried.review_state, "approved");
     assert!(app::domain::not_carried::of_build(&carried).await?.is_empty());
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_change_approved_in_steps_doesnt_blame_the_base_branch(app: Application) -> laravel::Result<()> {
+    Box::pin(in_steps(app)).await
+}
+
+async fn in_steps(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    // Pull request 5 turns the home page blue, then purple, each approved on its build
+    let mut last = None;
+    for (sha, parents, color) in [("a1", vec!["m1", "m0"], BLUE), ("a2", vec!["a1", "m1", "m0"], PURPLE)] {
+        let id = Box::pin(w.start(
+            &app,
+            sha,
+            "feat-a",
+            Some(("main", Some(5))),
+            &parents,
+            &[("web/home", color)],
+            json!({}),
+        ))
+        .await;
+        let b = Box::pin(w.finish(&app, &id)).await;
+        review_as(b.clone(), Some(ada.id), "approve", &[]).await?;
+        last = Some(b);
+    }
+    let theirs = last.expect("a build");
+    // The queue build (a squash onto main) shows purple over main's red: nobody approved that diff, but main changed
+    // nothing
+    let q = w.build(&app, "q0", &queue(5), &["m1", "m0"], &[("web/home", PURPLE)]).await;
+    let home = snapshot(&q, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.review.as_deref()), ("changed", None));
+    let n = app::domain::not_carried::of_build(&q).await?.remove(&home.id).expect("a hint");
+    let why = format!("PR #5's build #{} approved it over the pull request's own earlier version", theirs.number);
+    assert_eq!((n.reason, n.label), ("steps", format!("Not carried: {why}")));
     Ok(())
 }

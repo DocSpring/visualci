@@ -25,11 +25,9 @@ import type {
   GithubSync,
   RepositoryPicker,
   Setup,
-  Signup,
-  Waitlist,
   SnapshotData,
-  StaffFeedback,
 } from './types'
+import type { Signup, StaffFeedback, Waitlist } from './staff-types'
 
 const enc = encodeURIComponent
 const orgPath = (org: string) => `/api/ui/orgs/${enc(org)}`
