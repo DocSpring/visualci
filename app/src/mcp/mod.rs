@@ -9,9 +9,12 @@
 pub mod admin;
 pub mod args;
 pub mod context;
+mod counters;
 pub mod images;
 mod instructions;
 pub mod schema;
+
+pub use counters::{record_tool_timeout, tool_busy, tool_timeouts};
 
 use std::sync::OnceLock;
 
@@ -182,7 +185,7 @@ async fn within(
     use tracing::Instrument as _;
     let Ok(Ok(slot)) = tokio::time::timeout(SLOT_WAIT.min(limit), slots.clone().acquire_owned()).await else {
         tracing::warn!(tool = name, "an MCP tool call found no free slot; answered busy");
-        count(&TOOL_BUSY, name);
+        counters::record_tool_busy(name);
         return Ok(rmcp::model::CallToolResponse::Complete(tool_error(format!(
             "VisualCI is busy with other MCP calls on this server, so {name} didn't start and nothing was done. Wait \
              {BUSY_RETRY_SECS} seconds before calling it again, and ask for less at once if you can."
@@ -231,40 +234,6 @@ async fn within(
         }
     };
     Ok(rmcp::model::CallToolResponse::Complete(tool_error(message)))
-}
-
-/// MCP tool calls answered "busy" because every slot was taken: `visualci_mcp_tool_busy_total` in the metrics.
-static TOOL_BUSY: std::sync::Mutex<std::collections::BTreeMap<String, u64>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-fn count(counts: &std::sync::Mutex<std::collections::BTreeMap<String, u64>>, tool: &str) {
-    let mut counts = counts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    *counts.entry(tool.to_owned()).or_default() += 1;
-}
-
-/// The tool calls this process answered "busy", by tool, since it started.
-#[must_use]
-pub fn tool_busy() -> Vec<(String, u64)> {
-    let counts = TOOL_BUSY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    counts.iter().map(|(tool, n)| (tool.clone(), *n)).collect()
-}
-
-/// MCP tool calls stopped at [`TOOL_DEADLINE`] by this process, by tool: `visualci_mcp_tool_timeouts_total` in the
-/// metrics (`/internal/renderer/metrics`), alerted on when one tool's count rises by more than 3 in an hour.
-static TOOL_TIMEOUTS: std::sync::Mutex<std::collections::BTreeMap<String, u64>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// Count a tool call stopped at its deadline. Callers pass only the names of tools that exist (`unknown` otherwise), so
-/// the metric's labels stay few.
-pub fn record_tool_timeout(tool: &str) {
-    count(&TOOL_TIMEOUTS, tool);
-}
-
-/// The tool calls this process stopped at their deadline, by tool, since it started.
-#[must_use]
-pub fn tool_timeouts() -> Vec<(String, u64)> {
-    let counts = TOOL_TIMEOUTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    counts.iter().map(|(tool, n)| (tool.clone(), *n)).collect()
 }
 
 /// Page positions in the order asked, each once.

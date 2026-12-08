@@ -263,6 +263,11 @@ async fn org_by_slug(slug: &str) -> Result<Option<Organization>, ErrorData> {
     Organization::by_slug(slug).await.map_err(internal)
 }
 
+/// The admin server's own tools' names, for the tool-call counters (`mcp::counters`).
+pub(super) fn tool_names() -> Vec<String> {
+    VisualCiAdmin::new().tool_router.list_all().into_iter().map(|t| t.name.to_string()).collect()
+}
+
 #[tool_router]
 impl VisualCiAdmin {
     #[must_use]
