@@ -176,6 +176,16 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
     count.step('add the workflow from the snippet to the default branch and push')
     count.step('open a pull request that changes a screenshot')
 
+    // The project's own page before CI's first build (not a step on the path): it knows the token exists, so it waits
+    // for the run with the same workflow, and doesn't offer "Create a token" again
+    await page.goto(`${APP}/${org}/repo-001`)
+    await page.getByRole('heading', { name: 'Waiting for your first CI run' }).waitFor()
+    expect(
+      (await page.getByRole('button', { name: 'Create a token' }).count()) === 0,
+      'the empty project page offers "Create a token" though the project has one',
+    )
+    await shot('waiting-for-first-run')
+
     // CI, with the token: the default branch's build, then the pull request's
     const api = await request.newContext({ ignoreHTTPSErrors: true })
     try {
