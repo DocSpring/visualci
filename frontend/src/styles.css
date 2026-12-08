@@ -4274,13 +4274,23 @@ svg.regions-dim {
 
   .snap-item {
     grid-template-columns: minmax(0, 1fr);
-    padding: 0 var(--space-3) var(--space-3);
+    padding: 0 var(--space-3);
     gap: 0;
   }
 
+  .snap-item > * {
+    grid-area: 1 / 1;
+  }
+
+  .snap-body {
+    padding-bottom: 28px;
+  }
+
   .snap-side {
-    justify-content: flex-start;
-    padding-left: calc(58px + var(--space-4) + var(--space-3) - var(--space-3));
+    z-index: 1;
+    align-self: end;
+    justify-self: start;
+    margin: 0 0 var(--space-3) calc(var(--space-3) + 58px + var(--space-4));
   }
 
   .org-row {
