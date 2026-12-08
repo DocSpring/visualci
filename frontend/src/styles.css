@@ -1521,6 +1521,15 @@ pre,
   font-weight: 500;
 }
 
+/* A phone always puts the card on its own row under the title, so the page doesn't move when the count grows a digit
+ * (a 6-digit count used to push it under the title, a short one left it beside). */
+@media (max-width: 720px) {
+  .balance-chip {
+    flex-basis: 100%;
+    justify-items: start;
+  }
+}
+
 /* Tables */
 /* Relative, so it's the containing block of what's absolutely placed inside, like a header's .sr-only label: else
  * that label sits at the table's far edge against body, outside this scroll box, and widens a phone's page. */
