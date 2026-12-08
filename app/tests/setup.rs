@@ -33,7 +33,9 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     )
     .insert()
     .await?;
-    assert_eq!(app::auth::setup::state(org, Some(ada.pid)).await?["steps"][1]["done"], true);
+    let state = app::auth::setup::state(org, Some(ada.pid)).await?;
+    assert_eq!(state["steps"][1]["done"], true);
+    assert_eq!(state["next"], "install_github_app", "the App still comes first: it makes the projects");
     assert_eq!(app::auth::setup::state(org, None).await?["steps"][1]["done"], false);
     db::query!(
         "INSERT INTO projects (pid, organization_id, slug, name, forge_installation, created_at, updated_at) \
