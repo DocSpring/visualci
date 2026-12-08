@@ -38,5 +38,5 @@ impl FillBlobPreviews {
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
-    schedule.job(FillBlobPreviews).every_minute().without_overlapping().on_one_runner();
+    schedule.job(FillBlobPreviews).every_minute().without_overlapping().blocking();
 }
