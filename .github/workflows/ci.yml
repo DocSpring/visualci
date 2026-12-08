@@ -702,16 +702,17 @@ jobs:
       # golden fixtures and build each integration's example site for real (astro, next, docusaurus and vitepress).
       - run: pnpm install --frozen-lockfile && pnpm build && pnpm -r typecheck && pnpm test
         working-directory: clients/gallery
-      # Unused files and dependencies in the gallery's workspace, the screenshot scripts and the brand scripts (each
-      # one's knip.jsonc; unused exports are reported, not failed), with the frontend's pinned Knip.
+      # Unused files and dependencies in the gallery's workspace and the brand scripts (each one's knip.jsonc; unused
+      # exports are reported, not failed), with the frontend's pinned Knip. The screenshot scripts are in the
+      # frontend's run below, with the code they import.
       - run: |
-          (cd scripts/screenshots && pnpm install --frozen-lockfile) && (cd scripts/brand && pnpm install --frozen-lockfile)
-          for d in clients/gallery scripts/screenshots scripts/brand; do
+          (cd scripts/brand && pnpm install --frozen-lockfile)
+          for d in clients/gallery scripts/brand; do
             echo "== $d"; (cd "$d" && pnpm dlx knip@6.49.0 --no-progress) || failed=1
           done
           exit "${failed:-0}"
       # Their unused exports only go down (scripts/ci/unused_exports.txt).
-      - run: scripts/ci/check_unused_exports.py clients/gallery scripts/screenshots scripts/brand
+      - run: scripts/ci/check_unused_exports.py clients/gallery scripts/brand
       # Every package carries the licence's text.
       - run: for p in js astro; do (cd "$p" && npm pack --dry-run 2>&1 | grep -E ' LICENSE$' >/dev/null) || { echo "$p's package has no LICENSE"; exit 1; }; done
         working-directory: clients/gallery
@@ -796,15 +797,17 @@ jobs:
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
-      # Unused files and dependencies in the frontend (knip.jsonc; unused exports are reported, not failed). Pinned
-      # here rather than in package.json, so its dependency tree stays out of the frontend's lockfile. It loads
-      # vite.config.ts, which reads the CLI release too.
-      - run: pnpm dlx knip@6.49.0 --no-progress
-        working-directory: frontend
+      # Unused files and dependencies in the frontend and the screenshot scripts, in one run so each sees the other's
+      # imports (the root knip.jsonc; unused exports are reported, not failed). Pinned here rather than in a
+      # package.json, so its dependency tree stays out of the lockfiles. It loads vite.config.ts, which reads the CLI
+      # release too.
+      - run: |
+          (cd scripts/screenshots && pnpm install --frozen-lockfile)
+          pnpm dlx knip@6.49.0 --no-progress
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      # Its unused exports only go down (scripts/ci/unused_exports.txt).
-      - run: scripts/ci/check_unused_exports.py frontend
+      # Their unused exports only go down (scripts/ci/unused_exports.txt).
+      - run: scripts/ci/check_unused_exports.py frontend scripts/screenshots
         env:
           GITHUB_TOKEN: ${{ github.token }}
       # visualci.com's static site: assembled from the build and checked (every docs page has its Markdown copy, and
