@@ -14,6 +14,7 @@ import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
 import { CHANGELOG_UNTIL, NOW, pages, signInEmail } from './pages.mjs'
 import { STEADY_RASTER } from './raster.mjs'
+import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
 
 const GALLERY_PATH = new URL(GALLERY).pathname
 
@@ -37,12 +38,13 @@ async function changelogUntil(page, until) {
   if (!kept) throw new Error(`changelog: no day on or before ${until} on the page`)
 }
 
-/** /screenshots/'s gallery markup from this run's app screenshots: every one pages() takes, at 1x and 2x. */
-async function ownGallery(dir) {
-  const shots = pages()
-    .filter(([name]) => name.startsWith('app/'))
-    .flatMap(([name, , , variants]) => variants.flatMap((v) => [`${name}/${v}`, `${name}/${v}-2x`]))
-  return drawGallery(dir, shots)
+/** Where the gallery's stand-in screens are written (`sample-gallery.mjs`): beside the run's shots, never among them. */
+const samplesDir = (out) => join(dirname(out), 'gallery-samples')
+
+/** /screenshots/'s gallery markup, drawn from the fixed stand-in screens ([`SAMPLE_SHOTS`]). */
+async function ownGallery(out) {
+  await writeSamples(samplesDir(out))
+  return drawGallery(samplesDir(out), SAMPLE_SHOTS)
 }
 
 function args() {
@@ -169,13 +171,14 @@ async function main() {
       // A gallery thumbnail (`<shot>.thumb.webp`, which the server makes from each published shot) is served this
       // run's screenshot it would be made from: the page scales it to the card either way.
       const shot = name.replace(/\.thumb\.webp$/, '.png')
-      const file = shot.startsWith('screenshots/') ? join(opts.out, shot.slice('screenshots/'.length)) : null
+      const dir = isSample(shot) ? samplesDir(opts.out) : opts.out
+      const file = shot.startsWith('screenshots/') ? join(dir, shot.slice('screenshots/'.length)) : null
       const body = file ? await readFile(file).catch(() => null) : null
       if (!body) missing.add(name)
       await (body ? route.fulfill({ status: 200, contentType: 'image/png', body }) : route.fulfill({ status: 404, body: '' }))
     })
     // /screenshots/ lists the screens production's manifest had when the site was built: its gallery is drawn again
-    // from this run's own app screenshots ([`ownGallery`]), so a new or changed screen shows in the same build.
+    // from fixed stand-in screens ([`ownGallery`]), so its shot doesn't change with every app screen.
     await ctx.route((url) => url.pathname === '/screenshots/', async (route) => {
       const page = await (await route.fetch()).text()
       const [start, end] = [page.indexOf(GALLERY_START), page.indexOf(GALLERY_END)]
