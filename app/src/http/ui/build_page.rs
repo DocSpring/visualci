@@ -185,11 +185,17 @@ async fn rows_of(
     // Page counts and thumbnails, without any page's text: a large build's texts don't belong in memory here.
     let pages_of = domain::pages::of_many_without_text(&refs).await?;
     let lines = text_line_counts(list).await?;
+    // A removed snapshot has no pages of its own: its tile shows its base's image (sc-11495).
+    let bases: Vec<i64> = list.iter().filter(|s| s.state == "removed").filter_map(|s| s.base_snapshot_id).collect();
+    let bases =
+        if bases.is_empty() { Vec::new() } else { Snapshot::query().filter(Snapshot::id.is_in(bases)).get().await? };
+    let base_pages = domain::pages::of_many_without_text(&bases.iter().collect::<Vec<_>>()).await?;
     // Thumbnails: the first changed page (else the first within tolerance, else the first page), while its image
     // still exists (retention deletes old ones), checked in one query that also reads the image's average colour,
     // what its tile shows until it loads (sc-10575).
     let thumb_of = |s: &Snapshot| -> Option<String> {
-        let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
+        let removed = s.base_snapshot_id.filter(|_| s.state == "removed").and_then(|b| base_pages.get(&b));
+        let pages = pages_of.get(&s.id).or(removed).map(Vec::as_slice).unwrap_or_default();
         let shown = |state: &str| pages.iter().find(|p| p.state == state);
         let page = shown("changed").or_else(|| shown("within_tolerance")).or(pages.first())?;
         page.head_image.clone().or_else(|| page.base_image.clone())

@@ -712,7 +712,7 @@ async fn preview_of(bytes: &[u8]) -> laravel::Result<(Option<String>, Option<[u8
 /// previews existed.
 async fn forget_previews() -> laravel::Result<()> {
     db::query!("UPDATE blobs SET color = NULL, thumbhash = NULL").update().await?;
-    for key in ["blob-previews:below", "blob-previews:above"] {
+    for key in [app::domain::blob_previews::BELOW, app::domain::blob_previews::ABOVE] {
         laravel::cache::forget(key).await?;
     }
     Ok(())
@@ -785,11 +785,36 @@ async fn the_previews_job_is_behind_when_an_hour_old_image_is_past_where_it_got_
     let newest = db::query!("SELECT max(id) FROM snapshots").scalar::<i64>().await?.expect("a snapshot");
     db::query!("UPDATE snapshots SET created_at = now() - interval '2 hours' WHERE id = {newest}").update().await?;
     let before = newest - 1;
-    for key in ["blob-previews:below", "blob-previews:above"] {
+    for key in [app::domain::blob_previews::BELOW, app::domain::blob_previews::ABOVE] {
         laravel::cache::put(key, before, laravel::time::ToSpan::minutes(5)).await?;
     }
     assert!(run(&store, std::time::Duration::ZERO).await?.behind, "no time to catch up");
     let caught_up = run(&store, app::domain::blob_previews::BUDGET).await?;
     assert!(!caught_up.behind);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_removed_snapshot_shows_its_base_and_a_documents_thumbnail_gets_a_colour(
+    app: Application,
+) -> laravel::Result<()> {
+    use app::domain::blob_previews::{BUDGET, run};
+    let store = fixtures::blob_store().await?;
+    Box::pin(app::domain::demo::screenshots_seed(&store, "1")).await?;
+    // A document's page images are only ever decoded by the previews job.
+    let first = run(&store, BUDGET).await?;
+    assert!(first.backfilled && first.filled > 0, "{first:?}");
+    let ada = app::models::User::query().filter(app::models::User::email.eq("ada@example.com")).first().await?;
+    let page = app.get("/api/ui/orgs/acme/projects/web/builds/3").acting_as(&ada.expect("Ada")).await;
+    page.assert_ok();
+    let rows = page.json()["snapshots"].as_array().expect("rows").clone();
+    let row = |name: &str| rows.iter().find(|r| r["name"] == name).cloned().unwrap_or_else(|| panic!("no {name}"));
+    let colour = |r: &Value| r["thumbnail_color"].as_str().is_some_and(|c| c.len() == 7 && c.starts_with('#'));
+    // The removed one's tile is its base's image, and its colour.
+    let removed = row("signup/1440-light");
+    assert_eq!(removed["state"], "removed");
+    assert!(removed["thumbnail_url"].is_string() && colour(&removed), "{removed}");
+    let receipt = row("receipt.pdf");
+    assert!(receipt["thumbnail_url"].is_string() && colour(&receipt), "{receipt}");
     Ok(())
 }
