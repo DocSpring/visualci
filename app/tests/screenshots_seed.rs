@@ -38,6 +38,16 @@ async fn seeded() -> laravel::Result<()> {
         Snapshot::query().filter(Snapshot::name.eq("invoice_long.pdf")).first().await?.expect("the missing pdf");
     assert_eq!(failed.state, "failed");
     assert_eq!(failed.error.as_deref(), Some("the PDF was never uploaded"), "the wording for a document");
+    // The web app's receipt prints a later time in build 3: a change only in the text its rule masks, with the hint
+    // the screenshots open.
+    let masked: i64 = db::query!(
+        "SELECT COUNT(*) FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id \
+         WHERE s.name = 'receipt.pdf' AND p.state = 'masked'"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0);
+    assert_eq!(masked, 1, "receipt.pdf's first page in build 3");
     // Fixed ids and prefixes.
     // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
     // its own row's id.

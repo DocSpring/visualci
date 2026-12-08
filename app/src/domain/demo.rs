@@ -129,6 +129,9 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     )
     .update()
     .await?;
+    // The receipt's print time is masked (`pdf_text_patterns`): build 3 prints it later, a change only in the mask.
+    let rules = serde_json::json!([{ "snapshots": "receipt.pdf", "pdf_text_patterns": [PRINT_TIME] }]);
+    db::query!("UPDATE projects SET ignore_rules = {rules} WHERE id = {web_id}").update().await?;
     let web = Project::find_or_fail(web_id).await?;
     let invoices = seed_project(&acme, "invoices", "Invoices").await?;
     seed_token("project_tokens", web.id, "GitHub Actions", "vci").await?;
@@ -326,7 +329,7 @@ impl Seeder<'_> {
                     name: "signup/1440-light",
                     png: screen(720, 450, Screen { cards: 1, ..Screen::default() }),
                 },
-                Item::Pdf { name: "receipt.pdf", pages: receipt(false) },
+                Item::Pdf { name: "receipt.pdf", pages: printed("Printed 9:14 AM", false) },
                 Item::Text { name: "api/orders.json", content_type: "application/json", text: orders_json(false) },
                 Item::Text { name: "emails/welcome.html", content_type: "text/html", text: welcome_html(false) },
                 Item::Text { name: "cli/help.txt", content_type: "text/plain", text: help_text(false) },
@@ -356,7 +359,7 @@ impl Seeder<'_> {
                 name: "checkout/1440-light",
                 png: screen(720, 450, Screen { cards: 4, ..Screen::default() }),
             },
-            Item::Pdf { name: "receipt.pdf", pages: receipt(true) },
+            Item::Pdf { name: "receipt.pdf", pages: printed("Printed 11:02 AM", true) },
             Item::Text { name: "api/orders.json", content_type: "application/json", text: orders_json(true) },
             Item::Text { name: "emails/welcome.html", content_type: "text/html", text: welcome_html(true) },
             Item::Text { name: "cli/help.txt", content_type: "text/plain", text: help_text(true) },
@@ -413,7 +416,7 @@ impl Seeder<'_> {
         let build = outcome(super::builds::create(project, &params, None).await)?;
         let settings = BuildSettings::new(project, &build).map_err(error)?;
         for item in items {
-            let snapshot = self.snapshot(project, item).await?;
+            let snapshot = self.snapshot(project, &settings, item).await?;
             snapshot.validate().map_err(error)?;
             super::snapshots::register(&build, &settings, self.renderer_version, &snapshot).await?.map_err(error)?;
         }
@@ -431,7 +434,12 @@ impl Seeder<'_> {
     }
 
     /// Store an item's bytes and describe it the way the CLI would.
-    async fn snapshot(&self, project: &Project, item: Item) -> laravel::Result<SnapshotParams> {
+    async fn snapshot(
+        &self,
+        project: &Project,
+        settings: &BuildSettings<'_>,
+        item: Item,
+    ) -> laravel::Result<SnapshotParams> {
         let params = |name: &str, kind: &str, fingerprint: String, sha256: String, size: i64, content_type: &str| {
             SnapshotParams {
                 name: name.to_string(),
@@ -470,7 +478,10 @@ impl Seeder<'_> {
                 params(name, "document", sha.clone(), sha, 2048, "application/pdf")
             }
             Item::Pdf { name, pages } => {
-                // The "PDF" is the pages' description; its render is recorded as done with the drawn pages.
+                // The "PDF" is the pages' description; its render is recorded as done with the drawn pages, and their
+                // layouts when a `pdf_text_patterns` rule applies.
+                let renderer_key = settings.renderer_key(name, None, self.renderer_version);
+                let layouts = super::projects::has_text_layout(&renderer_key);
                 let mut rendered = Vec::new();
                 for page in &pages {
                     let png = page_png(page);
@@ -485,14 +496,13 @@ impl Seeder<'_> {
                         height: PAGE_H,
                         text_sha: String::new(),
                         layout_sha: String::new(),
-                        layout: String::new(),
+                        layout: if layouts { page_layout(page) } else { String::new() },
                         text,
                     });
                 }
                 let source: String = rendered.iter().map(|p| p.fingerprint.as_str()).collect();
                 let fingerprint = visualci_core::sha256_hex(source.as_bytes());
                 let blob = super::blobs::put(self.store, source.into_bytes(), "application/pdf").await?;
-                let renderer_key = super::projects::renderer_key(&project.renderer, project.dpi, self.renderer_version);
                 let render =
                     super::renders::find_or_queue(project.id, &fingerprint, &renderer_key, &blob.sha256, None).await?;
                 if render.state != "done" {
@@ -570,6 +580,32 @@ fn page_png(page: &PdfPage) -> Vec<u8> {
         rect(&mut image, 32, y, width, 9, [71, 85, 105]);
     }
     png(&image)
+}
+
+/// A page's layout ([`visualci_core::pdf_text::Layout`]) as JSON: each line where [`page_png`] draws its bar, a
+/// character every 6 px.
+fn page_layout(page: &PdfPage) -> String {
+    let lines: Vec<serde_json::Value> = page
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            let (n, top) = (u32::try_from(line.len()).unwrap_or(0), 96 + u32::try_from(i).unwrap_or(0) * 22);
+            let x: Vec<u32> = (0..=n).map(|c| 32 + c * 6).collect();
+            serde_json::json!({ "b": [32, top, 32 + n * 6, top + 9], "t": line, "x": x })
+        })
+        .collect();
+    serde_json::json!({ "lines": lines }).to_string()
+}
+
+/// The web app's receipts' print time, masked by its project's rule.
+const PRINT_TIME: &str = r"\d{1,2}:\d{2} [AP]M";
+
+/// A receipt with the time it was printed under its date.
+fn printed(at: &'static str, changed: bool) -> Vec<PdfPage> {
+    let mut pages = receipt(changed);
+    pages[0].lines.insert(3, at);
+    pages
 }
 
 fn receipt(changed: bool) -> Vec<PdfPage> {
