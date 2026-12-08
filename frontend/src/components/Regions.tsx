@@ -40,26 +40,26 @@ export function Overlays({ page, style, size }: { page: PageRow; style: Highligh
 }
 
 /**
- * How far down a page's boxes may go. A page whose width changed (Letter to A4) was laid out again: no boxes, since
- * comparing it pixel for pixel marks nothing a reader can use. One that only grew or shrank in height has boxes in the
- * rows both images have, never on the strip only one has (diffs before 9 Dec 2026 boxed it).
+ * The boxes a page's diff shows. A page whose width changed (Letter to A4) was laid out again: none, since comparing
+ * it pixel for pixel marks nothing a reader can use. One that only grew or shrank in height boxes what changed in the
+ * rows both images have, and the strip only one has gets a box of its own (diffs before 9 Dec 2026 merged them).
  */
-function sharedRows(page: PageRow): number | null {
+function shownRegions(page: PageRow): Region[] {
   const d = page.diff!
-  if (!d.size_changed) return d.height
+  if (!d.size_changed) return d.regions
   const [base, head] = [page.base_size, page.head_size]
-  if (!base || !head || base[0] !== head[0]) return null
-  return Math.min(base[1], head[1])
+  if (!base || !head || base[0] !== head[0]) return []
+  const shared = Math.min(base[1], head[1])
+  const strip = { x: 0, y: shared, width: d.width, height: Math.max(base[1], head[1]) - shared }
+  return [strip, ...regionsOn(d.regions, [d.width, shared])]
 }
 
 export function Regions({ page, style, size }: { page: PageRow; style: Highlight; size?: Size }) {
   const maskId = `dim${useId().replace(/[^A-Za-z0-9_-]/g, '')}`
   const d = page.diff
   if (style === 'off' || !d || !d.width || !d.height) return null
-  const shared = sharedRows(page)
-  if (shared === null) return null
   const [width, height]: Size = size && size[0] > 0 && size[1] > 0 ? size : [d.width, d.height]
-  const regions = regionsOn(regionsOn(d.regions, [d.width, shared]), [width, height])
+  const regions = regionsOn(shownRegions(page), [width, height])
   if (!regions.length) return null
   if (style === 'dim') {
     // A veil over the whole image with a hole for each region, a little larger than the region so its edges show.

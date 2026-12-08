@@ -15,8 +15,9 @@
 //! When the two images differ in width there are no regions: `size_changed` is the change. A page that went from
 //! Letter to A4 was laid out again, so boxes from comparing it pixel for pixel at the same coordinates mean nothing,
 //! and its right and bottom strips joined into one box over the whole page. When only the height changed (a
-//! screenshot that grew taller), the regions box what differs in the rows both images have, never the strip only one
-//! has. Those strips still count as changed pixels and show red in the overlay.
+//! screenshot that grew taller), the regions box what differs in the rows both images have, and the strip only one
+//! has gets one box of its own, never merged with them. The strips count as changed pixels and show red in the
+//! overlay.
 //!
 //! Masked areas (an ignore rule's `region` and `rects`) are left out: a pixel there is never counted as changed, nor
 //! part of a region or the fingerprint. The overlay hatches them, and the result lists them with the changed pixels
@@ -28,7 +29,7 @@ use crate::image_hash::{Rows, lock_whole_decodes};
 use serde::{Deserialize, Serialize};
 
 /// The diff's version, part of the diff cache key: a new one makes cached diffs compute again. 2: a width change has
-/// no regions, and a height change none in the strip only one image has.
+/// no regions, and a height change boxes its strip apart from what changed in the rows both images have.
 pub const ALGORITHM: &str = "vci-diff-2";
 /// The version hashed into diff fingerprints, kept apart from [`ALGORITHM`] so a change that leaves the changed-tile
 /// map alone doesn't make every ignored change (matched by fingerprint) show again.
@@ -382,7 +383,7 @@ fn diff_rows<B: Pixels, H: Pixels>(
     let (regions, fingerprint) = if changed_pixels == 0 {
         (Vec::new(), None)
     } else {
-        let regions = if base.width() != head.width() { Vec::new() } else { regions(&shared, width, shared_height) };
+        let regions = resized_regions(&shared, ((base.width(), base.height()), (head.width(), head.height())));
         (regions, Some(tile_fingerprint(&tiles, width, height)))
     };
 
@@ -432,52 +433,6 @@ fn tile_fingerprint(tiles: &[bool], width: u32, height: u32) -> String {
 }
 
 /// Bounding boxes of connected groups of changed tiles (8-connected), largest first.
-fn regions(tiles: &[bool], width: u32, height: u32) -> Vec<Region> {
-    let tw = width.div_ceil(TILE) as i64;
-    let th = height.div_ceil(TILE) as i64;
-    let mut seen = vec![false; tiles.len()];
-    let mut out = Vec::new();
-    for start in 0..tiles.len() {
-        if !tiles[start] || seen[start] {
-            continue;
-        }
-        let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
-        let mut stack = vec![start];
-        seen[start] = true;
-        while let Some(i) = stack.pop() {
-            let (tx, ty) = (i as i64 % tw, i as i64 / tw);
-            x0 = x0.min(tx);
-            y0 = y0.min(ty);
-            x1 = x1.max(tx);
-            y1 = y1.max(ty);
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    let (nx, ny) = (tx + dx, ty + dy);
-                    if nx < 0 || ny < 0 || nx >= tw || ny >= th {
-                        continue;
-                    }
-                    let n = (ny * tw + nx) as usize;
-                    if tiles[n] && !seen[n] {
-                        seen[n] = true;
-                        stack.push(n);
-                    }
-                }
-            }
-        }
-        let x = (x0 as u32) * TILE;
-        let y = (y0 as u32) * TILE;
-        out.push(Region {
-            x,
-            y,
-            width: (((x1 + 1) as u32) * TILE).min(width) - x,
-            height: (((y1 + 1) as u32) * TILE).min(height) - y,
-        });
-    }
-    out.sort_by_key(|r| std::cmp::Reverse(u64::from(r.width) * u64::from(r.height)));
-    out.truncate(MAX_REGIONS);
-    out
-}
-
 fn blend(c: f64, a: f64) -> f64 {
     255.0 + (c - 255.0) * a
 }
@@ -587,6 +542,10 @@ fn has_many_siblings(img: &impl Pixels, x1: u32, y1: u32) -> bool {
     }
     false
 }
+
+#[path = "diff_regions.rs"]
+mod regions;
+use regions::resized_regions;
 
 #[cfg(test)]
 #[path = "diff_tests.rs"]

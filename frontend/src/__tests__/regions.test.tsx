@@ -33,28 +33,25 @@ describe('changed regions on a page whose size changed', () => {
     }
   })
 
-  it('a page that only grew taller boxes its rows both images have, never the strip', () => {
-    // visualcihq/latexjs build 3: 4 px taller. A stored diff from before 9 Dec 2026 also boxed the new strip.
-    const taller = {
-      ...page,
-      base_size: [2000, 368],
-      head_size: [2000, 372],
-      diff: {
-        ...diff,
-        width: 2000,
-        height: 372,
-        regions: [
-          { x: 0, y: 320, width: 2000, height: 52 },
-          { x: 496, y: 224, width: 176, height: 32 },
-        ],
-      },
-    } as unknown as PageRow
-    for (const size of [[2000, 372], [2000, 368], undefined] as ([number, number] | undefined)[]) {
-      const { container } = render(<Regions page={taller} style="boxes" size={size} />)
-      const drawn = [...container.querySelectorAll<HTMLElement>('.regions-boxes .region')].map((r) => r.style.top + ' ' + r.style.height)
-      const h = size?.[1] ?? 372
-      // The bottom region stops at row 368, where the strip starts.
-      expect(drawn, `${size}`).toEqual([`${(320 / h) * 100}% ${(48 / h) * 100}%`, `${(224 / h) * 100}% ${(32 / h) * 100}%`])
+  it('a page that only grew taller boxes the change and the strip apart', () => {
+    // visualcihq/latexjs build 3: 4 px taller. A stored diff from before 9 Dec 2026 merged the strip into one box with
+    // the change above it; one from after has the strip's box first.
+    const regions = [
+      { x: 0, y: 320, width: 2000, height: 52 },
+      { x: 496, y: 224, width: 176, height: 32 },
+    ]
+    const taller = (regions: DiffResult['regions']) =>
+      ({ ...page, base_size: [2000, 368], head_size: [2000, 372], diff: { ...diff, width: 2000, height: 372, regions } }) as unknown as PageRow
+    const drawn = (p: PageRow, size?: [number, number]) => {
+      const { container } = render(<Regions page={p} style="boxes" size={size} />)
+      return [...container.querySelectorAll<HTMLElement>('.regions-boxes .region')].map((r) => `${r.style.top} ${r.style.height}`)
+    }
+    const at = (h: number, y: number, height: number) => `${(y / h) * 100}% ${(height / h) * 100}%`
+    for (const p of [taller(regions), taller([{ x: 0, y: 368, width: 2000, height: 4 }, { x: 0, y: 320, width: 2000, height: 48 }, regions[1]])]) {
+      // The taller side: the strip's box, then the change's, stopping where the strip starts.
+      expect(drawn(p, [2000, 372])).toEqual([at(372, 368, 4), at(372, 320, 48), at(372, 224, 32)])
+      // The shorter side has no strip.
+      expect(drawn(p, [2000, 368])).toEqual([at(368, 320, 48), at(368, 224, 32)])
     }
   })
 

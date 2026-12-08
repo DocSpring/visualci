@@ -306,25 +306,33 @@ fn a_page_that_changed_width_has_no_boxes() {
 }
 
 #[test]
-fn a_page_that_only_grew_taller_boxes_the_change_and_never_the_strip() {
-    // A screenshot that grew 200 px taller with one real change: one box, around it, none on the new strip.
+fn a_page_that_only_grew_taller_boxes_the_change_and_the_strip_apart() {
+    // A screenshot that grew 200 px taller with one real change: the change's box, and one box over the new strip,
+    // and they don't touch.
+    let strip = Region { x: 0, y: 1000, width: 800, height: 200 };
+    let mark = Region { x: 400, y: 352, width: 16, height: 16 };
     let r = resized_with_a_mark((800, 1000), (800, 1200));
     assert!(r.size_changed);
-    assert_eq!(r.regions, vec![Region { x: 400, y: 352, width: 16, height: 16 }]);
-    assert_eq!(r.changed_pixels, 800 * 200 + 64, "the strip still counts, and shows red in the overlay");
+    assert_eq!(r.regions, vec![strip, mark]);
+    assert!(mark.y + mark.height < strip.y);
+    assert_eq!(r.changed_pixels, 800 * 200 + 64, "the strip counts, and shows red in the overlay");
     // Shorter instead of taller, the same.
     let r = resized_with_a_mark((800, 1200), (800, 1000));
-    assert_eq!(r.regions, vec![Region { x: 400, y: 352, width: 16, height: 16 }]);
-    // A change in the last shared rows (1000 isn't a whole number of tiles): its box stops where the strip starts.
+    assert_eq!(r.regions, vec![strip, mark]);
+    // A change in the last shared rows (1000 isn't a whole number of tiles): its box stops where the strip starts,
+    // and isn't merged with it.
     let mut h = white(800, 1004);
     for x in 100..110 {
         h.put_pixel(x, 998, Rgba([0, 0, 0, 255]));
     }
     let (r, _) = diff(&white(800, 1000), &h, DiffOptions::EXACT);
-    assert_eq!(r.regions, vec![Region { x: 96, y: 992, width: 16, height: 8 }]);
-    // Grown only, nothing else changed: a size change with no boxes.
+    assert_eq!(
+        r.regions,
+        vec![Region { x: 0, y: 1000, width: 800, height: 4 }, Region { x: 96, y: 992, width: 16, height: 8 }]
+    );
+    // Grown only, nothing else changed (a footer added at the bottom): the strip's box alone.
     let (r, _) = diff(&white(800, 1000), &white(800, 1200), DiffOptions::EXACT);
-    assert!(r.size_changed && r.regions.is_empty() && r.changed_pixels == 800 * 200);
+    assert_eq!(r.regions, vec![strip]);
 }
 
 #[test]
