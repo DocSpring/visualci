@@ -10,6 +10,8 @@
 //   (lightbox.mjs).
 // - No captured page is wider than a 390 px phone: nothing laid out past the right edge (the page clips sideways, so
 //   that would be cut off), except inside a box that scrolls on its own (a code block). Waits like capture.mjs does.
+// - The sticky bars (the app's header, the docs' nav) blur what scrolls under them, so text there can't be
+//   read through them: their computed backdrop-filter is a blur, which the CSS build once dropped for Chrome.
 import { chromium } from 'playwright'
 import { EMAIL, pages, signInEmail } from './pages.mjs'
 import { checkLightbox } from './lightbox.mjs'
@@ -24,6 +26,20 @@ const BASE = arg('--base-url', 'http://127.0.0.1:5151')
 const browser = await chromium.launch({ args: STEADY_RASTER })
 try {
   await checkLightbox(browser, BASE)
+
+  {
+    const ctx = await browser.newContext({ baseURL: BASE })
+    const page = await ctx.newPage()
+    const blur = (selector) => page.locator(selector).evaluate((el) => getComputedStyle(el).backdropFilter)
+    await page.goto('/docs/')
+    if ((await blur('.lp-nav')) !== 'blur(8px)') throw new Error(`the docs nav's backdrop-filter is ${await blur('.lp-nav')}`)
+    const res = await ctx.request.post('/auth/dev-login', { data: { email: EMAIL } })
+    if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
+    await page.goto('/acme/settings')
+    if ((await blur('.topbar')) !== 'blur(8px)') throw new Error(`the header's backdrop-filter is ${await blur('.topbar')}`)
+    console.log('sticky bars: the header and the docs nav blur what scrolls under them')
+    await ctx.close()
+  }
 
   {
     const ctx = await browser.newContext({ baseURL: BASE })

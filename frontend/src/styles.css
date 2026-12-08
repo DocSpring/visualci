@@ -1058,6 +1058,16 @@ select.input {
   flex-direction: column;
 }
 
+/* The sticky bars (.topbar, .lp-nav) are translucent paper over a blur. Write backdrop-filter once, unprefixed:
+ * the build's Lightning CSS adds -webkit- for Safari, and given both it keeps only the last, which Chrome ignores
+ * (the bars had no blur in Chrome, and the page's labels read through them). Without the blur they're solid paper. */
+@supports not (backdrop-filter: blur(8px)) {
+  .topbar,
+  .lp-nav {
+    background: var(--color-paper);
+  }
+}
+
 .topbar {
   position: sticky;
   top: 0;
@@ -1069,7 +1079,6 @@ select.input {
   padding: 0 var(--space-4);
   background: color-mix(in oklch, var(--color-paper) 88%, transparent);
   backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--color-rule);
 }
 
@@ -3472,7 +3481,6 @@ svg.regions-dim {
   z-index: 20;
   background: color-mix(in oklch, var(--color-paper) 88%, transparent);
   backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--color-rule);
 }
 
