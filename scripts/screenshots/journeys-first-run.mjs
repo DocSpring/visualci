@@ -161,12 +161,18 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
     expect((await agentStep.getAttribute('aria-expanded')) !== 'true', 'the CI door opened the coding agent step')
     await page.getByRole('button', { name: 'Create a token' }).click()
     count.step('click "Create a token"')
-    const token = (await page.locator('.token-once code').innerText()).trim()
+    const token = (await page.locator('.token-value code').innerText()).trim()
     expect(token.startsWith('vci_'), `the token shown isn't a project token: ${token.slice(0, 4)}`)
+    // GitHub's New secret page for the repository picked, so nobody hunts through its settings for it
+    const newSecret = await page.getByRole('link', { name: 'Add it on GitHub' }).getAttribute('href')
+    expect(
+      newSecret?.endsWith(`/${who.login}/repo-001/settings/secrets/actions/new`),
+      `"Add it on GitHub" doesn't open the repository's New secret page: ${newSecret}`,
+    )
     // The token differs every run: masked, so the shot shows the page around it
-    await shot('token', { mask: [page.locator('.token-once code')] })
+    await shot('token', { mask: [page.locator('.token-value code')] })
     count.step('copy the token')
-    count.step('on GitHub, save it as the repository secret VISUALCI_TOKEN')
+    count.step('click "Add it on GitHub" and save the token as VISUALCI_TOKEN')
     count.step('add the workflow from the snippet to the default branch and push')
     count.step('open a pull request that changes a screenshot')
 

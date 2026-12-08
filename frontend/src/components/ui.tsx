@@ -240,7 +240,8 @@ export function Button({ variant = 'secondary', size = 'md', loading, children, 
   )
 }
 
-export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+/** `name`: what a screen reader hears when the visible label alone is ambiguous (two Copy buttons side by side). */
+export function CopyButton({ text, label = 'Copy', name }: { text: string; label?: string; name?: string }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -248,7 +249,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
     <Button
       size="sm"
       variant="ghost"
-      aria-label={copied ? 'Copied' : label}
+      aria-label={copied ? 'Copied' : (name ?? label)}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text)

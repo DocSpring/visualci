@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { ProjectCiSetup } from '../components/SetupChecklist'
+import { githubNewSecret, ProjectCiSetup } from '../components/SetupChecklist'
 
 describe('ProjectCiSetup', () => {
   it('gives an empty project the prompt for a coding agent, and the manual way on request', () => {
@@ -22,5 +22,13 @@ describe('ProjectCiSetup', () => {
     expect(getByRole('button', { name: 'Create a token' })).toBeTruthy()
     fireEvent.click(getByRole('button', { name: 'Use a coding agent instead' }))
     expect(setManual).toHaveBeenCalledWith(false)
+  })
+
+  it('links a GitHub repository to its new secret page, and nothing else', () => {
+    expect(githubNewSecret('github', 'https://github.com/acme/web')).toBe('https://github.com/acme/web/settings/secrets/actions/new')
+    expect(githubNewSecret('github', 'https://github.com/acme/web/')).toBe('https://github.com/acme/web/settings/secrets/actions/new')
+    expect(githubNewSecret('gitlab', 'https://gitlab.com/acme/web')).toBeNull()
+    expect(githubNewSecret('github', null)).toBeNull()
+    expect(githubNewSecret('github', 'javascript:alert(1)')).toBeNull()
   })
 })
