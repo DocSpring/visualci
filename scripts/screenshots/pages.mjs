@@ -7,6 +7,11 @@ export const EMAIL = 'ada@example.com'
 /** Grace, a member of Acme through GitHub (not an admin): the read-only views. */
 export const MEMBER_EMAIL = 'grace@example.com'
 
+/** The changelog's screenshot shows only the days up to this one, so a pull request's new entry doesn't change it (each
+ * one changed all four shots, and again after every rebase). CI refuses a new entry dated before yesterday, so no pull
+ * request adds one here; changelog.test.ts checks that the newest entry renders. */
+export const CHANGELOG_UNTIL = '2026-12-06'
+
 /** Who a page is taken as: `true` is Ada (EMAIL), an email address someone else from the seed. */
 export const signInEmail = (signedIn) => (signedIn === true ? EMAIL : signedIn)
 

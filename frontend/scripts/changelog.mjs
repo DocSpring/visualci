@@ -77,6 +77,13 @@ export async function loadChangelog() {
   return parseChangelog(await readFile(changelogFile, 'utf8'), entries)
 }
 
+/** The newest entry file (its name and text), by name: the day and time it was written. */
+export async function newestEntry() {
+  const names = (await readdir(changelogDir)).filter((n) => ENTRY.test(n)).sort()
+  const name = names.at(-1)
+  return { name, text: await readFile(join(changelogDir, name), 'utf8') }
+}
+
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 /** The page: the intro, then each day as a dated heading (with an anchor: /changelog/#2026-12-05) and its list.

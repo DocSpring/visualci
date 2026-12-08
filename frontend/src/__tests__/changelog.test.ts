@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { marked } from 'marked'
-import { changelogFeed, changelogHtml, changelogMarkdown, loadChangelog, nzOffset, parseChangelog, PLACEHOLDER } from '../../scripts/changelog.mjs'
+import { changelogFeed, changelogHtml, changelogMarkdown, loadChangelog, newestEntry, nzOffset, parseChangelog, PLACEHOLDER } from '../../scripts/changelog.mjs'
 
 const header = '---\ntitle: Changelog\ndescription: What changed.\n---\n\nIntro with the [feed](/changelog/feed.xml).\n'
 /** The changelog from entries written `name: text`, one per line. */
@@ -72,5 +72,19 @@ describe('changelog', () => {
   it('parses the real changelog', async () => {
     const real = await loadChangelog()
     expect(real.days.length).toBeGreaterThan(0)
+  })
+
+  // The page's screenshot stops at a fixed day (scripts/screenshots/pages.mjs, CHANGELOG_UNTIL), so this checks the
+  // newest entry instead: it's on the page, under its day's heading, first.
+  it('shows the newest real entry first on the page', async () => {
+    const newest = await newestEntry()
+    const real = await loadChangelog()
+    const html = await changelogHtml(real, render)
+    const text = (h: string) => h.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+    const entry = text(await marked.parseInline(newest.text.trim()))
+    const day = newest.name.slice(0, 10)
+    expect(real.days[0].day).toBe(day)
+    const after = html.slice(html.indexOf(`<h2 id="${day}">`))
+    expect(text(after.slice(0, after.indexOf('</li>')))).toContain(entry.slice(0, 60))
   })
 })
