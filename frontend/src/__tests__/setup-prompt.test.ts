@@ -6,7 +6,9 @@ describe('setupPrompt', () => {
     const p = setupPrompt('acme/web', 'https://api.visualci.com', 'https://mcp.visualci.com/mcp')
     expect(p).toContain('Set up VisualCI for the project acme/web in this repository')
     expect(p).toContain('create_project_token for acme/web')
-    expect(p).toContain('claude mcp add --transport http visualci https://mcp.visualci.com/mcp')
+    // the plugin, as step 2 installs it
+    expect(p).toContain('claude plugin marketplace add DocSpring/visualci, then claude plugin install visualci@visualci, then /mcp')
+    expect(p).not.toContain('claude mcp add')
     expect(p).not.toContain('VISUALCI_API_URL')
   })
 

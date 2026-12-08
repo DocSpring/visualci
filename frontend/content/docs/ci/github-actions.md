@@ -11,6 +11,7 @@ skill_description: Sets up VisualCI in GitHub Actions, including Blacksmith and 
 Then add VisualCI's action to the job that runs your tests, after them:
 
 ```yaml
+name: CI
 on:
   pull_request: # one build per pull request commit
   push:
@@ -19,16 +20,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
-      - run: npm test -- -u # write snapshots instead of failing; see the snapshot guides
+      - run: npm test -- -u # your test command, writing snapshots instead of failing
       - uses: DocSpring/visualci-action@v1
         if: always()
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
-          upload: |
+          upload: | # the folders your tests write images and PDFs to
             src --from auto
             screenshots --platform chromium-linux --threshold 0.1
 ```
@@ -70,7 +71,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
     needs: shots
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: DocSpring/visualci-action@v1
@@ -92,7 +93,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: npm test -- -u
       - uses: actions/upload-artifact@v4
         with:
@@ -114,7 +115,7 @@ jobs:
   visualci:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4 # your default branch: the fork's commits are only fetched
+      - uses: actions/checkout@v7 # your default branch: the fork's commits are only fetched
         with:
           fetch-depth: 0
       - uses: DocSpring/visualci-action@v1
@@ -172,7 +173,7 @@ jobs:
     env:
       VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -239,7 +240,7 @@ jobs:
     env:
       VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0

@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { githubNewSecret, ProjectCiSetup, ReviewChanges } from '../components/SetupChecklist'
+import { githubNewSecret, ProjectCiSetup, ProjectCiSnippet, ReviewChanges } from '../components/SetupChecklist'
 
 describe('ProjectCiSetup', () => {
+  afterEach(cleanup)
+
   it('gives an empty project the prompt for a coding agent, and the manual way on request', () => {
     const setManual = vi.fn()
     const { getByText, getByRole } = render(<ProjectCiSetup org="acme" project="web" manual={false} setManual={setManual} />)
@@ -22,6 +24,27 @@ describe('ProjectCiSetup', () => {
     expect(getByRole('button', { name: 'Create a token' })).toBeTruthy()
     fireEvent.click(getByRole('button', { name: 'Use a coding agent instead' }))
     expect(setManual).toHaveBeenCalledWith(false)
+  })
+
+  it('offers a project with a token a new one only for a CI without it, beside the snippet', () => {
+    const { getByRole, queryByRole, container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ProjectCiSetup org="acme" project="web" manual setManual={vi.fn()} hasToken />
+      </QueryClientProvider>,
+    )
+    expect(queryByRole('button', { name: 'Create a token' })).toBeNull()
+    expect(getByRole('button', { name: 'Create a new one' })).toBeTruthy()
+    expect(container.textContent).toContain('secrets.VISUALCI_TOKEN')
+  })
+
+  it('starts a project’s snippet on its forge’s CI, the same snippet the docs show', () => {
+    const { getByRole, unmount } = render(<ProjectCiSnippet forge="gitlab" />)
+    expect(getByRole('radio', { name: 'GitLab' }).getAttribute('aria-checked')).toBe('true')
+    unmount()
+    const github = render(<ProjectCiSnippet forge="github" />)
+    expect(github.getByRole('radio', { name: 'GitHub Actions' }).getAttribute('aria-checked')).toBe('true')
+    expect(github.container.textContent).toContain('actions/checkout@v7')
+    expect(github.container.textContent).toContain('# your test command')
   })
 
   it('links a GitHub repository to its new secret page, and nothing else', () => {
