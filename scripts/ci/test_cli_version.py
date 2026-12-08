@@ -89,6 +89,21 @@ class AgainstTheBase(unittest.TestCase):
         status, out = self.repo.check(base)
         self.assertEqual(status, 0, out)
 
+    def test_a_core_change_counts_as_a_cli_change(self):
+        self.repo.commit("0.2.47", cli_change=True)
+        base = self.repo.git("rev-parse", "HEAD")
+        self.repo.write("crates/visualci-core/src/lib.rs", "// changed\n")
+        self.repo.commit("0.2.47")
+        status, out = self.repo.check(base)
+        self.assertEqual(status, 1, out)
+        self.assertIn("crates/visualci-core/src/lib.rs", out)
+
+    def test_a_base_missing_from_the_clone_fails(self):
+        self.repo.commit("0.2.47", cli_change=True)
+        status, out = self.repo.check("1" * 40)
+        self.assertEqual(status, 1, out)
+        self.assertIn("isn't in this clone", out)
+
     def test_no_cli_change_needs_no_bump(self):
         self.repo.commit("0.2.47", cli_change=True)
         base = self.repo.git("rev-parse", "HEAD")

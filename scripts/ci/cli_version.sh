@@ -28,9 +28,14 @@ if [ -n "${GITHUB_ACTIONS-}" ] || [ -n "${BASE+set}" ]; then
 else
   base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
 fi
-if [ -n "$base" ] && [ "$base" != 0000000000000000000000000000000000000000 ] \
-  && git cat-file -e "$base^{commit}" 2>/dev/null \
-  && ! git diff --quiet "$base" HEAD -- crates/visualci-cli crates/visualci-core; then
+[ "$base" != 0000000000000000000000000000000000000000 ] || base=
+if [ -n "$base" ] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  # Never skip the rule quietly: a shallower checkout would turn it off.
+  echo "The base $base isn't in this clone: fetch it (actions/checkout's fetch-depth: 0)." >&2
+  exit 1
+fi
+# sort -V puts 0.3.0-rc.1 above 0.3.0, unlike semver; the CLI has no pre-release versions.
+if [ -n "$base" ] && ! git diff --quiet "$base" HEAD -- crates/visualci-cli crates/visualci-core; then
   was=$(git show "$base:Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
   if [ "$was" = "$version" ] || [ "$(printf '%s\n%s\n' "$was" "$version" | sort -V | tail -1)" != "$version" ]; then
     echo "The CLI changed since the base ($base), but Cargo.toml's workspace version $version isn't above the" >&2
