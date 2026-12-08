@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "granted": true,
+    "project": "acme/invoices",
+    "reason": "ok"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "give a reason (a short sentence), for the audit log",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

@@ -270,6 +270,11 @@ Run in a web pod (`visualci-app <command>`):
     installation as set up for an organization, as setting it up in the app does, for an organization made by hand
     (`gh api orgs/<login>` gives the account's `id`). It refuses one set up for another organization, and writes an
     `admin_audit` row.
+  - `project:grant-open-source --project <org/slug> --reason "<why>" [--revoke]`: count a project as open source when
+    its licence file is prose the check can't read word for word but a person found only OSI licences in it (zint's
+    LICENSE). It counts while the repository is public, checks keep it, and withdrawal still wins; `--revoke` takes it
+    back. The reason shows on the project. Writes an `admin_audit` row. The admin MCP's `set_open_source_granted` does
+    the same. VisualCI's coordinator grants its own demos; customers' projects go through the coordinator.
   - `org:delete --org <slug>`: delete an empty organization (a test or a mistake) and its Stripe customer. It refuses
     one with projects, a subscription, or any Stripe subscription or invoice.
   - `stripe:setup`: create or update the Stripe products, prices and customer portal configuration (the app also does

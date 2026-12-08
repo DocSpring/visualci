@@ -356,3 +356,51 @@ impl GithubLinkInstallation {
         Ok(())
     }
 }
+
+/// `project:grant-open-source --project <org/slug> --reason "<why>" [--revoke]`: count a project as open source when
+/// its licence file is prose the check can't read word for word, as a person read it (the admin MCP's
+/// `set_open_source_granted`, through the same [`crate::forge::open_source_grant::set`]). It counts while the repository
+/// is public; `--revoke` takes it back and checks the repository again. Writes an `admin_audit` row (client `console`).
+#[derive(clap::Parser)]
+#[command(name = "project:grant-open-source")]
+pub struct ProjectGrantOpenSource {
+    /// The project, as `org/slug`.
+    #[arg(long)]
+    project: String,
+    /// Why: the licence as a person read it. Shown on the project.
+    #[arg(long)]
+    reason: String,
+    /// Take the grant back instead.
+    #[arg(long)]
+    revoke: bool,
+}
+
+#[command]
+impl ProjectGrantOpenSource {
+    async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        let reason = self.reason.trim();
+        if reason.chars().count() < 5 {
+            return Err(refuse("give a reason (a short sentence), for the audit log"));
+        }
+        let (org, slug) = self.project.split_once('/').ok_or_else(|| refuse("name the project as org/slug"))?;
+        let project = crate::http::api::project_by_slugs(org, slug)
+            .await?
+            .ok_or_else(|| refuse(format!("no project {}", self.project)))?;
+        crate::forge::open_source_grant::set(project.id, (!self.revoke).then_some(reason), None).await?;
+        let arguments = serde_json::json!({ "project": self.project, "granted": !self.revoke }).to_string();
+        db::query!(
+            "INSERT INTO admin_audit (user_id, client, agent, tool, arguments, reason, ok) \
+             VALUES (NULL, 'console', NULL, 'project:grant-open-source', {arguments}::jsonb, {reason}, true)"
+        )
+        .insert()
+        .await?;
+        let p = crate::models::Project::find_or_fail(project.id).await?;
+        console.line(format!(
+            "{}: open source {}; {}",
+            self.project,
+            p.open_source && p.public && !p.open_source_withdrawn,
+            p.open_source_note.unwrap_or_default()
+        ));
+        Ok(())
+    }
+}

@@ -22,6 +22,7 @@ pub mod licence_parts;
 pub mod licence_preamble;
 pub mod link;
 pub mod open_source;
+pub mod open_source_grant;
 pub mod open_source_refresh;
 pub mod outbound;
 pub mod pick_limits;

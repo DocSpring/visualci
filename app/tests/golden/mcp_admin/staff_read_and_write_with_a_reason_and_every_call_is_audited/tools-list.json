@@ -16,6 +16,7 @@
   "resolve_email",
   "restore_project",
   "set_credit_override",
+  "set_open_source_granted",
   "set_open_source_withdrawn",
   "set_plan",
   "snapshot_history"

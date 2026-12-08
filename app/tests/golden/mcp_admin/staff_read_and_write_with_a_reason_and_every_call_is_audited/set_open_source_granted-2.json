@@ -1,0 +1,23 @@
+{
+  "arguments": {
+    "granted": true,
+    "project": "acme/invoices",
+    "reason": "library BSD-3-Clause, frontends GPL-3.0"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"draws_from_pool\":false,\"granted\":\"library BSD-3-Clause, frontends GPL-3.0\",\"note\":null,\"open_source\":false,\"project\":\"acme/invoices\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "draws_from_pool": false,
+      "granted": "library BSD-3-Clause, frontends GPL-3.0",
+      "note": null,
+      "open_source": false,
+      "project": "acme/invoices"
+    }
+  }
+}

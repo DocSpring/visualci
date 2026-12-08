@@ -274,3 +274,38 @@ async fn github_link_installation_links_audits_and_refuses_a_move(app: Applicati
         .assert_error_output_contains("no user");
     Ok(())
 }
+
+/// A grant from the console, as the admin MCP's: a project whose licence is prose counts while its repository is
+/// public, with the reason shown and an audit row; a short reason is refused; `--revoke` takes it back.
+#[laravel::test]
+async fn project_grant_open_source_counts_a_public_project(app: Application) -> laravel::Result<()> {
+    let acme = app::testing::fixtures::organization("acme").await?;
+    let zint = app::testing::fixtures::project(&acme, "zint").await?;
+    let id = zint.id;
+    db::query!("UPDATE projects SET repository_public = true, public = true WHERE id = {id}").update().await?;
+    app.command("project:grant-open-source --project acme/zint --reason ok")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("give a reason");
+    app.command("project:grant-open-source --project acme/nope --reason \"library BSD-3-Clause\"")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("no project acme/nope");
+    app.command("project:grant-open-source --project acme/zint --reason \"library BSD-3-Clause, frontends GPL\"")
+        .await
+        .assert_successful()
+        .assert_output_contains("acme/zint: open source true");
+    let p = app::models::Project::find_or_fail(id).await?;
+    assert!(p.open_source && app::domain::credits::counts_as_open_source(&p));
+    assert_eq!(p.open_source_granted_reason.as_deref(), Some("library BSD-3-Clause, frontends GPL"));
+    let audited: Option<i64> =
+        db::query!("SELECT count(*) FROM admin_audit WHERE client = 'console' AND tool = 'project:grant-open-source'")
+            .scalar()
+            .await?;
+    assert_eq!(audited, Some(1));
+    app.command("project:grant-open-source --project acme/zint --reason \"a test, taken back\" --revoke")
+        .await
+        .assert_successful();
+    assert_eq!(app::models::Project::find_or_fail(id).await?.open_source_granted_reason, None);
+    Ok(())
+}

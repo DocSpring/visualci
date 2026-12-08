@@ -47,14 +47,19 @@ async fn ada_and_web() -> laravel::Result<(User, Project)> {
     Ok((ada, web))
 }
 
-/// GitHub's answers for acme/web: the App installed (7), and Ada's role on it.
-fn github(role: &str) -> client::HttpFake {
+/// GitHub's answers for acme/web's installation (7) and Ada's `role` on it.
+fn ada_maintains(role: &str) -> client::HttpFake {
     client::fake()
         .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
         .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
         .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
         .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": role }))
+}
+
+/// GitHub's answers for acme/web: the App installed (7), and Ada's role on it.
+fn github(role: &str) -> client::HttpFake {
+    ada_maintains(role)
         .with(
             "api.github.com/repositories/42",
             json!({ "id": 42, "full_name": "acme/web", "private": false, "license": { "spdx_id": "MIT" } }),
@@ -62,6 +67,22 @@ fn github(role: &str) -> client::HttpFake {
         // Linking by a typed URL finds the ID by name; the visibility and licence check asks by ID, so this answer
         // (private, no licence) must never decide it
         .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": true, "license": null }))
+}
+
+/// GitHub's answers for acme/web when GitHub says NOASSERTION: Ada an admin of it, its LICENSE file `licence`, and the
+/// repository public or `private`.
+fn licence_file_github(licence: &str, private: bool) -> client::HttpFake {
+    use base64::Engine;
+    let noassertion = json!({ "key": "other", "spdx_id": "NOASSERTION" });
+    let repo = json!({ "id": 42, "full_name": "acme/web", "private": private, "license": noassertion });
+    ada_maintains("admin")
+        .with(
+            "api.github.com/repositories/42/license",
+            json!({ "path": "LICENSE", "encoding": "base64",
+                    "content": base64::engine::general_purpose::STANDARD.encode(licence), "license": noassertion }),
+        )
+        .with("api.github.com/repositories/42", repo.clone())
+        .with("api.github.com/repos/acme/web", repo)
 }
 
 #[laravel::test(app = forges)]
@@ -87,34 +108,8 @@ async fn a_maintainer_links_a_github_repository(_app: Application) -> laravel::R
 /// and the project is open source.
 #[laravel::test(app = forges)]
 async fn a_licence_github_cant_name_is_read_from_the_file(_app: Application) -> laravel::Result<()> {
-    use base64::Engine;
     let (ada, web) = ada_and_web().await?;
-    let pdfmake = include_str!("../src/forge/licences/pdfmake-LICENSE");
-    let _github = client::fake()
-        .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
-        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
-        .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
-        .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": "admin" }))
-        .with(
-            "api.github.com/repositories/42/license",
-            json!({
-                "path": "LICENSE",
-                "encoding": "base64",
-                "content": base64::engine::general_purpose::STANDARD.encode(pdfmake),
-                "license": { "key": "other", "spdx_id": "NOASSERTION" }
-            }),
-        )
-        .with(
-            "api.github.com/repositories/42",
-            json!({
-                "id": 42,
-                "full_name": "acme/web",
-                "private": false,
-                "license": { "key": "other", "spdx_id": "NOASSERTION" }
-            }),
-        )
-        .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": true, "license": null }));
+    let _github = licence_file_github(include_str!("../src/forge/licences/pdfmake-LICENSE"), false);
     let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
     assert!(linked.repository_public);
     assert!(linked.open_source, "{:?}", linked.open_source_note);
@@ -130,12 +125,7 @@ async fn a_licence_its_package_manifest_names_counts(_app: Application) -> larav
     let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
     let (ada, web) = ada_and_web().await?;
     let noassertion = json!({ "key": "other", "spdx_id": "NOASSERTION" });
-    let _github = client::fake()
-        .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
-        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
-        .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
-        .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": "admin" }))
+    let _github = ada_maintains("admin")
         .with(
             "api.github.com/repositories/42/license",
             json!({
@@ -176,12 +166,7 @@ async fn an_spdx_summary_counts_with_its_licences_texts_in_the_tree(_app: Applic
     let (ada, web) = ada_and_web().await?;
     let noassertion = json!({ "key": "other", "spdx_id": "NOASSERTION" });
     let meta_inf = "openpdf-core/src/main/resources/META-INF";
-    let github = client::fake()
-        .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
-        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
-        .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
-        .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": "admin" }))
+    let github = ada_maintains("admin")
         .with(
             "api.github.com/repositories/42/license",
             json!({
@@ -373,5 +358,44 @@ async fn linking_the_same_repository_again_checks_it_again(_app: Application) ->
         .await?;
     assert!(same_link(&Project::find_or_fail(id).await?, "https://gitlab.com/acme/web").await?);
     assert_eq!(jobs.pushed::<RefreshOpenSource>().len(), 1);
+    Ok(())
+}
+
+/// zint's LICENSE is prose: BSD for the library and GPL for the frontends, changed "under the following conditions"
+/// (keep the names; British English in the manual). It isn't a licence word for word, and the check never reads free
+/// sentences as a licence. Staff read it and grant it: it counts while the repository is public, checks keep it, and a
+/// private repository still ends it.
+#[laravel::test(app = forges)]
+async fn a_staff_grant_counts_a_licence_written_as_prose(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let zint = include_str!("../src/forge/licences/zint-LICENSE");
+    let public = licence_file_github(zint, false);
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert!(
+        linked.repository_public && !linked.open_source,
+        "prose isn't read as a licence: {:?}",
+        linked.open_source_note
+    );
+
+    let reason = "library BSD-3-Clause (in every backend source), frontends GPL-3.0-or-later";
+    app::forge::open_source_grant::set(linked.id, Some(reason), None).await?;
+    let granted = Project::find_or_fail(linked.id).await?;
+    assert!(granted.open_source, "{:?}", granted.open_source_note);
+    assert_eq!(
+        granted.open_source_note.as_deref(),
+        Some(format!("Public, counted as open source by VisualCI staff: {reason}").as_str())
+    );
+
+    // The daily check reads the file again, and keeps the grant
+    let github_app = laravel::config().get::<app::config::GithubApp>().cloned().expect("the GitHub App");
+    app::forge::open_source::refresh(&github_app, linked.id).await?;
+    assert!(Project::find_or_fail(linked.id).await?.open_source, "a check keeps the grant");
+    drop(public);
+
+    // A private repository never counts
+    let _private = licence_file_github(zint, true);
+    app::forge::open_source::refresh(&github_app, linked.id).await?;
+    let private = Project::find_or_fail(linked.id).await?;
+    assert!(!private.open_source && !private.repository_public, "{:?}", private.open_source_note);
     Ok(())
 }

@@ -9,7 +9,7 @@
 //!   waitlist, and the regular server's build and snapshot tools for any organization (staff act as an admin of every
 //!   organization here, [`crate::auth::Via::Admin`]).
 //! - A few writes, each with a required `reason`: set an organization's plan, mark feedback handled, re-run a stuck
-//!   build, retry or dismiss a failed email, withdraw a project's open source pool, raise an organization's monthly
+//!   build, retry or dismiss a failed email, withdraw a project's open source pool or grant it (`set_open_source_granted`), raise an organization's monthly
 //!   credits, until a date or with no end date (`set_credit_override`), restore a deleted project before its purge (`restore_project`).
 //!   Nothing deletes data or moves money.
 //! - Every call writes a row to `admin_audit`: the user, the OAuth app and agent, the tool, its arguments, the reason
@@ -166,6 +166,16 @@ pub struct OpenSourceWithdrawnArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct OpenSourceGrantedArgs {
+    /// The project, as `org/project`.
+    pub project: String,
+    /// true counts it as open source while its repository is public; false takes the grant back (checked again).
+    pub granted: bool,
+    /// Why: the licence as a person read it. Shown on the project.
+    pub reason: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct RestoreProjectArgs {
     /// The deleted project, as `org/project`.
     pub project: String,
@@ -228,6 +238,20 @@ impl Default for VisualCiAdmin {
 /// The refusal for a write without a real reason, if it has none.
 fn no_reason(reason: &str) -> Option<CallToolResult> {
     (reason.trim().chars().count() < 5).then(|| tool_error("give a reason (a short sentence), for the audit log"))
+}
+
+/// The project a write names (`org/project`), or the refusal: no real reason, a malformed name, or no such project.
+async fn project_for_write(name: &str, reason: &str) -> Result<Result<Project, CallToolResult>, ErrorData> {
+    if let Some(e) = no_reason(reason) {
+        return Ok(Err(e));
+    }
+    let Some((org, slug)) = name.split_once('/') else {
+        return Ok(Err(tool_error("name the project as org/project")));
+    };
+    Ok(crate::http::api::project_by_slugs(org, slug)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| tool_error(format!("no project {name}"))))
 }
 
 /// The staff member calling (the handler only lets staff in).
@@ -515,14 +539,9 @@ impl VisualCiAdmin {
         &self,
         Parameters(a): Parameters<OpenSourceWithdrawnArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        if let Some(e) = no_reason(&a.reason) {
-            return Ok(e);
-        }
-        let Some((org, slug)) = a.project.split_once('/') else {
-            return Ok(tool_error("name the project as org/project"));
-        };
-        let Some(project) = crate::http::api::project_by_slugs(org, slug).await.map_err(internal)? else {
-            return Ok(tool_error(format!("no project {}", a.project)));
+        let project = match project_for_write(&a.project, &a.reason).await? {
+            Ok(project) => project,
+            Err(refused) => return Ok(refused),
         };
         let (id, withdrawn) = (project.id, a.withdrawn);
         db::query!("UPDATE projects SET open_source_withdrawn = {withdrawn}, updated_at = now() WHERE id = {id}")
@@ -533,6 +552,33 @@ impl VisualCiAdmin {
         Ok(structured(json!({
             "project": a.project, "withdrawn": project.open_source_withdrawn,
             "draws_from_pool": crate::domain::credits::counts_as_open_source(&project),
+        })))
+    }
+
+    #[tool(
+        description = "Count a project as open source when its licence file is one the check can't read word for word, but a person has read it and found only OSI licences (granted: true), or take that back. It counts while its repository is public; checks don't undo it, and set_open_source_withdrawn still wins. Records who granted it. Needs a reason, shown on the project.",
+        annotations(
+            title = "Grant open source",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn set_open_source_granted(
+        &self,
+        Parameters(a): Parameters<OpenSourceGrantedArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = match project_for_write(&a.project, &a.reason).await? {
+            Ok(project) => project,
+            Err(refused) => return Ok(refused),
+        };
+        let reason = a.granted.then_some(a.reason.as_str());
+        crate::forge::open_source_grant::set(project.id, reason, staff_user(&rc)).await.map_err(internal)?;
+        let project = Project::find_or_fail(project.id).await.map_err(internal)?;
+        Ok(structured(json!({
+            "project": a.project, "granted": project.open_source_granted_reason, "open_source": project.open_source,
+            "note": project.open_source_note, "draws_from_pool": crate::domain::credits::counts_as_open_source(&project),
         })))
     }
 
