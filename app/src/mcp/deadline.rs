@@ -18,9 +18,9 @@ pub const TOOL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(25
 /// [`TOOL_DEADLINE`] with room for the work around the wait.
 pub const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// When an MCP request reached [`handle`] (or the admin endpoint's), before rmcp read its body: the tool deadline
-/// counts from here, so a large upload's transfer time comes out of it rather than pushing the request past the 30
-/// second limit.
+/// When an MCP request reached [`handle`](super::handle) (or the admin endpoint's), before rmcp read its body: the
+/// tool deadline counts from here, so a large upload's transfer time comes out of it rather than pushing the request
+/// past the 30 second limit.
 #[derive(Clone, Copy, Debug)]
 pub struct Started(pub std::time::Instant);
 
