@@ -21,8 +21,10 @@ pub fn queued_pr(branch: &str) -> Option<i32> {
 }
 
 /// The branches whose approvals a build carries: its own, and for a merge queue build each queued pull request's head
-/// branch, its own and the earlier entries' of its group (found through its parent commits' merge queue builds, up to
-/// GitHub's 100 entries).
+/// branch and the earlier entries' queue branches of its group. The earlier entries are found one at a time through
+/// each entry's direct parent commit, up to GitHub's 100 entries, and the walk stops at the group's base: a commit with
+/// no queue build, or an entry that has already merged (main sits at the previous group's last commit, and that group's
+/// pull requests are no part of this one).
 ///
 /// # Errors
 /// On a database error.
@@ -30,15 +32,14 @@ pub async fn source_branches(build: &Build) -> laravel::Result<Vec<String>> {
     let mut branches = vec![build.branch.clone()];
     let Some(first) = queued_pr(&build.branch) else { return Ok(branches) };
     let project_id = build.project_id;
-    let (mut prs, mut parents) = (vec![first], build.parent_commits.0.clone());
+    let mut prs = vec![first];
+    let mut parent = build.parent_commits.0.first().cloned();
     for _ in 0..100 {
-        if parents.is_empty() {
-            break;
-        }
+        let Some(commit) = parent.take() else { break };
         let earlier = Build::query()
             .filter(
                 Build::project_id.eq(project_id)
-                    & Build::commit_sha.is_in(parents.clone())
+                    & Build::commit_sha.eq(commit.clone())
                     & Build::branch.starts_with("gh-readonly-queue/"),
             )
             .order_by(Build::id.desc())
@@ -46,21 +47,46 @@ pub async fn source_branches(build: &Build) -> laravel::Result<Vec<String>> {
             .await?;
         let Some(earlier) = earlier else { break };
         let Some(pr) = queued_pr(&earlier.branch).filter(|pr| !prs.contains(pr)) else { break };
+        if merged(project_id, &commit, pr).await? {
+            break;
+        }
         prs.push(pr);
-        parents = earlier.parent_commits.0;
+        if !branches.contains(&earlier.branch) {
+            branches.push(earlier.branch.clone());
+        }
+        parent = earlier.parent_commits.0.first().cloned();
     }
     for pr in prs {
-        let head: Option<String> = db::query!(
-            "SELECT branch FROM builds WHERE project_id = {project_id} AND pr_number = {pr} AND mode = 'ci' \
-               AND branch NOT LIKE 'gh-readonly-queue/%' ORDER BY id DESC LIMIT 1"
-        )
-        .scalar()
-        .await?;
-        if let Some(head) = head.filter(|h| !branches.contains(h)) {
+        if let Some(head) = head_branch(project_id, pr).await?.filter(|h| !branches.contains(h)) {
             branches.push(head);
         }
     }
     Ok(branches)
+}
+
+/// A pull request's head branch, from its newest CI build.
+async fn head_branch(project_id: i64, pr: i32) -> laravel::Result<Option<String>> {
+    db::query!(
+        "SELECT branch FROM builds WHERE project_id = {project_id} AND pr_number = {pr} AND mode = 'ci' \
+           AND branch NOT LIKE 'gh-readonly-queue/%' ORDER BY id DESC LIMIT 1"
+    )
+    .scalar()
+    .await
+}
+
+/// Whether a queue entry has already reached its base branch: a merge recorded at its commit or for its pull request's
+/// head branch, or a build of the base branch (not a queue's) at its commit.
+async fn merged(project_id: i64, commit: &str, pr: i32) -> laravel::Result<bool> {
+    let head = head_branch(project_id, pr).await?.unwrap_or_default();
+    let found: Option<i32> = db::query!(
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM merges WHERE project_id = {project_id} \
+             AND (merge_commit = {commit} OR head_branch = {head})) \
+           OR EXISTS (SELECT 1 FROM builds WHERE project_id = {project_id} AND commit_sha = {commit} \
+             AND mode = 'ci' AND pr_number IS NULL AND branch NOT LIKE 'gh-readonly-queue/%')"
+    )
+    .scalar()
+    .await?;
+    Ok(found.is_some())
 }
 
 #[cfg(test)]

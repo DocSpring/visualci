@@ -110,3 +110,38 @@ async fn earlier_entries(app: Application) -> laravel::Result<()> {
     assert_eq!(q2.review_state, "approved");
     Ok(())
 }
+
+/// A group that has merged is no part of the next one: main sits at its last commit, and the next group's walk back
+/// through parent commits stops there, so pull request 5's approval doesn't carry into pull request 7's entry.
+#[laravel::test]
+async fn a_merge_queue_build_stops_at_a_merged_group(app: Application) -> laravel::Result<()> {
+    Box::pin(merged_group(app)).await
+}
+
+async fn merged_group(app: Application) -> laravel::Result<()> {
+    let w = two_approved_prs(&app).await?;
+    let files = [("web/home", RED), ("web/a", GREEN)];
+    Box::pin(w.start(&app, "q1", &queue(5), None, &["m1", "m0"], &files, json!({}))).await;
+    app::domain::baselines::record_merge(w.project.id, "feat-a", "main", "q1", Some("a1")).await?;
+    let q2 = w.build(&app, "q2", &queue(7), &["q1", "m1", "m0"], &files).await;
+    assert_eq!(snapshot(&q2, "web/a").await?.review, None, "pull request 5 merged in an earlier group");
+    assert_eq!(q2.review_state, "pending");
+    Ok(())
+}
+
+/// A change rejected in the queue stays rejected: the queue's next build of it doesn't carry the pull request's
+/// approval over the rejection.
+#[laravel::test]
+async fn a_rejection_in_the_merge_queue_blocks_the_carry(app: Application) -> laravel::Result<()> {
+    Box::pin(rejected_in_queue(app)).await
+}
+
+async fn rejected_in_queue(app: Application) -> laravel::Result<()> {
+    let w = two_approved_prs(&app).await?;
+    let files = [("web/home", RED), ("web/a", GREEN)];
+    let q1 = w.build(&app, "q1", &queue(5), &["m1", "m0"], &files).await;
+    review_as(q1, None, "reject", &["web/a"]).await?;
+    let again = w.build(&app, "q1b", &queue(5), &["m1", "m0"], &files).await;
+    assert_eq!(snapshot(&again, "web/a").await?.review, None);
+    Ok(())
+}

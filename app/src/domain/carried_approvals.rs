@@ -58,6 +58,8 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     // A merge queue build carries its queued pull requests' approvals too (`merge_queue`)
     let branches = super::merge_queue::source_branches(build).await?;
     let config = carry_config(build, &branches).await?;
+    // A rejection on any of them blocks the carry
+    let rejecting = branches.clone();
     let rows = db::query!(
         "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, s.name, s.platform, bl.approved_by, bl.review_id \
          FROM snapshots s \
@@ -89,7 +91,7 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
              SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
                JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
                  AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
-             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b2.branch \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch IN ({...rejecting}) \
                AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
                AND s3.name = s.name AND s3.platform = s.platform AND s3.source_fingerprint = s.source_fingerprint \
                AND s3.review = 'rejected' AND r3.created_at > bl.created_at) \
