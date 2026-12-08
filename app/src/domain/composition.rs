@@ -2,12 +2,15 @@
 //! shows a change none of them approved as it is: each approved its own part, over a base without the others'. The
 //! queue build waits for a human, and the queue stalls (group builds #3297 and #3313-3316, 26 changes each, 8 Dec 2026).
 //!
-//! Such a snapshot settles when its change is exactly the sum of approved parts: every changed region of every changed
-//! page is a region one of the group's pull requests (or an earlier entry of its group) changed and approved, with the
-//! same old pixels and the same new pixels, and no two pull requests' changed regions on a page overlap. The old pixels
-//! matter: when the base branch changed a region since a pull request's build, the region's old pixels differ, and it
-//! waits. A region nobody approved, a page added or removed, any overlap, or an approval withdrawn, rejected or made by
-//! someone who may no longer approve: it waits for a human.
+//! Such a snapshot settles when its change is exactly the sum of approved parts. Each of the group's pull requests (or
+//! earlier entries of its group) whose newest approval changed that snapshot has its approved change in the queue
+//! build whole: every region it changed is a changed region here, with the same old pixels and the same new pixels.
+//! Together they hold every changed region of every changed page, and no two pull requests' changed regions on a page
+//! overlap. The old pixels matter: when the base branch changed a region since a pull request's build, the region's old
+//! pixels differ, and it waits. A region nobody approved, an approved change left out or half applied (a conflict the
+//! queue build is there to catch), a page added or removed, any overlap, a page with as many regions as a diff keeps
+//! (some may have been dropped), or an approval withdrawn, rejected or made by someone who may no longer approve: it
+//! waits for a human. A change an earlier entry settled by composition is never a part itself: its own parts are.
 //!
 //! [`mark`] finds them while the build compares (it reads images); [`apply`] approves them in the conclusion's
 //! transaction, checking again that each approval still stands. A settled snapshot is approved with a `carried`
@@ -52,62 +55,61 @@ fn clash(a: &Part, b: &Part) -> bool {
         })
 }
 
-/// Which part covers each changed region of `ours`, or `None` when a region has none.
-async fn assign(images: &mut Images<'_>, ours: &[PageChange], parts: &[Part]) -> Option<Vec<usize>> {
-    // The parts that hold the most of our regions first: one pull request's change that covers it all comes before
-    // a split between several
-    let held = |part: &Part| {
-        ours.iter()
-            .map(|page| {
-                let theirs = part.pages.iter().find(|p| p.position == page.position);
-                page.regions.iter().filter(|r| theirs.is_some_and(|t| t.regions.contains(r))).count()
-            })
-            .sum::<usize>()
-    };
-    let mut order: Vec<usize> = (0..parts.len()).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(held(&parts[i])));
-    let mut used = Vec::new();
-    for page in ours {
-        if page.regions.is_empty() {
-            return None;
+/// `visualci_core::diff` keeps a page's 200 largest regions and drops the rest: a list that long may be missing
+/// changes, so it proves nothing.
+const MAX_REGIONS: usize = 200;
+
+/// Whether every region of every page `part` changed is a changed region of `ours` with the same old and new pixels:
+/// the part's change is in the queue build whole.
+async fn whole(images: &mut Images<'_>, ours: &[PageChange], part: &Part) -> bool {
+    if part.pages.is_empty() {
+        return false;
+    }
+    for theirs in &part.pages {
+        let Some(page) = ours.iter().find(|p| p.position == theirs.position) else { return false };
+        if (page.width, page.height) != (theirs.width, theirs.height)
+            || theirs.regions.is_empty()
+            || theirs.regions.len() >= MAX_REGIONS
+            || !theirs.regions.iter().all(|r| page.regions.contains(r))
+            || !same_pixels(images, page, theirs, &theirs.regions).await
+        {
+            return false;
         }
-        let mut left: Vec<Region> = page.regions.clone();
-        for &i in &order {
-            let part = &parts[i];
-            let Some(theirs) = part.pages.iter().find(|p| p.position == page.position) else { continue };
-            if (theirs.width, theirs.height) != (page.width, page.height) {
-                continue;
-            }
-            let inside: Vec<Region> = left.iter().filter(|r| theirs.regions.contains(r)).cloned().collect();
-            if inside.is_empty() {
-                continue;
-            }
-            // All at once first, then one at a time when one of them differs
-            let covered = if same_pixels(images, page, theirs, &inside).await {
-                inside
-            } else {
-                let mut one_by_one = Vec::new();
-                for r in inside {
-                    if same_pixels(images, page, theirs, std::slice::from_ref(&r)).await {
-                        one_by_one.push(r);
-                    }
-                }
-                one_by_one
-            };
-            if !covered.is_empty() {
-                left.retain(|r| !covered.contains(r));
-                used.push(i);
-            }
-            if left.is_empty() {
+    }
+    true
+}
+
+/// The parts the queue build's change is exactly the sum of, one per pull request, or `None`: each pull request with
+/// an approved change of this snapshot in the group has one of its parts in whole (a change left out or half applied
+/// is a conflict a person looks at), together they hold every changed region of every page, and no two pull requests'
+/// regions overlap.
+async fn compose<'p>(images: &mut Images<'_>, ours: &[PageChange], parts: &'p [Part]) -> Option<Vec<&'p Part>> {
+    if ours.iter().any(|p| p.regions.is_empty() || p.regions.len() >= MAX_REGIONS) {
+        return None;
+    }
+    let mut prs: Vec<i32> = parts.iter().map(|p| p.pr).collect();
+    prs.sort_unstable();
+    prs.dedup();
+    let mut used = Vec::new();
+    for pr in prs {
+        let mut found = None;
+        for part in parts.iter().filter(|p| p.pr == pr) {
+            if whole(images, ours, part).await {
+                found = Some(part);
                 break;
             }
         }
-        if !left.is_empty() {
-            return None;
-        }
+        used.push(found?);
     }
-    used.sort_unstable();
-    used.dedup();
+    let held = |page: &PageChange, r: &Region| {
+        used.iter().any(|p| p.pages.iter().any(|t| t.position == page.position && t.regions.contains(r)))
+    };
+    if !ours.iter().all(|page| page.regions.iter().all(|r| held(page, r))) {
+        return None;
+    }
+    if used.iter().any(|a| used.iter().any(|b| clash(a, b))) {
+        return None;
+    }
     Some(used)
 }
 
@@ -120,6 +122,14 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     if build.mode != "ci" || queued_pr(&build.branch).is_none() {
         return Ok(0);
     }
+    // A run killed part-way runs again from the start: what an earlier run marked is found again or not at all
+    let id = build.id;
+    db::query!(
+        "UPDATE snapshots SET meta = meta - {FROM}::TEXT - {PRS}::TEXT WHERE build_id = {id} AND review IS NULL \
+           AND jsonb_exists(meta, {FROM}::TEXT)"
+    )
+    .update()
+    .await?;
     let changed: Vec<Snapshot> = Snapshot::query()
         .filter(
             Snapshot::build_id.eq(build.id)
@@ -144,7 +154,8 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     // Each branch's newest approval of each snapshot: an older one no longer stands
     let rows = db::query!(
         "SELECT DISTINCT ON (bl.branch, bl.name, bl.platform, bl.environment) bl.id, bl.branch, bl.name, bl.platform, \
-           bl.environment, bl.approval, bl.snapshot_id, s.state, b.pr_number \
+           bl.environment, bl.approval, bl.snapshot_id, s.state, b.pr_number, \
+           COALESCE(jsonb_exists(s.meta, {PRS}::TEXT), false) AS composed \
          FROM baselines bl JOIN builds b ON b.id = bl.build_id LEFT JOIN snapshots s ON s.id = bl.snapshot_id \
          WHERE bl.project_id = {project_id} AND bl.build_name = {build_name} AND bl.mode = 'ci' \
            AND bl.branch IN ({...branches}) AND bl.name IN ({...names}) \
@@ -159,6 +170,10 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
             r.try_get::<Option<i64>>("snapshot_id")?,
             matches!(approval.as_str(), "review" | "carried") && state.as_deref() == Some("changed"),
         ) else {
+            continue;
+        };
+        // An earlier entry's change settled by composition is no part: its own parts are, each checked again
+        if r.try_get::<bool>("composed")? {
             continue;
         };
         let branch: String = r.try_get("branch")?;
@@ -183,19 +198,15 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         for &&(_, pr, baseline_id, snapshot_id) in &mine {
             parts.push(Part { pr, baseline_id, pages: page_changes(snapshot_id).await? });
         }
-        let Some(used) = assign(&mut images, &ours, &parts).await else { continue };
-        let used: Vec<&Part> = used.iter().map(|&i| &parts[i]).collect();
-        if used.iter().any(|a| used.iter().any(|b| clash(a, b))) {
-            continue;
-        }
+        let Some(used) = compose(&mut images, &ours, &parts).await else { continue };
         let from: Vec<i64> = used.iter().map(|p| p.baseline_id).collect();
         let mut prs: Vec<i32> = used.iter().map(|p| p.pr).collect();
         prs.sort_unstable();
         prs.dedup();
-        let (id, from, prs) = (s.id, serde_json::json!(from), serde_json::json!(prs));
+        let (sid, from, prs) = (s.id, serde_json::json!(from), serde_json::json!(prs));
         db::query!(
             "UPDATE snapshots SET meta = meta || jsonb_build_object({FROM}::TEXT, {from}::JSONB, {PRS}::TEXT, \
-               {prs}::JSONB), updated_at = now() WHERE id = {id}"
+               {prs}::JSONB), updated_at = now() WHERE id = {sid}"
         )
         .update()
         .await?;

@@ -78,9 +78,15 @@ async fn waits(app: Application) -> laravel::Result<()> {
     assert_eq!(q.review_state, "pending", "a region nobody approved");
     assert!(app::domain::composition::of_snapshot(&snapshot(&q, "web/home").await?).is_none());
 
-    // Overlap: 5 made the middle box yellow and 6 made it cyan; the group shows 5's yellow, as 5 approved it, beside
-    // 6's green box. Each region is an approved one, but 6's cyan was lost on the way: a person looks
-    let (w, _) = approved(&app, 1 | 4, 2 | 8).await?;
+    // Half applied: 5 approved a blue box and a yellow one; the group shows only the blue one, beside 6's green box.
+    // Every region shown is approved, but 5's change didn't land whole: a conflict, for a person
+    let (w, _) = approved(&app, 1 | 4, 2).await?;
+    let q = group(&w, &app, &["m1", "m0"], 1 | 2).await;
+    assert_eq!(q.review_state, "pending", "half of 5's change");
+
+    // Overlap: 5 and 6 both turned the middle box yellow; each is whole in the group, but two pull requests changed the
+    // same place
+    let (w, _) = approved(&app, 1 | 4, 4 | 2).await?;
     let q = group(&w, &app, &["m1", "m0"], 1 | 4 | 2).await;
     assert_eq!(q.review_state, "pending", "two pull requests changed the middle box");
     Ok(())
@@ -99,11 +105,11 @@ async fn base_changed(app: Application) -> laravel::Result<()> {
     let q = group(&w, &app, &["m2", "m1", "m0"], 1 | 2).await;
     assert_eq!(q.review_state, "pending");
 
-    // A region main didn't touch still settles: main's red box goes, and the group shows 6's green box alone over it
+    // A change main made elsewhere is in the base: main adds a purple box, and the group's two boxes still settle
     let (w, ada) = approved(&app, 1, 2).await?;
     let main = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", boxes(32))]).await;
     review_as(main, Some(ada.id), "approve", &[]).await?;
-    let q = group(&w, &app, &["m2", "m1", "m0"], 2 | 32).await;
-    assert_eq!(q.review_state, "approved", "main's purple box is in the base, 6's green box is 6's");
+    let q = group(&w, &app, &["m2", "m1", "m0"], 1 | 2 | 32).await;
+    assert_eq!(q.review_state, "approved", "main's purple box is in the base; the blue and green ones are 5's and 6's");
     Ok(())
 }
