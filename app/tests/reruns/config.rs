@@ -97,5 +97,18 @@ async fn config_only(app: Application) -> laravel::Result<()> {
     skip_with(&app, &token, &strict("s2", "w8"), json!({ "config": { "threshold": { "**": 0 } } })).await;
     assert_eq!(build(8).await?.covered_by_build_id, None);
     assert!(states(8).await?.contains(&("invoice.png".to_string(), "changed".to_string())), "{:?}", states(8).await?);
+
+    // Only the settings that compare count: #9 waits for review, then #10 skips with a file that adds a gallery and
+    // keeps #9's threshold, so nothing compares differently and it follows #9.
+    let gallery = |commit, nonce| Run { name: "pdf", commit, branch: "gallery", nonce };
+    let exact = json!({ "config": { "threshold": { "**": 0 } } });
+    let id = send_with(&app, &token, &gallery("g1", "w9"), &[("invoice.png", NEAR_RED)], exact).await;
+    assert_eq!(finalize(&app, &token, &id, false).await["review_state"], "pending");
+    let published = json!({ "config": {
+        "threshold": { "**": 0 }, "gallery": { "groups": [{ "name": "Web", "include": ["**"] }] }
+    } });
+    let follows = skip_with(&app, &token, &gallery("g2", "w10"), published).await;
+    assert!(warnings(&follows).contains(&behind_warning(9)), "{follows}");
+    assert_eq!(build(10).await?.covered_by_build_id, Some(build(9).await?.id));
     Ok(())
 }
