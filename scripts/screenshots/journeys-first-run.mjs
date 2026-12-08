@@ -5,6 +5,7 @@
 //     CI, two CI builds (the default branch's, then a pull request's change), then the review in the browser.
 //   - first-run-through-a-coding-agent: an agent connects over MCP, sends the person to install the App, then sets up
 //     CI and reviews the change itself, over MCP.
+import { createHash } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { deflateSync, crc32 } from 'node:zlib'
 import { request } from 'playwright'
@@ -53,7 +54,8 @@ function png(color, at) {
 const BEFORE = png([37, 99, 235], [8, 8])
 const AFTER = png([37, 99, 235], [24, 16])
 
-const sha = () => [...crypto.getRandomValues(new Uint8Array(20))].map((b) => b.toString(16).padStart(2, '0')).join('')
+// A commit's SHA from its label: the same every run, so the build page's short SHA doesn't change the screenshot
+const sha = (label) => createHash('sha1').update(label).digest('hex')
 
 /** One path's counts: the person's steps and the agent's calls, each with what it was. */
 function counter(name) {
@@ -92,12 +94,12 @@ async function twoBuilds({ api, token, project, defaultBranch, count }) {
     if (count) count.waits++
     return finished(api, token, build.number, project)
   }
-  const main = sha()
+  const main = sha('main')
   const base = await send({ commit: main, branch: defaultBranch }, BEFORE)
   expect(base.state === 'completed', `the default branch's first build ended ${base.state}: ${base.error ?? ''}`)
   expect(base.review_state !== 'pending', `the default branch's first build waits for review (${base.review_state}): nothing to compare it with`)
   const change = await send(
-    { commit: sha(), branch: 'first-change', pr_number: 1, base_branch: defaultBranch, parent_commits: [main] },
+    { commit: sha('first-change'), branch: 'first-change', pr_number: 1, base_branch: defaultBranch, parent_commits: [main] },
     AFTER,
   )
   expect(change.state === 'completed', `the pull request's build ended ${change.state}: ${change.error ?? ''}`)
@@ -161,7 +163,8 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
     count.step('click "Create a token"')
     const token = (await page.locator('.token-once code').innerText()).trim()
     expect(token.startsWith('vci_'), `the token shown isn't a project token: ${token.slice(0, 4)}`)
-    await shot('token')
+    // The token differs every run: masked, so the shot shows the page around it
+    await shot('token', { mask: [page.locator('.token-once code')] })
     count.step('copy the token')
     count.step('on GitHub, save it as the repository secret VISUALCI_TOKEN')
     count.step('add the workflow from the snippet to the default branch and push')

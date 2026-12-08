@@ -48,7 +48,8 @@ async function journey(name, steps) {
   // `{ fullPage: false }` for a modal: a full-page shot puts the fixed overlay and sticky header halfway down.
   // A shot is named by its step alone, never by a running number, so adding a step renames no other shot (5 Dec 2026:
   // #275 added two shots and every later one in its journey changed name); a step's name is used once per journey.
-  const shot = async (step, { syncing = false, fullPage = true } = {}) => {
+  // `mask`: locators painted over as solid boxes, for a value that differs every run (a token shown once).
+  const shot = async (step, { syncing = false, fullPage = true, mask = [] } = {}) => {
     if (taken.has(step)) throw new Error(`${name} shoots "${step}" twice: give each step its own name`)
     taken.add(step)
     await page.waitForLoadState('networkidle').catch(() => {})
@@ -58,7 +59,7 @@ async function journey(name, steps) {
     // Two frames, so a re-render the last request caused (a refetch after a finished import) has painted
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {})
     await mkdir(`${out}/${name}`, { recursive: true })
-    await page.screenshot({ path: `${out}/${name}/${step}.png`, fullPage })
+    await page.screenshot({ path: `${out}/${name}/${step}.png`, fullPage, mask })
   }
   try {
     await steps({ page, context, shot })

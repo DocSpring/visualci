@@ -894,6 +894,9 @@ pub async fn handle(request: axum::extract::Request) -> Response {
         Some(t) => match Principal::from_oauth(t, &resource, ADMIN_SCOPE).await {
             Ok(Ok((user, client_id))) if user.staff => {
                 let mut request = request;
+                if let Some(name) = super::client_name(&client_id).await {
+                    request.extensions_mut().insert(super::ClientName(name));
+                }
                 request
                     .extensions_mut()
                     .insert(Principal::User { user: Box::new(user), via: Via::Admin { client_id } });

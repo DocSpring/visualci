@@ -882,6 +882,24 @@ fn refusal(e: laravel::Error) -> Result<String, ErrorData> {
 #[derive(Clone, Debug)]
 pub struct ClientName(pub String);
 
+/// An OAuth client's name, for "Approved by Claude Code for Ada": VisualCI's own name for an app it knows, else the
+/// name the client registered with. None when it has none or the store can't be read: reviews then name its
+/// `client_id`.
+pub(crate) async fn client_name(client_id: &str) -> Option<String> {
+    use oauth_provider::Storage as _;
+    let oauth = laravel::container::resolve::<oauth_provider_laravel::OAuth>().await.ok()?;
+    if let Some(known) = oauth.config().known(client_id) {
+        return Some(known.name.clone());
+    }
+    match oauth.provider().storage().client(client_id).await {
+        Ok(client) => client.map(|c| c.name.trim().to_string()).filter(|n| !n.is_empty()),
+        Err(e) => {
+            tracing::warn!(error = %e, "reading an OAuth client's name");
+            None
+        }
+    }
+}
+
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for VisualCi {
     async fn call_tool(
@@ -1145,6 +1163,11 @@ pub async fn handle(principal: Result<Principal, laravel::Error>, request: axum:
         },
     };
     let mut request = request;
+    if let Principal::User { via: crate::auth::Via::OAuth { client_id }, .. } = &principal
+        && let Some(name) = client_name(client_id).await
+    {
+        request.extensions_mut().insert(ClientName(name));
+    }
     request.extensions_mut().insert(principal);
     request.extensions_mut().insert(began);
     context::carry(&mut request);

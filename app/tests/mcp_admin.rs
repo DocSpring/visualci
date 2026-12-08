@@ -162,6 +162,8 @@ async fn an_oauth_token_reaches_mcp_as_its_person(app: Application) -> laravel::
     who.assert_ok();
     let text = who.json().to_string();
     assert!(text.contains(&ada.email) && text.contains("\"oauth\""), "{text}");
+    // Its reviews name the app as it registered ("Ops agent for ada"), not its random client_id
+    assert!(text.contains("Ops agent"), "{text}");
     let oauth = laravel::container::resolve::<oauth_provider_laravel::OAuth>().await?;
     oauth.disconnect_all(&oauth_provider_laravel::subject(&ada)).await?;
     rpc(&app, "/mcp", &token, "tools/list", json!({}))
