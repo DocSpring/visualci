@@ -80,6 +80,10 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     .scalar()
     .await?
     .unwrap();
+    // Added to CI without a coding agent (nobody's view has none): the review is next, not the skipped agent step
+    let state = app::auth::setup::state(org, None).await?;
+    assert_eq!(state["steps"][1]["done"], false);
+    assert_eq!(state["next"], "review_changes", "{state}");
     db::query!(
         "INSERT INTO reviews (build_id, user_id, action, created_at, updated_at) \
          VALUES ({build}, {ada_id}, 'approve', now(), now())"

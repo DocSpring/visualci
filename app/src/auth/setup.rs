@@ -20,7 +20,7 @@ pub const STEPS: &[&str] = &["install_github_app", "connect_agent", "add_to_ci",
 
 /// The checklist for an organization as `user_pid` sees it (a connected agent is per person: an MCP connection, or a
 /// personal token that has been used; with no person, such as a project token, it isn't done): each step and whether
-/// it's done, the next one, whether it's complete (a build has been approved) and whether it shows: an admin's choice,
+/// it's done, the next one (after the furthest one done), whether it's complete (a build has been approved) and whether it shows: an admin's choice,
 /// else until it's complete. Callers
 /// check first that the person may see the organization: this reads it as asked.
 ///
@@ -51,7 +51,10 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
     for key in STEPS {
         steps.push((*key, row.try_get::<bool>(*key)?));
     }
-    let next = steps.iter().find(|(_, done)| !done).map(|(key, _)| *key);
+    // The first step left after the furthest one done: a step skipped on the way (no coding agent for someone who added
+    // VisualCI to CI themselves) stays offered, and never holds back the ones after it
+    let start = steps.iter().rposition(|(_, done)| *done).map_or(0, |i| i + 1);
+    let next = steps[start..].iter().find(|(_, done)| !done).map(|(key, _)| *key);
     let complete = steps.last().is_some_and(|(_, done)| *done);
     // The person's installations of the App (an offer to set one up that isn't yet), and what setting up this
     // organization's installations did (the repositories they couldn't add, and why)

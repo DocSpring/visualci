@@ -1,0 +1,1 @@
+If you add VisualCI to CI yourself, without a coding agent, the setup checklist now moves on to reviewing your first changes, with a link to the build waiting for you. Before, it stayed open on "Connect your coding agent", and the build's link was hidden in a step that didn't open.
