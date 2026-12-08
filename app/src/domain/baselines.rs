@@ -32,7 +32,9 @@ use super::snapshots::is_config_item;
 use crate::models::{Baseline, Build, Project, Snapshot};
 
 mod elsewhere;
+mod merges;
 pub use elsewhere::{ApprovedElsewhere, approved_elsewhere};
+use merges::{lapsed_approvals, merge_upto};
 
 /// A snapshot's baseline: the snapshot to compare with, and the approval row it came from (`None` when it came from the
 /// anchor build).
@@ -386,7 +388,7 @@ async fn resolve_inner(
             rank(old) < rank(new)
         }
     };
-    for row in rows {
+    for row in merges::standing(rows, &from_anchor, &rank, &nearness).await? {
         let key = (row.name.clone(), row.platform.clone(), row.environment.clone());
         if latest.get(&key).is_none_or(|existing| better(&row, existing)) {
             latest.insert(key, row);
@@ -538,23 +540,6 @@ pub async fn record_merge(
     copy_merged_approvals(project_id, head_branch, base_branch, merge_commit).await
 }
 
-/// The newest of a merged pull request's builds whose approvals count for its merge: its build at its head commit
-/// (else the newest made before the merge was first recorded). Approvals of later builds (the branch name reused) don't.
-async fn merge_upto(project_id: i64, head_branch: &str, merge_commit: &str) -> laravel::Result<i64> {
-    Ok(db::query!(
-        "SELECT COALESCE( \
-           (SELECT MAX(b.id) FROM builds b JOIN merges m ON m.project_id = b.project_id \
-              AND m.head_branch = b.branch AND m.merge_commit = {merge_commit} AND b.commit_sha = m.head_sha \
-            WHERE b.project_id = {project_id} AND b.branch = {head_branch}), \
-           (SELECT MAX(b.id) FROM builds b JOIN merges m ON m.project_id = b.project_id \
-              AND m.head_branch = b.branch AND m.merge_commit = {merge_commit} \
-            WHERE b.project_id = {project_id} AND b.branch = {head_branch} AND b.created_at <= m.created_at), 0)"
-    )
-    .scalar()
-    .await?
-    .unwrap_or(0))
-}
-
 /// Copy a merged pull request's CI approvals (of its builds up to [`merge_upto`]) to its base branch at the merge
 /// commit. Per snapshot, the approval of the newest build that approved it, and only when no newer build up to the
 /// head changed it again or has other content for it: approving an old build late (working through a queue of
@@ -628,25 +613,6 @@ async fn copy_merged_approvals(
     .insert()
     .await?;
     Ok(done.rows_affected())
-}
-
-/// The approvals on a branch (approver and review, as a JSON array of pairs) whose approver may no longer approve.
-async fn lapsed_approvals(project_id: i64, branch: &str) -> laravel::Result<serde_json::Value> {
-    let project = crate::models::Project::find_or_fail(project_id).await?;
-    let pairs = db::query!(
-        "SELECT DISTINCT approved_by, review_id FROM baselines \
-         WHERE project_id = {project_id} AND branch = {branch} AND mode = 'ci'"
-    )
-    .select()
-    .await?;
-    let mut lapsed = Vec::new();
-    for r in pairs {
-        let (by, review): (Option<i64>, Option<i64>) = (r.try_get("approved_by")?, r.try_get("review_id")?);
-        if !super::approvers::still_approves(&project, by, review).await? {
-            lapsed.push(serde_json::json!([by, review]));
-        }
-    }
-    Ok(serde_json::Value::Array(lapsed))
 }
 
 /// A CI build was approved after its pull request merged (its build at the head commit finished after the merge, say):
