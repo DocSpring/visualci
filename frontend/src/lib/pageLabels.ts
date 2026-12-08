@@ -29,7 +29,7 @@ export function pillLabel(p: PageRow) {
 }
 
 /** Changed pixels against a `max_changed` limit: "37 px of 200", or "0.29% of 0.5%". */
-export function toleranceAmount(pixels: number, fraction: number, limit: string) {
+function toleranceAmount(pixels: number, fraction: number, limit: string) {
   if (limit.endsWith('%')) return `${Number((fraction * 100).toPrecision(2))}% of ${limit}`
   return `${n(pixels)} px of ${n(Number.parseInt(limit, 10))}`
 }
