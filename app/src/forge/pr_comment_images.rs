@@ -12,6 +12,8 @@ pub(super) struct PageImages {
     pub boxed: Option<String>,
     pub closeup: Option<(String, String)>,
     pub moved: bool,
+    /// The whole image changed: `boxed` is the before and after side by side ([`super::comment_whole`]).
+    pub whole: bool,
     /// The rows of a page too tall to show whole that its boxed image shows ([`super::comment_images::Images::rows`]).
     pub rows: Option<[u32; 3]>,
 }
@@ -27,17 +29,17 @@ pub(super) async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::R
     let made: Option<Kept> = diff.comment_images.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
     // Those remembered by an earlier version are made again: it made fewer pages' images (a page past `MAX_PIXELS` had
     // none before sc-10986), and didn't keep the rows a tall page's image shows
-    if let Some(Kept { shas, moved, rows, .. }) = made.filter(|k| k.version >= KEPT_VERSION) {
+    if let Some(Kept { shas, moved, rows, whole, .. }) = made.filter(|k| k.version >= KEPT_VERSION) {
         // None to make: its overlay doesn't decode, or is too big and won't stream (its blobs never change)
         if shas.is_empty() {
             return Ok(PageImages::default());
         }
-        let shown = links(store, &shas, moved, rows).await?;
+        let shown = links(store, &shas, Shown { moved, rows, whole }).await?;
         if shown.boxed.is_some() {
             return Ok(shown);
         }
     }
-    let (shas, moved, rows, complete) = match make_images(store, page, &diff).await {
+    let (shas, shown, complete) = match make_images(store, page, &diff).await {
         Ok(Some(made)) => made,
         Ok(None) => return Ok(PageImages::default()),
         Err(e) => {
@@ -48,12 +50,22 @@ pub(super) async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::R
     // Kept only when every source was there: a store that failed to answer once mustn't leave the diff without its
     // close-ups for good
     if complete {
-        let kept = serde_json::json!({ "shas": shas, "moved": moved, "rows": rows, "version": KEPT_VERSION });
+        let Shown { moved, rows, whole } = shown;
+        let kept =
+            serde_json::json!({ "shas": shas, "moved": moved, "rows": rows, "whole": whole, "version": KEPT_VERSION });
         if let Err(e) = db::query!("UPDATE diffs SET comment_images = {kept} WHERE id = {diff_id}").update().await {
             tracing::warn!(diff_id, error = %e, "couldn't keep a comment's images");
         }
     }
-    links(store, &shas, moved, rows).await
+    links(store, &shas, shown).await
+}
+
+/// How a page's images show it: [`PageImages`]' `moved`, `rows` and `whole`.
+#[derive(Clone, Copy)]
+struct Shown {
+    moved: bool,
+    rows: Option<[u32; 3]>,
+    whole: bool,
 }
 
 /// `diffs.comment_images`.
@@ -63,33 +75,38 @@ struct Kept {
     moved: bool,
     #[serde(default)]
     rows: Option<[u32; 3]>,
+    #[serde(default)]
+    whole: bool,
     /// The [`KEPT_VERSION`] that made them (0 before there was one).
     #[serde(default)]
     version: u32,
 }
 
 /// Raised when [`super::comment_images::render`] makes images that an earlier version's don't match, so they're made
-/// again: 1 when a page too big to decode whole got its window and the rows a window shows were kept (sc-10986).
-const KEPT_VERSION: u32 = 1;
+/// again: 1 when a page too big to decode whole got its window and the rows a window shows were kept (sc-10986), 2 when
+/// a change to the whole image showed its before and after side by side (sc-11293).
+const KEPT_VERSION: u32 = 2;
 
-async fn links(store: &BlobStore, shas: &[String], moved: bool, rows: Option<[u32; 3]>) -> laravel::Result<PageImages> {
+async fn links(store: &BlobStore, shas: &[String], shown: Shown) -> laravel::Result<PageImages> {
     let boxed = embed(store, shas.first()).await?;
     let closeup = match (embed(store, shas.get(1)).await?, embed(store, shas.get(2)).await?) {
         (Some(before), Some(after)) => Some((before, after)),
         _ => None,
     };
-    Ok(PageImages { boxed, closeup, moved, rows })
+    let Shown { moved, rows, whole } = shown;
+    Ok(PageImages { boxed, closeup, moved, whole, rows })
 }
 
 /// Render and store a changed page's comment images: their SHA-256s (the boxed page, then the before and after
-/// close-ups when there are any), whether its content moved, the rows a tall page's image shows, and whether every
+/// close-ups when there are any), how they show it (content that moved, the rows a tall page's image shows, or the
+/// whole image changed, [`super::comment_whole`]), and whether every
 /// source image was there (the overlay, and the before and after the page has). `None` when the diff's result or every
 /// image is gone; no SHA-256s when the page can't have any ([`super::comment_images::render`]).
 async fn make_images(
     store: &BlobStore,
     page: &SnapshotPage,
     diff: &crate::models::Diff,
-) -> laravel::Result<Option<(Vec<String>, bool, Option<[u32; 3]>, bool)>> {
+) -> laravel::Result<Option<(Vec<String>, Shown, bool)>> {
     let Some(result) = crate::domain::diffs::result(diff) else { return Ok(None) };
     let fetch = |sha: Option<&String>| {
         let sha = sha.cloned();
@@ -115,7 +132,12 @@ async fn make_images(
     let rendered = tokio::task::spawn_blocking(move || {
         // It decodes the overlay whole: one whole-image decode at a time in the process (VISUALCI-PROD-SERVER-6).
         let _whole = visualci_core::image_hash::lock_whole_decodes();
-        super::comment_images::render(&shown, base.as_deref(), head.as_deref(), &regions)
+        // A change to the whole image shows its before and after side by side, with no boxes or close-up (sc-11293)
+        if let Some(pair) = super::comment_whole::render(base.as_deref(), head.as_deref(), &regions) {
+            return Some((pair, None, Shown { moved: false, rows: None, whole: true }));
+        }
+        let images = super::comment_images::render(&shown, base.as_deref(), head.as_deref(), &regions)?;
+        Some((images.boxed, images.closeup, Shown { moved: images.moved, rows: images.rows, whole: false }))
     })
     .await
     .map_err(|e| laravel::Error::msg(format!("rendering a comment's images stopped: {e}")))?;
@@ -126,14 +148,15 @@ async fn make_images(
             diff_id = diff.id,
             "a changed page without comment images: too big, or its overlay won't decode"
         );
-        return Ok(Some((Vec::new(), false, None, complete)));
+        return Ok(Some((Vec::new(), Shown { moved: false, rows: None, whole: false }, complete)));
     };
-    let mut shas = vec![crate::domain::blobs::put(store, rendered.boxed.0, rendered.boxed.1).await?.sha256];
-    if let Some((before, after)) = rendered.closeup {
+    let (boxed, closeup, shown) = rendered;
+    let mut shas = vec![crate::domain::blobs::put(store, boxed.0, boxed.1).await?.sha256];
+    if let Some((before, after)) = closeup {
         shas.push(crate::domain::blobs::put(store, before.0, before.1).await?.sha256);
         shas.push(crate::domain::blobs::put(store, after.0, after.1).await?.sha256);
     }
-    Ok(Some((shas, rendered.moved, rendered.rows, complete)))
+    Ok(Some((shas, shown, complete)))
 }
 
 /// A week-long URL for an image, unless retention has deleted it.
