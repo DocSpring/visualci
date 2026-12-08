@@ -89,6 +89,8 @@ Always the approved version on the default branch: what the next build there wou
           "bytes": 182344,
           "sha256": "9f2c…",
           "since": "2026-12-01T09:12:44+00:00",
+          "color": "#1e1f22",
+          "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
           "snapshot": "https://app.visualci.com/acme/web/builds/42/snapshots/0193…",
           "thumb": {
             "url": "https://app.visualci.com/g/acme/web/screenshots/home/1440-light.thumb.webp",
@@ -103,7 +105,11 @@ Always the approved version on the default branch: what the next build there wou
 }
 ```
 
-`since` is when that picture first appeared: a build that keeps it as it was doesn't move it. When the project's builds are public, `snapshot` is the page in VisualCI where the picture came from (the change that made it, beside the picture before); a private project's manifest leaves it out and says nothing else about its builds either.
+`since` is when that picture first appeared: a build that keeps it as it was doesn't move it.
+
+`color` (its average colour, `#rrggbb`) and `thumbhash` (a [ThumbHash](https://evanw.github.io/thumbhash/) of it, base64) are what a card shows until the picture loads: the gallery libraries draw the blur over the colour, so a dark screenshot never flashes white. A picture published before VisualCI worked them out gets them within a day or so, in the gallery's manifest and in each version's.
+
+When the project's builds are public, `snapshot` is the page in VisualCI where the picture came from (the change that made it, beside the picture before); a private project's manifest leaves it out and says nothing else about its builds either.
 
 Once the project [reports versions](https://visualci.com/docs/gallery/versions.md), the manifest also lists them, each with a manifest of its own that keeps the gallery as it was at that release.
 

@@ -75,6 +75,13 @@ pub fn known_fingerprint(kind: &str, blob: Option<&Blob>, sha256: &str) -> Optio
     }
 }
 
+/// A blob's preview field (`color`, `thumbhash`) as a gallery manifest gives it: none when it hasn't one yet, or
+/// when the file couldn't be read (empty).
+#[must_use]
+pub fn preview(value: Option<&str>) -> Option<String> {
+    value.filter(|v| !v.is_empty()).map(str::to_string)
+}
+
 #[must_use]
 pub fn is_uploaded(blob: &Blob) -> bool {
     blob.uploaded_at.is_some() && !blob.deleting
