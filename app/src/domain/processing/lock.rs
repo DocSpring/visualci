@@ -1,4 +1,4 @@
-//! One processing run per build at a time: the advisory lock short transactions take ([`lock`]), and the held,
+//! One processing run per build at a time: the advisory lock short transactions take ([`lock()`]), and the held,
 //! heartbeat-renewed lock a whole run takes ([`exclusive`]), with the retries a run gets before it gives up.
 
 use super::*;
