@@ -154,6 +154,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   a component or change a rule. Nathan's own words about a screen stand over it: point out the conflict.
 - Any UI design (the landing page, the review UI, emails): load the `hallmark` skill and the frontend design skills
   before writing markup or CSS.
+- **No native `<select>`** anywhere in `frontend/` (Nathan, 8 Dec 2026): use `Select`
+  (`frontend/src/components/Select.tsx`, on Radix Select), which is as tall as the inputs and buttons beside it and
+  draws its own chevron and list. oxlint's `react/forbid-elements` (`.oxlintrc.json`) fails a bare one.
 - A test never skips quietly. When a service it needs (the blob store, Postgres, a forge stub) is missing, it fails
   with a message naming the service: a test that returns early passes in CI. (3 Dec 2026: the server tests that need
   blobs returned early in CI's `test` job, which runs no S3, and passed without checking anything.)

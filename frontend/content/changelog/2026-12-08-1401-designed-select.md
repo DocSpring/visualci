@@ -1,0 +1,1 @@
+Dropdowns (a member's role, the invite role, the project in the setup checklist, the PDF renderer and the Highlight picker) are now the same height as the fields and buttons beside them, with a list that matches the app in light and dark, and full keyboard support. The invite form's role list says what each role can do.

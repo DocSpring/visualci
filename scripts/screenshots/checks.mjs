@@ -12,6 +12,8 @@
 //   that would be cut off), except inside a box that scrolls on its own (a code block). Waits like capture.mjs does.
 // - The sticky bars (the app's header, the docs' nav) blur what scrolls under them, so text there can't be
 //   read through them: their computed backdrop-filter is a blur, which the CSS build once dropped for Chrome.
+// - An open Select, with the page scrolled, leaves the sticky header and the page where they were, at 1440 and 390,
+//   and keeps its pointer.
 import { chromium } from 'playwright'
 import { EMAIL, pages, signInEmail } from './pages.mjs'
 import { checkLightbox } from './lightbox.mjs'
@@ -113,10 +115,14 @@ try {
       // anything there is cut off. A box that scrolls on its own (a code block) may be wider; what's inside it is fine.
       const { width, innerWidth, culprits } = await page.evaluate(() => {
         const vw = window.innerWidth
+        // An absolutely placed element is inside a scroll box only when its containing block is too: an .sr-only label
+        // placed against body escapes the box and widens a phone's page (the members table, 8 Dec 2026).
         const scrolls = (el) => {
+          const placed = ['absolute', 'fixed'].includes(getComputedStyle(el).position)
           for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
             const o = getComputedStyle(a).overflowX
-            if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') return true
+            if (o !== 'auto' && o !== 'scroll' && o !== 'hidden' && o !== 'clip') continue
+            if (!placed || (el.offsetParent && (a === el.offsetParent || a.contains(el.offsetParent)))) return true
           }
           return false
         }
@@ -138,6 +144,48 @@ try {
     for (const ctx of Object.values(contexts)) await ctx.close()
     if (wide.length) throw new Error(`pages wider than a 390px phone (cut off at the edge):\n  ${wide.join('\n  ')}`)
     console.log(`phone width: none of ${checked} pages is wider than 390px`)
+  }
+  {
+    // An open Select holds the page still: the sticky header stays at the top and nothing moves, with the page
+    // scrolled. Radix locks scrolling with overflow: hidden on body, which html's overflow-x: clip once kept from the
+    // viewport, so body scrolled on its own and the header left the screen (8 Dec 2026). The open trigger keeps its
+    // pointer, though Radix turns pointer events off on body.
+    for (const [width, phone] of [
+      [1440, false],
+      [390, true],
+    ]) {
+      const ctx = await browser.newContext({ baseURL: BASE, viewport: { width, height: 700 }, isMobile: phone, hasTouch: phone })
+      const res = await ctx.request.post('/auth/dev-login', { data: { email: EMAIL } })
+      if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
+      const page = await ctx.newPage()
+      // Settled first, as for the width check: a late font or image moving the page isn't the Select's doing.
+      await page.goto('/acme/web?tab=settings', { waitUntil: 'networkidle' })
+      await page.evaluate(() => document.fonts.ready)
+      const trigger = await page.getByRole('combobox', { name: 'PDF renderer' }).elementHandle({ timeout: 10000 })
+      await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight / 2))
+      await page.waitForTimeout(200)
+      const where = () =>
+        page.evaluate((el) => {
+          const t = el.getBoundingClientRect()
+          return { scrollY, header: document.querySelector('.topbar').getBoundingClientRect().top, x: t.x, y: t.y }
+        }, trigger)
+      const before = await where()
+      if (before.scrollY < 100) throw new Error(`select at ${width}px: the page didn't scroll (${before.scrollY}px)`)
+      if (phone) await trigger.tap()
+      else await trigger.click()
+      await page.getByRole('listbox').waitFor({ timeout: 5000 })
+      await page.waitForTimeout(200)
+      const after = await where()
+      if (after.header !== 0) throw new Error(`select at ${width}px: opening it moved the header to ${after.header}px`)
+      if (Math.abs(after.x - before.x) > 0.5 || Math.abs(after.y - before.y) > 0.5)
+        throw new Error(`select at ${width}px: opening it moved the page (${before.x},${before.y} to ${after.x},${after.y})`)
+      if (!phone) {
+        const cursor = await page.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [after.x + 20, after.y + 10])
+        if (cursor !== 'pointer') throw new Error(`select at ${width}px: the open trigger's cursor is ${cursor}`)
+      }
+      console.log(`select at ${width}px: open with the page scrolled, the header and the page stay put`)
+      await ctx.close()
+    }
   }
 } finally {
   await browser.close()

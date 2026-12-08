@@ -4,6 +4,7 @@ import { GearSixIcon, PlusIcon } from '@phosphor-icons/react'
 import { useCreateProject, useMe, useOrg } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
+import { roleLabel } from '../components/roles'
 import { GitlabInstances } from '../components/GitlabInstances'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { QueryState } from '../components/QueryState'
@@ -34,7 +35,7 @@ export function OrgPage() {
         <div>
           <h1>{o.name}</h1>
           <p className="muted">
-            <span className="mono">{o.slug}</span> · your role: {o.role}
+            <span className="mono">{o.slug}</span> · your role: {roleLabel(o.role)}
           </p>
         </div>
         <Tooltip content="Your plan, usage and billing." side="bottom">
