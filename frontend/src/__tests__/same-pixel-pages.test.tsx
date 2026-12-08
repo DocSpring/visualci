@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { CommentsProvider } from '../components/Comments'
-import { PageImages } from '../pages/SnapshotPage'
+import { PageImages } from '../components/PageImages'
 import type { PageRow } from '../api/types'
 
 const page: PageRow = {

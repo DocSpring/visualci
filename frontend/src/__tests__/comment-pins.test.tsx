@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { CommentButton, CommentHint, CommentsProvider, PageThreads } from '../components/Comments'
-import { PageImages } from '../pages/SnapshotPage'
+import { PageImages } from '../components/PageImages'
 import type { PageRow } from '../api/types'
 
 // Both images are 800×1600 pixels, and jsdom lays every element out as a 400×800 box at the origin: a press at

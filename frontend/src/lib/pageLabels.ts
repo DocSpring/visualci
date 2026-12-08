@@ -36,3 +36,16 @@ export function toleratedPixels(pages: PageRow[]): number | undefined {
   const tolerated = pages.filter((p) => p.state === 'within_tolerance')
   return tolerated.length ? tolerated.reduce((sum, p) => sum + (p.diff?.changed_pixels ?? 0), 0) : undefined
 }
+
+/** " page 3" for a PDF's page, nothing for an image (alt text and labels read "name, base"). */
+export function pageWords(p: PageRow, kind: string) {
+  return kind === 'image' ? '' : ` ${pageTitle(p).toLowerCase()}`
+}
+
+export function pageTitle(p: PageRow) {
+  const b = p.base_index != null ? p.base_index + 1 : null
+  const h = p.head_index != null ? p.head_index + 1 : null
+  if (p.op === 'inserted') return `Page ${h}`
+  if (p.op === 'removed') return `Page ${b}`
+  return b === h ? `Page ${h}` : `Page ${b} → ${h}`
+}
