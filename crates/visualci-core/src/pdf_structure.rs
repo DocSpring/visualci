@@ -160,13 +160,6 @@ fn points(page: &StructurePage) -> String {
 
 /// "1,204 bytes".
 fn bytes(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n == 1 { format!("{out} byte") } else { format!("{out} bytes") }
+    let count = crate::thousands(i64::try_from(n).unwrap_or(i64::MAX));
+    if n == 1 { format!("{count} byte") } else { format!("{count} bytes") }
 }

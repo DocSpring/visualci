@@ -151,11 +151,7 @@ fn pdf_with_font(font_program: &[u8], date: &str) -> Vec<u8> {
         "Resources" => dictionary! { "Font" => dictionary! { "F1" => font_id } },
         "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
     });
-    doc.objects.insert(
-        pages_id,
-        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 }),
-    );
-    let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    let catalog_id = one_page_tree(&mut doc, pages_id, page_id);
     let info_id = doc.add_object(dictionary! { "CreationDate" => Object::string_literal(date) });
     doc.trailer.set("Root", catalog_id);
     doc.trailer.set("Info", info_id);
@@ -280,6 +276,13 @@ fn subset_tags() {
     assert_eq!(strip_subset_tag(b"abcdef+Helvetica"), b"abcdef+Helvetica");
 }
 
+/// The page tree `pages_id` holding only `page_id`, and a catalog for it: the catalog's ID.
+fn one_page_tree(doc: &mut Document, pages_id: ObjectId, page_id: ObjectId) -> ObjectId {
+    let kids = vec![page_id.into()];
+    doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => 1 }));
+    doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id })
+}
+
 /// A one-page PDF of `width` x 792 drawing `text` with an uncompressed content stream, with the document ID `id`.
 fn plain_document(text: &str, width: i64, id: &[u8]) -> Document {
     let mut doc = Document::with_version("1.5");
@@ -295,11 +298,7 @@ fn plain_document(text: &str, width: i64, id: &[u8]) -> Document {
         "Resources" => dictionary! { "Font" => dictionary! { "F1" => font_id } },
         "Contents" => contents_id,
     });
-    doc.objects.insert(
-        pages_id,
-        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 }),
-    );
-    let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    let catalog_id = one_page_tree(&mut doc, pages_id, page_id);
     doc.trailer.set("Root", catalog_id);
     doc
 }
@@ -310,11 +309,15 @@ const TEST_USER: &str = "test-user";
 
 /// That PDF encrypted with a user password (RC4, 128 bits): its key depends on the document ID.
 fn password_encrypted(text: &str, width: i64, id: &[u8]) -> Vec<u8> {
-    let mut doc = plain_document(text, width, id);
+    encrypted_with(plain_document(text, width, id), TEST_USER)
+}
+
+/// `doc` encrypted (RC4, 128 bits) with the test owner password and `user_password`, saved.
+fn encrypted_with(mut doc: Document, user_password: &str) -> Vec<u8> {
     let state = lopdf::EncryptionState::try_from(lopdf::EncryptionVersion::V2 {
         document: &doc,
         owner_password: TEST_OWNER,
-        user_password: TEST_USER,
+        user_password,
         key_length: 128,
         permissions: lopdf::Permissions::all(),
     })
@@ -403,18 +406,7 @@ fn an_encrypted_edit_of_the_same_length_goes_unseen() {
 
 #[test]
 fn a_pdf_that_opens_with_an_empty_password_is_still_drawn() {
-    let mut doc = plain_document("Hello", 612, b"0123456789abcdef");
-    let state = lopdf::EncryptionState::try_from(lopdf::EncryptionVersion::V2 {
-        document: &doc,
-        owner_password: TEST_OWNER,
-        user_password: "",
-        key_length: 128,
-        permissions: lopdf::Permissions::all(),
-    })
-    .unwrap();
-    doc.encrypt(&state).unwrap();
-    let mut out = Vec::new();
-    doc.save_to(&mut out).unwrap();
+    let out = encrypted_with(plain_document("Hello", 612, b"0123456789abcdef"), "");
     assert_eq!(fingerprint_bytes(&out).method, Method::Drawn);
 }
 
