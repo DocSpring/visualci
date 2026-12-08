@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { CheckIcon } from '@phosphor-icons/react'
-import { useCreateToken, useSetUpInstallation, useUpdateSetup } from '../api/hooks'
+import { useCreateToken, useProject, useSetUpInstallation, useUpdateSetup } from '../api/hooks'
 import type { InstallationSetUp, Org, SetupStepKey } from '../api/types'
 import { apiUrl, mcpUrl } from '../lib/hosts'
 import { Button, CodeBlock, CopyButton, Help } from './ui'
@@ -286,13 +286,21 @@ export function ProjectCiSetup({
   )
 }
 
+/** GitHub's page for a new Actions secret in the project's repository, when it's on GitHub. */
+export function githubNewSecret(forge: string | null | undefined, repository: string | null | undefined): string | null {
+  if (forge !== 'github' || !repository?.startsWith('https://')) return null
+  return `${repository.replace(/\/+$/, '')}/settings/secrets/actions/new`
+}
+
 /** The manual way: a token to save as a CI secret, and the CI provider's snippet. */
 function ManualCi({ org, project }: { org: string; project: string }) {
   const [provider, setProvider] = useState<Provider>('GitHub Actions')
   const [token, setToken] = useState<string | null>(null)
   const create = useCreateToken(org, project)
+  const settings = useProject(org, project).data?.project
   const s = SNIPPETS[provider]
   const api = apiUrl()
+  const newSecret = provider === 'GitHub Actions' ? githubNewSecret(settings?.forge, settings?.repository_url) : null
   return (
     <>
       {!token && (
@@ -312,6 +320,16 @@ function ManualCi({ org, project }: { org: string; project: string }) {
             <code className="mono">{token}</code>
             <CopyButton text={token} />
           </div>
+          {newSecret && (
+            <div className="token-secret">
+              <a className="btn btn-secondary btn-sm" href={newSecret} target="_blank" rel="noopener noreferrer">
+                Add it on GitHub
+              </a>
+              <span className="muted">Name</span>
+              <code className="mono">VISUALCI_TOKEN</code>
+              <CopyButton text="VISUALCI_TOKEN" label="Copy the name" />
+            </div>
+          )}
         </div>
       )}
       <Tabs label="CI provider" tabs={PROVIDERS} value={provider} onChange={setProvider} />

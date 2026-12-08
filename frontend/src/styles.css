@@ -1997,6 +1997,18 @@ textarea.input {
   font-size: var(--text-sm);
 }
 
+.token-secret {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.token-secret code {
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+}
+
 /* Billing */
 .billing-grid {
   display: grid;
