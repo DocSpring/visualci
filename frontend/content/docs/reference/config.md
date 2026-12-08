@@ -48,7 +48,7 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | --- | --- |
 | `project` | `organization/project`. The token decides the project; the CLI warns when this names a different one. |
 | `ignore` | What changes on every run: values in text snapshots, and areas of screenshots and pages. A list of rules; see below. When the file has `ignore`, the project's own rules aren't used. |
-| `threshold` | 0 compares exactly; above 0 it's a colour threshold. One number for every snapshot, or a map of snapshot globs to thresholds. When several globs match, the longest glob (by its length in characters) wins. |
+| `threshold` | How different a pixel's colour may be before it counts as changed, from 0 to 1, checked pixel by pixel. 0 compares exactly. 0.01 lets a pixel move about 2 to 3 levels (out of 255) in a grey, and 0.1, the usual setting for browser screenshots, about 26. (The project's **Settings** tab can also skip pixels that look like anti-aliasing.) It never counts pixels: one pixel past the threshold is a change. One number for every snapshot, or a map of snapshot globs to thresholds. When several globs match, the longest glob (by its length in characters) wins. |
 | `pdf.engine` | `pdfbox` or `mutool`. |
 | `pdf.dpi` | Render resolution, 36 to 600. |
 | `ci_mode` | `review`, `wait` or `strict`. The file can only make the project's mode stricter (in that order); a looser value is ignored, with a warning on the build. See [GitLab CI](/docs/ci/gitlab/#reviewing-without-a-github-check). |

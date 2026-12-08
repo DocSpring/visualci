@@ -5,16 +5,36 @@ You're a coding agent, and the person you work for wants visual and snapshot rev
 instead of failing CI, and you review it over MCP. Work through these steps in order. Ask the person only where a step
 says so. Docs for every step: https://visualci.com/llms.txt.
 
-## 1. Connect to VisualCI
+## 1. Install the GitHub App
+
+Ask the person to open https://app.visualci.com/github/install. It signs them in to VisualCI with GitHub (that creates
+their account), installs the VisualCI GitHub App on the account or organization that owns this repository (installing
+on an organization takes one of its owners), and lets them pick the repositories to test. Each one they pick becomes a
+project, linked to its repository, so its pull requests get a `VisualCI` check. This is the only time you ask for the
+App. Not on GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create
+the project in step 3.
+
+## 2. Connect to VisualCI
 
 - **MCP:** if you don't have VisualCI's tools (`whoami`, `get_build`), add the server `https://mcp.visualci.com/mcp`
   (Streamable HTTP, OAuth). In Claude Code: `claude plugin marketplace add DocSpring/visualci` and
   `claude plugin install visualci@visualci` (the MCP server and the skills), then ask the person to run `/mcp` and sign
-  in. Other clients: add the URL as a custom MCP server.
+  in. Other clients: add the URL as a custom MCP server. A newly added server's tools load only in a new session: ask the
+  person to start one and paste the same prompt there, and stop here. That session carries on from step 3.
 - **CLI:** `curl -fsSL https://visualci.com/install.sh | sh`, then `visualci login`: it prints a link and a code for the
   person to approve in their browser, and keeps a token on this machine.
 
-## 2. Find what to send
+## 3. Get the project and its token
+
+Call `whoami`, then `get_organization`, and find this repository's project. No project yet: if the App is installed,
+ask the person to pick the repository under **Add repositories** on their organization's page; not on GitHub, create a
+project named after the repository (`create_project`).
+
+Then create a project token for CI (`create_project_token`) and save it as the CI secret `VISUALCI_TOKEN` yourself. On
+GitHub, pipe it into `gh secret set VISUALCI_TOKEN` without printing it, and tell the person it's done. Only for a CI
+provider you can't reach, show the token to the person once and ask them to save it. Never commit it.
+
+## 4. Find what to send
 
 Look at the repository and list what it already produces:
 
@@ -28,19 +48,7 @@ Look at the repository and list what it already produces:
 Prefer what exists. If there's nothing, propose a handful of screenshots of the main screens, and ask the person before
 adding tests.
 
-## 3. Create the project
-
-Call `whoami`. If the repository is on GitHub and has no project yet, ask the person to install the VisualCI GitHub App
-on it: from their organization's page in the app (the setup steps' **Install on GitHub**), or at
-https://app.visualci.com/github/install. Installing it makes a project for each repository they maintain, linked to it
-for pull request checks. If the setup steps already offer an installation ("Already installed on …"), they choose
-**Set it up**. Check with `get_organization` that the project exists. Not on GitHub, or the person would rather not:
-create a project named after the repository (`create_project`).
-
-Then create a project token for CI (`create_project_token`). Show the token to the person once and ask them to save it
-as the CI secret `VISUALCI_TOKEN`. Never commit it.
-
-## 4. Write visualci.yml
+## 5. Write visualci.yml
 
 At the repository root:
 
@@ -52,40 +60,38 @@ uploads:
     from: auto        # for test frameworks' snapshot files; leave out for images and PDFs
 ```
 
-Add `threshold: {"screenshots/**": 0.1}` for browser screenshots, and `ignore` rules for values that change on every
+For browser screenshots, give their upload `prefix: screenshots` and add `threshold: {"screenshots/**": 0.1}`
+(snapshot names leave out the uploaded folder, so the prefix is what the glob matches), and `ignore` rules for values that change on every
 run. Run `visualci config check`.
 
-## 5. Add it to CI
+## 6. Add it to CI
 
 Follow https://visualci.com/ci.md. Snapshot tests must write their snapshots instead of failing (Jest `-u`,
 `INSTA_UPDATE=always INSTA_FORCE_PASS=1`, syrupy `--snapshot-update`), and the snapshot files leave git: add them to
 .gitignore and `git rm --cached` them.
 
-## 6. First build
+## 7. First build
 
-Run the tests, then `visualci check <paths>` locally, or push and let CI send the first build. The first build becomes
-the baseline.
+Run the tests, then `visualci check <paths>` locally, or push and let CI send the first build. The default branch's
+first build has nothing to compare against, so it becomes the baseline without a review. Every later build is compared
+with a baseline, and a change waits for review. A pull request's build also waits for review while the default branch
+has no approved build yet.
 
-Then ask the person to install the VisualCI GitHub App on the repository
-(https://github.com/apps/visualci-com/installations/new; installing it on an organization's repositories takes an owner
-of that organization). Don't skip this: without it VisualCI can't post a check at all, on pull requests or on commits
-pushed straight to the default branch, so nothing shows that a build is waiting for review. Once it's installed,
-`get_project` shows `forge_app_installed: true`, and the next push gets a `VisualCI` check.
+Check that `get_project` shows `forge_app_installed: true`: then each push gets a `VisualCI` check. If it's false, the
+App isn't on this repository yet: send the person back to step 1's link.
 
-## 7. Make the check block merges
+## 8. Make the check block merges
 
 A pending check only holds up a merge when the repository requires it. Skip this step when the repository's changes are
 pushed straight to the default branch (requiring the check would refuse those pushes): its agents review each push's
-build instead (step 8). On GitHub, once a pull request has run
+build instead (step 9). On GitHub, once a pull request has run
 VisualCI, ask the person (a repository admin) to require the `VisualCI` check on the default branch, or run the
 `gh api` command at https://visualci.com/docs/agents/#make-the-check-block-merges with their go-ahead. Other
 providers: set `ci_mode: wait` or `strict` in visualci.yml.
 
-## 8. Tell the next agent
+## 9. Tell the next agent
 
 Add the VisualCI section from https://visualci.com/docs/agents/#add-a-visualci-section-to-agents-md to the
 repository's root AGENTS.md (or CLAUDE.md, if that's what its agents read), as it is. It tells every agent working
 there to review its own builds over MCP, approve what it meant and fix what it didn't, and never merge past a pending
 VisualCI check.
-
-If you added the MCP server during this session, tell the person its tools load in the next session they start.

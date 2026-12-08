@@ -14,9 +14,8 @@ To see what a review looks like first, open the [demo build](https://app.visualc
 
 ## 1. Install the GitHub App
 
-1. Sign in at [app.visualci.com](https://app.visualci.com) with GitHub.
-2. In the setup steps, choose **Install on GitHub** and install the App on your account or on a GitHub organization. Already installed it? The setup steps offer that installation: choose **Set it up**.
-3. Back in VisualCI, pick the repositories to test. Search and page through everything the App can reach, even an organization with hundreds of repositories. Each one you pick becomes a project, linked to the repository, so its pull requests get a VisualCI check.
+1. Open [app.visualci.com/github/install](https://app.visualci.com/github/install). It signs you in with GitHub (that creates your account), then installs the App on your account or on a GitHub organization. Already installed it? Sign in at [app.visualci.com](https://app.visualci.com) instead: the setup steps offer that installation, and **Set it up** uses it.
+2. Back in VisualCI, pick the repositories to test. Search and page through everything the App can reach, even an organization with hundreds of repositories. Each one you pick becomes a project, linked to the repository, so its pull requests get a VisualCI check.
 
 Which VisualCI organization you get depends on where you install the App. On your own account, it's your personal organization. On a GitHub organization, it's a VisualCI organization named after it, and your teammates join it when they sign in, with access that follows their permission on the repositories. See [Roles and permissions](https://visualci.com/docs/reference/access.md), which also covers narrowing who approves a project.
 
@@ -33,7 +32,7 @@ claude plugin marketplace add DocSpring/visualci
 claude plugin install visualci@visualci
 ```
 
-Then run `/mcp` and sign in. See [Coding agents](https://visualci.com/docs/agents.md).
+Then run `/mcp` and sign in. A newly added server's tools load in the next session you start. See [Coding agents](https://visualci.com/docs/agents.md).
 
 ## 3. Add VisualCI to CI
 

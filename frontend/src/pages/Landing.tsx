@@ -127,7 +127,7 @@ export function Landing() {
                 VisualCI shows every region that changed since the approved baseline. Look at it side by side, as a diff
                 or with a slider, then approve it or fix the code.
               </p>
-              <pre className="lp-quote lp-code mono">{'visualci upload --platform chrome-linux tmp/screenshots'}</pre>
+              <pre className="lp-quote lp-code mono">{'visualci upload --platform chromium-linux tmp/screenshots'}</pre>
             </div>
             <figure className="lp-shot">
               <div className="lp-shot-img lp-shot-crop lp-shot-crop-wide">
