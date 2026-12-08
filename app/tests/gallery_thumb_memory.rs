@@ -85,7 +85,8 @@ async fn fifty_tall_screenshots_take_the_memory_of_one() {
     eprintln!("50 thumbnails of 1440x12000: peak {} MiB", peak / MIB);
     for m in &made {
         let (_, w, h) = m.as_ref().unwrap().as_ref().unwrap().as_ref().unwrap();
-        assert_eq!((*w, *h), (640, 5333));
+        // Cropped to 1:4 (1440 x 5,760) before scaling.
+        assert_eq!((*w, *h), (640, 2560));
     }
     // Before: ~70 MB decoded and ~120 MB of floating-point resize per screenshot, with every download held at once.
     assert!(peak < 150 * MIB, "peak {} MiB", peak / MIB);

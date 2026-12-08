@@ -384,11 +384,10 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     // Made when the default-branch build finished (the queue runs at once in tests), for the wide and narrow 1x shots.
     let thumbs = gallery::thumbs(w.project.id).await?;
     let made: Vec<_> = thumbs.values().flatten().collect();
-    assert_eq!(made.len(), 2, "not the 2x copy, the small narrow shot or the unpublished one: {thumbs:?}");
-    // The shot too tall for WebP, and the narrow one small enough as it is: rows saying none can be made, so no
-    // request tries again.
+    assert_eq!(made.len(), 3, "not the 2x copy, the small narrow shot or the unpublished one: {thumbs:?}");
+    // The narrow one small enough as it is: a row saying none can be made, so no request tries again.
     assert_eq!(thumbs.len(), 4, "{thumbs:?}");
-    assert_eq!(thumbs.values().filter(|t| t.is_none()).count(), 2);
+    assert_eq!(thumbs.values().filter(|t| t.is_none()).count(), 1);
     let manifest: Value = app.get(format!("{base}.json")).await.json().clone();
     let items = manifest["groups"][0]["items"].as_array().unwrap();
     let item = |name: &str| items.iter().find(|i| i["name"] == name).unwrap().clone();
@@ -396,7 +395,9 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     assert_eq!(wide["bytes"], png_sized(1440, 999, RED).len(), "{wide}");
     assert_eq!(narrow["bytes"], png_sized(390, 844, GREEN).len());
     assert!(narrow.get("thumb").is_none() && item("web/wide-2x").get("thumb").is_none(), "{manifest}");
-    assert!(item("web/tall").get("thumb").is_none(), "{manifest}");
+    // The page too tall for a whole-page WebP gets one of its top, cropped to 1:4 (700 x 2,800, scaled to 640 wide).
+    let tall = item("web/tall");
+    assert_eq!((tall["thumb"]["width"].as_u64(), tall["thumb"]["height"].as_u64()), (Some(640), Some(2_560)), "{tall}");
     // A phone's full-page shot gets a WebP at its own size, much smaller than its PNG.
     let phone = item("web/phone");
     assert_eq!((phone["thumb"]["width"].as_i64(), phone["thumb"]["height"].as_i64()), (Some(390), Some(1500)));
@@ -418,13 +419,7 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     let decoded = image::load_from_memory(&stored).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (640, 444));
     // None for a shot that doesn't get one, nor for an unpublished one.
-    for path in [
-        "web/narrow.thumb.webp",
-        "web/wide-2x.thumb.webp",
-        "web/tall.thumb.webp",
-        "private/big.thumb.webp",
-        "web/wide.thumb.png",
-    ] {
+    for path in ["web/narrow.thumb.webp", "web/wide-2x.thumb.webp", "private/big.thumb.webp", "web/wide.thumb.png"] {
         app.get(format!("{base}/{path}")).await.assert_status(404);
     }
     // The phone shot's is served the same way, as a WebP at its own size.
@@ -462,7 +457,7 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     let d = w.build_files(&app, "D", "main", &["B", "A"], &without).await;
     let d = w.review(d, "approve").await;
     app::events::BuildChanged { build_id: d.id }.dispatch().await?;
-    assert_eq!(gallery::thumbs(w.project.id).await?.values().flatten().count(), 1, "the wide shot's is gone");
+    assert_eq!(gallery::thumbs(w.project.id).await?.values().flatten().count(), 2, "the wide shot's is gone");
     assert!(app::models::Blob::find(kept.clone()).await?.is_none(), "its blob is deleted");
     app.get(format!("{base}/web/wide.thumb.webp")).await.assert_status(404);
 

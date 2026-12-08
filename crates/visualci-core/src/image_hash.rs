@@ -16,22 +16,83 @@ pub fn fingerprint_rgba(image: &RgbaImage) -> String {
     hex::encode(h.finalize())
 }
 
-/// The largest image decoded: wide enough for any screen, tall enough for a long full-page screenshot.
-pub const MAX_WIDTH: u32 = 20_000;
-pub const MAX_HEIGHT: u32 = 60_000;
+/// The longest side decoded, either way: JPEG's own limit. Not what bounds an image's cost: [`MAX_PIXELS`] does, so a
+/// one-line music score 23,528 pixels wide and 500 tall (12 million pixels) is fine, and a full-page screenshot as tall.
+pub const MAX_WIDTH: u32 = 65_535;
+pub const MAX_HEIGHT: u32 = 65_535;
 /// The most a decoder may allocate. A small file can declare a huge image, and decoding it would exhaust the server.
 pub const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+/// The most pixels decoded: [`MAX_ALLOC`] at 3 bytes a pixel, about 89.5 million, which is what the decoder's
+/// allocation limit let through for an 8-bit RGB image before this limit existed (a 1440 x 55,000 full-page
+/// screenshot is 79 million), so no colour image that was compared before is refused now. An 8-bit greyscale image
+/// could go to about 268 million before; past 89.5 million it's refused now. What the comparisons and thumbnails cost
+/// is bounded by this, not by either side. An RGBA, CMYK or 16-bit image past [`MAX_ALLOC`] decoded is still refused
+/// by the decoder.
+pub const MAX_PIXELS: u64 = MAX_ALLOC / 3;
+/// The largest area two images are compared on (the larger of each side): what the old 20,000 x 60,000 sides allowed.
+/// A comparison streams rows, so this bounds its time and its overlay's size, not its memory.
+pub const MAX_COMPARE_PIXELS: u64 = 20_000 * 60_000;
 
-/// Decode an image file (PNG, JPEG, WebP) within [`MAX_WIDTH`], [`MAX_HEIGHT`] and [`MAX_ALLOC`]: anything bigger is
-/// refused from its header, before it's decompressed.
+/// Whether an image this size is decoded: within [`MAX_WIDTH`], [`MAX_HEIGHT`] and [`MAX_PIXELS`].
+pub fn size_allowed(width: u32, height: u32) -> bool {
+    width <= MAX_WIDTH && height <= MAX_HEIGHT && u64::from(width) * u64::from(height) <= MAX_PIXELS
+}
+
+/// Why an image file was refused, for a person: the decoder's own error, or for one over the limits, its size and
+/// the limit it passed (the decoder's "Image size exceeds limit" and "Memory limit exceeded" name neither).
+pub fn describe_error(bytes: &[u8], error: &image::ImageError) -> String {
+    match (error, dimensions(bytes)) {
+        (image::ImageError::Limits(_), Some((w, h))) => size_refusal(w, h).unwrap_or_else(|| {
+            format!(
+                "{w}x{h} pixels takes more than {} MiB to decode at its colour depth (16-bit, transparency or CMYK)",
+                MAX_ALLOC / 1024 / 1024
+            )
+        }),
+        _ => error.to_string(),
+    }
+}
+
+/// An image file's width and height, from its header.
+pub fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+/// Why an image this size isn't decoded, or `None` when it is ([`size_allowed`]).
+pub fn size_refusal(width: u32, height: u32) -> Option<String> {
+    let millions = |n: u64| format!("{:.1}", n as f64 / 1e6);
+    if width > MAX_WIDTH || height > MAX_HEIGHT {
+        Some(format!("{width}x{height} pixels: an image may be at most {MAX_WIDTH} pixels on a side"))
+    } else if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        Some(format!(
+            "{width}x{height} pixels ({} million): an image may have at most {} million",
+            millions(u64::from(width) * u64::from(height)),
+            millions(MAX_PIXELS)
+        ))
+    } else {
+        None
+    }
+}
+
+/// Decode an image file (PNG, JPEG, WebP) within [`MAX_WIDTH`], [`MAX_HEIGHT`], [`MAX_PIXELS`] and [`MAX_ALLOC`]:
+/// anything bigger is refused from its header, before it's decompressed.
 pub fn decode(bytes: &[u8]) -> Result<image::DynamicImage, image::ImageError> {
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let reader = || image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format();
+    let (width, height) = reader()?.into_dimensions()?;
+    if !size_allowed(width, height) {
+        return Err(too_big());
+    }
+    let mut reader = reader()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_WIDTH);
     limits.max_image_height = Some(MAX_HEIGHT);
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
     reader.decode()
+}
+
+/// The decoder's own error for an image over its limits, so callers see one kind of error for both.
+fn too_big() -> image::ImageError {
+    image::ImageError::Limits(image::error::LimitError::from_kind(image::error::LimitErrorKind::DimensionError))
 }
 
 /// Decode an image file (PNG, JPEG, WebP) and fingerprint its pixels.
@@ -140,7 +201,7 @@ impl<'a> Rows<'a> {
         let reader = decoder.read_info().ok()?;
         let info = reader.info();
         let (width, height) = (info.width, info.height);
-        if info.interlaced || info.animation_control.is_some() || width > MAX_WIDTH || height > MAX_HEIGHT {
+        if info.interlaced || info.animation_control.is_some() || !size_allowed(width, height) {
             return None;
         }
         let (color, depth) = reader.output_color_type();
@@ -230,11 +291,66 @@ mod tests {
         let wide = image::RgbaImage::new(MAX_WIDTH + 1, 1);
         let mut png = Vec::new();
         wide.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
-        assert!(decode(&png).is_err());
+        let e = info(&png).unwrap_err();
+        assert_eq!(describe_error(&png, &e), "65536x1 pixels: an image may be at most 65535 pixels on a side");
         let ok = image::RgbaImage::new(100, 100);
         let mut png = Vec::new();
         ok.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         assert_eq!(decode(&png).unwrap().width(), 100);
+    }
+
+    /// A one-colour 1-bit grey PNG this size, written a row at a time (small however many pixels it has).
+    fn blank_png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut e = png::Encoder::new(&mut out, w, h);
+            e.set_color(png::ColorType::Grayscale);
+            e.set_depth(png::BitDepth::One);
+            let mut writer = e.write_header().unwrap();
+            let mut stream = writer.stream_writer().unwrap();
+            let row = vec![0u8; w.div_ceil(8) as usize];
+            for _ in 0..h {
+                std::io::Write::write_all(&mut stream, &row).unwrap();
+            }
+            stream.finish().unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn a_wide_image_is_decoded_within_the_pixel_limit_not_a_side_limit() {
+        // A one-line music score (alphaTab): 24,000 x 500 is 12 million pixels, far inside MAX_PIXELS.
+        let mut score = image::RgbaImage::from_pixel(24_000, 500, Rgba([255, 255, 255, 255]));
+        for x in (0..24_000).step_by(97) {
+            score.put_pixel(x, 250, Rgba([0, 0, 0, 255]));
+        }
+        let mut png = Vec::new();
+        score.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
+        assert!(Rows::streams(&png), "read a row at a time");
+        let (fingerprint, w, h) = info(&png).unwrap();
+        assert_eq!((w, h), (24_000, 500));
+        let whole = decode(&png).unwrap().into_rgba8();
+        assert_eq!(fingerprint, fingerprint_rgba(&whole), "the same pixels streamed or decoded whole");
+
+        // Past the pixel limit, however it's shaped: 10,000 x 10,000 is 100 million.
+        let big = blank_png(10_000, 10_000);
+        assert!(!Rows::streams(&big));
+        let e = info(&big).unwrap_err();
+        assert_eq!(
+            describe_error(&big, &e),
+            "10000x10000 pixels (100.0 million): an image may have at most 89.5 million"
+        );
+        assert!(!size_allowed(10_000, 10_000) && size_allowed(24_000, 500) && size_allowed(1_000, 65_535));
+        // A tall RGB full-page screenshot that was compared before this limit still is: 1440 x 55,000 is 79 million.
+        assert!(size_allowed(1_440, 55_000));
+        // Within the size limits, the decoder's own memory refusal (an RGBA or 16-bit image past MAX_ALLOC) is said as
+        // that, not blamed on the pixel count.
+        let mut png = Vec::new();
+        image::RgbaImage::new(30, 20).write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
+        assert_eq!(
+            describe_error(&png, &too_big()),
+            "30x20 pixels takes more than 256 MiB to decode at its colour depth (16-bit, transparency or CMYK)"
+        );
     }
 
     /// A PNG written by the png crate itself, for the colour types and depths the image crate doesn't write.

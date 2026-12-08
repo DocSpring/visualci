@@ -47,38 +47,70 @@ const WORTH: (usize, usize) = (3, 4);
 
 /// The rule thumbnails are made under, recorded on each row. A row without a thumbnail from an older rule counts as
 /// not tried ([`gallery::thumbs`]), so a screenshot an older rule made none of is tried again. Rule 2: narrow
-/// screenshots get one too.
-pub const RULE: i16 = 2;
+/// screenshots get one too. Rule 3: a very wide or tall one is cropped to [`MAX_ASPECT`], so one too tall for WebP gets
+/// one now (a wide one).
+pub const RULE: i16 = 3;
 
-/// WebP's largest height: a thumbnail taller than this (a full-page shot over about 25 times as tall as it's wide) can't
-/// be made.
+/// The most a scaled thumbnail's source may be longer than it's wide, or wider than it's tall: an image wider than
+/// [`THUMB_WIDTH`] past this shape is cropped to it from its top-left corner (where a page or a music score starts)
+/// before it's scaled, so a card shows something recognisable rather than a sliver: a 24,000 x 500 score becomes a
+/// 1,600 x 400 thumbnail of its first 2,000 pixels ([`WIDE_HEIGHT`]), not 640 x 13. A narrower image's thumbnail is a
+/// lighter copy of the whole of it, never cropped. The full-size view shows the whole image.
+const MAX_ASPECT: u32 = 4;
+
+/// The height of a thumbnail of an image cropped sideways to [`MAX_ASPECT`] (a score), or the crop's own height when
+/// it's less: a 2,000 x 500 crop becomes 1,600 x 400 rather than 640 x 160, which a gallery card filled at its width
+/// (`cover`, about 380 x 240 CSS pixels, twice that on a high-density screen) would stretch about three times.
+const WIDE_HEIGHT: u32 = 400;
+
+/// WebP's largest height: a narrow image taller than this (a phone's very long full-page shot) gets no copy.
 const MAX_HEIGHT: u32 = 16_383;
 
 /// The most pixels a screenshot the decoder can't stream a row at a time (a JPEG, a WebP, an interlaced or 16-bit PNG)
 /// may have: it's decoded whole, about 4 bytes a pixel and a copy, so this keeps one under about 130 MB. A browser's
-/// PNG screenshot is streamed and needs no cap. A bigger one gets no thumbnail, as one too tall for WebP doesn't.
+/// PNG screenshot is streamed and needs no cap. A bigger one gets no thumbnail.
 pub const MAX_WHOLE_PIXELS: u64 = 16_000_000;
 
 /// A thumbnail's bytes and size, or `None` when there's none to make: the image is [`THUMB_WIDTH`] wide or narrower
-/// and isn't a PNG worth a WebP copy ([`MIN_BYTES`], [`WORTH`]), its thumbnail would be taller than WebP allows, or
+/// and isn't a PNG worth a WebP copy ([`MIN_BYTES`], [`WORTH`]) or is taller than WebP allows ([`MAX_HEIGHT`]), or
 /// it's too big to decode whole ([`MAX_WHOLE_PIXELS`]).
 type Made = Option<(Vec<u8>, u32, u32)>;
 
-/// Scale an image to [`THUMB_WIDTH`] wide, keeping its aspect ratio, and encode it as lossy WebP; a narrower image
-/// keeps its size, and has a thumbnail only when it's a PNG of at least [`MIN_BYTES`] and the WebP is at most
-/// [`WORTH`] of its bytes. CPU-bound: call it on the blocking pool. The pixels are read a row at a time where the file
-/// allows ([`Rows`]) and averaged over the area each thumbnail pixel covers, so it holds one source row and the
-/// thumbnail, never the whole image at full size or a floating-point copy of it.
+/// The part of a `width` x `height` image a thumbnail shows, from its top-left corner: all of it, or as much as fits
+/// [`MAX_ASPECT`].
+pub fn shown_area(width: u32, height: u32) -> (u32, u32) {
+    let w = width.min(height.saturating_mul(MAX_ASPECT));
+    let h = height.min(w.saturating_mul(MAX_ASPECT));
+    (w, h)
+}
+
+/// A thumbnail's pixels before they're encoded: RGBA, `width` x `height`. What [`make`] encodes as WebP, and what
+/// anything else drawn from a thumbnail (a placeholder's colours) can start from.
+pub struct Scaled {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// The image was no wider than [`THUMB_WIDTH`], so this is all of it at its own size.
+    pub narrow: bool,
+}
+
+/// Scale an image to a thumbnail: [`shown_area`] of one wider than [`THUMB_WIDTH`], scaled to that width with its
+/// aspect ratio (or kept at its size, when the area is narrower; or to [`WIDE_HEIGHT`] tall when it was cropped
+/// sideways), or all of a narrower one at its own size. `None`
+/// when there's none to make: a narrow image that isn't a PNG of at least [`MIN_BYTES`] (a small one is small enough
+/// as it is, a lossy one would only look worse) or is taller than WebP allows ([`MAX_HEIGHT`]), or one too big to
+/// decode whole ([`MAX_WHOLE_PIXELS`]). CPU-bound: call it on the blocking pool. The pixels are read a row at a time where
+/// the file allows ([`Rows`]) and averaged over the area each thumbnail pixel covers, so it holds one source row and
+/// the thumbnail, never the whole image at full size or a floating-point copy of it.
 ///
 /// [`Rows`]: visualci_core::image_hash::Rows
 ///
 /// # Errors
-/// When the bytes aren't an image (or one the decoder's limits refuse), or the encoder fails.
-pub fn make(bytes: &[u8]) -> Result<Made, String> {
+/// When the bytes aren't an image (or one the decoder's limits refuse).
+pub fn scale(bytes: &[u8]) -> Result<Option<Scaled>, String> {
     use visualci_core::image_hash::{Rows, RowsFailed, lock_whole_decodes};
 
-    // A small narrow shot is small enough already, and a narrow JPEG or WebP is lossy already: a second lossy copy at
-    // the same size would only look worse. Found out from the header, before decoding anything.
+    // Found out from the header, before decoding anything.
     let reader =
         image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     let png = reader.format() == Some(image::ImageFormat::Png);
@@ -92,22 +124,30 @@ pub fn make(bytes: &[u8]) -> Result<Made, String> {
         reader.into_dimensions().map_err(|e| e.to_string())?
     };
     let narrow = width <= THUMB_WIDTH;
-    if narrow && (bytes.len() < MIN_BYTES || !png) {
+    if narrow && (bytes.len() < MIN_BYTES || !png || height > MAX_HEIGHT) {
         return Ok(None);
     }
-    let (out_w, out_h) = if narrow {
-        (width, height)
+    let (src_w, src_h) = if narrow { (width, height) } else { shown_area(width, height) };
+    let (out_w, out_h) = if src_w <= THUMB_WIDTH {
+        (src_w, src_h)
+    } else if src_w < width {
+        // Cropped sideways (a score): as tall as the crop, up to WIDE_HEIGHT, so a cover card stays sharp.
+        let h = src_h.clamp(1, WIDE_HEIGHT);
+        let w = u32::try_from((u64::from(src_w) * u64::from(h) + u64::from(src_h) / 2) / u64::from(src_h))
+            .unwrap_or(u32::MAX)
+            .max(1);
+        (w, h)
     } else {
-        let h = u32::try_from((u64::from(height) * u64::from(THUMB_WIDTH) + u64::from(width) / 2) / u64::from(width))
+        let h = u32::try_from((u64::from(src_h) * u64::from(THUMB_WIDTH) + u64::from(src_w) / 2) / u64::from(src_w))
             .unwrap_or(u32::MAX)
             .max(1);
         (THUMB_WIDTH, h)
     };
-    if out_h > MAX_HEIGHT || (!streams && u64::from(width) * u64::from(height) > MAX_WHOLE_PIXELS) {
+    if !streams && u64::from(width) * u64::from(height) > MAX_WHOLE_PIXELS {
         return Ok(None);
     }
     let mut rows = Rows::open(bytes).map_err(|e| e.to_string())?;
-    let small = match area_scale(&mut rows, out_w, out_h) {
+    let rgba = match area_scale(&mut rows, (src_w, src_h), out_w, out_h) {
         Ok(small) => small,
         // The streaming decoder gave up part-way: decode it whole, as the fingerprints do, for the image crate's own
         // answer, within the same cap as any whole decode.
@@ -118,16 +158,28 @@ pub fn make(bytes: &[u8]) -> Result<Made, String> {
             }
             let _whole = whole.unwrap_or_else(lock_whole_decodes);
             let mut rows = Rows::decoded(bytes).map_err(|e| e.to_string())?;
-            area_scale(&mut rows, out_w, out_h).map_err(|_| "the image data is damaged".to_string())?
+            area_scale(&mut rows, (src_w, src_h), out_w, out_h).map_err(|_| "the image data is damaged".to_string())?
         }
     };
-    let webp = webp::Encoder::from_rgba(&small, out_w, out_h)
+    Ok(Some(Scaled { rgba, width: out_w, height: out_h, narrow }))
+}
+
+/// An image's thumbnail ([`scale`]) encoded as lossy WebP. A narrow image's WebP, at its own size, is kept only when
+/// it's at most [`WORTH`] of the original's bytes. CPU-bound: call it on the blocking pool.
+///
+/// # Errors
+/// When the bytes aren't an image (or one the decoder's limits refuse), or the encoder fails.
+pub fn make(bytes: &[u8]) -> Result<Made, String> {
+    let Some(small) = scale(bytes)? else {
+        return Ok(None);
+    };
+    let webp = webp::Encoder::from_rgba(&small.rgba, small.width, small.height)
         .encode_simple(false, QUALITY)
         .map_err(|e| format!("WebP encoding: {e:?}"))?;
-    if narrow && !worth(webp.len(), bytes.len()) {
+    if small.narrow && !worth(webp.len(), bytes.len()) {
         return Ok(None);
     }
-    Ok(Some((webp.to_vec(), out_w, out_h)))
+    Ok(Some((webp.to_vec(), small.width, small.height)))
 }
 
 /// Whether a same-size WebP of `webp` bytes is worth keeping beside an original of `original` bytes ([`WORTH`]).
@@ -135,14 +187,17 @@ const fn worth(webp: usize, original: usize) -> bool {
     webp * WORTH.1 <= original * WORTH.0
 }
 
-/// Shrink an image read a row at a time to `out_w` x `out_h` RGBA pixels, each the average of the source area it
-/// covers (a box filter with fractional edges). Holds one row of sums per output row being filled, and the output.
+/// Shrink the top-left `area` of an image read a row at a time to `out_w` x `out_h` RGBA pixels, each the average of
+/// the source area it covers (a box filter with fractional edges). Holds one row of sums per output row being filled,
+/// and the output. Rows below the area aren't read.
 fn area_scale(
     rows: &mut visualci_core::image_hash::Rows<'_>,
+    area: (u32, u32),
     out_w: u32,
     out_h: u32,
 ) -> Result<Vec<u8>, visualci_core::image_hash::RowsFailed> {
-    let (src_w, src_h) = (rows.width() as usize, rows.height() as usize);
+    let (src_w, src_h) = (area.0 as usize, area.1 as usize);
+    let whole_height = area.1 == rows.height();
     let (out_w, out_h) = (out_w as usize, out_h as usize);
     let sx = src_w as f64 / out_w as f64;
     let sy = src_h as f64 / out_h as f64;
@@ -194,7 +249,11 @@ fn area_scale(
             }
         }
     }
-    rows.finish()?;
+    // Read the rest of the file, as the whole-image decoder would, when every row was read: a cropped image's later
+    // rows are never read, so there's nothing to finish.
+    if whole_height {
+        rows.finish()?;
+    }
     Ok(out)
 }
 

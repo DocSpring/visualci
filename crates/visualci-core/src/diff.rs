@@ -119,7 +119,9 @@ pub fn diff_masked(
 /// time in the process ([`crate::image_hash::WHOLE_DECODES`]). The result and the overlay's pixels are exactly [`diff_masked`]'s.
 ///
 /// # Errors
-/// When a file isn't an image [`crate::image_hash::decode`] reads (its error), or the overlay can't be encoded.
+/// When a file isn't an image [`crate::image_hash::decode`] reads (its error), either is past its size limits or the
+/// two together are past [`crate::image_hash::MAX_COMPARE_PIXELS`] (a message saying which), or the overlay can't be
+/// encoded.
 pub fn diff_files(
     base: &[u8],
     head: &[u8],
@@ -127,6 +129,24 @@ pub fn diff_files(
     mask: &crate::config::ImageMask,
 ) -> Result<(DiffResult, Option<Vec<u8>>), image::ImageError> {
     type Pass = Result<(DiffResult, Option<Vec<u8>>), Failed>;
+    use crate::image_hash::{MAX_COMPARE_PIXELS, dimensions, size_refusal};
+    if let (Some((bw, bh)), Some((hw, hh))) = (dimensions(base), dimensions(head)) {
+        let refused = |why: String| Err(image::ImageError::IoError(std::io::Error::other(why)));
+        if let Some(why) = size_refusal(bw, bh) {
+            return refused(format!("the baseline is {why}"));
+        }
+        if let Some(why) = size_refusal(hw, hh) {
+            return refused(format!("the new image is {why}"));
+        }
+        let (w, h) = (bw.max(hw), bh.max(hh));
+        if u64::from(w) * u64::from(h) > MAX_COMPARE_PIXELS {
+            return refused(format!(
+                "{bw}x{bh} and {hw}x{hh} pixels are compared on a {w}x{h} canvas, past the {} million pixels two \
+                 images may be compared on",
+                MAX_COMPARE_PIXELS / 1_000_000
+            ));
+        }
+    }
     let streamed = |stored: bool| -> Result<Pass, image::ImageError> {
         let _whole = (!Rows::streams(base) || !Rows::streams(head)).then(lock_whole_decodes);
         Ok(diff_streams(Rows::open(base)?, Rows::open(head)?, options, mask, stored))
@@ -1013,5 +1033,32 @@ mod tests {
         let (ra, _) = diff(&base, &a, DiffOptions::EXACT);
         let (rb, _) = diff(&base, &b, DiffOptions::EXACT);
         assert_eq!(ra.fingerprint, rb.fingerprint);
+    }
+
+    #[test]
+    fn a_pair_too_far_apart_in_shape_is_refused_with_why() {
+        // Each within the limits, but a 65,535 x 1 baseline against a 1 x 65,535 head is a 4.3 billion pixel canvas.
+        let (wide, tall) = (png_of(&white(65_535, 1), false), png_of(&white(1, 65_535), false));
+        let e = diff_files(&wide, &tall, DiffOptions::EXACT, &Default::default()).unwrap_err().to_string();
+        assert!(e.contains("65535x65535 canvas, past the 1200 million pixels"), "{e}");
+    }
+
+    #[test]
+    fn a_very_wide_pair_is_compared_and_its_change_found() {
+        // A one-line music score (alphaTab), 24,000 x 500: a bar near its far end changed.
+        let base = white(24_000, 500);
+        let mut head = base.clone();
+        for x in 23_000..23_040 {
+            for y in 200..260 {
+                head.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+            }
+        }
+        let (result, overlay) =
+            diff_files(&png_of(&base, false), &png_of(&head, false), DiffOptions::EXACT, &Default::default()).unwrap();
+        assert_eq!((result.width, result.height, result.changed_pixels), (24_000, 500, 40 * 60));
+        let r = &result.regions[0];
+        assert!(r.x <= 23_000 && r.x + r.width >= 23_040 && r.y <= 200 && r.y + r.height >= 260, "{r:?}");
+        let overlay = image::load_from_memory(&overlay.unwrap()).unwrap();
+        assert_eq!((overlay.width(), overlay.height()), (24_000, 500));
     }
 }
