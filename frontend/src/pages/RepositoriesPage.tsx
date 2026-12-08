@@ -7,6 +7,7 @@ import { QueryState } from '../components/QueryState'
 import { Button, Empty, Help } from '../components/ui'
 import { GithubSyncNotice } from '../components/GithubSyncNotice'
 import { PickerNotes } from '../components/PickerNotes'
+import { Tooltip } from '../components/Tooltip'
 
 const route = getRouteApi('/_app/$org/repositories')
 
@@ -193,9 +194,11 @@ export function RepositoriesPage() {
                 />
                 <span className="mono picker-name">{r.full_name}</span>
                 {r.private && (
-                  <span className="muted picker-private" title="Private repository">
-                    <LockSimpleIcon size={13} aria-label="Private" />
-                  </span>
+                  <Tooltip content="A private repository.">
+                    <span className="muted picker-private">
+                      <LockSimpleIcon size={13} aria-label="Private" />
+                    </span>
+                  </Tooltip>
                 )}
               </label>
               {!r.can_add && <span className="picker-state">{rowState(org, r)}</span>}

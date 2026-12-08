@@ -17,9 +17,11 @@ import { CommentButton, CommentHint, CommentsProvider, PageThreads, Pins } from 
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { Button, Help, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { Hint, Tooltip } from '../components/Tooltip'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
+import { ShortcutHelp } from '../components/ShortcutHelp'
 import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { SliderStage } from '../components/SliderStage'
@@ -40,6 +42,26 @@ const modeLabel: Record<Mode, string> = {
   base: 'Baseline',
   head: 'This build',
 }
+const modeHint: Record<Mode, string> = {
+  side: 'The baseline and this build next to each other, with the changes marked on both.',
+  diff: 'One image with the changed pixels marked in colour.',
+  slider: 'This build over the baseline: drag the divider to wipe between them.',
+  base: 'The approved baseline on its own.',
+  head: "This build's image on its own.",
+}
+const zoomHint: Record<Zoom, string> = {
+  fit: 'Fit the images to the screen.',
+  '100': 'Show the images at their own size.',
+  '200': 'Show the images at twice their size.',
+}
+
+const VARIANT_HINT =
+  'Count this image as correct too. The approved image stays the baseline, and from now on a build that draws this ' +
+  'page like this one passes as well, on every branch. Use it when a page renders two right ways, such as fonts ' +
+  'hinted differently on two CI runners.'
+const IGNORE_HINT =
+  'Stop counting this exact difference as a change, in this build and every later one. Any other change to the ' +
+  'page still needs review. Use it for a known, harmless difference you never want to review again.'
 
 /** How changed regions are marked on a page's images: filled boxes, rings around them, everything else dimmed, or
  *  nothing. */
@@ -287,15 +309,11 @@ export function SnapshotPage() {
     <div className="review">
       <div className="review-bar" ref={reviewBar}>
         <div className="review-bar-id">
-          <Link
-            to="/$org/$project/builds/$number"
-            params={{ org, project, number }}
-            className="icon-btn"
-            aria-label={`Back to build #${number}`}
-            title={`Back to build #${number}`}
-          >
-            <ArrowLeftIcon size={16} />
-          </Link>
+          <Tooltip content={`Back to build #${number}`} side="bottom">
+            <Link to="/$org/$project/builds/$number" params={{ org, project, number }} className="icon-btn" aria-label={`Back to build #${number}`}>
+              <ArrowLeftIcon size={16} />
+            </Link>
+          </Tooltip>
           <div className="review-title">
             <h1 className="mono">{snapshot.name}</h1>
             <div className="review-sub">
@@ -313,26 +331,18 @@ export function SnapshotPage() {
                     Compared with
                   </span>
                   <span className="seg seg-sm" role="radiogroup" aria-labelledby="compared-with">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={!wantPrevious}
-                      className="seg-btn"
-                      onClick={() => setAgainst(false)}
-                      title="The approved baseline: what review, the check and credits use"
+                    <Tooltip content="Compare with the approved baseline. Review, the pull request check and credits always use it.">
+                      <button type="button" role="radio" aria-checked={!wantPrevious} className="seg-btn" onClick={() => setAgainst(false)}>
+                        Baseline
+                      </button>
+                    </Tooltip>
+                    <Tooltip
+                      content={`Compare with build #${previous.build}, this snapshot's previous build on the branch, to check a fix against a comment. Approving still compares with the baseline.`}
                     >
-                      Baseline
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={wantPrevious}
-                      className="seg-btn"
-                      onClick={() => setAgainst(true)}
-                      title={`Build #${previous.build}, the previous build of this snapshot on the branch: to check a fix against a comment there. Review still uses the baseline.`}
-                    >
-                      Previous build <span className="muted mono">#{previous.build}</span>
-                    </button>
+                      <button type="button" role="radio" aria-checked={wantPrevious} className="seg-btn" onClick={() => setAgainst(true)}>
+                        Previous build <span className="muted mono">#{previous.build}</span>
+                      </button>
+                    </Tooltip>
                   </span>
                   {switching && <span className="muted">Comparing…</span>}
                 </span>
@@ -344,18 +354,12 @@ export function SnapshotPage() {
         {viewer && (
         <div className="seg" role="radiogroup" aria-label="View mode">
           {MODES.map((m, i) => (
-            <button
-              key={m}
-              type="button"
-              role="radio"
-              aria-checked={mode === m}
-              className="seg-btn"
-              onClick={() => setMode(m)}
-              title={`${modeLabel[m]} (${i + 1})`}
-            >
-              {modeLabel[m]}
-              <Kbd>{i + 1}</Kbd>
-            </button>
+            <Tooltip key={m} content={modeHint[m]} side="bottom">
+              <button type="button" role="radio" aria-checked={mode === m} className="seg-btn" onClick={() => setMode(m)}>
+                {modeLabel[m]}
+                <Kbd>{i + 1}</Kbd>
+              </button>
+            </Tooltip>
           ))}
         </div>
         )}
@@ -363,9 +367,11 @@ export function SnapshotPage() {
         {viewer && (
           <div className="seg seg-sm zoom-pick" role="radiogroup" aria-label="Zoom">
             {ZOOMS.map((z) => (
-              <button key={z} type="button" role="radio" aria-checked={zoom === z} className="seg-btn" onClick={() => setZoom(z)} title={`${zoomLabel[z]} (z cycles)`}>
-                {zoomLabel[z]}
-              </button>
+              <Tooltip key={z} content={<>{zoomHint[z]} <Kbd>z</Kbd> cycles through the zooms.</>} side="bottom">
+                <button type="button" role="radio" aria-checked={zoom === z} className="seg-btn" onClick={() => setZoom(z)}>
+                  {zoomLabel[z]}
+                </button>
+              </Tooltip>
             ))}
           </div>
         )}
@@ -373,15 +379,17 @@ export function SnapshotPage() {
         <div className="review-bar-end">
           {!isText && pages.length > 0 && <CommentButton page={pages[Math.max(0, active)]?.position ?? 0} />}
           {viewer && (
-            <label className="highlight-pick" title="How changed regions are marked (h turns it off and on)">
+            <label className="highlight-pick">
               <span>Highlight</span>
-              <select className="input input-sm" value={highlight} onChange={(e) => setHighlight(e.target.value as Highlight)}>
-                {HIGHLIGHTS.map((h) => (
-                  <option key={h} value={h}>
-                    {highlightLabel[h]}
-                  </option>
-                ))}
-              </select>
+              <Tooltip content={<>How the changed regions are marked on the images. <Kbd>h</Kbd> turns the marks off and on.</>}>
+                <select className="input input-sm" value={highlight} onChange={(e) => setHighlight(e.target.value as Highlight)}>
+                  {HIGHLIGHTS.map((h) => (
+                    <option key={h} value={h}>
+                      {highlightLabel[h]}
+                    </option>
+                  ))}
+                </select>
+              </Tooltip>
             </label>
           )}
           <span className="pager">
@@ -391,32 +399,36 @@ export function SnapshotPage() {
             </span>
             <SiblingLink org={org} project={project} number={number} s={next} dir="next" />
           </span>
-          <button type="button" className="icon-btn hide-sm" onClick={() => setHelp((h) => !h)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
-            <KeyboardIcon size={17} />
-          </button>
+          <Tooltip content={<>Keyboard shortcuts <Kbd>?</Kbd></>}>
+            <button type="button" className="icon-btn hide-sm" onClick={() => setHelp((h) => !h)} aria-label="Keyboard shortcuts">
+              <KeyboardIcon size={17} />
+            </button>
+          </Tooltip>
           {canReview && (
             <>
               <ReviewNoteButton note={note} />
-              <Button
-                variant="danger"
-                size="sm"
-                aria-pressed={snapshot.review === 'rejected'}
-                loading={review.isPending && review.variables?.action === 'reject'}
-                onClick={() => doReview('reject')}
-                title="Reject (r)"
-              >
-                <XIcon size={14} weight="bold" /> Reject
-              </Button>
-              <Button
-                variant="approve"
-                size="sm"
-                aria-pressed={snapshot.review === 'approved'}
-                loading={review.isPending && review.variables?.action === 'approve'}
-                onClick={() => doReview('approve')}
-                title="Approve (a)"
-              >
-                <CheckIcon size={14} weight="bold" /> {snapshot.review === 'approved' ? 'Approved' : 'Approve'}
-              </Button>
+              <Tooltip content={<>This change is a mistake: the build fails its check until a new build fixes it. <Kbd>r</Kbd></>}>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  aria-pressed={snapshot.review === 'rejected'}
+                  loading={review.isPending && review.variables?.action === 'reject'}
+                  onClick={() => doReview('reject')}
+                >
+                  <XIcon size={14} weight="bold" /> Reject
+                </Button>
+              </Tooltip>
+              <Tooltip content={<>This change is intended: the new image becomes the baseline later builds on this branch compare with. <Kbd>a</Kbd></>}>
+                <Button
+                  variant="approve"
+                  size="sm"
+                  aria-pressed={snapshot.review === 'approved'}
+                  loading={review.isPending && review.variables?.action === 'approve'}
+                  onClick={() => doReview('approve')}
+                >
+                  <CheckIcon size={14} weight="bold" /> {snapshot.review === 'approved' ? 'Approved' : 'Approve'}
+                </Button>
+              </Tooltip>
             </>
           )}
         </div>
@@ -563,52 +575,11 @@ function SiblingLink({
     )
   }
   return (
-    <Link
-      to="/$org/$project/builds/$number/snapshots/$id"
-      params={{ org, project, number, id: s.id }}
-      className="icon-btn"
-      title={`${label}: ${s.name}`}
-      aria-label={`${label}: ${s.name}`}
-    >
-      <Icon size={16} />
-    </Link>
-  )
-}
-
-function ShortcutHelp({ onClose, canReview, isText }: { onClose: () => void; canReview: boolean; isText: boolean }) {
-  const rows: [ReactNode, string][] = isText
-    ? [
-        [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, 'Next and previous change'],
-        [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Previous and next snapshot'],
-      ]
-    : [
-        [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, 'Next and previous page'],
-        [<><Kbd>1</Kbd> to <Kbd>5</Kbd></>, 'Side by side, diff, slider, baseline, this build'],
-        [<Kbd>h</Kbd>, 'Turn the highlight of changed regions off or on'],
-        [<Kbd>z</Kbd>, 'Zoom: fit, 100%, 200% (or click an image)'],
-        [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Previous and next snapshot'],
-      ]
-  if (canReview) {
-    rows.push([<Kbd>a</Kbd>, 'Approve, then open the next snapshot to review'])
-    rows.push([<Kbd>r</Kbd>, 'Reject'])
-  }
-  return (
-    <div className="shortcut-help" role="dialog" aria-label="Keyboard shortcuts">
-      <div className="shortcut-head">
-        <strong>Keyboard shortcuts</strong>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-          <XIcon size={14} />
-        </button>
-      </div>
-      <dl>
-        {rows.map(([k, label], i) => (
-          <div key={i}>
-            <dt>{k}</dt>
-            <dd>{label}</dd>
-          </div>
-        ))}
-      </dl>
-    </div>
+    <Tooltip content={`${label}: ${s.name}`} side="bottom">
+      <Link to="/$org/$project/builds/$number/snapshots/$id" params={{ org, project, number, id: s.id }} className="icon-btn" aria-label={`${label}: ${s.name}`}>
+        <Icon size={16} />
+      </Link>
+    </Tooltip>
   )
 }
 
@@ -706,9 +677,9 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
                 {d.regions.length > 0 && <span>{plural(d.regions.length, 'region')}</span>}
                 {d.anti_aliased_pixels > 0 && <span>{n(d.anti_aliased_pixels)} anti-aliased</span>}
                 {d.masked.length > 0 && (
-                  <span title="Ignore rules in visualci.yml or the project's settings leave the hatched areas out of the diff">
+                  <Hint content="Ignore rules in visualci.yml or the project's settings leave the hatched areas out of the comparison.">
                     {d.masked_pixels > 0 ? `${n(d.masked_pixels)} px masked` : plural(d.masked.length, 'masked area')}
-                  </span>
+                  </Hint>
                 )}
               </>
             )}
@@ -717,24 +688,26 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
         {snapshot.snapshot.kind !== 'text' && <CommentHint page={p.position} extra={hintFor(mode, shown)} />}
         {actionable && (
           <span className="page-actions">
-            <Button
-              size="sm"
-              variant="ghost"
-              loading={busy('variant')}
-              title="Keep the baseline, and also accept this image as a match from now on"
-              onClick={() => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: 'variant' })}
-            >
-              Accept as variant
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              loading={busy('ignore')}
-              title="Ignore this exact change (same diff fingerprint) in later builds"
-              onClick={() => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: 'ignore' })}
-            >
-              Ignore this change
-            </Button>
+            <Tooltip content={VARIANT_HINT}>
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={busy('variant')}
+                onClick={() => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: 'variant' })}
+              >
+                Accept as variant
+              </Button>
+            </Tooltip>
+            <Tooltip content={IGNORE_HINT}>
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={busy('ignore')}
+                onClick={() => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: 'ignore' })}
+              >
+                Ignore this change
+              </Button>
+            </Tooltip>
           </span>
         )}
       </header>

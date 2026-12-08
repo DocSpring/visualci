@@ -1,17 +1,22 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { CheckIcon, CopyIcon, QuestionIcon, WarningCircleIcon } from '@phosphor-icons/react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { CheckIcon, CopyIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import type { BuildSummary, ReviewState, SnapshotReview, SnapshotState, Stats } from '../api/types'
 import { errorMessage } from '../api/client'
-import { n } from '../lib/format'
+import { fullDate, n, timeAgo } from '../lib/format'
+import { Help, Hint } from './Tooltip'
+
+export { Help }
 
 export type Tone = 'neutral' | 'changed' | 'added' | 'removed' | 'info' | 'accent'
 
-export function Pill({ tone = 'neutral', children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
-  return (
-    <span className="pill" data-tone={tone} title={title}>
+/** A pill; with `hint`, hovering, focusing or tapping it explains what it means. */
+export function Pill({ tone = 'neutral', children, hint }: { tone?: Tone; children: ReactNode; hint?: ReactNode }) {
+  const pill = (
+    <span className="pill" data-tone={tone}>
       {children}
     </span>
   )
+  return hint ? <Hint content={hint}>{pill}</Hint> : pill
 }
 
 const snapshotTone: Record<SnapshotState, Tone> = {
@@ -37,11 +42,11 @@ export function ReviewPill({ review }: { review: ReviewState | SnapshotReview })
     case 'pending':
       return <Pill tone="changed">needs review</Pill>
     case 'auto_approved':
-      return <Pill title="Nothing needed a person: the build was approved automatically">auto-approved</Pill>
+      return <Pill hint="Nothing needed a person: the build was approved automatically">auto-approved</Pill>
     case 'superseded':
-      return <Pill title="A later build's review covered these changes">superseded</Pill>
+      return <Pill hint="A later build's review covered these changes">superseded</Pill>
     case 'closed':
-      return <Pill title="Its pull request was closed without merging, or its branch was deleted">closed</Pill>
+      return <Pill hint="Its pull request was closed without merging, or its branch was deleted">closed</Pill>
     default:
       return null
   }
@@ -61,7 +66,7 @@ export function BuildResult({ build }: { build: BuildSummary }) {
   if (build.state === 'failed' && build.error_code === 'timed_out') {
     return (
       <span className="result">
-        <Pill tone="removed" title="No uploads for the project's receive timeout: its CI job most likely stopped before finalizing">
+        <Pill tone="removed" hint="No uploads for the project's receive timeout: its CI job most likely stopped before finalizing">
           timed out
         </Pill>
       </span>
@@ -79,7 +84,7 @@ export function BuildResult({ build }: { build: BuildSummary }) {
   if (build.review_state === 'auto_approved' && s.changed === 0 && s.removed === 0 && s.failed === 0 && s.added > 0) {
     return (
       <span className="result">
-        <Pill tone="added" title="The first build: what it sent is the baseline later builds compare with">
+        <Pill tone="added" hint="The first build: what it sent is the baseline later builds compare with">
           baseline
         </Pill>
       </span>
@@ -120,6 +125,11 @@ export function StatCounts({ stats, limit }: { stats: Stats; limit?: number }) {
       ))}
     </span>
   )
+}
+
+/** "3 hours ago", with the full date and time on hover, focus or a tap. */
+export function Ago({ at, hint }: { at: string; hint?: ReactNode }) {
+  return <Hint content={hint ?? fullDate(at)}>{timeAgo(at)}</Hint>
 }
 
 export function Spinner({ small }: { small?: boolean }) {
@@ -228,69 +238,6 @@ export function Avatar({ name, url, size = 26 }: { name: string; url: string | n
   return (
     <span className="avatar avatar-initial" style={{ width: size, height: size }} aria-hidden>
       {name.slice(0, 1).toUpperCase()}
-    </span>
-  )
-}
-
-/**
- * A small (?) with one short sentence in a tooltip, for the rare thing that needs explaining. It's a button, so it
- * takes keyboard focus, and the tooltip describes it for screen readers. The tooltip opens on hover, focus or a tap,
- * and sits above the button (below when there's no room), always inside the screen: near the edge of a phone it
- * shifts in rather than being cut off. Closed, it takes no space.
- */
-export function Help({ children, label = 'What is this?' }: { children: ReactNode; label?: string }) {
-  const id = useId()
-  const button = useRef<HTMLButtonElement>(null)
-  const tip = useRef<HTMLSpanElement>(null)
-  const [open, setOpen] = useState(false)
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
-  useLayoutEffect(() => {
-    if (!open || !button.current || !tip.current) return setPlace(null)
-    const b = button.current.getBoundingClientRect()
-    const t = tip.current.getBoundingClientRect()
-    const margin = 8
-    const left = Math.min(Math.max(b.left + b.width / 2 - t.width / 2, margin), window.innerWidth - t.width - margin)
-    const above = b.top - t.height - 6
-    setPlace({ left: Math.max(left, margin), top: above >= margin ? above : b.bottom + 6 })
-  }, [open])
-  useEffect(() => {
-    if (!open) return
-    const close = () => setOpen(false)
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
-    window.addEventListener('scroll', close, { passive: true, capture: true })
-    window.addEventListener('resize', close)
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('scroll', close, { capture: true })
-      window.removeEventListener('resize', close)
-      window.removeEventListener('keydown', key)
-    }
-  }, [open])
-  return (
-    <span className="help" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-      <button
-        ref={button}
-        type="button"
-        className="help-btn"
-        aria-label={label}
-        aria-describedby={id}
-        aria-expanded={open}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <QuestionIcon size={14} weight="bold" aria-hidden />
-      </button>
-      <span
-        ref={tip}
-        role="tooltip"
-        id={id}
-        className="help-tip"
-        data-open={open || undefined}
-        style={place ? { left: place.left, top: place.top } : undefined}
-      >
-        {children}
-      </span>
     </span>
   )
 }

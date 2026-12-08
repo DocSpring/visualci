@@ -1,6 +1,7 @@
 import { NotePencilIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Button } from './ui'
+import { Tooltip } from './Tooltip'
 
 /** A review's optional note: why, shown wherever the review appears (sc-8799). */
 export function useReviewNote() {
@@ -26,9 +27,11 @@ export function ReviewNoteButton({ note }: { note: ReturnType<typeof useReviewNo
   if (note.open) return null
   return (
     // On a phone, the pencil alone: the label would push the review buttons onto another row.
-    <Button variant="ghost" size="sm" onClick={note.show} title="Say why you approve or reject" aria-label="Add note">
-      <NotePencilIcon size={14} aria-hidden /> <span className="hide-sm">Add note</span>
-    </Button>
+    <Tooltip content="Say why you approve or reject. The note is saved with your review, for everyone to read on the build.">
+      <Button variant="ghost" size="sm" onClick={note.show} aria-label="Add note">
+        <NotePencilIcon size={14} aria-hidden /> <span className="hide-sm">Add note</span>
+      </Button>
+    </Tooltip>
   )
 }
 
@@ -52,9 +55,11 @@ export function ReviewNoteField({ note }: { note: ReturnType<typeof useReviewNot
           placeholder="Why? (optional)"
           onChange={(e) => note.setText(e.target.value)}
         />
-        <button type="button" className="icon-btn review-why-close" onClick={note.clear} aria-label="Remove the note" title="Remove the note">
-          <XIcon size={14} />
-        </button>
+        <Tooltip content="Remove the note">
+          <button type="button" className="icon-btn review-why-close" onClick={note.clear} aria-label="Remove the note">
+            <XIcon size={14} />
+          </button>
+        </Tooltip>
       </span>
     </div>
   )

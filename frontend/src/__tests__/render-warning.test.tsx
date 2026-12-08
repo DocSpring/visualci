@@ -1,9 +1,17 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { RenderWarning, byStructure, isEncrypted } from '../components/RenderWarning'
 
 // A render's warning: a PDF drawn with a fallback, or one the renderer couldn't open without its password (sc-10424).
 describe('the render warning', () => {
+  // jsdom has no ResizeObserver, which the open tooltip's positioning uses.
+  beforeAll(() => {
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+  })
   afterEach(cleanup)
   it('says a drawn PDF has a warning', () => {
     const { container } = render(<RenderWarning warning="page 2 couldn't be drawn: Unknown shading type 99" />)
@@ -20,10 +28,14 @@ describe('the render warning', () => {
   it('says what a structure comparison misses, in a tooltip', () => {
     const warning =
       "encrypted: VisualCI can't open this PDF without its password, so it has no pages to show. It's compared by its structure."
-    const { container, getByRole } = render(<RenderWarning warning={warning} />)
+    render(<RenderWarning warning={warning} />)
     expect(byStructure(warning)).toBe(true)
-    expect(getByRole('button', { name: 'What does it miss?' })).toBeTruthy()
-    expect(container.textContent).toContain("An edit that keeps every encrypted length the same isn't seen.")
+    const help = screen.getByRole('button', { name: 'What does it miss?' })
+    fireEvent.pointerDown(help, { pointerType: 'touch' })
+    fireEvent.click(help)
+    expect(screen.getByRole('tooltip').textContent).toContain(
+      "An edit that keeps every encrypted length the same isn't seen.",
+    )
   })
   it('lists what changed in an encrypted PDF', () => {
     const warning =

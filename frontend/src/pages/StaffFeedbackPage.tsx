@@ -1,8 +1,7 @@
 import { useStaffFeedback } from '../api/hooks'
 import { QueryState } from '../components/QueryState'
-import { Empty, Pill } from '../components/ui'
+import { Ago, Empty, Pill } from '../components/ui'
 import type { StaffFeedback } from '../api/types'
-import { fullDate, timeAgo } from '../lib/format'
 
 /** Staff only: the feedback agents send about VisualCI, newest first. Each piece is also emailed to support. */
 export function StaffFeedbackPage() {
@@ -42,7 +41,7 @@ function Item({ f }: { f: StaffFeedback }) {
       </div>
       <p className="muted">
         {from} · {f.channel}
-        {f.client ? ` (${f.client})` : ''} · <span title={fullDate(f.created_at)}>{timeAgo(f.created_at)}</span>
+        {f.client ? ` (${f.client})` : ''} · <Ago at={f.created_at} />
         {f.notified_at ? '' : ' · not emailed yet'}
       </p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{f.description}</p>

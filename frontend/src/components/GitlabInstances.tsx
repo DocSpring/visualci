@@ -5,6 +5,7 @@ import { useGitlabInstances } from '../api/hooks'
 import type { GitlabInstance } from '../api/types'
 import { LinkForgeButton } from './LinkForgeButton'
 import { Button, CopyButton, Field, Help } from './ui'
+import { Tooltip } from './Tooltip'
 
 /** An organization's self-managed GitLab instances: everyone can link their account there; admins add and remove them. */
 export function GitlabInstances({ org, instances, isAdmin }: { org: string; instances: GitlabInstance[]; isAdmin: boolean }) {
@@ -39,15 +40,11 @@ export function GitlabInstances({ org, instances, isAdmin }: { org: string; inst
               Link your account there
             </LinkForgeButton>
             {isAdmin && (
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label={`Remove ${i.base_url}`}
-                title="Remove (its projects stop reaching it)"
-                onClick={() => api.remove.mutate(i.id)}
-              >
-                <TrashIcon size={14} />
-              </button>
+              <Tooltip content="Remove this GitLab. Projects linked to it can no longer reach it.">
+                <button type="button" className="icon-btn" aria-label={`Remove ${i.base_url}`} onClick={() => api.remove.mutate(i.id)}>
+                  <TrashIcon size={14} />
+                </button>
+              </Tooltip>
             )}
           </div>
           {isAdmin && (

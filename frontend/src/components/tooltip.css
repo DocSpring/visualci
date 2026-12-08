@@ -1,0 +1,82 @@
+/* Hallmark · component: tooltip · genre: modern-minimal · theme: Cobalt (adapted: Geist + Geist Mono)
+ * states: closed · opening (hover delay) · open on hover · open on focus · open on tap · closing
+ * contrast: ink on paper, inverted, in both themes
+ */
+
+/* The tooltip itself (Tooltip and Hint share it): ink on paper, inverted, so it reads as a layer above the page in
+ * light and dark alike. Radix places it and sets data-side. */
+.tip {
+  z-index: 60;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--color-ink);
+  box-shadow: var(--shadow-pop);
+  color: var(--color-paper);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+  transform-origin: var(--radix-tooltip-content-transform-origin, var(--radix-popover-content-transform-origin));
+  animation: tip-in var(--dur-fast) var(--ease-out);
+}
+
+.tip:focus {
+  outline: none;
+}
+
+.tip-arrow {
+  fill: var(--color-ink);
+}
+
+.tip kbd,
+.tip .kbd {
+  color: inherit;
+  border-color: currentColor;
+  background: transparent;
+  opacity: 0.85;
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip {
+    animation: tip-fade var(--dur-fast) linear;
+  }
+
+  @keyframes tip-fade {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+/* Hint's trigger: a button that looks like whatever it wraps (a pill, a date, a (?)). Not `.hint`, which is the app's
+ * muted helper text (styles.css). */
+.hint-trigger {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  cursor: help;
+}
+
+.hint-trigger:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}

@@ -14,9 +14,9 @@ import { ChatCircleIcon, CheckIcon, RobotIcon, TrashIcon } from '@phosphor-icons
 import { errorMessage } from '../api/client'
 import { useComments } from '../api/hooks'
 import type { Anchor, Thread } from '../api/types'
-import { Button } from './ui'
+import { Ago, Button } from './ui'
 import { CommentMarkdown } from './CommentMarkdown'
-import { timeAgo } from '../lib/format'
+import { Tooltip } from './Tooltip'
 
 /** A thread being written: on a page (or the whole snapshot), with its pin once the reviewer clicks the image. */
 type Draft = { page: number | null; side: 'base' | 'head'; anchor: Anchor }
@@ -298,15 +298,24 @@ export function CommentButton({ page }: { page: number | null }) {
   const open = ctx.draft?.page === page
   return (
     <span className="comment-tool">
-    <Button
-      size="sm"
-      variant="ghost"
-      aria-pressed={open}
-      onClick={() => ctx.setDraft(open ? null : { page, side: 'head', anchor: { kind: 'image' } })}
-      title={page === 0 ? 'Comment: click the image to pin it to a spot' : 'Comment on the page in view: click the image to pin it to a spot'}
+    <Tooltip
+      content={
+        open
+          ? 'Stop placing a comment.'
+          : page === 0
+            ? 'Comment on this snapshot, then click the image to pin the comment to a spot.'
+            : 'Comment on the page in view, then click its image to pin the comment to a spot.'
+      }
     >
-      <ChatCircleIcon size={14} /> {open ? 'Cancel' : 'Comment'}
-    </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-pressed={open}
+        onClick={() => ctx.setDraft(open ? null : { page, side: 'head', anchor: { kind: 'image' } })}
+      >
+        <ChatCircleIcon size={14} /> {open ? 'Cancel' : 'Comment'}
+      </Button>
+    </Tooltip>
     </span>
   )
 }
@@ -486,19 +495,15 @@ function ThreadView({ thread, n }: { thread: Thread; n: number }) {
             {c.author.kind === 'agent' && <RobotIcon size={14} aria-label="An agent" />}
             <strong>{c.author.kind === 'agent' ? (c.author.agent ?? 'An agent') : (c.author.name ?? 'Someone')}</strong>
             {c.author.kind === 'agent' && c.author.name && <span className="muted">for {c.author.name}</span>}
-            <span className="muted" title={c.created_at}>
-              {timeAgo(c.created_at)}
+            <span className="muted">
+              <Ago at={c.created_at} />
             </span>
             {ctx.canComment && (
-              <button
-                type="button"
-                className="comment-delete"
-                aria-label="Delete this comment"
-                title="Delete (your own comments; admins: anyone's)"
-                onClick={() => ctx.api.remove.mutate(c.id)}
-              >
-                <TrashIcon size={13} />
-              </button>
+              <Tooltip content="Delete this comment. You can delete your own; admins can delete anyone's.">
+                <button type="button" className="comment-delete" aria-label="Delete this comment" onClick={() => ctx.api.remove.mutate(c.id)}>
+                  <TrashIcon size={13} />
+                </button>
+              </Tooltip>
             )}
           </div>
           <div className="comment-body">

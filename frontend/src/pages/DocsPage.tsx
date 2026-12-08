@@ -1,6 +1,6 @@
 import { CheckIcon, CopyIcon, FileTextIcon, ListIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { ThemeToggle } from '../components/AppShell'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { Logo } from '../components/Logo'
 import { docsMarkdownPath, docsPath } from '../docs/nav'
 import { SignInButton } from './Landing'

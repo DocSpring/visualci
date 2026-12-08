@@ -5,6 +5,7 @@ import { useInvite, useRemoveMember, useUpdateMember, useWithdrawInvitation } fr
 import type { Invitation, Member, MemberSource, Role } from '../api/types'
 import { Avatar, Button, Help, Pill } from './ui'
 import { fullDate, timeAgo } from '../lib/format'
+import { Hint } from './Tooltip'
 
 const ROLES: { value: Role; label: string; body: string }[] = [
   { value: 'admin', label: 'Admin', body: 'Settings, projects, tokens, billing and members.' },
@@ -110,19 +111,19 @@ export function Members({
                       <Pill tone={m.role === 'admin' ? 'accent' : 'neutral'}>{m.role}</Pill>
                     )}
                   </td>
-                  <td className="hide-sm muted" title={sourceTitle(m) ?? fullDate(m.since)}>
-                    {SOURCE[m.source] ?? m.source}
+                  <td className="hide-sm muted">
+                    <Hint content={sourceTitle(m) ?? `Since ${fullDate(m.since)}`}>{SOURCE[m.source] ?? m.source}</Hint>
                   </td>
                   {isAdmin && (
                     <td className="num">
                       {fromForge ? (
-                        <span className="muted" title="Change their permission on the repository on GitHub">
-                          On GitHub
-                        </span>
+                        <Hint content="Their role follows their permission on the linked GitHub repository: change it there.">
+                          <span className="muted">On GitHub</span>
+                        </Hint>
                       ) : lastAdmin ? (
-                        <span className="muted" title="Make someone else an admin first">
-                          Only admin
-                        </span>
+                        <Hint content="The organization needs an admin: make someone else an admin before changing or removing this one.">
+                          <span className="muted">Only admin</span>
+                        </Hint>
                       ) : confirming === m.id ? (
                         <span className="confirm">
                           <Button
