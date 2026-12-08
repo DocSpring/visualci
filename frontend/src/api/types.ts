@@ -2,6 +2,7 @@
 import type { CreditOverride } from '../lib/credits'
 import type { ApprovedElsewhere, Composed } from './hint-types'
 export type { ApprovedElsewhere } from './hint-types'
+import type { ProjectSettings } from './project-settings-types'
 
 export type Providers = { forges: string[]; dev_login: boolean }
 
@@ -307,52 +308,7 @@ export type CiMode = 'review' | 'strict' | 'wait'
 export type ApproversMode = 'except' | 'only'
 export type Renderer = 'pdfbox' | 'mutool'
 
-export type ProjectSettings = {
-  slug: string
-  name: string
-  /** The forge (`github`) and the repository's URL. */
-  forge: string | null
-  repository_url: string | null
-  /** The forge's VisualCI app is installed on it: checks on pull requests, and access follows repository permission. */
-  forge_app_installed: boolean
-  /** When the forge's webhook last delivered a verified event, or VisualCI added it (GitLab). */
-  forge_webhook_at: string | null
-  /** Whether the screenshots visualci.yml's `gallery` names are public. */
-  gallery_enabled: boolean
-  /** Whether the project's tokens (CI's agents) may approve changes; off (the default) keeps approving with people. */
-  tokens_can_approve: boolean
-  approvers_mode: ApproversMode
-  /** Logins of members who can't approve here (`except` mode). */
-  cant_approve: string[]
-  /** Logins and `@org/team`s that approve (`only` mode). */
-  approvers: string[]
-  /** Whether VisualCI comments on pull requests when nothing changed (off: only the check). */
-  comment_when_unchanged: boolean
-  /** Minutes a CI build may go without an upload before VisualCI closes it as timed out (10 to 360). */
-  receive_timeout_minutes: number
-  /** Anyone, signed in or not, can read its builds and diffs. */
-  public: boolean
-  /** GitHub says its repository is public (checked on linking and once a day). Only then can it be public. */
-  repository_public: boolean
-  /** GitHub says its repository is public with an OSI-approved licence (checked on linking and once a day). */
-  open_source: boolean
-  /** Why it isn't open source, or its licence when it is. */
-  open_source_note: string | null
-  /** Its builds use the open source pool now: open source, public, and not withdrawn. */
-  open_source_pool: boolean
-  open_source_withdrawn: boolean
-  /** A change VisualCI made on its own (made private when its repository went private), until it's dismissed. */
-  notice: string | null
-  default_branch: string
-  ci_mode: CiMode
-  renderer: Renderer
-  dpi: number
-  threshold: number
-  /** How much of a page may change and still count as within tolerance (`200px`, `0.5%`); null is off. */
-  max_changed: string | null
-  ignore_anti_aliasing: boolean
-  ignore_rules: ScopedIgnoreRule[]
-}
+export type { ProjectSettings }
 
 /** Values in text snapshots that change on every run, replaced with `[ignored]` before comparing. */
 export type IgnoreRules = { json_paths: string[]; text_patterns: string[] }

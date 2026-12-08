@@ -87,117 +87,7 @@ pub fn valid_slug(s: &str) -> bool {
         && !RESERVED_SLUGS.contains(&s)
 }
 
-/// A project's settings, as the web app shows them and the MCP server returns them.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Settings {
-    pub slug: String,
-    pub name: String,
-    /// The forge the repository is on (`github`), and the repository's URL.
-    pub forge: Option<String>,
-    pub repository_url: Option<String>,
-    /// Whether the forge's app is installed on the repository, so pull requests get VisualCI's check and people's
-    /// access follows their permission on it.
-    pub forge_app_installed: bool,
-    /// When the forge's webhook last delivered a verified event, or VisualCI added it (GitLab).
-    pub forge_webhook_at: Option<String>,
-    /// Whether the screenshots visualci.yml's `gallery` names are public.
-    pub gallery_enabled: bool,
-    /// Whether project tokens may approve changes over MCP; off keeps approving with people.
-    pub tokens_can_approve: bool,
-    /// Who reviews (approves, rejects, accepts variants, ignores changes): `except` (every member with Write, except
-    /// `cant_approve`) or `only` (`approvers`). The lists apply to organization admins too.
-    pub approvers_mode: String,
-    /// People who can't review in this project, by login: they read and comment (`except` mode).
-    pub cant_approve: Vec<String>,
-    /// The project's approvers, by login, and GitHub teams as `@org/team` (`only` mode).
-    pub approvers: Vec<String>,
-    /// Whether VisualCI comments on a pull request whose builds are all unchanged. Off by default: the VisualCI check
-    /// still passes, and a comment already there (an earlier build had changes) keeps being updated.
-    pub comment_when_unchanged: bool,
-    /// How many minutes a CI build may go without an upload before VisualCI closes it as timed out (its CI job most
-    /// likely died before `visualci build finalize`).
-    pub receive_timeout_minutes: i32,
-    /// Whether anyone, signed in or not, can read the project's builds and diffs (open source). Settings, tokens and
-    /// reviewing stay with its members.
-    pub public: bool,
-    /// The forge says the linked repository is public (checked on linking and once a day). Only then can the project
-    /// be public.
-    pub repository_public: bool,
-    /// The forge verified the repository as public with an OSI-approved licence (checked on linking and once a day).
-    pub open_source: bool,
-    /// Why it isn't open source, or its licence when it is.
-    pub open_source_note: Option<String>,
-    /// Whether its builds draw from the open source pool now: open source, public, and not withdrawn by staff.
-    pub open_source_pool: bool,
-    pub open_source_withdrawn: bool,
-    /// A change VisualCI made on its own (made private when its repository went private), until it's dismissed.
-    pub notice: Option<String>,
-    pub default_branch: String,
-    pub ci_mode: String,
-    pub renderer: String,
-    pub dpi: i32,
-    pub threshold: f64,
-    /// How much of a page may change and still count as within tolerance (`200px`, `0.5%`); `None` is off.
-    pub max_changed: Option<String>,
-    pub ignore_anti_aliasing: bool,
-    pub ignore_rules: Vec<ScopedIgnoreRule>,
-}
-
-impl From<&Project> for Settings {
-    fn from(p: &Project) -> Self {
-        Self {
-            slug: p.slug.clone(),
-            name: p.name.clone(),
-            forge: p.forge.clone(),
-            repository_url: p.repository_url.clone(),
-            forge_app_installed: p.forge_installation.is_some(),
-            forge_webhook_at: p.forge_webhook_at.map(|d| d.to_string()),
-            gallery_enabled: p.gallery_enabled,
-            tokens_can_approve: p.tokens_can_approve,
-            approvers_mode: p.approvers_mode.clone(),
-            cant_approve: Vec::new(),
-            approvers: Vec::new(),
-            comment_when_unchanged: p.comment_when_unchanged,
-            receive_timeout_minutes: p.receive_timeout_minutes,
-            public: p.public,
-            repository_public: p.repository_public,
-            open_source: p.open_source,
-            open_source_note: p.open_source_note.clone(),
-            open_source_pool: super::credits::counts_as_open_source(p),
-            open_source_withdrawn: p.open_source_withdrawn,
-            notice: p.notice.clone(),
-            default_branch: p.default_branch.clone(),
-            ci_mode: p.ci_mode.clone(),
-            renderer: p.renderer.clone(),
-            dpi: p.dpi,
-            threshold: p.threshold,
-            max_changed: p.max_changed.clone(),
-            ignore_anti_aliasing: p.ignore_anti_aliasing,
-            ignore_rules: ignore_rules(p),
-        }
-    }
-}
-
-impl Settings {
-    /// The project's settings with its approver lists.
-    ///
-    /// # Errors
-    /// On a database error.
-    pub async fn of(p: &Project) -> laravel::Result<Self> {
-        Self::shown_to(p, true).await
-    }
-
-    /// The settings as someone sees them: a public project's approver lists are its members' business, so anyone
-    /// else gets them empty.
-    pub async fn shown_to(p: &Project, member: bool) -> laravel::Result<Self> {
-        if !member {
-            return Ok(Self::from(p));
-        }
-        let rules = super::approvers::rules(p).await?;
-        let names = |v: Vec<super::approvers::Entry>| v.into_iter().map(|e| e.name).collect();
-        Ok(Self { cant_approve: names(rules.blocked), approvers: names(rules.approvers), ..Self::from(p) })
-    }
-}
+pub use super::project_settings::Settings;
 
 /// The receive timeouts a project may have, in minutes (`projects.receive_timeout_minutes`'s check).
 pub const RECEIVE_TIMEOUT_MINUTES: std::ops::RangeInclusive<i32> = 10..=360;
@@ -270,6 +160,12 @@ pub struct SettingsChange {
     /// rule names the snapshots it applies to with a glob (`api/invoices/**`; `**` for every snapshot). A build's
     /// `visualci.yml` replaces these rules when it has `ignore`.
     pub ignore_rules: Option<Vec<ScopedIgnoreRule>>,
+    /// Where VisualCI posts the project's build events (`build.waiting`, `build.completed`): an `https://` URL on a
+    /// public address. An empty string removes the webhook and its secret.
+    pub webhook_url: Option<String>,
+    /// The secret that signs each delivery (`X-VisualCI-Signature-256`, HMAC-SHA256 as GitHub's): at least 16
+    /// characters, needed with a first `webhook_url`. Stored encrypted; never shown again.
+    pub webhook_secret: Option<String>,
 }
 
 /// Why a project wasn't made.
@@ -463,6 +359,13 @@ pub async fn change_settings(
     let threshold = p.threshold.unwrap_or(project.threshold);
     let ignore_anti_aliasing = p.ignore_anti_aliasing.unwrap_or(project.ignore_anti_aliasing);
     let ignore_rules = ignore_rules.unwrap_or_else(|| project.ignore_rules.clone());
+    let webhook = (p.webhook_url.is_some() || p.webhook_secret.is_some()).then_some(());
+    if webhook.is_some()
+        && let Err(why) =
+            super::project_webhooks::change(&project, p.webhook_url.as_deref(), p.webhook_secret.as_deref()).await?
+    {
+        return Ok(Err(why));
+    }
     laravel::model::update!(project {
         slug,
         name,
@@ -495,6 +398,9 @@ pub async fn change_settings(
     // Its thumbnails go with it, in the background.
     if turned_off {
         crate::jobs::gallery_thumbs::SyncGalleryThumbs { project_id: project.id }.dispatch().await?;
+    }
+    if webhook.is_some() {
+        return Ok(Ok(Project::find_or_fail(project.id).await?));
     }
     Ok(Ok(project))
 }

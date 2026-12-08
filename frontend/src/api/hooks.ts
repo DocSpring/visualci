@@ -17,7 +17,6 @@ import type {
   Org,
   PlansData,
   ProjectData,
-  ProjectSettings,
   Providers,
   InstallationSetUp,
   RepositoryImport,
@@ -27,6 +26,7 @@ import type {
   SnapshotData,
 } from './types'
 import type { Changeset } from './changeset-types'
+import type { ProjectChange, ProjectSettings } from './project-settings-types'
 import type { Signup, StaffFeedback, Waitlist } from './staff-types'
 
 const enc = encodeURIComponent
@@ -179,7 +179,7 @@ export function useCreateProject(org: string) {
 export function useUpdateProject(org: string, project: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: Partial<ProjectSettings> & { forge_token?: string; dismiss_notice?: boolean; move_link?: boolean }) =>
+    mutationFn: (v: ProjectChange) =>
       patch<ProjectSettings>(projectPath(org, project), v),
     onSuccess: (settings) => {
       qc.setQueryData<ProjectData>(keys.project(org, project), (d) => (d ? { ...d, project: settings } : d))

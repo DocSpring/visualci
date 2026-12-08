@@ -16,6 +16,7 @@ import { Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
 import { BranchName } from '../components/BranchName'
+import { ProjectWebhook } from '../components/ProjectWebhook'
 
 export type ProjectTab = 'settings' | 'tokens'
 
@@ -90,6 +91,7 @@ export function ProjectPage() {
       {member && tab === 'settings' && (
         <PageExceptions org={org} project={project} canRemove={q.data.role !== 'read'} />
       )}
+      {member && tab === 'settings' && q.data.role === 'admin' && <ProjectWebhook org={org} project={project} hook={p.webhook} />}
       {member && tab === 'settings' && q.data.role === 'admin' && <DangerZone org={org} project={project} name={p.name} />}
       {member && tab === 'tokens' && <Tokens org={org} project={project} data={q.data} canEdit={q.data.role === 'admin'} />}
     </div>
@@ -263,6 +265,7 @@ type Draft = Omit<
   | 'forge_app_installed'
   | 'forge_webhook_at'
   | 'ignore_rules'
+  | 'webhook'
   | 'repository_public'
   | 'open_source'
   | 'open_source_note'
