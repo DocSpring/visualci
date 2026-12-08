@@ -135,13 +135,11 @@ pub async fn show_snapshot(
             let settings = BuildSettings::shown(project, &build);
             let shown = match against {
                 Some((_, earlier)) => {
-                    let options = settings.diff_options(&snapshot);
-                    let mask = settings.image_mask(&snapshot);
                     // Diffs computed here, in the request (each holding both files, up to 64 MiB a side): in one of the
                     // process's compare slots, like an early comparison, so a few viewers can't pass the web pod's
                     // memory together (sc-10076).
                     let slots = crate::http::api::compare_slots::compare_slots();
-                    let work = detail::review_detail_against(&snapshot, &store, earlier, options, &mask, context);
+                    let work = detail::review_detail_against(&snapshot, &store, earlier, &settings, context);
                     // Someone who isn't a member (a public project's visitor) never queues ahead of a customer.
                     let done = if member {
                         crate::http::api::compare_slots::in_compare_slot(slots, VIEW_SLOT_WAIT, work).await

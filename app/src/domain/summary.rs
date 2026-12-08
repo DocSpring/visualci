@@ -45,7 +45,14 @@ pub async fn summary_line(build: &Build) -> laravel::Result<Option<String>> {
         parts.push(format!("{} more changed", changed.len() - DESCRIBED));
     }
     let count = |state: &str| all.iter().filter(|s| s.state == state && s.platform != CONFIG_PLATFORM).count();
-    for (state, n) in [("added", count("added")), ("removed", count("removed")), ("failed", count("failed"))] {
+    // Unchanged only because of `max_changed`: counted, never hidden.
+    let tolerated = super::pages::within_tolerance(&all).await?.len();
+    for (state, n) in [
+        ("added", count("added")),
+        ("removed", count("removed")),
+        ("failed", count("failed")),
+        ("within tolerance", tolerated),
+    ] {
         if n > 0 {
             parts.push(format!("{n} {state}"));
         }

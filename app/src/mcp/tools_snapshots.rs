@@ -50,9 +50,7 @@ impl VisualCi {
         };
         let review_detail = match &earlier {
             Some((_, e)) => {
-                let options = settings.diff_options(&snapshot);
-                let mask = settings.image_mask(&snapshot);
-                detail::review_detail_against(&snapshot, &store, e, options, &mask, detail::DEFAULT_CONTEXT).await
+                detail::review_detail_against(&snapshot, &store, e, &settings, detail::DEFAULT_CONTEXT).await
             }
             None => detail::review_detail(&snapshot, &store, detail::DEFAULT_CONTEXT).await,
         }

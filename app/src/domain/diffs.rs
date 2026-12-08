@@ -40,6 +40,20 @@ pub fn unchanged_state(diff: &Diff) -> &'static str {
     if result(diff).is_some_and(|r| r.masked_pixels > 0) { "masked" } else { "within_threshold" }
 }
 
+/// A page's state from its diff and the tolerance in force: `changed`, or the reason it isn't one. A page within
+/// `max_changed` is `within_tolerance`, unless it changed size: that always counts.
+#[must_use]
+pub fn state_of(diff: &Diff, max_changed: Option<visualci_core::tolerance::MaxChanged>) -> &'static str {
+    if !is_change(diff) {
+        return unchanged_state(diff);
+    }
+    let pixels = u64::try_from(diff.changed_pixels).unwrap_or(0);
+    if !diff.size_changed && max_changed.is_some_and(|m| m.allows(pixels, diff.changed_fraction)) {
+        return "within_tolerance";
+    }
+    "changed"
+}
+
 async fn find(base_image: &str, head_image: &str, key: &str) -> laravel::Result<Option<Diff>> {
     Diff::query()
         .filter(Diff::base_image.eq(base_image) & Diff::head_image.eq(head_image) & Diff::options_key.eq(key))

@@ -383,6 +383,8 @@ export type ProjectSettings = {
   renderer: Renderer
   dpi: number
   threshold: number
+  /** How much of a page may change and still count as within tolerance (`200px`, `0.5%`); null is off. */
+  max_changed: string | null
   ignore_anti_aliasing: boolean
   ignore_rules: ScopedIgnoreRule[]
 }
@@ -448,6 +450,9 @@ export type SnapshotRow = {
   change: { fraction: number; amount: number } | null
   /** An unchanged snapshot that differs from its baseline only where a mask covers it, or within the threshold. */
   hidden?: 'masked' | 'within_threshold' | null
+  /** An unchanged snapshot whose pages were within the project's or visualci.yml's `max_changed`: the changed pixels
+   * those pages let through. Shown apart from the unchanged ones, never hidden. */
+  within_tolerance?: number | null
   /** The same new version was already approved in another build, on another branch or earlier on this one. A hint. */
   approved_elsewhere: ApprovedElsewhere | null
   /** Every changed region is exactly a change a merged pull request approved: "matches PR #8's approved change". */
@@ -541,7 +546,7 @@ export type DiffResult = {
 
 export type PageOp = 'unchanged' | 'changed' | 'inserted' | 'removed'
 /** `masked`: the images differ only inside masked areas, so the page counts as unchanged. */
-export type PageState = 'unchanged' | 'changed' | 'ignored' | 'variant' | 'within_threshold' | 'masked'
+export type PageState = 'unchanged' | 'changed' | 'ignored' | 'variant' | 'within_threshold' | 'masked' | 'within_tolerance'
 
 /** A line of a text diff, with its 1-based line numbers in the base and head (an added line has no base line). */
 export type TextLine = { tag: '+' | '-' | ' '; text: string; base_line?: number; head_line?: number }

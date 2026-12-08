@@ -2220,6 +2220,10 @@ a.stat-cell:hover {
   color: var(--color-removed);
 }
 
+.stat-cell[data-tone='info'] b {
+  color: var(--color-info);
+}
+
 .stat-total {
   margin-left: auto;
   border-right: 0;
@@ -2446,6 +2450,10 @@ a.stat-cell:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.thumb-tile .pill {
+  justify-self: start;
 }
 
 /* ---------- Review screen ---------- */

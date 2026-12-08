@@ -1,16 +1,68 @@
 import { Link } from '@tanstack/react-router'
 import { LockSimpleIcon } from '@phosphor-icons/react'
 import type { SnapshotRow } from '../api/types'
+import { n } from '../lib/format'
 import { isEncrypted } from './RenderWarning'
 import { PresignedImg } from './PresignedImg'
-import { Pill } from './ui'
+import { Help, Pill } from './ui'
 
 const formatGlyph = { json: '{ }', html: '</>', text: 'Aa' } as const
+
+/**
+ * Unchanged snapshots a build page keeps in view, apart from the rest: those within `max_changed`, and, when the build
+ * has a visualci.yml change to review, those its threshold or masks hide. Each is a stat cell and a group.
+ */
+export function keptGroups(unchanged: SnapshotRow[], configChanged: boolean) {
+  const tolerated = unchanged.filter((s) => s.within_tolerance != null)
+  const hidden = configChanged ? unchanged.filter((s) => s.hidden && s.within_tolerance == null) : []
+  const groups = [
+    {
+      id: 'group-tolerance',
+      tone: 'info',
+      stat: 'within tolerance',
+      title: 'Within tolerance',
+      list: tolerated,
+      help: (
+        <>
+          These changed by no more than the project&rsquo;s or visualci.yml&rsquo;s max_changed, so they aren&rsquo;t
+          changes to review. They&rsquo;re compared with the approved image, so small changes can&rsquo;t add up.
+        </>
+      ),
+    },
+    {
+      id: 'group-hidden',
+      tone: 'neutral',
+      stat: 'hidden',
+      title: 'Hidden by visualci.yml',
+      list: hidden,
+      help: <>They differ from the baseline, but this build&rsquo;s threshold or masks hide it.</>,
+    },
+  ] as const
+  const rest = unchanged.filter((s) => !tolerated.includes(s) && !hidden.includes(s))
+  return { groups: groups.filter((g) => g.list.length > 0), rest }
+}
+
+/** One of [`keptGroups`]: its title, what it means, and its thumbnails. */
+export function KeptGroup({
+  group,
+  ...grid
+}: { group: ReturnType<typeof keptGroups>['groups'][number] } & Omit<Parameters<typeof ThumbGrid>[0], 'list'>) {
+  return (
+    <section id={group.id} className="snap-group">
+      <h2 className="group-title">
+        {group.title} <span className="muted mono">{group.list.length}</span>
+        <Help>{group.help}</Help>
+      </h2>
+      <ThumbGrid list={group.list} {...grid} />
+    </section>
+  )
+}
 
 /** What hid an unchanged snapshot's difference, as its tile says it. */
 const hiddenLabel = { masked: 'masked', within_threshold: 'within threshold' } as const
 
-/** Snapshots as a grid of thumbnails, each linking to its page; a hidden one says what hid it. */
+/** Snapshots as a grid of thumbnails, each linking to its page; a hidden one says what hid it, and one within
+ * tolerance how many pixels it let through. */
 export function ThumbGrid({
   list,
   org,
@@ -48,6 +100,7 @@ export function ThumbGrid({
               {s.name}
             </span>
             {s.hidden && <Pill tone="info">{hiddenLabel[s.hidden]}</Pill>}
+            {s.within_tolerance != null && <Pill tone="info">within tolerance · {n(s.within_tolerance)} px</Pill>}
           </Link>
         </li>
       ))}

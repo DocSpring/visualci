@@ -19,7 +19,7 @@ import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { SliderStage } from '../components/SliderStage'
 import { HIGHLIGHTS, Overlays, type Highlight } from '../components/Regions'
 import { RenderWarning } from '../components/RenderWarning'
-import { opLabel, pageTone, shownOp } from '../lib/pageLabels'
+import { opLabel, pageTone, shownOp, toleratedPixels } from '../lib/pageLabels'
 import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
 import { ZOOMS, ZoomContext, captureScale, shotWidth, useZoomClick, zoomLabel, type Zoom } from '../lib/zoom'
 
@@ -305,7 +305,7 @@ export function SnapshotPage() {
           <div className="review-title">
             <h1 className="mono">{snapshot.name}</h1>
             <div className="review-sub">
-              <StatePill state={snapshot.state} />
+              <StatePill state={snapshot.state} toleratedPixels={toleratedPixels(pages)} />
               <ReviewPill review={snapshot.review} />
               <SnapshotHints s={snapshot} />
               {snapshot.platform && <span className="mono muted">{snapshot.platform}</span>}

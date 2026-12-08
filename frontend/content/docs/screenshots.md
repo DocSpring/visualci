@@ -34,6 +34,8 @@ visualci upload --threshold 0.1 tmp/screenshots
 
 The threshold is the colour difference (0 to 1) below which two pixels count as the same, as in pixelmatch; 0.1 is pixelmatch's default. The project's **Settings** tab has a project-wide threshold, and a setting that skips pixels that look like anti-aliasing (with a threshold above 0).
 
+When a few pixels still differ after the threshold, a tolerance lets those pages pass: `max_changed: 200px` (or `0.5%` of the page) in [visualci.yml](/docs/reference/config/#tolerance), or **Tolerance** in the project's settings. Pages within it show as within tolerance and their snapshots aren't changes to review. Keep the tolerance small, because a small real change can fit inside it.
+
 Screenshots that differ between runs of the same commit show up as changes. [Deterministic screenshots](/docs/screenshots/deterministic/) covers the usual causes (the clock, randomness, fonts, animations, the network) and how to pin each one.
 
 ## When the code under test crashes

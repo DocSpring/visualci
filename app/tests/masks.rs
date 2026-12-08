@@ -13,7 +13,12 @@ const SIZE: u32 = 32;
 
 /// A white 32 × 32 screenshot with these pixels black.
 fn png(black: &[(u32, u32)]) -> Vec<u8> {
-    let mut image = image::RgbaImage::from_pixel(SIZE, SIZE, image::Rgba([255, 255, 255, 255]));
+    sized(SIZE, black)
+}
+
+/// A white screenshot `height` pixels tall (and 32 wide) with these pixels black.
+fn sized(height: u32, black: &[(u32, u32)]) -> Vec<u8> {
+    let mut image = image::RgbaImage::from_pixel(SIZE, height, image::Rgba([255, 255, 255, 255]));
     for &(x, y) in black {
         image.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
     }
@@ -86,13 +91,8 @@ async fn get_snapshot(app: &Application, token: &str, build: i32, name: &str) ->
     serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"))
 }
 
-#[laravel::test]
-async fn masked_areas_are_left_out_of_image_diffs(app: Application) -> laravel::Result<()> {
-    Box::pin(masked_areas(app)).await
-}
-
-async fn masked_areas(app: Application) -> laravel::Result<()> {
-    fixtures::blob_store().await?;
+/// A new organization's project `web`, and a project token for it.
+async fn project_with_token() -> laravel::Result<(app::models::Organization, app::models::Project, String)> {
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
     let token = format!("vci_{}", laravel::str::uuid7().simple());
@@ -103,6 +103,17 @@ async fn masked_areas(app: Application) -> laravel::Result<()> {
     )
     .insert()
     .await?;
+    Ok((org, project, token))
+}
+
+#[laravel::test]
+async fn masked_areas_are_left_out_of_image_diffs(app: Application) -> laravel::Result<()> {
+    Box::pin(masked_areas(app)).await
+}
+
+async fn masked_areas(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let (org, project, token) = project_with_token().await?;
     // The bottom 8 px of the iOS screenshots, and a rectangle at the top left of the web ones.
     let config = json!({ "ignore": [
         { "snapshots": "ios/**", "region": { "bottom": 8 } },
@@ -189,7 +200,7 @@ async fn masked_areas(app: Application) -> laravel::Result<()> {
     let mut without = plain.clone();
     without.config =
         Some(json!({ "ignore": [{ "snapshots": "web/**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] }] }));
-    let project = app::models::Project::find_or_fail(project_id).await?;
+    let project = app::models::Project::find_or_fail(project.id).await?;
     let (with, without) = (
         app::domain::build_settings::BuildSettings::new(&project, &plain).expect("the stored config validates"),
         app::domain::build_settings::BuildSettings::new(&project, &without).expect("the stored config validates"),
@@ -198,3 +209,5 @@ async fn masked_areas(app: Application) -> laravel::Result<()> {
     assert!(!without.hides_more_than(&with));
     Ok(())
 }
+
+mod tolerance;

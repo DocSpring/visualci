@@ -1686,6 +1686,13 @@
               "null"
             ]
           },
+          "max_changed": {
+            "description": "How much of a page may change, after the threshold and masks, and still count as within tolerance rather than\na change: a pixel count (`200px`) or a percentage of the page (`0.5%`). Pages within it are shown, never hidden;\na page that changes size always counts. An empty string turns it off (the default).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "move_link": {
             "default": false,
             "description": "With `repository_url`: a repository belongs to one organization, so when another organization has it linked,\n`true` moves the link here (you must maintain the repository; that organization's admins get an email).",

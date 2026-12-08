@@ -100,6 +100,15 @@
       ],
       "type": "object"
     },
+    "MaxChanged": {
+      "description": "A pixel count (`200px`) or a percentage of the page (`0.5%`).",
+      "examples": [
+        "200px",
+        "0.5%"
+      ],
+      "pattern": "^\\s*(\\d+\\s*px|\\d+(\\.\\d+)?\\s*%)\\s*$",
+      "type": "string"
+    },
     "PdfConfig": {
       "additionalProperties": false,
       "properties": {
@@ -228,6 +237,22 @@
         }
       ]
     },
+    "Tolerance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MaxChanged",
+          "description": "One tolerance for every snapshot."
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/MaxChanged"
+          },
+          "description": "Tolerances by snapshot glob: `{ \"screenshots/**\": \"200px\", \"pdfs/**\": \"0.5%\" }`.",
+          "type": "object"
+        }
+      ],
+      "description": "`max_changed` in visualci.yml: one value for every snapshot, or values by snapshot glob, where the longest matching\nglob wins."
+    },
     "Upload": {
       "additionalProperties": false,
       "description": "Files a bare `visualci upload` sends.",
@@ -312,6 +337,17 @@
         "array",
         "null"
       ]
+    },
+    "max_changed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Tolerance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "How much of a page may change and still count as unchanged (shown as within tolerance): `200px` or `0.5%` of\nthe page, after the threshold and masks. One value, or a map of snapshot globs to values (the longest wins)."
     },
     "pdf": {
       "anyOf": [

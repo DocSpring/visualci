@@ -117,10 +117,12 @@ pub async fn review_detail_against(
     snapshot: &Snapshot,
     store: &BlobStore,
     earlier: &Snapshot,
-    options: visualci_core::diff::DiffOptions,
-    mask: &visualci_core::config::ImageMask,
+    settings: &super::build_settings::BuildSettings<'_>,
     context: usize,
 ) -> laravel::Result<ReviewDetail> {
+    // The build's own settings decide what counts as a change here too: its threshold, masks and tolerance.
+    let (options, mask) = (settings.diff_options(snapshot), settings.image_mask(snapshot));
+    let max_changed = settings.max_changed(snapshot);
     let heads = async |s: &Snapshot| -> laravel::Result<Vec<Page>> {
         let mut rows: Vec<Page> = pages::of(store, s).await?.into_iter().filter(|r| r.head_index.is_some()).collect();
         rows.sort_by_key(|r| r.head_index);
@@ -162,12 +164,8 @@ pub async fn review_detail_against(
                 let (bp, hp) = (&old[b], &new[h]);
                 match (&bp.head_image, &hp.head_image) {
                     (Some(bi), Some(hi)) => {
-                        let diff = super::diffs::find_or_compute(store, bi, hi, options, mask, None).await?;
-                        let state = if super::diffs::is_change(&diff) {
-                            "changed"
-                        } else {
-                            super::diffs::unchanged_state(&diff)
-                        };
+                        let diff = super::diffs::find_or_compute(store, bi, hi, options, &mask, None).await?;
+                        let state = super::diffs::state_of(&diff, max_changed);
                         row(position, "changed", state, Some(bp), Some(hp), Some(diff.id))
                     }
                     _ => {

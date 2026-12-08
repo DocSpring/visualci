@@ -43,6 +43,7 @@ export function ProjectPage() {
               </span>
             )}
             <span>{p.threshold === 0 ? 'exact match' : `threshold ${p.threshold}`}</span>
+            {p.max_changed && <span>tolerance {p.max_changed}</span>}
             <span>{p.ci_mode} mode</span>
             {p.repository_url && (
               <a href={p.repository_url} target="_blank" rel="noreferrer" className="mono">
@@ -284,6 +285,7 @@ const toDraft = (s: ProjectSettings): Draft => ({
   renderer: s.renderer,
   dpi: s.dpi,
   threshold: s.threshold,
+  max_changed: s.max_changed ?? '',
   ignore_anti_aliasing: s.ignore_anti_aliasing,
   gallery_enabled: s.gallery_enabled,
   tokens_can_approve: s.tokens_can_approve,
@@ -660,6 +662,21 @@ function Settings({
             required
             value={draft.threshold}
             onChange={(e) => set('threshold', Number(e.target.value))}
+          />
+        </Field>
+        <Field
+          label="Tolerance"
+          htmlFor="s-max-changed"
+          hint="Leave empty to count every changed pixel. Pages within it show as within tolerance, never hidden; a page that changes size always counts."
+        >
+          <input
+            id="s-max-changed"
+            className="input mono input-short"
+            placeholder="200px or 0.5%"
+            pattern="\s*(\d+\s*px|\d+(\.\d+)?\s*%)\s*"
+            title="A pixel count like 200px, or a percentage of the page like 0.5%"
+            value={draft.max_changed ?? ''}
+            onChange={(e) => set('max_changed', e.target.value)}
           />
         </Field>
         <label className="check">

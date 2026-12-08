@@ -35,6 +35,12 @@ pub fn diff_options(
     }
 }
 
+/// The project's `max_changed`, when it sets one (a stored value that no longer parses counts as none).
+#[must_use]
+pub fn max_changed(project: &Project) -> Option<visualci_core::tolerance::MaxChanged> {
+    project.max_changed.as_deref().and_then(|s| s.parse().ok())
+}
+
 /// The render cache key: engine, DPI and renderer version.
 #[must_use]
 pub fn renderer_key(engine: &str, dpi: i32, renderer_version: &str) -> String {
@@ -111,6 +117,8 @@ pub struct Settings {
     pub renderer: String,
     pub dpi: i32,
     pub threshold: f64,
+    /// How much of a page may change and still count as within tolerance (`200px`, `0.5%`); `None` is off.
+    pub max_changed: Option<String>,
     pub ignore_anti_aliasing: bool,
     pub ignore_rules: Vec<ScopedIgnoreRule>,
 }
@@ -143,6 +151,7 @@ impl From<&Project> for Settings {
             renderer: p.renderer.clone(),
             dpi: p.dpi,
             threshold: p.threshold,
+            max_changed: p.max_changed.clone(),
             ignore_anti_aliasing: p.ignore_anti_aliasing,
             ignore_rules: ignore_rules(p),
         }
@@ -231,6 +240,10 @@ pub struct SettingsChange {
     /// The diff threshold, 0 to 1: 0 compares exactly; above 0 it's pixelmatch's colour threshold (how different a
     /// pixel's colour must be to count), and anti-aliased pixels are ignored.
     pub threshold: Option<f64>,
+    /// How much of a page may change, after the threshold and masks, and still count as within tolerance rather than
+    /// a change: a pixel count (`200px`) or a percentage of the page (`0.5%`). Pages within it are shown, never hidden;
+    /// a page that changes size always counts. An empty string turns it off (the default).
+    pub max_changed: Option<String>,
     /// Ignore anti-aliasing differences in images.
     pub ignore_anti_aliasing: Option<bool>,
     /// Values in text snapshots that change on every run, ignored when comparing. Replaces the project's rules. Each
@@ -360,6 +373,14 @@ pub async fn change_settings(
     if p.threshold.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
         return Ok(Err("threshold must be between 0 and 1".into()));
     }
+    let max_changed = match p.max_changed.as_deref().map(str::trim) {
+        None => project.max_changed.clone(),
+        Some("") => None,
+        Some(v) => match v.parse::<visualci_core::tolerance::MaxChanged>() {
+            Ok(t) => Some(t.to_string()),
+            Err(e) => return Ok(Err(e)),
+        },
+    };
     if p.receive_timeout_minutes.is_some_and(|m| !RECEIVE_TIMEOUT_MINUTES.contains(&m)) {
         return Ok(Err(format!(
             "receive_timeout_minutes must be {} to {} minutes",
@@ -436,6 +457,7 @@ pub async fn change_settings(
         renderer,
         dpi,
         threshold,
+        max_changed,
         ignore_anti_aliasing,
         ignore_rules,
     })

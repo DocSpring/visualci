@@ -1,6 +1,6 @@
 ---
 name: visualci-config
-description: "Writes and edits visualci.yml: ignore rules scoped to snapshot globs (JSON paths and regular expressions for text, masked regions and rectangles for screenshots), thresholds, PDF rendering, the CI mode and what to upload. Use when the user wants to ignore volatile values such as timestamps or IDs, leave a part of a screenshot that differs on every run (a status bar, a tab bar's glass effect) out of the diff, change thresholds or the CI mode, or keep VisualCI settings in the repository. Not for per-snapshot ignores in a single test."
+description: "Writes and edits visualci.yml: ignore rules scoped to snapshot globs (JSON paths and regular expressions for text, masked regions and rectangles for screenshots), thresholds, a tolerance for how much of a page may change, PDF rendering, the CI mode and what to upload. Use when the user wants to ignore volatile values such as timestamps or IDs, leave a part of a screenshot that differs on every run (a status bar, a tab bar's glass effect) out of the diff, change thresholds or the CI mode, or keep VisualCI settings in the repository. Not for per-snapshot ignores in a single test."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/reference/config.md
@@ -27,6 +27,8 @@ ignore:
 threshold:
   "screenshots/**": 0.1
   "pdfs/**": 0
+max_changed:
+  "screenshots/charts/**": 200px
 pdf:
   engine: pdfbox
   dpi: 140
@@ -53,7 +55,8 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | --- | --- |
 | `project` | `organization/project`. The token decides the project; the CLI warns when this names a different one. |
 | `ignore` | What changes on every run: values in text snapshots, and areas of screenshots and pages. A list of rules; see below. When the file has `ignore`, the project's own rules aren't used. |
-| `threshold` | How different a pixel's colour may be before it counts as changed, from 0 to 1, checked pixel by pixel. 0 compares exactly. 0.01 lets a pixel move about 2 to 3 levels (out of 255) in a grey, and 0.1, the usual setting for browser screenshots, about 26. (The project's **Settings** tab can also skip pixels that look like anti-aliasing.) It never counts pixels: one pixel past the threshold is a change. One number for every snapshot, or a map of snapshot globs to thresholds. When several globs match, the longest glob (by its length in characters) wins. |
+| `threshold` | How different a pixel's colour may be before it counts as changed, from 0 to 1, checked pixel by pixel. 0 compares exactly. 0.01 lets a pixel move about 2 to 3 levels (out of 255) in a grey, and 0.1, the usual setting for browser screenshots, about 26. (The project's **Settings** tab can also skip pixels that look like anti-aliasing.) It never counts pixels: one pixel past the threshold is a change, unless `max_changed` allows it. One number for every snapshot, or a map of snapshot globs to thresholds. When several globs match, the longest glob (by its length in characters) wins. |
+| `max_changed` | How much of a page may change and still not count as a change: a pixel count (`200px`) or a percentage of the page (`0.5%`), counted after the threshold and masks. One value, or a map of snapshot globs to values (the longest glob wins). Off unless set. See [Tolerance](#tolerance). |
 | `pdf.engine` | `pdfbox` or `mutool`. |
 | `pdf.dpi` | Render resolution, 36 to 600. |
 | `ci_mode` | `review`, `wait` or `strict`. The file can only make the project's mode stricter (in that order); a looser value is ignored, with a warning on the build. See [GitLab CI](https://visualci.com/docs/ci/gitlab.md#reviewing-without-a-github-check). |
@@ -95,9 +98,30 @@ Mask only what really varies from run to run. A masked area hides every change i
 
 Rules can also be set next to the assertion, for one snapshot only. The [Ruby helpers](https://visualci.com/docs/screenshots/rspec.md) take `ignore:`, and an upload manifest entry takes `"ignore": {"json_paths": [...], "text_patterns": [...]}`.
 
+## Tolerance
+
+`max_changed` lets a page with a few changed pixels pass, for screenshots that differ slightly on every run (a chart's antialiasing, a font's hinting) where a mask would hide too much:
+
+```yaml
+max_changed:
+  "screenshots/charts/**": 200px   # up to 200 changed pixels per page
+  "pdfs/**": 0.5%                  # up to 0.5% of each page's pixels
+```
+
+- It counts the pixels left changed after the threshold and masks, per page.
+- A page within it is `within tolerance`: its snapshot isn't a change to review, but the snapshot's page and `get_snapshot` (`state: within_tolerance`) still show it with its changed pixels.
+- It's measured from the image someone last saw (the approved baseline), not from the last build it let through, so small changes can't add up unseen: once the total passes the tolerance, the page is a change.
+- A page that changes size always counts as a change.
+- The project's **Settings** tab (or `update_project`'s `max_changed`) sets one value for every snapshot; the file's value for a snapshot wins over it.
+- The CLI reads `max_changed` from version 0.2.46; older versions refuse the file as having an unknown field.
+
+A tolerance can let a real change through: a small change, such as a digit in a total, may change fewer pixels than the limit. Keep it as small as works, and scope it to the snapshots that need it.
+
 ## Changes to the file are reviewed
 
-The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold), the build gets a `visualci.yml` item next to its snapshots. It shows the rules and thresholds before and after, and it has to be approved like any other change. Removing rules or lowering a threshold needs no review.
+The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold, a new or larger `max_changed`), the build gets a `visualci.yml` item next to its snapshots. It shows the rules, thresholds and tolerances before and after, and it has to be approved like any other change.
+
+Removing rules or lowering a threshold or tolerance needs no review, unless removing a tolerance leaves its snapshots with a larger one (a broader glob's, or the project's).
 
 ## Checking the file
 

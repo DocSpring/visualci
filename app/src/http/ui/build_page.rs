@@ -146,6 +146,8 @@ async fn rows_of(
     inherited: Option<&domain::inherited::Inherited>,
 ) -> Result<Vec<serde_json::Value>> {
     let store = BlobStore::current().await?;
+    let unchanged: Vec<i64> = list.iter().filter(|s| s.state == "unchanged").map(|s| s.id).collect();
+    let tolerated = domain::pages::tolerated_pixels(&unchanged).await?;
     let mut elsewhere = domain::baselines::approved_elsewhere(build.id).await?;
     let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
     let notes = domain::baselines::local_notes(&ids).await?;
@@ -155,11 +157,12 @@ async fn rows_of(
     // Page counts and thumbnails, without any page's text: a large build's texts don't belong in memory here.
     let pages_of = domain::pages::of_many_without_text(&refs).await?;
     let lines = text_line_counts(list).await?;
-    // Thumbnails: the first changed page (else the first page), while its image still exists (retention
-    // deletes old ones), checked in one query.
+    // Thumbnails: the first changed page (else the first within tolerance, else the first page), while its image
+    // still exists (retention deletes old ones), checked in one query.
     let thumb_of = |s: &Snapshot| -> Option<String> {
         let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
-        let page = pages.iter().find(|p| p.state == "changed").or(pages.first())?;
+        let shown = |state: &str| pages.iter().find(|p| p.state == state);
+        let page = shown("changed").or_else(|| shown("within_tolerance")).or(pages.first())?;
         page.head_image.clone().or_else(|| page.base_image.clone())
     };
     let wanted: Vec<String> = list.iter().filter_map(thumb_of).collect();
@@ -204,6 +207,8 @@ async fn rows_of(
             "base_pages": counts.0,
             "changed_pages": changed,
             "change": sizes.get(&s.id),
+            // An unchanged snapshot with pages within its tolerance: the changed pixels they let through.
+            "within_tolerance": tolerated.get(&s.id).filter(|_| s.state == "unchanged"),
             "hidden": hidden,
             "approved_elsewhere": elsewhere.remove(&s.id),
             "thumbnail_url": thumb,
