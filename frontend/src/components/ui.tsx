@@ -22,7 +22,7 @@ export function Pill({ tone = 'neutral', children, hint }: { tone?: Tone; childr
 /** What an unstable snapshot's (?) says, by how it was found (`snapshots.unstable`). */
 export const UNSTABLE = {
   runs: "It differed between this build's own test runs (visualci test --runs), so the change may be the test's, not the code's. Check before approving.",
-  rerun: "Another build of this commit had other content, so the change may be the test's (a clock, an animation, a font), not the code's.",
+  rerun: "Another build of this commit came out differently: maybe a clock, an animation or a font, not the code. Check before approving.",
 } as const
 
 /** A snapshot that came out differently between runs of its commit: the word, and a (?) saying what it means. */
