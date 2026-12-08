@@ -341,7 +341,7 @@ export function SnapshotPage() {
         </div>
 
         {viewer && (
-        <div className="seg" role="radiogroup" aria-label="View mode">
+        <div className="seg view-modes" role="radiogroup" aria-label="View mode">
           {MODES.map((m, i) => (
             <Tooltip key={m} content={modeHint[m]} side="bottom">
               <button type="button" role="radio" aria-checked={mode === m} className="seg-btn" onClick={() => setMode(m)}>
