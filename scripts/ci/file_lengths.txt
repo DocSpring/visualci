@@ -24,7 +24,7 @@ app/src/forge/webhooks.rs 1072
 app/src/http/api/builds.rs 600
 app/src/mcp/admin.rs 1000
 app/src/mcp/args.rs 600
-app/src/mcp/mod.rs 1490
+app/src/mcp/mod.rs 1000
 app/src/notify/render.rs 600
 app/tests/abuse.rs 1400
 app/tests/baselines.rs 1900
