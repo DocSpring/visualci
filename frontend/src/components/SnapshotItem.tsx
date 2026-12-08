@@ -2,9 +2,9 @@ import { Link } from '@tanstack/react-router'
 import { CheckIcon, FileTextIcon, GearSixIcon, ImageIcon, TextAaIcon, XIcon } from '@phosphor-icons/react'
 import type { useReview } from '../api/hooks'
 import type { BuildDetail, SnapshotRow } from '../api/types'
-import { BaselinePill, Pill, ReviewPill, SnapshotHints, StatePill } from './ui'
+import { Pill, ReviewPill, SnapshotHints, StatePill } from './ui'
 import { plural } from '../lib/format'
-import { approvedElsewhereLabel, becameBaseline, environmentLabel, reviewable } from '../lib/review'
+import { approvedElsewhereLabel, environmentLabel, reviewable } from '../lib/review'
 import { byStructure, isEncrypted } from './RenderWarning'
 import { EncryptedThumb, ImageThumb, TextThumb } from './Thumbs'
 import { Tooltip } from './Tooltip'
@@ -116,7 +116,6 @@ export function SnapshotItem({
         <SnapshotHints s={s} />
         <StatePill state={s.state} />
         <ReviewPill review={s.review} />
-        {becameBaseline(build, s) && <BaselinePill />}
         {canReview && reviewable(build, s) && (
           <span className="snap-review">
             <Tooltip content="Approve: this change is intended, and its new image becomes the baseline.">

@@ -9,6 +9,10 @@ type ReviewSnapshot = { state: SnapshotState; review: SnapshotReview }
 export const becameBaseline = (b: ReviewBuild, s: ReviewSnapshot) =>
   b.review_state === 'auto_approved' && s.state === 'added' && s.review == null
 
+/** A suite's first build on its default branch: everything it sent is new and became the baseline by itself. */
+export const baselineBuild = (b: ReviewBuild & { stats: { changed: number; removed: number; failed: number; added: number } }) =>
+  b.review_state === 'auto_approved' && b.stats.changed === 0 && b.stats.removed === 0 && b.stats.failed === 0 && b.stats.added > 0
+
 export const reviewable = (b: ReviewBuild, s: ReviewSnapshot) =>
   (s.state === 'changed' || s.state === 'added' || s.state === 'removed') && !becameBaseline(b, s)
 

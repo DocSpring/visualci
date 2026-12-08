@@ -4,6 +4,7 @@ import type { BuildSummary, ReviewState, SnapshotReview, SnapshotState, Stats } 
 import { errorMessage } from '../api/client'
 import { fullDate, n, timeAgo } from '../lib/format'
 import { Help, Hint } from './Tooltip'
+import { baselineBuild } from '../lib/review'
 
 export { Help }
 
@@ -86,7 +87,11 @@ export function StatePill({ state, toleratedPixels }: { state: SnapshotState; to
 
 /** A new snapshot that became the baseline by itself, in place of approve and reject (`becameBaseline`). */
 export function BaselinePill() {
-  return <Pill hint="New in the first build: it's the baseline later builds compare with, so there's nothing to review">baseline</Pill>
+  return (
+    <Pill tone="added" hint="New in the first build: it's the baseline later builds compare with, so there's nothing to review">
+      baseline
+    </Pill>
+  )
 }
 
 export function ReviewPill({ review }: { review: ReviewState | SnapshotReview }) {
@@ -136,8 +141,7 @@ export function BuildResult({ build }: { build: BuildSummary }) {
     )
   }
   // A suite's first CI build: everything is new and becomes the baseline, so nothing "changed".
-  const s = build.stats
-  if (build.review_state === 'auto_approved' && s.changed === 0 && s.removed === 0 && s.failed === 0 && s.added > 0) {
+  if (baselineBuild(build)) {
     return (
       <span className="result">
         <Pill tone="added" hint="The first build: what it sent is the baseline later builds compare with">

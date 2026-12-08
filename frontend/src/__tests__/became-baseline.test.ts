@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { becameBaseline, reviewable } from '../lib/review'
+import { baselineBuild, becameBaseline, reviewable } from '../lib/review'
 
 describe('a first build’s new snapshots', () => {
   const first = { review_state: 'auto_approved' as const }
@@ -15,5 +15,12 @@ describe('a first build’s new snapshots', () => {
     expect(reviewable(pending, { state: 'added', review: null })).toBe(true)
     expect(becameBaseline(first, { state: 'added', review: 'rejected' })).toBe(false)
     expect(reviewable(first, { state: 'changed', review: null })).toBe(true)
+  })
+
+  it('mark the build itself as the baseline only when everything in it is new', () => {
+    const stats = { changed: 0, removed: 0, failed: 0, added: 8 }
+    expect(baselineBuild({ ...first, stats })).toBe(true)
+    expect(baselineBuild({ ...first, stats: { ...stats, changed: 1 } })).toBe(false)
+    expect(baselineBuild({ ...pending, stats })).toBe(false)
   })
 })
