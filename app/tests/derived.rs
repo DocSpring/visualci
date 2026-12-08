@@ -17,7 +17,12 @@ fn config() -> serde_json::Value {
 
 /// Main with a white app screen and landing page, then a pull request's build changing both: the app screen to `app`,
 /// the landing page to `landing`, sent with this `meta` (none when null).
-async fn pull_request(app: &Application, w: &World, landing: u8, meta: serde_json::Value) -> laravel::Result<Build> {
+async fn pull_request(
+    app: &Application,
+    w: &World,
+    landing: [u8; 3],
+    meta: serde_json::Value,
+) -> laravel::Result<Build> {
     let id = Box::pin(w.start(
         app,
         "m1",
@@ -29,7 +34,7 @@ async fn pull_request(app: &Application, w: &World, landing: u8, meta: serde_jso
     ))
     .await;
     Box::pin(w.finish(app, &id)).await;
-    let files = [("app/home", boxes(1)), ("site/home", boxes(landing))];
+    let files = [("app/home", boxes(1)), ("site/home", landing)];
     let id = Box::pin(w.start(app, "f1", "feat", Some(("main", Some(7))), &["m1", "m0"], &files, config())).await;
     if !meta.is_null() {
         let pid = id.parse::<laravel::str::Uuid>().unwrap();
@@ -53,7 +58,7 @@ async fn hint(build: &Build) -> laravel::Result<Option<(String, String)>> {
 async fn a_picture_changed_inside_its_sources_settles_once_they_are_approved(app: Application) -> laravel::Result<()> {
     let w = world().await?;
     let ada = reviewer(&w).await?;
-    let b = Box::pin(pull_request(&app, &w, 1, json!({ "derived_rects": [[0, 0, 16, 16]] }))).await?;
+    let b = Box::pin(pull_request(&app, &w, boxes(1), json!({ "derived_rects": [[0, 0, 16, 16]] }))).await?;
     assert_eq!(b.review_state, "pending");
     let waiting = ("waiting".to_string(), "Settles when its sources are approved: 1 of 1 still waiting".to_string());
     assert_eq!(hint(&b).await?, Some(waiting));
@@ -77,7 +82,7 @@ async fn a_picture_also_changed_outside_its_sources_waits(app: Application) -> l
     let w = world().await?;
     let ada = reviewer(&w).await?;
     // The same screen change, and the page's own copy beside it changed too
-    let b = Box::pin(pull_request(&app, &w, 1 | 4, json!({ "derived_rects": [[0, 0, 16, 16]] }))).await?;
+    let b = Box::pin(pull_request(&app, &w, boxes(1 | 4), json!({ "derived_rects": [[0, 0, 16, 16]] }))).await?;
     let outside = ("outside".to_string(), "Changed outside the screens it shows".to_string());
     assert_eq!(hint(&b).await?, Some(outside));
     let b = review_as(b, Some(ada.id), "approve", &["app/home"]).await?;
@@ -87,7 +92,7 @@ async fn a_picture_also_changed_outside_its_sources_waits(app: Application) -> l
 }
 
 /// A pull request's landing page `landing` sent with `meta`: no hint, and approving the app's screen leaves it waiting.
-async fn ordinary_change(app: &Application, landing: u8, meta: serde_json::Value) -> laravel::Result<()> {
+async fn ordinary_change(app: &Application, landing: [u8; 3], meta: serde_json::Value) -> laravel::Result<()> {
     let w = world().await?;
     let ada = reviewer(&w).await?;
     let b = Box::pin(pull_request(app, &w, landing, meta)).await?;
@@ -99,11 +104,22 @@ async fn ordinary_change(app: &Application, landing: u8, meta: serde_json::Value
 
 #[laravel::test]
 async fn a_picture_with_no_rectangles_waits(app: Application) -> laravel::Result<()> {
-    Box::pin(ordinary_change(&app, 1, json!(null))).await
+    Box::pin(ordinary_change(&app, boxes(1), json!(null))).await
 }
 
 #[laravel::test]
 async fn an_uploader_cannot_say_a_picture_was_checked(app: Application) -> laravel::Result<()> {
     // It sends the check's own word, with a change outside the screen and no rectangles: the comparison drops it
-    Box::pin(ordinary_change(&app, 1 | 4, json!({ "derived_check": "inside" }))).await
+    Box::pin(ordinary_change(&app, boxes(1 | 4), json!({ "derived_check": "inside" }))).await
+}
+
+#[laravel::test]
+async fn a_picture_that_changed_size_is_outside(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    // An 8 by 6 page where a 128 by 64 one was: its regions can't say where it changed, so it waits
+    let b =
+        Box::pin(pull_request(&app, &w, crate::baselines::RED, json!({ "derived_rects": [[0, 0, 16, 16]] }))).await?;
+    let outside = ("outside".to_string(), "Changed outside the screens it shows".to_string());
+    assert_eq!(hint(&b).await?, Some(outside));
+    Ok(())
 }

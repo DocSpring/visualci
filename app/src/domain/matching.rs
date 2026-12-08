@@ -31,6 +31,8 @@ pub(super) struct PageChange {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) regions: Vec<Region>,
+    pub(super) size_changed: bool,
+    pub(super) changed_pixels: u64,
     base_image: String,
     head_image: String,
 }
@@ -54,6 +56,8 @@ pub(super) async fn page_changes(snapshot_id: i64) -> laravel::Result<Vec<PageCh
             width: result.width,
             height: result.height,
             regions: result.regions,
+            size_changed: result.size_changed,
+            changed_pixels: result.changed_pixels,
             base_image,
             head_image,
         });

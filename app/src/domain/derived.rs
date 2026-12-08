@@ -76,9 +76,18 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     {
         let Some(rects) = rects(&s.meta) else { continue };
         images.clear();
-        let mut within = super::composition::pages_match(s.id).await?;
-        for page in page_changes(s.id).await? {
-            if !within || page.regions.len() >= MAX_REGIONS {
+        // Every changed page has its diff read here, or nothing is vouched for
+        let pages = page_changes(s.id).await?;
+        let sid = s.id;
+        let changed_pages: i64 =
+            db::query!("SELECT COUNT(*) FROM snapshot_pages WHERE snapshot_id = {sid} AND state = 'changed'")
+                .scalar()
+                .await?
+                .unwrap_or(0);
+        let mut within = super::composition::pages_match(s.id).await?
+            && i64::try_from(pages.len()).is_ok_and(|n| n == changed_pages);
+        for page in pages {
+            if !within || unprovable(page.size_changed, page.regions.len(), page.changed_pixels) {
                 within = false;
                 break;
             }
@@ -94,6 +103,13 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         inside += usize::from(within);
     }
     Ok(inside)
+}
+
+/// Whether a changed page's regions can't vouch for where it changed: it changed size (its regions say nothing about
+/// the rest of it), its list of regions may have been cut short (the diff keeps the 200 largest), or it has changed
+/// pixels and no region to test.
+fn unprovable(size_changed: bool, regions: usize, changed_pixels: u64) -> bool {
+    size_changed || regions >= MAX_REGIONS || (changed_pixels > 0 && regions == 0)
 }
 
 /// A rule's sources in the build: their changes, and whether any failed.
@@ -241,7 +257,15 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::settled_label;
+    use super::{settled_label, unprovable};
+
+    #[test]
+    fn a_page_its_regions_cant_vouch_for_is_outside() {
+        assert!(!unprovable(false, 3, 500));
+        assert!(unprovable(true, 3, 500), "a size change");
+        assert!(unprovable(false, 200, 500), "regions cut short at the diff's cap");
+        assert!(unprovable(false, 0, 1), "changed pixels with no region");
+    }
 
     #[test]
     fn a_settled_label_names_where_its_sources_are() {
