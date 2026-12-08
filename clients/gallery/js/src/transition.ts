@@ -31,7 +31,7 @@ const reducedMotion = () => query("(prefers-reduced-motion: reduce)");
 
 /** The reader's device: a touch screen (coarse pointer, no hover) under 768 px wide is mobile, a wider one tablet;
  * anything with a fine pointer or hover is desktop. */
-export function device(): Device {
+function device(): Device {
   if (!query("(pointer: coarse) and (hover: none)")) return "desktop";
   return window.innerWidth < 768 ? "mobile" : "tablet";
 }

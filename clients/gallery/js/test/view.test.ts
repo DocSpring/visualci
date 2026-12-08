@@ -1,48 +1,9 @@
 // @vitest-environment jsdom
 // The full-size view's stepping: previous and next at the ends and with one screen, the swap that waits for the next
 // picture to decode, quick taps on its buttons, and the swipe (transition.ts). The rest is in hydrate.test.ts.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { hydrate } from "../src/index.js";
-
-const fixtures = join(import.meta.dirname, "../../contract/fixtures");
-const golden = (name: string) => readFileSync(join(fixtures, name, "gallery.html"), "utf8");
-
-let media: Record<string, boolean> = {};
-beforeEach(() => {
-  media = {};
-  vi.stubGlobal("matchMedia", (q: string) => ({
-    matches: !!media[q],
-    media: q,
-    addEventListener() {},
-    removeEventListener() {},
-  }));
-  // jsdom has <dialog> but not its modal methods.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute("open", "");
-  };
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    if (!this.open) return;
-    this.removeAttribute("open");
-    this.dispatchEvent(new Event("close"));
-  };
-  document.documentElement.removeAttribute("data-theme");
-});
-afterEach(() => {
-  document.body.innerHTML = "";
-  vi.unstubAllGlobals();
-});
-
-function page(name: string) {
-  document.body.innerHTML = `<main>${golden(name)}</main>`;
-  return hydrate(document.querySelector("main")!);
-}
-const q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)!;
-const qa = (s: string) => [...document.querySelectorAll<HTMLElement>(s)];
-const click = (el: Element, init: MouseEventInit = {}) =>
-  el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }));
-const key = (el: Element, k: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+import { click, golden, key, page, q, qa } from "./dom.js";
 
 describe("stepping in the full-size view", () => {
   it("hides previous and next when the tab has one screen", () => {
