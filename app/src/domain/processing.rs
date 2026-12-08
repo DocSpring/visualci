@@ -935,6 +935,10 @@ async fn warnings_of(
     if let Err(e) = super::composition::mark(store, build).await {
         tracing::warn!(build = id, error = %e, "settling by composition");
     }
+    // Derived snapshots changed only where they draw their sources (`derived`)
+    if let Err(e) = super::derived::mark(store, build).await {
+        tracing::warn!(build = id, error = %e, "checking derived snapshots");
+    }
 
     // A local run the expiry finished keeps saying so.
     let earlier: Vec<String> = serde_json::from_value(build.warnings.clone()).unwrap_or_default();
@@ -978,6 +982,8 @@ async fn settle(
         super::carried_approvals::apply(&build).await?;
         // Then a merge queue build's changes made of its pull requests' approved parts
         super::composition::apply(&build).await?;
+        // Then pictures of approved snapshots (`derived`)
+        super::derived::apply(&build).await?;
         let warnings = warnings.clone();
         update!(build { warnings }).await?;
         let build = boxed(|| conclude(build, default_branch, base_build_id, has_base, sent, hold)).await?;

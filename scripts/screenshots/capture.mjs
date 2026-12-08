@@ -6,8 +6,8 @@
 //
 // Pages must come out the same on every run of unchanged code (`node stable.mjs` checks): the browser's clock is frozen
 // at the seed's NOW, animations and transitions are off, and each shot waits for the network, fonts and images.
-import { mkdir, readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { chromium } from 'playwright'
 
 import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
@@ -221,6 +221,9 @@ async function main() {
   }
 
   let count = 0
+  // The landing page draws the app's screens (GalleryGrid): where, in its own pixels, for visualci.yml's `derived`, so a
+  // change to a screen alone settles with the screen and a change to the page's own copy waits for a review.
+  const derived = []
   // The app's pages first: the site's figures show this run's screenshots of them (the gallery route above).
   const rank = (name) => (name.startsWith('app/') ? 0 : 1)
   const ordered = pages().sort(([a], [b]) => rank(a) - rank(b))
@@ -250,6 +253,10 @@ async function main() {
       }
       const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
       await mkdir(dirname(file), { recursive: true })
+      if (name === 'landing') {
+        const meta = { derived_rects: await screens(page) }
+        derived.push({ name: `screenshots/${name}/${variant}`, path: resolve(file), platform: 'chrome-linux', meta })
+      }
       await page.screenshot({ path: file, fullPage: !shot.hint, animations: 'disabled', caret: 'hide' })
       await page.close()
       count++
@@ -259,7 +266,25 @@ async function main() {
   // Only a full run takes every page the site's figures show
   if (failures.length) throw new Error(failures.join('; '))
   if (missing.size && !opts.only) throw new Error(`the site shows gallery images this run didn't take: ${[...missing].join(', ')}`)
+  // Beside the folder, never in it (`visualci upload` would send it as a snapshot): scripts/ci/visual.sh sends it after
+  await writeFile(`${opts.out}-derived.json`, JSON.stringify(derived))
   console.log(`${count} screenshots in ${opts.out}`)
+}
+
+/** The boxes the landing page's gallery tiles draw their screenshots in, as `[x, y, width, height]` in the full-page
+ *  screenshot's pixels: each tile's visible image (its light or dark one). */
+async function screens(page) {
+  const rects = await page.$$eval('.lp-grid-tile img', (imgs) =>
+    imgs
+      .filter((img) => img.getClientRects().length > 0 && getComputedStyle(img).visibility !== 'hidden')
+      .map((img) => {
+        const r = img.getBoundingClientRect()
+        const k = devicePixelRatio
+        return [(r.left + scrollX) * k, (r.top + scrollY) * k, r.width * k, r.height * k]
+      }),
+  )
+  if (rects.length !== 4) throw new Error(`landing: the gallery figure shows ${rects.length} screens, not 4`)
+  return rects
 }
 
 main().catch((e) => {

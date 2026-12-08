@@ -146,6 +146,7 @@ impl VisualCi {
         let elsewhere = domain::baselines::approved_elsewhere(build.id).await.map_err(internal)?;
         let matching = domain::matching::of_build(build.id).await.map_err(internal)?;
         let not_carried = domain::not_carried::of_build(&build).await.map_err(internal)?;
+        let derived = domain::derived::of_build(&build).await.map_err(internal)?;
         let inherited = domain::inherited::of_build(&build, &project).await.map_err(internal)?;
         let snapshot_url = |e: &domain::baselines::ApprovedElsewhere| {
             format!("{project_url}/builds/{}/snapshots/{}", e.build, e.snapshot_id)
@@ -216,6 +217,11 @@ impl VisualCi {
             if let Some(composed) = domain::composition::of_snapshot(&s) {
                 // A merge queue build's change settled as the sum of its pull requests' approved changes
                 item["composed"] = composed;
+            }
+            if let Some(d) = derived.get(&s.id) {
+                // A picture of other snapshots (visualci.yml `derived`): settled with them, waiting on them, or
+                // changed outside where it shows them
+                item["derived"] = json!(d);
             }
             domain::flaky::show(&hints, &s, &mut item);
             if let Some(format) = snaps::text_format(&s) {

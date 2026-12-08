@@ -439,6 +439,8 @@ export function SnapshotPage() {
         </p>
       )}
 
+      {current?.derived && <p className="notice review-notice">{current.derived.label}</p>}
+
       {current?.not_carried && (
         <p className="notice review-notice">
           <NotCarriedLabel org={org} project={project} hint={current.not_carried} />

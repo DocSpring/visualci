@@ -20,6 +20,7 @@ pub mod composition;
 pub mod credit_overrides;
 pub mod credits;
 pub mod demo;
+pub mod derived;
 pub mod detail;
 pub mod diffs;
 pub mod downloads;

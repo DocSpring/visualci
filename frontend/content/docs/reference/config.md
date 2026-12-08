@@ -58,6 +58,7 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | `group_depth` | Large suites: how many leading path segments of a snapshot's name make its group, for runs checked by group (500 or more snapshots). By default, all but the last two. See [Large suites](/docs/reference/credits/#large-suites). |
 | `uploads` | What a bare `visualci upload` sends: a list of `path` (relative to the file), with optional `from` (`jest`, `vitest`, `insta`, `syrupy`, `rspec` or `auto`), `prefix` and `format`. |
 | `gallery` | Screenshots to publish at public URLs, in groups: `groups` is a list of `name`, an optional `title`, and `include` (snapshot globs); `environment` names the environment it shows (default `ci`; see [Publish from your laptop](/docs/gallery/without-ci/)). Nothing is public unless a group includes it and the project's gallery is on (a new project's starts off). See [Public gallery](/docs/gallery/). |
+| `derived` | Snapshots that are pictures of other snapshots, such as a landing page that shows your app's screens: a list of `snapshots` (a glob) and `from` (one glob or a list, the snapshots they show). See [Derived snapshots](#derived-snapshots). |
 
 Unknown fields are errors, so a misspelt field doesn't pass unnoticed.
 
@@ -133,9 +134,31 @@ max_changed:
 
 A tolerance can let a real change through: a small change, such as a digit in a total, may change fewer pixels than the limit. Keep it as small as works, and scope it to the snapshots that need it.
 
+## Derived snapshots
+
+A page that shows screenshots of your own app changes whenever those screens do. Once a screen's change is approved, there's nothing left to review in the picture of it. `derived` says which snapshots are such pictures and what they show:
+
+```yaml
+derived:
+  - snapshots: "screenshots/landing/**"
+    from: ["screenshots/app/dashboard/**", "screenshots/app/settings/**"]
+```
+
+A derived snapshot's change settles, approved by VisualCI without a review, when all of these hold:
+
+- Every changed pixel lies inside the rectangles where the page draws its sources. Your test sends them with the snapshot, as `meta.derived_rects`: `[[x, y, width, height], …]` in the screenshot's own pixels. The [Playwright page](/docs/screenshots/playwright/#pictures-of-other-screens) shows how to read them from the page.
+- At least one of its sources in the same build changed.
+- Every source in the build is approved or unchanged, and none failed.
+
+It settles when the build finishes, or later, as soon as the last of its sources is approved. If one of them is rejected afterwards, the derived snapshot waits for a review again.
+
+Anything else waits for a review like any change. A change to the page's own text or layout lies outside the rectangles, so it waits, and the build page says "Changed outside the screens it shows". A snapshot sent without rectangles is an ordinary change. While its sources wait, it says "Settles when its sources are approved: 2 of 4 still waiting". Once settled, it says "Settled: made of 4 approved snapshots (screenshots/app/dashboard, …)", and the build page, `get_build` and the pull request check show the same.
+
+A snapshot `snapshots` matches is never one of its own sources. The CLI sends `meta` from an upload manifest from version 0.2.50.
+
 ## Changes to the file are reviewed
 
-The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold, a new or larger `max_changed`), the build gets a `visualci.yml` item next to its snapshots. It shows the rules, thresholds and tolerances before and after, and it has to be approved like any other change.
+The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold, a new or larger `max_changed`, a new `derived` source), the build gets a `visualci.yml` item next to its snapshots. It shows the rules, thresholds and tolerances before and after, and it has to be approved like any other change.
 
 Removing rules or lowering a threshold or tolerance needs no review, unless removing a tolerance leaves its snapshots with a larger one (a broader glob's, or the project's).
 

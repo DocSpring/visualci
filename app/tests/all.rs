@@ -35,6 +35,7 @@ mod credit_overrides;
 mod credits;
 mod db_outage;
 mod demo;
+mod derived;
 mod device;
 mod downloads;
 mod emails;

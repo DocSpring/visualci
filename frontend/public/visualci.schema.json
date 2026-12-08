@@ -8,6 +8,25 @@
       ],
       "type": "string"
     },
+    "Derived": {
+      "additionalProperties": false,
+      "description": "Snapshots that are pictures of other snapshots, and the snapshots they show.",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Globs",
+          "description": "The snapshots they show: one glob or a list. A snapshot `snapshots` matches is never its own source."
+        },
+        "snapshots": {
+          "description": "The pictures, as a glob over snapshot names: `screenshots/landing/**`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshots",
+        "from"
+      ],
+      "type": "object"
+    },
     "Edges": {
       "additionalProperties": false,
       "description": "Bands along an image's edges, each the given number of pixels deep.",
@@ -99,6 +118,20 @@
         "include"
       ],
       "type": "object"
+    },
+    "Globs": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One glob, or a list of them."
     },
     "MaxChanged": {
       "description": "A pixel count (`200px`) or a percentage of the page (`0.5%`).",
@@ -314,6 +347,13 @@
         }
       ],
       "description": "What CI is told: `review` (pass, and hold the pull request's check until an agent approves), `strict` (fail on\nunapproved changes) or `wait` (`finalize --wait` waits for a decision)."
+    },
+    "derived": {
+      "description": "Snapshots that are pictures of other snapshots (a landing page showing the app's screens): a change to one\nsettles once the snapshots it shows are approved, when every changed pixel lies inside where they're drawn.",
+      "items": {
+        "$ref": "#/$defs/Derived"
+      },
+      "type": "array"
     },
     "gallery": {
       "anyOf": [

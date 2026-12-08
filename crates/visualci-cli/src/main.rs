@@ -7,6 +7,7 @@ mod client;
 mod config_file;
 mod credentials;
 mod http;
+mod manifest;
 mod names;
 mod stability;
 
@@ -147,8 +148,9 @@ enum Command {
     Upload {
         paths: Vec<PathBuf>,
         /// A file listing snapshots, as a JSON array or JSON Lines: `{"name", "path", "platform"?, "threshold"?,
-        /// "engine"?, "format"?, "ignore"?}`. Used by client libraries and test helpers, which choose names
-        /// themselves. `ignore` (`{"json_paths": [...], "text_patterns": [...]}`) applies to that snapshot only. A test
+        /// "engine"?, "format"?, "ignore"?, "meta"?}`. Used by client libraries and test helpers, which choose names
+        /// themselves. `ignore` (`{"json_paths": [...], "text_patterns": [...]}`) applies to that snapshot only; `meta`
+        /// carries a derived snapshot's `derived_rects` (visualci.yml `derived`). A test
         /// that crashed before writing its file sends `{"name", "error", "kind"?}` with no `path`: the snapshot shows
         /// as failed under its own name.
         #[arg(long)]
@@ -789,7 +791,7 @@ fn run() -> Result<()> {
                 snapshots_for(&paths, &snapshot)?
             };
             if let Some(manifest) = manifest {
-                snapshots.extend(read_manifest(&manifest)?);
+                snapshots.extend(manifest::read(&manifest)?);
             }
             names::normalize_names(&mut snapshots);
             client::check_unique(&snapshots)?;
@@ -876,6 +878,7 @@ fn run() -> Result<()> {
                 format: None,
                 content: None,
                 ignore: None,
+                meta: None,
                 error: Some(message),
                 kind,
             };
@@ -893,6 +896,7 @@ fn run() -> Result<()> {
                 format: snapshot.format,
                 content: None,
                 ignore: None,
+                meta: None,
                 error: None,
                 kind: None,
             };
@@ -1532,6 +1536,7 @@ fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Sna
                 format: Some(options.format.clone().unwrap_or_else(|| f.format.as_str().to_string())),
                 content: Some(f.content),
                 ignore: None,
+                meta: None,
                 error: None,
                 kind: None,
             })
@@ -1555,85 +1560,11 @@ fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Sna
             format: options.format.clone(),
             content: None,
             ignore: None,
+            meta: None,
             error: None,
             kind: None,
         })
         .collect())
-}
-
-#[derive(serde::Deserialize)]
-struct ManifestEntry {
-    name: String,
-    /// The file. Left out with `error`.
-    #[serde(default)]
-    path: Option<PathBuf>,
-    /// The test crashed before writing the file: the snapshot is sent as failed with this message.
-    #[serde(default)]
-    error: Option<String>,
-    /// A failure's kind (`document`, `image` or `text`).
-    #[serde(default)]
-    kind: Option<String>,
-    #[serde(default)]
-    platform: String,
-    threshold: Option<f64>,
-    engine: Option<String>,
-    /// Text: `text`, `json` or `html`.
-    format: Option<String>,
-    /// Text: `{"json_paths": [...], "text_patterns": [...]}` to ignore in this snapshot only.
-    #[serde(default)]
-    ignore: Option<serde_json::Value>,
-}
-
-fn read_manifest(path: &Path) -> Result<Vec<Snapshot>> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    // A JSON array, or JSON Lines (one entry per line, which test helpers append to from parallel processes). A later
-    // entry with the same name and platform replaces an earlier one.
-    let entries: Vec<ManifestEntry> = if text.trim_start().starts_with('[') {
-        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?
-    } else {
-        text.lines()
-            .filter(|l| !l.trim().is_empty())
-            .enumerate()
-            .map(|(i, l)| serde_json::from_str(l).with_context(|| format!("{}:{}", path.display(), i + 1)))
-            .collect::<Result<_>>()?
-    };
-    let mut index = std::collections::HashMap::new();
-    let mut deduped: Vec<ManifestEntry> = Vec::new();
-    for e in entries {
-        let key = (e.name.clone(), e.platform.clone());
-        match index.get(&key) {
-            Some(&i) => deduped[i] = e,
-            None => {
-                index.insert(key, deduped.len());
-                deduped.push(e);
-            }
-        }
-    }
-    deduped
-        .into_iter()
-        .enumerate()
-        .map(|(i, e)| {
-            let path = match (e.path, &e.error) {
-                (Some(_), Some(_)) => bail!("{} entry {}: give either path or error, not both", path.display(), i + 1),
-                (None, None) => {
-                    bail!("{} entry {}: give the file's path, or error when it wasn't made", path.display(), i + 1)
-                }
-                (path, _) => path.unwrap_or_default(),
-            };
-            Ok(Snapshot {
-                name: e.name,
-                platform: e.platform,
-                path,
-                threshold: e.threshold,
-                engine: e.engine,
-                format: e.format,
-                content: None,
-                ignore: e.ignore,
-                error: e.error,
-                kind: e.kind,
-            })
-        })
-        .collect()
 }
 
 /// The commit's own tag, when it has exactly one name: `git describe --exact-match --tags`.

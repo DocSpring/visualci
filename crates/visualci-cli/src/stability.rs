@@ -124,6 +124,7 @@ pub fn captured(dir: &Path) -> Result<Vec<Snapshot>> {
             format: c.format,
             content,
             ignore: c.ignore,
+            meta: None,
             error: c.error,
             kind: c.kind,
         };

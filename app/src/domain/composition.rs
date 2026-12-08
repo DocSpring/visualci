@@ -232,7 +232,7 @@ async fn in_base(s: &Snapshot) -> laravel::Result<Vec<i32>> {
 }
 
 /// Whether every page of the snapshot is on both sides (none added or removed), and every changed one has its diff.
-async fn pages_match(snapshot_id: i64) -> laravel::Result<bool> {
+pub(super) async fn pages_match(snapshot_id: i64) -> laravel::Result<bool> {
     let odd: Option<i32> = db::query!(
         "SELECT 1 FROM snapshot_pages WHERE snapshot_id = {snapshot_id} \
            AND (base_index IS NULL OR head_index IS NULL OR (state = 'changed' AND (diff_id IS NULL \

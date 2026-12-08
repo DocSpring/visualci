@@ -30,7 +30,7 @@ app/tests/baselines.rs #[allow(clippy::too_many_arguments) -- the baseline test 
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
-crates/visualci-cli/src/client.rs #[allow(clippy::type_complexity) -- a test helper's return type (the server's URL and request count, and the last bundle); a type alias for it would be used twice
+crates/visualci-cli/src/client_test.rs #[allow(clippy::type_complexity) -- a test helper's return type (the server's URL and request count, and the last bundle); a type alias for it would be used twice
 crates/visualci-cli/src/main.rs #[allow(clippy::cast_precision_loss) -- a download's byte count shown in MB; precision past 2^52 bytes doesn't matter there
 crates/visualci-wasm/src/lib.rs #![allow(unsafe_code) -- the wasm exports hand the page raw pointers into linear memory; there is no safe form
 crates/visualci-wasm/src/lib.rs #[allow(clippy::too_many_arguments) -- a wasm export takes plain numbers and pointers, never a struct
@@ -45,3 +45,4 @@ scripts/agents/previews/config-only.sh shellcheck disable=SC2154 -- url and proj
 scripts/ci/test_migration_safety.py noqa: E402 -- the import has to follow the sys.path change that finds the module
 scripts/ci/test_pdf_allowlist.py noqa: E402 -- the import has to follow the sys.path change that finds the module
 scripts/agents/previews/pdf-text-masks.sh shellcheck disable=SC2154 -- a setup script preview.sh sources: url, project_token and VISUALCI_RENDERER_VERSION are preview.sh's
+crates/visualci-core/src/derived.rs #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss) -- a browser box's fractional pixels, rounded to whole ones after checking each is between 0 and MAX_MASK_PIXELS

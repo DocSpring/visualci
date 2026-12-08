@@ -405,12 +405,15 @@ impl<'a> BuildSettings<'a> {
         if !max_changed.is_null() {
             out["max_changed"] = max_changed;
         }
+        if let Some(c) = self.config.as_ref().filter(|c| !c.derived.is_empty()) {
+            out["derived"] = serde_json::json!(c.derived);
+        }
         out
     }
 
     /// Whether these settings could hide a change the base build's settings would show: an ignore rule (glob and path,
-    /// pattern, PDF text pattern, region or rectangle) the base didn't have, or a higher threshold or wider `max_changed`
-    /// for some glob.
+    /// pattern, PDF text pattern, region or rectangle) or a `derived` source the base didn't have, or a higher threshold
+    /// or wider `max_changed` for some glob.
     pub fn hides_more_than(&self, base: &BuildSettings<'_>) -> bool {
         let pairs = |s: &BuildSettings<'_>| -> std::collections::HashSet<(String, String)> {
             s.rules
@@ -427,8 +430,10 @@ impl<'a> BuildSettings<'a> {
                 })
                 .collect()
         };
-        let base_pairs = pairs(base);
-        if pairs(self).iter().any(|p| !base_pairs.contains(p)) {
+        let (base_pairs, base_derived) = (pairs(base), super::derived::pairs(base.config.as_ref()));
+        if pairs(self).iter().any(|p| !base_pairs.contains(p))
+            || !super::derived::pairs(self.config.as_ref()).is_subset(&base_derived)
+        {
             return true;
         }
         let base_threshold = |glob: &str| {

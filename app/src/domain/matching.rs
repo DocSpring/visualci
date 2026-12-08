@@ -139,6 +139,21 @@ async fn covered(images: &mut Images<'_>, ours: &PageChange, theirs: &PageChange
 }
 
 /// Whether `ours` and `theirs` have the same old pixels and the same new pixels inside `regions`.
+/// Whether the page's base and head have the same pixels inside every one of `regions`.
+pub(super) async fn unchanged_in(images: &mut Images<'_>, page: &PageChange, regions: &[Region]) -> bool {
+    let (Some(a), Some(b)) = (images.get(&page.base_image).await, images.get(&page.head_image).await) else {
+        return false;
+    };
+    let regions = regions.to_vec();
+    let held = crate::held_slot::for_blocking();
+    tokio::task::spawn_blocking(move || {
+        let _held = held;
+        same_in_files(&a, &b, &regions)
+    })
+    .await
+    .unwrap_or(false)
+}
+
 pub(super) async fn same_pixels(
     images: &mut Images<'_>,
     ours: &PageChange,
