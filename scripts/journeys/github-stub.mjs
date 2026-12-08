@@ -186,7 +186,7 @@ createServer(async (req, res) => {
     if (listing.slow_ms) await new Promise((r) => setTimeout(r, listing.slow_ms))
     if (listing.fail) return json(res, 502, { message: 'Bad Gateway' })
     const mine = live().filter((i) => i.members.includes(person.login))
-    return json(res, 200, { total_count: mine.length, installations: page(mine, url).map((i) => ({ id: i.id, account: i.account })) })
+    return json(res, 200, { total_count: mine.length, installations: page(mine, url).map((i) => ({ id: i.id, account: i.account, repository_selection: i.selection })) })
   }
   if ((m = path.match(/^\/user\/installations\/(\d+)\/repositories$/))) {
     const i = installations.get(Number(m[1]))

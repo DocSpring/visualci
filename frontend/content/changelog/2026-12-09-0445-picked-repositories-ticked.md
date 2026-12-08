@@ -1,0 +1,1 @@
+When you install the GitHub App on selected repositories only, VisualCI's Add repositories page opens with those repositories ticked, so one click adds them. With "All repositories", you still pick the ones you want.

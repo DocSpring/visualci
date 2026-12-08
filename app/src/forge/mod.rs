@@ -23,6 +23,7 @@ pub mod link;
 pub mod open_source;
 pub mod open_source_refresh;
 pub mod outbound;
+pub mod pick_limits;
 pub mod pr_comment;
 mod pr_comment_images;
 pub mod reach;
@@ -361,4 +362,7 @@ pub struct Installation {
     pub account_login: String,
     /// `User` or `Organization`.
     pub account_type: String,
+    /// GitHub's `repository_selection`: `all`, or `selected` (only the repositories picked on GitHub's install page),
+    /// when the listing said.
+    pub repository_selection: Option<String>,
 }

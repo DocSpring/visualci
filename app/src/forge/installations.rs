@@ -31,12 +31,6 @@ pub const PAGE_SIZE: i64 = 50;
 /// The most repositories one pick makes into projects.
 pub const IMPORT_LIMIT: usize = 500;
 
-/// The most repositories one person picks in an hour, and one organization in a day (sc-9144): each repository a pick
-/// makes into a project takes about ten GitHub calls, some as the App itself, whose rate limit every customer shares.
-/// Past either, the pick is refused with the time to try again.
-pub const PICKS_PER_PERSON_PER_HOUR: i64 = 500;
-pub const PICKS_PER_ORGANIZATION_PER_DAY: i64 = 2000;
-
 /// How many repositories one run of [`ImportRepositories`] makes into projects; the next run starts
 /// [`IMPORT_PAUSE_SECONDS`] later, so a large pick goes through the queue at a steady rate instead of holding a worker.
 pub const IMPORT_BATCH: usize = 20;
@@ -69,7 +63,7 @@ pub struct SetUp {
     pub note: Option<String>,
 }
 
-fn refused(status: u16, message: impl Into<String>) -> laravel::Error {
+pub(super) fn refused(status: u16, message: impl Into<String>) -> laravel::Error {
     laravel::abort_with(status, message.into())
 }
 
@@ -85,9 +79,10 @@ pub async fn remember(user_id: i64, found: &[Installation], reachable: &[Reachab
     let installations = Value::Array(
         found
             .iter()
-            .map(
-                |i| json!({ "id": i.id, "account_id": i.account_id, "login": i.account_login, "kind": i.account_type }),
-            )
+            .map(|i| {
+                json!({ "id": i.id, "account_id": i.account_id, "login": i.account_login, "kind": i.account_type,
+                            "selection": i.repository_selection })
+            })
             .collect(),
     )
     .to_string();
@@ -109,12 +104,16 @@ pub async fn remember(user_id: i64, found: &[Installation], reachable: &[Reachab
     )
     .to_string();
     db::query!(
-        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type) \
-             SELECT id, account_id, login, kind \
-             FROM jsonb_to_recordset({installations}::jsonb) AS i(id text, account_id text, login text, kind text) \
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type, \
+               repository_selection) \
+             SELECT id, account_id, login, kind, selection \
+             FROM jsonb_to_recordset({installations}::jsonb) \
+               AS i(id text, account_id text, login text, kind text, selection text) \
              ON CONFLICT (installation_id) DO UPDATE SET account_id = EXCLUDED.account_id, \
-               account_login = EXCLUDED.account_login, account_type = EXCLUDED.account_type, deleted_at = NULL, \
-               updated_at = now()"
+               account_login = EXCLUDED.account_login, account_type = EXCLUDED.account_type, \
+               repository_selection = COALESCE(EXCLUDED.repository_selection, \
+                 github_installations.repository_selection), \
+               deleted_at = NULL, updated_at = now()"
     )
     .statement()
     .await?;
@@ -235,14 +234,21 @@ async fn search_github(
 /// An installation GitHub says exists: recorded, or brought up to date (its account may have been renamed), and no
 /// longer marked removed.
 async fn upsert(i: &Installation) -> laravel::Result<()> {
-    let (id, account_id, login, kind) =
-        (i.id.clone(), i.account_id.clone(), i.account_login.clone(), i.account_type.clone());
+    let (id, account_id, login, kind, selection) = (
+        i.id.clone(),
+        i.account_id.clone(),
+        i.account_login.clone(),
+        i.account_type.clone(),
+        i.repository_selection.clone(),
+    );
     db::query!(
-        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type) \
-         VALUES ({id}, {account_id}, {login}, {kind}) \
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type, \
+           repository_selection) \
+         VALUES ({id}, {account_id}, {login}, {kind}, {selection}) \
          ON CONFLICT (installation_id) DO UPDATE SET account_id = EXCLUDED.account_id, \
-           account_login = EXCLUDED.account_login, account_type = EXCLUDED.account_type, deleted_at = NULL, \
-           updated_at = now()"
+           account_login = EXCLUDED.account_login, account_type = EXCLUDED.account_type, \
+           repository_selection = COALESCE(EXCLUDED.repository_selection, github_installations.repository_selection), \
+           deleted_at = NULL, updated_at = now()"
     )
     .insert()
     .await?;
@@ -284,7 +290,7 @@ pub async fn from_webhook(kind: &str, event: &Value) -> laravel::Result<Value> {
     match (kind, action) {
         ("installation", "created" | "unsuspend" | "new_permissions_accepted") => {
             // A login that isn't one (`read_event` checks a rename's the same way) isn't stored: it goes into URLs
-            let Some(found) = super::github::installation_account(id.clone(), &event["installation"]["account"])
+            let Some(found) = super::github::installation_account(id.clone(), &event["installation"])
                 .filter(|found| super::webhooks::login(&found.account_login))
             else {
                 return Ok(Value::Null);
@@ -333,7 +339,19 @@ pub async fn from_webhook(kind: &str, event: &Value) -> laravel::Result<Value> {
             db::query!("DELETE FROM user_installations WHERE installation_id = {id}").delete().await?;
             Ok(json!({ "installation": "removed" }))
         }
-        // Repositories added on GitHub aren't made into projects: people pick the ones they want
+        // Repositories added on GitHub aren't made into projects: people pick the ones they want. Whether the
+        // installation now covers all of them or a selection is kept for the picker, which ticks a selection.
+        ("installation_repositories", _) => {
+            if let Some(selection) = super::github::repository_selection(&event["installation"]) {
+                db::query!(
+                    "UPDATE github_installations SET repository_selection = {selection}, updated_at = now() \
+                     WHERE installation_id = {id}"
+                )
+                .update()
+                .await?;
+            }
+            Ok(Value::Null)
+        }
         _ => Ok(Value::Null),
     }
 }
@@ -667,7 +685,8 @@ pub async fn picker(
         })
         .collect::<laravel::Result<Vec<_>>>()?;
     let installations = db::query!(
-        "SELECT g.installation_id, g.account_login, ui.repositories_listed, ui.repositories_total \
+        "SELECT g.installation_id, g.account_login, g.repository_selection, ui.repositories_listed, \
+           ui.repositories_total \
          FROM github_installations g \
          JOIN user_installations ui ON ui.installation_id = g.installation_id AND ui.user_id = {user_id} \
          WHERE g.organization_id = {organization_id} AND g.deleted_at IS NULL ORDER BY lower(g.account_login)"
@@ -681,6 +700,8 @@ pub async fn picker(
             "account_login": r.try_get::<String>("account_login")?,
             "listed": r.try_get::<i32>("repositories_listed")?,
             "total": r.try_get::<Option<i32>>("repositories_total")?,
+            // Only the repositories picked on GitHub's install page: the picker ticks them
+            "selected": r.try_get::<Option<String>>("repository_selection")?.as_deref() == Some("selected"),
         }))
     })
     .collect::<laravel::Result<Vec<_>>>()?;
@@ -715,8 +736,8 @@ pub async fn picker(
 /// for its progress ([`import_state`]).
 ///
 /// # Errors
-/// 422 for none, more than [`IMPORT_LIMIT`], or one they can't add; 429 past [`PICKS_PER_PERSON_PER_HOUR`] or
-/// [`PICKS_PER_ORGANIZATION_PER_DAY`], saying when to try again; database and queue errors.
+/// 422 for none, more than [`IMPORT_LIMIT`], or one they can't add; 429 past the pick limits ([`super::pick_limits`]),
+/// saying when to try again; database and queue errors.
 pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]) -> laravel::Result<i64> {
     if repository_ids.is_empty() {
         return Err(refused(422, "pick at least one repository"));
@@ -782,7 +803,7 @@ pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]
             (format!("repository-imports:org:{organization_id}"), format!("repository-imports:user:{user_id}"));
         db::query!("SELECT pg_advisory_xact_lock(hashtext({org_lock}))").statement().await?;
         db::query!("SELECT pg_advisory_xact_lock(hashtext({user_lock}))").statement().await?;
-        within_pick_limits(user_id, organization_id, wanted).await?;
+        super::pick_limits::within(user_id, organization_id, wanted).await?;
         let id: Option<i64> = db::query!(
             "INSERT INTO repository_imports (organization_id, user_id, requested) \
              VALUES ({organization_id}, {user_id}, {requested}::jsonb) RETURNING id"
@@ -794,88 +815,6 @@ pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]
     .await?;
     ImportRepositories { import_id: id }.dispatch().await?;
     Ok(id)
-}
-
-/// Picks (repositories, and the time each pick leaves the window) within a window, oldest first.
-async fn picks_in_window(user_id: Option<i64>, organization_id: Option<i64>) -> laravel::Result<Vec<(i64, String)>> {
-    let rows = match (user_id, organization_id) {
-        (Some(user_id), _) => {
-            db::query!(
-                "SELECT jsonb_array_length(requested)::BIGINT AS n, \
-                   to_char((created_at + interval '1 hour') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC' || \
-                     CASE WHEN ((created_at + interval '1 hour') AT TIME ZONE 'UTC')::date \
-                       <> (now() AT TIME ZONE 'UTC')::date \
-                     THEN to_char((created_at + interval '1 hour') AT TIME ZONE 'UTC', ' \"on\" FMDD Mon') ELSE '' END \
-                     AS free_at \
-                 FROM repository_imports WHERE user_id = {user_id} AND created_at > now() - interval '1 hour' \
-                 ORDER BY created_at"
-            )
-            .select()
-            .await?
-        }
-        (None, Some(organization_id)) => {
-            db::query!(
-                "SELECT jsonb_array_length(requested)::BIGINT AS n, \
-                   to_char((created_at + interval '1 day') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC' || \
-                     CASE WHEN ((created_at + interval '1 day') AT TIME ZONE 'UTC')::date \
-                       <> (now() AT TIME ZONE 'UTC')::date \
-                     THEN to_char((created_at + interval '1 day') AT TIME ZONE 'UTC', ' \"on\" FMDD Mon') ELSE '' END \
-                     AS free_at \
-                 FROM repository_imports WHERE organization_id = {organization_id} \
-                   AND created_at > now() - interval '1 day' ORDER BY created_at"
-            )
-            .select()
-            .await?
-        }
-        (None, None) => Vec::new(),
-    };
-    rows.iter().map(|r| Ok((r.try_get::<i64>("n")?, r.try_get::<String>("free_at")?))).collect()
-}
-
-/// When a pick of `wanted` fits under `limit`, given the picks in the window: `None` now, else the time enough of them
-/// have left it (`14:20 UTC`, with the day when it isn't today: `09:05 UTC on 5 Dec`).
-#[must_use]
-pub fn fits_at(picks: &[(i64, String)], wanted: i64, limit: i64) -> Option<String> {
-    let used: i64 = picks.iter().map(|(n, _)| n).sum();
-    let mut over = used + wanted - limit;
-    if over <= 0 {
-        return None;
-    }
-    for (n, free_at) in picks {
-        over -= n;
-        if over <= 0 {
-            return Some(free_at.clone());
-        }
-    }
-    picks.last().map(|(_, at)| at.clone())
-}
-
-/// Refuse a pick of `wanted` repositories past either limit, saying when to try again.
-async fn within_pick_limits(user_id: i64, organization_id: i64, wanted: usize) -> laravel::Result<()> {
-    let wanted = i64::try_from(wanted).unwrap_or(i64::MAX);
-    let mine = picks_in_window(Some(user_id), None).await?;
-    if let Some(at) = fits_at(&mine, wanted, PICKS_PER_PERSON_PER_HOUR) {
-        let used: i64 = mine.iter().map(|(n, _)| n).sum();
-        return Err(refused(
-            429,
-            format!(
-                "You've added {used} repositories in the last hour, and the most is {PICKS_PER_PERSON_PER_HOUR} an hour: \
-                 try again at {at}."
-            ),
-        ));
-    }
-    let theirs = picks_in_window(None, Some(organization_id)).await?;
-    if let Some(at) = fits_at(&theirs, wanted, PICKS_PER_ORGANIZATION_PER_DAY) {
-        let used: i64 = theirs.iter().map(|(n, _)| n).sum();
-        return Err(refused(
-            429,
-            format!(
-                "This organization has added {used} repositories in the last day, and the most is \
-                 {PICKS_PER_ORGANIZATION_PER_DAY} a day: try again at {at}."
-            ),
-        ));
-    }
-    Ok(())
 }
 
 /// A pick's progress: how many repositories it asked for, the projects made and the repositories not made (with

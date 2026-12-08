@@ -78,6 +78,7 @@ fn installation(id: &str, account_id: &str, login: &str, kind: &str) -> Installa
         account_id: account_id.into(),
         account_login: login.into(),
         account_type: kind.into(),
+        repository_selection: None,
     }
 }
 
@@ -394,6 +395,34 @@ async fn webhooks_record_installations_and_never_make_projects(app: Application)
     let mapped: Option<i64> =
         db::query!("SELECT organization_id FROM github_installations WHERE installation_id = '7'").scalar().await?;
     assert_eq!(mapped, Some(org.id), "kept, so installing it again finds the organization");
+    Ok(())
+}
+
+/// An installation that covers only the repositories picked on GitHub's install page says so in the picker, which ticks
+/// them (sc-11286): from the sign-in's listing, a later listing that doesn't say keeps it, and a webhook changes it.
+#[laravel::test(app = github)]
+async fn the_picker_knows_an_installation_covers_a_selection(app: Application) -> laravel::Result<()> {
+    let (ada, _) = ada().await?;
+    let mut acme = installation("7", "5005", "acme", "Organization");
+    acme.repository_selection = Some("selected".into());
+    remember(ada.id, std::slice::from_ref(&acme), &three_hundred()).await?;
+    let _github = acme_all("7");
+    installations::set_up(&github_app(), &ada, "7").await?;
+    let selected = async || {
+        let picker = ui(&app, &ada, "GET", "/api/ui/orgs/acme/repositories?installation=7", None).await.json().clone();
+        picker["installations"][0]["selected"].clone()
+    };
+    assert_eq!(selected().await, json!(true));
+
+    acme.repository_selection = None;
+    remember(ada.id, std::slice::from_ref(&acme), &three_hundred()).await?;
+    assert_eq!(selected().await, json!(true), "a listing that doesn't say keeps what GitHub said before");
+
+    let account = json!({ "id": 5005, "login": "acme", "type": "Organization" });
+    let all = json!({ "action": "added", "installation": { "id": 7, "account": account, "repository_selection": "all" },
+                      "sender": { "id": 1001 }, "repositories_added": [] });
+    deliver(&app, "installation_repositories", all).await.assert_ok();
+    assert_eq!(selected().await, json!(false), "changed to all repositories on GitHub");
     Ok(())
 }
 
@@ -869,7 +898,7 @@ async fn picks_made_at_once_share_the_limit(app: Application) -> laravel::Result
         db::query!("SELECT COALESCE(SUM(jsonb_array_length(requested)), 0)::BIGINT FROM repository_imports")
             .scalar()
             .await?;
-    assert!(recorded.unwrap_or(0) <= installations::PICKS_PER_PERSON_PER_HOUR, "{recorded:?}");
+    assert!(recorded.unwrap_or(0) <= app::forge::pick_limits::PICKS_PER_PERSON_PER_HOUR, "{recorded:?}");
     Ok(())
 }
 
