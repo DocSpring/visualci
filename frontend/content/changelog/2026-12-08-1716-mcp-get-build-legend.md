@@ -1,0 +1,1 @@
+Agents reading a build over MCP get a `legend` in `get_build`'s answer: what each flag in that answer means (`flaky`, `same_as_build`, `matches`, `timed_out` and the rest), and only the flags it has. The server's instructions and `get_build`'s description went from 251 and 415 words to under 90 each, so every agent reads less each time it connects.
