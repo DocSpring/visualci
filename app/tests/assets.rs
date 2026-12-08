@@ -30,9 +30,10 @@ async fn another_builds_asset_comes_from_the_store(app: Application) -> laravel:
 
     // Nobody's asset: a 404, never the app's page, and never cached for long
     let gone = app.get(format!("/assets/gone-{id}.js")).await;
-    gone.assert_status(404);
-    assert!(gone.headers().get("cache-control").is_none_or(|v| !v.to_str().unwrap_or("").contains("immutable")));
+    gone.assert_status(404).assert_header("cache-control", "no-store");
     assert!(assets::counts().0 > missing);
+    // Asked again soon after, it's still a 404 (from the pod's memory of the miss, not another store read)
+    app.get(format!("/assets/gone-{id}.js")).await.assert_status(404).assert_header("cache-control", "no-store");
     app.get("/assets/.hidden").await.assert_status(404);
     Ok(())
 }

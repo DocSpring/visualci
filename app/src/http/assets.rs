@@ -19,6 +19,26 @@ static MISSING: AtomicU64 = AtomicU64::new(0);
 /// Requests for an asset this pod didn't have, served from the store, since this process started.
 static FROM_STORE: AtomicU64 = AtomicU64::new(0);
 
+/// Names the store didn't have in the last [`MISS_TTL`], so junk names don't each cost a store read.
+static MISSED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> =
+    std::sync::LazyLock::new(std::sync::Mutex::default);
+const MISS_TTL: Duration = Duration::from_secs(30);
+/// The most names [`MISSED`] holds; past it, it starts again.
+const MISSED_MAX: usize = 1000;
+
+fn missed_lately(name: &str) -> bool {
+    let missed = MISSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    missed.get(name).is_some_and(|at| at.elapsed() < MISS_TTL)
+}
+
+fn remember_miss(name: &str) {
+    let mut missed = MISSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if missed.len() >= MISSED_MAX {
+        missed.clear();
+    }
+    missed.insert(name.to_owned(), std::time::Instant::now());
+}
+
 /// `(missing, from_store)` for the metrics.
 #[must_use]
 pub fn counts() -> (u64, u64) {
@@ -98,7 +118,7 @@ pub async fn publish() {
 /// # Errors
 /// A 404 when the store doesn't have it either; a 503 when the store can't be reached.
 pub async fn from_store(name: &str) -> laravel::Result<laravel::http::Response> {
-    let found = match key(name) {
+    let found = match key(name).filter(|_| !missed_lately(name)) {
         Some(key) => BlobStore::current().await?.get_object(&key).await.map_err(|e| {
             tracing::warn!(error = %e, name, "couldn't read an asset from the store");
             laravel::abort(503)
@@ -107,6 +127,10 @@ pub async fn from_store(name: &str) -> laravel::Result<laravel::http::Response> 
     };
     let Some(bytes) = found else {
         MISSING.fetch_add(1, Ordering::Relaxed);
+        if key(name).is_some() && !missed_lately(name) {
+            tracing::warn!(name, "an asset neither this pod nor the store has");
+            remember_miss(name);
+        }
         return Err(laravel::abort(404));
     };
     FROM_STORE.fetch_add(1, Ordering::Relaxed);
