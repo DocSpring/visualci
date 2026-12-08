@@ -741,7 +741,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
 
       {open && (
         <>
-          <PageImages page={shown} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
+          <PageImages page={shown} pdfChanged={p.op === 'changed'} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
           {p.text_diff.length > 0 && <TextDiff lines={p.text_diff} />}
         </>
       )}
@@ -818,11 +818,7 @@ function Regions({ page, style }: { page: PageRow; style: Highlight }) {
 function Frame({ label, children, tone }: { label: string; children: ReactNode; tone?: Tone }) {
   return (
     <figure className="frame">
-      <figcaption>
-        <span className="frame-label" data-tone={tone}>
-          {label}
-        </span>
-      </figcaption>
+      {label && <figcaption><span className="frame-label" data-tone={tone}>{label}</span></figcaption>}
       {children}
     </figure>
   )
@@ -908,6 +904,7 @@ export function PageImages({
   onExpired,
   name,
   kind,
+  pdfChanged = false,
 }: {
   page: PageRow
   mode: Mode
@@ -915,6 +912,7 @@ export function PageImages({
   onExpired: () => void
   name: string
   kind: string
+  pdfChanged?: boolean
 }) {
   const old = useContext(OldSide)
   const { zoom } = useContext(ZoomContext)
@@ -965,7 +963,8 @@ export function PageImages({
     </div>
   )
 
-  if (p.op === 'unchanged') return one(headSize, <Frame label="No changes">{head}</Frame>)
+  // A page whose PDF changed but draws the same pixels: its pill says so ("text changed", "same pixels")
+  if (p.op === 'unchanged') return one(headSize, <Frame label={pdfChanged ? '' : 'No changes'}>{head}</Frame>)
 
   // One version: the baseline as it was for this build, or this build's. An added page has no baseline and a removed
   // one no new version, so they show the side they have.
