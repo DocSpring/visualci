@@ -82,9 +82,12 @@ export function CommentsProvider({
   const api = useComments(org, project, build, snapshotId)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [selected, setSelected] = useState<string | null>(initialThread ?? null)
-  useEffect(() => {
+  // A new thread in the address selects it: set while rendering, React's way to follow a prop without an extra render.
+  const [linked, setLinked] = useState(initialThread)
+  if (linked !== initialThread) {
+    setLinked(initialThread)
     if (initialThread) setSelected(initialThread)
-  }, [initialThread])
+  }
   const drawnHere = (t: Thread) => t.started_in_build == null || t.started_in_build === build
   const fromPrevious = (t: Thread) => compared.kind === 'previous' && t.started_in_build === compared.build
   const threads = all.filter((t) => drawnHere(t) || fromPrevious(t))

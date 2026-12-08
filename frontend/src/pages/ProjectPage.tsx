@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { keys, useAddGitlabWebhook, useCreateToken, useDeleteProject, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
-import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, ScopedIgnoreRule } from '../api/types'
+import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, Renderer, ScopedIgnoreRule } from '../api/types'
 import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
@@ -13,6 +13,7 @@ import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
 import { apiUrl } from '../lib/hosts'
 import { Tooltip } from '../components/Tooltip'
+import { Select } from '../components/Select'
 
 export type ProjectTab = 'settings' | 'tokens'
 
@@ -250,6 +251,11 @@ const ciModes: { value: CiMode; title: string; body: string }[] = [
   { value: 'wait', title: 'Wait', body: 'CI waits for an approval or a rejection.' },
 ]
 
+const RENDERERS: { value: Renderer; label: string }[] = [
+  { value: 'pdfbox', label: 'PDFBox' },
+  { value: 'mutool', label: 'mutool' },
+]
+
 /** An ignore rule as edited: its paths and patterns as text, one per line. */
 type RuleDraft = { snapshots: string; json_paths: string; text_patterns: string }
 
@@ -417,7 +423,12 @@ function Settings({
   const navigate = useNavigate()
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings))
   const [saved, setSaved] = useState(false)
-  useEffect(() => setDraft(toDraft(settings)), [settings])
+  // Saved settings from the server replace the draft: set while rendering, so there's no render with the old draft.
+  const [loaded, setLoaded] = useState(settings)
+  if (loaded !== settings) {
+    setLoaded(settings)
+    setDraft(toDraft(settings))
+  }
 
   const original = toDraft(settings)
   const { rules: _rules, cant_approve_text: _cant, approvers_text: _approvers, ...fields } = Object.fromEntries(
@@ -622,15 +633,12 @@ function Settings({
         <legend>Rendering and diffs</legend>
         <div className="field-pair">
           <Field label="PDF renderer" htmlFor="s-renderer">
-            <select
+            <Select
               id="s-renderer"
-              className="input"
               value={draft.renderer}
-              onChange={(e) => set('renderer', e.target.value as Draft['renderer'])}
-            >
-              <option value="pdfbox">PDFBox</option>
-              <option value="mutool">mutool</option>
-            </select>
+              options={RENDERERS}
+              onValueChange={(renderer) => set('renderer', renderer)}
+            />
           </Field>
           <Field label="DPI" htmlFor="s-dpi" hint="36 to 600. Changing it redraws every page.">
             <input

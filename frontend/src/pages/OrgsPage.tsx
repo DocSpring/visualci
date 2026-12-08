@@ -4,6 +4,7 @@ import { CaretRightIcon, GithubLogoIcon, PlusIcon } from '@phosphor-icons/react'
 import { useCreateOrg, useMe } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
+import { roleLabel } from '../components/roles'
 import { Button } from '../components/ui'
 
 export function OrgsPage() {
@@ -48,7 +49,7 @@ export function OrgsPage() {
                   <strong>{o.name}</strong>
                   <span className="mono muted">{o.slug}</span>
                 </span>
-                <span className="muted">{o.role}</span>
+                <span className="muted">{roleLabel(o.role)}</span>
                 <span className="muted">{o.usage.plan.name}</span>
                 <CaretRightIcon size={16} className="row-caret" aria-hidden />
               </Link>

@@ -18,6 +18,7 @@ import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { Button, Help, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
 import { Hint, Tooltip } from '../components/Tooltip'
+import { Select } from '../components/Select'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
@@ -68,6 +69,7 @@ const IGNORE_HINT =
 const HIGHLIGHTS = ['boxes', 'outline', 'dim', 'off'] as const
 type Highlight = (typeof HIGHLIGHTS)[number]
 const highlightLabel: Record<Highlight, string> = { boxes: 'Boxes', outline: 'Outline', dim: 'Dim the rest', off: 'Off' }
+const HIGHLIGHT_OPTIONS = HIGHLIGHTS.map((h) => ({ value: h, label: highlightLabel[h] }))
 
 const stateRank: Record<SnapshotState, number> = {
   changed: 0,
@@ -205,10 +207,14 @@ export function SnapshotPage() {
     [review, id, nextToReview, navigate, org, project, number, note],
   )
 
-  // Reset the page cursor when moving to another snapshot.
-  useEffect(() => {
+  // Another snapshot starts at its first page, at the top: the state is reset while rendering, the scroll after.
+  const [shownId, setShownId] = useState(id)
+  if (shownId !== id) {
+    setShownId(id)
     setActive(0)
     setFullText(false)
+  }
+  useEffect(() => {
     window.scrollTo({ top: 0 })
   }, [id])
 
@@ -281,7 +287,7 @@ export function SnapshotPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, stops, isText, goTo, setMode, canReview, review.isPending, doReview, next, prev, navigate, org, project, number])
+  }, [active, stops, isText, goTo, setMode, setHighlight, canReview, review.isPending, doReview, next, prev, navigate, org, project, number])
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { snapshot, moved_lines } = q.data
@@ -379,18 +385,12 @@ export function SnapshotPage() {
         <div className="review-bar-end">
           {!isText && pages.length > 0 && <CommentButton page={pages[Math.max(0, active)]?.position ?? 0} />}
           {viewer && (
-            <label className="highlight-pick">
-              <span>Highlight</span>
+            <span className="highlight-pick">
+              <span aria-hidden>Highlight</span>
               <Tooltip content={<>How the changed regions are marked on the images. <Kbd>h</Kbd> turns the marks off and on.</>}>
-                <select className="input input-sm" value={highlight} onChange={(e) => setHighlight(e.target.value as Highlight)}>
-                  {HIGHLIGHTS.map((h) => (
-                    <option key={h} value={h}>
-                      {highlightLabel[h]}
-                    </option>
-                  ))}
-                </select>
+                <Select size="sm" className="select-fit" aria-label="Highlight" value={highlight} onValueChange={setHighlight} options={HIGHLIGHT_OPTIONS} />
               </Tooltip>
-            </label>
+            </span>
           )}
           <span className="pager">
             <SiblingLink org={org} project={project} number={number} s={prev} dir="prev" />

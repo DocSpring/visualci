@@ -6,6 +6,7 @@ import type { InstallationSetUp, Org, SetupStepKey } from '../api/types'
 import { apiUrl, mcpUrl } from '../lib/hosts'
 import { Button, CodeBlock, CopyButton, Help } from './ui'
 import { RequestBox } from './RequestBox'
+import { Select } from './Select'
 import { GithubSyncNotice } from './GithubSyncNotice'
 import githubActions from '../../content/docs/ci/github-actions.md?raw'
 import circleci from '../../content/docs/ci/circleci.md?raw'
@@ -237,13 +238,13 @@ function AddToCi({ org, projects, byHand = false }: { org: string; projects: Org
     <>
       {projects.length > 1 && (
         <div className="setup-row">
-          <select className="input setup-project" aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)}>
-            {projects.map((p) => (
-              <option key={p.slug} value={p.slug}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <Select
+            className="select-fit"
+            aria-label="Project"
+            value={project}
+            options={projects.map((p) => ({ value: p.slug, label: p.name }))}
+            onValueChange={setProject}
+          />
         </div>
       )}
       <ProjectCiSetup org={org} project={project} manual={manual} setManual={setManual} />

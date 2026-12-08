@@ -218,6 +218,14 @@ body {
   overflow-x: clip;
 }
 
+/* While an open Select (or any Radix layer that locks scrolling) holds the page still, body gets overflow: hidden.
+ * html's clip would stop that reaching the viewport, so body would turn into a scroll box of its own: the sticky
+ * header would stick to body, which never scrolls, and leave the screen with the page. html steps aside while the
+ * lock lasts, so the viewport takes body's overflow, as it does on a page without the clip. */
+html:has(> body[data-scroll-locked]) {
+  overflow-x: visible;
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -525,10 +533,6 @@ pre,
 
 .input[aria-invalid='true'] {
   border-color: var(--color-removed-line);
-}
-
-select.input {
-  appearance: auto;
 }
 
 .input-short {
@@ -1518,7 +1522,10 @@ select.input {
 }
 
 /* Tables */
+/* Relative, so it's the containing block of what's absolutely placed inside, like a header's .sr-only label: else
+ * that label sits at the table's far edge against body, outside this scroll box, and widens a phone's page. */
 .table-wrap {
+  position: relative;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -2984,13 +2991,6 @@ svg.regions-dim {
   font-size: var(--text-sm);
   color: var(--color-muted);
   white-space: nowrap;
-}
-
-.highlight-pick select {
-  width: auto;
-  height: 30px;
-  padding: 0 var(--space-2);
-  font-size: var(--text-sm);
 }
 
 /* Press anywhere on the image and drag: the divider follows. Vertical swipes still scroll the page on touch screens. */
@@ -4738,10 +4738,6 @@ svg.regions-dim {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-}
-
-.setup-project {
-  width: auto;
 }
 
 /* Other accounts' installations, set up elsewhere: quiet reference below the install step's action */
