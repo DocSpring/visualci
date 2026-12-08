@@ -4,7 +4,7 @@
 //   node journeys.mjs --out <dir>
 import { mkdir } from 'node:fs/promises'
 import { chromium, request } from 'playwright'
-import { firstRunJourneys } from './journeys-first-run.mjs'
+import { firstRunJourneys, importerFinished } from './journeys-first-run.mjs'
 import { connectWithOAuth, json, result, rpc, tool } from './journeys-mcp.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
@@ -352,10 +352,7 @@ await journey('setup-picks-from-300-repositories', async ({ page, shot }) => {
   expect(changes.length === 0, `the pick changed before the importer showed: ${[...new Set(changes)].join('; ')}`)
   // The finished state, settled: the bar full, the next step offered, and the refetches that follow it done
   await page.getByRole('button', { name: 'Next: connect your coding agent' }).waitFor()
-  await page.waitForFunction(() => {
-    const bar = document.querySelector('.picker-progress progress')
-    return bar instanceof HTMLProgressElement && bar.value === bar.max
-  })
+  await importerFinished(page)
   await shot('added')
   const after = await api(page, `/api/ui/orgs/${org}`)
   expect(after.projects.length === 2, `picking two made ${after.projects.length} projects`)

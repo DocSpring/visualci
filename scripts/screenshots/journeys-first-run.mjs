@@ -102,6 +102,18 @@ async function twoBuilds({ api, token, project, defaultBranch, count }) {
   return change
 }
 
+/** Waits until GitHub's install has sent the browser back to the app's repository picker. */
+const onPicker = (page) =>
+  page.waitForURL((url) => url.host === 'app.visualci.test' && /^\/[^/]+\/repositories$/.test(url.pathname), { timeout: 20000 })
+
+/** Waits for the importer's progress bar to fill: every picked repository is a project. */
+export function importerFinished(page) {
+  return page.waitForFunction(() => {
+    const bar = document.querySelector('.picker-progress progress')
+    return bar instanceof HTMLProgressElement && bar.value === bar.max
+  })
+}
+
 /** On the repository picker the App's install landed on: picks the first repository and adds it. Returns its project. */
 async function pickOne(page, login, shot, count) {
   await page.getByText('1–2 of 2').waitFor()
@@ -113,10 +125,7 @@ async function pickOne(page, login, shot, count) {
   await page.getByRole('heading', { name: /^Added 1 project/ }).waitFor({ timeout: 30000 })
   // The next step follows what's done: "connect your coding agent", or "add VisualCI to CI" once an agent is connected
   await page.getByRole('button', { name: /^Next: / }).waitFor()
-  await page.waitForFunction(() => {
-    const bar = document.querySelector('.picker-progress progress')
-    return bar instanceof HTMLProgressElement && bar.value === bar.max
-  })
+  await importerFinished(page)
   await shot('added')
 }
 
@@ -135,7 +144,7 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
     await page.getByRole('link', { name: 'Install on GitHub' }).first().click()
     count.step('click "Install on GitHub"')
     count.step('on GitHub, install the App on their account')
-    await page.waitForURL((url) => url.host === 'app.visualci.test' && /^\/[^/]+\/repositories$/.test(url.pathname), { timeout: 20000 })
+    await onPicker(page)
     const org = new URL(page.url()).pathname.split('/')[1]
     await pickOne(page, who.login, shot, count)
 
@@ -224,7 +233,7 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
       await page.goto(installUrl)
       count.step('open the install link the agent gave')
       count.step('on GitHub, install the App on their account')
-      await page.waitForURL((url) => url.host === 'app.visualci.test' && /^\/[^/]+\/repositories$/.test(url.pathname), { timeout: 20000 })
+      await onPicker(page)
       await pickOne(page, who.login, shot, count)
 
       // The agent sets up CI (a token for the repository's secret) and reviews the pull request's change itself
