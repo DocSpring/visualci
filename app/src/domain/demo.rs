@@ -334,6 +334,15 @@ fn error(e: impl std::fmt::Display) -> laravel::Error {
     laravel::Error::msg(e.to_string())
 }
 
+/// Where a seeded build is: its commit, branch, pull request and ancestor commits.
+#[derive(Clone, Copy)]
+struct At<'a> {
+    commit: &'a str,
+    branch: &'a str,
+    pr_number: Option<i32>,
+    parents: &'a [&'a str],
+}
+
 /// A build call's result, its refusal as an error.
 fn outcome(r: Result<Build, Result<super::builds::Invalid, laravel::Error>>) -> laravel::Result<Build> {
     match r {
@@ -409,20 +418,14 @@ impl Seeder<'_> {
         parents: &[&str],
         items: Vec<Item>,
     ) -> laravel::Result<Build> {
-        let started = Box::pin(self.start(project, commit, branch, pr_number, parents, items)).await?;
+        let at = At { commit, branch, pr_number, parents };
+        let started = Box::pin(self.start(project, &at, items)).await?;
         Box::pin(self.finish(started)).await
     }
 
     /// Create a build and send its items, without finalizing it.
-    async fn start(
-        &self,
-        project: &Project,
-        commit: &str,
-        branch: &str,
-        pr_number: Option<i32>,
-        parents: &[&str],
-        items: Vec<Item>,
-    ) -> laravel::Result<Build> {
+    async fn start(&self, project: &Project, at: &At<'_>, items: Vec<Item>) -> laravel::Result<Build> {
+        let At { commit, branch, pr_number, parents } = *at;
         let params = CreateParams {
             commit: commit.to_string(),
             branch: branch.to_string(),

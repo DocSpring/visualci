@@ -2,7 +2,7 @@
 //! composition.
 
 use super::content::{Screen, screen, web_items};
-use super::{Item, Seeder, WEB_C1, WEB_C2, error};
+use super::{At, Item, Seeder, WEB_C1, WEB_C2, error};
 use crate::models::Project;
 
 impl Seeder<'_> {
@@ -66,7 +66,8 @@ impl Seeder<'_> {
         let (c9, c10) = ("c9d0e1f2031425364758697a8b9c0d1e2f304152", "d0e1f2031425364758697a8b9c0d1e2f30415263");
         // #44's entry concludes before #43's (the group's builds run at once), so it compares with main
         let first = format!("gh-readonly-queue/main/pr-43-{c5}");
-        let first = Box::pin(self.start(web, c9, &first, None, &[c5, c2, c1], items(true, false))).await?;
+        let at = At { commit: c9, branch: &first, pr_number: None, parents: &[c5, c2, c1] };
+        let first = Box::pin(self.start(web, &at, items(true, false))).await?;
         let second = format!("gh-readonly-queue/main/pr-44-{c5}");
         self.build(web, c10, &second, None, &[c9, c5, c2, c1], items(true, true)).await?;
         Box::pin(self.finish(first)).await?;
