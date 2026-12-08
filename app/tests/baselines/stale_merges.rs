@@ -6,6 +6,8 @@ use app::domain::baselines;
 use app::models::Build;
 use laravel::testing::prelude::*;
 
+use serde_json::json;
+
 use super::{BLUE, GREEN, RED, World, states, world};
 
 /// Main at m1 has the home page red. `other` turns it blue, is approved and merges at m2, and main's build there
@@ -48,4 +50,39 @@ async fn a_merged_approval_over_an_old_version_waits_for_review(app: Application
     );
     assert_eq!(s1.review_state, "pending");
     Ok(())
+}
+
+/// A pull request that changed the home page twice: its first build approved green over main's red, its second blue
+/// over its own green. Merged, both approvals are one chain from main's red, so main's next build in that environment
+/// (`ci`, or one a CI job names) reads blue unchanged.
+async fn changed_twice(app: &Application, environment: &str) -> laravel::Result<()> {
+    let w = world().await?;
+    let env = json!({ "environment": environment });
+    let w = &w;
+    let build = |commit: &'static str, branch: &'static str, parents: &'static [&'static str], colour: [u8; 3]| {
+        let env = env.clone();
+        async move { w.build_with(app, commit, branch, "main", parents, &[("web/home", colour)], env).await }
+    };
+    Box::pin(build("m1", "main", &["m0"], RED)).await;
+    let f1 = Box::pin(build("f1", "feature", &["m1", "m0"], GREEN)).await;
+    w.approve(f1).await;
+    let f2 = Box::pin(build("f2", "feature", &["f1", "m1", "m0"], BLUE)).await;
+    assert_eq!(states(&f2).await?, vec![("web/home".into(), "changed".into())]);
+    w.approve(f2).await;
+    baselines::record_merge(w.project.id, "feature", "main", "s1", Some("f2")).await?;
+    let s1 = Box::pin(build("s1", "main", &["m1", "m0"], BLUE)).await;
+    assert_eq!(s1.conclusion.as_deref(), Some("unchanged"), "{environment}: {:?}", states(&s1).await?);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_pull_request_that_changed_a_snapshot_twice_merges_as_one_change(app: Application) -> laravel::Result<()> {
+    Box::pin(changed_twice(&app, "ci")).await
+}
+
+#[laravel::test]
+async fn a_pull_request_that_changed_a_snapshot_twice_merges_as_one_change_in_another_environment(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(changed_twice(&app, "staging")).await
 }

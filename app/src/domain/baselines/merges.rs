@@ -26,7 +26,8 @@ fn content(id: Option<i64>, from: &HashMap<i64, Snapshot>) -> Option<String> {
 /// takes the base branch back to the version it branched from (VisualCI main build #3247: #504's approval of the
 /// first-run token page, made before #502 added a row to it, was copied at #504's merge and put main back to the page
 /// without the row). With several merges, the farthest in the build's history comes first, and each that stands is the
-/// version the next one must have been made over. Where a version's content isn't known (a removal, no fingerprint),
+/// version the next one must have been made over. A pull request that changed a snapshot twice made its later
+/// approval over its own earlier one: that chain counts back to the version it started from. Where a version's content isn't known (a removal, no fingerprint),
 /// the approval stands.
 ///
 /// # Errors
@@ -74,6 +75,13 @@ pub(super) async fn standing(
             }
             _ => true,
         };
+        // Made over the pull request's own earlier approval (a second change to the same snapshot): it stands when
+        // that chain of approvals on its branch goes back to this version.
+        let stands = stands
+            || match (&now, theirs.and_then(|t| t.base_snapshot_id).map(|id| content(Some(id), &bases))) {
+                (Some(now), Some(Some(over))) => own_chain_reaches(&r, over, now).await?,
+                _ => false,
+            };
         if stands {
             version.insert(k, theirs.and_then(|t| content(Some(t.id), &approved)));
             out.push(r);
@@ -81,6 +89,34 @@ pub(super) async fn standing(
     }
     out.sort_by_key(|r| r.id);
     Ok(out)
+}
+
+/// Whether a merged approval made over `over` goes back to `now` through its pull request's own approvals of that
+/// snapshot: each one's version approved over the one before, on the pull request's branch, up to its build.
+async fn own_chain_reaches(merged: &Baseline, mut over: String, now: &str) -> laravel::Result<bool> {
+    let Some(build) = crate::models::Build::find(merged.build_id).await? else { return Ok(false) };
+    let (project_id, build_name, upto) = (merged.project_id, merged.build_name.as_str(), merged.build_id);
+    let (name, platform, environment) = (merged.name.as_str(), merged.platform.as_str(), merged.environment.as_str());
+    let branch = build.branch.as_str();
+    let mut seen = std::collections::HashSet::new();
+    while seen.insert(over.clone()) && seen.len() <= 50 {
+        let before: Option<String> = db::query!(
+            "SELECT b.source_fingerprint FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id \
+             JOIN snapshots b ON b.id = s.base_snapshot_id \
+             WHERE bl.project_id = {project_id} AND bl.build_name = {build_name} AND bl.name = {name} \
+               AND bl.platform = {platform} AND bl.environment = {environment} AND bl.branch = {branch} \
+               AND bl.approval IN ('review', 'carried') AND bl.build_id <= {upto} AND s.source_fingerprint = {over} \
+             ORDER BY bl.id DESC LIMIT 1"
+        )
+        .scalar()
+        .await?;
+        match before.filter(|f| !f.is_empty()) {
+            Some(f) if f == now => return Ok(true),
+            Some(f) => over = f,
+            None => return Ok(false),
+        }
+    }
+    Ok(false)
 }
 
 /// The newest of a merged pull request's builds whose approvals count for its merge: its build at its head commit
