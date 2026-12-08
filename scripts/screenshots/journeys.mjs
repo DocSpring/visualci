@@ -350,14 +350,14 @@ await journey('setup-picks-from-300-repositories', async ({ page, shot }) => {
   await page.getByRole('heading', { name: 'Added 2 projects' }).waitFor({ timeout: 30000 })
   const changes = await page.evaluate(() => window.__pickChanges)
   expect(changes.length === 0, `the pick changed before the importer showed: ${[...new Set(changes)].join('; ')}`)
-  // The finished state, settled: the bar full, the next step offered, and the refetches that follow it done
-  await page.getByRole('button', { name: 'Next: connect your coding agent' }).waitFor()
+  // The finished state, settled: the bar full, both ways in offered, and the refetches that follow it done
+  await page.getByRole('button', { name: 'Connect your coding agent' }).waitFor()
   await importerFinished(page)
   await shot('added')
   const after = await api(page, `/api/ui/orgs/${org}`)
   expect(after.projects.length === 2, `picking two made ${after.projects.length} projects`)
-  // Next comes the coding agent, which then adds VisualCI to CI from a prompt filled in for the project
-  await page.getByRole('button', { name: 'Next: connect your coding agent' }).click()
+  // The coding agent's way in: it then adds VisualCI to CI from a prompt filled in for the project
+  await page.getByRole('button', { name: 'Connect your coding agent' }).click()
   await page.waitForURL((url) => url.pathname === `/${org}`)
   await page.getByRole('radiogroup', { name: 'Coding agent' }).waitFor()
   await shot('next-step')
