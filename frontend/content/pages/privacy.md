@@ -84,9 +84,12 @@ provider's own terms and privacy policy apply to what it receives.
 ## GitHub
 
 The VisualCI GitHub App, when you install it on a repository, can read the repository's metadata (including who can
-reach it and with which permission) and its pull requests, read the members of the organization that installed it,
-read the email addresses of the users who sign in, write check runs, and write one comment on each pull request. It
-can't read your code. We use it to post a check on each commit, keep VisualCI's comment on each pull request up to
+reach it and with which permission), its pull requests, its GitHub Actions runs and its files, read the members of the
+organization that installed it, read the email addresses of the users who sign in, write check runs, and write one
+comment on each pull request. It opens the repository's files only to find its licence, so an open-source project
+gets its free credits: the licence files and package manifests (such as package.json or Cargo.toml) at its root, and,
+when a licence file points to licence texts elsewhere in the repository, its list of file names and those texts. It reads Actions runs only to notice a run that ended before it finished
+sending a build. We use it to post a check on each commit, keep VisualCI's comment on each pull request up to
 date, link builds to pull requests, and give the people who can reach a linked repository on GitHub the matching
 access to its VisualCI organization. You can uninstall it in your GitHub settings at any time.
 

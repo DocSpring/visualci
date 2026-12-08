@@ -86,8 +86,8 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
         </a>
         <Help>
           Install it on your GitHub account or organization, then pick the repositories to test. Each one you pick becomes
-          a project here, with checks on its pull requests and access that follows people’s permission on it. It can’t read
-          your code.
+          a project here, with checks on its pull requests and access that follows people’s permission on it. It opens a
+          repository’s files only to find its licence, so open-source projects get free credits.
         </Help>
       </div>
       {setup.github.length > 0 && (
