@@ -11,6 +11,7 @@ import { QueryState } from '../components/QueryState'
 import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
 import { n } from '../lib/format'
 import { Tooltip } from '../components/Tooltip'
+import { BranchName } from '../components/BranchName'
 
 const route = getRouteApi('/_app/$org')
 
@@ -174,7 +175,7 @@ export function OrgPage() {
                             >
                               #{b.number}
                             </Link>{' '}
-                            <span className="mono muted">{b.branch}</span>
+                            <BranchName branch={b.branch} queuedPr={b.queued_pr} muted />
                           </td>
                           <td>
                             <BuildResult build={b} />

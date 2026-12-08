@@ -24,6 +24,7 @@ import { opLabel, pageTitle, pageTone, shownOp, toleratedPixels } from '../lib/p
 import { OldSide, PageImages } from '../components/PageImages'
 import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
 import { ZOOMS, ZoomContext, zoomLabel, type Zoom } from '../lib/zoom'
+import { NotCarriedLabel } from '../components/NotCarriedLabel'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
 
@@ -437,12 +438,7 @@ export function SnapshotPage() {
 
       {current?.not_carried && (
         <p className="notice review-notice">
-          <span>
-            {current.not_carried.label}.{' '}
-            <Link to="/$org/$project/builds/$number" params={{ org, project, number: current.not_carried.build }}>
-              See build #{current.not_carried.build}
-            </Link>
-          </span>
+          <NotCarriedLabel org={org} project={project} hint={current.not_carried} />
         </p>
       )}
 

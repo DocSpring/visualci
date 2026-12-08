@@ -20,17 +20,12 @@ pub struct NotCarried {
     /// changed it. `steps`: that build approved it over the pull request's own earlier version. `version`: that
     /// build approved other content.
     pub reason: &'static str,
-    /// "Not carried: main changed it since PR #476's build #3158".
+    /// "PR #476's approval didn't carry over: main changed this after build #3158", the same words on the snapshot
+    /// page (with `build #3158` its link), in `get_build` and in the check.
     pub label: String,
-    /// The label's reason for several changes, for the check ("main changed them since PR #476's build #3158").
+    /// The label for several changes, for the check ("… didn't carry over for {count} changes: main changed them …").
     #[serde(skip)]
-    pub why_many: String,
-}
-
-/// The branch a merge queue merges into, from its branch's name (`gh-readonly-queue/<base>/pr-…`): the CLI sends no
-/// base branch for a merge group's run.
-fn queue_base(branch: &str) -> Option<&str> {
-    branch.strip_prefix("gh-readonly-queue/")?.rsplit_once("/pr-").map(|(base, _)| base)
+    pub many: String,
 }
 
 /// For a merge queue build waiting for review, its changes still waiting whose queued pull requests approved that
@@ -41,7 +36,7 @@ fn queue_base(branch: &str) -> Option<&str> {
 /// # Errors
 /// On a database error.
 pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>> {
-    let Some(base_branch) = queue_base(&build.branch) else { return Ok(HashMap::new()) };
+    let Some(base_branch) = super::merge_queue::queue_base(&build.branch) else { return Ok(HashMap::new()) };
     if build.mode != "ci" || build.state != "completed" || build.review_state != "pending" {
         return Ok(HashMap::new());
     }
@@ -91,35 +86,38 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
         let pr_number = r.try_get::<Option<i32>>("pr_number")?.or_else(|| super::merge_queue::queued_pr(&branch));
         let ahead = base_from.as_deref().and_then(super::merge_queue::queued_pr).filter(|n| Some(*n) != pr_number);
         let from_base_branch = base_from.as_deref() == Some(base_branch);
-        let theirs = match pr_number {
-            Some(n) => format!("PR #{n}'s build #{number}"),
-            None => format!("build #{number}"),
+        let whose = match pr_number {
+            Some(n) => format!("PR #{n}'s approval"),
+            None => format!("Build #{number}'s approval"),
         };
-        let changed =
-            |who: &str| (format!("{who} changed it since {theirs}"), format!("{who} changed them since {theirs}"));
+        let changed = |who: &str| {
+            (format!("{who} changed this after build #{number}"), format!("{who} changed them after build #{number}"))
+        };
         let (reason, (one, many)) = if state == "changed" && !same_base && ahead.is_some() {
             ("queue", changed(&format!("PR #{}", ahead.unwrap_or_default())))
         } else if state == "changed" && !same_base && from_base_branch && own_base {
             // The pull request approved its change over its own earlier version, and the queue shows it over the base
             // branch's: the diff nobody reviewed is the whole change, whatever the base branch did
-            let why = format!("{theirs} approved it over the pull request's own earlier version");
+            let why = format!("build #{number} approved it over the pull request's own earlier version");
             ("steps", (why.clone(), why.replacen(" it ", " them ", 1)))
         } else if state == "changed" && !same_base && from_base_branch {
             ("base", changed(base_branch))
         } else if !same_version {
-            let why = format!("{theirs} approved another version");
+            let why = format!("build #{number} approved another version");
             ("version", (why.clone(), why))
         } else {
             continue;
         };
-        let label = format!("Not carried: {one}");
-        out.insert(r.try_get::<i64>("id")?, NotCarried { build: number, pr_number, reason, label, why_many: many });
+        let label = format!("{whose} didn't carry over: {one}");
+        let many = format!("{whose} didn't carry over for {{count}} changes: {many}");
+        out.insert(r.try_get::<i64>("id")?, NotCarried { build: number, pr_number, reason, label, many });
     }
     Ok(out)
 }
 
 /// For a merge queue build's check: its changes waiting for review whose pull requests approved them otherwise, one
-/// line per reason and build ("12 changes didn't carry: main changed them since PR #476's build #3158."), or `None`.
+/// line per reason and build ("PR #476's approval didn't carry over for 12 changes: main changed them after build
+/// #3158."), or `None`.
 ///
 /// # Errors
 /// On a database error.
@@ -132,20 +130,9 @@ pub async fn summary(build: &Build) -> laravel::Result<Option<String>> {
     let lines: Vec<String> = counts
         .values()
         .map(|(count, n)| match count {
-            1 => format!("1 change didn't carry: {}.", n.label.trim_start_matches("Not carried: ")),
-            _ => format!("{count} changes didn't carry: {}.", n.why_many),
+            1 => format!("{}.", n.label),
+            _ => format!("{}.", n.many.replace("{count}", &count.to_string())),
         })
         .collect();
     Ok((!lines.is_empty()).then(|| lines.join(" ")))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn reads_the_base_branch_from_a_queue_branch() {
-        let sha = "a".repeat(40);
-        assert_eq!(super::queue_base(&format!("gh-readonly-queue/main/pr-5-{sha}")), Some("main"));
-        assert_eq!(super::queue_base(&format!("gh-readonly-queue/release/v2/pr-5-{sha}")), Some("release/v2"));
-        assert_eq!(super::queue_base("main"), None);
-    }
 }

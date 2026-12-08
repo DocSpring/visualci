@@ -10,7 +10,6 @@ import type {
   Token,
   Anchor,
   Thread,
-  Changeset,
   Member,
   Role,
   BuildSummary,
@@ -27,6 +26,7 @@ import type {
   Setup,
   SnapshotData,
 } from './types'
+import type { Changeset } from './changeset-types'
 import type { Signup, StaffFeedback, Waitlist } from './staff-types'
 
 const enc = encodeURIComponent

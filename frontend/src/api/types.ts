@@ -230,6 +230,8 @@ export type BuildSummary = {
   branch: string
   commit_sha: string
   pr_number: number | null
+  /** A merge queue build: the pull request its branch (`gh-readonly-queue/…/pr-41-…`) was made for. */
+  queued_pr?: number | null
   mode: 'ci' | 'local'
   /** `ci`, `local-mac`, `local-linux`: screenshots keep a baseline set per environment. */
   environment: string
@@ -605,27 +607,6 @@ export type PublicGallery = {
   /** Versions reported with `visualci release`, newest first: each kept as it was, with its own manifest. */
   versions: { key: string; label: string; commit: string; released_at: string; manifest: string }[]
 }
-
-/** One snapshot a pull request adds, changes or removes against its fork point. */
-export type ChangesetEntry = {
-  name: string
-  platform: string
-  change: 'added' | 'changed' | 'removed'
-  review: 'approved' | 'pending' | 'rejected' | 'failed'
-}
-
-export type ChangesetSuite = {
-  name: string
-  base_build: number | null
-  first_build: number
-  head_build: number
-  builds: number
-  counts: { added: number; changed: number; removed: number }
-  pending: number
-  entries: ChangesetEntry[]
-}
-
-export type Changeset = { suites: ChangesetSuite[] }
 
 /** Where a thread is pinned, as fractions of the image. */
 export type Anchor = { kind: 'image' } | { kind: 'point'; x: number; y: number } | { kind: 'box'; x: number; y: number; w: number; h: number }

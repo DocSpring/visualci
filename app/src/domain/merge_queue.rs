@@ -20,6 +20,14 @@ pub fn queued_pr(branch: &str) -> Option<i32> {
     number.parse().ok().filter(|n| *n > 0)
 }
 
+/// The branch a merge queue merges into, from its branch's name (`gh-readonly-queue/<base>/pr-…`): the CLI sends no
+/// base branch for a merge group's run.
+#[must_use]
+pub fn queue_base(branch: &str) -> Option<&str> {
+    queued_pr(branch)?;
+    branch.strip_prefix("gh-readonly-queue/")?.rsplit_once("/pr-").map(|(base, _)| base)
+}
+
 /// The branches whose approvals a build carries: its own, and for a merge queue build each queued pull request's head
 /// branch and the earlier entries' queue branches of its group. The earlier entries are found one at a time through
 /// each entry's direct parent commit, up to GitHub's 100 entries, and the walk stops at the group's base: a commit with
@@ -91,7 +99,7 @@ async fn merged(project_id: i64, commit: &str, pr: i32) -> laravel::Result<bool>
 
 #[cfg(test)]
 mod tests {
-    use super::queued_pr;
+    use super::{queue_base, queued_pr};
 
     #[test]
     fn reads_the_pull_request_from_a_merge_queue_branch() {
@@ -101,5 +109,8 @@ mod tests {
         assert_eq!(queued_pr("gh-readonly-queue/main/pr-490-abc"), None);
         assert_eq!(queued_pr(&format!("feature/pr-490-{sha}")), None);
         assert_eq!(queued_pr("main"), None);
+        assert_eq!(queue_base(&format!("gh-readonly-queue/main/pr-490-{sha}")), Some("main"));
+        assert_eq!(queue_base(&format!("gh-readonly-queue/release/v2/pr-7-{sha}")), Some("release/v2"));
+        assert_eq!(queue_base("main"), None);
     }
 }

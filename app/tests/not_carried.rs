@@ -1,5 +1,5 @@
 //! Why a merge queue build's change waits although its pull request approved that snapshot (`domain::not_carried`):
-//! the base branch changed it since the pull request's build, the pull request approved it in steps, or another version.
+//! the base branch changed it after the pull request's build, the pull request approved it in steps, or another version.
 
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -44,7 +44,8 @@ async fn says_why(app: Application) -> laravel::Result<()> {
     assert_eq!(home.review, None);
     let n = hint.get(&home.id).expect("a hint");
     assert_eq!(n.reason, "version");
-    assert_eq!(n.label, format!("Not carried: PR #5's build #{} approved another version", theirs.number));
+    let label = format!("PR #5's approval didn't carry over: build #{} approved another version", theirs.number);
+    assert_eq!(n.label, label);
 
     // Main turns it green since: the queue build shows 5's change over a version nobody reviewed it on
     let main = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
@@ -53,12 +54,12 @@ async fn says_why(app: Application) -> laravel::Result<()> {
     assert_eq!(q.review_state, "pending");
     let home = snapshot(&q, "web/home").await?;
     let n = app::domain::not_carried::of_build(&q).await?.remove(&home.id).expect("a hint");
-    let why = format!("main changed it since PR #5's build #{}", theirs.number);
-    assert_eq!((n.reason, n.label.clone()), ("base", format!("Not carried: {why}")));
+    let label = format!("PR #5's approval didn't carry over: main changed this after build #{}", theirs.number);
+    assert_eq!((n.reason, n.label.clone()), ("base", label.clone()));
     // The check says so too
     let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
     let check = app::forge::checks::check_for(&q, &w.project, &org).await?;
-    assert!(check.summary.contains(&format!("1 change didn't carry: {why}.")), "{}", check.summary);
+    assert!(check.summary.contains(&format!("{label}.")), "{}", check.summary);
 
     // A change the pull request approved as it is carries, with no hint
     let carried = w.build(&app, "q2", &queue(5), &["m1", "m0"], &[("web/home", BLUE)]).await;
@@ -100,7 +101,7 @@ async fn in_steps(app: Application) -> laravel::Result<()> {
     let home = snapshot(&q, "web/home").await?;
     assert_eq!((home.state.as_str(), home.review.as_deref()), ("changed", None));
     let n = app::domain::not_carried::of_build(&q).await?.remove(&home.id).expect("a hint");
-    let why = format!("PR #5's build #{} approved it over the pull request's own earlier version", theirs.number);
-    assert_eq!((n.reason, n.label), ("steps", format!("Not carried: {why}")));
+    let why = format!("build #{} approved it over the pull request's own earlier version", theirs.number);
+    assert_eq!((n.reason, n.label), ("steps", format!("PR #5's approval didn't carry over: {why}")));
     Ok(())
 }
