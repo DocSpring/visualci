@@ -1,6 +1,7 @@
 import type { ApproversMode } from '../api/types'
 import { siteUrl } from '../lib/hosts'
 import { Field, Help } from './ui'
+import './approval-settings.css'
 
 const modes: { value: ApproversMode; title: string; body: string }[] = [
   {
@@ -34,12 +35,17 @@ export function ApprovalSettings({
 }) {
   return (
     <fieldset className="settings-group" disabled={!canEdit}>
-      <legend>Who can approve</legend>
-      <p className="muted">
-        Approving, rejecting, accepting a variant and ignoring a change. The lists apply to admins too (GitHub's Maintain
-        makes an admin); only admins change them, and they can't leave the project with nobody to approve. Each change
-        is recorded, and whoever it affects gets an email. <a href={siteUrl('/docs/reference/access/')}>Roles and permissions</a>
-      </p>
+      <legend className="legend-with-link">
+        <span>
+          Who can approve{' '}
+          <Help label="About who can approve">
+            Approving, rejecting, accepting a variant and ignoring a change. The lists apply to admins too (GitHub's
+            Maintain makes an admin); only admins change them, and they can't leave the project with nobody to approve.
+            Each change is recorded, and whoever it affects gets an email.
+          </Help>
+        </span>
+        <a href={siteUrl('/docs/reference/access/')}>Roles and permissions</a>
+      </legend>
       <div className="radio-cards" role="radiogroup" aria-label="Who can approve">
         {modes.map((m) => (
           <label key={m.value} className="radio-card" data-checked={mode === m.value || undefined}>

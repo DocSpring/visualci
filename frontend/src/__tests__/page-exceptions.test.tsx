@@ -50,6 +50,9 @@ describe('the page exceptions list', () => {
       'web/homechrome-linuxAlso accepted',
     ])
     expect(rows.map((r) => r.querySelectorAll('td')[1].textContent)).toEqual(['Always ignored', 'Also accepted'])
+    // The explanation is in the heading's (?), not a paragraph under it.
+    expect(screen.getByRole('button', { name: 'About also accepted and ignored' })).toBeTruthy()
+    expect(screen.queryByText(/Remove one to review/)).toBeNull()
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0])
     await waitFor(() => expect(mockDel).toHaveBeenCalledWith(`${BASE}/ignore/7`))
   })
