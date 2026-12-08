@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ._model import DEVICES, TRANSITION_DEFAULTS, TRANSITION_MS
+
 Choice = dict[str, str]
 
 _LINK = '<a href="https://visualci.com">VisualCI</a>'
@@ -334,7 +336,7 @@ def _strip(model: dict[str, Any], gid: str, choice: Choice, ch: str, out: list[s
     out.append(f'<div class="vg-panel" id="{gid}-strip" data-vg-shape="{_shape_of(model, choice["size"])}">')
     out.append(
         '<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1"'
-        f' aria-label="{escape(model["text"]["back"])}">‹</button>'
+        f' aria-label="{escape(model["text"]["back"])}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>'
     )
     out.append('<ul class="vg-grid vg-track">')
     for g in model["groups"]:
@@ -351,9 +353,20 @@ def _strip(model: dict[str, Any], gid: str, choice: Choice, ch: str, out: list[s
     out.append("</ul>")
     out.append(
         '<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1"'
-        f' aria-label="{escape(model["text"]["forward"])}">›</button></div>'
+        f' aria-label="{escape(model["text"]["forward"])}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button></div>'
     )
     out.append("</div>")
+
+
+def _transition_attrs(model: dict[str, Any]) -> str:
+    """The transition per device, as "mobile tablet desktop" lists, when it isn't the default."""
+    kinds, ms = model["transition"], model["transitionDuration"]
+    if all(kinds[d] == TRANSITION_DEFAULTS[d] and ms[d] == TRANSITION_MS[kinds[d]] for d in DEVICES):
+        return ""
+    return (
+        f' data-vg-transition="{" ".join(kinds[d] for d in DEVICES)}"'
+        f' data-vg-transition-ms="{" ".join(str(ms[d]) for d in DEVICES)}"'
+    )
 
 
 def render_model(model: dict[str, Any]) -> str:
@@ -378,6 +391,8 @@ def render_model(model: dict[str, Any]) -> str:
         + _preload_attr(model["preload"])
         + (" data-vg-links" if model["deepLinks"] else "")
         + ("" if model["zoom"] else ' data-vg-zoom="off"')
+        + ("" if model["wrap"] else ' data-vg-wrap="off"')
+        + _transition_attrs(model)
         + (f' data-vg-new="{model["newBadges"]}"' if model["newBadges"] is not None else "")
         + ">"
     )
@@ -420,10 +435,10 @@ def render_model(model: dict[str, Any]) -> str:
         f'<div class="vg-box-bar"><{h(below)} class="vg-box-title" id="{gid}-box-title"></{h(below)}>'
         + '<div class="vg-controls">'
         + box_switches
-        + f'<button type="button" class="vg-icon" data-vg-step="-1" aria-label="{escape(model["text"]["previous"])}">‹</button>'
-        + f'<button type="button" class="vg-icon" data-vg-step="1" aria-label="{escape(model["text"]["next"])}">›</button>'
+        + f'<button type="button" class="vg-icon" data-vg-step="-1" aria-label="{escape(model["text"]["previous"])}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>'
+        + f'<button type="button" class="vg-icon" data-vg-step="1" aria-label="{escape(model["text"]["next"])}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>'
         + "</div>"
-        + f'<button type="button" class="vg-icon" data-vg-close aria-label="{escape(model["text"]["close"])}">×</button>'
+        + f'<button type="button" class="vg-icon" data-vg-close aria-label="{escape(model["text"]["close"])}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>'
         + "</div>"
     )
     out.append('<div class="vg-box-view"></div>')

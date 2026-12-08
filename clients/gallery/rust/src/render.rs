@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::model::{Dimension, Group, Missing, Model, Preload, Screen, Shape, Variant};
 use crate::switch::{switches, version_switch};
+use crate::view::transition_attrs;
 
 /// & < > " ' as entities: the only escaping the contract allows, so every language's output is the same.
 pub fn escape(s: &str) -> String {
@@ -311,7 +312,7 @@ fn grid(model: &Model, id: &str, choice: &Choice, gh: &str, ch: &str, out: &mut 
 fn strip(model: &Model, id: &str, choice: &Choice, ch: &str, out: &mut Vec<String>) {
     out.push(format!(r#"<div class="vg-panel" id="{id}-strip" data-vg-shape="{}">"#, shape_of(model, choice)));
     out.push(format!(
-        r#"<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="{}">‹</button>"#,
+        r#"<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="{}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>"#,
         escape(&model.text.back)
     ));
     out.push(r#"<ul class="vg-grid vg-track">"#.into());
@@ -333,7 +334,7 @@ fn strip(model: &Model, id: &str, choice: &Choice, ch: &str, out: &mut Vec<Strin
     }
     out.push("</ul>".into());
     out.push(format!(
-        r#"<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="{}">›</button></div>"#,
+        r#"<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="{}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button></div>"#,
         escape(&model.text.forward)
     ));
     out.push("</div>".into());
@@ -375,9 +376,11 @@ pub fn render_model(model: &Model) -> String {
     };
     let links = if model.deep_links { " data-vg-links" } else { "" };
     let zoom = if model.zoom { "" } else { r#" data-vg-zoom="off""# };
+    let wrap = if model.wrap { "" } else { r#" data-vg-wrap="off""# };
+    let moves = transition_attrs(&model.transition, &model.transition_duration);
     let new = model.new_badges.map_or(String::new(), |days| format!(r#" data-vg-new="{days}""#));
     out.push(format!(
-        r#"<section class="vg" data-vg data-vg-layout="{}" aria-label="{}" data-vg-dims="{dims}"{portrait}{source}{preload}{links}{zoom}{new}>"#,
+        r#"<section class="vg" data-vg data-vg-layout="{}" aria-label="{}" data-vg-dims="{dims}"{portrait}{source}{preload}{links}{zoom}{wrap}{moves}{new}>"#,
         model.layout,
         escape(&model.label)
     ));
@@ -432,7 +435,7 @@ pub fn render_model(model: &Model) -> String {
     let hb = h(below);
     let (previous, next, close) = (escape(&model.text.previous), escape(&model.text.next), escape(&model.text.close));
     out.push(format!(
-        r#"<div class="vg-box-bar"><{hb} class="vg-box-title" id="{id}-box-title"></{hb}><div class="vg-controls">{box_switches}<button type="button" class="vg-icon" data-vg-step="-1" aria-label="{previous}">‹</button><button type="button" class="vg-icon" data-vg-step="1" aria-label="{next}">›</button></div><button type="button" class="vg-icon" data-vg-close aria-label="{close}">×</button></div>"#
+        r#"<div class="vg-box-bar"><{hb} class="vg-box-title" id="{id}-box-title"></{hb}><div class="vg-controls">{box_switches}<button type="button" class="vg-icon" data-vg-step="-1" aria-label="{previous}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="vg-icon" data-vg-step="1" aria-label="{next}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button></div><button type="button" class="vg-icon" data-vg-close aria-label="{close}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>"#
     ));
     out.push(r#"<div class="vg-box-view"></div>"#.into());
     out.push("</dialog>".into());

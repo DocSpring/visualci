@@ -25,6 +25,7 @@ export type {
   Variant,
   Thumb,
   Options,
+  PerDevice,
   PreloadCaps,
   Text,
   Size,

@@ -83,6 +83,9 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 | `text` | `text` | `.text("close", "Fermer")` | `{}` | The gallery's own words, for another language ([below](#your-own-words)). |
 | `search` | `search` | `.search(true)`, `.search_from(20)` | `40` | A search box over the grid ([below](#search)). A number shows it once the gallery has that many screens; `true` always, `false` never. The strip has none. |
 | `zoom` | `zoom` | `.zoom(false)` | `true` | Zoom in the full-size view, by pinching, double-tapping, ctrl-scrolling, double-clicking and the + and - keys ([below](#zoom)). No buttons. |
+| `wrap` | `wrap` | `.wrap(false)` | `true` | Previous and next in the full-size view go round, from the last screen to the first and back. `false` stops them at the ends, where the button that can't move is disabled. |
+| `transition` | `transition` | `.transition("crossfade")`, `.transition_on("desktop", "slide")` | `"slide"` on phones and tablets, `"none"` on desktop | How the full-size view goes from one picture to the next ([below](#transitions-and-swiping)): `"none"` swaps it in at once, `"slide"` moves it in from the side, `"crossfade"` fades one into the other. `{"mobile": "slide", "tablet": "slide", "desktop": "none"}` sets each device. |
+| `transitionDuration` | `transition_duration` | `.transition_duration(200)`, `.transition_duration_on("mobile", 300)` | 250 for slide, 150 for crossfade | The transition's length in milliseconds, 0 to 5000, for every device or per device like `transition`. |
 | `newBadges` | `new_badges` | `.new_badges(true)`, `.new_badges_days(14)` | `false` | A New badge on screens whose picture changed recently ([below](#new-badges)): `true` for the last 30 days, or a number of days. |
 | `versions` | `versions` | `.versions(true)` | `false` | A Version switch over the grid, when your project [reports versions](/docs/gallery/versions/) ([below](#versions)). The strip has none. |
 
@@ -100,6 +103,8 @@ labels, so a French site changes those too. These are the options of the gallery
 {
   "credit": true,
   "deepLinks": true,
+  "wrap": false,
+  "transition": "slide",
   "dimensions": [{"key": "theme", "label": "Thème", "values": [{"key": "light", "label": "Clair"}, {"key": "dark", "label": "Sombre"}]}],
   "text": {
     "label": "Captures d'écran",
@@ -190,7 +195,7 @@ The JS library's `hydrate()` (the Astro component and the server libraries inclu
 
 - One choice of each dimension's value for the whole gallery. On a screen narrower than 48rem it starts at the phone size, and so does the stylesheet before the script runs, so a phone sees the phone shots from the first paint and nothing moves when the script starts. A tab without the chosen value shows its own first, and the next tab is back at the chosen one.
 - Tabs that follow the WAI-ARIA tabs pattern: arrow keys, Home and End, past the tabs a search hides.
-- The full-size view, a native `<dialog>`: the same switches (only the values the screen has), previous and next (buttons and arrow keys), Escape or a click outside to close, and focus back on the card. A screen reader hears each screen's title as previous and next change it. A shot of one screen (a desktop or phone screen, or a window in a `fit: "contain"` group) fits the view whole; a full-page capture scrolls inside it. The page behind it doesn't scroll.
+- The full-size view, a native `<dialog>`: the same switches (only the values the screen has), previous and next (buttons and arrow keys, going round from the last screen to the first unless `wrap` is false, and hidden when the tab has one screen), Escape or a click outside to close, and focus back on the card. A screen reader hears each screen's title as previous and next change it. Every image opens whole, fitted to the view; zoom in to read a tall capture. The page behind it doesn't scroll.
 - An image that can't load shows its description in its place.
 
 ## Deep links
@@ -214,11 +219,40 @@ screens, `true` on every gallery and `false` on none.
 ## Zoom
 
 In the full-size view a reader can zoom into a tall or detailed capture, up to 8 times: pinch on a trackpad or touch
-screen, double-tap on a phone, scroll with ctrl or cmd held, double-click the image (and double-tap or double-click
+screen (two fingers anywhere in the view, on the image or beside it), double-tap on a phone, scroll with ctrl or cmd held, double-click the image (and double-tap or double-click
 again to go back), or press `+`, `-` and `0`. The
 point under the pointer stays put. Zoomed in, the image scrolls inside the view, a mouse can drag it, and the arrow
 keys pan it (`0` goes back, and the arrow keys step through the screens again). The next
 screen starts unzoomed. There are no buttons for it, so nothing changes on screen; `"zoom": false` turns it off.
+
+## Transitions and swiping
+
+Previous and next (the buttons and the arrow keys) go to the next picture with the device's transition: a slide on
+phones and tablets, an instant swap on desktop. Set `transition` to `"none"`, `"slide"` or `"crossfade"` for every
+device, or per device. These are the options of the gallery contract's `widths` example: crossfade on desktop, the
+tablet's default kept (`null`), and a slower slide on phones:
+
+<!-- example: clients/gallery/contract/fixtures/widths/options.json -->
+
+```json
+{
+  "title": null,
+  "transition": {"desktop": "crossfade", "tablet": null},
+  "transitionDuration": {"mobile": 300}
+}
+```
+
+The device is decided in the reader's browser when they step: a touch screen (`(pointer: coarse)` and `(hover: none)`)
+narrower than 768 px is `mobile`, a wider one is `tablet`, and anything with a mouse or trackpad is `desktop`. Readers
+who ask for reduced motion get no transition.
+
+Whatever the transition, the next picture is swapped in only once it has loaded and decoded, so the empty view never
+shows between two; if it's slow, the one shown stays, dimmed.
+
+On a touch screen, one finger swipes: the picture follows it, with the next one coming in from the edge. Let go past a
+third of the way, or flick, and it goes on; otherwise it springs back. At the first or last screen with `wrap` off it
+stretches and springs back. Pulling down closes the view. While zoomed in, one finger pans instead, and two fingers
+always pinch.
 
 ## New badges
 

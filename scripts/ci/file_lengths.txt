@@ -31,7 +31,7 @@ app/tests/baselines.rs 1900
 app/tests/mcp.rs 1600
 app/tests/renderer.rs 1200
 app/tests/reruns.rs 1200
-clients/gallery/js/src/gallery.css 700
+clients/gallery/js/src/gallery.css 600
 clients/gallery/js/src/hydrate.ts 1200
 clients/gallery/js/src/model.ts 1000
 clients/gallery/python/src/visualci_gallery/_model.py 900

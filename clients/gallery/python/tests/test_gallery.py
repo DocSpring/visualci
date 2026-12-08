@@ -30,6 +30,7 @@ OPTION_NAMES = {
     "themeSwitch": "theme_switch",
     "seeAll": "see_all",
     "deepLinks": "deep_links",
+    "transitionDuration": "transition_duration",
     "newBadges": "new_badges",
 }
 

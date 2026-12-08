@@ -23,6 +23,7 @@ mod model;
 mod render;
 mod screenshot;
 mod switch;
+mod view;
 
 use std::fmt;
 
@@ -33,6 +34,7 @@ pub use model::{
 };
 pub use render::{escape, render_model};
 pub use screenshot::{ScreenshotOptions, screenshot, screenshot_markdown};
+pub use view::{DEVICES, PerDevice, TRANSITION_DEFAULTS, TRANSITION_MS};
 
 /// Why a gallery can't be shown.
 #[derive(Debug, Clone, PartialEq, Eq)]

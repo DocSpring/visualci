@@ -2,6 +2,7 @@
 // and that hydrate() brings to life. Pure string building, so it runs at build time with no DOM.
 
 import type { Dimension, Fit, Group, Model, Screen, Variant } from "./model.js";
+import { DEVICES, TRANSITION_DEFAULTS, TRANSITION_MS } from "./model.js";
 
 /** & < > " ' as entities: the only escaping the contract allows, so every language's output is the same. */
 export function escapeHtml(s: string): string {
@@ -14,6 +15,19 @@ export function escapeHtml(s: string): string {
 }
 
 /** One of the gallery's words (Text), escaped, with every `{name}` in it replaced by `html`. */
+/** The section's transition per device, as "mobile tablet desktop" lists, when it isn't the default. */
+function transitionAttrs(model: Model): string {
+  const usual = DEVICES.every(
+    (d) =>
+      model.transition[d] === TRANSITION_DEFAULTS[d] &&
+      model.transitionDuration[d] === TRANSITION_MS[model.transition[d]],
+  );
+  if (usual) return "";
+  const kinds = DEVICES.map((d) => model.transition[d]).join(" ");
+  const ms = DEVICES.map((d) => model.transitionDuration[d]).join(" ");
+  return ` data-vg-transition="${kinds}" data-vg-transition-ms="${ms}"`;
+}
+
 function fill(text: string, name: string, html: string): string {
   return escapeHtml(text).split(name).join(html);
 }
@@ -271,6 +285,8 @@ export function render(model: Model): string {
       preloadAttr(model.preload) +
       (model.deepLinks ? " data-vg-links" : "") +
       (model.zoom ? "" : ' data-vg-zoom="off"') +
+      (model.wrap ? "" : ' data-vg-wrap="off"') +
+      transitionAttrs(model) +
       (model.newBadges !== null ? ` data-vg-new="${model.newBadges}"` : "") +
       ">",
   );
@@ -313,10 +329,10 @@ export function render(model: Model): string {
     `<div class="vg-box-bar"><${h(below)} class="vg-box-title" id="${id}-box-title"></${h(below)}>` +
       '<div class="vg-controls">' +
       boxSwitches +
-      `<button type="button" class="vg-icon" data-vg-step="-1" aria-label="${escapeHtml(model.text.previous)}">‹</button>` +
-      `<button type="button" class="vg-icon" data-vg-step="1" aria-label="${escapeHtml(model.text.next)}">›</button>` +
+      `<button type="button" class="vg-icon" data-vg-step="-1" aria-label="${escapeHtml(model.text.previous)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>` +
+      `<button type="button" class="vg-icon" data-vg-step="1" aria-label="${escapeHtml(model.text.next)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>` +
       "</div>" +
-      `<button type="button" class="vg-icon" data-vg-close aria-label="${escapeHtml(model.text.close)}">×</button>` +
+      `<button type="button" class="vg-icon" data-vg-close aria-label="${escapeHtml(model.text.close)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>` +
       "</div>",
   );
   out.push('<div class="vg-box-view"></div>');
@@ -366,7 +382,7 @@ function grid(model: Model, id: string, choice: Choice, gh: string, ch: string, 
 function strip(model: Model, id: string, choice: Choice, ch: string, out: string[]) {
   out.push(`<div class="vg-panel" id="${id}-strip" data-vg-shape="${shapeOf(model, choice.size)}">`);
   out.push(
-    `<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="${escapeHtml(model.text.back)}">‹</button>`,
+    `<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="${escapeHtml(model.text.back)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>`,
   );
   out.push('<ul class="vg-grid vg-track">');
   for (const g of model.groups) {
@@ -381,7 +397,7 @@ function strip(model: Model, id: string, choice: Choice, ch: string, out: string
   }
   out.push("</ul>");
   out.push(
-    `<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="${escapeHtml(model.text.forward)}">›</button></div>`,
+    `<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="${escapeHtml(model.text.forward)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button></div>`,
   );
   out.push("</div>");
 }

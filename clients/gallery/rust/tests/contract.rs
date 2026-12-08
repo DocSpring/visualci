@@ -50,13 +50,23 @@ fn message(path: &Path) -> String {
     fs::read_to_string(path.with_extension("message")).unwrap()
 }
 
+/// `result` is the refusal the fixture at `path` expects, word for word.
+fn refused(path: &Path, result: Result<String, Error>) {
+    match result {
+        Err(Error::Invalid(m)) => assert_eq!(message(path), format!("{m}\n"), "{}", path.display()),
+        other => panic!("{}: {other:?}", path.display()),
+    }
+}
+
+/// A fixture's manifest and its options.json.
+fn manifest_and_options(dir: &Path) -> (Value, Options) {
+    (read(&dir.join("manifest.json")), Options::from_json(&read(&dir.join("options.json"))).unwrap())
+}
+
 #[test]
 fn refuses_manifests() {
     for path in listed(&contract().join("errors"), "json") {
-        match render(&read(&path), &Options::default()) {
-            Err(Error::Invalid(m)) => assert_eq!(message(&path), format!("{m}\n"), "{}", path.display()),
-            other => panic!("{}: {other:?}", path.display()),
-        }
+        refused(&path, render(&read(&path), &Options::default()));
     }
 }
 
@@ -64,19 +74,14 @@ fn refuses_manifests() {
 fn refuses_options() {
     let manifest = read(&contract().join("fixtures/visualci/manifest.json"));
     for path in listed(&contract().join("option-errors"), "json") {
-        let options = Options::from_json(&read(&path)).unwrap();
-        match render(&manifest, &options) {
-            Err(Error::Invalid(m)) => assert_eq!(message(&path), format!("{m}\n"), "{}", path.display()),
-            other => panic!("{}: {other:?}", path.display()),
-        }
+        refused(&path, render(&manifest, &Options::from_json(&read(&path)).unwrap()));
     }
 }
 
 #[test]
 fn builder_matches_json_options() {
     let dir = contract().join("fixtures/fleetlayer");
-    let manifest = read(&dir.join("manifest.json"));
-    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let (manifest, from_json) = manifest_and_options(&dir);
     let built = Options::default()
         .title(None)
         .screen(
@@ -95,8 +100,7 @@ fn builder_matches_json_options() {
 #[test]
 fn dimension_builder_matches_json_options() {
     let dir = contract().join("fixtures/dimensions");
-    let manifest = read(&dir.join("manifest.json"));
-    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let (manifest, from_json) = manifest_and_options(&dir);
     let built = Options::default()
         .dimension(
             "theme",
@@ -156,11 +160,12 @@ fn preload_builder_matches_json_options() {
 #[test]
 fn text_builder_matches_json_options() {
     let dir = contract().join("fixtures/text");
-    let manifest = read(&dir.join("manifest.json"));
-    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let (manifest, from_json) = manifest_and_options(&dir);
     let built = Options::default()
         .credit(true)
         .deep_links(true)
+        .wrap(false)
+        .transition("slide")
         .dimension("theme", Some("Thème"), None, &[("light", Some("Clair"), None), ("dark", Some("Sombre"), None)])
         .text("label", "Captures d'écran")
         .text("open", "Agrandir « {title} »")
@@ -177,11 +182,12 @@ fn text_builder_matches_json_options() {
 #[test]
 fn search_zoom_and_new_badges_builders_match_json_options() {
     let dir = contract().join("fixtures/extras");
-    let manifest = read(&dir.join("manifest.json"));
-    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let (manifest, from_json) = manifest_and_options(&dir);
     let built = Options::default()
         .search_from(3)
         .zoom(false)
+        .transition("crossfade")
+        .transition_duration(400)
         .new_badges_days(14)
         .screen("billing", None, Some("Plans & invoices"))
         .text("search", "Find a screen")
@@ -205,8 +211,7 @@ fn search_zoom_and_new_badges_builders_match_json_options() {
 #[test]
 fn versions_builder_matches_json_options() {
     let dir = contract().join("fixtures/versions-pinned");
-    let manifest = read(&dir.join("manifest.json"));
-    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let (manifest, from_json) = manifest_and_options(&dir);
     let built = Options::default().versions(true).title(None);
     assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
     // The setters write only what's set, as a site writing the options as JSON would; a None title is kept.
@@ -311,4 +316,25 @@ fn screenshot_builder() {
     )
     .unwrap();
     assert_eq!(screenshot(&manifest, &json).unwrap(), screenshot(&manifest, &built).unwrap());
+}
+
+#[test]
+fn transition_builders_set_each_device() {
+    let dir = contract().join("fixtures/widths");
+    let (manifest, from_json) = manifest_and_options(&dir);
+    let built =
+        Options::default().title(None).transition_on("desktop", "crossfade").transition_duration_on("mobile", 300);
+    assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
+    // One value for every device first, then one device of its own: the others keep the first.
+    let model =
+        build_model(&manifest, &Options::default().transition("crossfade").transition_on("mobile", "slide")).unwrap();
+    assert_eq!(
+        [model.transition.mobile.as_str(), model.transition.tablet.as_str(), model.transition.desktop.as_str()],
+        ["slide", "crossfade", "crossfade"]
+    );
+    assert_eq!([model.transition_duration.mobile, model.transition_duration.desktop], [250, 150]);
+    let invalid = Options::default().transition_on("watch", "slide");
+    assert!(
+        matches!(render(&manifest, &invalid), Err(Error::Invalid(m)) if m == "gallery option transition is invalid")
+    );
 }

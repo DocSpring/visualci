@@ -70,7 +70,8 @@ module VisualCI
       title: 'title', heading_level: 'headingLevel', id: 'id', dimensions: 'dimensions', screens: 'screens',
       order: 'order', groups: 'groups', group_order: 'groupOrder', credit: 'credit', layout: 'layout',
       theme_switch: 'themeSwitch', see_all: 'seeAll', preload: 'preload', deep_links: 'deepLinks', text: 'text',
-      search: 'search', zoom: 'zoom', new_badges: 'newBadges', versions: 'versions'
+      search: 'search', zoom: 'zoom', wrap: 'wrap', transition: 'transition',
+      transition_duration: 'transitionDuration', new_badges: 'newBadges', versions: 'versions'
     }.freeze
     private_constant :OPTION_NAMES
 
@@ -129,7 +130,8 @@ module VisualCI
     # The model (SPEC.md, "The model") as a Hash with the same keys as the fixtures' model.json.
     def model(manifest, title: UNSET, heading_level: nil, id: nil, dimensions: nil, screens: nil, order: nil,
               groups: nil, group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil, preload: nil,
-              deep_links: nil, text: nil, search: nil, zoom: nil, new_badges: nil, versions: nil)
+              deep_links: nil, text: nil, search: nil, zoom: nil, wrap: nil, transition: nil, transition_duration: nil,
+              new_badges: nil, versions: nil)
       check_manifest(manifest)
       # The options as given, for the Version switch: those set, and a nil title.
       given_options = OPTION_NAMES.filter_map do |name, contract|
@@ -157,6 +159,8 @@ module VisualCI
       search = opt(search, 'search') { |v| boolean?(v) || (integral?(v) && v >= 0 && v <= MAX_SIZE) }
       search = SEARCH_FROM if search.nil?
       zoom = opt(zoom, 'zoom') { |v| boolean?(v) }
+      wrap = opt(wrap, 'wrap') { |v| boolean?(v) }
+      kinds, durations = transition_model(transition, transition_duration)
       new_badges = opt(new_badges, 'newBadges') { |v| boolean?(v) || (integral?(v) && v >= 1 && v <= 3650) }
       versions = opt(versions, 'versions') { |v| boolean?(v) }
       title = text['label'] if title.equal?(UNSET)
@@ -179,6 +183,9 @@ module VisualCI
         'text' => text,
         'search' => layout == 'grid' && (search == true || (search != false && screen_count >= search)),
         'zoom' => zoom.nil? ? true : zoom,
+        'wrap' => wrap.nil? ? true : wrap,
+        'transition' => kinds,
+        'transitionDuration' => durations,
         'newBadges' => if new_badges.nil? || new_badges == false then nil
                        elsif new_badges == true then NEW_DAYS
                        else new_badges.to_i
@@ -687,5 +694,6 @@ module VisualCI
 end
 
 require_relative 'gallery/renderer'
+require_relative 'gallery/transition'
 require_relative 'gallery/screenshot'
 require_relative 'gallery/engine' if defined?(Rails::Engine)

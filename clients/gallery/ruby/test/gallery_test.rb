@@ -11,7 +11,7 @@ class GalleryContractTest < Minitest::Test
   CONTRACT = File.expand_path('../../contract', __dir__)
   OPTION_NAMES = { 'headingLevel' => :heading_level, 'groupOrder' => :group_order, 'themeSwitch' => :theme_switch,
                    'seeAll' => :see_all, 'deepLinks' => :deep_links,
-                   'newBadges' => :new_badges }.freeze
+                   'transitionDuration' => :transition_duration, 'newBadges' => :new_badges }.freeze
 
   def self.options(json)
     json.to_h { |k, v| [OPTION_NAMES.fetch(k, k.to_sym), v] }

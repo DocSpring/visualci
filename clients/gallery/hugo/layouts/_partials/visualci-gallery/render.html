@@ -49,6 +49,15 @@ has (the strip). */ -}}
 {{- end -}}
 {{- if $model.deepLinks }}{{ $section = printf `%s data-vg-links` $section }}{{ end -}}
 {{- if not $model.zoom }}{{ $section = printf `%s data-vg-zoom="off"` $section }}{{ end -}}
+{{- if not $model.wrap }}{{ $section = printf `%s data-vg-wrap="off"` $section }}{{ end -}}
+{{- /* The transition per device, as "mobile tablet desktop" lists, when it isn't the default. */ -}}
+{{- $kinds := slice -}}{{- $ms := slice -}}{{- $usual := true -}}
+{{- range $i, $d := slice "mobile" "tablet" "desktop" -}}
+  {{- $k := index $model.transition $d -}}{{- $m := index $model.transitionDuration $d -}}
+  {{- $kinds = $kinds | append $k -}}{{- $ms = $ms | append (printf "%d" (int $m)) -}}
+  {{- if or (ne $k (index (slice "slide" "slide" "none") $i)) (ne (int $m) (int (index (dict "none" 0 "slide" 250 "crossfade" 150) $k))) }}{{ $usual = false }}{{ end -}}
+{{- end -}}
+{{- if not $usual }}{{ $section = printf `%s data-vg-transition="%s" data-vg-transition-ms="%s"` $section (delimit $kinds " ") (delimit $ms " ") }}{{ end -}}
 {{- with $model.newBadges }}{{ $section = printf `%s data-vg-new="%d"` $section . }}{{ end -}}
 {{- $out := slice (printf "%s>" $section) -}}
 {{- with $model.title }}{{ $out = $out | append (printf `<%s class="vg-title">%s</%s>` $h0 (partial "visualci-gallery/escape.html" .) $h0) }}{{ end -}}
@@ -63,7 +72,7 @@ has (the strip). */ -}}
 
 {{- if eq $model.layout "strip" -}}
   {{- $out = $out | append (printf `<div class="vg-panel" id="%s-strip" data-vg-shape="%s">` $gid (index $shapes (index $choice "size"))) -}}
-  {{- $out = $out | append (printf `<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="%s">‹</button>` (partial "visualci-gallery/escape.html" $model.text.back)) -}}
+  {{- $out = $out | append (printf `<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="%s"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>` (partial "visualci-gallery/escape.html" $model.text.back)) -}}
   {{- $out = $out | append `<ul class="vg-grid vg-track">` -}}
   {{- range $g := $model.groups -}}
     {{- range $sc := $g.screens -}}
@@ -79,7 +88,7 @@ has (the strip). */ -}}
     {{- end -}}
   {{- end -}}
   {{- $out = $out | append "</ul>" -}}
-  {{- $out = $out | append (printf `<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="%s">›</button></div>` (partial "visualci-gallery/escape.html" $model.text.forward)) -}}
+  {{- $out = $out | append (printf `<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="%s"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button></div>` (partial "visualci-gallery/escape.html" $model.text.forward)) -}}
   {{- $out = $out | append "</div>" -}}
 {{- else -}}
   {{- $tabs := gt (len $model.groups) 1 -}}
@@ -133,7 +142,7 @@ has (the strip). */ -}}
   {{- $box = partial "visualci-gallery/switches.html" (dict "model" $model "values" $every "place" "box" "current" $firsts "gid" $gid) -}}
 {{- end -}}
 {{- $out = $out | append (printf `<dialog class="vg-box" aria-labelledby="%s-box-title">` $gid) -}}
-{{- $out = $out | append (printf `<div class="vg-box-bar"><%s class="vg-box-title" id="%s-box-title"></%s><div class="vg-controls">%s<button type="button" class="vg-icon" data-vg-step="-1" aria-label="%s">‹</button><button type="button" class="vg-icon" data-vg-step="1" aria-label="%s">›</button></div><button type="button" class="vg-icon" data-vg-close aria-label="%s">×</button></div>` $hb $gid $hb $box (partial "visualci-gallery/escape.html" $model.text.previous) (partial "visualci-gallery/escape.html" $model.text.next) (partial "visualci-gallery/escape.html" $model.text.close)) -}}
+{{- $out = $out | append (printf `<div class="vg-box-bar"><%s class="vg-box-title" id="%s-box-title"></%s><div class="vg-controls">%s<button type="button" class="vg-icon" data-vg-step="-1" aria-label="%s"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="vg-icon" data-vg-step="1" aria-label="%s"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button></div><button type="button" class="vg-icon" data-vg-close aria-label="%s"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>` $hb $gid $hb $box (partial "visualci-gallery/escape.html" $model.text.previous) (partial "visualci-gallery/escape.html" $model.text.next) (partial "visualci-gallery/escape.html" $model.text.close)) -}}
 {{- $out = $out | append `<div class="vg-box-view"></div>` -}}
 {{- $out = $out | append "</dialog>" -}}
 {{- $out = $out | append "</section>" -}}

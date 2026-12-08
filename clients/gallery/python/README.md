@@ -68,7 +68,11 @@ the shown tab, screen and values, so a link opens them), `text` (the gallery's o
 `{"close": "Fermer"}`; `visualci_gallery.TEXT_DEFAULTS` has the defaults), `search` (the grid's search box, which
 filters the cards by title and caption across tabs: a number, default 40, shows it once the gallery has that many
 screens; `True`, always; `False`, never), `zoom` (default `True`: zoom in the full-size view by pinch, ctrl-wheel,
-double-click and the `+` and `-` keys; `False` turns it off), `new_badges` (a New badge on each screen whose
+double-click and the `+` and `-` keys; `False` turns it off), `wrap` (default `True`: previous and next in the full-size view go round from the last screen
+to the first; `False` stops them at the ends), `transition` (how the full-size view goes to the next picture:
+`"none"`, `"slide"` or `"crossfade"`, or a dict of any of `mobile`, `tablet` and `desktop`; default slide on phones and
+tablets, none on desktop), `transition_duration` (milliseconds from 0 to 5000, or a dict by device; default 250 for
+slide, 150 for crossfade), `new_badges` (a New badge on each screen whose
 picture changed in the last so many days: `True` for 30, or a whole number from 1 to 3650; default `False`) and
 `versions` (default `False`: `True` shows a Version switch over the grid when the project reports
 [versions](https://visualci.com/docs/gallery/versions/)).

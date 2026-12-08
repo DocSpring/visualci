@@ -9,6 +9,7 @@ use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::Error;
+use crate::view::{PerDevice, transitions};
 
 /// The gallery's own words by key, with their defaults (contract/SPEC.md, "Text"), in the model's order.
 pub const TEXT_DEFAULTS: [(&str, &str); 15] = [
@@ -291,6 +292,10 @@ pub struct Model {
     /// Whether the grid shows its search box.
     pub search: bool,
     pub zoom: bool,
+    /// Previous and next in the full-size view go round, from the last screen to the first and back.
+    pub wrap: bool,
+    pub transition: PerDevice<String>,
+    pub transition_duration: PerDevice<u64>,
     /// The New badge's window in days; None: no badges.
     pub new_badges: Option<u64>,
     pub dimensions: Vec<Dimension>,
@@ -625,7 +630,7 @@ fn versions_valid(manifest: &Value) -> bool {
 }
 
 /// The options' names, in the contract's order: what the Version switch carries to the browser.
-const OPTION_KEYS: [&str; 19] = [
+const OPTION_KEYS: [&str; 22] = [
     "title",
     "headingLevel",
     "id",
@@ -643,6 +648,9 @@ const OPTION_KEYS: [&str; 19] = [
     "text",
     "search",
     "zoom",
+    "wrap",
+    "transition",
+    "transitionDuration",
     "newBadges",
     "versions",
 ];
@@ -858,10 +866,6 @@ impl Options {
     /// The grid's search box, shown once the gallery has this many screens (in every group), from 0 to 1000000.
     pub fn search_from(self, screens: u64) -> Self {
         self.set("search", screens.into())
-    }
-    /// Zoom in the full-size view, by gestures and keys only: on by default, `false` turns it off.
-    pub fn zoom(self, on: bool) -> Self {
-        self.set("zoom", on.into())
     }
     /// A New badge on each screen whose picture changed in the last 30 days (`true`); off by default.
     pub fn new_badges(self, on: bool) -> Self {
@@ -1164,6 +1168,8 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
     let title = title_opt.unwrap_or_else(|| Some(text.label.clone()));
     let search_opt = options.get("search", |v| v.is_boolean() || whole_in(v, 0, MAX_SIZE).is_some())?;
     let zoom = options.get("zoom", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(true);
+    let wrap = options.get("wrap", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(true);
+    let (transition, transition_duration) = transitions(options)?;
     let new_badges = match options.get("newBadges", |v| v.is_boolean() || whole_in(v, 1, 3650).is_some())? {
         None | Some(Value::Bool(false)) => None,
         Some(Value::Bool(true)) => Some(NEW_DAYS),
@@ -1377,6 +1383,9 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         text,
         search,
         zoom,
+        wrap,
+        transition,
+        transition_duration,
         new_badges,
         versions: if versions_on && layout == "grid" { versions_of(manifest, options) } else { None },
         theme_switch: layout == "grid" && switch,

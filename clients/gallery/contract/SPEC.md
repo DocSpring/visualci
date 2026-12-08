@@ -45,6 +45,9 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `text` | `{}` | The gallery's own words, for another language or another tone (Text, below): any of its keys, each a string. |
    | `search` | `40` | The grid's search box, which filters the cards by title and caption across tabs (Search). A number: shown once the gallery has that many screens (in every group); `true`, always; `false`, never. The strip never has one. |
    | `zoom` | `true` | Zoom in the full-size view, by gestures and keys only (Zoom). `false` turns it off. |
+   | `wrap` | `true` | Previous and next in the full-size view go round, from the last screen to the first and back. `false` stops them at the ends. |
+   | `transition` | `"slide"` on mobile and tablet, `"none"` on desktop | How the full-size view goes from one picture to the next: `"none"` swaps it in at once, `"slide"` moves the old one out to the left as the new one comes in from the right (mirrored going back), `"crossfade"` fades one into the other. One kind for every device, or an object setting any of `mobile`, `tablet` and `desktop` (Devices). Every kind waits until the next picture has decoded; with prefers-reduced-motion it is `"none"`. |
+   | `transitionDuration` | 250 for slide, 150 for crossfade | The transition's length in milliseconds, a whole number from 0 to 5000: one for every device, or an object by device like `transition`'s. |
    | `newBadges` | `false` | A New badge on each screen whose picture changed in the last so many days (New badges): `true` for 30, or a whole number of days from 1 to 3650. |
    | `versions` | `false` | The Version switch, when the manifest lists versions (Versions): `true` shows it. The grid only. |
 
@@ -141,11 +144,13 @@ word for word, in every language. An invalid option's message names it in the co
   absent, null or a string; `preload` a boolean or an object with only `fold`, `count` and `bytes` (null or a whole
   number from 0 to 10^12) and `parallel` (null or a whole number from 1 to 8); `deepLinks` a boolean; `text` an object
   with only the keys of Text, each null or a string; `search` a boolean or a whole number from 0 to 1000000; `zoom` a
-  boolean; `newBadges` a boolean or a whole number from 1 to 3650; `versions` a boolean. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
+  boolean; `wrap` a boolean; `transition` one of `"none"`, `"slide"`, `"crossfade"`, or an object
+  with only the keys `mobile`, `tablet` and `desktop`, each null or one of those; `transitionDuration` a whole number
+  from 0 to 5000, or such an object of null or those numbers; `newBadges` a boolean or a whole number from 1 to 3650; `versions` a boolean. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
   U+0000 to U+0020 or U+007F, and not starting with a scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`).
 - The manifest is checked first, then the options in this order, and the first problem is the error: `headingLevel`,
   `title`, `id`, `dimensions`, `screens`, `groups`, `order`, `groupOrder`, `credit`, `themeSwitch`, `layout`, `seeAll`, `preload`, `deepLinks`, `text`, `search`,
-  `zoom`, `newBadges`, `versions`.
+  `zoom`, `wrap`, `transition`, `transitionDuration`, `newBadges`, `versions`.
 - Other fields, in the manifest or the options, are ignored.
 
 ## Reading the manifest
@@ -176,7 +181,8 @@ order below, a newline at the end). Renderers in other languages compare it as d
 {layout, themeSwitch, seeAll: {href, text} | null, title: string | null, label, headingLevel, id, credit,
  preload: null | "off" | {fold, count, bytes, parallel}, deepLinks,
  text: {label, open, previous, next, close, back, forward, credit, and, search, empty, new, change, version, latest},
- search: boolean, zoom: boolean, newBadges: number | null,
+ search: boolean, zoom: boolean, wrap: boolean,
+ transition: {mobile, tablet, desktop}, transitionDuration: {mobile, tablet, desktop}, newBadges: number | null,
  dimensions: [{key, label, missing, values: [{key, label, below | null, shape: "landscape" | "portrait" | null}]}],
  groups: [{name, title, slug, fit, values: {"<dimension key>": ["<value key>", …], …}, screens: [{key, title,
    caption | null, since | null, change | null, variants: [{values: {"<dimension key>": "<value key>", …}, url, url2x | null, width, height,
@@ -275,7 +281,10 @@ is the title or `text.label` when it's null,
 the default text), `headingLevel`, `id`, `credit`, `deepLinks` as above. `preload`: `null` when the option is absent, null or
 true; `"off"` when false; else the caps with every key filled in from the defaults. `search` is true when the layout
 is `grid` and the option is true, or a number no greater than the number of screens in every group (absent or null:
-40); else false. `zoom` is the option, true when absent or null. `newBadges` is null when the option is absent, null
+40); else false. `zoom` and `wrap` are the options, true when absent or null.
+`transition` has a kind per device: the option's (its own entry when it's an object), else `"slide"` for mobile and
+tablet and `"none"` for desktop. `transitionDuration` likewise has milliseconds per device: the option's, else that
+device's kind's: 0 for none, 250 for slide, 150 for crossfade. `newBadges` is null when the option is absent, null
 or false; 30 when true; else the number.
 
 `versions` is null unless the option is true, the layout is `grid` and the manifest's `versions` has at least one
@@ -323,7 +332,7 @@ entry. Then:
   narrow screen (Behaviour), so the CSS can show it before the script runs.
 
 ```
-<section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-dims="{DIMS}"[ data-vg-portrait="{PORTRAIT}" when not empty][ data-vg-theme-source="page" when !themeSwitch][ data-vg-preload="off" when preload is "off"][ data-vg-preload="fold={fold} count={count} bytes={bytes} parallel={parallel}" when preload has caps][ data-vg-links when deepLinks][ data-vg-zoom="off" when !zoom][ data-vg-new="{newBadges}" when newBadges]>
+<section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-dims="{DIMS}"[ data-vg-portrait="{PORTRAIT}" when not empty][ data-vg-theme-source="page" when !themeSwitch][ data-vg-preload="off" when preload is "off"][ data-vg-preload="fold={fold} count={count} bytes={bytes} parallel={parallel}" when preload has caps][ data-vg-links when deepLinks][ data-vg-zoom="off" when !zoom][ data-vg-wrap="off" when !wrap][ data-vg-transition="{transition.mobile} {transition.tablet} {transition.desktop}" data-vg-transition-ms="{transitionDuration.mobile} {transitionDuration.tablet} {transitionDuration.desktop}" when either differs from its default][ data-vg-new="{newBadges}" when newBadges]>
 [<h(0) class="vg-title">{title}</h(0)>                                 when title isn't null]
 [<div class="vg-versions" data-vg-options="{versions.options}">{VERSION SWITCH}</div>   when versions]
 [<div class="vg-search"><input type="search" class="vg-search-input" id="{id}-search" aria-label="{TEXT(search)}" placeholder="{TEXT(search)}" autocomplete="off"></div>   when search]
@@ -365,9 +374,9 @@ with these fragments (no newlines inside them):
   theme when `themeSwitch` is false.
 - `BOX SWITCHES`: for the grid, `SWITCHES` of every value any group has, in each dimension's order, at `box`, current
   each dimension's first of them; for the strip, nothing.
-- `STEP(-1)`: `<button type="button" class="vg-icon" data-vg-step="-1" aria-label="{TEXT(previous)}">‹</button>`;
-  `STEP(1)`: the same with `1`, `{TEXT(next)}` and `›`; `CLOSE`:
-  `<button type="button" class="vg-icon" data-vg-close aria-label="{TEXT(close)}">×</button>`.
+- `STEP(-1)`: `<button type="button" class="vg-icon" data-vg-step="-1" aria-label="{TEXT(previous)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>`;
+  `STEP(1)`: the same with `1`, `{TEXT(next)}` and the path `M9 6l6 6-6 6`; `CLOSE`:
+  `<button type="button" class="vg-icon" data-vg-close aria-label="{TEXT(close)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`.
 
 ### The grid
 
@@ -402,11 +411,11 @@ Every screen of every group, in order, that isn't off for `C`, in one row:
 
 ```
 <div class="vg-panel" id="{id}-strip" data-vg-shape="{the shape of C's size}">
-<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="{TEXT(back)}">‹</button>
+<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="{TEXT(back)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>
 <ul class="vg-grid vg-track">
 {CARD(screen, C, the variants whose values are the card's combination for C but for the theme, h(B), without caption)}   (one line per screen)
 </ul>
-<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="{TEXT(forward)}">›</button></div>
+<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="{TEXT(forward)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button></div>
 </div>
 ```
 
@@ -550,15 +559,25 @@ punctuation character (`!` to `/`, `:` to `@`, `[` to `` ` ``, `{` to `~`) gets 
 - A card is a link to the image it shows, so it works without the script, with a modified or middle click, and in a
   browser without `<dialog>`. Otherwise a click opens the full-size view: a modal `<dialog>` with the same switches
   (only the values the open screen has; a switch left with one value is hidden), previous and next (buttons and
-  arrow keys) through the cards the tab shows, Escape or a click on the backdrop
+  arrow keys) through the cards the tab shows, going round from the last to the first and back unless the section
+  has `data-vg-wrap="off"`, where they stop at the ends (the button that can't move is disabled); with one card, both
+  buttons are hidden. On a touch screen one finger swipes: once it moves sideways (more than 8 px, at least as much
+  as down) the picture follows it, with the neighbour it would step to coming in from that edge; released past a
+  third of the view's width, or flicked faster than 0.4 px/ms that way, it goes on to the neighbour at the finger's
+  speed, otherwise it springs back. Where there is no neighbour (an end with wrap off) it rubber-bands and springs
+  back. Pulling down instead (120 px, or a flick) closes the view. No swipe while zoomed in (the finger pans), and a
+  second finger hands over to the pinch. The next picture is swapped in only once it has decoded, so the empty view
+  never shows between two; until then the shown one stays (dimmed with `data-vg-loading` after 150 ms). The swap
+  after a button or key is the device's transition (`data-vg-transition` and `data-vg-transition-ms`, else the
+  defaults): instant, a slide in the step's direction, or a crossfade; none when the reader prefers reduced motion.
+  Devices: a touch screen (`(pointer: coarse) and (hover: none)`) narrower than 768 px is mobile, a wider one is
+  tablet, and anything else (a fine pointer, or hover) is desktop. Escape or a click on the backdrop
   to close, and focus back on the card. Opening it focuses the dialog itself (`tabindex="-1"`, `autofocus`), not
   its first switch, so a tap leaves no focus ring; Tab goes on to the switches. The view (`.vg-box-view`) takes focus (`tabindex="0"`), since it scrolls, and
   the title has `aria-live="polite"`, so a screen reader reads each screen's title as previous and next change it.
   The view shows the original (`data-src-full`, else `src`), with a
-`data-src-2x` copy as its 2x source. One screen's worth fits the view whole with no
-  scroll: a card with `data-vg-fit="contain"`, an image of a portrait size at most 2.4 times as tall as it is wide,
-  or of a landscape size at most 0.8 times as tall as it is wide (the view and the dialog get `data-vg-fit`). A taller full-page capture scrolls
-  inside the view. While the view is open the page behind it doesn't scroll, on touch screens too: `<html>` gets
+`data-src-2x` copy as its 2x source. An image opens whole, fitting the view with no scroll (the view and the dialog
+  get `data-vg-fit`); a tall full-page capture is read by zooming in (Zoom). While the view is open the page behind it doesn't scroll, on touch screens too: `<html>` gets
   `overflow: hidden` (and `scrollbar-gutter: stable` when it scrolled), the body is fixed where the page was
   (`position: fixed`, `top` the scroll offset, `left: 0`, `right` the scrollbar's width), and closing puts both back
   and scrolls to the same place, instantly. The dialog and the view have `overscroll-behavior: contain`.
@@ -577,10 +596,10 @@ the cards that match. An empty box shows everything again; the switches keep fil
 
 ### Zoom
 
-Unless the section has `data-vg-zoom="off"`, the full-size view's image zooms up to 8 times, and down to where the
-whole image fits the view (1 for a shot that already fits; below 1 for a full-page capture that opens filling the
-view's width), with no buttons: the
-wheel with ctrl or cmd held (a trackpad's pinch), two fingers on a touch screen, a double tap (2.5 times about the
+Unless the section has `data-vg-zoom="off"`, the full-size view's image zooms up to 8 times, and down to 1, where the
+whole image fits the view, with no buttons: the
+wheel with ctrl or cmd held (a trackpad's pinch), two fingers anywhere in the view on a touch screen (on the image or
+the space around it), a double tap (2.5 times about the
 tapped point, or back to 1 from any other zoom, gliding there), a double-click on the image (2 times, or back to 1), and `+` (or `=`), `-`
 and `0` while the view has focus. The point under the pointer stays where it
 is. The image grows in the layout and the view scrolls, so a finger or the wheel pans it, and a mouse drags it while

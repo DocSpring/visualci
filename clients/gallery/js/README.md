@@ -46,7 +46,11 @@ next; false turns it off; `{fold, count, bytes, parallel}` sets its caps, the re
 them), `text` (the gallery's own words, for another language: `{label, open, previous, next, close, back, forward,
 credit, and, search, empty, new, change, version, latest}`, any of them), `search` (40: the grid's search box shows from that many screens;
 true always, false never), `zoom` (true: pinch, ctrl-wheel, double-click and the + and - keys in the full-size view;
-false turns it off), `newBadges` (false: true badges screens whose picture changed in the last 30 days, a number sets
+false turns it off), `wrap` (true: previous and next in the full-size view go round from the last screen to the
+first; false stops them at the ends), `transition` (how the full-size view goes to the next picture: "none",
+"slide" or "crossfade", or `{ mobile, tablet, desktop }` to set each device; default slide on phones and tablets, none
+on desktop), `transitionDuration` (milliseconds, 0 to 5000, or per device like `transition`; default 250 for slide, 150
+for crossfade), `newBadges` (false: true badges screens whose picture changed in the last 30 days, a number sets
 the days), `versions` (false: true shows a Version switch over the grid when the project reports versions). `load` and
 `mount` also take `manifest`, `ref` (a version's label or key: that release's gallery in place of Latest), `timeout`,
 `attempts` and `fetch`. [SPEC.md](../contract/SPEC.md) has the details, including how screenshot names pair

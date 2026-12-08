@@ -31,6 +31,17 @@
   },
   "search": false,
   "zoom": true,
+  "wrap": true,
+  "transition": {
+    "mobile": "slide",
+    "tablet": "slide",
+    "desktop": "none"
+  },
+  "transitionDuration": {
+    "mobile": 250,
+    "tablet": 250,
+    "desktop": 0
+  },
   "newBadges": null,
   "dimensions": [
     {

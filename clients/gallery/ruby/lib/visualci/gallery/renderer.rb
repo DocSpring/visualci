@@ -11,6 +11,19 @@ module VisualCI
         @below = model['title'].nil? ? 0 : 1
       end
 
+      # The transition per device, as "mobile tablet desktop" lists, when it isn't the default.
+      def transition_attrs
+        kinds = @m['transition']
+        ms = @m['transitionDuration']
+        usual = Gallery::DEVICES.all? do |d|
+          kinds[d] == Gallery::TRANSITION_DEFAULTS[d] && ms[d] == Gallery::TRANSITION_MS[kinds[d]]
+        end
+        return '' if usual
+
+        %( data-vg-transition="#{Gallery::DEVICES.map { |d| kinds[d] }.join(' ')}") +
+          %( data-vg-transition-ms="#{Gallery::DEVICES.map { |d| ms[d] }.join(' ')}")
+      end
+
       def call
         out = []
         choice = start_choice
@@ -21,6 +34,7 @@ module VisualCI
                (@m['themeSwitch'] ? '' : ' data-vg-theme-source="page"') + preload_attr +
                (@m['deepLinks'] ? ' data-vg-links' : '') +
                (@m['zoom'] ? '' : ' data-vg-zoom="off"') +
+               (@m['wrap'] ? '' : ' data-vg-wrap="off"') + transition_attrs +
                (@m['newBadges'].nil? ? '' : %( data-vg-new="#{@m['newBadges']}")) + '>'
         out << "<#{h(0)} class=\"vg-title\">#{esc(@m['title'])}</#{h(0)}>" unless @m['title'].nil?
         if (versions = @m['versions'])
@@ -40,10 +54,10 @@ module VisualCI
         out << %(<dialog class="vg-box" aria-labelledby="#{@id}-box-title">)
         out << %(<div class="vg-box-bar"><#{h(@below)} class="vg-box-title" id="#{@id}-box-title"></#{h(@below)}>) +
                '<div class="vg-controls">' + box_switches +
-               %(<button type="button" class="vg-icon" data-vg-step="-1" aria-label="#{esc(text('previous'))}">‹</button>) +
-               %(<button type="button" class="vg-icon" data-vg-step="1" aria-label="#{esc(text('next'))}">›</button>) +
+               %(<button type="button" class="vg-icon" data-vg-step="-1" aria-label="#{esc(text('previous'))}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>) +
+               %(<button type="button" class="vg-icon" data-vg-step="1" aria-label="#{esc(text('next'))}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>) +
                '</div>' +
-               %(<button type="button" class="vg-icon" data-vg-close aria-label="#{esc(text('close'))}">×</button>) +
+               %(<button type="button" class="vg-icon" data-vg-close aria-label="#{esc(text('close'))}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>) +
                '</div>'
         out << '<div class="vg-box-view"></div>'
         out << '</dialog>'
@@ -288,7 +302,7 @@ module VisualCI
 
       def strip(choice, out)
         out << %(<div class="vg-panel" id="#{@id}-strip" data-vg-shape="#{shape_of(choice['size'])}">)
-        out << %(<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="#{esc(text('back'))}">‹</button>)
+        out << %(<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="#{esc(text('back'))}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg></button>)
         out << '<ul class="vg-grid vg-track">'
         @m['groups'].each do |g|
           g['screens'].each do |sc|
@@ -300,7 +314,7 @@ module VisualCI
           end
         end
         out << '</ul>'
-        out << %(<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="#{esc(text('forward'))}">›</button></div>)
+        out << %(<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="#{esc(text('forward'))}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button></div>)
         out << '</div>'
       end
     end

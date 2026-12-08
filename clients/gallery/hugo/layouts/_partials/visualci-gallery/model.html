@@ -291,6 +291,18 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       {{- if eq $searchOpt true }}{{ $search = true }}{{ else if ne $searchOpt false }}{{ $search = ge $screenCount $searchOpt }}{{ end -}}
     {{- end -}}
     {{- $newBadges := index $o "newBadges" -}}
+    {{- /* The transition per device: the option's (its own entry when it's a map), else slide on mobile and tablet and
+    none on desktop; its length the option's, else the kind's. */ -}}
+    {{- $tk := index $o "transition" -}}{{- $tm := index $o "transitionDuration" -}}
+    {{- $kinds := dict -}}{{- $lengths := dict -}}
+    {{- range $i, $d := slice "mobile" "tablet" "desktop" -}}
+      {{- $k := $tk -}}{{- if reflect.IsMap $tk }}{{ $k = index $tk $d }}{{ end -}}
+      {{- if eq $k nil }}{{ $k = index (slice "slide" "slide" "none") $i }}{{ end -}}
+      {{- $m := $tm -}}{{- if reflect.IsMap $tm }}{{ $m = index $tm $d }}{{ end -}}
+      {{- if eq $m nil }}{{ $m = index (dict "none" 0 "slide" 250 "crossfade" 150) $k }}{{ end -}}
+      {{- $kinds = merge $kinds (dict $d $k) -}}{{- $lengths = merge $lengths (dict $d (int $m)) -}}
+    {{- end -}}
+    {{- $moves := dict "kinds" $kinds "ms" $lengths -}}
     {{- if or (eq $newBadges nil) (eq $newBadges false) }}{{ $newBadges = index dict "none" }}{{ else if eq $newBadges true }}{{ $newBadges = 30 }}{{ else }}{{ $newBadges = int $newBadges }}{{ end -}}
     {{- /* The Version switch: with the option, in the grid, when the manifest lists versions. */ -}}
     {{- $versions := index dict "none" -}}
@@ -312,7 +324,7 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       too), in a scratch map, as merge matches keys case-insensitively. */ -}}
       {{- $given := newScratch -}}
       {{- $given.Set "o" dict -}}
-      {{- range $k := slice "title" "headingLevel" "id" "dimensions" "screens" "order" "groups" "groupOrder" "credit" "layout" "themeSwitch" "seeAll" "preload" "deepLinks" "text" "search" "zoom" "newBadges" "versions" -}}
+      {{- range $k := slice "title" "headingLevel" "id" "dimensions" "screens" "order" "groups" "groupOrder" "credit" "layout" "themeSwitch" "seeAll" "preload" "deepLinks" "text" "search" "zoom" "wrap" "transition" "transitionDuration" "newBadges" "versions" -}}
         {{- if and (isset $o $k) (or (ne (index $o $k) nil) (eq $k "title")) }}{{ $given.SetInMap "o" $k (index $o $k) }}{{ end -}}
       {{- end -}}
       {{- $versions = dict
@@ -335,6 +347,9 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       "text" $words
       "search" $search
       "zoom" (ne (index $o "zoom") false)
+      "wrap" (ne (index $o "wrap") false)
+      "transition" $moves.kinds
+      "transitionDuration" $moves.ms
       "newBadges" $newBadges
       "dimensions" $shaped
       "groups" $built
