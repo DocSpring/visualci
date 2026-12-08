@@ -4,6 +4,7 @@ Runs the real script against a local origin, with stub `gh` and `fleetlayer` com
 just runs its command, and the VisualCI check stays in progress, so a run holds the lock until it's told otherwise.
 """
 
+import json
 import os
 import signal
 import stat
@@ -46,7 +47,13 @@ exit 0
 GH = """#!/usr/bin/env bash
 case "$*" in
   *headRefName\\ *|*headRefName) echo feat ;;
-  api\\ *) if [ -f "$HOME/waiting" ]; then
+  api\\ *) if [ -f "$HOME/check-runs.json" ]; then
+      # The real jq filter, over the commit's check runs; waiting-reads counts down the reads that still lag
+      q=; for a; do [ "$prev" = -q ] && q=$a; prev=$a; done
+      n=$(cat "$HOME/waiting-reads" 2>/dev/null || echo 0)
+      if [ "$n" -gt 0 ]; then echo $((n - 1)) > "$HOME/waiting-reads"; f=check-runs-waiting.json; else f=check-runs.json; fi
+      jq -r "$q" "$HOME/$f"
+    elif [ -f "$HOME/waiting" ]; then
       printf 'VisualCI\\tin_progress\\t\\t2 snapshots changed, waiting for review\\thttps://app.visualci.com/o/p/builds/9\\n'
     else
       printf 'VisualCI\\tin_progress\\t\\t\\thttps://app.visualci.com/o/p/builds/9\\n'
@@ -275,6 +282,57 @@ class HoldingAPullRequest(unittest.TestCase):
         self.assertIn("not queueing for the lock", run.stdout)
         self.assertIn("https://app.visualci.com/o/p/builds/9", run.stdout)
         self.assertFalse(os.path.exists(self.fifo), "it took the lock anyway")
+
+    def check_runs(self, name, runs):
+        with open(os.path.join(self.tmp.name, name), "w") as f:
+            json.dump({"check_runs": runs}, f)
+
+    @staticmethod
+    def check_run(id, title, build):
+        # Still in progress, as in GH above: the holder keeps holding rather than merging at once
+        return {"id": id, "name": "VisualCI", "status": "in_progress", "conclusion": None, "output": {"title": title},
+                "details_url": f"https://app.visualci.com/o/p/builds/{build}"}
+
+    def test_a_just_approved_build_is_seen_once_githubs_check_catches_up(self):
+        # The approval happened; GitHub's check says "waiting" for two more reads (sc-11138)
+        self.env["MERGE_PR_RECHECK"] = "0"
+        self.check_runs("check-runs.json", [self.check_run(2, "2 snapshots approved", 9)])
+        self.check_runs("check-runs-waiting.json", [self.check_run(2, "2 snapshots changed, waiting for review", 9)])
+        with open(os.path.join(self.tmp.name, "waiting-reads"), "w") as f:
+            f.write("2")
+        holder = self.start_holder()
+        self.assertNotIn("not queueing", self.output)
+        self.assertIsNone(holder.poll())
+
+    def test_a_build_still_waiting_after_the_wait_isnt_queued(self):
+        self.env["MERGE_PR_RECHECK"] = "1"
+        self.env["MERGE_PR_REVIEW_WAIT"] = "2"
+        self.check_runs("check-runs.json", [self.check_run(2, "2 snapshots changed, waiting for review", 9)])
+        run = self.run_script()
+        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+        self.assertIn("builds/9", run.stdout)
+
+    def test_go_waits_for_a_just_approved_builds_check_to_catch_up(self):
+        self.env["MERGE_PR_RECHECK"] = "0"
+        self.check_runs("check-runs.json", [self.check_run(2, "2 snapshots approved", 9)])
+        self.check_runs("check-runs-waiting.json", [self.check_run(2, "2 snapshots changed, waiting for review", 9)])
+        holder = self.start_holder()
+        with open(os.path.join(self.tmp.name, "waiting-reads"), "w") as f:
+            f.write("2")
+        go = self.run_script("--go")
+        self.assertNotIn("giving the lock back", go.stdout)
+        self.assertIn("still holding", go.stdout)
+        self.assertIsNone(holder.poll())
+
+    def test_an_older_run_of_the_check_doesnt_count(self):
+        # Re-run on the same commit: the older run's build waits for review, the newer one's is approved (sc-11138)
+        self.check_runs("check-runs.json", [
+            self.check_run(1, "2 snapshots changed, waiting for review", 8),
+            self.check_run(2, "2 snapshots approved", 9),
+        ])
+        holder = self.start_holder()
+        self.assertNotIn("builds/8", self.output)
+        self.assertIsNone(holder.poll())
 
     def test_go_gives_the_lock_back_when_a_build_waits_for_review(self):
         self.env["MERGE_PR_RECHECK"] = "0"
