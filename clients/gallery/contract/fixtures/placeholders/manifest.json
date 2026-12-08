@@ -1,0 +1,78 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "App",
+      "items": [
+        {
+          "name": "screenshots/app/billing/1440-light",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-light.png",
+          "width": 1440,
+          "height": 1012,
+          "color": "#f4f5f8",
+          "thumbhash": "M9YNNYSaeHeBiHdadmh3kKuAuwq4"
+        },
+        {
+          "name": "screenshots/app/billing/1440-dark",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-dark.png",
+          "width": 1440,
+          "height": 1012,
+          "color": "#1C1E24",
+          "thumbhash": "k8YNJYZlh4h+d4iliZeIb6uAuwq4"
+        },
+        {
+          "name": "screenshots/app/billing/1440-light-2x",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-light-2x.png",
+          "width": 2880,
+          "height": 2024,
+          "color": "#000000",
+          "thumbhash": "k8YNJYZlh4h+d4iliZeIb6uAuwq4"
+        },
+        {
+          "name": "screenshots/app/billing/390-light",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/390-light.png",
+          "width": 390,
+          "height": 1427,
+          "color": "#f4f5f8",
+          "thumbhash": "M9YNMgSagahldpBzq4C7Crg="
+        },
+        {
+          "name": "screenshots/app/billing/390-dark",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/390-dark.png",
+          "width": 390,
+          "height": 1427
+        },
+        {
+          "name": "screenshots/app/usage/1440-light",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/1440-light.png",
+          "width": 1440,
+          "height": 900,
+          "color": "red",
+          "thumbhash": "M9YNNYSaeHeBiHdadmh3kKuAuwq"
+        },
+        {
+          "name": "screenshots/app/usage/1440-dark",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/1440-dark.png",
+          "width": 1440,
+          "height": 900,
+          "color": "#fff",
+          "thumbhash": "AAAA"
+        },
+        {
+          "name": "screenshots/app/usage/390-light",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/390-light.png",
+          "width": 390,
+          "height": 844,
+          "color": 123,
+          "thumbhash": null
+        },
+        {
+          "name": "screenshots/app/usage/390-dark",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/390-dark.png",
+          "width": 390,
+          "height": 844
+        }
+      ]
+    }
+  ]
+}

@@ -370,11 +370,7 @@ module VisualCI
               v['url'] = item['url']
               v['width'] = scaled ? w : width
               v['height'] = scaled ? (2 * height * w + width) / (2 * width) : height
-              v['bytes'] = item['bytes']&.to_i
-              if (t = item['thumb'])
-                v['thumb'] = { 'url' => t['url'], 'width' => t['width'].to_i, 'height' => t['height'].to_i,
-                               'bytes' => t['bytes']&.to_i }
-              end
+              v.merge!(item_fields(item))
             end
           end
         end
@@ -695,5 +691,6 @@ end
 
 require_relative 'gallery/renderer'
 require_relative 'gallery/transition'
+require_relative 'gallery/item'
 require_relative 'gallery/screenshot'
 require_relative 'gallery/engine' if defined?(Rails::Engine)

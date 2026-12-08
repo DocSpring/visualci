@@ -1,0 +1,1 @@
+Gallery 0.10.0 reads two new manifest fields, `color` and `thumbhash`. Where an image has them, its card and the full-size view show a blurred preview over its average colour until it loads, so dark screenshots no longer flash white. A strict Content Security Policy needs nothing extra.

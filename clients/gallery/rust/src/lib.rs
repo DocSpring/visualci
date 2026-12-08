@@ -19,6 +19,7 @@
 //!
 //! With the `askama` feature, [`Gallery`] is safe HTML to Askama: a template writes `{{ gallery }}`.
 
+mod item;
 mod model;
 mod render;
 mod screenshot;

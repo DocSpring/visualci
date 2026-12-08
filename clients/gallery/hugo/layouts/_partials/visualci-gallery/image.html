@@ -28,4 +28,7 @@ when the card shows a thumbnail, and of the 2x copy. */ -}}
 {{- if ne $shownBytes nil }}{{ $out = printf `%s data-vg-bytes="%d"` $out $shownBytes }}{{ end -}}
 {{- if and (ne $thumb nil) (ne $v.bytes nil) }}{{ $out = printf `%s data-vg-full-bytes="%d"` $out $v.bytes }}{{ end -}}
 {{- if and $v.url2x (ne $v.bytes2x nil) }}{{ $out = printf `%s data-vg-2x-bytes="%d"` $out $v.bytes2x }}{{ end -}}
+{{- /* The placeholders until the image loads (checked when the model is built: neither needs escaping). */ -}}
+{{- with $v.color }}{{ $out = printf `%s data-vg-color="%s"` $out . }}{{ end -}}
+{{- with $v.thumbhash }}{{ $out = printf `%s data-vg-thumbhash="%s"` $out . }}{{ end -}}
 {{- return printf `%s width="%d" height="%d" alt="%s" loading="lazy" decoding="async">` $out $v.width $v.height (partial "visualci-gallery/escape.html" (delimit $parts ", ")) -}}

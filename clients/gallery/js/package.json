@@ -1,6 +1,6 @@
 {
   "name": "visualci-gallery",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A screenshots page from VisualCI's public gallery: render it into an empty element, or hydrate markup a server rendered.",
   "homepage": "https://visualci.com/docs/gallery/",
   "license": "Apache-2.0",
@@ -41,6 +41,7 @@
     "acorn": "^8.19.0",
     "esbuild": "^0.28.2",
     "jsdom": "^27.4.0",
+    "thumbhash": "^0.1.1",
     "typescript": "^5",
     "vitest": "^4.1.12"
   },

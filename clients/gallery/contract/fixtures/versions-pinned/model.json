@@ -114,7 +114,9 @@
               "height": 900,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             },
             {
               "values": {
@@ -127,7 +129,9 @@
               "height": 900,
               "bytes": null,
               "bytes2x": null,
-              "thumb": null
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
             }
           ]
         }
