@@ -122,7 +122,7 @@ impl World {
 
     /// [`World::build_into`] with more fields for the build (`environment`, `config`).
     #[allow(clippy::too_many_arguments)]
-    async fn build_with(
+    pub(crate) async fn build_with(
         &self,
         app: &Application,
         commit: &str,

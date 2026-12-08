@@ -186,6 +186,11 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
             if snapshots.iter().any(|s| s.state == "failed") {
                 return Ok(false);
             }
+            // Its visualci.yml item, when its settings hide more than its base's, is its own to review: the base
+            // branch's approval says nothing about them (sc-11034)
+            if snapshots.iter().any(|s| is_config_item(s) && is_change(s) && s.review.as_deref() != Some("approved")) {
+                return Ok(false);
+            }
             let open: Vec<&Snapshot> = snapshots
                 .iter()
                 .filter(|s| is_change(s) && !is_config_item(s) && s.review.as_deref() != Some("approved"))

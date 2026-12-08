@@ -132,9 +132,8 @@ async fn sent(build_id: i64) -> laravel::Result<i64> {
 }
 
 /// The earlier build this empty CI build would follow: the newest earlier CI build of the same project, suite,
-/// environment, commit and branch that was finalized (processing or completed), wasn't empty itself, and follows no
-/// build itself. The branch counts: the same commit on another branch compares with other baselines and has its own
-/// review rules, so its result isn't this build's.
+/// environment, commit, branch and visualci.yml (sc-11034) that was finalized (processing or completed), wasn't empty
+/// itself, and follows no build itself. The same commit on another branch, or with other settings, isn't this build's.
 ///
 /// # Errors
 /// On a database error.
@@ -155,6 +154,7 @@ pub async fn covering(build: &Build) -> laravel::Result<Option<Build>> {
            AND commit_sha = {sha} AND branch = {branch} AND mode = 'ci' AND id < {id} \
            AND covered_by_build_id IS NULL AND state IN ('processing', 'completed') \
            AND error IS DISTINCT FROM {EMPTY_BUILD} \
+           AND config IS NOT DISTINCT FROM (SELECT config FROM builds WHERE id = {id}) \
          ORDER BY id DESC LIMIT 1"
     )
     .select_as()
@@ -163,9 +163,9 @@ pub async fn covering(build: &Build) -> laravel::Result<Option<Build>> {
 }
 
 /// The unfinished build an empty CI build would finalize and follow, when no finalized build covers it: the newest
-/// earlier CI build of the same project, suite, environment, commit and branch that follows no build, was sent at least
-/// one snapshot, and either is still receiving, with nothing arriving for [`ADOPT_AFTER_MINUTES`] (no snapshot or bundle
-/// upload, and no bundle still being sent or unpacked), or failed only because it was never finalized: timed out
+/// earlier CI build of the same project, suite, environment, commit, branch and visualci.yml that follows no build, was
+/// sent a snapshot, and either is still receiving, with nothing arriving for [`ADOPT_AFTER_MINUTES`] (no snapshot or
+/// bundle upload, and no bundle still being sent or unpacked), or failed only because it was never finalized: timed out
 /// ([`processing::TIMED_OUT`]), closed by its CI job ([`processing::ABORTED`]) or closed when its GitHub Actions run
 /// failed ([`processing::run_ended_error`]).
 ///
@@ -189,6 +189,7 @@ pub async fn unfinished(build: &Build) -> laravel::Result<Option<Build>> {
         "SELECT b.* FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
            AND b.environment = {environment} AND b.commit_sha = {sha} AND b.branch = {branch} AND b.mode = 'ci' \
            AND b.id < {id} AND b.covered_by_build_id IS NULL \
+           AND b.config IS NOT DISTINCT FROM (SELECT config FROM builds WHERE id = {id}) \
            AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND NOT s.carried_forward \
              AND s.state <> 'removed' AND s.platform <> 'visualci') \
            AND ((b.state = 'receiving' \
@@ -792,7 +793,7 @@ fn with_warning(build: &Build, earlier: &Build, empty: bool) -> serde_json::Valu
 /// On a database error.
 pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
     // A superseded build stands for the review that superseded it: the follower follows that build from now on, so
-    // only a superseding approval passes it (a neutral "Superseded" check would pass a gate).
+    // only a superseding approval passes it (a neutral "Superseded" check would pass a gate), under the same settings.
     let followed = earlier.id;
     let resolved = Box::pin(superseder(earlier.clone())).await?;
     let earlier = &resolved;
@@ -803,6 +804,9 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
             || build.covered_by_build_id == Some(followed)
             || build.covered_by_build_id == Some(earlier.id);
         if !follows || build.mode != "ci" {
+            return Ok(false);
+        }
+        if earlier.id != followed && comparing_config(earlier) != comparing_config(&build) {
             return Ok(false);
         }
         let failed = earlier.state == "failed" || earlier.conclusion.as_deref() == Some("failed");

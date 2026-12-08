@@ -442,12 +442,19 @@ async fn a_main_approval_settles_nothing_once_its_approver_cant_approve(app: App
     Box::pin(settled(app)).await
 }
 
-async fn settled(app: Application) -> laravel::Result<()> {
-    use crate::baselines::{GREEN, RED, review_as, reviewer};
+/// A world whose main has two builds, the second changing web/home and waiting for review, and a reviewer.
+async fn main_with_a_change(app: &Application) -> laravel::Result<(crate::baselines::World, User, Build)> {
+    use crate::baselines::{GREEN, RED, reviewer};
     let w = crate::baselines::world().await?;
     let ada = reviewer(&w).await?;
-    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
-    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    w.build(app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    let m2 = w.build(app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    Ok((w, ada, m2))
+}
+
+async fn settled(app: Application) -> laravel::Result<()> {
+    use crate::baselines::{GREEN, review_as};
+    let (w, ada, m2) = main_with_a_change(&app).await?;
     let only = w.build_into(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN)]).await;
     assert_eq!((m2.review_state.as_str(), only.review_state.as_str()), ("pending", "pending"));
     let m2 = review_as(m2, Some(ada.id), "approve", &[]).await?;
@@ -461,4 +468,50 @@ async fn settled(app: Application) -> laravel::Result<()> {
     db::query!("DELETE FROM approval_rules WHERE project_id = {project_id}").update().await?;
     assert_eq!(app::domain::inherited::settle_on_approval(&m2).await?, vec![only.id], "she can again");
     Ok(())
+}
+
+/// A pull request whose visualci.yml hides more than main's isn't settled by main's approval: its settings wait for
+/// their own review, and only then does main's approval settle the changes it inherited (sc-11034).
+#[laravel::test]
+async fn a_main_approval_doesnt_settle_a_pull_request_that_loosened_its_visualci_yml(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(loosened(app)).await
+}
+
+async fn loosened(app: Application) -> laravel::Result<()> {
+    use crate::baselines::{GREEN, review_as};
+    let (w, ada, m2) = main_with_a_change(&app).await?;
+    let loose = serde_json::json!({ "config": { "ignore": [
+        { "snapshots": "web/**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] }
+    ] } });
+    let pr = w.build_with(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN)], loose).await;
+    let pr_id = pr.id;
+    assert_eq!(
+        (pr.review_state.as_str(), config_review(pr_id).await?),
+        ("pending", None),
+        "the loosening waits for review"
+    );
+
+    let m2 = review_as(m2, Some(ada.id), "approve", &[]).await?;
+    app::domain::inherited::settle_on_approval(&m2).await?;
+    let still = app::models::Build::find_or_fail(pr_id).await?;
+    assert_eq!(still.review_state, "pending", "main's approval doesn't approve the pull request's settings");
+    assert_eq!(config_review(pr_id).await?, None);
+
+    // Once its visualci.yml is reviewed, main's approval settles the change it only inherited
+    db::query!("UPDATE snapshots SET review = 'approved' WHERE build_id = {pr_id} AND platform = 'visualci'")
+        .update()
+        .await?;
+    assert_eq!(app::domain::inherited::settle_on_approval(&m2).await?, vec![pr_id]);
+    Ok(())
+}
+
+/// The review of a build's visualci.yml item.
+async fn config_review(build_id: i64) -> laravel::Result<Option<String>> {
+    let review: Option<Option<String>> =
+        db::query!("SELECT review FROM snapshots WHERE build_id = {build_id} AND platform = 'visualci'")
+            .scalar()
+            .await?;
+    Ok(review.expect("the build's visualci.yml item"))
 }

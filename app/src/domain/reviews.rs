@@ -248,8 +248,10 @@ pub async fn review(
 }
 
 /// Once this build is approved or rejected, the older pending builds it covers are superseded: the same project, build
-/// name and environment, finished, and on this build's history (their commit is among its ancestors). Returns their ids,
-/// for their checks.
+/// name and environment, finished, on this build's history (their commit is among its ancestors), and on its branch or
+/// the default branch. Another branch's build (a stacked pull request's, under this one) keeps its own verdict: a
+/// "Superseded" check is neutral, which passes a required check, and its changes were never reviewed (sc-11034). On
+/// this branch, its head's check carries the verdict. Returns their ids, for their checks.
 ///
 /// # Errors
 /// On a database error.
@@ -257,13 +259,14 @@ pub async fn supersede_older(build: &Build) -> laravel::Result<Vec<i64>> {
     if !matches!(build.review_state.as_str(), "approved" | "rejected") || build.parent_commits.is_empty() {
         return Ok(Vec::new());
     }
-    let (id, project_id, name, environment) =
-        (build.id, build.project_id, build.name.as_str(), build.environment.as_str());
+    let (id, project_id, name, environment, branch) =
+        (build.id, build.project_id, build.name.as_str(), build.environment.as_str(), build.branch.as_str());
     let parents: Vec<String> = build.parent_commits.to_vec();
     let rows = db::query!(
         "UPDATE builds SET review_state = 'superseded', superseded_by_build_id = {id}, updated_at = now() \
          WHERE project_id = {project_id} AND name = {name} AND environment = {environment} AND id < {id} \
            AND state = 'completed' AND review_state = 'pending' AND commit_sha IN ({...parents}) \
+           AND (branch = {branch} OR branch = (SELECT default_branch FROM projects WHERE id = {project_id})) \
          RETURNING id"
     )
     .select()
