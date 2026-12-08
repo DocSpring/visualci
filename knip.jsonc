@@ -1,0 +1,33 @@
+// Knip (unused files, dependencies and exports) for the frontend and the screenshot scripts in one run, so each sees
+// what the other imports: scripts/screenshots/capture.mjs imports from frontend/scripts/, and Knip ignores an entry
+// outside its own package, so with a run each those exports counted as unused. Run from the repository's root by CI's
+// clients job, after both packages' installs. package.json beside this file is only there because Knip needs one.
+// Unused files and dependencies fail it; unused exports are reported, and their count only goes down
+// (scripts/ci/check_unused_exports.py, scripts/ci/unused_exports.txt). Ignore something here only with the reason
+// beside it. The gallery's workspace and scripts/brand keep their own knip.jsonc.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    // The root has no code of its own. Its GitHub Actions plugin would make every script a workflow runs an entry,
+    // which hides that script's unused exports, and report the other packages' `pnpm build` as unlisted.
+    ".": { "entry": [], "project": [], "github-actions": false },
+    "frontend": {
+      // Scripts run by name where Knip can't see: CI runs scripts/site.mjs and `changelog-entry.mjs --check-new`
+      // (ci.yml), and agents make changelog entries with changelog-entry.mjs (AGENTS.md). Knip finds package.json's
+      // scripts and the app's own entries (through Vite) itself, so an unused script is reported.
+      "entry": ["scripts/site.mjs", "scripts/changelog-entry.mjs"],
+      // Type declarations for the .mjs scripts, which TypeScript reads beside each script.
+      "ignore": ["scripts/*.d.mts"],
+      // scripts/og.mjs loads its fonts with require.resolve on a computed path, which Knip can't follow.
+      "ignoreDependencies": ["@fontsource/geist"]
+    },
+    "scripts/screenshots": {
+      // Scripts run by name from elsewhere: scripts/ci/visual.sh (checks, gallery, gallery-touch, gallery-frameworks)
+      // and scripts/journeys/run.sh (journeys). package.json's own scripts (capture, stable) Knip finds itself.
+      "entry": ["checks.mjs", "gallery.mjs", "gallery-touch.mjs", "gallery-frameworks.mjs", "journeys.mjs"],
+      // gallery-frameworks.mjs runs Hugo for the Hugo module's example site: mise.toml installs it, not npm.
+      "ignoreBinaries": ["hugo"]
+    }
+  },
+  "rules": { "exports": "warn", "types": "warn" }
+}
