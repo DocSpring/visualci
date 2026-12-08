@@ -19,8 +19,9 @@ It fails on two things:
 2. Text over its length budget: an app string over 25 words (put the rest in a <Help> tooltip, or cut it), or a Markdown
    paragraph or server string over 90 words (split it, or make it a list). Files that were already over when this check
    arrived are listed in scripts/ci/copy_lengths.txt with how many long passages each has. That number only goes down:
-   the check fails when a file gains one, and when a file has fewer than its line says, until the line is lowered (or
-   deleted at 0).
+   the check fails when a file gains one. When a file has fewer than its line says, lower the line (or delete it at
+   0). Given files, the check fails until it's done; over every file (CI) it's a notice, since two pull requests that
+   each cut one can pass alone and meet in the merge queue.
 
 A phrase that's right where it is (a quote, the name of the thing) goes in scripts/ci/copy_exceptions.txt as
 `<path> <phrase> -- <why>`, the way suppressions.txt works.
@@ -303,7 +304,9 @@ def main(args):
     tracked = subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")
     paths = args or tracked
     allowed, caps = load_exceptions(), load_lengths()
-    failed, everything, used = [], [], set()
+    failed, everything, used, notices = [], [], set(), []
+    # Lowering a file's count fails only for the files named; over every file it's a notice
+    lower = failed if args else notices
     read_files = 0
     for path in paths:
         if not os.path.isfile(path):
@@ -327,7 +330,7 @@ def main(args):
                 failed.append(f"{path}: {len(long)} passages over budget, more than the {cap} in {LENGTHS}.")
         elif path in caps and len(long) < cap:
             word = "delete its line" if not long else f"lower it to {len(long)}"
-            failed.append(f"{path}: {len(long)} passages over budget, fewer than the {cap} in {LENGTHS}: {word}.")
+            lower.append(f"{path}: {len(long)} passages over budget, fewer than the {cap} in {LENGTHS}: {word}.")
     if not args:
         for path, phrase in sorted(allowed - used):
             failed.append(f"{EXCEPTIONS}: \"{path} {phrase}\" no longer matches anything: delete its line.")
@@ -338,6 +341,8 @@ def main(args):
         for n, budget, path, line, text in sorted(everything, reverse=True):
             print(f"{n:4d}/{budget} {path}:{line}: {text[:110]}")
         return 0
+    for n in notices:
+        print(f"notice: {n}")
     for f in failed:
         print(f)
     if failed:
