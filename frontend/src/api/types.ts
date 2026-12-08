@@ -1,7 +1,7 @@
 // Shapes of the `/api/ui` and `/auth` JSON responses. Kept by hand, next to the server's `controllers/ui.rs`.
 import type { CreditOverride } from '../lib/credits'
 import type { ApprovedElsewhere, Composed } from './hint-types'
-export type { ApprovedElsewhere, Composed } from './hint-types'
+export type { ApprovedElsewhere } from './hint-types'
 
 export type Providers = { forges: string[]; dev_login: boolean }
 
