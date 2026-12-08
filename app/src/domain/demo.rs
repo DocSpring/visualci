@@ -157,6 +157,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     Box::pin(seeder.web_builds(&web, ada.id)).await?;
     Box::pin(seeder.queued_after_main_moved(&web, ada.id)).await?;
     page_exceptions::seed(web.id, ada.id).await?;
+    seed_webhook(web.id).await?;
     let c1 = "e5f60718293a4b5c6d7e8f9012345678901a2b3c";
     Box::pin(seeder.build(
         &invoices,
@@ -639,6 +640,28 @@ async fn seed_repository_picker(ada: i64, acme: i64, side: i64) -> laravel::Resu
     db::query!(
         "INSERT INTO repository_imports (organization_id, user_id, requested, linked, skipped) \
          VALUES ({side}, {ada}, {requested}::jsonb, {linked}::jsonb, {skipped}::jsonb)"
+    )
+    .insert()
+    .await?;
+    Ok(())
+}
+
+/// The web app's webhook, set after its builds (so they queue nothing), with its last delivery: accepted, five minutes
+/// ago.
+async fn seed_webhook(project_id: i64) -> laravel::Result<()> {
+    let sealed =
+        laravel::crypt::encrypt_string("seeded-webhook-secret").map_err(|e| laravel::Error::msg(e.to_string()))?;
+    db::query!(
+        "UPDATE projects SET webhook_url = 'https://hooks.acme.test/visualci', webhook_secret_enc = {sealed} \
+         WHERE id = {project_id}"
+    )
+    .update()
+    .await?;
+    db::query!(
+        "INSERT INTO webhook_deliveries (project_id, event, dedupe_key, payload, state, attempts, response_status, \
+           sent_at, created_at, updated_at) \
+         VALUES ({project_id}, 'build.completed', 'seed', '{{}}', 'sent', 1, 200, now() - interval '5 minutes', \
+           now() - interval '5 minutes', now() - interval '5 minutes')"
     )
     .insert()
     .await?;

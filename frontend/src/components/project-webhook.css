@@ -6,15 +6,22 @@
   gap: var(--space-4);
 }
 
-.project-webhook > h2 {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-  color: var(--color-ink);
-}
-
 .project-webhook-actions {
   display: flex;
   gap: var(--space-2);
   flex-wrap: wrap;
+}
+
+.project-webhook-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.project-webhook-head h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-ink);
 }
