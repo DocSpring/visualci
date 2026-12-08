@@ -93,7 +93,7 @@ async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) 
     let kept: Option<serde_json::Value> =
         db::query!("SELECT comment_images FROM diffs WHERE id = {diff_id}").scalar().await?;
     let kept = kept.expect("the images kept on the diff");
-    assert_eq!((&kept["moved"], &kept["rows"], &kept["version"]), (&json!(false), &json!(null), &json!(1)));
+    assert_eq!((&kept["moved"], &kept["rows"], &kept["version"]), (&json!(false), &json!(null), &json!(2)));
     let shas: Vec<String> = serde_json::from_value(kept["shas"].clone()).unwrap();
     assert_eq!(shas.len(), 3);
     let store = app::storage::BlobStore::current().await?;
@@ -108,7 +108,7 @@ async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) 
     assert!(before.width() > 96, "enlarged: {:?}", before.dimensions());
 
     // A second post uses the images kept on the diff: here, swapped, so a fresh render would show
-    let swapped = json!({ "shas": [shas[1], shas[0], shas[2]], "moved": false, "version": 1 });
+    let swapped = json!({ "shas": [shas[1], shas[0], shas[2]], "moved": false, "version": 2 });
     db::query!("UPDATE diffs SET comment_images = {swapped} WHERE id = {diff_id}").update().await?;
     let again = app::forge::pr_comment::suites(&project, &org, 5).await?;
     let boxed = again[0].changes[0].boxed.clone().unwrap();
@@ -134,14 +134,19 @@ async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) 
 
     // A page that can't have any (an overlay that won't decode, or too big and won't stream) is kept as none: no
     // image, and no new render each time the comment is posted (sc-10636)
-    let none = json!({ "shas": [], "moved": false, "version": 1 });
+    let none = json!({ "shas": [], "moved": false, "version": 2 });
     db::query!("UPDATE diffs SET comment_images = {none} WHERE id = {diff_id}").update().await?;
     let again = app::forge::pr_comment::suites(&project, &org, 5).await?;
     assert!(again[0].changes[0].boxed.is_none() && again[0].changes[0].closeup.is_none());
     let still: Option<serde_json::Value> =
         db::query!("SELECT comment_images FROM diffs WHERE id = {diff_id}").scalar().await?;
     assert_eq!(still.unwrap()["shas"], json!([]), "not made again");
-    let back = json!({ "shas": kept, "moved": false, "version": 1 });
+    // A change to the whole image, kept as its before and after side by side, shows as one with no close-up
+    let whole = json!({ "shas": [kept[0]], "moved": false, "whole": true, "version": 2 });
+    db::query!("UPDATE diffs SET comment_images = {whole} WHERE id = {diff_id}").update().await?;
+    let again = app::forge::pr_comment::suites(&project, &org, 5).await?;
+    assert!(again[0].changes[0].whole && again[0].changes[0].boxed.is_some() && again[0].changes[0].closeup.is_none());
+    let back = json!({ "shas": kept, "moved": false, "version": 2 });
     db::query!("UPDATE diffs SET comment_images = {back} WHERE id = {diff_id}").update().await?;
 
     // A project's purge deletes its comment images with its other images

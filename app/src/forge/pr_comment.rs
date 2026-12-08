@@ -53,6 +53,8 @@ pub struct Change {
     pub closeup: Option<(String, String)>,
     /// Content moved down or up the page: only the band where it starts is boxed, and the row says so.
     pub moved: bool,
+    /// The whole image changed: `boxed` is its before and after side by side, and the row says so.
+    pub whole: bool,
     /// The page is too tall to show whole: the rows its boxed image shows, first and past the last, of how many it
     /// has. The row says so.
     pub rows: Option<[u32; 3]>,
@@ -205,6 +207,9 @@ fn change_row(c: &Change) -> String {
     if c.text_only {
         page.push_str("<br><sub>The same pixels with other text: its text diff is in the build.</sub>");
     }
+    if c.whole && c.boxed.is_some() {
+        page.push_str("<br><sub>The whole image changed: before, then after</sub>");
+    }
     if c.moved && c.boxed.is_some() {
         page.push_str("<br><sub>Content below here moved</sub>");
     }
@@ -325,6 +330,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                 boxed: page_images.boxed,
                 closeup: page_images.closeup,
                 moved: page_images.moved,
+                whole: page_images.whole,
                 rows: page_images.rows,
                 masked,
                 text_only: s.kind != "text" && page.is_some_and(|p| p.state == "changed" && p.diff_id.is_none()),

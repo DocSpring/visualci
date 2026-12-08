@@ -63,8 +63,10 @@ fn the_comment_shows_counts_images_and_removals() {
         after: after.map(Into::into),
         // A changed page has its boxed overlay and close-ups; an added one only its image
         boxed: before.map(|_| "https://boxed".into()),
-        closeup: before.map(|_| ("https://zoom-before".into(), "https://zoom-after".into())),
+        // The whole of `icon` changed: its boxed image is its before and after side by side, with no close-up
+        closeup: before.filter(|_| name != "icon").map(|_| ("https://zoom-before".into(), "https://zoom-after".into())),
         moved: name == "list",
+        whole: name == "icon",
         rows: (name == "list").then_some([29_519, 30_480, 52_000]),
         masked: usize::from(name == "home|1440"),
         text_only: false,
@@ -77,11 +79,12 @@ fn the_comment_shows_counts_images_and_removals() {
         url: "https://app.visualci.com/acme/web/builds/12".into(),
         state: "completed".into(),
         review_state: "pending".into(),
-        stats: Stats { changed: 2, removed: 1, unchanged: 40, total: 43, ..Default::default() },
+        stats: Stats { changed: 3, removed: 1, unchanged: 40, total: 44, ..Default::default() },
         changes: vec![
             image("home|1440", "changed", Some("https://b"), Some("https://a")),
             image("cart", "added", None, Some("https://c")),
             image("list", "changed", Some("https://lb"), Some("https://la")),
+            image("icon", "changed", Some("https://ib"), Some("https://ia")),
             Change { name: "api.json".into(), state: "changed".into(), kind: "text".into(), ..Default::default() },
         ],
         more_changes: 3,
