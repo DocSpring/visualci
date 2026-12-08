@@ -90,8 +90,11 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
         let pr_number = r.try_get::<Option<i32>>("pr_number")?.or_else(|| super::merge_queue::queued_pr(&branch));
         let ahead = base_from.as_deref().and_then(super::merge_queue::queued_pr).filter(|n| Some(*n) != pr_number);
         // The base branch's version of a snapshot a merged pull request changed is that pull request's own (its approval,
-        // copied there by `baselines::record_merge`): it's the base branch's all the same, changed by that pull request
-        let merged_pr = r.try_get::<Option<i32>>("base_pr")?.filter(|n| Some(*n) != pr_number);
+        // copied there by `baselines::record_merge`), and stays its base after the base branch builds unchanged on it:
+        // it's the base branch's all the same, changed by that pull request
+        let merged_pr = r
+            .try_get::<Option<i32>>("base_pr")?
+            .filter(|n| Some(*n) != pr_number && base_from.as_deref() != Some(base_branch));
         let from_base_branch = base_from.as_deref() == Some(base_branch) || r.try_get::<bool>("base_on_branch")?;
         let whose = match pr_number {
             Some(n) => format!("PR #{n}'s approval"),
@@ -109,7 +112,7 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
             ("steps", (why.clone(), why.replacen(" it ", " them ", 1)))
         } else if state == "changed" && !same_base && from_base_branch {
             // Named by the pull request whose merge changed it there, when one did: "PR #536 changed this on main"
-            let said = match merged_pr.filter(|_| base_from.as_deref() != Some(base_branch)) {
+            let said = match merged_pr {
                 Some(n) => (
                     format!("PR #{n} changed this on {base_branch} after build #{number}"),
                     format!("PR #{n} changed them on {base_branch} after build #{number}"),
@@ -138,9 +141,10 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
 /// On a database error.
 pub async fn summary(build: &Build) -> laravel::Result<Option<String>> {
     let found = of_build(build).await?;
-    let mut counts: std::collections::BTreeMap<(i32, &'static str), (usize, &NotCarried)> = Default::default();
+    // One line per wording: two changes two merged pull requests reworked are two lines, each naming its own
+    let mut counts: std::collections::BTreeMap<(i32, &'static str, &str), (usize, &NotCarried)> = Default::default();
     for n in found.values() {
-        counts.entry((n.build, n.reason)).or_insert((0, n)).0 += 1;
+        counts.entry((n.build, n.reason, n.many.as_str())).or_insert((0, n)).0 += 1;
     }
     let lines: Vec<String> = counts
         .values()

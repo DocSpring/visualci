@@ -133,6 +133,13 @@ async fn a_change_another_merged_pr_reworked_names_that_pr(app: Application) -> 
     let n = app::domain::not_carried::of_build(&q).await?.remove(&home.id).expect("a hint");
     let label =
         format!("PR #5's approval didn't carry over: PR #6 changed this on main after build #{}", theirs.number);
+    assert_eq!((n.reason, n.label), ("base", label.clone()));
+    assert_eq!(app::domain::not_carried::summary(&q).await?, Some(format!("{label}.")));
+    // Main building on it unchanged again leaves the merged pull request's version the base: still named
+    w.build(&app, "m3", "main", &["m2", "m1", "m0"], &[("web/home", GREEN)]).await;
+    let q = w.build(&app, "q2", &queue(5), &["m3", "m2", "m1", "m0"], &[("web/home", PURPLE)]).await;
+    let home = snapshot(&q, "web/home").await?;
+    let n = app::domain::not_carried::of_build(&q).await?.remove(&home.id).expect("a hint");
     assert_eq!((n.reason, n.label), ("base", label));
     Ok(())
 }
