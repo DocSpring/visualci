@@ -93,6 +93,17 @@ fn peak(width: u32, height: u32, moved: bool) -> (usize, bool) {
 
 /// [`peak`], with the before and after images in `format` (a JPEG doesn't stream: it's decoded whole).
 fn peak_as(width: u32, height: u32, moved: bool, format: image::ImageFormat) -> (usize, bool) {
+    let (peak, made) = render_as(width, height, moved, format);
+    (peak, made.is_some())
+}
+
+/// [`peak_as`], with the images.
+fn render_as(
+    width: u32,
+    height: u32,
+    moved: bool,
+    format: image::ImageFormat,
+) -> (usize, Option<app::forge::comment_images::Images>) {
     let band = if moved { (height / 3, height) } else { (height / 2, height / 2 + 60) };
     let base = encoded(page(width, height, None), format);
     let head = encoded(page(width, height, Some(band)), format);
@@ -104,8 +115,19 @@ fn peak_as(width: u32, height: u32, moved: bool, format: image::ImageFormat) -> 
     let peak = PEAK.load(Ordering::SeqCst) - before;
     if let Some(made) = &made {
         assert_eq!(made.moved, moved);
+        // A page taller than the comment's window says which of its rows the image shows
+        let shown = u64::from(height) * 640 / u64::from(width) > 960;
+        let rows = made.rows.unwrap_or([0, height, height]);
+        assert_eq!(made.rows.is_some(), shown, "{width} x {height}: {:?}", made.rows);
+        assert!(rows[0] < rows[1] && rows[1] <= height && rows[2] == height, "{rows:?}");
+        if shown {
+            // About 960 rows of the scaled page, around the change
+            let scaled = u64::from(rows[1] - rows[0]) * 640 / u64::from(width);
+            assert!((955..=965).contains(&scaled), "{width} x {height}: {rows:?}");
+            assert!(rows[0] <= band.0 + 200 && band.0 < rows[1], "{width} x {height}: {rows:?} around {band:?}");
+        }
     }
-    (peak, made.is_some())
+    (peak, made)
 }
 
 #[test]
@@ -124,10 +146,13 @@ fn a_tall_pages_comment_images_take_its_overlay_and_a_little_more() {
     // images are made, in a small part of the page's memory (sc-10986). Before: none at all. The 1190-wide pages are
     // visualcihq/quarkdown#1's, 236-264 MB each decoded.
     for (w, h, moved) in [(1_440, 25_000, false), (1_190, 52_000, false), (1_190, 52_000, true)] {
-        let (p, made) = peak(w, h, moved);
+        let (p, made) = render_as(w, h, moved, image::ImageFormat::Png);
         let decoded = w as usize * h as usize * 4;
         eprintln!("{w} x {h} (moved {moved}): peak {} MiB, decoded whole {} MiB", p / MIB, decoded / MIB);
-        assert!(made, "{w} x {h}: images made");
+        let made = made.unwrap_or_else(|| panic!("{w} x {h}: images made"));
+        // The close-up reads the before and after in the page's rows, not the window's: they differ only at the change
+        let (before, after) = made.closeup.expect("a close-up");
+        assert_ne!(before.0, after.0, "{w} x {h}: the close-up shows the change");
         assert!(p < 40 * MIB, "{w} x {h}: peak {} MiB", p / MIB);
     }
     // An overlay that isn't 8-bit RGBA (the head image standing in) counts its own bytes and its RGBA copy's: 16-bit

@@ -32,8 +32,8 @@ const CLOSEUP_MIN: (u32, u32) = (96, 64);
 const CLUSTER_GAP: u32 = 32;
 /// At most this many boxes on one page; the rest of the changes still show red in the overlay.
 const MAX_BOXES: usize = 12;
-/// The most pixels a page may have for its comment images: its overlay is decoded whole, 4 bytes a pixel, so this
-/// keeps one under about 120 MB (a 1440 x 20,000 page). A bigger page's comment links its images without them.
+/// The most pixels a page's overlay may have to be decoded whole, 4 bytes a pixel: this keeps one under about 120 MB
+/// (a 1440 x 20,000 page). A bigger page's overlay is read only in the window its comment shows ([`tall_window`]).
 pub const MAX_PIXELS: u64 = 30_000_000;
 /// The box colour: the web app's `--color-region`, oklch(60% 0.26 345).
 const BOX: Rgba<u8> = Rgba([223, 0, 163, 255]);
@@ -62,6 +62,9 @@ pub struct Images {
     /// One region covers most of the page: content that moved. Only the band where it starts is boxed, and the
     /// comment says the content below moved.
     pub moved: bool,
+    /// The page is too tall to show whole: the boxed image shows its rows from the first to past the last, of how
+    /// many it has, and the comment says so.
+    pub rows: Option<[u32; 3]>,
 }
 
 /// The comment images for one changed page: its diff `overlay` (or the head image, when the overlay is gone), the
@@ -91,7 +94,13 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
     };
     // Whether a group is content that moved is the whole page's question, asked before any window cuts it
     let moved_page = clusters(regions, CLUSTER_GAP).first().is_some_and(|g| moved(g, w, h));
-    let regions = &within(regions, top, overlay.height());
+    let cut;
+    let regions = if top > 0 || overlay.height() < h {
+        cut = within(regions, top, overlay.height());
+        &cut[..]
+    } else {
+        regions
+    };
     // The close-up zooms in on the largest single region (a connected group of changes), not a merged box, so a
     // small change near others is still enlarged. Cut to where its changes begin before the moved-content step
     // below takes the red out
@@ -123,6 +132,11 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
         }
         groups[0].height = groups[0].height.min(MOVED_BAND);
     }
+    // The rows shown, in the page's own rows: a tall page's window, or the part of it the boxed image cuts to
+    let rows = shown_rows(overlay.width(), overlay.height(), &groups)
+        .map(|(a, b)| (a + top, b + top))
+        .or_else(|| (top > 0 || overlay.height() < h).then(|| (top, top + overlay.height())))
+        .map(|(a, b)| [a, b, h]);
     let boxed = crate::mcp::images::encode(&DynamicImage::ImageRgba8(boxed(&overlay, &groups)));
     drop(overlay);
     // The close-up reads the before and after in the page's own rows
@@ -138,13 +152,13 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
         let after = closeup_of(crop(Rows::open(head).ok()?, area).ok()?, area);
         Some((before, crate::mcp::images::encode(&DynamicImage::ImageRgba8(after))))
     });
-    Some(Images { boxed, closeup, moved })
+    Some(Images { boxed, closeup, moved, rows })
 }
 
-/// A page too big to decode whole, read only in the rows its boxed image shows ([`BOXED_MAX_HEIGHT`] scaled rows
-/// around its largest group, as [`boxed`] picks them), a row at a time ([`Rows`]): never more than that window in memory.
-/// With the window's first row. `None` when the overlay won't stream, or the window alone is past the budget (a page
-/// too wide).
+/// A page too big to decode whole, read only in the rows its boxed image shows ([`BOXED_MAX_HEIGHT`] scaled rows around
+/// its largest group, as [`boxed`] picks them), a row at a time ([`Rows`]): never more than that window in memory. With
+/// the window's first row. `None` when the overlay won't stream, or the window alone is past the budget (a page too
+/// wide).
 fn tall_window(overlay: &[u8], (w, h): (u32, u32), regions: &[Region]) -> Option<(DynamicImage, u32)> {
     if !Rows::streams(overlay) {
         return None;
@@ -290,30 +304,13 @@ fn union(a: &Region, b: &Region) -> Region {
 #[must_use]
 pub fn boxed(page: &DynamicImage, groups: &[Region]) -> RgbaImage {
     let (w, h) = page.dimensions();
-    let scale = (f64::from(BOXED_WIDTH) / f64::from(w.max(1))).min(1.0);
-    let sw = (f64::from(w) * scale).round().max(1.0) as u32;
-    let sh = (f64::from(h) * scale).round().max(1.0) as u32;
+    let Window { scale, sw, sh, top, out_h } = window(w, h, groups);
     let s = |v: u32| (f64::from(v) * scale).round() as u32;
-    // The window, in the scaled page's rows: all of it, or centred on the largest group, or, when that's taller than
-    // the window (content that moved down the page), from just above where it starts: that's where the change is
-    let (top, out_h) = if sh <= BOXED_MAX_HEIGHT {
-        (0, sh)
-    } else {
-        let top = groups.first().map_or(0, |g| {
-            if s(g.height) + 2 * WINDOW_MARGIN > BOXED_MAX_HEIGHT {
-                s(g.y).saturating_sub(WINDOW_MARGIN)
-            } else {
-                (s(g.y) + s(g.height) / 2).saturating_sub(BOXED_MAX_HEIGHT / 2)
-            }
-        });
-        (top.min(sh - BOXED_MAX_HEIGHT), BOXED_MAX_HEIGHT)
-    };
-    let mut img = if out_h == sh {
-        page.resize_exact(sw, sh, FilterType::Triangle).to_rgba8()
-    } else {
-        let src_top = ((f64::from(top) / scale).floor() as u32).min(h.saturating_sub(1));
-        let src_bottom = ((f64::from(top + out_h) / scale).ceil() as u32).clamp(src_top + 1, h);
-        page.crop_imm(0, src_top, w, src_bottom - src_top).resize_exact(sw, out_h, FilterType::Triangle).to_rgba8()
+    let mut img = match shown_rows(w, h, groups) {
+        None => page.resize_exact(sw, sh, FilterType::Triangle).to_rgba8(),
+        Some((src_top, src_bottom)) => {
+            page.crop_imm(0, src_top, w, src_bottom - src_top).resize_exact(sw, out_h, FilterType::Triangle).to_rgba8()
+        }
     };
     for g in groups.iter().take(MAX_BOXES) {
         // The box sits just outside the change, so it never covers what changed
@@ -327,6 +324,47 @@ pub fn boxed(page: &DynamicImage, groups: &[Region]) -> RgbaImage {
         draw_box(&mut img, x0, y0.saturating_sub(top), x1, y1 - top, y0 < top);
     }
     img
+}
+
+/// Where a page's boxed image sits in it: the scale to [`BOXED_WIDTH`], the scaled page's size, and the window's first
+/// row and height in the scaled page's rows.
+struct Window {
+    scale: f64,
+    sw: u32,
+    sh: u32,
+    top: u32,
+    out_h: u32,
+}
+
+/// The window [`boxed`] shows of a page `w` by `h`: all of it, or centred on the largest group, or, when that's taller
+/// than the window (content that moved down the page), from just above where it starts: that's where the change is.
+fn window(w: u32, h: u32, groups: &[Region]) -> Window {
+    let scale = (f64::from(BOXED_WIDTH) / f64::from(w.max(1))).min(1.0);
+    let sw = (f64::from(w) * scale).round().max(1.0) as u32;
+    let sh = (f64::from(h) * scale).round().max(1.0) as u32;
+    let s = |v: u32| (f64::from(v) * scale).round() as u32;
+    let (top, out_h) = if sh <= BOXED_MAX_HEIGHT {
+        (0, sh)
+    } else {
+        let top = groups.first().map_or(0, |g| {
+            if s(g.height) + 2 * WINDOW_MARGIN > BOXED_MAX_HEIGHT {
+                s(g.y).saturating_sub(WINDOW_MARGIN)
+            } else {
+                (s(g.y) + s(g.height) / 2).saturating_sub(BOXED_MAX_HEIGHT / 2)
+            }
+        });
+        (top.min(sh - BOXED_MAX_HEIGHT), BOXED_MAX_HEIGHT)
+    };
+    Window { scale, sw, sh, top, out_h }
+}
+
+/// The page's rows [`boxed`] shows, first and past the last, when it shows only some of them.
+fn shown_rows(w: u32, h: u32, groups: &[Region]) -> Option<(u32, u32)> {
+    let Window { scale, sh, top, out_h, .. } = window(w, h, groups);
+    (out_h < sh).then(|| {
+        let src_top = ((f64::from(top) / scale).floor() as u32).min(h.saturating_sub(1));
+        (src_top, ((f64::from(top + out_h) / scale).ceil() as u32).clamp(src_top + 1, h))
+    })
 }
 
 /// A box from (x0, y0) to (x1, y1), its edges inside it; without its top edge when the window cut it off (`cut`).
