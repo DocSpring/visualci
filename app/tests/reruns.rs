@@ -344,6 +344,8 @@ async fn a_second_run_that_sent_the_same_snapshots_follows_the_first(app: Applic
     assert!(warnings(&pull).contains(&twin_warning(1)), "{pull}");
     let (one, two) = (build(1).await?, build(2).await?);
     assert_eq!(two.covered_by_build_id, Some(one.id));
+    // Its page names the build whose result it shows, with why, and shows #1's result (`follows::page`).
+    Box::pin(follows::page(&app, &one, &two)).await?;
     // Its snapshots were checked as they came in, as any build's are; nothing was compared again.
     assert_eq!(
         (&two.charged["image_diffs"], &two.charged["rendered_pages"]),
@@ -1166,6 +1168,7 @@ async fn waking(app: Application) -> laravel::Result<()> {
 }
 
 mod config;
+mod follows;
 
 /// A stacked pull request's build isn't superseded by a review of the pull request on top of it, approval or
 /// rejection: a neutral "Superseded" check would pass it with changes nobody reviewed, a loosened visualci.yml among

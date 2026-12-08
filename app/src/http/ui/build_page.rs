@@ -79,7 +79,15 @@ pub async fn show_build(
             let user = signed_in(&auth).await?;
             let viewer = viewer_project(user.as_ref(), &org, &project).await?;
             let (project, member, role) = (&viewer.project, viewer.member, viewer.role);
-            let build = build_by_number(project, number).await?;
+            let own = build_by_number(project, number).await?;
+            // A build that shows another's result (`reruns::follow`) shows that build in full (its snapshots, counts,
+            // base, review state and reviews) under its own number, branch and commit: its own snapshots were never
+            // compared. Review actions go to the followed build (`follows`).
+            let followed = match own.covered_by_build_id {
+                Some(id) => Build::find(id).await?.filter(|b| b.project_id == project.id),
+                None => None,
+            };
+            let build = followed.clone().unwrap_or_else(|| own.clone());
             let read_at = read_cursor().await?;
             // A build that's done is read whole: concluding moves rows into groups read from earlier builds
             // (`groups::source_unchanged`, whose rows keep their own older `updated_at`), and the page's last read of
@@ -105,10 +113,29 @@ pub async fn show_build(
                 None => None,
             };
             let mut summary = build_summary(&build, member);
+            let mine = build_summary(&own, member);
+            for key in ["number", "branch", "commit_sha", "pr_number", "environment_info", "created_at"] {
+                summary[key] = mine[key].clone();
+            }
             summary["base_build_number"] = json!(base_number);
             summary["ci_mode"] = json!(BuildSettings::shown(project, &build).ci_mode());
             summary["config"] = json!(build.config);
-            summary["warnings"] = json!(domain::build_settings::warnings_of(project, &build));
+            // The shown build's warnings, but those that say which build a build follows: the notice says it. Why
+            // this one follows (`kind`) is in its own warning, naming the build it follows now; a twin or a covered
+            // rerun is of the same commit, so after a supersede moved it on to another commit's build it only shows
+            // that build's result.
+            let warnings: Vec<String> = domain::build_settings::warnings_of(project, &build)
+                .into_iter()
+                .filter(|w| domain::reruns::followed_in(w).is_none())
+                .collect();
+            summary["follows"] = json!(followed.as_ref().map(|f| {
+                let kind = domain::build_settings::warnings_of(project, &own)
+                    .iter()
+                    .find_map(|w| domain::reruns::follow_kind(w, f.number))
+                    .filter(|k| *k == "behind" || f.commit_sha == own.commit_sha);
+                json!({ "build": f.number, "kind": kind })
+            }));
+            summary["warnings"] = json!(warnings);
             summary["error"] = json!(build.error);
             // What changed, computed from the comparison.
             summary["summary"] = json!(domain::summary::summary_line(&build).await?);

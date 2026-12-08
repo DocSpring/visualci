@@ -51,26 +51,8 @@ use super::processing;
 use super::snapshots::is_config_item;
 use crate::models::{Build, Snapshot};
 
-/// The warning on a build that was sent no snapshots and follows an earlier one.
-#[must_use]
-pub fn covered_warning(number: i32) -> String {
-    format!(
-        "No snapshots were sent in this run; build #{number} already covers this commit (a rerun of failed jobs?), so \
-         this build shows its result."
-    )
-}
-
-/// The warning on a build that was finished empty on purpose and follows the branch's earlier build of its suite,
-/// whose changes aren't approved.
-#[must_use]
-pub fn behind_warning(number: i32) -> String {
-    format!(
-        "No snapshots were sent in this run on purpose (its inputs unchanged?), but build #{number} (this branch's \
-         last build of the suite, or the build whose review superseded it) isn't approved (waiting for review, \
-         rejected or failed), so this build shows its result rather than passing on the old baseline. Review build \
-         #{number}, or send this suite's snapshots again."
-    )
-}
+mod warnings;
+pub use warnings::{behind_warning, covered_warning, follow_kind, followed_in, twin_warning};
 
 /// The warning on a subset build that carries the branch's previous build's unapproved changes for the snapshots it
 /// didn't send.
@@ -96,15 +78,6 @@ pub fn adopted_warning(number: i32) -> String {
     format!(
         "{ADOPTED_PREFIX}{number}: this run's jobs sent their snapshots but the job that finalizes never ran (a \
          failed job before it?), and build #{number}, a rerun of the failed jobs, sent this suite nothing."
-    )
-}
-
-/// The warning on a build that was sent the same snapshots as an earlier one and follows it.
-#[must_use]
-pub fn twin_warning(number: i32) -> String {
-    format!(
-        "This run sent the same snapshots of this commit as build #{number} (a workflow that runs on both push and \
-         pull_request?), so this build shows its result instead of comparing them again."
     )
 }
 
@@ -777,6 +750,8 @@ fn with_warning(build: &Build, earlier: &Build, empty: bool) -> serde_json::Valu
     } else {
         behind_warning(number)
     };
+    // One at a time: a build that moves on to a superseding build drops the warning naming the build it followed.
+    warnings.retain(|w| followed_in(w).is_none() || *w == warning);
     if !warnings.contains(&warning) {
         warnings.push(warning);
     }
@@ -818,6 +793,8 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
         });
         let superseded_by_build_id = earlier.superseded_by_build_id;
         let covered_by_build_id = Some(earlier.id);
+        // Its counts too, for the lists of builds: its page shows that build's snapshots (`http::ui::builds`).
+        let stats = earlier.stats.clone();
         // A twin was sent rows; a follower of its commit or branch wasn't, whether or not its groups matched.
         let warnings = with_warning(&build, earlier, sent(build.id).await? == 0);
         let unchanged = build.state == "completed"
@@ -826,6 +803,7 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
             && build.error == error
             && build.superseded_by_build_id == superseded_by_build_id
             && build.covered_by_build_id == covered_by_build_id
+            && build.stats == stats
             && build.warnings == warnings;
         if unchanged {
             return Ok(false);
@@ -838,6 +816,7 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
             error,
             superseded_by_build_id,
             covered_by_build_id,
+            stats,
             warnings,
             completed_at
         })

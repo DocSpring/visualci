@@ -17,11 +17,10 @@ import {
 import { useBuild } from '../api/build'
 import { type Download, useDownload, useProject, useReview } from '../api/hooks'
 import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
-import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { Ago, BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, SnapshotHints, StatePill, type Tone } from '../components/ui'
-import { toastError } from '../components/Toast'
+import { toastFailed } from '../components/Toast'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, plural, shortSha } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
@@ -29,6 +28,7 @@ import { byStructure, isEncrypted } from '../components/RenderWarning'
 import { EncryptedThumb, KeptGroup, TextThumb, ThumbGrid, keptGroups } from '../components/Thumbs'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { GroupsNotice } from '../components/GroupsNotice'
+import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -74,11 +74,12 @@ export function BuildPage() {
   const { org, project, number } = route.useParams()
   const q = useBuild(org, project, number)
   const projectQ = useProject(org, project)
-  const review = useReview(org, project, number)
+  const { shown, reviewed } = useShownBuild(org, project, number, q)
+  const review = useReview(org, project, shown)
   // The review's note (sc-8799): every review action on this page sends it, and it clears once one is made.
   const note = useReviewNote()
   const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching' }) =>
-    review.mutate({ ...v, note: note.value }, { onSuccess: note.clear, onError: (e) => toastError(errorMessage(e)) })
+    review.mutate({ ...v, note: note.value }, { onSuccess: reviewed(note.clear), onError: toastFailed })
   const onExpired = useExpiredRefetch(q.refetch)
   const [order, setOrder] = useReviewOrder()
 
@@ -155,11 +156,8 @@ export function BuildPage() {
           <strong>Build error:</strong> {build.error}
         </p>
       )}
-      {build.warnings?.map((w) => (
-        <p className="notice" key={w}>
-          <strong>visualci.yml:</strong> {w}
-        </p>
-      ))}
+      {build.follows && <FollowsNotice org={org} project={project} build={build} follows={build.follows} />}
+      {build.warnings?.map((w) => <p className="notice" key={w}>{w}</p>)}
       {build.inherited && (
         <p className="notice">
           <strong>Not this pull request&rsquo;s:</strong> {build.inherited.note}.{' '}
@@ -236,7 +234,7 @@ export function BuildPage() {
                 )}
               </h2>
               {g.state === 'changed' && projectQ.data?.member !== false && (
-                <DownloadChanged org={org} project={project} number={number} count={list.length} />
+                <DownloadChanged org={org} project={project} number={shown} count={list.length} />
               )}
               {canReviewBuild && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
                 <Button
@@ -267,7 +265,7 @@ export function BuildPage() {
       })}
 
       {kept.groups.map((g) => (
-        <KeptGroup key={g.id} group={g} org={org} project={project} number={number} onExpired={onExpired} />
+        <KeptGroup key={g.id} group={g} org={org} project={project} number={shown} onExpired={onExpired} />
       ))}
 
       {unchanged.length > 0 && (
@@ -275,7 +273,7 @@ export function BuildPage() {
           <summary className="group-title">
             Unchanged <span className="muted mono">{unchanged.length}</span>
           </summary>
-          <ThumbGrid list={unchanged} org={org} project={project} number={number} onExpired={onExpired} />
+          <ThumbGrid list={unchanged} org={org} project={project} number={shown} onExpired={onExpired} />
         </details>
       )}
 
@@ -311,7 +309,7 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
               if (d.url) window.location.assign(d.url)
             },
             // A toast, so the button stays where it is.
-            onError: (e) => toastError(errorMessage(e)),
+            onError: toastFailed,
           })
         }}
       >
@@ -454,7 +452,7 @@ function SnapshotItem({
     <li className="snap-item" data-review={s.review ?? undefined}>
       <Link
         to="/$org/$project/builds/$number/snapshots/$id"
-        params={{ org, project, number: build.number, id: s.id }}
+        params={{ org, project, number: build.follows?.build ?? build.number, id: s.id }}
         className="snap-link"
       >
         {isConfigItem(s) ? (
