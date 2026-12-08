@@ -69,6 +69,41 @@ Snapshot names must be unique across the build's jobs and containers. Sending th
 
 ## Orb
 
-A VisualCI orb (`visualci/visualci`) is coming. It will turn the steps above into `visualci/upload` and `visualci/finalize`. Until it's published, use the steps above.
+The [`docspring/visualci` orb](https://circleci.com/developer/orbs/orb/docspring/visualci) installs a pinned CLI release (each platform's archive checked against its SHA-256), sends snapshots and finalizes. Every container of a workflow joins the same build of a suite:
+
+```yaml
+version: 2.1
+orbs:
+  visualci: docspring/visualci@1.0.0
+jobs:
+  test:
+    docker:
+      - image: cimg/node:lts
+    steps:
+      - checkout
+      - run: npm test -- -u # write snapshots instead of failing; see the snapshot guides
+      - visualci/upload:
+          from: auto
+          paths: src tests
+      - visualci/finalize
+workflows:
+  main:
+    jobs:
+      - test
+```
+
+When several jobs or containers (`parallelism`) add to one suite's build, upload from each (with `build-name` for the suite, and `subset: true` if some can be skipped) and finish it in the orb's `visualci/finalize` job, which `requires` them:
+
+```yaml
+workflows:
+  main:
+    jobs:
+      - rspec
+      - visualci/finalize:
+          names: pdf
+          requires: [rspec]
+```
+
+A missing `VISUALCI_TOKEN` (a fork's build) skips VisualCI with a message, and a VisualCI outage only reports unless `fail-on-error: true`.
 
 This skill is the page https://visualci.com/docs/ci/circleci.md. All of VisualCI's documentation: https://visualci.com/llms.txt

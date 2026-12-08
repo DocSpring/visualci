@@ -1,6 +1,6 @@
 # VisualCI CircleCI orb
 
-`orb.yml` is the source of the `visualci/visualci` orb: `install`, `upload` and `finalize` commands, and a `finalize`
+`orb.yml` is the source of the `docspring/visualci` orb ([its registry page](https://circleci.com/developer/orbs/orb/docspring/visualci)): `install`, `upload` and `finalize` commands, and a `finalize`
 job for workflows where several jobs add to one build. Every container joins the workflow's build of a suite through
 the nonce `$CIRCLE_WORKFLOW_ID-<name>`. A missing `VISUALCI_TOKEN` (fork builds) skips VisualCI, and a VisualCI outage
 only reports unless `fail-on-error` is set.
@@ -10,14 +10,13 @@ through `bash -n` and shellcheck).
 
 ## Publishing
 
-Needs a CircleCI token for the DocSpring organization, and the `visualci` namespace (created once):
+Needs a CircleCI token of a DocSpring organization admin (1Password `circleci-orb-publish-token`, agents vault). The
+orb is in DocSpring's namespace, `docspring` (CircleCI allows one per organization):
 
 ```sh
-circleci namespace create visualci --org-id <DocSpring's CircleCI org id>
-circleci orb create visualci/visualci
-scripts/release/orb.sh 0.2.42   # the released CLI it installs: writes target/orb/orb.yml
+scripts/release/orb.sh 0.2.43   # the released CLI it installs: writes target/orb/orb.yml
 circleci orb validate target/orb/orb.yml
-circleci orb publish target/orb/orb.yml visualci/visualci@1.0.0
+circleci orb publish target/orb/orb.yml docspring/visualci@<next version>
 ```
 
 Publish `target/orb/orb.yml`, never `orb.yml` itself. `scripts/release/orb.sh` checks each platform's archive of that

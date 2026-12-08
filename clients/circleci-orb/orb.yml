@@ -93,7 +93,7 @@ commands:
       snapshot files with `from`, or a manifest a test helper wrote. With no paths and no manifest, it sends the
       `uploads` in visualci.yml. Skipped when VISUALCI_TOKEN isn't set (forks).
     parameters:
-      name:
+      build-name:
         type: string
         default: default
         description: The build's name, one per suite (each gets its own GitHub check).
@@ -135,7 +135,7 @@ commands:
           version: << parameters.version >>
           sha256: << parameters.sha256 >>
       - run:
-          name: Send << parameters.name >> snapshots to VisualCI
+          name: Send << parameters.build-name >> snapshots to VisualCI
           command: |
             if [ -z "${VISUALCI_TOKEN:-}" ]; then echo "VISUALCI_TOKEN isn't set: skipping VisualCI"; exit 0; fi
             set -o pipefail
@@ -146,7 +146,7 @@ commands:
             [ -n "<< parameters.manifest >>" ] && upload+=(--manifest "<< parameters.manifest >>")
             [ -n "<< parameters.platform >>" ] && upload+=(--platform "<< parameters.platform >>")
             <<# parameters.allow-empty >>upload+=(--allow-empty)<</ parameters.allow-empty >>
-            if id=$(visualci build create --name "<< parameters.name >>" --nonce "$CIRCLE_WORKFLOW_ID-<< parameters.name >>" "${args[@]}") &&
+            if id=$(visualci build create --name "<< parameters.build-name >>" --nonce "$CIRCLE_WORKFLOW_ID-<< parameters.build-name >>" "${args[@]}") &&
               visualci upload --build "$id" "${upload[@]}" << parameters.paths >>; then
               exit 0
             fi
@@ -158,9 +158,10 @@ commands:
       Finish the workflow's build of a suite, once every job that uploads to it is done (VisualCI then compares it).
       Run it in a job that requires them, or after the upload in a single job.
     parameters:
-      name:
+      build-name:
         type: string
         default: default
+        description: The build's name, as the upload gave it.
       subset:
         type: boolean
         default: false
@@ -187,7 +188,7 @@ commands:
           version: << parameters.version >>
           sha256: << parameters.sha256 >>
       - run:
-          name: Finish the << parameters.name >> build on VisualCI
+          name: Finish the << parameters.build-name >> build on VisualCI
           command: |
             if [ -z "${VISUALCI_TOKEN:-}" ]; then echo "VISUALCI_TOKEN isn't set: skipping VisualCI"; exit 0; fi
             args=()
@@ -196,7 +197,7 @@ commands:
             <<# parameters.allow-empty >>finish+=(--allow-empty)<</ parameters.allow-empty >>
             <<# parameters.wait >>finish+=(--wait)<</ parameters.wait >>
             set +e
-            id=$(visualci build create --name "<< parameters.name >>" --nonce "$CIRCLE_WORKFLOW_ID-<< parameters.name >>" "${args[@]}") &&
+            id=$(visualci build create --name "<< parameters.build-name >>" --nonce "$CIRCLE_WORKFLOW_ID-<< parameters.build-name >>" "${args[@]}") &&
               visualci build finalize --build "$id" "${finish[@]}"
             status=$?
             [ "$status" -eq 0 ] && exit 0
@@ -251,7 +252,7 @@ examples:
     usage:
       version: 2.1
       orbs:
-        visualci: visualci/visualci@1.0.0
+        visualci: docspring/visualci@1.0.0
       jobs:
         test:
           docker:
@@ -272,7 +273,7 @@ examples:
     usage:
       version: 2.1
       orbs:
-        visualci: visualci/visualci@1.0.0
+        visualci: docspring/visualci@1.0.0
       jobs:
         rspec:
           parallelism: 4
@@ -282,7 +283,7 @@ examples:
             - checkout
             - run: bundle exec rspec $(circleci tests glob "spec/**/*_spec.rb" | circleci tests split)
             - visualci/upload:
-                name: pdf
+                build-name: pdf
                 manifest: tmp/visualci/manifest.jsonl
                 subset: true
       workflows:
