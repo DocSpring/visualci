@@ -99,6 +99,7 @@ visualci_runs() {
 # minute (sc-11138). An empty answer, a failed call, keeps the last one.
 settled_runs() {
   local runs again waited=0 step=${MERGE_PR_RECHECK:-10}
+  [[ $step =~ ^[0-9]+$ ]] || step=10
   runs=$(visualci_runs "$1")
   while unreviewed "$runs" >/dev/null && [ "$waited" -lt "${MERGE_PR_REVIEW_WAIT:-60}" ]; do
     sleep "$step"

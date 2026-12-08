@@ -312,6 +312,18 @@ class HoldingAPullRequest(unittest.TestCase):
         self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
         self.assertIn("builds/9", run.stdout)
 
+    def test_go_waits_for_a_just_approved_builds_check_to_catch_up(self):
+        self.env["MERGE_PR_RECHECK"] = "0"
+        self.check_runs("check-runs.json", [self.check_run(2, "2 snapshots approved", 9)])
+        self.check_runs("check-runs-waiting.json", [self.check_run(2, "2 snapshots changed, waiting for review", 9)])
+        holder = self.start_holder()
+        with open(os.path.join(self.tmp.name, "waiting-reads"), "w") as f:
+            f.write("2")
+        go = self.run_script("--go")
+        self.assertNotIn("giving the lock back", go.stdout)
+        self.assertIn("still holding", go.stdout)
+        self.assertIsNone(holder.poll())
+
     def test_an_older_run_of_the_check_doesnt_count(self):
         # Re-run on the same commit: the older run's build waits for review, the newer one's is approved (sc-11138)
         self.check_runs("check-runs.json", [
