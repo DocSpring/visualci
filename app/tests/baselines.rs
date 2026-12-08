@@ -400,7 +400,7 @@ impl World {
 
     /// Create a build (with more fields from `extra`) and send its files, without finalizing it: its id.
     #[allow(clippy::too_many_arguments)]
-    async fn start(
+    pub(crate) async fn start(
         &self,
         app: &Application,
         commit: &str,
@@ -429,7 +429,7 @@ impl World {
     }
 
     /// Finalize a build [`World::start`] made, and wait for it to complete.
-    async fn finish(&self, app: &Application, id: &str) -> Build {
+    pub(crate) async fn finish(&self, app: &Application, id: &str) -> Build {
         let auth = format!("Bearer {}", self.token);
         let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
         assert_eq!(done.json()["state"], "completed", "{}", done.text());

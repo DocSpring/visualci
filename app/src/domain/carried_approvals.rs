@@ -55,12 +55,16 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     if failed.is_some() {
         return Ok(0);
     }
-    let config = carry_config(build).await?;
+    // A merge queue build carries its queued pull requests' approvals too (`merge_queue`)
+    let branches = super::merge_queue::source_branches(build).await?;
+    let config = carry_config(build, &branches).await?;
+    // A rejection on any of them blocks the carry
+    let rejecting = branches.clone();
     let rows = db::query!(
         "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, s.name, s.platform, bl.approved_by, bl.review_id \
          FROM snapshots s \
          JOIN builds b ON b.id = s.build_id \
-         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch = b.branch \
+         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch IN ({...branches}) \
            AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
          JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = s.platform \
            AND s2.environment = s.environment AND s2.source_fingerprint = s.source_fingerprint \
@@ -79,7 +83,7 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
                AND o.branch = bl.branch AND o.review_id = bl.review_id AND o.approval = 'review'))) \
            AND NOT EXISTS ( \
              SELECT 1 FROM baselines later LEFT JOIN snapshots ls ON ls.id = later.snapshot_id \
-             WHERE later.project_id = b.project_id AND later.build_name = b.name AND later.branch = b.branch \
+             WHERE later.project_id = b.project_id AND later.build_name = b.name AND later.branch = b2.branch \
                AND later.name = bl.name AND later.platform = bl.platform AND later.environment = bl.environment \
                AND later.id > bl.id AND later.build_id <> b.id \
                AND (ls.id IS NULL OR ls.source_fingerprint <> s.source_fingerprint)) \
@@ -87,7 +91,7 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
              SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
                JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
                  AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
-             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b.branch \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch IN ({...rejecting}) \
                AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
                AND s3.name = s.name AND s3.platform = s.platform AND s3.source_fingerprint = s.source_fingerprint \
                AND s3.review = 'rejected' AND r3.created_at > bl.created_at) \
@@ -103,7 +107,10 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     }
     // An open comment thread blocks approving its snapshot (`reviews::review`): it needs an answer first.
     let keys: Vec<(String, String)> = found.iter().map(|(k, _, _)| k.clone()).collect();
-    let open = super::comments::open_on(build.project_id, &build.branch, &keys).await?;
+    let mut open = Vec::new();
+    for branch in &branches {
+        open.extend(super::comments::open_on(build.project_id, branch, &keys).await?);
+    }
     let blocked = |k: &(String, String)| open.iter().any(|t| t.snapshot_name == k.0 && t.platform == k.1);
     // Grouped by the approval they carry: its approver and review.
     let mut by_approval: BTreeMap<(Option<i64>, Option<i64>), Vec<i64>> = BTreeMap::new();
@@ -137,13 +144,13 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
 /// back to settings no looser than its base and so had no item, means returning to them is reviewed again), nobody
 /// rejected them on the branch since (a rejected item updated after the approval, a retry's recreated one included), no comment thread on visualci.yml is open, and the approver still may. The item
 /// keeps the review it carried (`meta.carried_review_id`), for the check. Returns 1 when it carried.
-async fn carry_config(build: &Build) -> laravel::Result<usize> {
-    let id = build.id;
+async fn carry_config(build: &Build, branches: &[String]) -> laravel::Result<usize> {
+    let (id, branches) = (build.id, branches.to_vec());
     let found = db::query!(
         "SELECT s.id, r.user_id, r.id AS review_id FROM snapshots s \
          JOIN snapshot_pages p ON p.snapshot_id = s.id AND p.position = 0 \
          JOIN builds b ON b.id = s.build_id \
-         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch = b.branch \
+         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch IN ({...branches}) \
            AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
          JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = 'visualci' \
            AND s2.review = 'approved' AND s2.source_fingerprint = s.source_fingerprint \
@@ -154,7 +161,7 @@ async fn carry_config(build: &Build) -> laravel::Result<usize> {
            AND NOT EXISTS ( \
              SELECT 1 FROM builds b3 LEFT JOIN snapshots s3 ON s3.build_id = b3.id AND s3.name = s.name \
                AND s3.platform = 'visualci' AND s3.source_fingerprint = s.source_fingerprint \
-             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b.branch \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b2.branch \
                AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
                AND ((b3.id > b2.id AND b3.id < b.id AND b3.state = 'completed' \
                      AND (s3.id IS NULL OR s3.review IS NOT DISTINCT FROM 'rejected')) \
@@ -168,8 +175,10 @@ async fn carry_config(build: &Build) -> laravel::Result<usize> {
         (row.try_get::<i64>("id")?, row.try_get::<Option<i64>>("user_id")?, row.try_get::<i64>("review_id")?);
     // An open thread on visualci.yml needs an answer before its settings are approved, as with any snapshot
     let config = [(super::snapshots::CONFIG_NAME.to_string(), super::snapshots::CONFIG_PLATFORM.to_string())];
-    if !super::comments::open_on(build.project_id, &build.branch, &config).await?.is_empty() {
-        return Ok(0);
+    for branch in &branches {
+        if !super::comments::open_on(build.project_id, branch, &config).await?.is_empty() {
+            return Ok(0);
+        }
     }
     let project = crate::models::Project::find_or_fail(build.project_id).await?;
     if !super::approvers::still_approves(&project, approved_by, Some(review_id)).await? {
@@ -202,11 +211,14 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     )
     .select()
     .await?;
+    // A merge queue build's came from its queued pull requests
+    let queued = Build::find(build_id).await?.is_some_and(|b| super::merge_queue::queued_pr(&b.branch).is_some());
+    let place = if queued { "on its pull request" } else { "earlier on this branch" };
     let mut lines = Vec::new();
     for r in &rows {
         let n: i64 = r.try_get("n")?;
         let changes = if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
-        lines.push(format!("{changes} approved earlier on this branch by {}.", approved_by(r)?));
+        lines.push(format!("{changes} approved {place} by {}.", approved_by(r)?));
     }
     let config = db::query!(
         "SELECT o.number, u.name AS approver, r.source, r.client_name, r.agent, r.token_name \
@@ -219,7 +231,7 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     .select()
     .await?;
     for r in &config {
-        lines.push(format!("visualci.yml approved earlier on this branch by {}.", approved_by(r)?));
+        lines.push(format!("visualci.yml approved {place} by {}.", approved_by(r)?));
     }
     Ok((!lines.is_empty()).then(|| lines.join(" ")))
 }

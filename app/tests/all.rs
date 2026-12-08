@@ -56,6 +56,7 @@ mod mcp_admin;
 mod mcp_uploads;
 mod me;
 mod memberships;
+mod merge_queue;
 mod oauth;
 mod onboarding;
 mod org_settings;

@@ -8,6 +8,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue: each group of queued pull requests runs the required checks before it reaches main
+  merge_group:
   workflow_dispatch:
 
 # packages: read lets jobs pull the base images CI runs from ghcr.io/docspring/visualci/mirror (private; .github/mirror.txt).
@@ -173,7 +175,7 @@ jobs:
       # Names, safety against the base's code and Squawk on the new migrations (scripts/ci/migrations.sh says why);
       # `mise run ci:migrations` runs the same script against origin/main.
       - env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: scripts/ci/migrations.sh
 
   # The GitHub Action and the CLI on Windows and macOS runners, which the other jobs (Linux) never are: the CLI built
@@ -341,7 +343,7 @@ jobs:
       # It goes on after a failure, so one run names every check that failed. zizmor's online audits only on pull
       # requests: a new advisory against a pinned action shouldn't turn main red, which holds back the CLI release.
       - env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           ZIZMOR_ONLINE: ${{ github.event_name == 'pull_request' && '1' || '' }}
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/security.sh

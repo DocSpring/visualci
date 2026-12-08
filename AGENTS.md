@@ -11,8 +11,8 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
      `get_snapshot`; `contact_sheet` for many screenshots), the way our customers' agents do.
   2. Approve changes the PR meant to make (`review`). Fix the code and push again for anything it didn't mean: a
      page that looks broken is a regression even when CI is green.
-  3. Merge with `scripts/agents/merge-pr.sh` (below) once every check is green. If it stops because a VisualCI build
-     waits for review, that's the review you skipped. Never bypass the ruleset.
+  3. Put it in the merge queue (below) once every check is green and another agent has reviewed the code. If the
+     queue stalls on a VisualCI build waiting for review, that's a review nobody made. Never bypass the ruleset.
   (1 Dec 2026, unreviewed builds let a CSS break from three merges reach production.)
 - **Git hooks format your commits: install them once per clone** with `mise install && lefthook install` (the hooks
   live in the clone's shared `.git/hooks`, so its worktrees all get them; `lefthook.yml` lists them). The pre-commit
@@ -81,22 +81,20 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   the same versions and can't move pixels by itself (sc-10019). Moving that date, or editing anything that changes how a
   page is drawn (`docker/renderer/`, PDFBox's version), means a `docker/renderer.version` bump, which redraws every
   customer's PDFs (their bases too): compare the old and new images' PNGs byte for byte on real PDFs first.
-- **Merge only with `scripts/agents/merge-pr.sh <pr>`**, run in the background from the PR's checkout; its header
-  gives the steps and exit codes. Run `scripts/agents/merge-pr.sh <pr> --go` when the pushed commit's `VisualCI` check
-  run or `CI` workflow run completes, whichever comes last. A PR must be up to date with `main` to merge, so each merge
-  sends every other PR back through CI. The script holds Fleetlayer's main-merge lock from the last rebase to the
-  merge, for one CI run, and releases it however it ends (3 Dec 2026: two agents' merges kept making each other's
-  green PRs out of date). What it can't do for you:
-  - Start it only when the PR is green and its latest VisualCI builds are reviewed, never to wait for a review or a
-    fix. (5 Dec 2026: a lock held two hours while a PR stayed red stopped every other merge.)
-  - When the rebased commit's `CI` run finishes, look at its VisualCI builds at once (VisualCI's MCP: `list_builds`
-    with `waiting_for_review`, or `whoami`) and review them: the `VisualCI` check stays pending until then, and waiting
-    on it let the lock run out (5 Dec 2026, #278). Changes your PR didn't make (main's, inherited) are reviewed after
-    a `--release`, outside the lock.
-  - Don't merge any other way: no bare `fleetlayer lease acquire` (a lock that expires unreleased pages Fleetlayer for
-    30 minutes; 4 and 5 Dec 2026) and no `gh pr merge --delete-branch`. The repository deletes a merged branch itself,
-    and GitHub then moves a PR stacked on it onto `main`; a branch the client deletes closes that PR instead (5 Dec
-    2026, #259 closed when #257 merged).
+- **Merge through the merge queue: `gh pr merge <pr> --auto --squash`**, once CI is green, the PR's VisualCI builds
+  are reviewed and another agent has reviewed the code (Nathan, 8 Dec 2026: one PR at a time under a lock was too
+  slow). The queue, a ruleset on `main`, tests groups of up to 20 queued PRs together on a
+  `gh-readonly-queue/main/pr-N-…` branch and merges each group whose newest entry is green. A PR needn't be up to date
+  with `main` to join it. What it can't do for you:
+  - A group's VisualCI build carries the approvals its PRs' builds made (`domain::merge_queue`), so only a change no
+    queued PR approved as it is (two that change the same screenshot) waits for review, and it holds the queue: review
+    it at once (VisualCI's MCP: `list_builds` with `waiting_for_review`, or `whoami`).
+  - A PR that conflicts with the group, or fails in it, leaves the queue: rebase or fix it, push, and queue it again.
+    Pushing to a queued PR's branch takes it out of the queue too.
+  - No `gh pr merge --delete-branch`. The repository deletes a merged branch itself, and GitHub then moves a PR
+    stacked on it onto `main`; a branch the client deletes closes that PR instead (5 Dec 2026, #259 closed when #257
+    merged). `scripts/agents/merge-pr.sh` (one merge at a time under Fleetlayer's main-merge lock) came before the
+    queue: don't use it.
 - **Experiment on a local VisualCI, never on production.** Run replays, load tests and odd inputs (broken PDFs,
   huge builds, long MCP waits) against a VisualCI on docspring-dev or an agent box, not app.visualci.com. When
   production is the only way, tell the coordinator first and silence or annotate the alerts it will fire. (5 Dec 2026:
@@ -105,8 +103,8 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   account and its 5,000 API calls an hour, and on 4 Dec 2026 polling used them up and blocked every session's `gh`.
   No `gh run watch`, `gh pr checks --watch` or loop of `gh` calls, however slow. After a push, `fleetlayer subscribe ci
   --commit` in the checkout brings each workflow's result as a message, ends by itself, and says so if nothing came
-  within 45 minutes. merge-pr.sh subscribes to the branch's check runs itself. Don't act on VisualCI's check suite
-  completing: it can arrive before the last build's check has posted.
+  within 45 minutes. Don't act on VisualCI's check suite completing: it can arrive before the last build's check has
+  posted.
 - A change people using VisualCI can see (a feature, a fix they'd notice, a CLI release, a setting, a price) gets a
   changelog entry in the same PR: its own file in `frontend/content/changelog/`, which
   `node scripts/changelog-entry.mjs <slug> "<text>"` (in `frontend`) names with New Zealand's date and time. The build
@@ -208,7 +206,7 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   key in the secret `RENOVATE_APP_PRIVATE_KEY` and in 1Password `docspring-renovate-app-private-key` (nathans-ai-agents). The app is
   installed only on repos that use it; another DocSpring repo opts in by being added to the installation and copying
   the workflow. Updates wait 7 days after release, and routine PRs open on Tuesday mornings (Auckland). Nothing
-  automerges: merge a Renovate PR like any other (CI, the VisualCI review, the main-merge lease). The app's base
+  automerges: merge a Renovate PR like any other (CI, the VisualCI review, the merge queue). The app's base
   images update through their `FROM` digests (a rolling tag's new digest has no release date, so it skips the 7-day
   wait). The renderer's are bumped by hand with `DEBIAN_SNAPSHOT` (above), and so is the Rust toolchain:
   rust-toolchain.toml, the rust `FROM`s, the rust line in .github/mirror.txt and ci.yml's rust container, which
