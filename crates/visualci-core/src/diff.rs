@@ -317,6 +317,8 @@ fn diff_rows<B: Pixels, H: Pixels>(
     // The changed tiles in the rows both images have, for the regions (the fingerprint takes them all).
     let shared_height = base.height().min(head.height());
     let mut shared = tiles.clone();
+    // Whether the strip only one image has changed where no mask covers it, for its box.
+    let mut strip_changed = false;
     let mut mask = vec![false; width as usize];
     let mut row = vec![0u8; width as usize * 4];
     let mut changed_pixels = 0u64;
@@ -366,6 +368,7 @@ fn diff_rows<B: Pixels, H: Pixels>(
                 let tile = ((y / TILE) * tw + x / TILE) as usize;
                 tiles[tile] = true;
                 shared[tile] |= y < shared_height;
+                strip_changed |= y >= shared_height;
                 changed_pixels += 1;
                 Rgba([255, 0, 0, 255])
             } else if is_aa {
@@ -383,7 +386,8 @@ fn diff_rows<B: Pixels, H: Pixels>(
     let (regions, fingerprint) = if changed_pixels == 0 {
         (Vec::new(), None)
     } else {
-        let regions = resized_regions(&shared, ((base.width(), base.height()), (head.width(), head.height())));
+        let regions =
+            resized_regions(&shared, ((base.width(), base.height()), (head.width(), head.height())), strip_changed);
         (regions, Some(tile_fingerprint(&tiles, width, height)))
     };
 

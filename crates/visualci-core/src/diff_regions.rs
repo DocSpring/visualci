@@ -4,14 +4,18 @@ use super::{MAX_REGIONS, Region, TILE};
 
 /// The regions of a diff from its changed tiles in the rows both images have. A width change has none: the page was
 /// laid out again. A height change has those rows' regions plus one box over the strip only one image has, first so
-/// it's never cut by [`MAX_REGIONS`].
-pub(super) fn resized_regions(shared: &[bool], (base, head): ((u32, u32), (u32, u32))) -> Vec<Region> {
+/// it's never cut by [`MAX_REGIONS`], when the strip changed where no mask covers it.
+pub(super) fn resized_regions(
+    shared: &[bool],
+    (base, head): ((u32, u32), (u32, u32)),
+    strip_changed: bool,
+) -> Vec<Region> {
     if base.0 != head.0 {
         return Vec::new();
     }
     let (width, shared_height, height) = (base.0, base.1.min(head.1), base.1.max(head.1));
     let mut out = regions(shared, width, shared_height);
-    if height > shared_height {
+    if height > shared_height && strip_changed {
         out.truncate(MAX_REGIONS - 1);
         out.insert(0, Region { x: 0, y: shared_height, width, height: height - shared_height });
     }

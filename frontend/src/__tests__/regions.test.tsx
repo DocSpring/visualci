@@ -55,6 +55,17 @@ describe('changed regions on a page whose size changed', () => {
     }
   })
 
+  it('a masked strip has no box', () => {
+    const masked = {
+      ...page,
+      base_size: [2000, 368],
+      head_size: [2000, 372],
+      diff: { ...diff, width: 2000, height: 372, regions: [{ x: 496, y: 224, width: 176, height: 32 }] },
+    } as unknown as PageRow
+    const { container } = render(<Regions page={masked} style="boxes" size={[2000, 372]} />)
+    expect(container.querySelectorAll('.regions-boxes .region')).toHaveLength(1)
+  })
+
   it('a page that kept its size still has its boxes', () => {
     const kept = { ...page, diff: { ...diff, size_changed: false, regions: [diff.regions[1]] } } as PageRow
     const { container } = render(<Regions page={kept} style="boxes" size={[1190, 1637]} />)

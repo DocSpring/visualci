@@ -81,7 +81,8 @@ pub fn diff_masked(
         let tiles = tile_map(&changed, width, height);
         let shared_height = base.height().min(head.height());
         let shared = tile_map(&changed[..(shared_height * width) as usize], width, shared_height);
-        let regions = resized_regions(&shared, (base.dimensions(), head.dimensions()));
+        let strip_changed = changed[(shared_height * width) as usize..].iter().any(|&c| c);
+        let regions = resized_regions(&shared, (base.dimensions(), head.dimensions()), strip_changed);
         (regions, Some(tile_fingerprint(&tiles, width, height)))
     };
 

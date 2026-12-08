@@ -645,7 +645,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
           <span className="diff-stats mono muted">
             {d.size_changed ? (
               // The size is the change: a page laid out again has no pixel count worth reading.
-              p.base_size && p.head_size && <span>{sizeChange(p.base_size, p.head_size)}</span>
+              <span>{p.base_size && p.head_size ? sizeChange(p.base_size, p.head_size) : 'size changed'}</span>
             ) : (
               <>
                 <span>

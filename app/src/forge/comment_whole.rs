@@ -20,8 +20,8 @@ const BORDER: [u8; 3] = [128, 128, 128];
 /// A small image (a component's screenshot) is enlarged at most this much.
 const MAX_ZOOM: f64 = 4.0;
 
-/// The before and after side by side, when the page's largest group of changes covers over [`WHOLE_SHARE`] of it
-/// and isn't content that moved ([`moved`]): together [`BOXED_WIDTH`] wide at most, each at most [`BOXED_MAX_HEIGHT`]
+/// The before and after side by side, when the page's width changed or its largest group of changes covers over
+/// [`WHOLE_SHARE`] of it and isn't content that moved ([`moved`]): together [`BOXED_WIDTH`] wide at most, each at most [`BOXED_MAX_HEIGHT`]
 /// tall, never enlarged more than [`MAX_ZOOM`]. `None` for any other change, and when either image is missing, won't
 /// decode within the budget, or is too tall to be more than a sliver at that size: the boxed page shows those.
 #[must_use]
@@ -30,10 +30,13 @@ pub fn render(base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> O
     let ((bw, bh), b_bytes) = whole_decode(base)?;
     let ((hw, hh), h_bytes) = whole_decode(head)?;
     let (w, h) = (bw.max(hw), bh.max(hh));
-    let group = clusters(regions, CLUSTER_GAP).into_iter().next()?;
-    let area = u64::from(group.width) * u64::from(group.height);
-    if moved(&group, w, h) || (area as f64) <= WHOLE_SHARE * (u64::from(w) * u64::from(h)) as f64 {
-        return None;
+    // A page whose width changed was laid out again (Letter to A4): it's whole, and its diff has no regions.
+    if bw == hw {
+        let group = clusters(regions, CLUSTER_GAP).into_iter().next()?;
+        let area = u64::from(group.width) * u64::from(group.height);
+        if moved(&group, w, h) || (area as f64) <= WHOLE_SHARE * (u64::from(w) * u64::from(h)) as f64 {
+            return None;
+        }
     }
     if b_bytes > MAX_WHOLE_BYTES || h_bytes > MAX_WHOLE_BYTES {
         return None;

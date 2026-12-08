@@ -140,8 +140,10 @@ export function PageImages({
       </div>
     )
   }
-  const base = p.base_url ? (
-    <Shot size={baseSize} scale={scale} canvas={pair}>
+  // Each side's image; `on` is the canvas the two share side by side, so they show at one scale there.
+  const base = (on?: Size) =>
+    p.base_url ? (
+    <Shot size={baseSize} scale={scale} canvas={on}>
       <PresignedImg src={p.base_url} draggable={false} alt={`${name}, ${old.toLowerCase()}${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('base')} />
       <Overlays page={p} style={highlight} size={baseSize} />
       <Pins page={p.position} side="base" size={p.base_size} />
@@ -149,8 +151,9 @@ export function PageImages({
   ) : (
     <Missing text={kind === 'image' ? 'Not in the base build.' : 'No page here in the base build: this page was inserted.'} />
   )
-  const head = p.head_url ? (
-    <Shot size={headSize} scale={scale} canvas={pair}>
+  const head = (on?: Size) =>
+    p.head_url ? (
+    <Shot size={headSize} scale={scale} canvas={on}>
       <PresignedImg src={p.head_url} draggable={false} alt={`${name}, this build${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('head')} />
       <Overlays page={p} style={highlight} size={headSize} />
       <Pins page={p.position} side="head" size={p.head_size} />
@@ -165,18 +168,18 @@ export function PageImages({
   )
 
   // A page whose PDF changed but draws the same pixels: its pill says so ("text changed", "same pixels")
-  if (p.op === 'unchanged') return one(headSize, <Frame label={pdfChanged ? '' : 'No changes'}>{head}</Frame>)
+  if (p.op === 'unchanged') return one(headSize, <Frame label={pdfChanged ? '' : 'No changes'}>{head()}</Frame>)
 
   // One version: the baseline as it was for this build, or this build's. An added page has no baseline and a removed
   // one no new version, so they show the side they have.
   if ((mode === 'base' && p.base_url) || (mode === 'head' && !p.head_url && p.base_url)) {
-    return one(baseSize, <Frame label={old === 'Baseline' ? 'Baseline at that time' : old}>{base}</Frame>)
+    return one(baseSize, <Frame label={old === 'Baseline' ? 'Baseline at that time' : old}>{base()}</Frame>)
   }
   if ((mode === 'head' && p.head_url) || (mode === 'base' && !p.base_url && p.head_url)) {
     return one(
       headSize,
       <Frame label="This build" tone="accent">
-        {head}
+        {head()}
       </Frame>,
     )
   }
@@ -213,10 +216,10 @@ export function PageImages({
     // A page only one side has (inserted or removed): the empty side takes the other's width, so the pair stays centred.
     <div className="frames" style={columns([width(baseSize, pair) ?? width(headSize), width(headSize, pair) ?? width(baseSize)])}>
       <Frame label={old} tone={p.op === 'removed' ? 'removed' : undefined}>
-        {base}
+        {base(pair)}
       </Frame>
       <Frame label={p.op === 'inserted' ? 'This build, inserted' : 'This build'} tone={p.op === 'inserted' ? 'added' : 'accent'}>
-        {head}
+        {head(pair)}
       </Frame>
     </div>
   )

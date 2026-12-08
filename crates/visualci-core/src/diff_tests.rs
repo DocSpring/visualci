@@ -336,6 +336,25 @@ fn a_page_that_only_grew_taller_boxes_the_change_and_the_strip_apart() {
 }
 
 #[test]
+fn a_masked_strip_has_no_box() {
+    // A rule masks the bottom band where the screenshot grew: the change above it is boxed, the hatched strip isn't.
+    let mut h = white(800, 1200);
+    for x in 400..408 {
+        for y in 352..360 {
+            h.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+        }
+    }
+    let band = [Region { x: 0, y: 1000, width: 800, height: 200 }];
+    let (r, _) = diff_masked(&white(800, 1000), &h, DiffOptions::EXACT, &band);
+    assert_eq!(r.regions, vec![Region { x: 400, y: 352, width: 16, height: 16 }]);
+    assert_eq!(r.masked_pixels, 800 * 200);
+    // Half the strip masked: the box still covers the whole strip.
+    let half = [Region { x: 0, y: 1000, width: 400, height: 200 }];
+    let (r, _) = diff_masked(&white(800, 1000), &h, DiffOptions::EXACT, &half);
+    assert_eq!(r.regions[0], Region { x: 0, y: 1000, width: 800, height: 200 });
+}
+
+#[test]
 fn same_change_same_fingerprint() {
     let base = white(64, 64);
     let mut a = base.clone();
