@@ -173,6 +173,27 @@ async fn an_empty_rerun_shows_the_result_of_the_build_that_covers_its_commit(app
     Ok(())
 }
 
+/// An empty rerun sent a looser visualci.yml than the build that covers its commit doesn't follow it: that build's
+/// approval says nothing about those settings (sc-11034).
+#[laravel::test]
+async fn an_empty_rerun_with_another_visualci_yml_doesnt_follow_the_build_of_its_commit(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let pdf = |nonce| Run { name: "pdf", commit: "c1", branch: "main", nonce };
+    let first = run(&app, &token, &pdf("workflow-1-pdf"), &[("invoice.png", RED)]).await;
+    assert_eq!(first["passed"], true, "{first}");
+    let loose = json!({ "config": { "ignore": [
+        { "snapshots": "**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] }
+    ] } });
+    let id = send_with(&app, &token, &pdf("workflow-2-pdf"), &[], loose).await;
+    let rerun = finalize(&app, &token, &id, false).await;
+    assert_eq!(build(2).await?.covered_by_build_id, None, "it doesn't follow #1: {rerun}");
+    assert_eq!(rerun["passed"], false, "#1's result doesn't pass it: {rerun}");
+    Ok(())
+}
+
 #[laravel::test]
 async fn an_empty_rerun_waits_for_the_review_of_the_build_that_covers_it(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;

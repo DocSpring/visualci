@@ -132,9 +132,10 @@ async fn sent(build_id: i64) -> laravel::Result<i64> {
 }
 
 /// The earlier build this empty CI build would follow: the newest earlier CI build of the same project, suite,
-/// environment, commit and branch that was finalized (processing or completed), wasn't empty itself, and follows no
-/// build itself. The branch counts: the same commit on another branch compares with other baselines and has its own
-/// review rules, so its result isn't this build's.
+/// environment, commit, branch and visualci.yml that was finalized (processing or completed), wasn't empty itself, and
+/// follows no build itself. The branch counts: the same commit on another branch compares with other baselines and has
+/// its own review rules, so its result isn't this build's. So does the visualci.yml: one that hides more would pass
+/// unreviewed under the earlier build's approval (sc-11034).
 ///
 /// # Errors
 /// On a database error.
@@ -155,6 +156,7 @@ pub async fn covering(build: &Build) -> laravel::Result<Option<Build>> {
            AND commit_sha = {sha} AND branch = {branch} AND mode = 'ci' AND id < {id} \
            AND covered_by_build_id IS NULL AND state IN ('processing', 'completed') \
            AND error IS DISTINCT FROM {EMPTY_BUILD} \
+           AND config IS NOT DISTINCT FROM (SELECT config FROM builds WHERE id = {id}) \
          ORDER BY id DESC LIMIT 1"
     )
     .select_as()
@@ -278,6 +280,10 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     }
     let Some(earlier) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
     let earlier = Box::pin(superseder(earlier)).await?;
+    // Another visualci.yml is compared as usual, so a looser one gets its own item to review (sc-11034)
+    if earlier.config != build.config {
+        return Ok(None);
+    }
     let unsettled = match earlier.state.as_str() {
         "completed" => {
             earlier.conclusion.as_deref() == Some("failed")
