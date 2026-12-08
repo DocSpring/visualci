@@ -1,8 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useStaffSignups } from '../api/hooks'
 import { QueryState } from '../components/QueryState'
-import { Empty } from '../components/ui'
-import { fullDate, timeAgo } from '../lib/format'
+import { Ago, Empty } from '../components/ui'
 import type { Waitlist } from '../api/types'
 
 /** Staff only: the newest sign-ups and how each heard about VisualCI, then the waitlist. */
@@ -43,8 +42,8 @@ export function StaffPage() {
                     <span className="muted">{u.login ? `@${u.login}` : u.email}</span>
                   </td>
                   <td>{u.heard_about ?? <span className="muted">—</span>}</td>
-                  <td className="num muted" title={fullDate(u.created_at)}>
-                    {timeAgo(u.created_at)}
+                  <td className="num muted">
+                    <Ago at={u.created_at} />
                   </td>
                 </tr>
               ))}
@@ -96,13 +95,13 @@ function WaitlistSection({ waitlist }: { waitlist: Waitlist }) {
                   <td>{w.source}</td>
                   <td>
                     {w.signed_up_at ? (
-                      <span title={fullDate(w.signed_up_at)}>{timeAgo(w.signed_up_at)}</span>
+                      <Ago at={w.signed_up_at} />
                     ) : (
                       <span className="muted">Waiting</span>
                     )}
                   </td>
-                  <td className="num muted" title={fullDate(w.created_at)}>
-                    {timeAgo(w.created_at)}
+                  <td className="num muted">
+                    <Ago at={w.created_at} />
                   </td>
                 </tr>
               ))}

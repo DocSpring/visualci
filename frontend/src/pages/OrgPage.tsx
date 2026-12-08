@@ -7,8 +7,9 @@ import { HeardAboutCard } from '../components/HeardAboutCard'
 import { GitlabInstances } from '../components/GitlabInstances'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { QueryState } from '../components/QueryState'
-import { BuildResult, Button, Empty, StatCounts } from '../components/ui'
-import { n, timeAgo } from '../lib/format'
+import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
+import { n } from '../lib/format'
+import { Tooltip } from '../components/Tooltip'
 
 const route = getRouteApi('/_app/$org')
 
@@ -36,13 +37,15 @@ export function OrgPage() {
             <span className="mono">{o.slug}</span> · your role: {o.role}
           </p>
         </div>
-        <Link to="/$org/billing" params={{ org }} className="balance-chip" title="Plan, usage and billing">
+        <Tooltip content="Your plan, usage and billing." side="bottom">
+        <Link to="/$org/billing" params={{ org }} className="balance-chip">
           <span className="muted">{o.usage.plan.name}</span>
           <span className="mono balance-chip-num">
             {n(o.usage.credits_this_month)} / {n(o.usage.included_credits)}
           </span>
           <span className="muted">credits this month</span>
         </Link>
+        </Tooltip>
       </div>
 
       {showSetup && (
@@ -76,10 +79,12 @@ export function OrgPage() {
               </Button>
             )}
             {/* On a phone the label is hidden and the gear stays: still named "Settings" for screen readers */}
-            <Link to="/$org/settings" params={{ org }} className="btn btn-sm btn-ghost settings-btn" title="Settings">
-              <GearSixIcon size={14} weight="bold" aria-hidden />
-              <span className="settings-btn-label">Settings</span>
-            </Link>
+            <Tooltip content="The organization's settings: members, defaults and connected accounts.">
+              <Link to="/$org/settings" params={{ org }} className="btn btn-sm btn-ghost settings-btn">
+                <GearSixIcon size={14} weight="bold" aria-hidden />
+                <span className="settings-btn-label">Settings</span>
+              </Link>
+            </Tooltip>
           </div>
         </div>
 
@@ -176,8 +181,8 @@ export function OrgPage() {
                           <td className="hide-sm">
                             <StatCounts stats={b.stats} limit={2} />
                           </td>
-                          <td className="num muted" title={b.created_at}>
-                            {timeAgo(b.created_at)}
+                          <td className="num muted">
+                            <Ago at={b.created_at} />
                           </td>
                         </>
                       ) : (

@@ -9,6 +9,7 @@ import { ApiError } from './api/client'
 import { keys } from './api/hooks'
 import { makeRouter } from './router'
 import { rootErrorHandlers, startErrorReporting } from './lib/errors'
+import { TooltipProvider } from './components/Tooltip'
 
 startErrorReporting()
 
@@ -38,7 +39,9 @@ const router = makeRouter(queryClient)
 ReactDOM.createRoot(root, rootErrorHandlers).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <TooltipProvider>
+        <RouterProvider router={router} />
+      </TooltipProvider>
     </QueryClientProvider>
   </React.StrictMode>,
 )

@@ -8,10 +8,11 @@ import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
 import { ProjectCiSetup } from '../components/SetupChecklist'
-import { BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
+import { Ago, BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
-import { fullDate, shortSha, timeAgo } from '../lib/format'
+import { shortSha, timeAgo } from '../lib/format'
 import { apiUrl } from '../lib/hosts'
+import { Tooltip } from '../components/Tooltip'
 
 export type ProjectTab = 'settings' | 'tokens'
 
@@ -113,9 +114,11 @@ function PublicList({ gallery }: { gallery: PublicGallery }) {
           {gallery.versions.map((v, i) => (
             <span key={v.key}>
               {i > 0 && ', '}
-              <a className="mono" href={v.manifest} target="_blank" rel="noreferrer" title={`${v.commit.slice(0, 12)}, ${v.released_at.slice(0, 10)}`}>
-                {v.label}
-              </a>
+              <Tooltip content={`The manifest of version ${v.label}: commit ${v.commit.slice(0, 12)}, released ${v.released_at.slice(0, 10)}.`}>
+                <a className="mono" href={v.manifest} target="_blank" rel="noreferrer">
+                  {v.label}
+                </a>
+              </Tooltip>
             </span>
           ))}
         </p>
@@ -218,7 +221,7 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
                   )}
                   <span className="mono muted sha">{shortSha(b.commit_sha)}</span>
                   {b.mode === 'local' && (
-                    <Pill tone="accent" title="Run from a laptop. Approving its changes sets the baselines for its branch.">
+                    <Pill tone="accent" hint="Run from a laptop, not CI. Approving its changes sets the baselines for its branch.">
                       local
                     </Pill>
                   )}
@@ -230,8 +233,8 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
               <td className="hide-sm">
                 <StatCounts stats={b.stats} limit={3} />
               </td>
-              <td className="num muted nowrap" title={fullDate(b.created_at)}>
-                {timeAgo(b.created_at)}
+              <td className="num muted nowrap">
+                <Ago at={b.created_at} />
               </td>
             </tr>
           ))}
@@ -995,8 +998,8 @@ function Tokens({ org, project, data, canEdit }: { org: string; project: string;
                     <td>{t.name}</td>
                     <td className="mono muted">{t.prefix}…</td>
                     <td className="hide-sm muted">{timeAgo(t.last_used_at)}</td>
-                    <td className="hide-sm muted" title={fullDate(t.created_at)}>
-                      {timeAgo(t.created_at)}
+                    <td className="hide-sm muted">
+                      <Ago at={t.created_at} />
                     </td>
                     <td className="num">
                       {!canEdit ? null : confirming === t.id ? (

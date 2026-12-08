@@ -174,7 +174,7 @@ function Line({ line: l, plain }: { line: TextLine; plain: boolean }) {
 
 function Fold({ count, onClick }: { count: number; onClick: () => void }) {
   return (
-    <button type="button" className="td-fold mono" onClick={onClick} title="Show every line">
+    <button type="button" className="td-fold mono" onClick={onClick}>
       ⋯ {plural(count, 'unchanged line')}
     </button>
   )

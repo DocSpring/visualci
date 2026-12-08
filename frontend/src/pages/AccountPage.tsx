@@ -15,8 +15,8 @@ import { errorMessage } from '../api/client'
 import type { Notifications, Token } from '../api/types'
 import { LinkForgeButton } from '../components/LinkForgeButton'
 import { QueryState } from '../components/QueryState'
-import { Button, CodeBlock, CopyButton, Help, Pill } from '../components/ui'
-import { fullDate, timeAgo } from '../lib/format'
+import { Ago, Button, CodeBlock, CopyButton, Help, Pill } from '../components/ui'
+import { timeAgo } from '../lib/format'
 import { mcpUrl } from '../lib/hosts'
 
 
@@ -193,8 +193,8 @@ function TokenTable({ tokens }: { tokens: Token[] }) {
               <td>{t.name}</td>
               <td className="mono muted">{t.prefix}…</td>
               <td className="hide-sm muted">{timeAgo(t.last_used_at)}</td>
-              <td className="hide-sm muted" title={fullDate(t.created_at)}>
-                {timeAgo(t.created_at)}
+              <td className="hide-sm muted">
+                <Ago at={t.created_at} />
               </td>
               <td className="num">
                 {confirming === t.id ? (
@@ -257,8 +257,8 @@ function ConnectedApps() {
                 {a.name} {a.verified && <Pill tone="added">Verified</Pill>}
               </td>
               <td className="hide-sm muted">{timeAgo(a.last_used_at)}</td>
-              <td className="hide-sm muted" title={fullDate(a.connected_at)}>
-                {timeAgo(a.connected_at)}
+              <td className="hide-sm muted">
+                <Ago at={a.connected_at} />
               </td>
               <td className="num">
                 {confirming === a.client_id ? (

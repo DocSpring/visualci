@@ -1,33 +1,15 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router'
-import { ChatTextIcon, CreditCardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
+import { ChatTextIcon, CreditCardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, PaperPlaneTiltIcon, SignOutIcon, UsersIcon } from '@phosphor-icons/react'
 import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
 import { errorMessage } from '../api/client'
-import { useTheme, type ThemePref } from '../lib/theme'
 import { Avatar, Button, ErrorBox, Spinner } from './ui'
 import { Logo } from './Logo'
 import { appUrl } from '../lib/hosts'
 import { isDemoPath } from '../lib/demo'
 import { SignIn } from './SignIn'
 import { Toaster } from './Toast'
-
-const nextTheme: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' }
-
-export function ThemeToggle() {
-  const [pref, setPref] = useTheme()
-  const Icon = pref === 'light' ? SunIcon : pref === 'dark' ? MoonIcon : MonitorIcon
-  return (
-    <button
-      type="button"
-      className="icon-btn"
-      onClick={() => setPref(nextTheme[pref])}
-      title={`Theme: ${pref}. Switch to ${nextTheme[pref]}`}
-      aria-label={`Theme: ${pref}. Switch to ${nextTheme[pref]}`}
-    >
-      <Icon size={17} />
-    </button>
-  )
-}
+import { ThemeToggle } from './ThemeToggle'
 
 /** The organization whose billing the menu's Billing link opens: the one on screen, else the last one visited, else
  * the first one this person administers. Only admins get the link (billing is theirs). */

@@ -16,17 +16,19 @@ import {
 } from '@phosphor-icons/react'
 import { useBuild } from '../api/build'
 import { type Download, useDownload, useProject, useReview } from '../api/hooks'
-import type { ApprovedElsewhere, BuildDetail, BuildGroups, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
+import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
-import { BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { Ago, BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
 import { toastError } from '../components/Toast'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
-import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
+import { n, plural, shortSha } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { byStructure, isEncrypted } from '../components/RenderWarning'
 import { EncryptedThumb, TextThumb, ThumbGrid } from '../components/Thumbs'
+import { Hint, Tooltip } from '../components/Tooltip'
+import { GroupsNotice } from '../components/GroupsNotice'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -100,6 +102,13 @@ export function BuildPage() {
   // Each snapshot's own buttons: hidden for someone the project's approver lists leave out (review_refused says why)
   const canReviewSnapshots = q.data.can_review !== false && !q.data.review_refused
   const configItems = q.data.snapshots.filter(isConfigItem)
+  const snapList = (items: SnapshotRow[]) => (
+    <ul className="snap-list">
+      {items.map((s) => (
+        <SnapshotItem key={s.id} org={org} project={project} build={build} s={s} onExpired={onExpired} review={review} send={send} canReview={canReviewSnapshots} />
+      ))}
+    </ul>
+  )
   // With a visualci.yml change to review, what its threshold or masks hide is listed apart from the unchanged.
   const allUnchanged = byState.get('unchanged') ?? []
   const hidden = configItems.length > 0 ? allUnchanged.filter((s) => s.hidden) : []
@@ -161,7 +170,7 @@ export function BuildPage() {
           </Link>
         </p>
       )}
-      {build.groups && build.groups.unchanged_groups > 0 && <GroupsNotice groups={build.groups} />}
+      {build.groups && build.groups.unchanged_groups > 0 && <GroupsNotice org={org} project={project} groups={build.groups} />}
       {build.summary && <p className="build-summary">{build.summary}</p>}
 
       <nav className="stat-strip" aria-label="Snapshots by state">
@@ -206,21 +215,7 @@ export function BuildPage() {
             Config change <span className="muted mono">{configItems.length}</span>
             <Help>This build&rsquo;s visualci.yml could hide changes the base build would show.</Help>
           </h2>
-          <ul className="snap-list">
-            {configItems.map((s) => (
-              <SnapshotItem
-                key={s.id}
-                org={org}
-                project={project}
-                build={build}
-                s={s}
-                onExpired={onExpired}
-                review={review}
-                send={send}
-                canReview={canReviewSnapshots}
-              />
-            ))}
-          </ul>
+          {snapList(configItems)}
         </section>
       )}
 
@@ -256,32 +251,19 @@ export function BuildPage() {
                 </Button>
               )}
               {canReviewBuild && g.state === 'changed' && list.filter((s) => s.matches && !s.review).length > 1 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  loading={review.isPending && review.variables?.only === 'matching'}
-                  onClick={() => send({ action: 'approve', only: 'matching' })}
-                  title="Changes made only of changes merged pull requests approved"
-                >
-                  <CheckIcon size={14} weight="bold" /> Approve all matching
-                </Button>
+                <Tooltip content="Approve every snapshot whose change is made only of changes already approved in pull requests that have merged.">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={review.isPending && review.variables?.only === 'matching'}
+                    onClick={() => send({ action: 'approve', only: 'matching' })}
+                  >
+                    <CheckIcon size={14} weight="bold" /> Approve all matching
+                  </Button>
+                </Tooltip>
               )}
             </div>
-            <ul className="snap-list">
-              {list.map((s) => (
-                <SnapshotItem
-                  key={s.id}
-                  org={org}
-                  project={project}
-                  build={build}
-                  s={s}
-                  onExpired={onExpired}
-                  review={review}
-                  send={send}
-                  canReview={canReviewSnapshots}
-                />
-              ))}
-            </ul>
+            {snapList(list)}
           </section>
         )
       })}
@@ -323,24 +305,27 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
   const download = useDownload(org, project, number, (d) => setProgress(d.progress ?? null))
   const preparing = progress?.total ? `Preparing… ${n(progress.files)} of ${n(progress.total)}` : 'Preparing…'
   return (
-    <Button
-      size="sm"
-      variant="ghost"
-      loading={download.isPending}
-      title={`Base, head and diff images of the ${plural(count, 'changed snapshot')}, with a manifest.json, as one .tar.zst`}
-      onClick={() => {
-        setProgress(null)
-        download.mutate(undefined, {
-          onSuccess: (d) => {
-            if (d.url) window.location.assign(d.url)
-          },
-          // A toast, so the button stays where it is.
-          onError: (e) => toastError(errorMessage(e)),
-        })
-      }}
+    <Tooltip
+      content={`Download the baseline, new and diff images of the ${plural(count, 'changed snapshot')}, with a manifest.json, as one .tar.zst file.`}
     >
-      <DownloadSimpleIcon size={14} weight="bold" /> {download.isPending ? preparing : 'Download images'}
-    </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        loading={download.isPending}
+        onClick={() => {
+          setProgress(null)
+          download.mutate(undefined, {
+            onSuccess: (d) => {
+              if (d.url) window.location.assign(d.url)
+            },
+            // A toast, so the button stays where it is.
+            onError: (e) => toastError(errorMessage(e)),
+          })
+        }}
+      >
+        <DownloadSimpleIcon size={14} weight="bold" /> {download.isPending ? preparing : 'Download images'}
+      </Button>
+    </Tooltip>
   )
 }
 
@@ -356,8 +341,8 @@ function Reviews({ reviews }: { reviews: BuildReview[] }) {
           <li key={i}>
             <strong>{actionLabel[r.action] ?? r.action}</strong>
             <span className="muted">by {r.by}</span>
-            <span className="muted" title={fullDate(r.created_at)}>
-              {timeAgo(r.created_at)}
+            <span className="muted">
+              <Ago at={r.created_at} />
             </span>
             {r.note && <q className="review-note">{r.note}</q>}
           </li>
@@ -377,14 +362,11 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
       {build.pr_number != null && (
         <span className="meta-item">
           <GitPullRequestIcon size={15} aria-hidden />
-          <Link
-            to="/$org/$project/pulls/$number"
-            params={{ org, project, number: build.pr_number }}
-            className="mono"
-            title="Everything this pull request changes, across all its builds"
-          >
-            #{build.pr_number}
-          </Link>
+          <Tooltip content="Everything this pull request changes, across all its builds.">
+            <Link to="/$org/$project/pulls/$number" params={{ org, project, number: build.pr_number }} className="mono">
+              #{build.pr_number}
+            </Link>
+          </Tooltip>
           {repo && (
             <a href={repo.pr(build.pr_number)} target="_blank" rel="noreferrer" className="muted">
               on {repo.label}
@@ -421,8 +403,9 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
           <span className="muted">no base build</span>
         )}
       </span>
-      <span className="meta-item muted" title={environmentTitle(build)}>
-        {build.mode === 'local' && <Pill tone="accent">Local</Pill>} {environmentLabel(build.environment)}
+      <span className="meta-item muted">
+        {build.mode === 'local' && <Pill tone="accent">Local</Pill>}{' '}
+        <Hint content={environmentTitle(build)}>{environmentLabel(build.environment)}</Hint>
         {build.environment_info?.dirty ? ' · uncommitted changes' : ''}
         {build.mode === 'local' && (
           <Help>
@@ -431,8 +414,8 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
           </Help>
         )}
       </span>
-      <span className="meta-item muted" title={fullDate(build.created_at)}>
-        {timeAgo(build.created_at)}
+      <span className="meta-item muted">
+        <Ago at={build.created_at} />
       </span>
       <span className="meta-item muted">
         {build.ci_mode} mode{build.config && ', from visualci.yml'}
@@ -548,17 +531,20 @@ function SnapshotItem({
       </Link>
       <span className="snap-side">
         {s.warning && (
-          <Pill tone="neutral" title={s.warning}>
+          <Pill tone="neutral" hint={s.warning}>
             {isEncrypted(s.warning) ? 'encrypted' : 'drawn with a warning'}
           </Pill>
         )}
         {s.flaky && (
-          <Pill tone="neutral" title="Its content flipped back and forth over this branch's recent builds. It may differ from run to run (the time, an animation, a late font) rather than have really changed: check before approving.">
+          <Pill
+            tone="neutral"
+            hint="Its content flipped back and forth over this branch's recent builds. It may differ from run to run (the time, an animation, a late font) rather than have really changed: check before approving."
+          >
             flaky?
           </Pill>
         )}
         {s.same_as_build != null && (
-          <Pill tone="neutral" title="Its content is what this earlier build had: a revert, a flip whose baseline changed in between, or a branch behind the default branch. Check whether the change meant to undo something.">
+          <Pill tone="neutral" hint="Its content is what this earlier build had: a revert, a flip whose baseline changed in between, or a branch behind the default branch. Check whether the change meant to undo something.">
             Same as build #{s.same_as_build} (a revert?)
           </Pill>
         )}
@@ -566,28 +552,30 @@ function SnapshotItem({
         <ReviewPill review={s.review} />
         {canReview && reviewable(build, s) && (
           <span className="snap-review">
+            <Tooltip content="Approve: this change is intended, and its new image becomes the baseline.">
             <button
               type="button"
               className="icon-btn icon-btn-approve"
               aria-pressed={s.review === 'approved'}
-              title="Approve this snapshot"
               aria-label={`Approve ${s.name}`}
               disabled={busy}
               onClick={() => send({ action: 'approve', snapshot_ids: [s.id] })}
             >
               <CheckIcon size={16} weight="bold" />
             </button>
+            </Tooltip>
+            <Tooltip content="Reject: this change is a mistake, and the build fails its check.">
             <button
               type="button"
               className="icon-btn icon-btn-reject"
               aria-pressed={s.review === 'rejected'}
-              title="Reject this snapshot"
               aria-label={`Reject ${s.name}`}
               disabled={busy}
               onClick={() => send({ action: 'reject', snapshot_ids: [s.id] })}
             >
               <XIcon size={16} weight="bold" />
             </button>
+            </Tooltip>
           </span>
         )}
       </span>
@@ -598,47 +586,7 @@ function SnapshotItem({
 /** Where the build ran, for a tooltip: the CI job, or the user and machine. */
 function environmentTitle(build: BuildDetail) {
   const info = build.environment_info ?? {}
-  if (build.environment === 'ci') return info.job_url ? `CI job: ${info.job_url}` : 'CI'
-  return [info.user, info.machine].filter(Boolean).join(' on ') || build.environment
-}
-
-/** A large suite's groups: how many didn't change since the build they match, listed on demand. */
-function GroupsNotice({ groups }: { groups: BuildGroups }) {
-  const { org, project } = route.useParams()
-  const same = groups.same_as_build
-  const total = groups.unchanged_groups + groups.changed_groups.length
-  const since = same ? (
-    <Link to="/$org/$project/builds/$number" params={{ org, project, number: same }}>
-      #{same}
-    </Link>
-  ) : (
-    'the baseline'
-  )
-  return (
-    <div className="notice groups-notice">
-      <p>
-        {groups.manifest_matched ? (
-          <>Nothing changed since {since}.</>
-        ) : (
-          <>
-            {n(groups.unchanged_groups)} of {n(total)} groups unchanged since {since}.
-          </>
-        )}{' '}
-        <Help label="How large runs are compared">
-          A run of 500 or more snapshots is compared group by group first. A group that matches its baseline isn&rsquo;t
-          sent again, and costs 1 credit.
-        </Help>
-      </p>
-      {!groups.manifest_matched && (
-        <details>
-          <summary>Unchanged groups</summary>
-          <ul className="groups-list mono">
-            {groups.unchanged_group_keys.map((k) => (
-              <li key={k}>{k || '(top level)'}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
-  )
+  if (build.environment === 'ci') return info.job_url ? `Sent by the CI job ${info.job_url}` : 'Sent by a CI job.'
+  const who = [info.user, info.machine].filter(Boolean).join(' on ')
+  return who ? `Sent by ${who}, environment ${build.environment}.` : `Sent from the ${build.environment} environment.`
 }
