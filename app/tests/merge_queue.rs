@@ -112,7 +112,8 @@ async fn earlier_entries(app: Application) -> laravel::Result<()> {
 }
 
 /// A group that has merged is no part of the next one: main sits at its last commit, and the next group's walk back
-/// through parent commits stops there, so pull request 5's approval doesn't carry into pull request 7's entry.
+/// through parent commits stops there, so pull request 5's branch isn't one pull request 7's entry carries from (its
+/// approvals reached main when it merged).
 #[laravel::test]
 async fn a_merge_queue_build_stops_at_a_merged_group(app: Application) -> laravel::Result<()> {
     Box::pin(merged_group(app)).await
@@ -122,10 +123,12 @@ async fn merged_group(app: Application) -> laravel::Result<()> {
     let w = two_approved_prs(&app).await?;
     let files = [("web/home", RED), ("web/a", GREEN)];
     Box::pin(w.start(&app, "q1", &queue(5), None, &["m1", "m0"], &files, json!({}))).await;
+    let q2 = w.build(&app, "q2", &queue(6), &["q1", "m1", "m0"], &files).await;
+    let walked = app::domain::merge_queue::source_branches(&q2).await?;
+    assert!(walked.contains(&"feat-a".to_string()), "before the merge: {walked:?}");
     app::domain::baselines::record_merge(w.project.id, "feat-a", "main", "q1", Some("a1")).await?;
-    let q2 = w.build(&app, "q2", &queue(7), &["q1", "m1", "m0"], &files).await;
-    assert_eq!(snapshot(&q2, "web/a").await?.review, None, "pull request 5 merged in an earlier group");
-    assert_eq!(q2.review_state, "pending");
+    let walked = app::domain::merge_queue::source_branches(&q2).await?;
+    assert_eq!(walked, vec![queue(6), "feat-b".to_string()], "pull request 5 merged in an earlier group");
     Ok(())
 }
 
