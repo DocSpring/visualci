@@ -21,6 +21,7 @@ mod allowance_period;
 mod api_builds;
 mod app_shell;
 mod approvers;
+mod assets;
 mod auth;
 mod automatic_packs;
 mod baselines;

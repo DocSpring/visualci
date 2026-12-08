@@ -33,6 +33,13 @@ pub fn long_running(args: impl IntoIterator<Item = OsString>) -> bool {
     }
 }
 
+/// Whether these arguments start the web server (`serve`, or no command, as [`long_running`] reads them).
+pub fn serving(args: impl IntoIterator<Item = OsString>) -> bool {
+    let args: Vec<OsString> = args.into_iter().collect();
+    let command = args.iter().skip(1).find(|a| !global_option(a)).and_then(|a| a.to_str());
+    long_running(args.clone()) && !matches!(command, Some("queue:work" | "schedule:work"))
+}
+
 /// Laravel's global console options: `--verbose`, `--quiet`, `--no-interaction`, or short flags made of `v`, `q`
 /// and `n` (`-vv`). Laravel's own check isn't public.
 fn global_option(argument: &OsString) -> bool {
@@ -114,6 +121,11 @@ mod tests {
         assert!(!long_running(args(&["visualci-app", "-n", "migrate"])));
         assert!(!long_running(args(&["visualci-app", "--help"])));
         assert!(!long_running(args(&["visualci-app", "-V"])));
+        assert!(serving(args(&["visualci-app", "serve"])));
+        assert!(serving(args(&["visualci-app", "-v", "--port=8000"])));
+        assert!(!serving(args(&["visualci-app", "-v", "queue:work"])));
+        assert!(!serving(args(&["visualci-app", "schedule:work"])));
+        assert!(!serving(args(&["visualci-app", "migrate"])));
     }
 
     #[test]
