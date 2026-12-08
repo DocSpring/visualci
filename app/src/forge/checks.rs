@@ -46,7 +46,8 @@ pub fn check_state(build: &Build, project: &Project, superseded_by: Option<i32>)
 
 fn live_check_state(build: &Build, project: &Project, superseded_by: Option<i32>) -> (String, Option<String>, String) {
     let stats = stats(build);
-    let changes = stats.changes();
+    // "1 change", "2 changes" (sc-11291: the check said "1 changes waiting for review")
+    let changes = count(stats.changes(), "change", "changes");
     let done = |c: &str, t: String| ("completed".to_string(), Some(c.to_string()), t);
     match (build.state.as_str(), build.conclusion.as_deref(), build.review_state.as_str()) {
         // Nothing arrived for the project's receive timeout: GitHub's own `timed_out`, titled "Timed out: no uploads
@@ -62,24 +63,31 @@ fn live_check_state(build: &Build, project: &Project, superseded_by: Option<i32>
         }
         ("failed", _, _) | (_, Some("failed"), _) => {
             let n = stats.failed.max(1);
-            done("failure", format!("{n} {} failed", if n == 1 { "snapshot" } else { "snapshots" }))
+            done("failure", format!("{} failed", count(n, "snapshot", "snapshots")))
         }
-        ("completed", Some("unchanged"), _) => done("success", format!("{} snapshots unchanged", stats.total)),
-        ("completed", _, "approved" | "auto_approved") => done("success", format!("{changes} changes approved")),
-        ("completed", _, "rejected") => done("failure", format!("{changes} changes rejected")),
+        ("completed", Some("unchanged"), _) => {
+            done("success", format!("{} unchanged", count(stats.total, "snapshot", "snapshots")))
+        }
+        ("completed", _, "approved" | "auto_approved") => done("success", format!("{changes} approved")),
+        ("completed", _, "rejected") => done("failure", format!("{changes} rejected")),
         // A later build's review covered this one's changes
         ("completed", _, "superseded") => {
             done("neutral", superseded_by.map_or_else(|| "Superseded".to_string(), |n| format!("Superseded by #{n}")))
         }
         // Its pull request was closed without merging, or its branch deleted
         ("completed", _, "closed") => done("neutral", "Closed without review".to_string()),
-        ("completed", _, _) if build.mode == "local" => done("neutral", format!("{changes} changes (local run)")),
+        ("completed", _, _) if build.mode == "local" => done("neutral", format!("{changes} (local run)")),
         ("completed", _, _) if BuildSettings::shown(project, build).ci_mode() == "strict" => {
-            done("failure", format!("{changes} changes to review"))
+            done("failure", format!("{changes} to review"))
         }
-        ("completed", _, _) => ("in_progress".to_string(), None, format!("{changes} changes waiting for review")),
+        ("completed", _, _) => ("in_progress".to_string(), None, format!("{changes} waiting for review")),
         _ => ("in_progress".to_string(), None, "Processing".to_string()),
     }
+}
+
+/// "1 snapshot", "3 snapshots".
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// The whole check for a CI build: its state, the counts, who reviewed it, what changed, and how to review it. A build

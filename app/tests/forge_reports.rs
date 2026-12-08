@@ -237,7 +237,7 @@ async fn a_changed_build_gets_a_waiting_check_and_a_comment(_app: Application) -
     assert_eq!(check["head_sha"], "abc123");
     assert_eq!(check["status"], "in_progress");
     assert!(check.get("conclusion").is_none(), "no conclusion yet, so none sent (GitHub refuses null): {check}");
-    assert_eq!(check["output"]["title"], "1 changes waiting for review");
+    assert_eq!(check["output"]["title"], "1 change waiting for review");
     assert!(check["output"]["summary"].as_str().unwrap().contains("**To review:**"), "{check}");
     let comment = sent.iter().find(|r| r.url().ends_with("/issues/5/comments")).expect("a comment");
     let body: serde_json::Value = comment.json().unwrap();
@@ -374,6 +374,21 @@ async fn the_check_says_what_state_the_build_is_in(_app: Application) -> laravel
         state(&build, None),
         ("completed".into(), Some("failure".into()), "The organization is out of credits".into())
     );
+    Ok(())
+}
+
+/// One of a thing is "1 change", "1 snapshot", never "1 changes" (sc-11291, from a newcomer's first run).
+#[laravel::test]
+async fn the_check_counts_one_change_in_the_singular(_app: Application) -> laravel::Result<()> {
+    let mut build = linked_build(counts(1, 0)).await?;
+    let project = app::models::Project::find_or_fail(build.project_id).await?;
+    let title = |b: &Build| check_state(b, &project, None).2;
+    assert_eq!(title(&build), "1 change waiting for review");
+    build.review_state = "approved".into();
+    assert_eq!(title(&build), "1 change approved");
+    build.stats = counts(0, 1);
+    build.conclusion = Some("unchanged".into());
+    assert_eq!(title(&build), "1 snapshot unchanged");
     Ok(())
 }
 
