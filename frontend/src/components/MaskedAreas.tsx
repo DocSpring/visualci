@@ -17,6 +17,8 @@ export function MaskedAreas({ diff }: { diff: DiffResult | null }) {
           key={i}
           className="masked-area"
           aria-hidden={labels[i] ? undefined : true}
+          // A tap on the hint opens it and nothing else: the image under it zooms on a click.
+          onClick={labels[i] ? (e) => e.stopPropagation() : undefined}
           style={{
             left: `${(r.x / diff.width) * 100}%`,
             top: `${(r.y / diff.height) * 100}%`,
@@ -25,7 +27,15 @@ export function MaskedAreas({ diff }: { diff: DiffResult | null }) {
           }}
         >
           {labels[i] && (
-            <Hint content={labels[i]} label="Masked text" className="masked-area-hint">
+            <Hint
+              content={
+                <>
+                  Masked text: <code>{labels[i]}</code>
+                </>
+              }
+              label="Masked text"
+              className="masked-area-hint"
+            >
               {null}
             </Hint>
           )}

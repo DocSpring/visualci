@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MaskedAreas } from '../components/MaskedAreas'
 import type { DiffResult } from '../api/types'
 
@@ -62,7 +62,18 @@ describe('masked areas', () => {
     expect(areas[1].contains(button)).toBe(true)
     expect(screen.queryByRole('tooltip')).toBeNull()
     act(() => button.focus())
-    expect(screen.getByRole('tooltip').textContent).toBe('\\d{2}:\\d{2}')
+    expect(screen.getByRole('tooltip').textContent).toBe('Masked text: \\d{2}:\\d{2}')
+  })
+
+  it("keeps a click on a pattern's hint from reaching the image under it, which zooms on a click", () => {
+    const zoom = vi.fn()
+    const { container } = render(
+      <span onClick={zoom}>
+        <MaskedAreas diff={{ ...diff([{ x: 40, y: 20, width: 60, height: 12 }]), masked_labels: ['0x[0-9a-f]+'] }} />
+      </span>,
+    )
+    fireEvent.click(within(container).getByRole('button', { name: 'Masked text' }))
+    expect(zoom).not.toHaveBeenCalled()
   })
 
   it('draws nothing without masked areas or a diff', () => {
