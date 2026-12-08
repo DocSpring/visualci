@@ -132,6 +132,19 @@ or when a snapshot stored over an hour ago is still past where the job has got t
 `blobs.previews`. Where it has got to is in the cache (`blob-previews:2:below`, `blob-previews:2:above`); deleting both
 starts it again from the newest snapshot, which only rereads ranges that have previews already.
 
+## Project webhooks
+
+A project with a webhook (`webhook_url` and `webhook_secret` in its settings) gets its builds' events posted there:
+`build.waiting` and `build.completed` (`app/src/domain/project_webhooks.rs`). Each is a row in `webhook_deliveries`,
+sent by the `DeliverWebhooks` job (`app/src/jobs/project_webhooks.rs`) as soon as it's queued and every minute after,
+signed with the secret (HMAC-SHA256, `X-VisualCI-Signature-256`, as GitHub's), to the host's public address only, and
+tried five times (after 1, 5, 30 and 120 minutes) until the endpoint answers 2xx. The secret is encrypted with
+`APP_KEY`: a new key leaves every project's webhook unable to sign, so each project sets its secret again. The
+"VisualCI project webhooks" heartbeat (`VISUALCI_PROJECT_WEBHOOKS_HEARTBEAT_URL`) fails when a delivery has been due
+for half an hour without an attempt, so the job isn't running; a team's endpoint being down never fails it. Check the
+workers' logs and `SELECT id, project_id, event, attempts, last_error FROM webhook_deliveries WHERE state = 'pending'
+ORDER BY due_at`.
+
 ## Monitoring
 
 Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira infra) checks

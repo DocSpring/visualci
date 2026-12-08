@@ -40,6 +40,8 @@ pub mod page_exceptions;
 pub mod pages;
 pub mod processing;
 pub mod project_deletion;
+pub mod project_settings;
+pub mod project_webhooks;
 pub mod projects;
 pub mod renders;
 pub mod reruns;

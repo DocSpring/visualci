@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "webhook_secret": "a-secret-of-16-chars"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "setting a project's webhook needs a person (an admin of its organization, with a personal access token), not a project token",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

@@ -483,6 +483,13 @@ pub struct Heartbeats {
     /// The image previews' token.
     #[env("VISUALCI_BLOB_PREVIEWS_HEARTBEAT_TOKEN", secret)]
     pub blob_previews_token: Option<String>,
+    /// Projects' webhook deliveries (every minute; fails when a delivery has been due for half an hour without an
+    /// attempt, never because a team's endpoint is down).
+    #[env("VISUALCI_PROJECT_WEBHOOKS_HEARTBEAT_URL")]
+    pub project_webhooks_url: Option<String>,
+    /// The webhook deliveries' token.
+    #[env("VISUALCI_PROJECT_WEBHOOKS_HEARTBEAT_TOKEN", secret)]
+    pub project_webhooks_token: Option<String>,
 }
 
 /// The variables Laravel Rust reads itself. VisualCI keeps the framework's names for them.

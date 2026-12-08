@@ -1857,6 +1857,20 @@
               "boolean",
               "null"
             ]
+          },
+          "webhook_secret": {
+            "description": "The secret that signs each delivery (`X-VisualCI-Signature-256`, HMAC-SHA256 as GitHub's): at least 16\ncharacters, needed with a first `webhook_url`. Stored encrypted; never shown again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "webhook_url": {
+            "description": "Where VisualCI posts the project's build events (`build.waiting`, `build.completed`): an `https://` URL on a\npublic address. An empty string removes the webhook and its secret. A person's to set, never a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"

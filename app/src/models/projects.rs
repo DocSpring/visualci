@@ -37,6 +37,9 @@ pub struct Project {
     pub public: bool,
     pub forge_webhook_at: Option<Timestamp>,
     pub forge_token_enc: Option<String>,
+    /// Where the project's events are posted (`domain::project_webhooks`), and the secret that signs them, encrypted.
+    pub webhook_url: Option<String>,
+    pub webhook_secret_enc: Option<String>,
     #[default]
     pub repository_public: bool,
     pub repository_checked_at: Option<Timestamp>,

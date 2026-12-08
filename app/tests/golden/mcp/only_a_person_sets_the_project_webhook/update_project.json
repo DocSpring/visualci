@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "webhook_secret": "a-secret-of-16-chars",
+    "webhook_url": "https://hooks.example.com/visualci"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "setting a project's webhook needs a person (an admin of its organization, with a personal access token), not a project token",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

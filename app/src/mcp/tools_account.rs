@@ -337,6 +337,16 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let mut project = need!(Self::project(&rc, args.project.as_deref()));
+        // A project token sits in CI, often where a pull request's jobs can read it: with it, anyone could send the
+        // project's build events to their own server. The webhook is a person's to set, as an admin.
+        if (args.change.webhook_url.is_some() || args.change.webhook_secret.is_some())
+            && !matches!(principal_of(&rc), Some(Principal::User { .. }))
+        {
+            return Ok(tool_error(
+                "setting a project's webhook needs a person (an admin of its organization, with a personal access \
+                 token), not a project token",
+            ));
+        }
         if let Err(e) = Self::need_role(&rc, &project, Role::Admin, "change a project's settings").await? {
             return Ok(tool_error(e));
         }
