@@ -11,7 +11,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::baselines::{GREEN, RED, review_as, reviewer, world};
+use crate::baselines::{GREEN, RED, World, review_as, reviewer, world};
 
 const SECRET: &str = "a-secret-of-sixteen-plus";
 
@@ -79,6 +79,16 @@ async fn endpoint(status: Arc<Mutex<u16>>) -> (String, Arc<Mutex<Vec<Got>>>) {
     (url, got)
 }
 
+/// A world whose project posts to `url`, a reviewer, and a pull request's build waiting for review over main's.
+async fn hooked(app: &Application, url: &str) -> laravel::Result<(World, app::models::User, app::models::Build)> {
+    let w = world().await?;
+    projects::change_settings(w.project.clone(), None, change(Some(url), Some(SECRET))).await?.unwrap();
+    let ada = reviewer(&w).await?;
+    w.build(app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    let pr = w.build_into(app, "a1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    Ok((w, ada, pr))
+}
+
 fn change(url: Option<&str>, secret: Option<&str>) -> SettingsChange {
     SettingsChange {
         webhook_url: url.map(str::to_string),
@@ -128,13 +138,7 @@ async fn a_failed_build_and_a_return_to_an_earlier_state_are_sent_too(app: Appli
 }
 
 async fn returns(app: Application) -> laravel::Result<()> {
-    let w = world().await?;
-    projects::change_settings(w.project.clone(), None, change(Some("http://127.0.0.1:9/"), Some(SECRET)))
-        .await?
-        .unwrap();
-    let ada = reviewer(&w).await?;
-    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
-    let pr = w.build_into(&app, "a1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    let (w, ada, pr) = hooked(&app, "http://127.0.0.1:9/").await?;
     let pr_id = pr.id;
     let events = || async move {
         db::query!(
@@ -184,14 +188,9 @@ async fn a_builds_events_are_posted_signed_and_retried(app: Application) -> lara
 }
 
 async fn posted(app: Application) -> laravel::Result<()> {
-    let w = world().await?;
     let status = Arc::new(Mutex::new(200));
     let (url, got) = endpoint(status.clone()).await;
-    projects::change_settings(w.project.clone(), None, change(Some(&url), Some(SECRET))).await?.unwrap();
-    let ada = reviewer(&w).await?;
-
-    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
-    let pr = w.build_into(&app, "a1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    let (w, ada, pr) = hooked(&app, &url).await?;
     assert_eq!(pr.review_state, "pending");
     deliver().await?;
     let events: Vec<(String, String)> = {
