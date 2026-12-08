@@ -162,7 +162,7 @@ async fn steps(ids: &[i64]) -> laravel::Result<HashMap<i64, Step>> {
         let found = db::query!(
             "SELECT s.id, s.source_fingerprint, s.base_snapshot_id, s.state = 'unchanged' AND NOT EXISTS \
                (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id \
-                 AND p.state NOT IN ('unchanged', 'within_threshold', 'masked', 'variant')) AS same, \
+                 AND p.state NOT IN ('unchanged', 'within_threshold', 'masked', 'within_tolerance', 'variant')) AS same, \
                (SELECT COALESCE(jsonb_agg(jsonb_build_array(COALESCE(p.head_index, -1), COALESCE(p.head_image, ''))), \
                  '[]'::jsonb) FROM snapshot_pages p \
                  WHERE p.snapshot_id = s.id AND p.state = 'variant') AS variants \

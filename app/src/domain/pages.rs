@@ -276,3 +276,48 @@ async fn normalized_text(
     let rules = BuildSettings::shown(project, build).compiled_rules(snapshot);
     Ok(visualci_core::snapshot_text::normalize(format, &raw, &rules).text)
 }
+
+/// Of these snapshots, the unchanged ones with a page within tolerance (`max_changed`): baselines treat them as
+/// standing for their base.
+///
+/// # Errors
+/// On a database error.
+pub async fn within_tolerance(list: &[crate::models::Snapshot]) -> laravel::Result<std::collections::HashSet<i64>> {
+    let ids: Vec<i64> =
+        list.iter().filter(|s| s.state == "unchanged" && s.base_snapshot_id.is_some()).map(|s| s.id).collect();
+    let mut out = std::collections::HashSet::new();
+    for chunk in ids.chunks(10_000) {
+        let pages = crate::models::SnapshotPage::query()
+            .filter(
+                crate::models::SnapshotPage::snapshot_id.is_in(chunk.to_vec())
+                    & crate::models::SnapshotPage::state.eq("within_tolerance"),
+            )
+            .get()
+            .await?;
+        out.extend(pages.into_iter().map(|p| p.snapshot_id));
+    }
+    Ok(out)
+}
+
+/// Of these snapshots (by id), those with pages within tolerance, and the changed pixels those pages let through
+/// (summed), so the build's page can show them apart from the unchanged ones. Reads only their pages.
+///
+/// # Errors
+/// On a database error.
+pub async fn tolerated_pixels(ids: &[i64]) -> laravel::Result<std::collections::HashMap<i64, i64>> {
+    let mut out = std::collections::HashMap::new();
+    for chunk in ids.chunks(10_000) {
+        let chunk = chunk.to_vec();
+        let rows = db::query!(
+            "SELECT p.snapshot_id, COALESCE(SUM(d.changed_pixels), 0)::BIGINT AS pixels FROM snapshot_pages p \
+             LEFT JOIN diffs d ON d.id = p.diff_id \
+             WHERE p.snapshot_id IN ({...chunk}) AND p.state = 'within_tolerance' GROUP BY p.snapshot_id"
+        )
+        .select()
+        .await?;
+        for r in rows {
+            out.insert(r.try_get::<i64>("snapshot_id")?, r.try_get::<i64>("pixels")?);
+        }
+    }
+    Ok(out)
+}

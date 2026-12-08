@@ -40,6 +40,10 @@ pub struct Config {
     /// snapshot, or a map of snapshot globs to thresholds, where the longest matching glob wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold: Option<Threshold>,
+    /// How much of a page may change and still count as unchanged (shown as within tolerance): `200px` or `0.5%` of
+    /// the page, after the threshold and masks. One value, or a map of snapshot globs to values (the longest wins).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_changed: Option<crate::tolerance::Tolerance>,
     /// How PDFs are rendered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdf: Option<PdfConfig>,
@@ -527,6 +531,7 @@ impl Config {
             }
             _ => {}
         }
+        self.max_changed.as_ref().map_or(Ok(()), crate::tolerance::Tolerance::validate)?;
         if let Some(dpi) = self.pdf.as_ref().and_then(|p| p.dpi)
             && !(36..=600).contains(&dpi)
         {

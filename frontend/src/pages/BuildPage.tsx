@@ -26,7 +26,7 @@ import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/
 import { n, plural, shortSha } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { byStructure, isEncrypted } from '../components/RenderWarning'
-import { EncryptedThumb, TextThumb, ThumbGrid } from '../components/Thumbs'
+import { EncryptedThumb, KeptGroup, TextThumb, ThumbGrid, keptGroups } from '../components/Thumbs'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { GroupsNotice } from '../components/GroupsNotice'
 
@@ -109,10 +109,8 @@ export function BuildPage() {
       ))}
     </ul>
   )
-  // With a visualci.yml change to review, what its threshold or masks hide is listed apart from the unchanged.
-  const allUnchanged = byState.get('unchanged') ?? []
-  const hidden = configItems.length > 0 ? allUnchanged.filter((s) => s.hidden) : []
-  const unchanged = allUnchanged.filter((s) => !hidden.includes(s))
+  const kept = keptGroups(byState.get('unchanged') ?? [], configItems.length > 0)
+  const unchanged = kept.rest
   // Approving one kind of change at a time only helps when the build has more than one kind.
   const kindsOfChange = (['changed', 'added', 'removed'] as const).filter((k) => byState.get(k)?.length).length
 
@@ -184,12 +182,12 @@ export function BuildPage() {
             </a>
           )
         })}
-        {hidden.length > 0 && (
-          <a href="#group-hidden" className="stat-cell" data-tone="neutral">
-            <b className="mono">{n(hidden.length)}</b>
-            <span>hidden</span>
+        {kept.groups.map((g) => (
+          <a key={g.id} href={`#${g.id}`} className="stat-cell" data-tone={g.tone}>
+            <b className="mono">{n(g.list.length)}</b>
+            <span>{g.stat}</span>
           </a>
-        )}
+        ))}
         {unchanged.length > 0 && (
           <a href="#group-unchanged" className="stat-cell" data-tone="neutral">
             <b className="mono">{n(unchanged.length)}</b>
@@ -268,15 +266,9 @@ export function BuildPage() {
         )
       })}
 
-      {hidden.length > 0 && (
-        <section id="group-hidden" className="snap-group">
-          <h2 className="group-title">
-            Hidden by visualci.yml <span className="muted mono">{hidden.length}</span>
-            <Help>They differ from the baseline, but this build&rsquo;s threshold or masks hide it.</Help>
-          </h2>
-          <ThumbGrid list={hidden} org={org} project={project} number={number} onExpired={onExpired} />
-        </section>
-      )}
+      {kept.groups.map((g) => (
+        <KeptGroup key={g.id} group={g} org={org} project={project} number={number} onExpired={onExpired} />
+      ))}
 
       {unchanged.length > 0 && (
         <details id="group-unchanged" className="snap-group unchanged-group" open={unchanged.length === build.stats.total}>

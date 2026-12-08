@@ -174,9 +174,9 @@ async fn effective_one(build: &Build) -> laravel::Result<Vec<((String, String), 
         super::snapshots::of_build(build.id).await?.into_iter().filter(|s| !is_config_item(s)).collect();
     let all_approved = matches!(build.review_state.as_str(), "approved" | "auto_approved");
     let approved = |s: &Snapshot| all_approved || s.review.as_deref() == Some("approved");
-    // Unapproved changes (and failures) stand for the version they were compared with.
-    let stands_for_base =
-        |s: &Snapshot| (matches!(s.state.as_str(), "changed" | "removed") && !approved(s)) || s.state == "failed";
+    let tolerated = super::pages::within_tolerance(&list).await?; // stand for their base, so they can't add up
+    let unapproved = |s: &Snapshot| matches!(s.state.as_str(), "changed" | "removed") && !approved(s);
+    let stands_for_base = |s: &Snapshot| unapproved(s) || s.state == "failed" || tolerated.contains(&s.id);
     let base_ids: Vec<i64> = list.iter().filter(|s| stands_for_base(s)).filter_map(|s| s.base_snapshot_id).collect();
     let bases = load(&base_ids).await?;
     Ok(list

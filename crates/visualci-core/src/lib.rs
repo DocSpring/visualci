@@ -20,6 +20,7 @@ pub mod snapshot_text {
     pub use snapshot_diff::*;
 }
 pub mod text;
+pub mod tolerance;
 
 /// Hex SHA-256 of some bytes.
 pub fn sha256_hex(bytes: &[u8]) -> String {

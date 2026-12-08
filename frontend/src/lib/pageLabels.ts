@@ -12,6 +12,7 @@ export function opLabel(p: PageRow) {
     if (p.state === 'ignored') return 'ignored'
     if (p.state === 'within_threshold') return 'in threshold'
     if (p.state === 'masked') return 'masked'
+    if (p.state === 'within_tolerance') return 'within tolerance'
     if (p.state === 'unchanged') return textDiffers(p) ? 'text changed' : 'same pixels'
     return 'changed'
   }
@@ -26,5 +27,6 @@ export function shownOp(p: PageRow): PageRow['op'] {
 }
 
 export function pageTone(p: PageRow): Tone {
+  if (p.state === 'within_tolerance') return 'info'
   return opTone[shownOp(p)]
 }

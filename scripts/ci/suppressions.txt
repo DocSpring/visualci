@@ -11,11 +11,13 @@
 .github/zizmor.yml zizmor: ignore[audit] -- not a suppression: the file's comment showing the syntax
 scripts/ci/squawk_migrations.sh squawk-ignore -- not a suppression: the script's comment showing the syntax
 .squawk.toml squawk-ignore -- not a suppression: the comment telling a migration how to write one
+app/database/migrations/2026_12_24_000000_max_changed.rs squawk-ignore ban-drop-constraint -- the page state check is replaced in the same transaction by one that allows every old state and within_tolerance
+app/database/migrations/2026_12_24_000001_max_changed_validate.rs squawk-ignore require-lock-timeout, prefer-robust-stmts -- outside a transaction (AGENTS.md): VALIDATE CONSTRAINT takes only SHARE UPDATE EXCLUSIVE, and running it again on a valid constraint does nothing
 clients/github-action/action.yml zizmor: ignore[github-env] -- GITHUB_PATH gets a directory under RUNNER_TEMP named from the workflow author's own inputs
 
 
 # Rust
-app/src/domain/compare.rs #[allow(clippy::too_many_arguments) -- page_state takes the snapshot, store, project, both pages, the diff options and the mask; a struct would only be built to be taken apart
+app/src/domain/compare.rs #[allow(clippy::too_many_arguments) -- page_state takes the snapshot, store, project, both pages, the diff options, the mask and the tolerance; a struct would only be built to be taken apart
 app/src/domain/detail.rs #[allow(clippy::cast_precision_loss) -- changed and total line counts as f64 for a fraction; counts never come near 2^52
 app/src/domain/processing.rs #[allow(clippy::too_many_lines) -- process() is the build pipeline, kept in one function so its steps (and what holds no transaction) read in order
 app/src/domain/retention.rs #[allow(clippy::cast_precision_loss) -- a byte total shown in MB with one decimal; precision past 2^52 doesn't matter there
