@@ -157,7 +157,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: scripts/ci/cli_version.sh
+      # BASE as for migrations: a CLI change needs a version above its base's, which the release tags alone can't see.
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: scripts/ci/cli_version.sh
 
   # The migrations a change adds, against its base (a required check: main's ruleset makes a pull request up to date
   # with main first, so two branches' migrations are always checked against each other).
