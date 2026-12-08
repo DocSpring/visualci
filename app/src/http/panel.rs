@@ -1,7 +1,7 @@
 //! The server's own one-message pages (signing in, setting up the GitHub App, the waitlist, a host's 404): a card on
 //! the app's background with the VisualCI mark, a title, a line of text and the way on. Self-contained (no stylesheet
 //! or script to fetch) and in the app's look: its tokens, mark, buttons and light and dark themes, copied from
-//! frontend/src/styles.css and Logo.tsx. Geist comes from frontend/public/fonts (the app host serves it; on the
+//! frontend/src/styles/ and Logo.tsx. Geist comes from frontend/public/fonts (the app host serves it; on the
 //! other hosts' 404 the system font stands in).
 
 /// One page. Build it with [`Panel::new`] and the setters, then [`Panel::render`].
@@ -100,7 +100,7 @@ const MARK: &str = "<svg class=\"mark\" width=\"28\" height=\"28\" viewBox=\"0 0
                     stroke-width=\"1.6\"/><rect x=\"7.5\" y=\"5.5\" width=\"10\" height=\"13\" rx=\"1.5\" \
                     class=\"mark-head\" stroke-width=\"1.6\"/></svg>";
 
-/// The app's tokens (frontend/src/styles.css) that these pages use, light and dark, and the card.
+/// The app's tokens (frontend/src/styles/tokens.css) that these pages use, light and dark, and the card.
 const STYLE: &str = "\
 /* Hallmark · component: panel · genre: modern-minimal · theme: Cobalt (the app's) */
 @font-face{font-family:'Geist Variable';font-style:normal;font-weight:100 900;font-display:swap;\

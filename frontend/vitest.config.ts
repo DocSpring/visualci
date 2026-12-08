@@ -8,5 +8,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
+    // Vitest leaves out CSS it isn't told to process, so a `?raw` import of it is empty: the stylesheets'
+    // test (src/__tests__/styles.test.ts) reads them, so they're processed. Components' own CSS stays out.
+    css: { include: [/src\/styles(\.css|\/)/] },
   },
 })

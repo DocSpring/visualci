@@ -1,0 +1,376 @@
+/* ---------- Controls ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 34px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--color-rule-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.btn:hover {
+  background: var(--color-hover);
+  text-decoration: none;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Disabled is one look for every variant (DESIGN.md): a neutral fill and muted ink, never a faded primary that reads
+ * as half-active. A ghost button stays without a fill. */
+.btn:disabled,
+.btn:disabled:hover {
+  cursor: not-allowed;
+  background: var(--color-hover);
+  border-color: var(--color-rule);
+  color: var(--color-muted);
+  filter: none;
+}
+
+.btn-ghost:disabled,
+.btn-ghost:disabled:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+.btn[data-loading] {
+  opacity: 0.8;
+  cursor: progress;
+}
+
+.btn-sm {
+  height: 28px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+  gap: 6px;
+}
+
+.btn-lg {
+  height: 42px;
+  padding: 0 var(--space-5);
+  font-size: var(--text-md);
+}
+
+/* Buttons use their own blue: dark enough in both themes for white text, while links keep the lighter accent. */
+.btn-primary {
+  background: var(--color-button);
+  border-color: var(--color-button);
+  color: var(--color-accent-ink);
+}
+
+.btn-primary:hover {
+  background: var(--color-button-hover);
+  border-color: var(--color-button-hover);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-ink-2);
+}
+
+.btn-ghost:hover {
+  background: var(--color-hover);
+}
+
+.btn-danger {
+  color: var(--color-removed);
+}
+
+.btn-danger:hover,
+.btn-danger[aria-pressed='true'] {
+  background: var(--color-removed-soft);
+  border-color: var(--color-removed-line);
+}
+
+/* A destructive action's confirmation: filled red, white text, in both themes. */
+.btn-destructive {
+  background: var(--color-button-danger);
+  border-color: var(--color-button-danger);
+  color: var(--color-accent-ink);
+}
+
+.btn-destructive:hover:not(:disabled) {
+  background: var(--color-button-danger-hover);
+  border-color: var(--color-button-danger-hover);
+}
+
+.btn-approve {
+  background: var(--color-added);
+  border-color: var(--color-added);
+  color: var(--color-surface);
+}
+
+.btn-approve:hover {
+  filter: brightness(1.08);
+  background: var(--color-added);
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+  flex: none;
+}
+
+.icon-btn:hover {
+  background: var(--color-hover);
+  text-decoration: none;
+}
+
+.icon-btn:disabled,
+.icon-btn[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+
+.icon-btn-approve[aria-pressed='true'] {
+  background: var(--color-added-soft);
+  color: var(--color-added);
+  border-color: var(--color-added-line);
+}
+
+.icon-btn-reject[aria-pressed='true'] {
+  background: var(--color-removed-soft);
+  color: var(--color-removed);
+  border-color: var(--color-removed-line);
+}
+
+.icon-btn-approve:hover {
+  color: var(--color-added);
+}
+
+.icon-btn-reject:hover {
+  color: var(--color-removed);
+}
+
+.input {
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--color-rule-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.input::placeholder {
+  color: var(--color-faint);
+}
+
+.input:hover {
+  border-color: var(--color-muted);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -1px;
+  border-color: var(--color-focus);
+}
+
+.input:disabled {
+  background: var(--color-sunken);
+  color: var(--color-muted);
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--color-removed-line);
+}
+
+.input-short {
+  max-width: 160px;
+}
+
+.input-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* Members: invite by email or login, then the people with their avatars. */
+.invite {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.invite-row {
+  flex-wrap: wrap;
+}
+
+.invite-row > .input {
+  width: auto;
+  flex: none;
+}
+
+.invite-row > .input:first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.public-list {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.public-url {
+  overflow-wrap: anywhere;
+}
+
+.member {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.field {
+  display: grid;
+  /* Top-aligned: beside a taller field (one with a hint), the label and input stay level with their neighbours. */
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.field > label,
+.field-label > label,
+.devlogin > label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.hint {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+/* (?) beside a label: a Hint (components/Tooltip.tsx) whose tooltip is in tooltip.css. */
+.help {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.help-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: help;
+}
+
+.help-btn:hover,
+.help-btn[data-state$='open'] {
+  color: var(--color-ink);
+}
+
+.help-btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.field-error {
+  font-size: var(--text-sm);
+  color: var(--color-removed);
+}
+
+.check {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.check input {
+  margin: 3px 0 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-accent);
+  flex: none;
+}
+
+.check > span {
+  display: grid;
+  gap: 2px;
+}
+
+.check strong {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+/* Checkboxes one under another, spaced like the rows of a settings group. */
+.check-list {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.check-inline {
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.check-inline input {
+  margin: 0;
+}
+
+.form-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-rule-strong);
+  border-bottom-width: 2px;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+  line-height: 1;
+}

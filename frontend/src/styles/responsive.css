@@ -1,0 +1,243 @@
+/* ---------- Responsive ---------- */
+@media (max-width: 1080px) {
+  /* The view modes get a row of their own. */
+  .review-bar .seg {
+    order: 3;
+  }
+}
+
+/* On a phone the view modes fill one row (tighter, no keyboard hints) and wrap only on the narrowest screens. */
+@media (max-width: 640px) {
+  .review-bar .seg {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .review-bar .view-modes {
+    display: flex;
+    width: 100%;
+  }
+
+  .review-bar .view-modes .seg-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 6px;
+  }
+
+  .review-bar .seg .kbd {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .lp-hero,
+  .lp-split,
+  .lp-final {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-10);
+  }
+
+  .billing-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plan {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .plan-action {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .plan-action:empty {
+    display: none;
+  }
+
+  .radio-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .review-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-rail {
+    display: none;
+  }
+
+  .pages {
+    padding-left: var(--space-4);
+  }
+
+  .review:has(.review-body[data-single]) .review-notice {
+    margin-left: var(--space-4);
+  }
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: var(--space-6) var(--space-4) var(--space-12);
+  }
+
+  .hide-sm {
+    display: none;
+  }
+
+  .lp-wrap {
+    padding: 0 var(--space-4);
+  }
+
+  .lp-links {
+    display: none;
+  }
+
+  .lp-hero {
+    padding-top: var(--space-10);
+    padding-bottom: var(--space-12);
+  }
+
+  .lp-section {
+    padding-top: var(--space-16);
+    padding-bottom: var(--space-16);
+  }
+
+  .lp-section h2 {
+    font-size: var(--text-2xl);
+  }
+
+  .lp-features {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lp-specs > div,
+  .lp-modes > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .site-footer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .site-footer-brand {
+    grid-column: 1 / -1;
+  }
+
+  .frames {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .snap-item {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 var(--space-3);
+    gap: 0;
+  }
+
+  .snap-item > * {
+    grid-area: 1 / 1;
+  }
+
+  .snap-body {
+    padding-bottom: 28px;
+  }
+
+  .snap-side {
+    z-index: 1;
+    align-self: end;
+    justify-self: start;
+    margin: 0 0 var(--space-3) calc(var(--space-3) + 58px + var(--space-4));
+  }
+
+  .org-row {
+    grid-template-columns: 36px minmax(0, 1fr) 16px;
+  }
+
+  .org-row > :nth-child(3),
+  .org-row > :nth-child(4) {
+    display: none;
+  }
+
+  .field-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stat-cell {
+    min-width: 0;
+    flex: 1 1 33%;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .stat-strip {
+    width: auto;
+  }
+
+  .review-bar {
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .review-bar-id {
+    flex-basis: 100%;
+  }
+
+  .review-bar-end {
+    justify-content: space-between;
+    margin-left: 0;
+  }
+
+  .review-bar-end .check-inline span,
+  .review-bar-end .highlight-pick > span {
+    display: none;
+  }
+
+  .page-row {
+    padding: var(--space-3);
+  }
+
+  .page-actions {
+    margin-left: 0;
+  }
+
+  .pages {
+    padding: var(--space-3) var(--space-3) var(--space-12);
+  }
+
+  .review-notice,
+  .review:has(.review-body[data-single]) .review-notice {
+    margin-inline: var(--space-3);
+  }
+
+  .crumb:not(:last-child) {
+    display: none;
+  }
+
+  .build-meta {
+    gap: var(--space-2) var(--space-4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .spinner {
+    animation: spin 1.4s linear infinite !important;
+  }
+}
+
+/* Credit packs on the billing page */
+.pack-row { margin: 12px 0; }
+.pack-reload { display: grid; gap: 8px; margin-top: 8px; }
+.pack-reload-input { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pack-reload-input .input { width: 5.5em; }
+
+/* Landing: the JSON snapshot example */
+.lp-json { align-self: start; margin: 0; }
+.lp-json h3 { display: flex; gap: 8px; align-items: baseline; margin: 0 0 8px; font-size: 0.95rem; }
+.lp-json-note { margin: 10px 0 0; font-size: 0.85rem; }

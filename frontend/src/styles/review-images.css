@@ -1,0 +1,423 @@
+/* A page's images. Each column is at most as wide as its image is shown (`--cols`, set from the images' sizes and the
+   zoom), centred, so narrow phone screenshots sit side by side at about phone size. `--fit-h` is the height a fitted
+   image keeps within: the screen below the review bar. */
+.frames {
+  --fit-h: max(360px, calc(100svh - var(--review-bar-h, 64px) - 160px));
+  display: grid;
+  grid-template-columns: var(--cols, repeat(2, minmax(0, 1fr)));
+  justify-content: center;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.frames-one {
+  grid-template-columns: var(--cols, minmax(0, 860px));
+}
+
+.frame {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.frame figcaption {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.frame-label {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+.frame-label[data-tone='accent'] {
+  color: var(--color-accent-text);
+}
+
+.frame-label[data-tone='added'] {
+  color: var(--color-added);
+}
+
+.frame-label[data-tone='removed'] {
+  color: var(--color-removed);
+}
+
+.frame-label[data-tone='changed'] {
+  color: var(--color-changed);
+}
+
+/* Sideways scrolling for an image zoomed past its column; the page scrolls it up and down. */
+.shot-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.shot {
+  position: relative;
+  display: block;
+  /* Never wider than the image's own pixels until its size is known (then its width is set from the zoom). */
+  width: fit-content;
+  max-width: 100%;
+  background: var(--color-page);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  line-height: 0;
+}
+
+.shot img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.shot[data-sized] img {
+  width: 100%;
+}
+
+.shot-scroll:not([data-zoom='fit']) > .shot {
+  max-width: none;
+}
+
+.shot[data-zoomable='fit'] {
+  cursor: zoom-in;
+}
+
+.shot[data-zoomable='100'],
+.shot[data-zoomable='200'] {
+  cursor: zoom-out;
+}
+
+/* One side's comment pins over a diff or slider: the size of that side's image within the canvas. */
+.pins-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+/* What a press on the image does while commenting, centred in the page's header. */
+.comment-hint {
+  flex: 1 1 16rem;
+  order: 2;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--color-accent-text);
+}
+
+.missing {
+  display: grid;
+  place-items: center;
+  min-height: 220px;
+  aspect-ratio: 8.5 / 11;
+  padding: var(--space-6);
+  border: 1px dashed var(--color-rule-strong);
+  border-radius: var(--radius-sm);
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 9px,
+    var(--color-sunken) 9px 10px
+  );
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.regions {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.region {
+  position: absolute;
+  min-width: 6px;
+  min-height: 6px;
+  border: 1.5px solid var(--color-region);
+  background: var(--color-region-fill);
+  border-radius: 2px;
+  outline: 3px solid var(--color-region-fill);
+  outline-offset: 2px;
+}
+
+/* Masked areas: left out of the diff by an ignore rule's region or rects, hatched so they read as "not compared". */
+.masked-areas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.masked-area {
+  position: absolute;
+  border: 1px dashed var(--color-mask-edge);
+  background: repeating-linear-gradient(135deg, var(--color-mask) 0 2px, transparent 2px 8px);
+}
+
+/* An area a pdf_text_patterns pattern made is a button over the whole area, whose hint names the pattern. */
+.masked-area-hint {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  cursor: help;
+}
+
+/* Outline: a ring just outside each region, nothing over the change itself. */
+.regions-outline .region {
+  border: 0;
+  background: none;
+  outline: 2px solid var(--color-region);
+  outline-offset: 3px;
+}
+
+/* Dim the rest: a veil over the page with a hole for each region (SVG, in image coordinates). */
+svg.regions-dim {
+  width: 100%;
+  height: 100%;
+}
+
+.dim-veil {
+  fill: var(--color-dim-veil);
+}
+
+.dim-edge {
+  fill: none;
+  stroke: var(--color-region);
+  stroke-width: 1.5px;
+}
+
+.highlight-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+/* Press anywhere on the image and drag: the divider follows. Vertical swipes still scroll the page on touch screens. */
+.slider-stage {
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.slider-stage:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.slider-stage:has(.pins[data-placing]) {
+  cursor: crosshair;
+}
+
+.slider-stage img {
+  pointer-events: none;
+}
+
+/* A resized page or screenshot: the canvas one image doesn't cover shows as a checkerboard. */
+.slider-stage.slider-resized {
+  background-color: var(--color-sunken);
+  background-image:
+    linear-gradient(45deg, var(--color-rule) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--color-rule) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--color-rule) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--color-rule) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.slider-sizes {
+  font-size: var(--text-xs);
+}
+
+.slider-img {
+  width: 100%;
+}
+
+.slider-top {
+  position: absolute;
+  inset: 0;
+}
+
+/* The divider moves by a transform (.slider-track), as wide as the stage so that translateX(pos%) puts its left edge,
+   and the line on it, at the divider. The track then reaches up to a stage's width past the right edge: the rail clips
+   it (as .shot's overflow clips the handle), and with `clip` nothing can scroll it into view. */
+.slider-rail {
+  position: absolute;
+  inset: 0;
+  /* Safari before 16 has no clip: hidden clips the same, and nothing scrolls the rail. */
+  overflow: hidden;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.slider-track {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.slider-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.slider-line[data-fade] {
+  background: transparent;
+}
+
+/* The grab handle on the divider: it drags the divider even while a comment is being placed. Halfway down a short
+   image, and within the first screen of a tall one. */
+.slider-handle {
+  position: absolute;
+  top: min(50%, 40svh);
+  left: 50%;
+  translate: -50% -50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.text-diff {
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.text-diff > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-sunken);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+/* The visualci.yml a build was sent: a link-like toggle in the build's meta row, full width when open. */
+.build-summary {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-2);
+  max-width: 90ch;
+}
+
+.build-config > summary {
+  cursor: pointer;
+  color: var(--color-ink-2);
+}
+
+.build-config[open] {
+  flex-basis: 100%;
+}
+
+.build-config[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+.applied-rules {
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.applied-rules > summary {
+  cursor: pointer;
+  color: var(--color-ink-2);
+}
+
+.applied-rules ul {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.applied-rules code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  margin-right: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.td-add {
+  color: var(--color-added);
+  font-size: var(--text-xs);
+}
+
+.td-del {
+  color: var(--color-removed);
+  font-size: var(--text-xs);
+}
+
+.text-diff pre {
+  margin: 0;
+  max-height: 420px;
+  overflow: auto;
+  font-size: var(--text-xs);
+  line-height: 1.65;
+  background: var(--color-surface);
+}
+
+.td-line {
+  display: flex;
+  min-width: max-content;
+}
+
+.td-gutter {
+  flex: none;
+  width: 28px;
+  text-align: center;
+  color: var(--color-faint);
+  user-select: none;
+}
+
+.td-text {
+  padding-right: var(--space-4);
+  white-space: pre;
+}
+
+.td-line[data-tag='add'] {
+  background: var(--color-added-soft);
+}
+
+.td-line[data-tag='add'] .td-gutter,
+.td-line[data-tag='add'] .td-text {
+  color: var(--color-added);
+}
+
+.td-line[data-tag='del'] {
+  background: var(--color-removed-soft);
+}
+
+.td-line[data-tag='del'] .td-gutter,
+.td-line[data-tag='del'] .td-text {
+  color: var(--color-removed);
+}

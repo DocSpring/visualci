@@ -1,0 +1,60 @@
+/* ---------- /screenshots/: VisualCI's own gallery ----------
+   Hallmark · component: gallery grid + lightbox · genre: modern-minimal · theme: VisualCI's own tokens
+   states: default · hover · focus · active · loading (lazy) · error (the description in its place) */
+.docs-layout.docs-layout-wide {
+  grid-template-columns: minmax(0, 1240px);
+}
+
+.docs-layout-wide .docs-main {
+  max-width: none;
+}
+
+.gx-lede {
+  max-width: 68ch;
+  color: var(--color-ink-2);
+}
+
+.gx {
+  display: grid;
+  gap: var(--space-12);
+  margin-top: var(--space-6);
+}
+
+/* The gallery is the shared library's (visualci-gallery's gallery.css), in the site's look through its --vg-*
+   variables. The tokens follow the theme, so the gallery does too. */
+.gx .vg {
+  --vg-ink: var(--color-ink);
+  --vg-ink-2: var(--color-ink-2);
+  --vg-muted: var(--color-muted);
+  --vg-paper: var(--color-surface);
+  --vg-paper-2: var(--color-sunken);
+  --vg-rule: var(--color-rule);
+  --vg-accent: var(--color-accent);
+  --vg-radius-sm: var(--radius-sm);
+  --vg-radius-md: var(--radius-lg);
+  --vg-radius-lg: var(--radius-lg);
+  --vg-shadow: var(--shadow-sm);
+  --vg-gap: var(--space-6);
+  --vg-card-min: 20rem;
+  --vg-phone-card-min: 10.5rem;
+  --vg-group-title-size: var(--text-xl);
+  --vg-card-title-size: var(--text-base);
+  --vg-small: var(--text-sm);
+  --vg-duration: var(--dur-fast);
+  --vg-ease: var(--ease-out);
+}
+
+/* As the cards were: a stronger rule and the pop shadow on hover, the focus ring in the site's focus colour. */
+.gx .vg-thumb:hover {
+  border-color: var(--color-rule-strong);
+  box-shadow: var(--shadow-pop);
+}
+
+.gx .vg-thumb:focus-visible,
+.gx .vg :focus-visible {
+  outline-color: var(--color-focus);
+}
+
+.gx .vg[data-vg] .vg-card-title {
+  font-weight: 500;
+}

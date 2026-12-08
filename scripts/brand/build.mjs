@@ -15,7 +15,7 @@ const geistDir = path.join(path.join(here, 'node_modules/geist'), 'dist/fonts/ge
 const out = path.resolve(process.argv[2] ?? path.join(here, 'out'))
 
 // Brand colours. BLUE is the logo tile (favicon settings.json); the rest are the site's tokens
-// (frontend/src/styles.css) as sRGB hex.
+// (frontend/src/styles/tokens.css) as sRGB hex.
 const C = {
   blue: '#2b4fd8',
   white: '#ffffff',

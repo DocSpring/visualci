@@ -1,0 +1,379 @@
+/* ---------- Sign in ---------- */
+.signin {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+}
+
+.devlogin {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.signin-compact .devlogin {
+  max-width: none;
+}
+
+/* ---------- Landing ---------- */
+.landing {
+  --lp-max: 1160px;
+  font-size: var(--text-md);
+}
+
+.lp-wrap {
+  max-width: var(--lp-max);
+  margin: 0 auto;
+  padding: 0 var(--space-6);
+}
+
+.lp-nav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in oklch, var(--color-paper) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.lp-nav-inner {
+  height: 60px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.lp-links {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.lp-links a {
+  color: var(--color-ink-2);
+  font-size: var(--text-base);
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  white-space: nowrap;
+}
+
+.lp-links a:hover {
+  background: var(--color-hover);
+  text-decoration: none;
+}
+
+.lp-nav-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+
+.lp-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: var(--space-12);
+  align-items: start;
+  padding-top: var(--space-16);
+  padding-bottom: var(--space-16);
+}
+
+.lp-hero-copy {
+  display: grid;
+  gap: var(--space-6);
+  justify-items: start;
+}
+
+.lp-hero h1 {
+  font-size: var(--text-display);
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+  font-weight: 600;
+  max-width: 13ch;
+}
+
+.landing p {
+  text-wrap: pretty;
+}
+
+.lp-lede {
+  font-size: var(--text-lg);
+  line-height: 1.55;
+  color: var(--color-ink-2);
+  max-width: 44ch;
+}
+
+.lp-terminal pre {
+  font-size: var(--text-sm);
+  line-height: 1.75;
+  padding-top: var(--space-6);
+  padding-bottom: var(--space-6);
+}
+
+.t-prompt {
+  color: var(--color-code-prompt);
+  user-select: none;
+}
+
+.t-cmd {
+  color: var(--color-code-ink);
+}
+
+.t-out {
+  color: var(--color-code-muted);
+}
+
+.t-changed {
+  color: oklch(82% 0.13 80);
+}
+
+.t-ok {
+  color: var(--color-code-ok);
+}
+
+.t-note {
+  color: var(--color-code-note);
+  font-style: italic;
+}
+
+/* The agent section's install command sits under its copy, set apart from the paragraphs above. */
+.lp-install {
+  margin-top: var(--space-3);
+}
+
+/* "Works with" strip under the hero, between two rules (the next section draws the lower one): the caption on the left, then CI providers' marks in the
+   muted ink with their names smaller underneath. */
+.lp-ci {
+  padding-top: var(--space-6);
+  padding-bottom: var(--space-6);
+  border-top: 1px solid var(--color-rule);
+}
+
+.lp-ci-inner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.lp-ci-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--color-muted);
+}
+
+/* One row, never wrapped: names drop out on narrower screens, then the last logos. */
+.lp-ci-logos {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-ci-logos li {
+  display: flex;
+  white-space: nowrap;
+}
+
+.lp-ci-logos a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-muted);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.lp-ci-logos a:hover,
+.lp-ci-logos a:hover span {
+  color: var(--color-ink);
+}
+
+.lp-ci-logos a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+}
+
+.lp-ci-logos svg {
+  height: 28px;
+  width: auto;
+  max-width: 42px;
+  flex: none;
+}
+
+.lp-ci-logos span {
+  font-size: var(--text-xs);
+  color: var(--color-faint);
+}
+
+@media (max-width: 1100px) {
+  .lp-ci-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .lp-ci-title {
+    max-width: none;
+    text-align: center;
+  }
+
+  .lp-ci-logos span {
+    display: none;
+  }
+
+  .lp-ci-logos svg {
+    height: 24px;
+    max-width: 36px;
+  }
+}
+
+@media (max-width: 1240px) {
+  .lp-ci-logos li:nth-child(n + 11) {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .lp-ci-logos li:nth-child(n + 9) {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .lp-ci-logos li:nth-child(n + 8) {
+    display: none;
+  }
+}
+
+.lp-section {
+  padding-top: var(--space-24);
+  padding-bottom: var(--space-24);
+  border-top: 1px solid var(--color-rule);
+}
+
+/* Every section heading on the landing page is the same size, in one column or two. */
+.lp-section h2 {
+  font-size: 2rem;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.lp-section p {
+  max-width: 62ch;
+  line-height: 1.65;
+}
+
+.lp-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-20);
+  align-items: start;
+}
+
+.lp-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  align-content: start;
+  min-width: 0;
+}
+
+/* A row under both columns of a split section. */
+.lp-split-row {
+  grid-column: 1 / -1;
+}
+
+/* A command in running copy: one line on desktop (scrolling within its box if the window is narrow), wrapped on
+   phones. Two classes, so .lp-quote (defined later) doesn't win on font size. */
+.lp-quote.lp-code {
+  font-size: 0.95rem;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+@media (max-width: 720px) {
+  .lp-quote.lp-code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* The panel's background is the page's selection colour, so selected text there needs the solid accent. */
+.lp-code::selection,
+.lp-code ::selection {
+  background: var(--color-accent);
+  color: var(--color-paper);
+}
+
+.lp-specs {
+  margin: 0;
+  display: grid;
+  border-top: 1px solid var(--color-rule);
+}
+
+.lp-specs > div {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.lp-specs dt {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  padding-top: 2px;
+}
+
+.lp-specs dd {
+  margin: 0;
+  color: var(--color-ink);
+}
+
+.lp-shot {
+  margin: var(--space-10) 0 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.lp-shot-img {
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.lp-shot-img img {
+  width: 100%;
+  height: auto;
+}
+
+.lp-shot-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .lp-shot-light {
+    display: none;
+  }
+
+  :root:not([data-theme='light']) .lp-shot-dark {
+    display: block;
+  }
+}
+
+:root[data-theme='dark'] .lp-shot-light {
+  display: none;
+}
+
+:root[data-theme='dark'] .lp-shot-dark {
+  display: block;
+}

@@ -17,7 +17,7 @@ const fonts = Promise.all(
 export const OG_WIDTH = 1200
 export const OG_HEIGHT = 630
 
-// The site's light theme (src/styles.css), as hex: resvg reads no oklch().
+// The site's light theme (src/styles/tokens.css), as hex: resvg reads no oklch().
 const PAPER = '#f8f9fc'
 const INK = '#16181d'
 const MUTED = '#5c6370'

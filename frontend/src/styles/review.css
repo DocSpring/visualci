@@ -1,0 +1,349 @@
+/* ---------- Review screen ---------- */
+.review {
+  display: grid;
+}
+
+/* The snapshot's name, the view modes and the review controls, wrapping onto more rows when they don't fit (they
+   never overlap). Its height is published as --review-bar-h (SnapshotPage) for what sticks below it. */
+.review-bar {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-paper);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.review-bar-id {
+  display: flex;
+  flex: 1 1 18rem;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.review-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.review-title h1 {
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.review-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--text-xs);
+}
+
+.review-bar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.pager {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+}
+
+.pager .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.pager-pos {
+  font-size: var(--text-xs);
+  min-width: 36px;
+  text-align: center;
+}
+
+.review-notice {
+  margin: var(--space-3) var(--space-4) 0;
+}
+
+/* An image snapshot has no page rail: its card sits nearer the edge (.pages), and its notices line up with it. */
+.review:has(.review-body[data-single]) .review-notice {
+  margin-left: var(--space-2);
+}
+
+.shortcut-help {
+  position: fixed;
+  right: var(--space-4);
+  top: calc(var(--topbar-h) + var(--review-bar-h, 57px) + var(--space-2));
+  z-index: 30;
+  width: 300px;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-sm);
+}
+
+.shortcut-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
+.shortcut-head strong {
+  color: var(--color-ink);
+}
+
+.shortcut-help dl {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.shortcut-help dl > div {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.shortcut-help dt {
+  display: flex;
+  gap: 3px;
+}
+
+.shortcut-help dd {
+  margin: 0;
+}
+
+.review-body {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  align-items: start;
+}
+
+/* An image snapshot has no pages to list. */
+.review-body[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page-rail {
+  position: sticky;
+  top: calc(var(--topbar-h) + var(--review-bar-h, 57px));
+  max-height: calc(100dvh - var(--topbar-h) - var(--review-bar-h, 57px));
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-2) var(--space-4) var(--space-4);
+}
+
+.page-rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.rail-item {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px var(--space-2) 5px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+}
+
+.rail-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--color-rule-strong);
+}
+
+.rail-item[data-op='changed']::before {
+  background: var(--color-changed-line);
+}
+
+.rail-item[data-op='inserted']::before {
+  background: var(--color-added-line);
+}
+
+.rail-item[data-op='removed']::before {
+  background: var(--color-removed-line);
+}
+
+.rail-item:hover {
+  background: var(--color-hover);
+}
+
+.rail-item[data-active] {
+  background: var(--color-sunken);
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+
+.rail-op {
+  font-size: var(--text-2xs);
+  color: var(--color-muted);
+}
+
+.rail-hint {
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.pages {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-4) var(--space-16) var(--space-2);
+  min-width: 0;
+}
+
+.moved {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  justify-items: start;
+}
+
+.moved h2 {
+  font-size: var(--text-base);
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.moved ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: grid;
+}
+
+.moved li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  padding: 6px 0;
+  font-size: var(--text-sm);
+}
+
+.moved li + li {
+  border-top: 1px solid var(--color-rule);
+}
+
+.moved-text {
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.moved-pages {
+  color: var(--color-changed);
+  white-space: nowrap;
+  font-size: var(--text-xs);
+}
+
+.page-row {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  scroll-margin-top: calc(var(--topbar-h) + var(--review-bar-h, 57px) + var(--space-4));
+  transition: border-color var(--dur) var(--ease-out);
+}
+
+.page-row[data-active] {
+  border-color: var(--color-rule-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.page-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-height: 28px;
+}
+
+.page-row-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: var(--radius-sm);
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.page-row-title strong {
+  font-weight: 600;
+}
+
+.page-row-title:hover {
+  background: var(--color-hover);
+}
+
+.caret {
+  color: var(--color-muted);
+  transform: rotate(-90deg);
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.caret[data-open] {
+  transform: none;
+}
+
+.diff-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.page-actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
