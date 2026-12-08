@@ -209,7 +209,9 @@ async fn detail_of(
             Some(id) => Diff::find(id).await?,
             None => None,
         };
-        let text_diff = if row.state == "unchanged" {
+        // A page that's unchanged has no text diff. One whose PDF changed keeps it, the same pixels included: its text
+        // can be what differs, such as an invisible OCR layer (DocSpring/visualci#474).
+        let text_diff = if row.op == "unchanged" {
             Vec::new()
         } else {
             visualci_core::text::page_diff(

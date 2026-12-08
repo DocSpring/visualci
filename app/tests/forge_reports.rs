@@ -67,6 +67,7 @@ fn the_comment_shows_counts_images_and_removals() {
         moved: name == "list",
         rows: (name == "list").then_some([29_519, 30_480, 52_000]),
         masked: usize::from(name == "home|1440"),
+        text_only: false,
     };
     let web = Suite {
         project: "acme/web".into(),
@@ -100,6 +101,24 @@ fn the_comment_shows_counts_images_and_removals() {
     let body = render(&[web, pdf], "PR");
     assert!(body.starts_with(MARKER), "{body}");
     golden("pr_comment.md", &body);
+}
+
+/// A PDF page that draws the same pixels with other text (an OCR layer redone) is a change, and its row says why its
+/// image shows none (DocSpring/visualci#474).
+#[test]
+fn the_comment_says_a_text_only_page_changed_its_text() {
+    let scan = Change {
+        name: "scans/invoice".into(),
+        state: "changed".into(),
+        kind: "document".into(),
+        before: Some("https://before".into()),
+        after: Some("https://after".into()),
+        text_only: true,
+        ..Default::default()
+    };
+    let suite = Suite { name: "pdf".into(), state: "completed".into(), changes: vec![scan], ..Default::default() };
+    let body = render(&[suite], "PR");
+    assert!(body.contains("The same pixels with other text: its text diff is in the build."), "{body}");
 }
 
 /// An agent's approval says it was the agent, for its person, never the person alone (Nathan, 2 Dec 2026).

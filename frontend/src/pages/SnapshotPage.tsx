@@ -25,6 +25,7 @@ import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { SliderStage } from '../components/SliderStage'
 import { MaskedAreas } from '../components/MaskedAreas'
 import { RenderWarning } from '../components/RenderWarning'
+import { opLabel, pageTone, shownOp } from '../lib/pageLabels'
 import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
 import { ZOOMS, ZoomContext, captureScale, shotWidth, useZoomClick, zoomLabel, type Zoom } from '../lib/zoom'
 
@@ -262,7 +263,7 @@ export function SnapshotPage() {
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { snapshot, moved_lines } = q.data
-  const changedPages = pages.filter((p) => p.op !== 'unchanged').length
+  const changedPages = pages.filter((p) => shownOp(p) !== 'unchanged').length
   const previous = q.data.previous ?? null
   const comparedPrevious = q.data.against === 'previous' && previous
   const switching = q.isPlaceholderData || (wantPrevious !== (q.data.against === 'previous') && !!previous && q.isFetching)
@@ -479,7 +480,7 @@ export function SnapshotPage() {
                 <button
                   type="button"
                   className="rail-item"
-                  data-op={p.op}
+                  data-op={shownOp(p)}
                   data-active={i === active || undefined}
                   onClick={() => goTo(i)}
                 >
@@ -522,7 +523,7 @@ export function SnapshotPage() {
               mode={mode}
               highlight={highlight}
               active={i === active}
-              collapsedByDefault={p.op === 'unchanged' && changedPages > 0}
+              collapsedByDefault={shownOp(p) === 'unchanged' && changedPages > 0}
               snapshot={q.data!}
               build={build}
               onExpired={onExpired}
@@ -646,19 +647,6 @@ function pageLabel(p: PageRow) {
   return h === b ? `p${h}` : `p${b}→${h}`
 }
 
-function opLabel(p: PageRow) {
-  if (p.op === 'changed') {
-    if (p.state === 'variant') return 'variant'
-    if (p.state === 'ignored') return 'ignored'
-    if (p.state === 'within_threshold') return 'in threshold'
-    if (p.state === 'masked') return 'masked'
-    return 'changed'
-  }
-  return p.op
-}
-
-const opTone: Record<PageRow['op'], Tone> = { changed: 'changed', inserted: 'added', removed: 'removed', unchanged: 'neutral' }
-
 /** " page 3" for a PDF's page, nothing for an image (alt text and labels read "name, base"). */
 function pageWords(p: PageRow, kind: string) {
   return kind === 'image' ? '' : ` ${pageTitle(p).toLowerCase()}`
@@ -688,19 +676,21 @@ type PageViewProps = {
 
 function PageView({ index, page: p, mode, highlight, active, collapsedByDefault, snapshot, build, onExpired, action, ref }: PageViewProps) {
   const [open, setOpen] = useState(!collapsedByDefault)
+  // A page that draws the same pixels shows as unchanged: one image, no diff views
+  const shown = useMemo(() => ({ ...p, op: shownOp(p) }), [p])
   const d = p.diff
   const actionable = p.op === 'changed' && p.state === 'changed' && build?.mode === 'ci'
   const busy = (a: 'variant' | 'ignore') =>
     action.isPending && action.variables?.position === p.position && action.variables.action === a
 
   return (
-    <article ref={ref} data-index={index} className="page-row" data-op={p.op} data-active={active || undefined}>
+    <article ref={ref} data-index={index} className="page-row" data-op={shownOp(p)} data-active={active || undefined}>
       <header className="page-row-head">
         <button type="button" className="page-row-title" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
           <CaretDownIcon size={14} className="caret" data-open={open || undefined} aria-hidden />
           <strong>{snapshot.snapshot.kind === 'image' ? snapshot.snapshot.name : pageTitle(p)}</strong>
         </button>
-        <Pill tone={opTone[p.op]}>{p.op === 'changed' ? opLabel(p) : p.op}</Pill>
+        <Pill tone={pageTone(p)}>{opLabel(p)}</Pill>
         {d && (
           <span className="diff-stats mono muted">
             {d.size_changed ? (
@@ -724,7 +714,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
             )}
           </span>
         )}
-        {snapshot.snapshot.kind !== 'text' && <CommentHint page={p.position} extra={hintFor(mode, p)} />}
+        {snapshot.snapshot.kind !== 'text' && <CommentHint page={p.position} extra={hintFor(mode, shown)} />}
         {actionable && (
           <span className="page-actions">
             <Button
@@ -751,7 +741,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
 
       {open && (
         <>
-          <PageImages page={p} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
+          <PageImages page={shown} pdfChanged={p.op === 'changed'} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
           {p.text_diff.length > 0 && <TextDiff lines={p.text_diff} />}
         </>
       )}
@@ -828,11 +818,7 @@ function Regions({ page, style }: { page: PageRow; style: Highlight }) {
 function Frame({ label, children, tone }: { label: string; children: ReactNode; tone?: Tone }) {
   return (
     <figure className="frame">
-      <figcaption>
-        <span className="frame-label" data-tone={tone}>
-          {label}
-        </span>
-      </figcaption>
+      {label && <figcaption><span className="frame-label" data-tone={tone}>{label}</span></figcaption>}
       {children}
     </figure>
   )
@@ -918,6 +904,7 @@ export function PageImages({
   onExpired,
   name,
   kind,
+  pdfChanged = false,
 }: {
   page: PageRow
   mode: Mode
@@ -925,6 +912,7 @@ export function PageImages({
   onExpired: () => void
   name: string
   kind: string
+  pdfChanged?: boolean
 }) {
   const old = useContext(OldSide)
   const { zoom } = useContext(ZoomContext)
@@ -975,7 +963,8 @@ export function PageImages({
     </div>
   )
 
-  if (p.op === 'unchanged') return one(headSize, <Frame label="No changes">{head}</Frame>)
+  // A page whose PDF changed but draws the same pixels: its pill says so ("text changed", "same pixels")
+  if (p.op === 'unchanged') return one(headSize, <Frame label={pdfChanged ? '' : 'No changes'}>{head}</Frame>)
 
   // One version: the baseline as it was for this build, or this build's. An added page has no baseline and a removed
   // one no new version, so they show the side they have.
