@@ -14,8 +14,8 @@ Each CLI release publishes the orb's next patch version (1.0.x) by itself: the `
 `.github/workflows/release.yml` runs the steps below with the `CIRCLECI_ORB_TOKEN` repository secret. Publish by hand
 only for a minor or major orb version (a change to its commands or parameters), which the next release then patches.
 
-By hand, it needs a CircleCI token of a DocSpring organization admin (1Password `circleci-orb-publish-token`, agents vault). The
-orb is in DocSpring's namespace, `docspring` (CircleCI allows one per organization):
+By hand, it needs a CircleCI token of a DocSpring organization admin (1Password `circleci-orb-publish-token`, agents
+vault). The orb is in DocSpring's namespace, `docspring` (CircleCI allows one per organization):
 
 ```sh
 scripts/release/orb.sh 0.2.43   # the released CLI it installs: writes target/orb/orb.yml
