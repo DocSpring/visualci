@@ -1,8 +1,20 @@
-import type { ApprovedElsewhere, SnapshotRow, SnapshotState } from '../api/types'
+import type { ApprovedElsewhere, ReviewState, SnapshotReview, SnapshotRow, SnapshotState } from '../api/types'
 import { usePersistentState } from './theme'
 
-export const reviewable = (_b: { mode: string }, s: { state: SnapshotState }) =>
-  s.state === 'changed' || s.state === 'added' || s.state === 'removed'
+type ReviewBuild = { review_state: ReviewState }
+type ReviewSnapshot = { state: SnapshotState; review: SnapshotReview }
+
+/** A new snapshot in a build nobody had to review (a suite's first build on its default branch): it became the
+ * baseline by itself, so it offers no approve or reject (sc-11290). */
+export const becameBaseline = (b: ReviewBuild, s: ReviewSnapshot) =>
+  b.review_state === 'auto_approved' && s.state === 'added' && s.review == null
+
+/** A suite's first build on its default branch: everything it sent is new and became the baseline by itself. */
+export const baselineBuild = (b: ReviewBuild & { stats: { changed: number; removed: number; failed: number; added: number } }) =>
+  b.review_state === 'auto_approved' && b.stats.changed === 0 && b.stats.removed === 0 && b.stats.failed === 0 && b.stats.added > 0
+
+export const reviewable = (b: ReviewBuild, s: ReviewSnapshot) =>
+  (s.state === 'changed' || s.state === 'added' || s.state === 'removed') && !becameBaseline(b, s)
 
 /** How the build lists its snapshots within a state: the largest change first (as the server sends them), or by name.
  * Shared with the snapshot page, so j and k move in the same order. */

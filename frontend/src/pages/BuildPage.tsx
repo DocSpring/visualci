@@ -24,7 +24,7 @@ import { Hint, Tooltip } from '../components/Tooltip'
 import { GroupsNotice } from '../components/GroupsNotice'
 import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
-import { environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
+import { baselineBuild, environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
 import { BranchName } from '../components/BranchName'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
@@ -118,6 +118,9 @@ export function BuildPage() {
       </div>
 
       <BuildMeta org={org} project={project} build={build} repo={repo} />
+      {baselineBuild(build) && (
+        <p className="muted baseline-note">The first build on {build.branch}: these become the baseline, with nothing to review.</p>
+      )}
 
       {build.error && (
         <p className="notice" data-tone="removed">

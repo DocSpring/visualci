@@ -8,7 +8,7 @@ import { errorMessage } from '../api/client'
 import { CommentButton, CommentHint, CommentsProvider, PageThreads } from '../components/Comments'
 import { QueryState } from '../components/QueryState'
 import { useExpiredRefetch } from '../components/PresignedImg'
-import { Button, Kbd, Pill, ReviewPill, SnapshotHints, StatePill } from '../components/ui'
+import { BaselinePill, Button, Kbd, Pill, ReviewPill, SnapshotHints, StatePill } from '../components/ui'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { PageActions, type PageAction } from '../components/PageActions'
@@ -16,7 +16,7 @@ import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { ShortcutHelp } from '../components/ShortcutHelp'
-import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from '../lib/review'
+import { approvedElsewhereLabel, becameBaseline, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from '../lib/review'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { HIGHLIGHTS, type Highlight } from '../components/Regions'
 import { RenderWarning } from '../components/RenderWarning'
@@ -387,6 +387,7 @@ export function SnapshotPage() {
               <KeyboardIcon size={17} />
             </button>
           </Tooltip>
+          {build && becameBaseline(build, snapshot) && <BaselinePill />}
           {canReview && (
             <>
               <ReviewNoteButton note={note} />

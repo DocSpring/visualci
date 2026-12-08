@@ -45,6 +45,8 @@ export function pages() {
     ['app/project/builds', '/acme/web', true, ALL],
     ['app/project/settings', '/acme/web?tab=settings', true, ALL],
     ['app/project/tokens', '/acme/web?tab=tokens', true, ALL],
+    // The default branch's first build: its new snapshots became the baseline, with nothing to review (sc-11290)
+    ['app/build/baseline', '/acme/web/builds/1', true, ALL],
     ['app/build/changes', '/acme/web/builds/3', true, ALL],
     ['app/build/approved', '/acme/web/builds/4', true, ALL],
     ['app/build/failed', '/acme/invoices/builds/2', true, ALL],
