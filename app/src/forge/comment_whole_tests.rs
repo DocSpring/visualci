@@ -35,6 +35,10 @@ fn a_change_to_the_whole_image_shows_before_and_after_side_by_side() {
     assert_eq!(*img.get_pixel(312 + GAP + 156, 156), red, "the after on the right");
     assert_eq!(img.get_pixel(312 + GAP / 2, 156).0[3], 0, "a clear gap between them");
     assert!(img.pixels().all(|p| p.0 != [223, 0, 163, 255]), "no box");
+    // A half-opacity grey border on each half's edge, over the white page: mid grey between them
+    assert_eq!(*img.get_pixel(0, 156), Rgba([192, 192, 192, 255]));
+    assert_eq!(*img.get_pixel(312 + GAP, 156), Rgba([192, 192, 192, 255]));
+    assert_eq!(*img.get_pixel(311, 0), Rgba([192, 192, 192, 255]));
 }
 
 #[test]

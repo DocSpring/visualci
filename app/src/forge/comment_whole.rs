@@ -14,6 +14,9 @@ use super::comment_images::{
 const WHOLE_SHARE: f64 = 0.5;
 /// The space between the before and the after, in the image's own pixels.
 const GAP: u32 = 16;
+/// Each half's 1 px border: mid grey at half opacity, so two white-backed screenshots stay apart on GitHub's light
+/// and dark themes alike.
+const BORDER: [u8; 3] = [128, 128, 128];
 /// A small image (a component's screenshot) is enlarged at most this much.
 const MAX_ZOOM: f64 = 4.0;
 
@@ -54,7 +57,34 @@ pub fn render(base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> O
     let mut out = RgbaImage::from_pixel(size(w) * 2 + GAP, size(h), Rgba([0, 0, 0, 0]));
     image::imageops::overlay(&mut out, &before, 0, 0);
     image::imageops::overlay(&mut out, &after, i64::from(size(w) + GAP), 0);
+    frame(&mut out, 0, before.dimensions());
+    frame(&mut out, size(w) + GAP, after.dimensions());
     Some(crate::mcp::images::encode(&DynamicImage::ImageRgba8(out)))
+}
+
+/// A 1 px [`BORDER`] at half opacity around the image at `x` (from the top), blended over its edge pixels.
+fn frame(out: &mut RgbaImage, x: u32, (w, h): (u32, u32)) {
+    // The border drawn over the pixel ("source over"), so a transparent one becomes the border at half opacity
+    let blend = |p: &mut Rgba<u8>| {
+        let a = f32::from(p.0[3]) / 255.0;
+        let out = 0.5 + a * 0.5;
+        for (c, b) in p.0.iter_mut().take(3).zip(BORDER) {
+            *c = ((f32::from(b) * 0.5 + f32::from(*c) * a * 0.5) / out).round() as u8;
+        }
+        p.0[3] = (out * 255.0).round() as u8;
+    };
+    for i in 0..w {
+        blend(out.get_pixel_mut(x + i, 0));
+        if h > 1 {
+            blend(out.get_pixel_mut(x + i, h - 1));
+        }
+    }
+    for j in 1..h.saturating_sub(1) {
+        blend(out.get_pixel_mut(x, j));
+        if w > 1 {
+            blend(out.get_pixel_mut(x + w - 1, j));
+        }
+    }
 }
 
 #[cfg(test)]

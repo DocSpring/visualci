@@ -208,7 +208,7 @@ fn change_row(c: &Change) -> String {
         page.push_str("<br><sub>The same pixels with other text: its text diff is in the build.</sub>");
     }
     if c.whole && c.boxed.is_some() {
-        page.push_str("<br><sub>The whole image changed: before, then after</sub>");
+        page.push_str("<br><sub>The whole image changed: before on the left, after on the right</sub>");
     }
     if c.moved && c.boxed.is_some() {
         page.push_str("<br><sub>Content below here moved</sub>");
