@@ -245,6 +245,33 @@ impl<'a> BuildSettings<'a> {
         out
     }
 
+    /// The `pdf_text_patterns` of every rule in force whose glob matches a snapshot name, without repeats
+    /// ([`visualci_core::pdf_text`]).
+    pub fn pdf_text_patterns(&self, name: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for (_, r) in self.rules.iter().filter(|(m, _)| m.as_ref().is_some_and(|m| m.is_match(name))) {
+            for p in &r.pdf_text_patterns {
+                if !out.contains(p) {
+                    out.push(p.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// A document's `pdf_text_patterns`, compiled (each rule has at most [`visualci_core::pdf_text::MAX_PATTERNS`]),
+    /// and none for a snapshot that isn't a document. A pattern that doesn't compile (rules are checked when they're
+    /// saved) is left out.
+    pub fn compiled_pdf_text_patterns(&self, snapshot: &Snapshot) -> Vec<(String, regex::Regex)> {
+        if snapshot.kind != "document" {
+            return Vec::new();
+        }
+        self.pdf_text_patterns(&snapshot.name)
+            .into_iter()
+            .filter_map(|p| visualci_core::pdf_text::compile(std::slice::from_ref(&p)).ok()?.pop())
+            .collect()
+    }
+
     /// The file's threshold for a snapshot name: the longest matching glob's.
     fn file_threshold(&self, name: &str) -> Option<f64> {
         self.thresholds.iter().filter(|(m, _, _)| m.is_match(name)).max_by_key(|(_, g, _)| g.len()).map(|(_, _, t)| *t)
@@ -273,15 +300,17 @@ impl<'a> BuildSettings<'a> {
     }
 
     /// The render cache key for a document: the snapshot's engine, else the file's, else the project's, at the file's
-    /// DPI or the project's.
-    pub fn renderer_key(&self, engine: Option<&str>, renderer_version: &str) -> String {
+    /// DPI or the project's, with `+text` after the DPI when a `pdf_text_patterns` rule applies to the snapshot `name`
+    /// (the render then reads each page's text with its position).
+    pub fn renderer_key(&self, name: &str, engine: Option<&str>, renderer_version: &str) -> String {
         let pdf = self.config.as_ref().and_then(|c| c.pdf.as_ref());
         let engine = engine
             .map(str::to_string)
             .or_else(|| pdf.and_then(|p| p.engine).map(|e| e.as_str().to_string()))
             .unwrap_or_else(|| self.project.renderer.clone());
         let dpi = pdf.and_then(|p| p.dpi).unwrap_or(self.project.dpi);
-        super::projects::renderer_key(&engine, dpi, renderer_version)
+        let key = super::projects::renderer_key(&engine, dpi, renderer_version);
+        if self.pdf_text_patterns(name).is_empty() { key } else { super::projects::with_text_layout(&key) }
     }
 
     /// The CI mode: the file's when it's stricter than the project's (review, then wait, then strict), else the
@@ -380,7 +409,8 @@ impl<'a> BuildSettings<'a> {
     }
 
     /// Whether these settings could hide a change the base build's settings would show: an ignore rule (glob and path,
-    /// pattern, region or rectangle) the base didn't have, or a higher threshold or wider `max_changed` for some glob.
+    /// pattern, PDF text pattern, region or rectangle) the base didn't have, or a higher threshold or wider `max_changed`
+    /// for some glob.
     pub fn hides_more_than(&self, base: &BuildSettings<'_>) -> bool {
         let pairs = |s: &BuildSettings<'_>| -> std::collections::HashSet<(String, String)> {
             s.rules
@@ -390,6 +420,7 @@ impl<'a> BuildSettings<'a> {
                         .iter()
                         .map(|p| (r.snapshots.clone(), format!("json:{p}")))
                         .chain(r.text_patterns.iter().map(|p| (r.snapshots.clone(), format!("text:{p}"))))
+                        .chain(r.pdf_text_patterns.iter().map(|p| (r.snapshots.clone(), format!("pdf_text:{p}"))))
                         .chain(r.region.iter().map(|e| (r.snapshots.clone(), format!("region:{e:?}"))))
                         .chain(r.rects.iter().map(|x| (r.snapshots.clone(), format!("rect:{x:?}"))))
                         .collect::<Vec<_>>()

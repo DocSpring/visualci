@@ -25,6 +25,7 @@ nested_forms.pdf draws 1 past the 20,000 a page may ask for
 owner_password_only.pdf draws 1 -
 user_password.pdf encrypted
 public_key.pdf encrypted
+text_lines.pdf draws 1 -
 LIST
 )
 
@@ -84,6 +85,31 @@ PY
     failed=1
   fi
 done <<<"$expectations"
+
+# Text positions for pdf_text_patterns (sc-10701): `--layout` reads each line's box and characters with MuPDF, within
+# its memory limit (prlimit), in the image as it runs.
+set +e
+out=$(docker run --rm --network none --read-only --tmpfs /tmp -v "$fixtures:/fixtures:ro" \
+  --entrypoint /usr/local/bin/visualci-renderer "$image" draw /fixtures/text_lines.pdf --dpi 144 --layout 2>/dev/null)
+set -e
+if ! OUT=$out python3 - <<'PY'; then
+import json, os, sys
+got = json.loads(os.environ["OUT"].strip().splitlines()[-1])
+problems = [f"warnings {got['warnings']}"] if got.get("warnings") else []
+layout = json.loads(got["pages"][0]["layout"] or "{}") if got.get("pages") else {}
+lines = {l["t"]: l for l in layout.get("lines", [])}
+first = lines.get("Generated 2026-12-07 at 0x7f3a2b")
+if not first:
+    problems.append(f"no line 'Generated 2026-12-07 at 0x7f3a2b' in {list(lines)}")
+elif first["b"][0] != 144 or len(first["x"]) != len(first["t"]) + 1:
+    problems.append(f"the line isn't at 144 DPI's pixels, a left edge per character: {first}")
+print(f"text_lines.pdf --layout: {'ok' if not problems else 'FAILED'}")
+for p in problems:
+    print(f"  {p}")
+sys.exit(1 if problems else 0)
+PY
+  failed=1
+fi
 
 # Every fixture has an expectation.
 for f in "$fixtures"/*.pdf; do

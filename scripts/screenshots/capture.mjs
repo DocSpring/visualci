@@ -114,6 +114,20 @@ async function unstick(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
 
+/** Tab to the control labelled `label`, which scrolls the page to it, and wait for its hint to open: a hint opens on
+ * keyboard focus (not on a script's focus(), which isn't focus-visible) and closes when the page scrolls. */
+async function openHint(page, label) {
+  for (let i = 0; i < 200; i++) {
+    await page.keyboard.press('Tab')
+    if (await page.evaluate((l) => document.activeElement?.getAttribute('aria-label') === l, label)) {
+      await page.getByRole('tooltip').waitFor()
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      return
+    }
+  }
+  throw new Error(`no control labelled "${label}" within 200 tabs`)
+}
+
 async function main() {
   const opts = args()
   const browser = await chromium.launch({
@@ -184,7 +198,7 @@ async function main() {
   // Then the site's published pages (site/), which the landing page shows too.
   const rank = (name) => (name.startsWith('app/') ? 0 : name.startsWith('site/') ? 1 : 2)
   const ordered = pages().sort(([a], [b]) => rank(a) - rank(b))
-  for (const [name, target, signedIn, variants] of ordered) {
+  for (const [name, target, signedIn, variants, shot = {}] of ordered) {
     if (opts.only && !name.includes(opts.only)) continue
     // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
     // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
@@ -202,11 +216,14 @@ async function main() {
       if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
       if (name === 'changelog') await changelogUntil(page, CHANGELOG_UNTIL)
       await settle(page)
-      await unstick(page)
-      await paint(page)
+      if (shot.hint) await openHint(page, shot.hint)
+      else {
+        await unstick(page)
+        await paint(page)
+      }
       const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
       await mkdir(dirname(file), { recursive: true })
-      await page.screenshot({ path: file, fullPage: true, animations: 'disabled', caret: 'hide' })
+      await page.screenshot({ path: file, fullPage: !shot.hint, animations: 'disabled', caret: 'hide' })
       await page.close()
       count++
     }

@@ -309,7 +309,7 @@ pub async fn register_all(
         })
         .collect();
     let renderer_keys: Vec<String> =
-        params.iter().map(|p| settings.renderer_key(p.engine.as_deref(), renderer_version)).collect();
+        params.iter().map(|p| settings.renderer_key(&p.name, p.engine.as_deref(), renderer_version)).collect();
     let mut wanted: Vec<(String, String)> = params
         .iter()
         .zip(&fingerprints)

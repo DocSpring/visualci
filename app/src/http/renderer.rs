@@ -78,6 +78,9 @@ async fn claimed_render(headers: &HeaderMap, id: i64) -> Result<Render, Response
 pub struct ClaimParams {
     /// The renderer image's version; only renders keyed to it are handed out.
     renderer_version: String,
+    /// The renderer reads pages' layouts: it may claim a render whose key has `+text` (an older one never does).
+    #[serde(default)]
+    text_layout: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -89,6 +92,8 @@ struct Job {
     source_sha256: String,
     /// This claim's token: `X-Render-Token` on this render's uploads and completion.
     token: String,
+    /// Also read each page's text with its position (the render's key has `+text`).
+    text_layout: bool,
 }
 
 /// `POST /internal/renderer/claim`: the next render to draw, or `{"job": null}`.
@@ -102,10 +107,11 @@ pub async fn claim(headers: HeaderMap, body: axum::body::Bytes) -> Response {
     };
     let result = async {
         let store = BlobStore::current().await?;
-        let Some((render, token)) = renders::claim(&params.renderer_version).await? else {
+        let Some((render, token)) = renders::claim(&params.renderer_version, params.text_layout).await? else {
             return Ok(json!({ "job": null }));
         };
         let (engine, dpi) = renders::engine_and_dpi(&render);
+        let text_layout = crate::domain::projects::has_text_layout(&render.renderer);
         let job = Job {
             id: render.id,
             engine,
@@ -113,6 +119,7 @@ pub async fn claim(headers: HeaderMap, body: axum::body::Bytes) -> Response {
             source_url: store.download_url(&render.source_blob)?,
             source_sha256: render.source_blob.clone(),
             token,
+            text_layout,
         };
         Ok::<_, laravel::Error>(json!({ "job": job }))
     }

@@ -179,6 +179,8 @@ async fn keep_texts() -> laravel::Result<()> {
          UNION SELECT base_text_sha FROM snapshot_pages WHERE base_text_sha IS NOT NULL \
          UNION SELECT pg->>'text_sha' FROM renders r JOIN keep_renders k ON k.id = r.id, \
            jsonb_array_elements(r.pages) pg WHERE pg->>'text_sha' IS NOT NULL \
+         UNION SELECT pg->>'layout_sha' FROM renders r JOIN keep_renders k ON k.id = r.id, \
+           jsonb_array_elements(r.pages) pg WHERE pg->>'layout_sha' IS NOT NULL \
          ON CONFLICT DO NOTHING"
     )
     .statement()

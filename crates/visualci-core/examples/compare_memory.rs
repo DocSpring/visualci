@@ -103,7 +103,7 @@ fn replay(dir: &std::path::Path) {
                     height: r["height"].as_u64().unwrap() as u32,
                 })
                 .collect();
-            let mask = ImageMask { edges: vec![], rects };
+            let mask = ImageMask { rects, ..Default::default() };
             for (mode, options) in [("exact", DiffOptions::EXACT), ("browser", DiffOptions::BROWSER)] {
                 let (r, overlay) = visualci_core::diff::diff_files(&base, &head, options, &mask).unwrap();
                 let sha = overlay.as_ref().map(|o| visualci_core::sha256_hex(o));

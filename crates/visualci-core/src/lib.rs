@@ -15,6 +15,7 @@ pub mod image_preview;
 pub mod manifest;
 mod overlay_png;
 pub mod pdf;
+pub mod pdf_text;
 pub mod snapshot_name;
 /// Text snapshots: the `snapshot-diff` crate.
 pub mod snapshot_text {

@@ -20,7 +20,7 @@ export const signInEmail = (signedIn) => (signedIn === true ? EMAIL : signedIn)
 const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
 
 /** The pages: [name, path or async (api) => path, signed in? (true for Ada, or another seeded person's email),
- * variants]. */
+ * variants, and optionally `{ hint }`: the shot is of the window with the hint on the control so labelled open]. */
 export function pages() {
   const snapshot = (project, number, name) => async (api) => {
     const data = await api(`/api/ui/orgs/acme/projects/${project}/builds/${number}`)
@@ -50,6 +50,9 @@ export function pages() {
     ['app/build/failed', '/acme/invoices/builds/2', true, ALL],
     ['app/snapshot/image', snapshot('web', 3, 'dashboard/1440-light'), true, ALL],
     ['app/snapshot/pdf', snapshot('web', 3, 'receipt.pdf'), true, ALL],
+    // The receipt's masked print time with its hint open (opened by keyboard, so the page has scrolled to it): the
+    // window only, the header still at the top
+    ['app/snapshot/pdf-masked-hint', snapshot('web', 3, 'receipt.pdf'), true, ALL, { hint: 'Masked text' }],
     ['app/snapshot/json', snapshot('web', 3, 'api/orders.json'), true, ALL],
     ['app/snapshot/html', snapshot('web', 3, 'emails/welcome.html'), true, ALL],
     ['app/snapshot/text', snapshot('web', 3, 'cli/help.txt'), true, ALL],

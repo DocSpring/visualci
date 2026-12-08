@@ -161,6 +161,10 @@ pub struct ScopedIgnoreRule {
     /// Regular expressions; matching text is ignored in every text format.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_patterns: Vec<String>,
+    /// PDFs: regular expressions; where text matching one is drawn on a page, base and head alike, the pixels aren't
+    /// compared, and the text drops out of the page's text diff. Each match stays within one line of text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pdf_text_patterns: Vec<String>,
     /// Images: bands along the image's edges whose pixels aren't compared, in pixels of the image: `{ bottom: 150 }`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<Edges>,
@@ -206,11 +210,14 @@ pub struct ImageMask {
     pub edges: Vec<Edges>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rects: Vec<Rect>,
+    /// PDF pages: where a rule's `pdf_text_patterns` matched the page's text ([`crate::pdf_text`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text: Vec<crate::pdf_text::TextMask>,
 }
 
 impl ImageMask {
     pub fn is_empty(&self) -> bool {
-        self.edges.is_empty() && self.rects.is_empty()
+        self.edges.is_empty() && self.rects.is_empty() && self.text.is_empty()
     }
 
     /// Add a rule's areas.
@@ -230,35 +237,43 @@ impl ImageMask {
     /// The masked areas as rectangles inside a `width` × `height` canvas: an edge band is the band along that edge,
     /// and a rectangle is clipped to the canvas. Areas that fall outside it are left out.
     pub fn resolve(&self, width: u32, height: u32) -> Vec<crate::diff::Region> {
+        self.resolve_labelled(width, height).into_iter().map(|(r, _)| r).collect()
+    }
+
+    /// [`Self::resolve`], each area with the pattern that made it (`""` for an edge band or a rectangle).
+    pub fn resolve_labelled(&self, width: u32, height: u32) -> Vec<(crate::diff::Region, String)> {
         use crate::diff::Region;
         let mut out = Vec::new();
-        let mut push = |x: u32, y: u32, w: u32, h: u32| {
+        let mut push = |x: u32, y: u32, w: u32, h: u32, label: &str| {
             if x >= width || y >= height {
                 return;
             }
             let (w, h) = (w.min(width - x), h.min(height - y));
             if w > 0 && h > 0 {
-                out.push(Region { x, y, width: w, height: h });
+                out.push((Region { x, y, width: w, height: h }, label.to_string()));
             }
         };
         for e in &self.edges {
             if let Some(d) = e.top {
-                push(0, 0, width, d);
+                push(0, 0, width, d, "");
             }
             if let Some(d) = e.bottom {
                 let d = d.min(height);
-                push(0, height - d, width, d);
+                push(0, height - d, width, d, "");
             }
             if let Some(d) = e.left {
-                push(0, 0, d, height);
+                push(0, 0, d, height, "");
             }
             if let Some(d) = e.right {
                 let d = d.min(width);
-                push(width - d, 0, d, height);
+                push(width - d, 0, d, height, "");
             }
         }
         for r in &self.rects {
-            push(r.x, r.y, r.width, r.height);
+            push(r.x, r.y, r.width, r.height, "");
+        }
+        for t in &self.text {
+            push(t.x, t.y, t.width, t.height, &t.pattern);
         }
         out
     }
@@ -382,11 +397,11 @@ impl ScopedIgnoreRule {
                 .into());
         }
         glob(&self.snapshots)?;
-        if self.json_paths.is_empty() && self.text_patterns.is_empty() && self.region.is_none() && self.rects.is_empty()
-        {
+        let parts = [self.json_paths.len(), self.text_patterns.len(), self.pdf_text_patterns.len(), self.rects.len()];
+        if parts.iter().all(|n| *n == 0) && self.region.is_none() {
             return Err(format!(
-                "the ignore rule for {:?} ignores nothing: give json_paths or text_patterns (text snapshots), or region \
-                 or rects (images)",
+                "the ignore rule for {:?} ignores nothing: give json_paths or text_patterns (text snapshots), \
+                 pdf_text_patterns (PDFs), or region or rects (images)",
                 self.snapshots
             ));
         }
@@ -412,7 +427,10 @@ impl ScopedIgnoreRule {
         IgnoreRules { json_paths: self.json_paths.clone(), text_patterns: self.text_patterns.clone() }
             .compile()
             .map(|_| ())
-            .map_err(|e| format!("the ignore rule for {:?}: {e}", self.snapshots))
+            .map_err(rule)?;
+        crate::pdf_text::compile(&self.pdf_text_patterns)
+            .map(|_| ())
+            .map_err(|e| rule(format!("pdf_text_patterns: {e}")))
     }
 
     /// Whether this rule applies to the named snapshot. A glob that doesn't parse matches nothing (rules are validated
@@ -449,7 +467,8 @@ fn stays_inside(path: &str) -> bool {
 /// # Errors
 /// A message naming the first invalid rule (numbered from 1).
 pub fn validate_ignore_rules(rules: &[ScopedIgnoreRule]) -> Result<(), String> {
-    let total: usize = rules.iter().map(|r| r.json_paths.len() + r.text_patterns.len()).sum();
+    let total: usize =
+        rules.iter().map(|r| r.json_paths.len() + r.text_patterns.len() + r.pdf_text_patterns.len()).sum();
     if total > MAX_IGNORE_RULES {
         return Err(format!("at most {MAX_IGNORE_RULES} JSON paths and patterns in all"));
     }
@@ -724,6 +743,7 @@ mod tests {
         let mask = ImageMask {
             edges: vec![Edges { bottom: Some(150), right: Some(500), ..Default::default() }],
             rects: vec![Rect { x: 90, y: 90, width: 50, height: 50 }, Rect { x: 200, y: 0, width: 5, height: 5 }],
+            ..Default::default()
         };
         assert_eq!(
             mask.resolve(100, 400),
