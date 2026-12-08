@@ -161,7 +161,7 @@ pub struct SettingsChange {
     /// `visualci.yml` replaces these rules when it has `ignore`.
     pub ignore_rules: Option<Vec<ScopedIgnoreRule>>,
     /// Where VisualCI posts the project's build events (`build.waiting`, `build.completed`): an `https://` URL on a
-    /// public address. An empty string removes the webhook and its secret.
+    /// public address. An empty string removes the webhook and its secret. A person's to set, never a project token.
     pub webhook_url: Option<String>,
     /// The secret that signs each delivery (`X-VisualCI-Signature-256`, HMAC-SHA256 as GitHub's): at least 16
     /// characters, needed with a first `webhook_url`. Stored encrypted; never shown again.

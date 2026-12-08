@@ -820,3 +820,26 @@ async fn retry_failed_takes_the_reviewers_permission(app: Application) -> larave
     assert!(err && r.to_string().contains("retry builds"), "{r}");
     Ok(())
 }
+
+/// A project's webhook is a person's to set: a project token sits in CI, often where a pull request's jobs can read
+/// it, and with it anyone could send the project's build events to their own server.
+#[laravel::test]
+async fn only_a_person_sets_the_project_webhook(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "only_a_person_sets_the_project_webhook";
+    let f = fixture().await?;
+    let hook = json!({ "webhook_url": "https://hooks.example.com/visualci", "webhook_secret": "a-secret-of-16-chars" });
+    let (err, refused) = call(&app, TEST, &f.project_token, "update_project", hook.clone()).await;
+    assert!(err && refused.to_string().contains("not a project token"), "{refused}");
+    let (err, secret_only) =
+        call(&app, TEST, &f.project_token, "update_project", json!({ "webhook_secret": "a-secret-of-16-chars" })).await;
+    assert!(err, "{secret_only}");
+    let project_id = f.project_id;
+    let url: Option<String> =
+        db::query!("SELECT webhook_url FROM projects WHERE id = {project_id}").scalar().await?.flatten();
+    assert_eq!(url, None, "a project token set the webhook");
+    let mut args = hook;
+    args["project"] = json!(format!("{}/pdfs", f.org));
+    let (err, set) = call(&app, TEST, &f.user_token, "update_project", args).await;
+    assert!(!err, "{set}");
+    Ok(())
+}
