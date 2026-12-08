@@ -49,9 +49,10 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
     (
         "derived",
         "A picture of other snapshots (visualci.yml `derived`, such as a landing page showing the app's screens). \
-         `settled`: approved without a review, because its sources were approved and every changed pixel lies \
-         inside where it draws them (`meta.derived_rects`). `waiting`: it settles once its sources are approved. \
-         `outside`: it changed outside where it draws them, so it needs a review like any change.",
+         `settled`: approved without a review: its sources were approved, and it changed only where it draws a \
+         source that changed (`meta.derived_rects`). `waiting`: it settles once its sources are approved. `outside`: \
+         it changed elsewhere, or where it draws a source that didn't change. `moved`: its rectangles aren't its \
+         approved version's. `outside` and `moved` need a review like any change.",
     ),
 ];
 

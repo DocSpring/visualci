@@ -1,6 +1,7 @@
 //! Derived snapshots (`domain::derived`, visualci.yml `derived`): a picture of other snapshots settles once they're
-//! approved, when every changed pixel lies inside where it draws them (`meta.derived_rects`). A change outside them,
-//! or a picture with no rectangles, waits for a person like any change.
+//! approved, when every changed pixel lies inside where it draws them (`meta.derived_rects`, each naming its source),
+//! each changed rectangle's source changed, and the rectangles are its approved version's. Anything else waits for a
+//! person like any change.
 
 use app::models::Build;
 use laravel::db;
@@ -9,42 +10,55 @@ use serde_json::json;
 
 use crate::baselines::{World, boxes, review_as, reviewer, snapshot, world};
 
-/// The landing page shows the app's screen in its top-left 16 pixels (`boxes`' bit 1 and 16 draw there; bit 4 draws
-/// beside it, on the page's own copy).
-fn config() -> serde_json::Value {
-    json!({ "config": { "derived": [{ "snapshots": "site/**", "from": "app/**" }] } })
+/// The landing page shows the app's home screen in its top-left 16 pixels (`boxes`' bits 1 and 16 draw there) and its
+/// settings screen in the top-right 16 (bit 2); bit 4 draws between them, on the page's own copy.
+fn shown() -> serde_json::Value {
+    json!({ "derived_rects": [[0, 0, 16, 16, "app/home"], [96, 0, 16, 16, "app/settings"]] })
 }
 
-/// Main with a white app screen and landing page, then a pull request's build changing both: the app screen to `app`,
-/// the landing page to `landing`, sent with this `meta` (none when null).
-async fn pull_request(
-    app: &Application,
-    w: &World,
+fn config(from: &[&str]) -> serde_json::Value {
+    json!({ "config": { "derived": [{ "snapshots": "site/**", "from": from }] } })
+}
+
+/// What one test sends: the pull request's landing page, its `meta`, and the rule's sources on main.
+struct Case {
     landing: [u8; 3],
     meta: serde_json::Value,
-) -> laravel::Result<Build> {
-    let id = Box::pin(w.start(
-        app,
-        "m1",
-        "main",
-        None,
-        &["m0"],
-        &[("app/home", boxes(0)), ("site/home", boxes(0))],
-        config(),
-    ))
-    .await;
-    Box::pin(w.finish(app, &id)).await;
-    let files = [("app/home", boxes(1)), ("site/home", landing)];
-    let id = Box::pin(w.start(app, "f1", "feat", Some(("main", Some(7))), &["m1", "m0"], &files, config())).await;
-    if !meta.is_null() {
-        let pid = id.parse::<laravel::str::Uuid>().unwrap();
-        db::query!(
-            "UPDATE snapshots SET meta = {meta} WHERE name = 'site/home' \
-               AND build_id = (SELECT id FROM builds WHERE pid = {pid})"
-        )
-        .update()
-        .await?;
+    main_from: &'static [&'static str],
+}
+
+impl Case {
+    fn new(landing: [u8; 3], meta: serde_json::Value) -> Self {
+        Self { landing, meta, main_from: &["app/**"] }
     }
+}
+
+/// Sets the landing page's `meta` in a build that's receiving.
+async fn set_meta(id: &str, meta: &serde_json::Value) -> laravel::Result<()> {
+    if meta.is_null() {
+        return Ok(());
+    }
+    let pid = id.parse::<laravel::str::Uuid>().unwrap();
+    db::query!(
+        "UPDATE snapshots SET meta = {meta} WHERE name = 'site/home' \
+           AND build_id = (SELECT id FROM builds WHERE pid = {pid})"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
+/// Main with white screens and a white landing page drawn with [`shown`]'s rectangles, then a pull request's build
+/// (its rule's sources `app/**`) turning the home screen blue and the landing page to `case.landing`.
+async fn pull_request(app: &Application, w: &World, case: Case) -> laravel::Result<Build> {
+    let files = [("app/home", boxes(0)), ("app/settings", boxes(0)), ("site/home", boxes(0))];
+    let id = Box::pin(w.start(app, "m1", "main", None, &["m0"], &files, config(case.main_from))).await;
+    set_meta(&id, &shown()).await?;
+    Box::pin(w.finish(app, &id)).await;
+    let files = [("app/home", boxes(1)), ("app/settings", boxes(0)), ("site/home", case.landing)];
+    let at = Some(("main", Some(7)));
+    let id = Box::pin(w.start(app, "f1", "feat", at, &["m1", "m0"], &files, config(&["app/**"]))).await;
+    set_meta(&id, &case.meta).await?;
     Ok(Box::pin(w.finish(app, &id)).await)
 }
 
@@ -54,20 +68,22 @@ async fn hint(build: &Build) -> laravel::Result<Option<(String, String)>> {
     Ok(hints.remove(&home.id).map(|h| (h.state.to_string(), h.label)))
 }
 
+fn said(state: &str, label: &str) -> Option<(String, String)> {
+    Some((state.to_string(), label.to_string()))
+}
+
 #[laravel::test]
 async fn a_picture_changed_inside_its_sources_settles_once_they_are_approved(app: Application) -> laravel::Result<()> {
     let w = world().await?;
     let ada = reviewer(&w).await?;
-    let b = Box::pin(pull_request(&app, &w, boxes(1), json!({ "derived_rects": [[0, 0, 16, 16]] }))).await?;
+    let b = Box::pin(pull_request(&app, &w, Case::new(boxes(1), shown()))).await?;
     assert_eq!(b.review_state, "pending");
-    let waiting = ("waiting".to_string(), "Settles when its sources are approved: 1 of 1 still waiting".to_string());
-    assert_eq!(hint(&b).await?, Some(waiting));
+    assert_eq!(hint(&b).await?, said("waiting", "Settles when its sources are approved: 1 of 1 still waiting"));
     // Approving the app's screen settles the picture of it, and with it the build
     let b = review_as(b, Some(ada.id), "approve", &["app/home"]).await?;
     assert_eq!(b.review_state, "approved");
     assert_eq!(snapshot(&b, "site/home").await?.review.as_deref(), Some("approved"));
-    let settled = ("settled".to_string(), "Settled: made of 1 approved snapshot (app)".to_string());
-    assert_eq!(hint(&b).await?, Some(settled));
+    assert_eq!(hint(&b).await?, said("settled", "Settled: made of 1 approved snapshot (app)"));
     let summary = app::domain::derived::summary(b.id).await?;
     assert_eq!(summary.as_deref(), Some("1 derived snapshot settled with the snapshots it shows."));
     // Rejecting the screen takes the picture's approval back with it
@@ -77,49 +93,69 @@ async fn a_picture_changed_inside_its_sources_settles_once_they_are_approved(app
     Ok(())
 }
 
-#[laravel::test]
-async fn a_picture_also_changed_outside_its_sources_waits(app: Application) -> laravel::Result<()> {
+/// A pull request's landing page that has to wait with this hint, even after the app's screen is approved.
+async fn waits(app: &Application, case: Case, expected: Option<(String, String)>) -> laravel::Result<()> {
     let w = world().await?;
     let ada = reviewer(&w).await?;
-    // The same screen change, and the page's own copy beside it changed too
-    let b = Box::pin(pull_request(&app, &w, boxes(1 | 4), json!({ "derived_rects": [[0, 0, 16, 16]] }))).await?;
-    let outside = ("outside".to_string(), "Changed outside the screens it shows".to_string());
-    assert_eq!(hint(&b).await?, Some(outside));
-    let b = review_as(b, Some(ada.id), "approve", &["app/home"]).await?;
-    assert_eq!(b.review_state, "pending");
-    assert_eq!(snapshot(&b, "site/home").await?.review, None);
-    Ok(())
-}
-
-/// A pull request's landing page `landing` sent with `meta`: no hint, and approving the app's screen leaves it waiting.
-async fn ordinary_change(app: &Application, landing: [u8; 3], meta: serde_json::Value) -> laravel::Result<()> {
-    let w = world().await?;
-    let ada = reviewer(&w).await?;
-    let b = Box::pin(pull_request(app, &w, landing, meta)).await?;
-    assert_eq!(hint(&b).await?, None);
+    let b = Box::pin(pull_request(app, &w, case)).await?;
+    assert_eq!(hint(&b).await?, expected);
     let b = review_as(b, Some(ada.id), "approve", &["app/home"]).await?;
     assert_eq!((b.review_state.as_str(), snapshot(&b, "site/home").await?.review), ("pending", None));
     Ok(())
 }
 
 #[laravel::test]
+async fn a_picture_also_changed_outside_its_sources_waits(app: Application) -> laravel::Result<()> {
+    // The same screen change, and the page's own copy between the screens changed too
+    let expected = said("outside", "Changed outside the screens it shows");
+    Box::pin(waits(&app, Case::new(boxes(1 | 4), shown()), expected)).await
+}
+
+#[laravel::test]
+async fn a_picture_changed_where_it_shows_a_screen_that_didnt_change_waits(app: Application) -> laravel::Result<()> {
+    // The settings tile changed, but the settings screen didn't: the picture shows something nobody approved there
+    let expected = said("outside", "Changed where it shows a screen that didn't change");
+    Box::pin(waits(&app, Case::new(boxes(1 | 2), shown()), expected)).await
+}
+
+#[laravel::test]
+async fn a_picture_whose_rectangles_moved_waits(app: Application) -> laravel::Result<()> {
+    // One rectangle widened over the whole page: it would vouch for anything, so it proves nothing
+    let wide = json!({ "derived_rects": [[0, 0, 128, 64, "app/home"], [96, 0, 16, 16, "app/settings"]] });
+    let expected = said("moved", "The screens it shows moved since its approved version");
+    Box::pin(waits(&app, Case::new(boxes(1 | 4), wide), expected)).await
+}
+
+#[laravel::test]
 async fn a_picture_with_no_rectangles_waits(app: Application) -> laravel::Result<()> {
-    Box::pin(ordinary_change(&app, boxes(1), json!(null))).await
+    Box::pin(waits(&app, Case::new(boxes(1), json!(null)), None)).await
 }
 
 #[laravel::test]
 async fn an_uploader_cannot_say_a_picture_was_checked(app: Application) -> laravel::Result<()> {
-    // It sends the check's own word, with a change outside the screen and no rectangles: the comparison drops it
-    Box::pin(ordinary_change(&app, boxes(1 | 4), json!({ "derived_check": "inside" }))).await
+    // It sends the check's own words, with no rectangles: the comparison drops them
+    let forged = json!({ "derived_check": "inside", "derived_touched": ["app/home"] });
+    Box::pin(waits(&app, Case::new(boxes(1 | 4), forged), None)).await
 }
 
 #[laravel::test]
 async fn a_picture_that_changed_size_is_outside(app: Application) -> laravel::Result<()> {
+    // An 8 by 6 page where a 128 by 64 one was: its regions can't say where it changed
+    let case = Case::new(crate::baselines::RED, shown());
+    Box::pin(waits(&app, case, said("outside", "Changed outside the screens it shows"))).await
+}
+
+#[laravel::test]
+async fn a_new_derived_source_settles_only_once_its_settings_are_approved(app: Application) -> laravel::Result<()> {
     let w = world().await?;
-    // An 8 by 6 page where a 128 by 64 one was: its regions can't say where it changed, so it waits
-    let b =
-        Box::pin(pull_request(&app, &w, crate::baselines::RED, json!({ "derived_rects": [[0, 0, 16, 16]] }))).await?;
-    let outside = ("outside".to_string(), "Changed outside the screens it shows".to_string());
-    assert_eq!(hint(&b).await?, Some(outside));
+    let ada = reviewer(&w).await?;
+    // Main names the settings screen alone; the pull request adds the home screen, which is a settings change
+    let case = Case { main_from: &["app/settings"], ..Case::new(boxes(1), shown()) };
+    let b = Box::pin(pull_request(&app, &w, case)).await?;
+    let b = review_as(b, Some(ada.id), "approve", &["app/home"]).await?;
+    assert_eq!(snapshot(&b, "site/home").await?.review, None, "the visualci.yml item still waits");
+    let b = review_as(b, Some(ada.id), "approve", &[app::domain::snapshots::CONFIG_NAME]).await?;
+    assert_eq!(b.review_state, "approved");
+    assert_eq!(snapshot(&b, "site/home").await?.review.as_deref(), Some("approved"));
     Ok(())
 }

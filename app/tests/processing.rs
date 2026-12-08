@@ -838,3 +838,26 @@ async fn an_image_whose_file_is_its_bases_is_unchanged_against_it_with_no_pages(
     assert_eq!(changed.state, "changed");
     Ok(())
 }
+
+/// A visualci.yml written for a newer VisualCI (a key this server doesn't know yet) compares with the keys it knows,
+/// and says which it left out: it's never refused (8 Dec 2026, `derived` sent to a server without it).
+#[laravel::test]
+async fn a_key_this_server_doesnt_know_is_left_out_with_a_warning(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let auth = format!("Bearer {token}");
+    let file = json!({ "threshold": 0.1, "someday": [{ "snapshots": "site/**" }] });
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": "c0", "branch": "main", "config": file }))
+        .await;
+    assert_eq!(created.status().as_u16(), 200, "{}", created.json());
+    let one = send(&app, &token, "c1", "c0", &[("home.png", [255, 0, 0])]).await;
+    store_config(&one, &file).await?;
+    let done = finalize(&app, &token, &one).await;
+    assert_eq!(done["state"], "completed", "{done}");
+    let warning = "visualci.yml sets `someday`, which this VisualCI server doesn't know yet, so it was left out.";
+    assert_eq!(done["warnings"], json!([warning]), "{done}");
+    Ok(())
+}

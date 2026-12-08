@@ -15,7 +15,8 @@ use crate::diff::Region;
 pub const MAX_RULES: usize = 50;
 /// At most this many rectangles in a snapshot's `meta.derived_rects`.
 pub const MAX_RECTS: usize = 100;
-/// The snapshot's `meta` key the uploader puts the rectangles in: `[[x, y, width, height], …]` in its own pixels.
+/// The snapshot's `meta` key the uploader puts the rectangles in: `[[x, y, width, height, "source"], …]` in its own
+/// pixels, each with the name of the snapshot it draws there.
 pub const RECTS: &str = "derived_rects";
 
 /// Snapshots that are pictures of other snapshots, and the snapshots they show.
@@ -93,10 +94,19 @@ impl Compiled {
     }
 }
 
+/// Where a derived snapshot draws one of its sources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub region: Region,
+    /// The source's snapshot name.
+    pub source: String,
+}
+
 /// The rectangles a snapshot's `meta` says it draws its sources in, each rounded outwards to whole pixels. `None` when
-/// it names none, or any isn't four non-negative numbers (a browser's bounding boxes are fractional).
+/// it names none, or any isn't four non-negative numbers and a source's name (a browser's bounding boxes are
+/// fractional).
 #[must_use]
-pub fn rects(meta: &serde_json::Value) -> Option<Vec<Region>> {
+pub fn rects(meta: &serde_json::Value) -> Option<Vec<Shown>> {
     let list = meta.get(RECTS)?.as_array()?;
     if list.is_empty() || list.len() > MAX_RECTS {
         return None;
@@ -104,7 +114,9 @@ pub fn rects(meta: &serde_json::Value) -> Option<Vec<Region>> {
     let cap = f64::from(crate::config::MAX_MASK_PIXELS);
     list.iter()
         .map(|r| {
-            let n: Vec<f64> = r.as_array()?.iter().map(serde_json::Value::as_f64).collect::<Option<_>>()?;
+            let [x, y, w, h, source] = r.as_array()?.as_slice() else { return None };
+            let source = source.as_str().filter(|s| !s.is_empty() && s.len() <= 1000)?.to_string();
+            let n: Vec<f64> = [x, y, w, h].into_iter().map(serde_json::Value::as_f64).collect::<Option<_>>()?;
             let [x, y, w, h] = n[..] else { return None };
             if [x, y, w, h].iter().any(|v| !v.is_finite() || *v < 0.0 || *v > cap) {
                 return None;
@@ -112,9 +124,18 @@ pub fn rects(meta: &serde_json::Value) -> Option<Vec<Region>> {
             // Whole pixels only, within the cap checked above
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let (x0, y0, x1, y1) = (x.floor() as u32, y.floor() as u32, (x + w).ceil() as u32, (y + h).ceil() as u32);
-            Some(Region { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
+            Some(Shown { region: Region { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, source })
         })
         .collect()
+}
+
+/// Where `a` and `b` overlap, if they do.
+#[must_use]
+pub fn intersection(a: Region, b: Region) -> Option<Region> {
+    let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
+    let x1 = (a.x.saturating_add(a.width)).min(b.x.saturating_add(b.width));
+    let y1 = (a.y.saturating_add(a.height)).min(b.y.saturating_add(b.height));
+    (x1 > x0 && y1 > y0).then(|| Region { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
 }
 
 /// The parts of `region` outside every one of `rects`.
@@ -165,11 +186,16 @@ mod tests {
 
     #[test]
     fn rects_round_outwards_and_refuse_anything_else() {
-        assert_eq!(rects(&json!({ RECTS: [[10.5, 20.2, 100, 50.1]] })), Some(vec![r(10, 20, 101, 51)]));
+        let shown = Shown { region: r(10, 20, 101, 51), source: "app/a".into() };
+        assert_eq!(rects(&json!({ RECTS: [[10.5, 20.2, 100, 50.1, "app/a"]] })), Some(vec![shown]));
+        assert_eq!(rects(&json!({ RECTS: [[1, 2, 3, 4]] })), None, "no source named");
+        assert_eq!(rects(&json!({ RECTS: [[1, 2, 3, 4, ""]] })), None);
         assert_eq!(rects(&json!({})), None);
         assert_eq!(rects(&json!({ RECTS: [] })), None);
         assert_eq!(rects(&json!({ RECTS: [[1, 2, 3]] })), None);
-        assert_eq!(rects(&json!({ RECTS: [[-1, 2, 3, 4]] })), None);
+        assert_eq!(rects(&json!({ RECTS: [[-1, 2, 3, 4, "app/a"]] })), None);
+        assert_eq!(intersection(r(0, 0, 10, 10), r(5, 5, 10, 10)), Some(r(5, 5, 5, 5)));
+        assert_eq!(intersection(r(0, 0, 10, 10), r(10, 0, 10, 10)), None);
         assert_eq!(rects(&json!({ RECTS: "everywhere" })), None);
     }
 

@@ -183,6 +183,14 @@ pub(super) async fn same_pixels(
     true
 }
 
+/// A build's changed snapshots that aren't text (documents and images): the ones with pages to compare.
+pub(super) async fn changed_images(build_id: i64) -> laravel::Result<Vec<Snapshot>> {
+    Snapshot::query()
+        .filter(Snapshot::build_id.eq(build_id) & Snapshot::state.eq("changed") & Snapshot::kind.ne("text"))
+        .get()
+        .await
+}
+
 /// Mark the build's changed snapshots that are made only of changes merged pull requests approved. Returns how many.
 ///
 /// # Errors
@@ -191,10 +199,7 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     if build.mode != "ci" {
         return Ok(0);
     }
-    let changed: Vec<Snapshot> = Snapshot::query()
-        .filter(Snapshot::build_id.eq(build.id) & Snapshot::state.eq("changed") & Snapshot::kind.ne("text"))
-        .get()
-        .await?;
+    let changed = changed_images(build.id).await?;
     if changed.is_empty() {
         return Ok(0);
     }

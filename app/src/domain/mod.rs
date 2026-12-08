@@ -17,6 +17,7 @@ pub mod comments;
 pub mod compare;
 pub mod compare_images;
 pub mod composition;
+pub mod config_keys;
 pub mod credit_overrides;
 pub mod credits;
 pub mod demo;

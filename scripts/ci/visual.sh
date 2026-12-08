@@ -132,8 +132,6 @@ upload() {
   id=$("$cli" build create)
   export VISUALCI_BUILD_ID=$id
   "$cli" upload "$out/screenshots" --prefix screenshots/ --platform chrome-linux
-  # The landing page again, with where it draws the app's screens (visualci.yml `derived`, capture.mjs)
-  "$cli" upload --manifest "$out/screenshots-derived.json" --allow-empty
   "$cli" upload "$out/site" --prefix site/
   "$cli" upload "$out/og" --prefix og/
   # `upload` skips .md files in a directory, so the docs page goes up by name.

@@ -1,0 +1,1 @@
+Derived snapshots: a page that shows screenshots of your app, such as a landing page, settles by itself once the screens it shows are approved, when nothing else on it changed. Name them with `derived` in visualci.yml and send where each screen is drawn. See [Derived snapshots](/docs/reference/config/#derived-snapshots).

@@ -1,33 +1,37 @@
 //! Derived snapshots (`derived` in visualci.yml, `visualci_core::derived`): pictures of other snapshots, such as a
-//! landing page showing the app's screens. A derived snapshot's change settles, approved by VisualCI, when:
-//! - every changed pixel lies inside the rectangles the uploader says it draws its sources in (`meta.derived_rects`),
-//!   checked while the build compares ([`mark`], which reads images);
-//! - at least one of its sources in the build changed;
-//! - and every source is approved or unchanged, none failed.
+//! landing page showing the app's screens. The uploader says where the picture draws each source, by name
+//! (`meta.derived_rects`). A derived snapshot's change settles, approved by VisualCI, when:
+//! - its rectangles are the ones its approved version had (a moved or widened one proves nothing);
+//! - every changed pixel lies inside them, and every rectangle whose pixels changed draws a source that changed in the
+//!   build: a tile whose screen didn't change stays as it was;
+//! - every source is approved or unchanged, and none failed;
+//! - nothing in the build failed, and its `visualci.yml` item, when it has one, is approved.
 //!
-//! [`apply`] settles them when the build concludes, and again after every review, which may approve the last source
-//! or reject one (a settled snapshot then waits again). With no rectangles it's an ordinary change; with a change
-//! outside them it says so, and waits for a person. A settled snapshot is approved with a `derived` baseline and
-//! names its sources in `meta.derived_sources`.
+//! [`mark`] checks the pixels while the build compares. [`apply`] settles at the conclusion and again whenever a review
+//! changes what's approved; a settled snapshot whose grounds no longer hold waits again. Without rectangles it's an
+//! ordinary change. A settled snapshot is approved with a `derived` baseline and names its sources in
+//! `meta.derived_sources`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use laravel::db;
-use visualci_core::derived::{Compiled, outside, rects};
+use visualci_core::derived::{Compiled, intersection, outside, rects};
 
-use super::matching::{Images, page_changes, unchanged_in};
+use super::matching::{Images, changed_images, page_changes, unchanged_in};
 use super::snapshots::{is_change, is_config_item};
 use crate::models::{Build, Snapshot};
 use crate::storage::BlobStore;
 
-/// Set while comparing: `inside` when every changed pixel lies inside the rectangles, `outside` when one doesn't.
+/// Set while comparing: `inside`, `outside`, or `moved` (its rectangles aren't its approved version's).
 pub const CHECK: &str = "derived_check";
-/// A settled snapshot's changed sources, by name.
+/// Set while comparing: the sources whose rectangles changed, by name.
+pub const TOUCHED: &str = "derived_touched";
+/// A settled snapshot's sources, by name.
 pub const SOURCES: &str = "derived_sources";
 /// `visualci_core::diff` keeps a page's 200 largest regions: a list that long may be missing some.
 const MAX_REGIONS: usize = 200;
 
-/// A file's `derived` rules as (pictures, source) glob pairs: settings with a pair their base's didn't have may settle
+/// A file's `derived` rules as (pictures, source) glob pairs: settings whose pairs differ from their base's may settle
 /// a change the base's wouldn't (`BuildSettings::hides_more_than`).
 #[must_use]
 pub fn pairs(config: Option<&visualci_core::config::Config>) -> std::collections::HashSet<(String, String)> {
@@ -43,16 +47,16 @@ fn rules(build: &Build) -> Vec<Compiled> {
         .unwrap_or_default()
 }
 
-/// Mark each changed derived snapshot with whether its change lies inside its rectangles ([`CHECK`]). Returns how many
-/// lie inside.
+/// Drop what an uploader's `meta` says in the check's own keys: only [`mark`] says it. Before [`mark`], and never
+/// skipped: a failure fails the run.
 ///
 /// # Errors
-/// On a database or blob store error.
-pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
-    // Only this run's word counts: an uploader's `meta` never says so itself
+/// On a database error.
+pub async fn clear(build: &Build) -> laravel::Result<()> {
     let id = build.id;
     db::query!(
-        "UPDATE snapshots SET meta = meta - {CHECK}::TEXT WHERE build_id = {id} AND jsonb_exists(meta, {CHECK}::TEXT)"
+        "UPDATE snapshots SET meta = meta - {CHECK}::TEXT - {TOUCHED}::TEXT WHERE build_id = {id} \
+           AND (jsonb_exists(meta, {CHECK}::TEXT) OR jsonb_exists(meta, {TOUCHED}::TEXT))"
     )
     .update()
     .await?;
@@ -62,47 +66,88 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     )
     .update()
     .await?;
+    Ok(())
+}
+
+/// Mark each changed derived snapshot with where it changed ([`CHECK`], [`TOUCHED`]). Returns how many changed only
+/// inside their rectangles.
+///
+/// # Errors
+/// On a database or blob store error.
+pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     let rules = rules(build);
     if rules.is_empty() {
         return Ok(0);
     }
-    let changed: Vec<Snapshot> = Snapshot::query()
-        .filter(Snapshot::build_id.eq(id) & Snapshot::state.eq("changed") & Snapshot::kind.ne("text"))
-        .get()
-        .await?;
+    let changed = changed_images(build.id).await?;
     let mut images = Images::new(store);
     let mut inside = 0;
     for s in changed.iter().filter(|s| !s.sourced && !is_config_item(s) && rules.iter().any(|r| r.is_derived(&s.name)))
     {
-        let Some(rects) = rects(&s.meta) else { continue };
+        let Some(shown) = rects(&s.meta) else { continue };
         images.clear();
-        // Every changed page has its diff read here, or nothing is vouched for
-        let pages = page_changes(s.id).await?;
-        let sid = s.id;
-        let changed_pages: i64 =
-            db::query!("SELECT COUNT(*) FROM snapshot_pages WHERE snapshot_id = {sid} AND state = 'changed'")
-                .scalar()
-                .await?
-                .unwrap_or(0);
-        let mut within = super::composition::pages_match(s.id).await?
-            && i64::try_from(pages.len()).is_ok_and(|n| n == changed_pages);
-        for page in pages {
-            if !within || unprovable(page.size_changed, page.regions.len(), page.changed_pixels) {
-                within = false;
-                break;
-            }
-            let out: Vec<_> = page.regions.iter().flat_map(|r| outside(*r, &rects)).collect();
-            within = out.is_empty() || unchanged_in(&mut images, &page, &out).await;
-        }
-        let (sid, check) = (s.id, if within { "inside" } else { "outside" });
+        let base = match s.base_snapshot_id {
+            Some(id) => Snapshot::find(id).await?.and_then(|b| rects(&b.meta)),
+            None => None,
+        };
+        let (check, touched) = if base.as_ref() == Some(&shown) {
+            check_pixels(&mut images, s, &shown).await?
+        } else {
+            ("moved", BTreeSet::new())
+        };
+        let (sid, touched) = (s.id, serde_json::json!(touched));
         db::query!(
-            "UPDATE snapshots SET meta = meta || jsonb_build_object({CHECK}::TEXT, {check}::TEXT) WHERE id = {sid}"
+            "UPDATE snapshots SET meta = meta || jsonb_build_object({CHECK}::TEXT, {check}::TEXT, {TOUCHED}::TEXT, \
+               {touched}::JSONB) WHERE id = {sid}"
         )
         .update()
         .await?;
-        inside += usize::from(within);
+        inside += usize::from(check == "inside");
     }
     Ok(inside)
+}
+
+/// Whether every changed pixel lies inside the rectangles (`inside`, else `outside`), and the sources whose rectangles
+/// have changed pixels.
+async fn check_pixels(
+    images: &mut Images<'_>,
+    s: &Snapshot,
+    shown: &[visualci_core::derived::Shown],
+) -> laravel::Result<(&'static str, BTreeSet<String>)> {
+    // Every changed page has its diff read here, or nothing is vouched for
+    let pages = page_changes(s.id).await?;
+    let sid = s.id;
+    let changed_pages: i64 =
+        db::query!("SELECT COUNT(*) FROM snapshot_pages WHERE snapshot_id = {sid} AND state = 'changed'")
+            .scalar()
+            .await?
+            .unwrap_or(0);
+    let mut within = !pages.is_empty()
+        && super::composition::pages_match(s.id).await?
+        && i64::try_from(pages.len()).is_ok_and(|n| n == changed_pages);
+    let regions: Vec<_> = shown.iter().map(|r| r.region).collect();
+    let mut touched = BTreeSet::new();
+    for page in &pages {
+        if !within || unprovable(page.size_changed, page.regions.len(), page.changed_pixels) {
+            within = false;
+            break;
+        }
+        let out: Vec<_> = page.regions.iter().flat_map(|r| outside(*r, &regions)).collect();
+        within = out.is_empty() || unchanged_in(images, page, &out).await;
+        for r in &page.regions {
+            for one in shown {
+                if touched.contains(&one.source) {
+                    continue;
+                }
+                if let Some(both) = intersection(*r, one.region)
+                    && !unchanged_in(images, page, &[both]).await
+                {
+                    touched.insert(one.source.clone());
+                }
+            }
+        }
+    }
+    Ok((if within && !touched.is_empty() { "inside" } else { "outside" }, touched))
 }
 
 /// Whether a changed page's regions can't vouch for where it changed: it changed size (its regions say nothing about
@@ -112,7 +157,7 @@ fn unprovable(size_changed: bool, regions: usize, changed_pixels: u64) -> bool {
     size_changed || regions >= MAX_REGIONS || (changed_pixels > 0 && regions == 0)
 }
 
-/// A rule's sources in the build: their changes, and whether any failed.
+/// A derived snapshot's sources in the build (every rule that names it): their changes, and how many failed.
 struct Sources<'a> {
     changes: Vec<&'a Snapshot>,
     failed: usize,
@@ -123,25 +168,38 @@ impl Sources<'_> {
         self.failed + self.changes.iter().filter(|s| s.review.as_deref() != Some("approved")).count()
     }
 
-    fn settle(&self) -> bool {
-        !self.changes.is_empty() && self.waiting() == 0
+    /// Whether the change settles on these sources: each changed rectangle's source is one of their changes, and
+    /// every one of them is approved.
+    fn settle(&self, touched: &[String]) -> bool {
+        self.waiting() == 0 && !touched.is_empty() && touched.iter().all(|t| self.changes.iter().any(|c| &c.name == t))
     }
 }
 
-/// Each derived snapshot of the build with its rule's sources.
+/// Each changed derived snapshot of the build with its sources.
 fn derived_of<'a>(rules: &[Compiled], all: &'a [Snapshot]) -> Vec<(&'a Snapshot, Sources<'a>)> {
     let mut out = Vec::new();
     for s in all.iter().filter(|s| s.state == "changed" && !s.sourced && !is_config_item(s)) {
-        let Some(rule) = rules.iter().find(|r| r.is_derived(&s.name)) else { continue };
-        let sources: Vec<&Snapshot> = all.iter().filter(|o| !is_config_item(o) && rule.is_source(&o.name)).collect();
+        let mine: Vec<&Compiled> = rules.iter().filter(|r| r.is_derived(&s.name)).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let sources: Vec<&Snapshot> = all
+            .iter()
+            .filter(|o| !is_config_item(o) && !mine.iter().any(|r| r.is_derived(&o.name)))
+            .filter(|o| mine.iter().any(|r| r.is_source(&o.name)))
+            .collect();
         let failed = sources.iter().filter(|o| o.state == "failed").count();
         out.push((s, Sources { changes: sources.into_iter().filter(|o| is_change(o)).collect(), failed }));
     }
     out
 }
 
-/// Settle the derived snapshots whose sources are all approved now, and unsettle those whose no longer are. Returns
-/// how many it settled. The caller works out the build's review state afterwards.
+fn names(meta: &serde_json::Value, key: &str) -> Vec<String> {
+    meta.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+/// Settle the derived snapshots whose grounds hold now, and unsettle those whose no longer do. Returns how many it
+/// settled. The caller works out the build's review state afterwards.
 ///
 /// # Errors
 /// On a database error.
@@ -151,26 +209,29 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
         return Ok(0);
     }
     let all = super::snapshots::of_build(build.id).await?;
+    // A build with a failure is reviewed for nothing, and a pending `visualci.yml` item may be what adds the rule
+    let blocked = all.iter().any(|s| s.state == "failed")
+        || all.iter().any(|s| is_config_item(s) && is_change(s) && s.review.as_deref() != Some("approved"));
     let mut settled = 0;
     for (s, sources) in derived_of(&rules, &all) {
         let sid = s.id;
-        let ours = s.meta.get(SOURCES).is_some();
-        if s.review.is_none() && s.meta.get(CHECK).and_then(|v| v.as_str()) == Some("inside") && sources.settle() {
+        let touched = names(&s.meta, TOUCHED);
+        let holds = !blocked && sources.settle(&touched);
+        if s.review.is_none() && s.meta.get(CHECK).and_then(|v| v.as_str()) == Some("inside") && holds {
             let key = [(s.name.clone(), s.platform.clone())];
             if !super::comments::open_on(build.project_id, &build.branch, &key).await?.is_empty() {
                 continue;
             }
-            let names: Vec<&str> = sources.changes.iter().map(|o| o.name.as_str()).collect();
-            let names = serde_json::json!(names);
+            let touched = serde_json::json!(touched);
             db::query!(
                 "UPDATE snapshots SET review = 'approved', meta = meta || jsonb_build_object({SOURCES}::TEXT, \
-                   {names}::JSONB), updated_at = now() WHERE id = {sid}"
+                   {touched}::JSONB), updated_at = now() WHERE id = {sid}"
             )
             .update()
             .await?;
             super::baselines::record(build, &[s], None, None, "derived").await?;
             settled += 1;
-        } else if ours && s.review.as_deref() == Some("approved") && !sources.settle() {
+        } else if s.meta.get(SOURCES).is_some() && s.review.as_deref() == Some("approved") && !holds {
             db::query!(
                 "UPDATE snapshots SET review = NULL, meta = meta - {SOURCES}::TEXT, updated_at = now() WHERE id = {sid}"
             )
@@ -185,7 +246,8 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
 /// Why a derived snapshot settled or waits, for the build page, `get_build` and the snapshot page.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Hint {
-    /// `settled`, `waiting` (on its sources) or `outside` (changed outside the screens it shows).
+    /// `settled`, `waiting` (on its sources), `outside` (changed outside the screens it shows, or a screen that
+    /// didn't change) or `moved` (where it shows them moved since its approved version).
     pub state: &'static str,
     pub label: String,
 }
@@ -215,14 +277,20 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, Hint>> {
     for (s, sources) in derived_of(&rules, &all) {
         let check = s.meta.get(CHECK).and_then(|v| v.as_str());
         let hint = match (s.review.as_deref(), s.meta.get(SOURCES), check) {
-            (Some("approved"), Some(names), _) => {
-                let names: Vec<String> = serde_json::from_value(names.clone()).unwrap_or_default();
-                Hint { state: "settled", label: settled_label(&names) }
-            }
+            (Some("approved"), Some(_), _) => Hint { state: "settled", label: settled_label(&names(&s.meta, SOURCES)) },
             (None, _, Some("outside")) => {
                 Hint { state: "outside", label: "Changed outside the screens it shows".to_string() }
             }
-            (None, _, Some("inside")) if !sources.changes.is_empty() => {
+            (None, _, Some("moved")) => {
+                Hint { state: "moved", label: "The screens it shows moved since its approved version".to_string() }
+            }
+            // A tile changed whose screen didn't: the picture shows something nobody approved there
+            (None, _, Some("inside"))
+                if !names(&s.meta, TOUCHED).iter().all(|t| sources.changes.iter().any(|c| &c.name == t)) =>
+            {
+                Hint { state: "outside", label: "Changed where it shows a screen that didn't change".to_string() }
+            }
+            (None, _, Some("inside")) => {
                 let (waiting, n) = (sources.waiting(), sources.changes.len() + sources.failed);
                 Hint {
                     state: "waiting",

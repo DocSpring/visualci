@@ -935,7 +935,9 @@ async fn warnings_of(
     if let Err(e) = super::composition::mark(store, build).await {
         tracing::warn!(build = id, error = %e, "settling by composition");
     }
-    // Derived snapshots changed only where they draw their sources (`derived`)
+    // Derived snapshots changed only where they draw their sources (`derived`): an uploader's own word dropped first,
+    // whatever happens next
+    super::derived::clear(build).await?;
     if let Err(e) = super::derived::mark(store, build).await {
         tracing::warn!(build = id, error = %e, "checking derived snapshots");
     }
