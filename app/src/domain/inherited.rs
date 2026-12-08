@@ -103,9 +103,10 @@ pub async fn of_build(build: &Build, project: &Project) -> laravel::Result<Optio
     Ok(Some(Inherited { build: base.number, branch: base.branch, snapshot_ids }))
 }
 
-/// A base-branch build was approved: the open pull request builds on top of it (its commit is in their history) whose
-/// every remaining change is exactly one of its approved changes (the same snapshot, the same new content) are approved
-/// with it, as reviewed there. Without this they stayed pending with nothing of their own to review, and blocked
+/// A base-branch build was approved: the open pull request builds on top of it (its commit is in their history), and
+/// the other branches' builds of its very commit (main's build of a merge queue group's commit, made before the queue
+/// build's review), whose every remaining change is exactly one of its approved changes (the same snapshot, the same
+/// new content) are approved with it, as reviewed there. Without this they stayed pending with nothing of their own to review, and blocked
 /// their pull requests' checks until someone approved each by hand (DocSpring/visualci main build #1935 and the PR builds
 /// made before its review). A build with a failed snapshot, a change under an open comment thread, or a change whose
 /// approver may no longer approve here (`approvers::approval_settles`), waits as usual.
@@ -166,7 +167,8 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
            WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
              AND mode = 'ci' AND branch <> {branch} AND id <> {id} AND state = 'completed' \
              AND review_state = 'pending' AND covered_by_build_id IS NULL \
-             AND parent_commits @> jsonb_build_array({sha}::text) ORDER BY branch, id DESC) newest \
+             AND (parent_commits @> jsonb_build_array({sha}::text) OR commit_sha = {sha}) \
+           ORDER BY branch, id DESC) newest \
          ORDER BY id DESC LIMIT 50"
     )
     .select()
