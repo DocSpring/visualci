@@ -244,3 +244,62 @@ async fn same_commit(app: Application) -> laravel::Result<()> {
     assert_eq!(snapshot(&main, "web/home").await?.review.as_deref(), Some("approved"));
     Ok(())
 }
+
+/// A merge queue entry's build that waits for review says so on its pull request's comment (`forge::queue_notice`):
+/// with no pull request of its own it posted nowhere, and a queue group's builds waited unseen until the queue timed
+/// out (8 Dec 2026). Approved, the line goes.
+#[laravel::test]
+async fn a_queue_entry_waiting_for_review_says_so_on_its_pull_request(app: Application) -> laravel::Result<()> {
+    Box::pin(queue_notice(app)).await
+}
+
+async fn queue_notice(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
+    let q = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", BLUE)]).await;
+    assert_eq!(q.review_state, "pending");
+    let lines = app::forge::queue_notice::lines(&w.project, &org, 5).await?;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with(&format!("**Merge queue** · [build #{}](", q.number)), "{}", lines[0]);
+    assert!(lines[0].ends_with(
+        "1 change · waiting for review: this pull request's queue entry can't merge until someone reviews it."
+    ));
+    assert!(app::forge::queue_notice::lines(&w.project, &org, 6).await?.is_empty(), "another pull request's entry");
+    // It goes above the comment's footer
+    let body = app::forge::queue_notice::with_queue(app::forge::pr_comment::render(&[], "PR"), &lines);
+    assert!(
+        body.ends_with(&format!(
+            "{}\n\n<sub>Updated as builds change. Agents can review with VisualCI's MCP tools.</sub>",
+            lines[0]
+        )),
+        "{body}"
+    );
+
+    review_as(q, Some(ada.id), "approve", &[]).await?;
+    assert!(app::forge::queue_notice::lines(&w.project, &org, 5).await?.is_empty());
+    Ok(())
+}
+
+/// An older commit's build still pending on a branch whose newer build completed waits for nobody: the waiting lists
+/// leave it out (`builds::replaced`).
+#[laravel::test]
+async fn a_build_replaced_by_a_newer_one_leaves_the_waiting_list(app: Application) -> laravel::Result<()> {
+    Box::pin(replaced(app)).await
+}
+
+async fn replaced(app: Application) -> laravel::Result<()> {
+    let w = two_approved_prs(&app).await?;
+    let old = pr_build(&w, &app, 6, "b2", "feat-b", &[("web/home", GREEN)]).await;
+    assert_eq!(old.review_state, "pending");
+    let waiting = |builds: Vec<Build>| builds.into_iter().map(|b| b.number).collect::<Vec<_>>();
+    let before = app::domain::builds::recent_in_state(w.project.id, None, true, None, 100).await?;
+    assert_eq!(waiting(before), [old.number]);
+    // The branch is pushed again, back to what 6 approved: the old build no longer waits
+    let new = pr_build(&w, &app, 6, "b3", "feat-b", &[("web/home", BLUE)]).await;
+    assert_ne!(new.review_state, "pending");
+    let after = app::domain::builds::recent_in_state(w.project.id, None, true, None, 100).await?;
+    assert!(after.is_empty(), "{:?}", waiting(after));
+    Ok(())
+}

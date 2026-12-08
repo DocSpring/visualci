@@ -12,6 +12,7 @@ pub mod bundle_store;
 pub mod bundles;
 pub mod carried_approvals;
 pub mod changeset;
+pub mod closing;
 pub mod comments;
 pub mod compare;
 pub mod compare_images;
@@ -50,6 +51,7 @@ pub mod snapshots;
 pub mod structure;
 pub mod summary;
 pub mod unstable;
+pub mod waiting;
 
 /// `Box::pin(make())`, with the future built in this function's stack frame rather than the caller's.
 ///

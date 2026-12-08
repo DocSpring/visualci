@@ -344,7 +344,8 @@ pub async fn post_to_the_forge(event: laravel::event::Event<crate::events::Build
         return Ok(());
     }
     super::checks::ReportCheck { build_id: build.id }.dispatch().await?;
-    if build.pr_number.is_some() {
+    // A merge queue entry's build has no pull request of its own: it posts to the one its branch was made for
+    if build.pr_number.is_some() || crate::domain::merge_queue::queued_pr(&build.branch).is_some() {
         super::pr_comment::PostPrComment { build_id: build.id }.dispatch().await?;
     }
     Ok(())

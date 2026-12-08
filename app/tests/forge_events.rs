@@ -1,5 +1,5 @@
 //! The forge's events reach the domain through listeners (subdomains' webhooks dispatch them, one per linked project):
-//! a merged pull request's approvals become the base branch's, and closing or reopening a branch closes or brings back
+//! a merged pull request's approvals become the base branch's and its waiting builds close, and closing or reopening a branch closes or brings back
 //! its builds waiting for review. A forge may deliver an event twice, so each is idempotent.
 
 use app::domain::builds::{self, CreateParams};
@@ -22,6 +22,7 @@ async fn a_merged_pull_request_hands_its_approvals_to_the_base_branch(_app: Appl
     let org = fixtures::organization("acme").await?;
     let project = fixtures::project(&org, "docs").await?;
     let build = waiting_build(&project, "feat", &"a".repeat(40)).await?;
+    let on_base = waiting_build(&project, "main", &"c".repeat(40)).await?;
     let project_id = project.id;
     db::query!(
         "INSERT INTO baselines (project_id, build_name, name, platform, environment, branch, commit_sha, build_id, \
@@ -47,6 +48,13 @@ async fn a_merged_pull_request_hands_its_approvals_to_the_base_branch(_app: Appl
     .await?
     .unwrap_or_default();
     assert_eq!(on_main, 1, "the approval moved to main once, however often the event came");
+    // The pull request's build still waiting stops waiting, though its branch lives on; the base branch's is left be
+    let closed = Build::find_or_fail(build).await?;
+    assert_eq!(
+        (closed.review_state.as_str(), closed.warnings.clone()),
+        ("closed", serde_json::json!([builds::CLOSED_MERGED]))
+    );
+    assert_eq!(Build::find_or_fail(on_base).await?.review_state, "pending");
     Ok(())
 }
 
