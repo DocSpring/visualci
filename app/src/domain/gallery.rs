@@ -42,6 +42,12 @@ pub struct Item {
     /// items don't record it). Shown in the manifest only for a public project, see [`Published::manifest`].
     #[serde(skip)]
     pub snapshot: Option<(i32, laravel::str::Uuid)>,
+    /// What shows until it loads, when its blob has them (sc-10575): its average colour (`#rrggbb`) and its ThumbHash
+    /// (base64). In the manifest only.
+    #[serde(skip)]
+    pub color: Option<String>,
+    #[serde(skip)]
+    pub thumbhash: Option<String>,
 }
 
 /// A project's published gallery: its groups in order (name, title) and their items.
@@ -253,6 +259,8 @@ async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Pu
             since: rfc3339(origin.map_or(s.created_at, |o| o.created_at)),
             thumb_path_free: false,
             snapshot: origin.map(|o| (o.build, o.pid)),
+            color: super::blobs::preview(blob.color.as_deref()),
+            thumbhash: super::blobs::preview(blob.thumbhash.as_deref()),
         });
     }
     out.items.sort_by(|a, b| a.path.cmp(&b.path));
@@ -461,7 +469,8 @@ pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Option<T
 
 impl Published {
     /// The manifest: groups in order with their items, and nothing that changes unless the images do. Each item has
-    /// its file's size (`bytes`), and its thumbnail (`thumb`) when it has one. With `snapshot_links` (only for a
+    /// its file's size (`bytes`), its thumbnail (`thumb`) when it has one, and its average colour and ThumbHash
+    /// (`color`, `thumbhash`) once they're known. With `snapshot_links` (only for a
     /// project whose builds are public, the check the build pages make), each item also links to the snapshot that
     /// published it (`snapshot`); otherwise nothing about builds is in it at all, since even a build number tells
     /// outsiders about a private project's activity.
@@ -488,6 +497,9 @@ impl Published {
                             "width": i.width, "height": i.height, "bytes": i.bytes, "sha256": i.sha256,
                             "since": i.since,
                         });
+                        for (key, value) in [("color", &i.color), ("thumbhash", &i.thumbhash)] {
+                            value.iter().for_each(|v| item[key] = serde_json::json!(v));
+                        }
                         if let Some((number, pid)) = i.snapshot.filter(|_| snapshot_links) {
                             item["snapshot"] = serde_json::json!(snapshot_url(app_url, org, project, number, pid));
                         }
@@ -729,6 +741,8 @@ mod tests {
             since: String::new(),
             thumb_path_free: true,
             snapshot: None,
+            color: None,
+            thumbhash: None,
         }
     }
 

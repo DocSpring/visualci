@@ -314,8 +314,14 @@ pub async fn frozen(version: &Version) -> laravel::Result<Frozen> {
                 .collect()
         })
         .unwrap_or_default();
-    let rows =
-        db::query!("SELECT * FROM gallery_version_items WHERE version_id = {id} ORDER BY position").select().await?;
+    // Previews from each image's blob (a version keeps its blobs): they depend only on its bytes, so they needn't be
+    // recorded, and one filled in later shows in the version too.
+    let rows = db::query!(
+        "SELECT i.*, b.color AS preview_color, b.thumbhash AS preview_thumbhash FROM gallery_version_items i \
+         LEFT JOIN blobs b ON b.sha256 = i.sha256 WHERE i.version_id = {id} ORDER BY i.position"
+    )
+    .select()
+    .await?;
     let mut items = Vec::with_capacity(rows.len());
     let mut thumbs = HashMap::new();
     let mut complete = true;
@@ -349,6 +355,8 @@ pub async fn frozen(version: &Version) -> laravel::Result<Frozen> {
             thumb_path_free: thumb_sha.is_some(),
             // Not recorded: a version's manifest links to no build.
             snapshot: None,
+            color: super::blobs::preview(r.try_get::<Option<String>>("preview_color")?.as_deref()),
+            thumbhash: super::blobs::preview(r.try_get::<Option<String>>("preview_thumbhash")?.as_deref()),
         });
     }
     Ok(Frozen { published: Published { groups, items }, thumbs, complete })

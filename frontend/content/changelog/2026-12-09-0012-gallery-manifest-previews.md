@@ -1,0 +1,1 @@
+Gallery manifests now give each picture's average colour and a ThumbHash (`color`, `thumbhash`), so a gallery shows a blurred preview over the right colour while each image loads, and a dark screenshot no longer flashes white first. Gallery libraries 0.10.0 and later draw them; older pictures get theirs within a day or so.

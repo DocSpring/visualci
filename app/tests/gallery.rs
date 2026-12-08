@@ -204,6 +204,11 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     assert_eq!(urls.len(), 2, "{manifest}");
     assert!(urls.iter().all(|u| u.contains("/web/web/")), "{urls:?}");
     assert!(manifest["groups"][0]["items"][0]["since"].as_str().unwrap().ends_with("+00:00"), "{manifest}");
+    // What shows until each loads (sc-10575): its average colour and a ThumbHash, from the decode processing made.
+    for (i, color) in manifest["groups"][0]["items"].as_array().unwrap().iter().zip(["#00ff00", "#ff0000"]) {
+        assert_eq!(i["color"], color, "{i}");
+        assert!(i["thumbhash"].as_str().is_some_and(|h| h.len() >= 8), "{i}");
+    }
     assert_eq!(app.get(format!("{base}.json")).await.text(), m.text(), "the manifest is stable");
     // Its URL in the project's folder, the one galleries are given: ad blockers block `/umami.json` (`/umami.js`).
     let folder = app.get(format!("{base}/gallery.json")).await;
@@ -709,6 +714,7 @@ async fn versions(app: Application) -> laravel::Result<()> {
     assert_eq!(manifest["version"]["label"], "v1.0.0");
     let home = manifest["groups"][0]["items"].as_array().unwrap().iter().find(|i| i["name"] == "web/home").unwrap();
     assert_eq!(home["url"], format!("{at}@v1-0-0/web/home.png"));
+    assert_eq!(home["color"], "#ff0000", "the frozen picture's, not today's: {home}");
     let old = app.get(format!("{base}@v1-0-0/web/home.png")).await;
     old.assert_ok();
     assert_eq!(header(&old, "etag"), etag_of(&wide(RED)));
