@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { CheckCircleIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react'
+import { errorMessage } from '../api/client'
 import './toast.css'
 
 /** One short message that outlives a navigation (a deleted project's page is gone, so its toast shows on the next).
@@ -20,6 +21,8 @@ export function toast(text: string, tone: Tone = 'success') {
 
 /** A failed action's message, as an error toast. */
 export const toastError = (text: string) => toast(text, 'error')
+/** A failed request's message, as an error toast: the `onError` of a mutation. */
+export const toastFailed = (e: unknown) => toastError(errorMessage(e))
 
 function dismiss(id: number) {
   if (current?.id !== id) return

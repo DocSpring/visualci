@@ -5,7 +5,7 @@ import type { BuildDetail } from '../api/types'
 
 /**
  * The build a build page shows: the one this build follows, if any, whose snapshots, reviews and downloads are its,
- * and whose stream refreshes the page. `reviewed` runs after a review of it, and reads the page again.
+ * and whose stream refreshes the page. `reviewed(then)` is a review's `onSuccess`: it runs `then` and reads the page again.
  */
 export function useShownBuild(
   org: string,
@@ -15,7 +15,7 @@ export function useShownBuild(
 ) {
   const shown = q.data?.build.follows?.build ?? number
   useLive(shown !== number ? livePath(buildPath(org, project, shown)) : null, [keys.build(org, project, number)])
-  const reviewed = (then: () => void) => {
+  const reviewed = (then: () => void) => () => {
     then()
     if (shown !== number) void q.refetch()
   }

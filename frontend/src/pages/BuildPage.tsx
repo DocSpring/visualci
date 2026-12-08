@@ -17,11 +17,10 @@ import {
 import { useBuild } from '../api/build'
 import { type Download, useDownload, useProject, useReview } from '../api/hooks'
 import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
-import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { Ago, BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, SnapshotHints, StatePill, type Tone } from '../components/ui'
-import { toastError } from '../components/Toast'
+import { toastFailed } from '../components/Toast'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, plural, shortSha } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
@@ -80,10 +79,7 @@ export function BuildPage() {
   // The review's note (sc-8799): every review action on this page sends it, and it clears once one is made.
   const note = useReviewNote()
   const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching' }) =>
-    review.mutate(
-      { ...v, note: note.value },
-      { onSuccess: () => reviewed(note.clear), onError: (e) => toastError(errorMessage(e)) },
-    )
+    review.mutate({ ...v, note: note.value }, { onSuccess: reviewed(note.clear), onError: toastFailed })
   const onExpired = useExpiredRefetch(q.refetch)
   const [order, setOrder] = useReviewOrder()
 
@@ -313,7 +309,7 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
               if (d.url) window.location.assign(d.url)
             },
             // A toast, so the button stays where it is.
-            onError: (e) => toastError(errorMessage(e)),
+            onError: toastFailed,
           })
         }}
       >
