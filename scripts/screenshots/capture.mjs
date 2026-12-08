@@ -238,7 +238,7 @@ async function main() {
         if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()}`)
         return res.json()
       }
-      if (name === 'site/screenshots' && own === null) own = await ownGallery(opts.out)
+      if (name === 'checks/screenshots-page' && own === null) own = await ownGallery(opts.out)
       const path = typeof target === 'function' ? await target(api) : target
       const response = await page.goto(path, { waitUntil: 'load' })
       if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
