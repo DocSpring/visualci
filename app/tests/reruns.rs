@@ -1167,10 +1167,11 @@ async fn waking(app: Application) -> laravel::Result<()> {
 
 mod config;
 
-/// A build whose visualci.yml item waits for a review isn't superseded by a later build's review: a neutral
-/// "Superseded" check would pass its pull request with settings nobody reviewed (sc-11034).
+/// A stacked pull request's build isn't superseded by a review of the pull request on top of it, approval or
+/// rejection: a neutral "Superseded" check would pass it with changes nobody reviewed, a loosened visualci.yml among
+/// them (sc-11034).
 #[laravel::test]
-async fn a_build_with_an_unreviewed_visualci_yml_isnt_superseded(app: Application) -> laravel::Result<()> {
+async fn a_stacked_pull_requests_build_isnt_superseded_by_the_one_on_top(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;
     let token = project_token().await?;
     let on = |branch, commit, nonce| Run { name: "pdf", commit, branch, nonce };
@@ -1182,6 +1183,14 @@ async fn a_build_with_an_unreviewed_visualci_yml_isnt_superseded(app: Applicatio
     run(&app, &token, &on("feature-2", "g1", "w3"), &[("invoice.png", BLUE)]).await;
     review(3, "approve").await?;
     supersede(3, "f1").await?;
-    assert_eq!(build(2).await?.review_state, "pending");
+    assert_eq!(build(2).await?.review_state, "pending", "an approval on top doesn't settle it");
+    // #4 changes the receipt on feature; #5, on top of it, is rejected
+    run(&app, &token, &on("feature", "f2", "w4"), &[("invoice.png", BLUE), ("receipt.png", RED)]).await;
+    run(&app, &token, &on("feature-3", "h1", "w5"), &[("invoice.png", BLUE), ("receipt.png", RED)]).await;
+    review(5, "reject").await?;
+    supersede(5, "f2").await?;
+    assert_eq!(build(4).await?.review_state, "pending", "a rejection on top doesn't settle it either");
+    let (status, conclusion, title) = check(4).await?;
+    assert_ne!(conclusion.as_deref(), Some("neutral"), "{status} {title}");
     Ok(())
 }
