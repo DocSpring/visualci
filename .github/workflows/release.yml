@@ -4,8 +4,9 @@
 # A release happens by itself once CI passes on main with a workspace version (Cargo.toml) that has no release yet, so
 # a version bump is all it takes and the docs never describe a CLI nobody can download. The cli-version job in ci.yml
 # fails when the CLI changed since its last release without a bump. Pushing a vX.Y.Z tag by hand still works too.
-# Each release also moves the floating major tag (v0) to it: the docs pin the GitHub Action as @v0, so users get the
-# newest action, and through its default `version`, the newest CLI, without editing their workflows.
+# Each release also moves the floating major tag (v0) to it, so workflows that pin the in-repo GitHub Action as @v0 get
+# the newest action, and through its default `version`, the newest CLI, without editing their workflows. The
+# Marketplace copy (DocSpring/visualci-action, `@v1` in the docs) follows the same way (the action-repo job).
 name: Release CLI
 
 # workflow_run runs with main's workflow file and secrets: every job below runs only for a successful CI run of a push to
@@ -163,6 +164,51 @@ jobs:
             gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$major" -f sha="$SHA" >/dev/null
           fi
           echo "$major now points at $TAG ($SHA)"
+
+  # The Marketplace copy of the GitHub Action (DocSpring/visualci-action, whose README and LICENSE are its own): its
+  # action.yml and install-cli.sh follow each release, as the in-repo action's do through v0, so `@v1` installs the
+  # newest CLI. Each sync is the next v1.x.y, and the floating v1 moves to it. The Marketplace lists the release it was
+  # published from (v1.0.0); `@v1` still gets every later one. A write deploy key on that repository, which also signs
+  # the commit.
+  action-repo:
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ needs.version.outputs.sha }}
+      - env:
+          ACTION_DEPLOY_KEY: ${{ secrets.VISUALCI_ACTION_DEPLOY_KEY }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$ACTION_DEPLOY_KEY" >~/.ssh/action
+          chmod 600 ~/.ssh/action
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/action -o IdentitiesOnly=yes"
+          git clone -q git@github.com:DocSpring/visualci-action.git action
+          cp clients/github-action/action.yml clients/github-action/install-cli.sh action/
+          cd action
+          git config user.name 'VisualCI CI'
+          git config user.email 'ci@visualci.com'
+          git config gpg.format ssh
+          git config user.signingkey "$HOME/.ssh/action"
+          git config commit.gpgsign true
+          git config tag.gpgsign true
+          if git diff --quiet; then echo "DocSpring/visualci-action already matches $TAG"; exit 0; fi
+          git commit -qam "visualci CLI ${TAG#v}" -m "From DocSpring/visualci's clients/github-action at $TAG."
+          last=$(git tag --list 'v1.*.*' --sort=-v:refname | head -1)
+          IFS=. read -r major minor patch <<<"${last#v}"
+          next="v$major.$minor.$((patch + 1))"
+          git tag -a "$next" -m "VisualCI GitHub Action ${next#v} (CLI ${TAG#v})"
+          git tag -f v1 >/dev/null
+          git push -q origin HEAD:main "$next"
+          git push -q -f origin v1
+          echo "DocSpring/visualci-action $next (and v1): CLI ${TAG#v}"
 
   # snapshot-diff on crates.io (https://crates.io/crates/snapshot-diff), once per version in its Cargo.toml, with
   # crates.io's trusted publishing: the job trades GitHub's OIDC token for a short-lived crates.io token (configured on

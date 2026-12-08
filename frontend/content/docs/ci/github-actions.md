@@ -2,7 +2,7 @@
 title: GitHub Actions
 description: Send VisualCI builds from GitHub Actions, including runners from Blacksmith and Depot, with the right commit and pull request.
 skill: visualci-github-actions
-skill_description: Sets up VisualCI in GitHub Actions, including Blacksmith and Depot runners, with VisualCI's action (DocSpring/visualci/clients/github-action): the token as a secret, what to upload, and matrix and parallel jobs, or with the CLI directly. Use when the user wants visual or snapshot review in GitHub Actions, or a project has .github/workflows and VisualCI. Not for other CI providers, or for writing the tests themselves.
+skill_description: Sets up VisualCI in GitHub Actions, including Blacksmith and Depot runners, with VisualCI's action (DocSpring/visualci-action): the token as a secret, what to upload, and matrix and parallel jobs, or with the CLI directly. Use when the user wants visual or snapshot review in GitHub Actions, or a project has .github/workflows and VisualCI. Not for other CI providers, or for writing the tests themselves.
 ---
 
 Add `VISUALCI_TOKEN` (a project token) to the repository's Actions secrets. Then add VisualCI's action to the job that runs your tests, after them:
@@ -21,7 +21,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
       - run: npm test -- -u # write snapshots instead of failing; see the snapshot guides
-      - uses: DocSpring/visualci/clients/github-action@v0
+      - uses: DocSpring/visualci-action@v1
         if: always()
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
@@ -30,7 +30,7 @@ jobs:
             screenshots --platform chromium-linux --threshold 0.1
 ```
 
-`@v0` follows each new release of the action and its CLI. To keep a new release from changing a build, pin a release tag such as `@v{{cli_version}}` in its place, as you would `VISUALCI_VERSION` in other CIs.
+The action is [on the GitHub Marketplace](https://github.com/marketplace/actions/visualci-visual-review). `@v1` follows each new release of the action and its CLI. To keep a new release from changing a build, pin one of [its release tags](https://github.com/DocSpring/visualci-action/tags) (`@v1.0.0`) in its place, as you would `VISUALCI_VERSION` in other CIs.
 
 Run it on `pull_request` and on pushes to your main branch only: with `push` on every branch too, each commit to a pull request runs twice and sends two builds.
 
@@ -58,7 +58,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
         browser: [chromium, webkit]
     steps:
       # ... checkout and tests ...
-      - uses: DocSpring/visualci/clients/github-action@v0
+      - uses: DocSpring/visualci-action@v1
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           finalize: false
@@ -70,7 +70,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: DocSpring/visualci/clients/github-action@v0
+      - uses: DocSpring/visualci-action@v1
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           finalize-only: true
@@ -114,7 +114,7 @@ jobs:
       - uses: actions/checkout@v4 # your default branch: the fork's commits are only fetched
         with:
           fetch-depth: 0
-      - uses: DocSpring/visualci/clients/github-action@v0
+      - uses: DocSpring/visualci-action@v1
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           artifact: visualci

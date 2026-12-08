@@ -1,4 +1,4 @@
-name: VisualCI
+name: VisualCI Visual Review
 description: Send screenshots, PDFs and snapshot files to VisualCI, where a change waits for review instead of failing CI.
 author: DocSpring
 branding:
