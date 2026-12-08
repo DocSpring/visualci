@@ -1,4 +1,4 @@
-//! Outside a transaction, so it doesn't block writes: the page state check `2026_12_24_000000_max_changed` added
+//! Outside a transaction, so it doesn't block writes: the page state check `2026_12_26_000000_max_changed` added
 //! unchecked is validated (a SHARE UPDATE EXCLUSIVE lock, which lets reads and writes go on). Validating a constraint
 //! that's already valid does nothing, so a run that stopped can run again.
 

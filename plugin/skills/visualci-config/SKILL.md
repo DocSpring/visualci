@@ -119,7 +119,9 @@ A tolerance can let a real change through: a small change, such as a digit in a 
 
 ## Changes to the file are reviewed
 
-The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold, a new or larger `max_changed`), the build gets a `visualci.yml` item next to its snapshots. It shows the rules, thresholds and tolerances before and after, and it has to be approved like any other change. Removing rules or lowering a threshold or tolerance needs no review, unless removing a tolerance leaves its snapshots with a larger one (a broader glob's, or the project's).
+The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold, a new or larger `max_changed`), the build gets a `visualci.yml` item next to its snapshots. It shows the rules, thresholds and tolerances before and after, and it has to be approved like any other change.
+
+Removing rules or lowering a threshold or tolerance needs no review, unless removing a tolerance leaves its snapshots with a larger one (a broader glob's, or the project's).
 
 ## Checking the file
 
