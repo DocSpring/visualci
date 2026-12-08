@@ -48,6 +48,13 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
+      "description": "Replacements (a package swapped for its successor, such as actions/attest-build-provenance for actions/attest): Renovate has no release timestamp for the new package, so minimumReleaseAge can't date them and renovate/stability-days stays pending for good (#450 sat pending though actions/attest v4.2.2 was four months old). Each one is still a PR reviewed by hand.",
+      "matchUpdateTypes": [
+        "replacement"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
       "description": "No docker-compose files are deployed.",
       "matchManagers": [
         "docker-compose"
