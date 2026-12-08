@@ -148,9 +148,10 @@ export function ErrorBox({ error, title = 'Couldn’t load this' }: { error: unk
   )
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+/** `wide`: the page's content width, for an empty state that holds code (an empty project's CI setup). */
+export function Empty({ title, children, wide }: { title: string; children?: ReactNode; wide?: boolean }) {
   return (
-    <div className="empty">
+    <div className={wide ? 'empty empty-wide' : 'empty'}>
       <h3>{title}</h3>
       {children}
     </div>

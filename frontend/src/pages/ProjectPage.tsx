@@ -7,6 +7,7 @@ import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery,
 import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
+import { ProjectCiSetup } from '../components/SetupChecklist'
 import { BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
 import { fullDate, shortSha, timeAgo } from '../lib/format'
@@ -146,6 +147,11 @@ function PublicList({ gallery }: { gallery: PublicGallery }) {
   )
 }
 
+function EmptyProjectSetup({ org, project }: { org: string; project: string }) {
+  const [manual, setManual] = useState(false)
+  return <ProjectCiSetup org={org} project={project} manual={manual} setManual={setManual} />
+}
+
 function setupSnippet(token?: string) {
   const api = apiUrl()
   const lines = [`$ export VISUALCI_TOKEN=${token ?? 'vci_…'}`]
@@ -170,12 +176,15 @@ function BuildRef({ org, project, b }: { org: string; project: string; b: BuildS
 
 function Builds({ org, project, data }: { org: string; project: string; data: ProjectData }) {
   if (data.builds.length === 0) {
-    return (
+    // An admin gets the setup checklist's CI step for this project, so linking a repository leads straight on to CI
+    return data.role === 'admin' ? (
+      <Empty title="No builds yet" wide>
+        <p className="muted">Add VisualCI to this project’s CI, and each run’s snapshots show up here.</p>
+        <EmptyProjectSetup org={org} project={project} />
+      </Empty>
+    ) : (
       <Empty title="No builds yet">
-        <p className="muted">
-          Create a token, then run this in CI:
-        </p>
-        <CodeBlock code={setupSnippet()} />
+        <p className="muted">Builds show up here once this project’s CI sends its snapshots to VisualCI.</p>
       </Empty>
     )
   }
