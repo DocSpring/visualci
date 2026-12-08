@@ -437,8 +437,8 @@ export type SnapshotRow = {
 }
 
 export type BuildDetail = BuildSummary & {
-  /** What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added"). */
-  summary: string | null
+  /** What the list of snapshots doesn't say ("No snapshots this run (inputs unchanged): baseline from #12"). */
+  notes: string | null
   /** A pull request build's changes that are the default branch's own unreviewed ones ("3 changes are already on main and unreviewed (build #77)"). */
   inherited?: { build: number; branch: string; count: number; note: string } | null
   /** The build whose results and reviews this one shows (review actions go to it), and why: `twin` (the same snapshots

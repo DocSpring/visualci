@@ -1,0 +1,1 @@
+A build's page no longer opens with a paragraph listing what changed: the list below it says that. It still says when a build sent nothing on purpose, or when visualci.yml could hide changes. The stats card's lines never double up on a phone.

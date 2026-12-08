@@ -53,6 +53,8 @@ async fn a_reflowed_document_leads_with_both_page_counts(_app: Application) -> l
     let line = summary::summary_line(&build).await?.expect("a summary");
     assert!(line.contains("samples/book: 5 → 4 pages (1 fewer), page 3 changed"), "{line}");
     assert!(!line.contains("added") && !line.contains("removed"), "{line}");
+    // The build page leaves what changed to its list of snapshots: it shows only what the list doesn't say
+    assert_eq!(summary::notes_line(&build).await?, None);
     Ok(())
 }
 

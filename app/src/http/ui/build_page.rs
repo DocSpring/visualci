@@ -137,8 +137,8 @@ pub async fn show_build(
             }));
             summary["warnings"] = json!(warnings);
             summary["error"] = json!(build.error);
-            // What changed, computed from the comparison.
-            summary["summary"] = json!(domain::summary::summary_line(&build).await?);
+            // What its list of snapshots doesn't say (sent nothing on purpose, visualci.yml could hide changes)
+            summary["notes"] = json!(domain::summary::notes_line(&build).await?);
             summary["inherited"] = json!(inherited.as_ref().map(domain::inherited::Inherited::json));
             // A large suite's groups (sc-8868): how many matched their baselines and were carried forward.
             summary["groups"] = json!(domain::groups::summary(&build).await?);
