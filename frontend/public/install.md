@@ -30,8 +30,9 @@ Call `whoami`, then `get_organization`, and find this repository's project. No p
 ask the person to pick the repository under **Add repositories** on their organization's page; not on GitHub, create a
 project named after the repository (`create_project`).
 
-Then create a project token for CI (`create_project_token`). Show the token to the person once and ask them to save it
-as the CI secret `VISUALCI_TOKEN` (on GitHub, `gh secret set VISUALCI_TOKEN` does it). Never commit it.
+Then create a project token for CI (`create_project_token`) and save it as the CI secret `VISUALCI_TOKEN` yourself. On
+GitHub, pipe it into `gh secret set VISUALCI_TOKEN` without printing it, and tell the person it's done. Only for a CI
+provider you can't reach, show the token to the person once and ask them to save it. Never commit it.
 
 ## 4. Find what to send
 

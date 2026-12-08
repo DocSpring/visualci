@@ -5,7 +5,10 @@ skill: visualci-github-actions
 skill_description: Sets up VisualCI in GitHub Actions, including Blacksmith and Depot runners, with VisualCI's action (DocSpring/visualci/clients/github-action): the token as a secret, what to upload, and matrix and parallel jobs, or with the CLI directly. Use when the user wants visual or snapshot review in GitHub Actions, or a project has .github/workflows and VisualCI. Not for other CI providers, or for writing the tests themselves.
 ---
 
-First install the VisualCI GitHub App on the repository, which signs you in and makes its project ([Quick start](/docs/quick-start/#1-install-the-github-app)). Create a token on the project's **Tokens** tab and add it to the repository's Actions secrets as `VISUALCI_TOKEN` (or `gh secret set VISUALCI_TOKEN`). Then add VisualCI's action to the job that runs your tests, after them:
+1. Install the VisualCI GitHub App on the repository ([Quick start](/docs/quick-start/#1-install-the-github-app)). It signs you in and makes the repository's project.
+2. Create a token on the project's **Tokens** tab and add it as the Actions secret `VISUALCI_TOKEN` (`gh secret set VISUALCI_TOKEN`).
+
+Then add VisualCI's action to the job that runs your tests, after them:
 
 ```yaml
 on:

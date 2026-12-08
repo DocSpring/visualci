@@ -12,7 +12,10 @@ metadata:
 
 Replace x.y.z below with the newest release of the VisualCI CLI (https://github.com/DocSpring/visualci/releases/latest), and <sha256> with the checksum in that release's visualci-x86_64-unknown-linux-musl.tar.gz.sha256. The snippet checks the download against it before anything runs. The snippets are for x86_64 Linux: on arm64 Linux, use visualci-aarch64-unknown-linux-musl.tar.gz and its checksum instead.
 
-First install the VisualCI GitHub App on the repository, which signs you in and makes its project ([Quick start](https://visualci.com/docs/quick-start.md#1-install-the-github-app)). Create a token on the project's **Tokens** tab and add it to the repository's Actions secrets as `VISUALCI_TOKEN` (or `gh secret set VISUALCI_TOKEN`). Then add VisualCI's action to the job that runs your tests, after them:
+1. Install the VisualCI GitHub App on the repository ([Quick start](https://visualci.com/docs/quick-start.md#1-install-the-github-app)). It signs you in and makes the repository's project.
+2. Create a token on the project's **Tokens** tab and add it as the Actions secret `VISUALCI_TOKEN` (`gh secret set VISUALCI_TOKEN`).
+
+Then add VisualCI's action to the job that runs your tests, after them:
 
 ```yaml
 on:
