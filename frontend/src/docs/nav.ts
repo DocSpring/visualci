@@ -22,7 +22,7 @@ export const docsSections: DocsSection[] = [
   },
   {
     title: 'Snapshot tests',
-    slugs: ['snapshots/jest', 'snapshots/vitest', 'snapshots/insta', 'snapshots/syrupy', 'snapshots/rspec-snapshot', 'snapshots/laravel-rust'],
+    slugs: ['snapshots/jest', 'snapshots/vitest', 'snapshots/insta', 'snapshots/syrupy', 'snapshots/rspec-snapshot', 'snapshots/laravel-rust', 'snapshots/committed'],
   },
   {
     title: 'Visual tests',

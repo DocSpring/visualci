@@ -14,6 +14,8 @@ Vitest writes snapshots to `__snapshots__/*.snap` next to each test file, in the
 
 ## 1. Stop committing snapshot files
 
+Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 to 3: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
+
 The baselines live on VisualCI, so the snapshot files don't belong in git. Add them to `.gitignore`:
 
 ```gitignore
@@ -50,6 +52,20 @@ visualci upload src/__snapshots__/invoice.html
 ```
 
 When a snapshot changed, CI still passes and the pull request's check waits. Your coding agent reads the change with `get_snapshot`, which shows text snapshots as a unified diff and JSON as changes by path (`items[3].price: 10 → 12`), then approves it or fixes the code. See [Coding agents](https://visualci.com/docs/agents.md).
+
+## Keeping your committed snapshots
+
+To add VisualCI without changing how your tests run or what you commit, keep the snapshot files in git, run the tests as now, and upload the committed files as they are:
+
+```sh
+npx vitest run
+visualci upload --from vitest src
+visualci build finalize
+```
+
+CI providers set `CI`, which stops Vitest writing a snapshot the pull request didn't commit: without it, a new snapshot is written, the test passes, and the upload sends a file nobody committed.
+
+A snapshot that doesn't match its committed file still fails the test, and you update it as you do today (`vitest -u`). VisualCI compares each pull request's committed files with the approved ones: a change waits for review on the pull request's check, your agent reviews it over MCP, and the approval carries over when the pull request merges. See [Keep your committed snapshots](https://visualci.com/docs/snapshots/committed.md) for when to choose this.
 
 ## Ignore volatile values
 

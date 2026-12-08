@@ -9,6 +9,8 @@ syrupy writes `.ambr` files to a `__snapshots__` directory next to each test fil
 
 ## 1. Stop committing snapshot files
 
+Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 to 3: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
+
 The baselines live on VisualCI, so the snapshot files don't belong in git. Add them to `.gitignore`:
 
 ```gitignore
@@ -39,6 +41,18 @@ visualci build finalize
 Snapshot names are the file's path without `__snapshots__/` and the extension, then the test's name. `--from auto` detects each file's framework, for repositories with several.
 
 When a snapshot changed, CI still passes and the pull request's check waits. Your coding agent reads the change with `get_snapshot`, which shows text snapshots as a unified diff and JSON as changes by path (`items[3].price: 10 → 12`), then approves it or fixes the code. See [Coding agents](/docs/agents/).
+
+## Keeping your committed snapshots
+
+To add VisualCI without changing how your tests run or what you commit, keep the snapshot files in git, run the tests as now, and upload the committed files as they are:
+
+```sh
+pytest
+visualci upload --from syrupy tests
+visualci build finalize
+```
+
+A snapshot that doesn't match its committed file still fails the test, and you update it as you do today (`pytest --snapshot-update`). VisualCI compares each pull request's committed files with the approved ones: a change waits for review on the pull request's check, your agent reviews it over MCP, and the approval carries over when the pull request merges. See [Keep your committed snapshots](/docs/snapshots/committed/) for when to choose this.
 
 ## Ignore volatile values
 
