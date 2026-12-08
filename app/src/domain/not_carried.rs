@@ -16,7 +16,8 @@ use crate::models::Build;
 pub struct NotCarried {
     pub build: i32,
     pub pr_number: Option<i32>,
-    /// `base`: the base branch changed the snapshot since that build. `queue`: a pull request ahead in the queue
+    /// `base`: the base branch changed the snapshot since that build (named by the pull request whose merge did, when
+    /// one did: "PR #536 changed this on main"). `queue`: a pull request ahead in the queue
     /// changed it. `steps`: that build approved it over the pull request's own earlier version. `version`: that
     /// build approved other content.
     pub reason: &'static str,
@@ -52,6 +53,9 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
     // approved snapshots `p` (build `pb`, base `pbase` from build `pbaseb`).
     let rows = db::query!(
         "SELECT DISTINCT ON (q.id) q.id, q.state, pb.number, pb.branch, pb.pr_number, qbaseb.branch AS base_from, \
+           qbaseb.pr_number AS base_pr, \
+           EXISTS (SELECT 1 FROM baselines mb WHERE mb.snapshot_id = q.base_snapshot_id \
+             AND mb.project_id = qb.project_id AND mb.branch = {base_branch}) AS base_on_branch, \
            p.source_fingerprint = q.source_fingerprint AS same_version, \
            qbase.source_fingerprint IS NOT DISTINCT FROM pbase.source_fingerprint AS same_base, \
            pbaseb.branch = pb.branch AS own_base, \
@@ -85,7 +89,10 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
         let (number, branch): (i32, String) = (r.try_get("number")?, r.try_get("branch")?);
         let pr_number = r.try_get::<Option<i32>>("pr_number")?.or_else(|| super::merge_queue::queued_pr(&branch));
         let ahead = base_from.as_deref().and_then(super::merge_queue::queued_pr).filter(|n| Some(*n) != pr_number);
-        let from_base_branch = base_from.as_deref() == Some(base_branch);
+        // The base branch's version of a snapshot a merged pull request changed is that pull request's own (its approval,
+        // copied there by `baselines::record_merge`): it's the base branch's all the same, changed by that pull request
+        let merged_pr = r.try_get::<Option<i32>>("base_pr")?.filter(|n| Some(*n) != pr_number);
+        let from_base_branch = base_from.as_deref() == Some(base_branch) || r.try_get::<bool>("base_on_branch")?;
         let whose = match pr_number {
             Some(n) => format!("PR #{n}'s approval"),
             None => format!("Build #{number}'s approval"),
@@ -101,7 +108,15 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
             let why = format!("build #{number} approved it over the pull request's own earlier version");
             ("steps", (why.clone(), why.replacen(" it ", " them ", 1)))
         } else if state == "changed" && !same_base && from_base_branch {
-            ("base", changed(base_branch))
+            // Named by the pull request whose merge changed it there, when one did: "PR #536 changed this on main"
+            let said = match merged_pr.filter(|_| base_from.as_deref() != Some(base_branch)) {
+                Some(n) => (
+                    format!("PR #{n} changed this on {base_branch} after build #{number}"),
+                    format!("PR #{n} changed them on {base_branch} after build #{number}"),
+                ),
+                None => changed(base_branch),
+            };
+            ("base", said)
         } else if !same_version {
             let why = format!("build #{number} approved another version");
             ("version", (why.clone(), why))
