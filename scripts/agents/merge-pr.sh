@@ -12,11 +12,11 @@
 # it gives the lock back before pushing) and waits on a local fifo, making no GitHub calls. Run --go when the new commit's last
 # check finishes: the "VisualCI" check_run or the CI workflow_run completing, whichever comes last (a --go while
 # another check still runs only says it's still holding). After a review, wait for that VisualCI check_run event rather
-# than sending --go straight away: GitHub takes a few seconds to mark the check passed (--go looks twice, 10 s apart,
-# before it calls a build still waiting for review). When it needed no rebase, CI has already run on the commit,
+# than sending --go straight away: GitHub takes a few seconds to half a minute to mark the check passed (--go looks
+# again every 10 s for up to a minute before it calls a build still waiting for review). When it needed no rebase, CI has already run on the commit,
 # so it makes --go's check itself straight away, and merges or exits (you're woken as it ends); it holds only while a
-# check is still running. --go makes two or three GitHub calls (the commit's VisualCI checks, once more if one looks
-# unreviewed, and one gh pr view) and then:
+# check is still running. --go makes two GitHub calls (the commit's VisualCI checks, again while one looks unreviewed,
+# and one gh pr view) and then:
 #   - merges if the VisualCI checks passed and GitHub says CLEAN (squash; GitHub deletes the branch itself);
 #   - releases if a check failed or a VisualCI build is waiting for review (review it, then run this again);
 #   - keeps holding if a check is still running (run --go again when it finishes).
@@ -25,7 +25,8 @@
 # no longer matches its manifests after the rebase (checked when the PR touches a manifest or lockfile of that kind).
 #
 # It doesn't queue for the lock while the PR's head commit has a VisualCI build waiting for review: it stops with the
-# build's address (exit 4) instead. Review it, then run this again. (6 Dec 2026: #354 held main-merge for its whole 90
+# build's address (exit 4) instead, after looking again for up to a minute in case a review just happened. Review it, then
+# run this again. (6 Dec 2026: #354 held main-merge for its whole 90
 # minutes while its build waited for a review nobody knew about.)
 #
 # Exit codes: 0 merged; 1 refused (red check, conflict, changed diff, stale lockfile, someone else pushed); 3 released
@@ -85,11 +86,27 @@ claim() {
   echo "couldn't claim #$pr here: another run keeps taking it"; exit 1
 }
 
-# A commit's VisualCI check runs, one per line: name, status, conclusion, title, build address
+# A commit's VisualCI check runs, one per line: name, status, conclusion, title, build address. Only each check's newest
+# run: a re-run leaves the older one on the commit, and its build waiting for review isn't this one's (sc-11138).
 visualci_runs() {
-  gh api "repos/$REPO/commits/$1/check-runs?per_page=100" -q '.check_runs[]
-    | select(.name | startswith("VisualCI"))
+  gh api "repos/$REPO/commits/$1/check-runs?per_page=100" -q '[.check_runs[]
+    | select(.name | startswith("VisualCI"))] | group_by(.name) | map(max_by(.id)) | .[]
     | [.name, .status, (.conclusion // ""), (.output.title // ""), (.details_url // "")] | @tsv'
+}
+
+# The commit's VisualCI check runs, read again while one says it waits for review, for up to MERGE_PR_REVIEW_WAIT
+# seconds (default 60) every MERGE_PR_RECHECK (default 10): GitHub's check lags a review by a few seconds to half a
+# minute (sc-11138). An empty answer, a failed call, keeps the last one.
+settled_runs() {
+  local runs again waited=0 step=${MERGE_PR_RECHECK:-10}
+  runs=$(visualci_runs "$1")
+  while unreviewed "$runs" >/dev/null && [ "$waited" -lt "${MERGE_PR_REVIEW_WAIT:-60}" ]; do
+    sleep "$step"
+    waited=$((waited + (step > 0 ? step : 1)))
+    again=$(visualci_runs "$1")
+    [ -n "$again" ] && runs=$again
+  done
+  printf '%s\n' "$runs"
 }
 
 # Says which of a commit's VisualCI builds wait for review, with their addresses; false when none does
@@ -117,7 +134,7 @@ case $mode in
   "")
     refuse_if_held
     # Don't queue for the lock while the PR's latest build waits for review: it would hold main-merge for nothing
-    if waiting=$(unreviewed "$(visualci_runs "$(git rev-parse HEAD)")"); then
+    if waiting=$(unreviewed "$(settled_runs "$(git rev-parse HEAD)")"); then
       echo "#$pr's VisualCI build waits for review, so not queueing for the lock: review it, then run this again"
       echo "$waiting"
       exit 4
@@ -244,16 +261,11 @@ fi
 # Answers --go: prints one line and sets $verdict to an exit code when the lock should go
 check() {
   verdict=
-  local runs again mstate
-  runs=$(visualci_runs "$sha")
+  local runs mstate
+  # Right after a review, GitHub can still show the check waiting: settled_runs looks again for up to a minute, well
+  # under --go's 120 s wait.
+  runs=$(settled_runs "$sha")
   if [ -z "$runs" ]; then echo "no VisualCI check on $sha yet: still holding"; return; fi
-  # Right after a review, GitHub can still show the check waiting for a few seconds: look once more before giving up
-  # (an empty second answer, a failed call, keeps the first). MERGE_PR_RECHECK stays well under --go's 120 s wait.
-  if grep -qi 'waiting for review' <<<"$runs"; then
-    sleep "${MERGE_PR_RECHECK:-10}"
-    again=$(visualci_runs "$sha")
-    [ -n "$again" ] && runs=$again
-  fi
   if grep -qE $'\tcompleted\t(failure|cancelled|timed_out|action_required)\t' <<<"$runs"; then
     echo "a VisualCI check failed on $sha, so not merging:"
     echo "  ${runs//$'\n'/$'\n'  }"; verdict=1; return
