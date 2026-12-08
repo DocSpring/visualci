@@ -72,3 +72,14 @@ fn a_small_image_is_enlarged_at_most_four_times_and_a_page_that_grew_shows_bigge
     assert_eq!(*img.get_pixel(10, 100), Rgba([0, 0, 255, 255]));
     assert_eq!(img.get_pixel(10, 200).0[3], 0, "the before ends halfway down");
 }
+
+#[test]
+fn a_page_whose_width_changed_is_a_whole_change_with_no_regions() {
+    // Letter to A4 at 72 dpi: laid out again, so its diff has no regions, and the comment shows both pages.
+    let letter = png(&RgbaImage::from_pixel(612, 792, Rgba([255, 255, 255, 255])));
+    let a4 = png(&RgbaImage::from_pixel(595, 842, Rgba([255, 255, 255, 255])));
+    assert!(render(Some(&letter), Some(&a4), &[]).is_some());
+    // Only taller, with no regions (none can come of it): not whole.
+    let taller = png(&RgbaImage::from_pixel(612, 842, Rgba([255, 255, 255, 255])));
+    assert!(render(Some(&letter), Some(&taller), &[]).is_none());
+}

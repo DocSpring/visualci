@@ -39,12 +39,31 @@ export function Overlays({ page, style, size }: { page: PageRow; style: Highligh
   )
 }
 
+/**
+ * The boxes a page's diff shows. A page whose width changed (Letter to A4) was laid out again: none, since comparing
+ * it pixel for pixel marks nothing a reader can use. One that only grew or shrank in height boxes what changed in the
+ * rows both images have, and the strip only one has gets a box of its own, unless a mask covers it (diffs before 9 Dec
+ * 2026 merged them).
+ */
+function shownRegions(page: PageRow): Region[] {
+  const d = page.diff!
+  if (!d.size_changed) return d.regions
+  const [base, head] = [page.base_size, page.head_size]
+  if (!base || !head) return d.regions
+  if (base[0] !== head[0]) return []
+  const shared = Math.min(base[1], head[1])
+  const inside = regionsOn(d.regions, [d.width, shared])
+  // The strip has a box when the diff boxed it (merged with another before 9 Dec 2026): none when a mask covers it.
+  if (!d.regions.some((r) => r.y + r.height > shared)) return inside
+  return [{ x: 0, y: shared, width: d.width, height: Math.max(base[1], head[1]) - shared }, ...inside]
+}
+
 export function Regions({ page, style, size }: { page: PageRow; style: Highlight; size?: Size }) {
   const maskId = `dim${useId().replace(/[^A-Za-z0-9_-]/g, '')}`
   const d = page.diff
   if (style === 'off' || !d || !d.width || !d.height) return null
   const [width, height]: Size = size && size[0] > 0 && size[1] > 0 ? size : [d.width, d.height]
-  const regions = regionsOn(d.regions, [width, height])
+  const regions = regionsOn(shownRegions(page), [width, height])
   if (!regions.length) return null
   if (style === 'dim') {
     // A veil over the whole image with a hole for each region, a little larger than the region so its edges show.

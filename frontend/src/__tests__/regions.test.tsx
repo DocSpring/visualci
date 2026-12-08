@@ -3,53 +3,73 @@ import { render } from '@testing-library/react'
 import { Regions, regionsOn } from '../components/Regions'
 import type { DiffResult, PageRow } from '../api/types'
 
-// A screenshot that grew 4 px taller, like visualcihq/latexjs build 3: the canvas is the taller head's size, and the
-// bottom region covers the strip only the head has.
+// A page whose width changed draws no boxes (Nathan, 8 Dec 2026): a page laid out again (Letter to A4) has no pixel
+// diff worth marking, and a diff from before then still has a region over the whole page. This one, like
+// visualcihq/gotenberg build 6's CSV page, has the whole-page box and small ones inside it.
 const diff: DiffResult = {
-  width: 2000,
-  height: 372,
+  width: 1190,
+  height: 1637,
   size_changed: true,
-  changed_pixels: 13811,
-  changed_fraction: 0.0186,
+  changed_pixels: 166551,
+  changed_fraction: 0.0855,
   anti_aliased_pixels: 0,
   regions: [
-    { x: 0, y: 320, width: 2000, height: 52 },
-    { x: 496, y: 224, width: 176, height: 32 },
-    { x: 0, y: 368, width: 100, height: 4 },
+    { x: 0, y: 0, width: 1190, height: 1637 },
+    { x: 560, y: 1408, width: 64, height: 32 },
   ],
   fingerprint: '',
   masked: [],
   masked_pixels: 0,
 }
-const page = { position: 0, op: 'changed', state: 'changed', diff, base_size: [2000, 368], head_size: [2000, 372] } as unknown as PageRow
-
-const boxes = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('.regions-boxes .region')].map((r) => r.style.cssText)
+const page = { position: 0, op: 'changed', state: 'changed', diff, base_size: [1190, 1540], head_size: [1157, 1637] } as unknown as PageRow
 
 describe('changed regions on a page whose size changed', () => {
-  it('draws boxes on the larger side in its own pixels', () => {
-    const { container } = render(<Regions page={page} style="boxes" size={[2000, 372]} />)
-    expect(boxes(container)).toHaveLength(3)
-    expect(boxes(container)[0]).toBe(`left: 0%; top: ${(320 / 372) * 100}%; width: 100%; height: ${(52 / 372) * 100}%;`)
+  it('draws none when the width changed, in any style, on either side or the canvas', () => {
+    for (const style of ['boxes', 'outline', 'dim'] as const) {
+      for (const size of [[1190, 1540], [1157, 1637], undefined] as ([number, number] | undefined)[]) {
+        const { container } = render(<Regions page={page} style={style} size={size} />)
+        expect(container.querySelector('.regions'), `${style} ${size}`).toBeNull()
+      }
+    }
   })
 
-  it('cuts regions to the smaller side and leaves out what it has none of', () => {
-    const { container } = render(<Regions page={page} style="boxes" size={[2000, 368]} />)
-    const drawn = boxes(container)
-    // The strip only the head has (y 368 to 372) is gone from the base; the bottom region keeps the part the base has.
-    expect(drawn).toHaveLength(2)
-    expect(drawn[0]).toBe(`left: 0%; top: ${(320 / 368) * 100}%; width: 100%; height: ${(48 / 368) * 100}%;`)
-    expect(drawn[1]).toBe(`left: 24.8%; top: ${(224 / 368) * 100}%; width: ${(176 / 2000) * 100}%; height: ${(32 / 368) * 100}%;`)
+  it('a page that only grew taller boxes the change and the strip apart', () => {
+    // visualcihq/latexjs build 3: 4 px taller. A stored diff from before 9 Dec 2026 merged the strip into one box with
+    // the change above it; one from after has the strip's box first.
+    const regions = [
+      { x: 0, y: 320, width: 2000, height: 52 },
+      { x: 496, y: 224, width: 176, height: 32 },
+    ]
+    const taller = (regions: DiffResult['regions']) =>
+      ({ ...page, base_size: [2000, 368], head_size: [2000, 372], diff: { ...diff, width: 2000, height: 372, regions } }) as unknown as PageRow
+    const drawn = (p: PageRow, size?: [number, number]) => {
+      const { container } = render(<Regions page={p} style="boxes" size={size} />)
+      return [...container.querySelectorAll<HTMLElement>('.regions-boxes .region')].map((r) => `${r.style.top} ${r.style.height}`)
+    }
+    const at = (h: number, y: number, height: number) => `${(y / h) * 100}% ${(height / h) * 100}%`
+    for (const p of [taller(regions), taller([{ x: 0, y: 368, width: 2000, height: 4 }, { x: 0, y: 320, width: 2000, height: 48 }, regions[1]])]) {
+      // The taller side: the strip's box, then the change's, stopping where the strip starts.
+      expect(drawn(p, [2000, 372])).toEqual([at(372, 368, 4), at(372, 320, 48), at(372, 224, 32)])
+      // The shorter side has no strip.
+      expect(drawn(p, [2000, 368])).toEqual([at(368, 320, 48), at(368, 224, 32)])
+    }
   })
 
-  it('uses the canvas without a size: the diff image and the slider', () => {
-    const { container } = render(<Regions page={page} style="outline" />)
-    expect(container.querySelectorAll('.regions-outline .region')).toHaveLength(3)
+  it('a masked strip has no box', () => {
+    const masked = {
+      ...page,
+      base_size: [2000, 368],
+      head_size: [2000, 372],
+      diff: { ...diff, width: 2000, height: 372, regions: [{ x: 496, y: 224, width: 176, height: 32 }] },
+    } as unknown as PageRow
+    const { container } = render(<Regions page={masked} style="boxes" size={[2000, 372]} />)
+    expect(container.querySelectorAll('.regions-boxes .region')).toHaveLength(1)
   })
 
-  it('dims around the regions on each side', () => {
-    const { container } = render(<Regions page={page} style="dim" size={[2000, 368]} />)
-    expect(container.querySelector('svg.regions-dim')?.getAttribute('viewBox')).toBe('0 0 2000 368')
-    expect(container.querySelectorAll('.dim-edge')).toHaveLength(2)
+  it('a page that kept its size still has its boxes', () => {
+    const kept = { ...page, diff: { ...diff, size_changed: false, regions: [diff.regions[1]] } } as PageRow
+    const { container } = render(<Regions page={kept} style="boxes" size={[1190, 1637]} />)
+    expect(container.querySelectorAll('.regions-boxes .region')).toHaveLength(1)
   })
 })
 

@@ -33,6 +33,14 @@ export function shotWidth(size: [number, number], scale: number, zoom: Zoom): st
   return `min(${round(own)}px, max(calc(var(--fit-h) * ${aspect.toFixed(4)}), ${round(Math.min(own, FIT_FLOOR))}px))`
 }
 
+/** An image's width when it shares a canvas with another of a different size (a page that changed size): its share of
+ *  the canvas's width, so both show at one scale, as the slider and the diff show them. Fit to the same height, a
+ *  taller page would show smaller. */
+export function shotWidthOn(size: [number, number], canvas: [number, number] | undefined, scale: number, zoom: Zoom): string {
+  if (!canvas || zoom !== 'fit' || (size[0] === canvas[0] && size[1] === canvas[1])) return shotWidth(size, scale, zoom)
+  return `calc(${shotWidth(canvas, scale, zoom)} * ${(size[0] / canvas[0]).toFixed(4)})`
+}
+
 const round = (n: number) => Math.round(n * 100) / 100
 
 /** The zoom a click on an image moves to: from Fit to 100% (or 200% when the image already shows at its own size),

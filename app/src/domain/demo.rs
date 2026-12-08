@@ -168,7 +168,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
         "main",
         None,
         &[],
-        vec![Item::Pdf { name: "invoice_typical.pdf", pages: receipt(false) }],
+        vec![Item::Pdf { name: "invoice_typical.pdf", pages: on_paper(receipt(false), LETTER) }],
     ))
     .await?;
     Box::pin(seeder.build(
@@ -178,7 +178,8 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
         None,
         &[c1],
         vec![
-            Item::Pdf { name: "invoice_typical.pdf", pages: receipt(false) },
+            // The invoice moved from Letter to A4: a page whose size changed, which has no boxes.
+            Item::Pdf { name: "invoice_typical.pdf", pages: on_paper(receipt(false), A4) },
             Item::MissingPdf { name: "invoice_long.pdf" },
         ],
     ))
@@ -326,6 +327,8 @@ struct PdfPage {
     /// Lines of text, drawn as bars and recorded as the page's text.
     lines: Vec<&'static str>,
     accent: [u8; 3],
+    /// Its size in pixels: [`PAGE_W`] by [`PAGE_H`], or a paper size at 72 dpi ([`LETTER`], [`A4`]).
+    size: [u32; 2],
 }
 
 fn error(e: impl std::fmt::Display) -> laravel::Error {
@@ -522,9 +525,14 @@ impl Seeder<'_> {
                     rendered.push(RenderPage {
                         image: blob.sha256,
                         image_fingerprint,
-                        fingerprint: visualci_core::sha256_hex(text.as_bytes()),
-                        width: PAGE_W,
-                        height: PAGE_H,
+                        // A page on another paper is another page: its size joins the fingerprint.
+                        fingerprint: if page.size == [PAGE_W, PAGE_H] {
+                            visualci_core::sha256_hex(text.as_bytes())
+                        } else {
+                            visualci_core::sha256_hex(format!("{text}\n{}x{}", page.size[0], page.size[1]).as_bytes())
+                        },
+                        width: page.size[0],
+                        height: page.size[1],
                         text_sha: String::new(),
                         layout_sha: String::new(),
                         layout: if layouts { page_layout(page) } else { String::new() },
