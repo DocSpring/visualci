@@ -479,7 +479,7 @@ export function SnapshotPage() {
                 <button
                   type="button"
                   className="rail-item"
-                  data-op={p.op}
+                  data-op={shownOp(p)}
                   data-active={i === active || undefined}
                   onClick={() => goTo(i)}
                 >
@@ -646,18 +646,30 @@ function pageLabel(p: PageRow) {
   return h === b ? `p${h}` : `p${b}→${h}`
 }
 
-function opLabel(p: PageRow) {
+/** The page's pill. A page whose PDF changed but draws the same pixels (only its text, such as an invisible OCR layer,
+ * or something else that draws nothing) is unchanged: it says what differed, not "changed". */
+export function opLabel(p: PageRow) {
   if (p.op === 'changed') {
     if (p.state === 'variant') return 'variant'
     if (p.state === 'ignored') return 'ignored'
     if (p.state === 'within_threshold') return 'in threshold'
     if (p.state === 'masked') return 'masked'
+    if (p.state === 'unchanged') return p.text_diff.some((l) => l.tag !== ' ') ? 'text changed' : 'same pixels'
     return 'changed'
   }
   return p.op
 }
 
 const opTone: Record<PageRow['op'], Tone> = { changed: 'changed', inserted: 'added', removed: 'removed', unchanged: 'neutral' }
+
+/** The page's operation as shown: a changed page that draws the same pixels shows as unchanged. */
+function shownOp(p: PageRow): PageRow['op'] {
+  return p.op === 'changed' && p.state === 'unchanged' ? 'unchanged' : p.op
+}
+
+export function pageTone(p: PageRow): Tone {
+  return opTone[shownOp(p)]
+}
 
 /** " page 3" for a PDF's page, nothing for an image (alt text and labels read "name, base"). */
 function pageWords(p: PageRow, kind: string) {
@@ -700,7 +712,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
           <CaretDownIcon size={14} className="caret" data-open={open || undefined} aria-hidden />
           <strong>{snapshot.snapshot.kind === 'image' ? snapshot.snapshot.name : pageTitle(p)}</strong>
         </button>
-        <Pill tone={opTone[p.op]}>{p.op === 'changed' ? opLabel(p) : p.op}</Pill>
+        <Pill tone={pageTone(p)}>{opLabel(p)}</Pill>
         {d && (
           <span className="diff-stats mono muted">
             {d.size_changed ? (

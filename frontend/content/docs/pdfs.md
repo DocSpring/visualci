@@ -41,13 +41,13 @@ Documents are compared exactly by default: any changed pixel is a change.
 
 ## Fingerprints
 
-Before uploading, the CLI fingerprints each PDF by what it draws. The fingerprint leaves out creation dates, document IDs and producer strings, so a regenerated PDF that draws the same thing still matches, and nothing is uploaded, rendered or diffed. (Images are sent by their file's hash alone, but a PDF's bytes change on every run, so it keeps its fingerprint: without it, every PDF would be uploaded every run.)
+Before uploading, the CLI fingerprints each PDF by its content: the drawing operations on each page, its text (invisible text too, such as a scan's OCR layer), and the fonts and images it embeds. The fingerprint leaves out creation dates, document IDs and producer strings, so a regenerated PDF with the same content still matches, and nothing is uploaded, rendered or diffed. (Images are sent by their file's hash alone, but a PDF's bytes change on every run, so it keeps its fingerprint: without it, every PDF would be uploaded every run.)
 
 Each page is fingerprinted too, so pages are matched by content instead of by position. A document that gains a page shows one inserted page, not every later page changed.
 
-`visualci compare-runs <dir1> <dir2>` checks that your PDFs' fingerprints are stable: run your tests twice, then compare the two output directories. It exits 1 when a fingerprint differs, which usually means the PDF draws something that changes on every run, such as the current time.
+`visualci compare-runs <dir1> <dir2>` checks that your PDFs' fingerprints are stable: run your tests twice, then compare the two output directories. It exits 1 when a fingerprint differs, which usually means the PDF draws something that changes on every run, such as the current time. A difference you can't see, such as different OCR text, counts too: VisualCI renders that PDF and finds its pages' pixels identical, so the snapshot is unchanged and `get_snapshot` shows the page as `op: changed` and `state: unchanged`, with no diff and with its text diff. The web app labels the page "text changed".
 
-Embedded fonts count too, apart from the time a font subsetter stamps into each font it saves (the `head` table's modification time and the checksums that follow from it), which the fingerprint leaves out. When `compare-runs` reports PDFs that draw the same but whose embedded fonts still differ, the generator is writing something else that changes into its fonts: set `SOURCE_DATE_EPOCH` (for example `SOURCE_DATE_EPOCH=0`) when you generate them. WeasyPrint, fpdf2 and other tools that subset fonts with fontTools honour it, and so do many other generators for their creation dates.
+Of an embedded font, the fingerprint leaves out only the time a font subsetter stamps into each font it saves (the `head` table's modification time and the checksums that follow from it). When `compare-runs` reports PDFs that draw the same but whose embedded fonts still differ, the generator is writing something else that changes into its fonts: set `SOURCE_DATE_EPOCH` (for example `SOURCE_DATE_EPOCH=0`) when you generate them. WeasyPrint, fpdf2 and other tools that subset fonts with fontTools honour it, and so do many other generators for their creation dates.
 
 ## What a change looks like
 
