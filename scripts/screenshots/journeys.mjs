@@ -6,7 +6,9 @@ import { mkdir } from 'node:fs/promises'
 import { chromium, request } from 'playwright'
 import { firstRunJourneys, importerFinished } from './journeys-first-run.mjs'
 import { bothWidths, connectWithOAuth, json, result, rpc, shootKnownConsent, tool } from './journeys-mcp.mjs'
+import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { STEADY_RASTER } from './raster.mjs'
+import { standInFor } from './sample-gallery.mjs'
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -38,9 +40,14 @@ async function journey(name, steps) {
     else document.addEventListener('DOMContentLoaded', add)
   }, NO_MOTION)
   // Nothing reaches production: the site's figures come from VisualCI's own gallery on app.visualci.com, which
-  // changes when its screenshots are approved (and loaded in some runs, not others). Refused, each shows its
-  // description, the same every run.
+  // changes when its screenshots are approved (and loaded in some runs, not others).
   await context.route(/^https:\/\/([a-z0-9-]+\.)*visualci\.com\//, (route) => route.fulfill({ status: 404, body: '' }))
+  // Its images are fixed stand-in screens instead (sample-gallery.mjs), so a figure shows a picture as on the site,
+  // never its alt text, and the same one every run. Registered last, so it's asked first.
+  await context.route(`${GALLERY}/**`, (route) => {
+    const name = decodeURIComponent(new URL(route.request().url()).pathname.slice(new URL(GALLERY).pathname.length + 1))
+    return route.fulfill({ status: 200, contentType: 'image/png', body: standInFor(name) })
+  })
   const page = await context.newPage()
   const taken = new Set()
   // `syncing`: the shot is of the GitHub listing still loading. Every other shot waits for it to finish first: it runs in

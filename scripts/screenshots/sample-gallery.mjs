@@ -83,3 +83,16 @@ export async function writeSamples(dir) {
     await writeFile(file, standIn(w * scale, h * scale, COLOURS[theme][SCREENS.indexOf(screen)]))
   }
 }
+
+/** A stand-in for any gallery image (`screenshots/app/build/changes/1440-dark-2x.png`, or its `.thumb.webp`): a screen
+ *  of that size and theme, in a colour fixed by the screen's name. For pages that show the gallery where this run has
+ *  no screenshots of their own to serve (the journeys), so each figure is a picture rather than its alt text. */
+export function standInFor(name) {
+  const parts = name.replace(/\.(png|thumb\.webp)$/, '').split('/')
+  const [width, theme, two] = (parts.pop() ?? '').split('-')
+  const [w, h] = SIZES[width] ?? SIZES[1440]
+  const scale = two === '2x' ? 2 : 1
+  const shade = theme === 'dark' ? 'dark' : 'light'
+  const index = [...parts.join('/')].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 0) % SCREENS.length
+  return standIn(w * scale, h * scale, COLOURS[shade][index])
+}
