@@ -7,7 +7,6 @@
 //
 // Fails on anything missing (a placeholder, a page's title or description, a sidebar entry without a file), so a broken
 // build never ships a blank page.
-import { buildModel as galleryBuildModel, load as galleryLoad, render as galleryRender } from 'visualci-gallery/render'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -27,6 +26,7 @@ import { buildHosts, hostsMeta } from './hosts.mjs'
 import { changelogFeed, changelogHtml, changelogMarkdown, loadChangelog } from './changelog.mjs'
 import { atomFeed, blogDir, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postJsonLd, postMarkdown, postMetaHtml, postOgLine, postPath } from './blog.mjs'
 import { ogPng } from './og.mjs'
+import { GALLERY_END, GALLERY_MANIFEST, GALLERY_START, productionGallery } from './screenshots-gallery.mjs'
 
 const dist = join(root, 'dist')
 
@@ -185,44 +185,8 @@ for (const page of standalone) {
     copy: absoluteLinks(page.body),
   })
 }
-// ---- /screenshots/: VisualCI's own public gallery (visualci.yml's `gallery`), rendered at build time by the shared
-// gallery library (visualci-gallery, clients/gallery), so the page works without JavaScript and for agents; the
-// browser hydrates the same markup (src/docs-client.tsx). The build fails when the manifest can't be read, so the page
-// never ships without its screenshots.
-const GALLERY_MANIFEST = 'https://app.visualci.com/g/docspring/visualci.json'
-
-/** `screenshots/app/billing/free` → "Billing, free"; `screenshots/app/dashboard` → "Dashboard". */
-function screenTitle(key) {
-  const words = { ci: 'CI', api: 'API', cli: 'CLI', pdf: 'PDF', json: 'JSON', html: 'HTML', github: 'GitHub', gitlab: 'GitLab', circleci: 'CircleCI', rspec: 'RSpec', vitest: 'Vitest', jest: 'Jest', insta: 'insta', syrupy: 'syrupy', buildkite: 'Buildkite' }
-  const word = (w) => w.split('-').map((p) => words[p] ?? p).join(' ')
-  const parts = key.split('/').filter((p, i) => !(i === 0 && p === 'screenshots'))
-  if (parts[0] === 'app') parts.shift()
-  const title = parts.map(word).join(', ')
-  return title.charAt(0).toUpperCase() + title.slice(1)
-}
-
-/** The web app's desktop and phone shots come in two manifest groups (App at 1440, Phone at 390); the page shows each
- * screen once, with both sizes, so they're read as one group. Other groups (the site's own pages, published for its
- * figures) aren't shown here. */
-const GALLERY_GROUPS = ['App', 'Phone']
-let galleryManifest = null
-const galleryFetch = async (url, init) => {
-  const res = await fetch(url, init)
-  if (!res.ok) return res
-  const manifest = await res.json()
-  galleryManifest = { ...manifest, groups: [{ name: 'App', title: 'The web app', items: manifest.groups.filter((g) => GALLERY_GROUPS.includes(g.name)).flatMap((g) => g.items) }] }
-  return new Response(JSON.stringify(galleryManifest))
-}
-// load() retries, then fails the build naming the URL; the screens it finds give the titles and the order.
-const galleryKeys = (await galleryLoad({ manifest: GALLERY_MANIFEST, fetch: galleryFetch })).groups.flatMap((g) => g.screens.map((sc) => sc.key))
-const gallery = galleryBuildModel(galleryManifest, {
-  title: null,
-  credit: false,
-  newBadges: false,
-  screens: Object.fromEntries(galleryKeys.map((key) => [key, { title: screenTitle(key) }])),
-  order: [...galleryKeys].sort((a, b) => screenTitle(a).localeCompare(screenTitle(b))),
-})
-const galleryShots = galleryManifest.groups.reduce((n, g) => n + g.items.length, 0)
+// ---- /screenshots/: VisualCI's own public gallery, from production's manifest (scripts/screenshots-gallery.mjs).
+const gallery = await productionGallery()
 
 /** Desktop before phone, then light before dark, as the gallery's switches list them. */
 const variantsBySize = (variants) => {
@@ -232,7 +196,7 @@ const variantsBySize = (variants) => {
 
 function galleryMarkdown() {
   const head = `VisualCI's own screenshots of its web app, light and dark, on a desktop and on a phone, as approved on main, from its public gallery (${SITE}/docs/gallery.md). Each has a 2x copy for high-density screens (the same URL ending in -2x.png). The manifest: ${GALLERY_MANIFEST}`
-  const sections = gallery.groups.map(
+  const sections = gallery.model.groups.map(
     (g) => `## ${g.title}\n\n` + g.screens.map((sc) => `- ${sc.title}: ${variantsBySize(sc.variants).map((v) => `[${v.values.size}, ${v.values.theme}](${v.url})`).join(', ')}`).join('\n'),
   )
   return [head, ...sections].join('\n\n')
@@ -244,10 +208,10 @@ await writeStandalone({
   description: "Every screen of VisualCI's web app, light and dark, on a desktop and on a phone, from its own public gallery.",
   html:
     `<p class="gx-lede">Every screen of VisualCI's web app, light and dark, on a desktop and on a phone. This page is a VisualCI gallery: VisualCI's own tests take the screenshots, and each one changes here when its change is approved. <a href="/docs/gallery/">Publish a gallery of your own</a>, or read this one as JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>` +
-    `<div id="screenshot-gallery" class="gx">${galleryRender(gallery)}</div>`,
+    `<div id="screenshot-gallery" class="gx">${GALLERY_START}${gallery.html}${GALLERY_END}</div>`,
   copy: galleryMarkdown(),
 })
-console.log(`prerendered /screenshots/ (${galleryShots} screenshots, ${galleryKeys.length} screens)`)
+console.log(`prerendered /screenshots/ (${gallery.shots} screenshots, ${gallery.keys.length} screens)`)
 
 // The /compare/ index first, then the pages in alphabetical order.
 const comparisons = standalone

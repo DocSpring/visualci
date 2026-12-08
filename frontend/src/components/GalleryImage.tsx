@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { GALLERY } from '../../scripts/gallery-url.mjs'
 
 /** VisualCI's own public gallery: its approved screenshots on main (visualci.yml's `gallery`), so the site's pictures
- * change when a change to them is approved, with no images in git. Always production's, on every build of the site. */
-export const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
-
+ * change when a change to them is approved, with no images in git. Always production's, on every build of the site:
+ * a screenshot's URL there. */
 export const galleryUrl = (name: string) => `${GALLERY}/${name}.png`
 
 /** The 2x copy of a gallery screenshot (`…/1440-light-2x`), captured at device scale 2 for high-density screens. */
