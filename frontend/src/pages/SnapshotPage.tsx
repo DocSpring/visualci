@@ -20,7 +20,7 @@ import { approvedElsewhereLabel, becameBaseline, compareForReview, reviewable, u
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { HIGHLIGHTS, type Highlight } from '../components/Regions'
 import { RenderWarning } from '../components/RenderWarning'
-import { opLabel, pageTitle, pageTone, shownOp, toleratedPixels } from '../lib/pageLabels'
+import { opLabel, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
 import { OldSide, PageImages } from '../components/PageImages'
 import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
 import { ZOOMS, ZoomContext, zoomLabel, type Zoom } from '../lib/zoom'
@@ -305,7 +305,7 @@ export function SnapshotPage() {
           <div className="review-title">
             <h1 className="mono">{snapshot.name}</h1>
             <div className="review-sub">
-              <StatePill state={snapshot.state} toleratedPixels={toleratedPixels(pages)} />
+              <StatePill state={snapshot.state} toleratedPixels={toleratedPixels(pages)} limit={pages.find((p) => p.max_changed)?.max_changed} />
               <ReviewPill review={snapshot.review} />
               <SnapshotHints s={snapshot} />
               {snapshot.platform && <span className="mono muted">{snapshot.platform}</span>}
@@ -638,7 +638,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
           <CaretDownIcon size={14} className="caret" data-open={open || undefined} aria-hidden />
           <strong>{snapshot.snapshot.kind === 'image' ? snapshot.snapshot.name : pageTitle(p)}</strong>
         </button>
-        <Pill tone={pageTone(p)}>{opLabel(p)}</Pill>
+        <Pill tone={pageTone(p)}>{pillLabel(p)}</Pill>
         {d && (
           <span className="diff-stats mono muted">
             {d.size_changed ? (

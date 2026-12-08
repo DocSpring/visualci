@@ -175,6 +175,9 @@ async fn rows_of(
     let store = BlobStore::current().await?;
     let unchanged: Vec<i64> = list.iter().filter(|s| s.state == "unchanged").map(|s| s.id).collect();
     let tolerated = domain::pages::tolerated_pixels(&unchanged).await?;
+    // The limit those pages were within, for the pill's title (sc-10700): the build's settings, read only when needed.
+    let project = if tolerated.is_empty() { None } else { crate::models::Project::find(build.project_id).await? };
+    let settings = project.as_ref().map(|p| domain::build_settings::BuildSettings::shown(p, build));
     let mut elsewhere = domain::baselines::approved_elsewhere(build.id).await?;
     let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
     let notes = domain::baselines::local_notes(&ids).await?;
@@ -261,6 +264,13 @@ async fn rows_of(
         // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
         if let Some(warning) = s.render_id.and_then(|id| render_warnings.get(&id)) {
             row["warning"] = json!(warning);
+        }
+        if let Some(limit) = settings
+            .as_ref()
+            .filter(|_| s.state == "unchanged" && tolerated.contains_key(&s.id))
+            .and_then(|b| b.max_changed(s))
+        {
+            row["max_changed"] = json!(limit.to_string());
         }
         rows.push(row);
     }

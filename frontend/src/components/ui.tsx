@@ -74,10 +74,10 @@ const snapshotTone: Record<SnapshotState, Tone> = {
 
 /** With `toleratedPixels`, pages within `max_changed` say so in place of "unchanged": the two side by side read as a
  * contradiction, and the pixels are shown, never hidden. */
-export function StatePill({ state, toleratedPixels }: { state: SnapshotState; toleratedPixels?: number }) {
+export function StatePill({ state, toleratedPixels, limit }: { state: SnapshotState; toleratedPixels?: number; limit?: string | null }) {
   if (toleratedPixels !== undefined) {
     return (
-      <Pill tone="info" hint="Changed pixels, within the project's or visualci.yml's max_changed">
+      <Pill tone="info" hint={toleranceHint(limit)}>
         within tolerance · {n(toleratedPixels)} px
       </Pill>
     )
@@ -93,6 +93,12 @@ export function BaselinePill() {
     </Pill>
   )
 }
+
+/** A within-tolerance pill's hint: the limit when known (sc-10700). */
+export const toleranceHint = (limit?: string | null) =>
+  limit
+    ? `Changed pixels, within the max_changed of ${limit} a page (from the project's settings or visualci.yml)`
+    : "Changed pixels, within the project's or visualci.yml's max_changed"
 
 export function ReviewPill({ review }: { review: ReviewState | SnapshotReview }) {
   switch (review) {

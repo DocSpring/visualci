@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { opLabel, pageTone } from '../lib/pageLabels'
+import { opLabel, pageTone, pillLabel } from '../lib/pageLabels'
 import type { PageRow, TextLine } from '../api/types'
 
 const page = (state: PageRow['state'], text_diff: TextLine[] = []): PageRow => ({
@@ -50,5 +50,25 @@ describe('a changed page that draws the same pixels', () => {
     const p = page('changed')
     expect(opLabel(p)).toBe('changed')
     expect(pageTone(p)).toBe('changed')
+  })
+})
+
+// A page within tolerance says how close it came to the limit (sc-10700): in pixels, or as a share of the page.
+describe('a page within tolerance', () => {
+  const diff = (changed_pixels: number, changed_fraction: number) => ({
+    width: 800, height: 1600, size_changed: false, changed_pixels, changed_fraction, anti_aliased_pixels: 0,
+    regions: [], fingerprint: 'f', masked: [], masked_pixels: 0,
+  })
+  it('gives its changed pixels against a pixel limit', () => {
+    const p = { ...page('within_tolerance'), diff: diff(1234, 0.001), max_changed: '2000px' }
+    expect(pillLabel(p)).toBe('within tolerance · 1,234 px of 2,000')
+  })
+  it('gives its share of the page against a percentage', () => {
+    const p = { ...page('within_tolerance'), diff: diff(3712, 0.0029), max_changed: '0.5%' }
+    expect(pillLabel(p)).toBe('within tolerance · 0.29% of 0.5%')
+  })
+  it('says only "within tolerance" when the limit is unknown, and other pages keep their label', () => {
+    expect(pillLabel({ ...page('within_tolerance'), diff: diff(5, 0.001) })).toBe('within tolerance')
+    expect(pillLabel(page('masked'))).toBe('masked')
   })
 })

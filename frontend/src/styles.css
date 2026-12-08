@@ -1392,6 +1392,11 @@ pre,
   font-size: var(--text-sm);
 }
 
+/* A header's facts line takes the row's width, not `.page-head p`'s 70ch for prose: it wraps only when the screen does. */
+.page-head p.facts {
+  max-width: none;
+}
+
 .panel {
   padding: var(--space-6);
   border: 1px solid var(--color-rule);

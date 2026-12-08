@@ -1,5 +1,6 @@
 import type { PageRow } from '../api/types'
 import type { Tone } from '../components/ui'
+import { n } from './format'
 
 const textDiffers = (p: PageRow) => p.text_diff.some((l) => l.tag !== ' ')
 
@@ -17,6 +18,20 @@ export function opLabel(p: PageRow) {
     return 'changed'
   }
   return p.op
+}
+
+/** The page's pill with, for a page within tolerance, how close it came: "within tolerance · 37 px of 200", or
+ * "· 0.29% of 0.5%" when the limit is a percentage (sc-10700). */
+export function pillLabel(p: PageRow) {
+  const d = p.diff
+  if (p.state !== 'within_tolerance' || !d || !p.max_changed) return opLabel(p)
+  return `within tolerance · ${toleranceAmount(d.changed_pixels, d.changed_fraction, p.max_changed)}`
+}
+
+/** Changed pixels against a `max_changed` limit: "37 px of 200", or "0.29% of 0.5%". */
+function toleranceAmount(pixels: number, fraction: number, limit: string) {
+  if (limit.endsWith('%')) return `${Number((fraction * 100).toPrecision(2))}% of ${limit}`
+  return `${n(pixels)} px of ${n(Number.parseInt(limit, 10))}`
 }
 
 const opTone: Record<PageRow['op'], Tone> = { changed: 'changed', inserted: 'added', removed: 'removed', unchanged: 'neutral' }

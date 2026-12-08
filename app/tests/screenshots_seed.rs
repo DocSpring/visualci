@@ -48,6 +48,15 @@ async fn seeded() -> laravel::Result<()> {
     .await?
     .unwrap_or(0);
     assert_eq!(masked, 1, "receipt.pdf's first page in build 3");
+    // Its pricing page changes 37 pixels, within the project's 200px tolerance: the snapshot page's "37 px of 200".
+    let tolerated: Option<String> = db::query!(
+        "SELECT string_agg(s.state || ' ' || d.changed_pixels, ',') FROM snapshot_pages p \
+         JOIN snapshots s ON s.id = p.snapshot_id JOIN diffs d ON d.id = p.diff_id \
+         WHERE s.name = 'pricing/1440-light' AND p.state = 'within_tolerance'"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(tolerated.as_deref(), Some("unchanged 37"), "pricing/1440-light in build 3");
     // The web app's merge queue build (6) waits on #41's settings page, which main changed after #41's build 4: the
     // snapshot page's not-carried notice the screenshots show.
     let queue = builds.iter().find(|b| b.branch.starts_with("gh-readonly-queue/")).expect("a merge queue build");

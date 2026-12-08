@@ -133,7 +133,10 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     .await?;
     // The receipt's print time is masked (`pdf_text_patterns`): build 3 prints it later, a change only in the mask.
     let rules = serde_json::json!([{ "snapshots": "receipt.pdf", "pdf_text_patterns": [PRINT_TIME] }]);
-    db::query!("UPDATE projects SET ignore_rules = {rules} WHERE id = {web_id}").update().await?;
+    // Up to 200 changed pixels per page pass (`max_changed`): build 3's pricing page changes 37, within tolerance.
+    db::query!("UPDATE projects SET ignore_rules = {rules}, max_changed = '200px' WHERE id = {web_id}")
+        .update()
+        .await?;
     let web = Project::find_or_fail(web_id).await?;
     let invoices = seed_project(&acme, "invoices", "Invoices").await?;
     seed_token("project_tokens", web.id, "GitHub Actions", "vci").await?;
@@ -348,6 +351,10 @@ impl Seeder<'_> {
             Item::Image {
                 name: "checkout/1440-light",
                 png: screen(720, 450, Screen { cards: 4, ..Screen::default() }),
+            },
+            Item::Image {
+                name: "pricing/1440-light",
+                png: screen(720, 450, Screen { cards: 2, mark: 37, ..Screen::default() }),
             },
             Item::Pdf { name: "receipt.pdf", pages: printed("Printed 11:02 AM", true) },
             Item::Text { name: "api/orders.json", content_type: "application/json", text: orders_json(true) },

@@ -43,6 +43,13 @@ async fn tolerance(app: Application) -> laravel::Result<()> {
     let mcp = get_snapshot(&app, &token, 2, "home").await;
     assert_eq!(mcp["pages"][0]["state"], "within_tolerance", "{mcp}");
     assert_eq!(mcp["pages"][0]["changed_pixels"], 5, "{mcp}");
+    // With the limit it was within, so a reviewer sees how close it came: 5 changed pixels of the project's 1%.
+    assert_eq!(mcp["pages"][0]["max_changed"], "1%", "{mcp}");
+    let chart = get_snapshot(&app, &token, 2, "charts/small").await;
+    assert_eq!(chart["pages"][0]["max_changed"], "2px", "{chart}");
+    // A changed page has none.
+    let big = get_snapshot(&app, &token, 2, "charts/big").await;
+    assert!(big["pages"][0].get("max_changed").is_none(), "{big}");
 
     // A file that widens the tolerance hides more than one without it; narrowing it doesn't.
     let with = Build::query().filter(Build::number.eq(1)).first().await?.unwrap();
@@ -91,5 +98,65 @@ async fn drift(app: Application) -> laravel::Result<()> {
     // 2 more pixels: 4 from the approved image, though only 2 from build #2's.
     let three = run(&app, &token, "c3", &config, &[("chart", png(&[(0, 0), (1, 1), (2, 2), (3, 3)]))]).await;
     assert_eq!(snapshot(3, "chart").await?.state, "changed", "{three}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn max_changed_counts_only_the_pixels_the_masks_and_threshold_leave(app: Application) -> laravel::Result<()> {
+    Box::pin(after_masks_and_threshold(app)).await
+}
+
+/// A white 32 × 32 screenshot with these pixels black and these a faint grey (5 levels off white).
+fn marked(black: &[(u32, u32)], faint: &[(u32, u32)]) -> Vec<u8> {
+    let mut image = image::RgbaImage::from_pixel(SIZE, SIZE, image::Rgba([255, 255, 255, 255]));
+    for &(x, y) in faint {
+        image.put_pixel(x, y, image::Rgba([250, 250, 250, 255]));
+    }
+    for &(x, y) in black {
+        image.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
+    }
+    let mut bytes = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
+    bytes
+}
+
+async fn after_masks_and_threshold(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let (_, _, token) = project_with_token().await?;
+    // 2 pixels may change. The masked snapshots leave out an 8 × 4 rectangle at the top left; the faint ones have a
+    // threshold that lets a faint grey pass, and everything else compares exactly.
+    let config = json!({
+        "max_changed": "2px",
+        "threshold": { "faint/**": 0.1, "**": 0 },
+        "ignore": [{ "snapshots": "masked/**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] }],
+    });
+    let names = ["masked/two", "masked/three", "faint/two", "faint/three", "exact"];
+    let first = run(&app, &token, "c1", &config, &names.map(|n| (n, png(&[])))).await;
+    assert_eq!(first["review_state"], "auto_approved", "{first}");
+
+    // Ten changed pixels inside the mask (or faint, under the threshold) don't count towards the 2: only the black
+    // pixels outside do. Three faint pixels where the threshold is 0 all count.
+    let ten: Vec<(u32, u32)> = (0..8).map(|x| (x, 0)).chain([(0, 1), (1, 1)]).collect();
+    let (two, three) = (vec![(20, 20), (21, 21)], vec![(20, 20), (21, 21), (22, 22)]);
+    let shots = [
+        ("masked/two", marked(&[ten.clone(), two.clone()].concat(), &[])),
+        ("masked/three", marked(&[ten.clone(), three.clone()].concat(), &[])),
+        ("faint/two", marked(&two, &ten)),
+        ("faint/three", marked(&three, &ten)),
+        ("exact", marked(&[], &[(10, 10), (11, 11), (12, 12)])),
+    ];
+    let second = run(&app, &token, "c2", &config, &shots).await;
+    for (name, state, page, pixels) in [
+        ("masked/two", "unchanged", "within_tolerance", 2),
+        ("masked/three", "changed", "changed", 3),
+        ("faint/two", "unchanged", "within_tolerance", 2),
+        ("faint/three", "changed", "changed", 3),
+        ("exact", "changed", "changed", 3),
+    ] {
+        let s = snapshot(2, name).await?;
+        assert_eq!((s.state.as_str(), page_states(&s).await?), (state, vec![page.to_string()]), "{name}: {second}");
+        let mcp = get_snapshot(&app, &token, 2, name).await;
+        assert_eq!(mcp["pages"][0]["changed_pixels"], pixels, "{name}: {mcp}");
+    }
     Ok(())
 }

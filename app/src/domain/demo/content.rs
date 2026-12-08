@@ -18,6 +18,7 @@ pub(super) fn web_items() -> Vec<Item> {
         Item::Image { name: "dashboard/390-light", png: screen(195, 420, Screen::default()) },
         Item::Image { name: "settings/1440-light", png: screen(720, 450, Screen { cards: 2, ..Screen::default() }) },
         Item::Image { name: "signup/1440-light", png: screen(720, 450, Screen { cards: 1, ..Screen::default() }) },
+        Item::Image { name: "pricing/1440-light", png: screen(720, 450, Screen { cards: 2, ..Screen::default() }) },
         Item::Pdf { name: "receipt.pdf", pages: printed("Printed 9:14 AM", false) },
         Item::Text { name: "api/orders.json", content_type: "application/json", text: orders_json(false) },
         Item::Text { name: "emails/welcome.html", content_type: "text/html", text: welcome_html(false) },
@@ -45,11 +46,13 @@ pub(super) struct Screen {
     pub(super) cards: u32,
     pub(super) button: [u8; 3],
     pub(super) footer: bool,
+    /// A one-pixel line this many pixels long under the subheading: a change small enough for a tolerance.
+    pub(super) mark: u32,
 }
 
 impl Default for Screen {
     fn default() -> Self {
-        Self { cards: 3, button: [37, 99, 235], footer: false }
+        Self { cards: 3, button: [37, 99, 235], footer: false, mark: 0 }
     }
 }
 
@@ -60,6 +63,7 @@ pub(super) fn screen(w: u32, h: u32, s: Screen) -> Vec<u8> {
     rect(&mut image, 16, 12, 60, 12, [226, 232, 240]);
     rect(&mut image, 24, 60, w / 3, 18, [30, 41, 59]);
     rect(&mut image, 24, 88, w / 2, 8, [148, 163, 184]);
+    rect(&mut image, 24, 100, s.mark, 1, [148, 163, 184]);
     rect(&mut image, 24, 110, 96.min(w - 48), 28, s.button);
     let gap = 16;
     let card_w = (w - 48 - gap * (s.cards - 1)) / s.cards;

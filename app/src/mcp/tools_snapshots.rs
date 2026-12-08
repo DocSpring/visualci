@@ -136,7 +136,7 @@ impl VisualCi {
         let summary: Vec<serde_json::Value> = pages
             .iter()
             .map(|p| {
-                json!({
+                let mut page = json!({
                     "position": p.position,
                     "page": if snapshot.kind == "image" { None } else { p.head_index.or(p.base_index).map(|i| i + 1) },
                     "op": p.op, "state": p.state,
@@ -158,7 +158,12 @@ impl VisualCi {
                     "embed_url": (!p.expired).then(|| {
                         json!({ "base": embed(&p.base_image), "head": embed(&p.head_image), "diff": embed(&p.overlay_image) })
                     }),
-                })
+                });
+                // A page within tolerance: the `max_changed` it was within ("5 changed pixels of 10px").
+                if let Some(limit) = &p.max_changed {
+                    page["max_changed"] = json!(limit);
+                }
+                page
             })
             .collect();
         let mut header = json!({
