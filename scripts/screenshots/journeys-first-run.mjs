@@ -111,7 +111,8 @@ async function pickOne(page, login, shot, count) {
   await page.getByRole('button', { name: /^Add 1 repositor/ }).click()
   count.step('click "Add 1 repository"')
   await page.getByRole('heading', { name: /^Added 1 project/ }).waitFor({ timeout: 30000 })
-  await page.getByRole('button', { name: 'Next: connect your coding agent' }).waitFor()
+  // The next step follows what's done: "connect your coding agent", or "add VisualCI to CI" once an agent is connected
+  await page.getByRole('button', { name: /^Next: / }).waitFor()
   await page.waitForFunction(() => {
     const bar = document.querySelector('.picker-progress progress')
     return bar instanceof HTMLProgressElement && bar.value === bar.max
@@ -213,7 +214,7 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
       expect(own, `a new person has no organization: ${JSON.stringify(me).slice(0, 300)}`)
       expect(own.setup?.next === 'install_github_app', `whoami's next step is ${own.setup?.next}, not install_github_app`)
       const installUrl = own.setup?.install_url
-      expect(/^https:\/\//.test(installUrl ?? ''), `whoami's install_url isn't a full address: ${installUrl}`)
+      expect((installUrl ?? '').startsWith('https://'), `whoami's install_url isn't a full address: ${installUrl}`)
 
       // Without GitHub, the agent can still make a project for a comparison of its own (what user 4 was offered)
       const scratch = await tool(api, agent, 'create_project', { org: own.slug, slug: 'try-it', name: 'Try it' })

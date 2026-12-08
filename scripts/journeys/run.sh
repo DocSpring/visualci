@@ -57,11 +57,23 @@ db=${DATABASE_URL##*/}
 psql "${DATABASE_URL%/*}/postgres" -qc "DROP DATABASE IF EXISTS $db WITH (FORCE)"
 psql "${DATABASE_URL%/*}/postgres" -qc "CREATE DATABASE $db"
 
-# The bucket, through the AWS CLI or its image
+# The bucket, through the AWS CLI or its image, as production's R2 bucket exists (the app makes none). Region
+# us-east-1: with "auto", the CLI's CreateBucket names a location RustFS refuses, and the journeys ran with no bucket
+# until the first-run journeys stored a file (8 Dec 2026). A bucket that can't be made fails the run here.
 s3cmd=(aws)
 command -v aws >/dev/null || s3cmd=(docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION amazon/aws-cli:2.17.0)
-AWS_ACCESS_KEY_ID=visualci AWS_SECRET_ACCESS_KEY=visualci-dev-secret AWS_DEFAULT_REGION=auto \
-  "${s3cmd[@]}" --endpoint-url "$s3" s3 mb "s3://$bucket" >/dev/null 2>&1 || true
+export AWS_ACCESS_KEY_ID=visualci AWS_SECRET_ACCESS_KEY=visualci-dev-secret AWS_DEFAULT_REGION=us-east-1
+made=
+for _ in $(seq 1 10); do
+  if "${s3cmd[@]}" --endpoint-url "$s3" s3api head-bucket --bucket "$bucket" >/dev/null 2>&1 ||
+    "${s3cmd[@]}" --endpoint-url "$s3" s3 mb "s3://$bucket" >/dev/null 2>&1; then
+    made=1
+    break
+  fi
+  sleep 2
+done
+[ -n "$made" ] || fail "couldn't make the bucket $bucket at $s3"
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
 
 # Production's configuration (talira-ai/infra, k3s/resources/visualci/laravel/config.yaml) on the .test hosts. Only
 # APP_ENV differs: testing, the one environment besides local that may point GITHUB_URL at the stub.

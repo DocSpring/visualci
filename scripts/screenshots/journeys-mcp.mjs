@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export const MCP = 'https://mcp.visualci.test'
+const MCP = 'https://mcp.visualci.test'
 export const APP = 'https://app.visualci.test'
 
 export function expect(condition, message) {
