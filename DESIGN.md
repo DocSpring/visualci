@@ -105,7 +105,7 @@ here.
 | Ghost button (`.btn-ghost`) | Cancel, Keep, row actions | Never two that look like primaries |
 | Approve (`.btn-approve`) | Approving snapshots | Green, only on review screens |
 | Danger (`.btn-danger`), then destructive (`.btn-destructive`) | Removing or deleting | Danger is red text; its confirmation is the filled red destructive button. Asks to confirm only when there's no undo |
-| Disabled buttons | An action that can't run yet | A neutral fill with muted ink, whatever the variant, so it never reads as half-active |
+| Disabled buttons | An action that can't run yet | A neutral fill (`--color-hover`) with muted ink, whatever the variant, so it never reads as half-active |
 | Input (`.input`) | Text | 34 px, the same box as a button. A `Field` gives its label, help and error |
 | Select (`Select.tsx`) | Picking one of several values | **(in review: #476)** 34 px or 28 px (`size="sm"`), Radix underneath. CI refuses a native `<select>` in `frontend/` |
 | Segmented control (`.seg`) | One of 2 to about 5 options shown at once | Replaces radio rows. `.seg-sm` in toolbars |

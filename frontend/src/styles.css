@@ -361,9 +361,9 @@ pre,
 .btn:disabled,
 .btn:disabled:hover {
   cursor: not-allowed;
-  background: var(--color-sunken);
+  background: var(--color-hover);
   border-color: var(--color-rule);
-  color: var(--color-faint);
+  color: var(--color-muted);
   filter: none;
 }
 
