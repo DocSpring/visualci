@@ -152,7 +152,7 @@ function Tabs<T extends string>({ label, tabs, value, onChange }: { label: strin
 const AGENTS = ['Claude Code', 'Codex', 'Cursor', 'VS Code', 'ChatGPT', 'Other'] as const
 type Agent = (typeof AGENTS)[number]
 
-function ConnectAgent() {
+function ConnectAgent({ onSkip }: { onSkip: () => void }) {
   const [agent, setAgent] = useState<Agent>('Claude Code')
   const url = mcpUrl()
   const production = url === 'https://mcp.visualci.com/mcp'
@@ -182,6 +182,12 @@ function ConnectAgent() {
       <Tabs label="Coding agent" tabs={AGENTS} value={agent} onChange={setAgent} />
       <CodeBlock code={h.code} label={h.label} />
       {h.note && <p className="muted">{h.note}</p>}
+      <p className="muted">
+        Only adding VisualCI to CI?{' '}
+        <button type="button" className="link-btn" onClick={onSkip}>
+          Skip to step 3
+        </button>
+      </p>
     </>
   )
 }
@@ -223,9 +229,9 @@ export function setupPrompt(project: string, api: string, mcp: string): string {
   ].join('\n')
 }
 
-function AddToCi({ org, projects }: { org: string; projects: Org['projects'] }) {
+function AddToCi({ org, projects, byHand = false }: { org: string; projects: Org['projects']; byHand?: boolean }) {
   const [project, setProject] = useState(projects[0]?.slug ?? '')
-  const [manual, setManual] = useState(false)
+  const [manual, setManual] = useState(byHand)
   if (!project) return <p className="muted">Install the GitHub App first: it makes a project for each repository.</p>
   return (
     <>
@@ -329,11 +335,21 @@ export function SetupChecklist({
   const update = useUpdateSetup(org)
   const setup = data.setup
   const [open, setOpen] = useState<SetupStepKey | null>(focus ?? setup.next)
+  // Skipping the coding agent opens the CI step on its hand setup: someone without an agent has nothing to paste a prompt into
+  // (also when the CI step is asked for straight away by someone with no agent connected)
+  const [byHand, setByHand] = useState(focus === 'add_to_ci' && !setup.steps.find((s) => s.key === 'connect_agent')?.done)
   const just = installation ? setup.github.find((g) => g.installation_id === installation)?.result : undefined
   const body: Record<SetupStepKey, ReactNode> = {
     install_github_app: <InstallGithubApp org={org} data={data} onCreateProject={onCreateProject} />,
-    connect_agent: <ConnectAgent />,
-    add_to_ci: <AddToCi org={org} projects={data.projects} />,
+    connect_agent: (
+      <ConnectAgent
+        onSkip={() => {
+          setByHand(true)
+          setOpen('add_to_ci')
+        }}
+      />
+    ),
+    add_to_ci: <AddToCi key={String(byHand)} org={org} projects={data.projects} byHand={byHand} />,
     review_changes: <ReviewChanges org={org} projects={data.projects} />,
   }
   const doneCount = setup.steps.filter((s) => s.done).length

@@ -15,7 +15,7 @@ import { APP, connectWithOAuth, expect, finished, tool } from './journeys-mcp.mj
 // repository); the agent's calls are its MCP tool calls. CI's builds aren't the agent's: the workflow it adds sends
 // them.
 const BUDGET = {
-  'first-run-from-the-site-to-a-reviewed-build': { person: 17, agent: 0 },
+  'first-run-from-the-site-to-a-reviewed-build': { person: 15, agent: 0 },
   'first-run-through-a-coding-agent': { person: 9, agent: 6 },
 }
 
@@ -65,6 +65,9 @@ function counter(name) {
     console.log(`     ${name}: ${c.person.length} steps for the person, ${c.agent.length} agent calls, ${c.waits} waits`)
     expect(c.person.length <= budget.person, `${name} took ${c.person.length} steps, over its budget of ${budget.person}: ${c.person.join('; ')}`)
     expect(c.agent.length <= budget.agent, `${name} took ${c.agent.length} agent calls, over its budget of ${budget.agent}: ${c.agent.join('; ')}`)
+    // A repository is picked once: the stranger run picked it on GitHub and again in VisualCI (sc-11121)
+    const picks = c.person.filter((s) => s.startsWith('pick '))
+    expect(picks.length <= 1, `${name} picked a repository ${picks.length} times: ${picks.join('; ')}`)
   }
   return c
 }
@@ -123,8 +126,8 @@ async function pickOne(page, login, shot, count) {
   await page.getByRole('button', { name: /^Add 1 repositor/ }).click()
   count.step('click "Add 1 repository"')
   await page.getByRole('heading', { name: /^Added 1 project/ }).waitFor({ timeout: 30000 })
-  // The next step follows what's done: "connect your coding agent", or "add VisualCI to CI" once an agent is connected
-  await page.getByRole('button', { name: /^Next: / }).waitFor()
+  // What's next follows what's done: both ways in (a coding agent, or CI by hand) before either, else the next step
+  await page.getByRole('button', { name: /^(Next: |Connect your coding agent$)/ }).waitFor()
   await importerFinished(page)
   await shot('added')
 }
@@ -148,13 +151,12 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
     const org = new URL(page.url()).pathname.split('/')[1]
     await pickOne(page, who.login, shot, count)
 
-    await page.getByRole('button', { name: 'Next: connect your coding agent' }).click()
-    count.step('click "Next: connect your coding agent"')
+    await page.getByRole('button', { name: 'Add VisualCI to CI yourself' }).click()
+    count.step('click "Add VisualCI to CI yourself"')
     await page.waitForURL((url) => url.pathname === `/${org}`)
-    await page.getByRole('button', { name: 'Add VisualCI to CI' }).click()
-    count.step('click "Add VisualCI to CI"')
-    await page.getByRole('button', { name: 'I’ll set it up myself' }).click()
-    count.step('click "I’ll set it up myself"')
+    // The CI door never goes through the coding agent's step: CI's own step is open, on the hand setup
+    const agentStep = page.locator('.setup-step-head', { hasText: 'Connect your coding agent' })
+    expect((await agentStep.getAttribute('aria-expanded')) !== 'true', 'the CI door opened the coding agent step')
     await page.getByRole('button', { name: 'Create a token' }).click()
     count.step('click "Create a token"')
     const token = (await page.locator('.token-once code').innerText()).trim()
