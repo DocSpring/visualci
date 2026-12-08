@@ -30,3 +30,9 @@ export function pageTone(p: PageRow): Tone {
   if (p.state === 'within_tolerance') return 'info'
   return opTone[shownOp(p)]
 }
+
+/** The pixels changed on the pages `max_changed` let through, or undefined when it let none through. */
+export function toleratedPixels(pages: PageRow[]): number | undefined {
+  const tolerated = pages.filter((p) => p.state === 'within_tolerance')
+  return tolerated.length ? tolerated.reduce((sum, p) => sum + (p.diff?.changed_pixels ?? 0), 0) : undefined
+}

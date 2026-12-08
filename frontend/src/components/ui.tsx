@@ -29,7 +29,16 @@ const snapshotTone: Record<SnapshotState, Tone> = {
   pending: 'info',
 }
 
-export function StatePill({ state }: { state: SnapshotState }) {
+/** With `toleratedPixels`, pages within `max_changed` say so in place of "unchanged": the two side by side read as a
+ * contradiction, and the pixels are shown, never hidden. */
+export function StatePill({ state, toleratedPixels }: { state: SnapshotState; toleratedPixels?: number }) {
+  if (toleratedPixels !== undefined) {
+    return (
+      <Pill tone="info" title="Changed pixels, within the project's or visualci.yml's max_changed">
+        within tolerance · {n(toleratedPixels)} px
+      </Pill>
+    )
+  }
   return <Pill tone={snapshotTone[state]}>{state}</Pill>
 }
 

@@ -27,7 +27,7 @@ import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { SliderStage } from '../components/SliderStage'
 import { MaskedAreas } from '../components/MaskedAreas'
 import { RenderWarning } from '../components/RenderWarning'
-import { opLabel, pageTone, shownOp } from '../lib/pageLabels'
+import { opLabel, pageTone, shownOp, toleratedPixels } from '../lib/pageLabels'
 import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
 import { ZOOMS, ZoomContext, captureScale, shotWidth, useZoomClick, zoomLabel, type Zoom } from '../lib/zoom'
 
@@ -286,9 +286,6 @@ export function SnapshotPage() {
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { snapshot, moved_lines } = q.data
   const changedPages = pages.filter((p) => shownOp(p) !== 'unchanged').length
-  // Pages let through by `max_changed`: shown, with the pixels they changed, never hidden.
-  const tolerated = pages.filter((p) => p.state === 'within_tolerance')
-  const toleratedPixels = tolerated.reduce((sum, p) => sum + (p.diff?.changed_pixels ?? 0), 0)
   const previous = q.data.previous ?? null
   const comparedPrevious = q.data.against === 'previous' && previous
   const switching = q.isPlaceholderData || (wantPrevious !== (q.data.against === 'previous') && !!previous && q.isFetching)
@@ -320,13 +317,7 @@ export function SnapshotPage() {
           <div className="review-title">
             <h1 className="mono">{snapshot.name}</h1>
             <div className="review-sub">
-              {/* Within tolerance says more than "unchanged", and the two side by side read as a contradiction. */}
-              {tolerated.length === 0 && <StatePill state={snapshot.state} />}
-              {tolerated.length > 0 && (
-                <Pill tone="info" title="Changed pixels, within the project's or visualci.yml's max_changed">
-                  within tolerance · {n(toleratedPixels)} px
-                </Pill>
-              )}
+              <StatePill state={snapshot.state} toleratedPixels={toleratedPixels(pages)} />
               <ReviewPill review={snapshot.review} />
               {snapshot.platform && <span className="mono muted">{snapshot.platform}</span>}
               {!isText && pages.length > 0 && (
