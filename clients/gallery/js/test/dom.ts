@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
 import { hydrate } from "../src/index.js";
+import { hydratedGallery } from "../src/hydrate.js";
 
 export const fixtures = join(import.meta.dirname, "../../contract/fixtures");
 export const golden = (name: string) => readFileSync(join(fixtures, name, "gallery.html"), "utf8");
@@ -29,6 +30,9 @@ beforeEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 afterEach(() => {
+  // Destroy every gallery the test hydrated: one left running keeps its preloader's idle start and timers, which fire
+  // after the test file's DOM is gone ("HTMLImageElement is not defined").
+  for (const el of document.body.querySelectorAll<HTMLElement>("*")) hydratedGallery(el)?.destroy();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });

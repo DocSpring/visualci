@@ -423,6 +423,18 @@ describe("preloading", () => {
     expect(asked.every((a) => !a.high)).toBe(true);
   });
 
+  it("does nothing once destroyed, even when its idle start or a timer fires later (as on unmount)", () => {
+    document.body.innerHTML = `<main>${golden("visualci")}</main>`;
+    const r = recorder();
+    const deferred: (() => void)[] = [];
+    const env: Env = { ...r.env, idle: (fn) => void deferred.push(fn), later: (fn) => void deferred.push(fn) };
+    const g = hydrate(document.querySelector("main")!, { preload: { parallel: 100 }, env });
+    g.destroy();
+    document.body.innerHTML = "";
+    for (const fn of deferred) fn();
+    expect(r.asked).toEqual([]);
+  });
+
   it('is off with data-vg-preload="off", or with preload: false', () => {
     expect(preloadPage("preload-off", "markup").asked).toEqual([]);
     expect(preloadPage("visualci", false).asked).toEqual([]);
