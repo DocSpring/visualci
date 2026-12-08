@@ -79,7 +79,9 @@ pub fn diff_masked(
         (Vec::new(), None)
     } else {
         let tiles = tile_map(&changed, width, height);
-        let regions = if size_changed { Vec::new() } else { regions(&tiles, width, height) };
+        let shared_height = base.height().min(head.height());
+        let shared = tile_map(&changed[..(shared_height * width) as usize], width, shared_height);
+        let regions = if base.width() != head.width() { Vec::new() } else { regions(&shared, width, shared_height) };
         (regions, Some(tile_fingerprint(&tiles, width, height)))
     };
 

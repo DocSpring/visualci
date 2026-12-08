@@ -12,10 +12,11 @@
 //! fingerprint (a hash of the changed-tile map) that ignore rules match on, so the same flaky change is recognised
 //! from run to run.
 //!
-//! When the two images differ in size there are no regions: `size_changed` is the change. A page that went from
+//! When the two images differ in width there are no regions: `size_changed` is the change. A page that went from
 //! Letter to A4 was laid out again, so boxes from comparing it pixel for pixel at the same coordinates mean nothing,
-//! and its right and bottom strips (the pixels only one image has) joined into one box over the whole page. Those
-//! strips still count as changed pixels and show red in the overlay.
+//! and its right and bottom strips joined into one box over the whole page. When only the height changed (a
+//! screenshot that grew taller), the regions box what differs in the rows both images have, never the strip only one
+//! has. Those strips still count as changed pixels and show red in the overlay.
 //!
 //! Masked areas (an ignore rule's `region` and `rects`) are left out: a pixel there is never counted as changed, nor
 //! part of a region or the fingerprint. The overlay hatches them, and the result lists them with the changed pixels
@@ -26,8 +27,8 @@ use image::{Rgba, RgbaImage};
 use crate::image_hash::{Rows, lock_whole_decodes};
 use serde::{Deserialize, Serialize};
 
-/// The diff's version, part of the diff cache key: a new one makes cached diffs compute again. 2: a size change has
-/// no regions.
+/// The diff's version, part of the diff cache key: a new one makes cached diffs compute again. 2: a width change has
+/// no regions, and a height change none in the strip only one image has.
 pub const ALGORITHM: &str = "vci-diff-2";
 /// The version hashed into diff fingerprints, kept apart from [`ALGORITHM`] so a change that leaves the changed-tile
 /// map alone doesn't make every ignored change (matched by fingerprint) show again.
@@ -312,6 +313,9 @@ fn diff_rows<B: Pixels, H: Pixels>(
 
     let tw = width.div_ceil(TILE);
     let mut tiles = vec![false; (tw * height.div_ceil(TILE)) as usize];
+    // The changed tiles in the rows both images have, for the regions (the fingerprint takes them all).
+    let shared_height = base.height().min(head.height());
+    let mut shared = tiles.clone();
     let mut mask = vec![false; width as usize];
     let mut row = vec![0u8; width as usize * 4];
     let mut changed_pixels = 0u64;
@@ -358,7 +362,9 @@ fn diff_rows<B: Pixels, H: Pixels>(
                 }
                 hatched(shown, x, y)
             } else if is_changed {
-                tiles[((y / TILE) * tw + x / TILE) as usize] = true;
+                let tile = ((y / TILE) * tw + x / TILE) as usize;
+                tiles[tile] = true;
+                shared[tile] |= y < shared_height;
                 changed_pixels += 1;
                 Rgba([255, 0, 0, 255])
             } else if is_aa {
@@ -376,7 +382,7 @@ fn diff_rows<B: Pixels, H: Pixels>(
     let (regions, fingerprint) = if changed_pixels == 0 {
         (Vec::new(), None)
     } else {
-        let regions = if size_changed { Vec::new() } else { regions(&tiles, width, height) };
+        let regions = if base.width() != head.width() { Vec::new() } else { regions(&shared, width, shared_height) };
         (regions, Some(tile_fingerprint(&tiles, width, height)))
     };
 

@@ -1,1 +1,1 @@
-A page whose size changed no longer shows boxes (one covered the whole page). Its label names the change, as paper sizes when it can ("Letter → A4"), and side by side shows both versions at one scale, like the slider.
+A page whose width changed (Letter to A4, say) no longer shows boxes: one covered the whole page. One that only grew taller boxes what changed in the rows both versions have, never the new strip. The label names the change, as paper sizes when it can ("Letter → A4"), and side by side shows both versions at one scale, like the slider.

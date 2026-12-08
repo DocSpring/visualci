@@ -294,7 +294,7 @@ fn resized_with_a_mark(base: (u32, u32), head: (u32, u32)) -> DiffResult {
 }
 
 #[test]
-fn a_page_that_changed_size_has_no_boxes() {
+fn a_page_that_changed_width_has_no_boxes() {
     // gotenberg build 6's CSV page: Letter (1190 x 1540 at 140 dpi) against A4 (1157 x 1637). Its right and bottom
     // strips joined into one box over the whole page, and the boxes inside it marked a page laid out again.
     let r = resized_with_a_mark((1190, 1540), (1157, 1637));
@@ -306,13 +306,25 @@ fn a_page_that_changed_size_has_no_boxes() {
 }
 
 #[test]
-fn a_page_that_only_grew_taller_has_no_boxes_and_the_same_size_keeps_them() {
+fn a_page_that_only_grew_taller_boxes_the_change_and_never_the_strip() {
+    // A screenshot that grew 200 px taller with one real change: one box, around it, none on the new strip.
     let r = resized_with_a_mark((800, 1000), (800, 1200));
-    assert!(r.size_changed && r.regions.is_empty(), "{:?}", r.regions);
-    assert_eq!(r.changed_pixels, 800 * 200 + 64);
-    // The same mark on a page that kept its size is boxed.
-    let r = resized_with_a_mark((800, 1000), (800, 1000));
+    assert!(r.size_changed);
     assert_eq!(r.regions, vec![Region { x: 400, y: 352, width: 16, height: 16 }]);
+    assert_eq!(r.changed_pixels, 800 * 200 + 64, "the strip still counts, and shows red in the overlay");
+    // Shorter instead of taller, the same.
+    let r = resized_with_a_mark((800, 1200), (800, 1000));
+    assert_eq!(r.regions, vec![Region { x: 400, y: 352, width: 16, height: 16 }]);
+    // A change in the last shared rows (1000 isn't a whole number of tiles): its box stops where the strip starts.
+    let mut h = white(800, 1004);
+    for x in 100..110 {
+        h.put_pixel(x, 998, Rgba([0, 0, 0, 255]));
+    }
+    let (r, _) = diff(&white(800, 1000), &h, DiffOptions::EXACT);
+    assert_eq!(r.regions, vec![Region { x: 96, y: 992, width: 16, height: 8 }]);
+    // Grown only, nothing else changed: a size change with no boxes.
+    let (r, _) = diff(&white(800, 1000), &white(800, 1200), DiffOptions::EXACT);
+    assert!(r.size_changed && r.regions.is_empty() && r.changed_pixels == 800 * 200);
 }
 
 #[test]
