@@ -153,6 +153,12 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
     if let Some(carried) = crate::domain::carried_approvals::summary(build.id).await? {
         summary.push_str(&format!("\n\n{carried}"));
     }
+    // A merge queue build's changes whose pull requests approved another version, and why
+    if build.review_state == "pending"
+        && let Some(missed) = crate::domain::not_carried::summary(build).await?
+    {
+        summary.push_str(&format!("\n\n{missed}"));
+    }
     // What changed, from the comparison
     if let Some(line) = crate::domain::summary::summary_line(build).await? {
         summary = format!("{line}\n\n{summary}");

@@ -1,0 +1,26 @@
+/* A build's branch: in a project's build list (.branch, with its icon, PR and commit) and BranchName.tsx. */
+
+.branch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+  color: var(--color-ink-2);
+}
+
+.branch svg {
+  color: var(--color-faint);
+}
+
+/* A merge queue build's: "Merge queue" and its pull request. */
+.queue-branch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+}
+
+/* "Merge queue" stays on one line in a narrow column: the pull request wraps below it instead. */
+.queue-branch > :first-child {
+  white-space: nowrap;
+}

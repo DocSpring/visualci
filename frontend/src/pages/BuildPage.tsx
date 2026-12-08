@@ -25,6 +25,7 @@ import { GroupsNotice } from '../components/GroupsNotice'
 import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
 import { environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
+import { BranchName } from '../components/BranchName'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -314,7 +315,7 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
     <div className="build-meta">
       <span className="meta-item">
         <GitBranchIcon size={15} aria-hidden />
-        <span className="mono">{build.branch || 'unknown branch'}</span>
+        <BranchName branch={build.branch} queuedPr={build.queued_pr} fallback="unknown branch" />
       </span>
       {build.pr_number != null && (
         <span className="meta-item">

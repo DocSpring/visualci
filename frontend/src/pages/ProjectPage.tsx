@@ -15,6 +15,7 @@ import { apiUrl } from '../lib/hosts'
 import { Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
+import { BranchName } from '../components/BranchName'
 
 export type ProjectTab = 'settings' | 'tokens'
 
@@ -215,7 +216,7 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
               <td>
                 <span className="branch">
                   <GitBranchIcon size={14} aria-hidden />
-                  <span className="mono">{b.branch || 'unknown'}</span>
+                  <BranchName branch={b.branch} queuedPr={b.queued_pr} />
                   {b.pr_number != null && (
                     <span className="muted mono pr">
                       <GitPullRequestIcon size={13} aria-hidden />

@@ -1,6 +1,6 @@
 import { Link, getRouteApi } from '@tanstack/react-router'
 import { usePrChangeset } from '../api/hooks'
-import type { ChangesetEntry, ChangesetSuite } from '../api/types'
+import type { ChangesetEntry, ChangesetSuite } from '../api/changeset-types'
 import { QueryState } from '../components/QueryState'
 import { Empty, Help, Pill, type Tone } from '../components/ui'
 

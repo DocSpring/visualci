@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useStaffSignups } from '../api/hooks'
 import { QueryState } from '../components/QueryState'
 import { Ago, Empty } from '../components/ui'
-import type { Waitlist } from '../api/types'
+import type { Waitlist } from '../api/staff-types'
 
 /** Staff only: the newest sign-ups and how each heard about VisualCI, then the waitlist. */
 export function StaffPage() {

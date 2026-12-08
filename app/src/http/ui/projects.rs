@@ -30,6 +30,8 @@ pub(super) fn build_summary(b: &crate::models::Build, member: bool) -> Value {
         "branch": b.branch,
         "commit_sha": b.commit_sha,
         "pr_number": b.pr_number,
+        // A merge queue build: the pull request its branch was made for, shown in place of the long branch name
+        "queued_pr": crate::domain::merge_queue::queued_pr(&b.branch),
         "mode": b.mode,
         "environment": b.environment,
         "environment_info": crate::domain::builds::environment_info_for(b, member),

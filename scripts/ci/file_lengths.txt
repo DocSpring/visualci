@@ -10,7 +10,7 @@ app/src/domain/baselines.rs 849
 app/src/domain/builds.rs 600
 app/src/domain/bundles.rs 615
 app/src/domain/credits.rs 600
-app/src/domain/demo.rs 800
+app/src/domain/demo.rs 700
 app/src/domain/downloads.rs 700
 app/src/domain/gallery.rs 800
 app/src/domain/processing.rs 1700
@@ -46,7 +46,7 @@ crates/visualci-core/src/diff.rs 1100
 crates/visualci-core/src/pdf.rs 700
 crates/visualci-renderer/src/main.rs 998
 frontend/src/api/hooks.ts 676
-frontend/src/api/types.ts 700
+frontend/src/api/types.ts 644
 frontend/src/components/Comments.tsx 600
 frontend/src/pages/BillingPage.tsx 700
 frontend/src/pages/ProjectPage.tsx 1100

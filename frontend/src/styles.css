@@ -1631,18 +1631,6 @@ tr.row-clickable button,
   font-size: var(--text-base);
 }
 
-.branch {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px var(--space-2);
-  color: var(--color-ink-2);
-}
-
-.branch svg {
-  color: var(--color-faint);
-}
-
 .pr {
   display: inline-flex;
   align-items: center;
@@ -2571,6 +2559,11 @@ a.stat-cell:hover {
 
 .review-notice {
   margin: var(--space-3) var(--space-4) 0;
+}
+
+/* An image snapshot has no page rail: its card sits nearer the edge (.pages), and its notices line up with it. */
+.review:has(.review-body[data-single]) .review-notice {
+  margin-left: var(--space-2);
 }
 
 .shortcut-help {
@@ -4215,6 +4208,10 @@ svg.regions-dim {
   .pages {
     padding-left: var(--space-4);
   }
+
+  .review:has(.review-body[data-single]) .review-notice {
+    margin-left: var(--space-4);
+  }
 }
 
 @media (max-width: 720px) {
@@ -4333,6 +4330,11 @@ svg.regions-dim {
 
   .pages {
     padding: var(--space-3) var(--space-3) var(--space-12);
+  }
+
+  .review-notice,
+  .review:has(.review-body[data-single]) .review-notice {
+    margin-inline: var(--space-3);
   }
 
   .crumb:not(:last-child) {
