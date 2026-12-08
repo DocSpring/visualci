@@ -48,8 +48,7 @@ because a PDF's bytes change on every run (its creation date and ID) while what 
 fingerprint, every PDF would be uploaded on every run.
 
 With 500 or more snapshots, `upload` first sends a hash of the run and one per group of names (`group_depth` in
-visualci.yml), and then only the snapshots of groups that differ from their baselines; the rest are carried forward on
-the server, at 1 credit per group (see [Large suites](/docs/reference/credits/#large-suites)). It says how many groups
+visualci.yml), and then only the snapshots of groups that differ from their baselines; the rest keep their baselines without being sent, at 1 credit per group (see [Large suites](/docs/reference/credits/#large-suites)). It says how many groups
 were unchanged. `VISUALCI_GROUPS=0` turns this off, and `VISUALCI_GROUPS=1` uses it for any size.
 ## visualci snapshot
 

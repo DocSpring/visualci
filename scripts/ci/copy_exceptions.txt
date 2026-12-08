@@ -1,0 +1,1 @@
+# Phrases scripts/ci/check_copy.py bans that are right where they are: `<path> <phrase> -- <why>`.

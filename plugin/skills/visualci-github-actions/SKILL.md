@@ -209,8 +209,7 @@ jobs:
           fi
 ```
 
-When the tests are skipped, the build is created with `--subset`, so the snapshots it wasn't sent are carried
-forward instead of counted as removed, and it's finalized with `--allow-empty`, so a build with no snapshots passes.
+When the tests are skipped, the build is created with `--subset`, so the snapshots it wasn't sent keep their last result instead of counting as removed, and it's finalized with `--allow-empty`, so a build with no snapshots passes.
 Its check passes as unchanged. A run that does test sends every snapshot, so one that disappears still shows as
 removed, and an upload that finds nothing still fails.
 

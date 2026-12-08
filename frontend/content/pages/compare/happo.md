@@ -38,7 +38,7 @@ fee. Team is $199 a month for 66,000 snapshots, then $3 per 1,000. Pro is $599 a
 Enterprise starts at $1,499 a month. Yearly billing is 10% off. Each browser and the accessibility check count as
 separate snapshots.
 
-For 35,000 screenshots a month with 2,000 changes, VisualCI uses at most 55,000 credits (less when runs of 500 or more are checked by group), which fits the $29 Team plan. On
+For 35,000 screenshots a month with 2,000 changes, VisualCI uses at most 55,000 credits (less when a run of 500 or more sends only the groups that changed), which fits the $29 Team plan. On
 Happo's pay-as-you-go plan the same 35,000 snapshots in one browser cost $140. Prices as of 1 December 2026.
 
 ## When to choose Happo

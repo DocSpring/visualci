@@ -14,11 +14,11 @@ Builds use credits. Work VisualCI has done before is never done again: a PDF pag
 | A PDF page drawn | 20 |
 | A [public gallery](/docs/gallery/) image sent by VisualCI's servers (Cloudflare's cache answers the rest for free) | 1 |
 
-Snapshots carried forward from skipped shards (`--subset`) cost nothing.
+Snapshots a skipped shard didn't send (`--subset`) cost nothing.
 
 ## Large suites
 
-A run of 500 or more snapshots is checked by group. Before sending any files, the CLI sends a hash of the whole run
+A run of 500 or more snapshots sends hashes first. Before sending any files, the CLI sends a hash of the whole run
 and one hash per group of names, and VisualCI compares them with the build's baselines:
 
 - **Nothing changed:** the run's hash matches its baseline's, so nothing is sent, and the build costs 1 credit.
