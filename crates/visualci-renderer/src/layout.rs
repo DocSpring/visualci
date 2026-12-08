@@ -91,8 +91,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("dir");
         let pdf = dir.path().join("x.pdf");
         std::fs::write(&pdf, b"not a pdf").expect("write");
-        let (layouts, warning) = extract(&pdf, dir.path(), 2, 144).await;
+        let (layouts, warning) = extract(&pdf, dir.path(), 2, 144, true).await;
         assert_eq!(layouts, ["", ""]);
         assert!(warning.is_some_and(|w| w.starts_with(WARNING)));
+        // A job that didn't ask for layouts reads nothing, so nothing can fail.
+        assert_eq!(extract(&pdf, dir.path(), 2, 144, false).await, (Vec::new(), None));
     }
 }
