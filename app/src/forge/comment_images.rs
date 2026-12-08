@@ -65,16 +65,22 @@ pub struct Images {
 }
 
 /// The comment images for one changed page: its diff `overlay` (or the head image, when the overlay is gone), the
-/// `base` and `head` images, and the diff's `regions` (canvas pixels). `None` when the overlay doesn't decode or has
-/// more than [`MAX_PIXELS`] (fewer for an overlay that isn't 8-bit RGBA, [`whole_decode`]).
+/// `base` and `head` images, and the diff's `regions` (canvas pixels). An overlay of more than [`MAX_PIXELS`] (fewer
+/// for one that isn't 8-bit RGBA, [`whole_decode`]) is read only in the window around its largest change
+/// ([`tall_window`]). `None` when the overlay doesn't decode, or is past the budget and won't stream.
 #[must_use]
 pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> Option<Images> {
     // The overlay is the one image decoded whole (only its window is scaled down, [`boxed`]); the before and after are
     // read a row at a time, for the rows they're needed in ([`Rows`]): a tall page's comment once decoded four
     // full-size images (VISUALCI-PROD-SERVER-6).
-    // A page past MAX_PIXELS has no comment images: its overlay alone would be most of a worker's memory
+    // A page past the budget (MAX_PIXELS) is read only in the window its boxed image shows, a row at a time: decoded
+    // whole, its overlay alone would be most of a worker's memory (sc-10986)
     let ((w, h), bytes) = whole_decode(overlay)?;
-    if bytes > MAX_WHOLE_BYTES {
+    let (mut overlay, top) = if bytes <= MAX_WHOLE_BYTES {
+        (visualci_core::image_hash::decode(overlay).ok()?, 0)
+    } else if let Some(window) = tall_window(overlay, (w, h), regions) {
+        window
+    } else {
         tracing::warn!(
             width = w,
             height = h,
@@ -82,8 +88,10 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
             "a page too big for comment images; the comment goes without them"
         );
         return None;
-    }
-    let mut overlay = visualci_core::image_hash::decode(overlay).ok()?;
+    };
+    // Whether a group is content that moved is the whole page's question, asked before any window cuts it
+    let moved_page = clusters(regions, CLUSTER_GAP).first().is_some_and(|g| moved(g, w, h));
+    let regions = &within(regions, top, overlay.height());
     // The close-up zooms in on the largest single region (a connected group of changes), not a merged box, so a
     // small change near others is still enlarged. Cut to where its changes begin before the moved-content step
     // below takes the red out
@@ -95,7 +103,7 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
             None => changed_start(&overlay.to_rgba8(), *r),
         });
     let mut groups = clusters(regions, CLUSTER_GAP);
-    let moved = groups.first().is_some_and(|g| moved(g, overlay.width(), overlay.height()));
+    let moved = moved_page && !groups.is_empty();
     if moved {
         // Red only in the band where it starts; below it, the faded after image, since a wall of red reads as
         // "everything broke" when the content only moved
@@ -110,14 +118,15 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
             let mut marked = std::mem::replace(&mut overlay, DynamicImage::new_rgba8(0, 0)).into_rgba8();
             // A file the streaming decoder gives up on part-way leaves the rows before unmarked; the after image was
             // decoded whole for its diff already, so that doesn't happen.
-            let _ = unmark(&mut marked, head, below);
+            let _ = unmark(&mut marked, head, below, top);
             overlay = DynamicImage::ImageRgba8(marked);
         }
         groups[0].height = groups[0].height.min(MOVED_BAND);
     }
     let boxed = crate::mcp::images::encode(&DynamicImage::ImageRgba8(boxed(&overlay, &groups)));
     drop(overlay);
-    let closeup = largest.and_then(|largest| {
+    // The close-up reads the before and after in the page's own rows
+    let closeup = largest.map(|r| Region { y: r.y + top, ..r }).and_then(|largest| {
         // One at a time, each cropped before the other is opened: a pair that won't stream (JPEG, 16-bit) is decoded
         // whole, and two at once doubled that (sc-10636). One past the budget: no close-up.
         let (base, head) = (base.filter(|b| fits_beside(b))?, head.filter(|h| fits_beside(h))?);
@@ -130,6 +139,43 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
         Some((before, crate::mcp::images::encode(&DynamicImage::ImageRgba8(after))))
     });
     Some(Images { boxed, closeup, moved })
+}
+
+/// A page too big to decode whole, read only in the rows its boxed image shows ([`BOXED_MAX_HEIGHT`] scaled rows
+/// around its largest group, as [`boxed`] picks them), a row at a time ([`Rows`]): never more than that window in memory.
+/// With the window's first row. `None` when the overlay won't stream, or the window alone is past the budget (a page
+/// too wide).
+fn tall_window(overlay: &[u8], (w, h): (u32, u32), regions: &[Region]) -> Option<(DynamicImage, u32)> {
+    if !Rows::streams(overlay) {
+        return None;
+    }
+    let scale = (f64::from(BOXED_WIDTH) / f64::from(w.max(1))).min(1.0);
+    let rows = ((f64::from(BOXED_MAX_HEIGHT) / scale).ceil() as u32).min(h);
+    if u64::from(rows) * u64::from(w) * 4 > MAX_WHOLE_BYTES {
+        return None;
+    }
+    let margin = (f64::from(WINDOW_MARGIN) / scale).ceil() as u32;
+    let top = clusters(regions, CLUSTER_GAP).first().map_or(0, |g| {
+        if g.height + 2 * margin > rows {
+            g.y.saturating_sub(margin)
+        } else {
+            (g.y + g.height / 2).saturating_sub(rows / 2)
+        }
+    });
+    let top = top.min(h - rows);
+    let part = crop(Rows::open(overlay).ok()?, Region { x: 0, y: top, width: w, height: rows }).ok()??;
+    Some((DynamicImage::ImageRgba8(part), top))
+}
+
+/// `regions` in a window of `rows` rows from `top`: those inside it, cut to it, in its rows.
+fn within(regions: &[Region], top: u32, rows: u32) -> Vec<Region> {
+    regions
+        .iter()
+        .filter_map(|r| {
+            let (y0, y1) = (r.y.max(top), (r.y + r.height).min(top + rows));
+            (y0 < y1).then(|| Region { y: y0 - top, height: y1 - y0, ..*r })
+        })
+        .collect()
 }
 
 /// The most bytes one image decoded whole may take: an overlay of [`MAX_PIXELS`] as 8-bit RGBA (120 MB).
@@ -168,11 +214,15 @@ pub fn moved(group: &Region, width: u32, height: u32) -> bool {
 }
 
 /// The overlay's changed (red) pixels in `area` shown as the faded head image again, as the overlay shows unchanged
-/// pixels; masked areas keep their hatching. The head image is read a row at a time, down to the area's last row.
-fn unmark(overlay: &mut RgbaImage, mut head: Rows<'_>, area: Region) -> Result<(), RowsFailed> {
+/// pixels; masked areas keep their hatching. The head image is read a row at a time, down to the area's last row. The
+/// overlay is the page from row `top` on (a tall page's window, [`tall_window`]).
+fn unmark(overlay: &mut RgbaImage, mut head: Rows<'_>, area: Region, top: u32) -> Result<(), RowsFailed> {
     let (w, h) = overlay.dimensions();
-    let (hw, hh) = (head.width(), head.height());
+    let (hw, hh) = (head.width(), head.height().saturating_sub(top));
     let bottom = (area.y + area.height).min(h).min(hh);
+    for _ in 0..top {
+        head.next_row()?;
+    }
     for y in 0..bottom {
         let row = head.next_row()?;
         if y < area.y {

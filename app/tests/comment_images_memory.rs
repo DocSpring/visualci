@@ -120,10 +120,16 @@ fn a_tall_pages_comment_images_take_its_overlay_and_a_little_more() {
         // top of the overlay (another 160 MB at 1440 x 20,000)
         assert!(p < overlay + 48 * MIB, "1440 x {h}: peak {} MiB", p / MIB);
     }
-    // Past MAX_PIXELS (30 million) there are none, and finding that out decodes nothing
-    let (p, made) = peak(1_440, 25_000, false);
-    assert!(!made);
-    assert!(p < 8 * MIB, "peak {} MiB", p / MIB);
+    // Past MAX_PIXELS (30 million) the overlay is read only in the window the comment shows, a row at a time: the
+    // images are made, in a small part of the page's memory (sc-10986). Before: none at all. The 1190-wide pages are
+    // visualcihq/quarkdown#1's, 236-264 MB each decoded.
+    for (w, h, moved) in [(1_440, 25_000, false), (1_190, 52_000, false), (1_190, 52_000, true)] {
+        let (p, made) = peak(w, h, moved);
+        let decoded = w as usize * h as usize * 4;
+        eprintln!("{w} x {h} (moved {moved}): peak {} MiB, decoded whole {} MiB", p / MIB, decoded / MIB);
+        assert!(made, "{w} x {h}: images made");
+        assert!(p < 40 * MIB, "{w} x {h}: peak {} MiB", p / MIB);
+    }
     // An overlay that isn't 8-bit RGBA (the head image standing in) counts its own bytes and its RGBA copy's: 16-bit
     // grey at 1440 x 14,000 is 20 million pixels, but 6 bytes each
     let grey = png(image::ImageBuffer::<image::Luma<u16>, Vec<u16>>::new(1_440, 14_000));

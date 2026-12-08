@@ -142,3 +142,31 @@ fn a_closeup_past_the_page_is_transparent_there() {
     assert_eq!(img.get_pixel(10, 300)[3], 0);
     assert_eq!(img.get_pixel(10, 10)[3], 255);
 }
+
+/// A page too big to decode whole is read only in the window around its largest change, and the regions follow.
+#[test]
+fn a_tall_page_is_read_in_the_window_around_its_change() {
+    let (w, h) = (100, 20_000);
+    let img =
+        RgbaImage::from_fn(
+            w,
+            h,
+            |_, y| if (15_000..15_040).contains(&y) { CHANGED } else { Rgba([235, 235, 235, 255]) },
+        );
+    let mut bytes = Vec::new();
+    DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+    let regions = [Region { x: 0, y: 15_000, width: w, height: 40 }, Region { x: 0, y: 100, width: 10, height: 10 }];
+    let (window, top) = tall_window(&bytes, (w, h), &regions).expect("a window");
+    // 100 wide is never enlarged: BOXED_MAX_HEIGHT rows, centred on the change
+    assert_eq!(window.dimensions(), (w, BOXED_MAX_HEIGHT));
+    assert_eq!(top, 15_020 - BOXED_MAX_HEIGHT / 2);
+    assert_eq!(*window.as_rgba8().unwrap().get_pixel(5, 15_000 - top), CHANGED);
+    // Only the change inside it, in its rows
+    assert_eq!(within(&regions, top, BOXED_MAX_HEIGHT), vec![Region { x: 0, y: 15_000 - top, width: w, height: 40 }]);
+    // A region the window cuts keeps the part inside
+    let cut = within(&[Region { x: 0, y: top - 5, width: 3, height: 10 }], top, BOXED_MAX_HEIGHT);
+    assert_eq!(cut, vec![Region { x: 0, y: 0, width: 3, height: 5 }]);
+    // Near the bottom, the window ends at the page's last row
+    let low = [Region { x: 0, y: h - 10, width: w, height: 10 }];
+    assert_eq!(tall_window(&bytes, (w, h), &low).expect("a window").1, h - BOXED_MAX_HEIGHT);
+}
