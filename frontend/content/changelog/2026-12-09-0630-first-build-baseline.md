@@ -1,0 +1,1 @@
+A default branch's first build no longer offers approve and reject on its new snapshots. They became the baseline by themselves, and each one now says **baseline**, so nobody wonders whether they still have to approve them.

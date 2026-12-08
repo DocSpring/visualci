@@ -84,6 +84,11 @@ export function StatePill({ state, toleratedPixels }: { state: SnapshotState; to
   return <Pill tone={snapshotTone[state]}>{state}</Pill>
 }
 
+/** A new snapshot that became the baseline by itself, in place of approve and reject (`becameBaseline`). */
+export function BaselinePill() {
+  return <Pill hint="New in the first build: it's the baseline later builds compare with, so there's nothing to review">baseline</Pill>
+}
+
 export function ReviewPill({ review }: { review: ReviewState | SnapshotReview }) {
   switch (review) {
     case 'approved':
