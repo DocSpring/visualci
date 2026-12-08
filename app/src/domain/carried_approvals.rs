@@ -26,6 +26,12 @@
 //!
 //! A carried approval is a baseline row with approval `carried`, the original approver and the original review's id,
 //! and the snapshot reads as approved. When every change in the build carried, the build concludes approved.
+//!
+//! The build's "visualci.yml" item (its settings against its base's) carries the same way, though it keeps no baseline:
+//! when an earlier build on the branch approved exactly these settings against exactly the same base settings, and
+//! every build since kept them (`carry_config`, sc-10997). It's stricter than a snapshot's: a build in between that
+//! rejected them blocks it whenever that review was made, and so does a rejection made after the approval in any build of
+//! the branch. The check names who approved it, until someone reviews the item in this build by hand.
 
 use std::collections::BTreeMap;
 
@@ -49,6 +55,7 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     if failed.is_some() {
         return Ok(0);
     }
+    let config = carry_config(build).await?;
     let rows = db::query!(
         "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, s.name, s.platform, bl.approved_by, bl.review_id \
          FROM snapshots s \
@@ -105,7 +112,7 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
             by_approval.entry(approval).or_default().push(snapshot_id);
         }
     }
-    let mut carried = 0;
+    let mut carried = config;
     let project = crate::models::Project::find_or_fail(build.project_id).await?;
     for ((approved_by, review_id), ids) in by_approval {
         // An approver who may no longer approve here (on the "can't approve" list, no longer an approver, read-only,
@@ -124,8 +131,61 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     Ok(carried)
 }
 
+/// Carry an earlier approval of the build's "visualci.yml" item: one on the same branch, environment and suite, of the
+/// same settings against the same base settings (the reviewer saw this very diff), made by a review that names it.
+/// Only while every build of the branch since kept exactly those settings, unrejected (one that changed them, or went
+/// back to settings no looser than its base and so had no item, means returning to them is reviewed again), nobody
+/// rejected them on the branch since (a rejected item updated after the approval, a retry's recreated one included), no comment thread on visualci.yml is open, and the approver still may. The item
+/// keeps the review it carried (`meta.carried_review_id`), for the check. Returns 1 when it carried.
+async fn carry_config(build: &Build) -> laravel::Result<usize> {
+    let id = build.id;
+    let found = db::query!(
+        "SELECT s.id, r.user_id, r.id AS review_id FROM snapshots s \
+         JOIN snapshot_pages p ON p.snapshot_id = s.id AND p.position = 0 \
+         JOIN builds b ON b.id = s.build_id \
+         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch = b.branch \
+           AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
+         JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = 'visualci' \
+           AND s2.review = 'approved' AND s2.source_fingerprint = s.source_fingerprint \
+         JOIN snapshot_pages p2 ON p2.snapshot_id = s2.id AND p2.position = 0 \
+           AND p2.base_text_sha IS NOT DISTINCT FROM p.base_text_sha \
+         JOIN reviews r ON r.build_id = b2.id AND r.action = 'approve' AND r.snapshot_ids @> jsonb_build_array(s2.id) \
+         WHERE s.build_id = {id} AND s.platform = 'visualci' AND s.state = 'changed' AND s.review IS NULL \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM builds b3 LEFT JOIN snapshots s3 ON s3.build_id = b3.id AND s3.name = s.name \
+               AND s3.platform = 'visualci' AND s3.source_fingerprint = s.source_fingerprint \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b.branch \
+               AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
+               AND ((b3.id > b2.id AND b3.id < b.id AND b3.state = 'completed' \
+                     AND (s3.id IS NULL OR s3.review IS NOT DISTINCT FROM 'rejected')) \
+                 OR (s3.review = 'rejected' AND s3.updated_at > r.created_at))) \
+         ORDER BY b2.id DESC, r.id DESC LIMIT 1"
+    )
+    .select()
+    .await?;
+    let Some(row) = found.into_iter().next() else { return Ok(0) };
+    let (snapshot_id, approved_by, review_id) =
+        (row.try_get::<i64>("id")?, row.try_get::<Option<i64>>("user_id")?, row.try_get::<i64>("review_id")?);
+    // An open thread on visualci.yml needs an answer before its settings are approved, as with any snapshot
+    let config = [(super::snapshots::CONFIG_NAME.to_string(), super::snapshots::CONFIG_PLATFORM.to_string())];
+    if !super::comments::open_on(build.project_id, &build.branch, &config).await?.is_empty() {
+        return Ok(0);
+    }
+    let project = crate::models::Project::find_or_fail(build.project_id).await?;
+    if !super::approvers::still_approves(&project, approved_by, Some(review_id)).await? {
+        return Ok(0);
+    }
+    db::query!(
+        "UPDATE snapshots SET review = 'approved', updated_at = now(), \
+           meta = meta || jsonb_build_object('carried_review_id', {review_id}) WHERE id = {snapshot_id}"
+    )
+    .update()
+    .await?;
+    Ok(1)
+}
+
 /// What a build carried, for its check: "Approved earlier on this branch by Ada Lovelace (build #12)", one line per
-/// approval it carried, or `None` when it carried nothing.
+/// approval it carried (its visualci.yml's last), or `None` when it carried nothing.
 ///
 /// # Errors
 /// On a database error.
@@ -143,22 +203,30 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     .select()
     .await?;
     let mut lines = Vec::new();
-    for r in rows {
-        let person: Option<String> = r.try_get("approver")?;
-        let who = match r.try_get::<Option<String>>("source")? {
-            Some(source) => super::reviews::by(
-                &source,
-                r.try_get::<Option<String>>("client_name")?.as_deref(),
-                r.try_get::<Option<String>>("agent")?.as_deref(),
-                r.try_get::<Option<String>>("token_name")?.as_deref(),
-                person.as_deref(),
-            ),
-            None => person.unwrap_or_else(|| "someone".to_string()),
-        };
+    for r in &rows {
         let n: i64 = r.try_get("n")?;
         let changes = if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
-        let build = r.try_get::<Option<i32>>("number")?.map(|n| format!(" (build #{n})")).unwrap_or_default();
-        lines.push(format!("{changes} approved earlier on this branch by {who}{build}."));
+        lines.push(format!("{changes} approved earlier on this branch by {}.", approved_by(r)?));
+    }
+    let config = db::query!(
+        "SELECT o.number, u.name AS approver, r.source, r.client_name, r.agent, r.token_name \
+         FROM snapshots s JOIN reviews r ON r.id = (s.meta->>'carried_review_id')::bigint \
+         LEFT JOIN builds o ON o.id = r.build_id LEFT JOIN users u ON u.id = r.user_id \
+         WHERE s.build_id = {build_id} AND s.platform = 'visualci' AND s.review = 'approved' \
+           AND NOT EXISTS (SELECT 1 FROM reviews r2 WHERE r2.build_id = s.build_id \
+             AND r2.snapshot_ids @> jsonb_build_array(s.id))"
+    )
+    .select()
+    .await?;
+    for r in &config {
+        lines.push(format!("visualci.yml approved earlier on this branch by {}.", approved_by(r)?));
     }
     Ok((!lines.is_empty()).then(|| lines.join(" ")))
+}
+
+/// Who made a carried approval, and in which build: "Ada Lovelace (build #12)".
+fn approved_by(r: &db::AnyRow) -> laravel::Result<String> {
+    let who = super::reviews::by_row(r)?.unwrap_or_else(|| "someone".to_string());
+    let build = r.try_get::<Option<i32>>("number")?.map(|n| format!(" (build #{n})")).unwrap_or_default();
+    Ok(format!("{who}{build}"))
 }

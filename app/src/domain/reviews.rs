@@ -26,6 +26,25 @@ impl Default for Via {
     }
 }
 
+/// [`by`] for a query row with the review's `source`, `client_name`, `agent` and `token_name`, and its person's name as
+/// `approver`: who made it, or `None` with neither a review nor a person.
+///
+/// # Errors
+/// When a column is missing or of another type.
+pub fn by_row(r: &db::AnyRow) -> laravel::Result<Option<String>> {
+    let person: Option<String> = r.try_get("approver")?;
+    Ok(match r.try_get::<Option<String>>("source")? {
+        Some(source) => Some(by(
+            &source,
+            r.try_get::<Option<String>>("client_name")?.as_deref(),
+            r.try_get::<Option<String>>("agent")?.as_deref(),
+            r.try_get::<Option<String>>("token_name")?.as_deref(),
+            person.as_deref(),
+        )),
+        None => person,
+    })
+}
+
 /// Who made a review, as people read it after "Approved by": the person in the web app ("Ada Lovelace"), the agent for
 /// its person ("Claude Code for Ada Lovelace"), or a project token ("a project token (GitHub Actions)"). VisualCI is
 /// mostly used by agents, so an agent's review never reads as the person's own.

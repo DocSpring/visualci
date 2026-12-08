@@ -6,6 +6,7 @@
 //! show a "visualci.yml" change that has to be approved (see `hides_more_than`).
 
 use globset::GlobMatcher;
+use laravel::db;
 use serde::Serialize;
 use visualci_core::config::{self, Config, ImageMask, ScopedIgnoreRule, Threshold};
 use visualci_core::snapshot_text::{CompiledRules, IgnoreRules};
@@ -301,6 +302,36 @@ impl<'a> BuildSettings<'a> {
             .collect()
     }
 
+    /// A warning for each visualci.yml ignore rule that matches none of `names` (a build's snapshots), nor anything
+    /// else in the project: a visualci.yml the project's suites share has rules for the others' snapshots, so one
+    /// warns only when it matches nothing any suite has now ([`project_names`], sc-10997).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn unmatched_rule_warnings(
+        &self,
+        names: &[String],
+        build: &crate::models::Build,
+    ) -> laravel::Result<Vec<String>> {
+        if self.scoped_rules().0 != Source::File || self.unmatched_rules(names.iter().map(String::as_str)).is_empty() {
+            return Ok(Vec::new());
+        }
+        let known = project_names(build.project_id, &build.branch).await?;
+        let all = names.iter().chain(&known).map(String::as_str);
+        Ok(self
+            .unmatched_rules(all)
+            .into_iter()
+            .map(|rule| {
+                format!(
+                    "The ignore rule for {:?} in visualci.yml matched no snapshot in this build or any other suite of \
+                     the project. Globs match snapshot names as VisualCI shows them, without the root of the uploaded \
+                     path.",
+                    rule.snapshots
+                )
+            })
+            .collect())
+    }
+
     /// The settings that decide what counts as a change, as JSON: the ignore rules and thresholds in force. Shown as
     /// the "visualci.yml" item when they hide more than the base build's.
     pub fn review_settings(&self) -> serde_json::Value {
@@ -367,4 +398,21 @@ pub fn validate_config(value: &serde_json::Value) -> Result<serde_json::Value, S
 /// A message naming the invalid path or pattern.
 pub fn validate_own_rules(rules: &IgnoreRules) -> Result<(), String> {
     rules.compile().map(|_| ())
+}
+
+/// Every snapshot name the project's suites have now: those in each suite's newest completed CI build on the default
+/// branch (with the rows it reads from earlier builds), and in each suite's newest completed build on `branch`.
+async fn project_names(project_id: i64, branch: &str) -> laravel::Result<Vec<String>> {
+    let rows = db::query!(
+        "WITH newest AS ( \
+           SELECT DISTINCT ON (b.name, b.branch) b.id FROM builds b JOIN projects pr ON pr.id = b.project_id \
+           WHERE b.project_id = {project_id} AND b.state = 'completed' AND b.mode = 'ci' \
+             AND b.branch IN (pr.default_branch, {branch}) \
+           ORDER BY b.name, b.branch, b.id DESC) \
+         SELECT DISTINCT e.name FROM effective_snapshots e JOIN newest n ON n.id = e.build_id \
+         WHERE e.platform <> 'visualci' AND e.state <> 'removed'"
+    )
+    .select()
+    .await?;
+    rows.iter().map(|r| r.try_get::<String>("name")).collect()
 }

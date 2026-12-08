@@ -9,7 +9,7 @@ use visualci_core::manifest::{self, Entry};
 
 use super::baselines::{self, Resolved};
 use super::boxed;
-use super::build_settings::{BuildSettings, CONFIG_INVALID, ConfigInvalid, Source};
+use super::build_settings::{BuildSettings, CONFIG_INVALID, ConfigInvalid};
 use super::builds::{
     CREDITS_PER_GROUP_CHECK, CREDITS_PER_IMAGE_DIFF, CREDITS_PER_RENDERED_PAGE, CREDITS_PER_SNAPSHOT_CHECK,
     CREDITS_PER_TEXT_DIFF, EMPTY_BUILD, Stats,
@@ -1313,15 +1313,7 @@ async fn warnings_of(
     }
     warnings.append(&mut merge.warnings);
     let names: Vec<String> = rows.into_iter().map(|s| s.name).collect();
-    if settings.scoped_rules().0 == Source::File {
-        for rule in settings.unmatched_rules(names.iter().map(String::as_str)) {
-            warnings.push(format!(
-                "The ignore rule for {:?} in visualci.yml matched no snapshot in this build. Globs match snapshot \
-                 names as VisualCI shows them, without the root of the uploaded path.",
-                rule.snapshots
-            ));
-        }
-    }
+    warnings.extend(settings.unmatched_rule_warnings(&names, build).await?);
     // Compare the settings with the anchor's approved ones: when the anchor's own visualci.yml item wasn't approved,
     // with the settings that item was compared with.
     if let Some(a) = anchor.as_ref() {
