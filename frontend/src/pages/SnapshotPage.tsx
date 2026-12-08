@@ -21,7 +21,7 @@ import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { HIGHLIGHTS, type Highlight } from '../components/Regions'
 import { RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
-import { opLabel, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
+import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
 import { OldSide, PageImages } from '../components/PageImages'
 import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
 import { useModeHighlight } from '../lib/highlightPrefs'
@@ -313,7 +313,7 @@ export function SnapshotPage() {
               {snapshot.platform && <span className="mono muted">{snapshot.platform}</span>}
               {!isText && pages.length > 0 && (
                 <span className="muted">
-                  {changedPages > 0 ? `${changedPages} of ${plural(pages.length, 'page')} differ` : plural(pages.length, 'page')}
+                  {pageCount(pages)}
                 </span>
               )}
               {previous && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { opLabel, pageTone, pillLabel } from '../lib/pageLabels'
+import { opLabel, pageCount, pageTone, pillLabel } from '../lib/pageLabels'
 import type { PageRow, TextLine } from '../api/types'
 
 const page = (state: PageRow['state'], text_diff: TextLine[] = []): PageRow => ({
@@ -70,5 +70,24 @@ describe('a page within tolerance', () => {
   it('says only "within tolerance" when the limit is unknown, and other pages keep their label', () => {
     expect(pillLabel({ ...page('within_tolerance'), diff: diff(5, 0.001) })).toBe('within tolerance')
     expect(pillLabel(page('masked'))).toBe('masked')
+  })
+})
+
+// The snapshot header's count says how many pages need review, in English (sc-10700's follow-up): a page within
+// tolerance or masked differs but needs none.
+describe('the header page count', () => {
+  const at = (state: PageRow['state'], op: PageRow['op'] = 'changed'): PageRow => ({ ...page(state), op })
+  it('one page', () => {
+    expect(pageCount([at('changed')])).toBe('1 page differs')
+    expect(pageCount([at('within_tolerance')])).toBe('1 page within tolerance')
+    expect(pageCount([at('masked')])).toBe('1 page')
+  })
+  it('a document', () => {
+    expect(pageCount([at('changed'), at('changed'), at('unchanged', 'unchanged')])).toBe('2 of 3 pages differ')
+    expect(pageCount([at('changed'), at('unchanged', 'unchanged'), at('unchanged', 'unchanged')])).toBe('1 of 3 pages differs')
+    expect(pageCount([at('within_tolerance'), at('within_tolerance'), at('unchanged', 'unchanged')])).toBe('2 of 3 pages within tolerance')
+    expect(pageCount([at('changed'), at('within_tolerance'), at('unchanged', 'unchanged')])).toBe('1 of 3 pages differs, 1 within tolerance')
+    expect(pageCount([at('changed', 'inserted'), at('unchanged', 'unchanged')])).toBe('1 of 2 pages differs')
+    expect(pageCount([at('masked'), at('unchanged', 'unchanged')])).toBe('2 pages')
   })
 })
