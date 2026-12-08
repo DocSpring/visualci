@@ -34,7 +34,7 @@ const snapshotTone: Record<SnapshotState, Tone> = {
 export function StatePill({ state, toleratedPixels }: { state: SnapshotState; toleratedPixels?: number }) {
   if (toleratedPixels !== undefined) {
     return (
-      <Pill tone="info" title="Changed pixels, within the project's or visualci.yml's max_changed">
+      <Pill tone="info" hint="Changed pixels, within the project's or visualci.yml's max_changed">
         within tolerance · {n(toleratedPixels)} px
       </Pill>
     )

@@ -100,11 +100,7 @@ export function ThumbGrid({
               {s.name}
             </span>
             {s.hidden && <Pill tone="info">{hiddenLabel[s.hidden]}</Pill>}
-            {s.within_tolerance != null && (
-              <Pill tone="info" title="Changed pixels, within max_changed">
-                within tolerance · {n(s.within_tolerance)} px
-              </Pill>
-            )}
+            {s.within_tolerance != null && <Pill tone="info">within tolerance · {n(s.within_tolerance)} px</Pill>}
           </Link>
         </li>
       ))}
