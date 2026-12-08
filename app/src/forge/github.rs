@@ -99,7 +99,7 @@ pub async fn reachable(token: &str) -> laravel::Result<Reach> {
     let mut ids = Vec::new();
     for item in &installations {
         let Some(installation) = item["id"].as_i64() else { continue };
-        if let Some(account) = installation_account(installation.to_string(), &item["account"]) {
+        if let Some(account) = installation_account(installation.to_string(), item) {
             found.push(account);
         }
         ids.push(installation);
@@ -193,15 +193,24 @@ pub async fn reachable(token: &str) -> laravel::Result<Reach> {
     Ok(Reach { installations: found, repositories: out, reachable, listings })
 }
 
-/// An installation from GitHub's `account` object (on `/user/installations` and the `installation` webhook).
+/// An installation from GitHub's installation object (on `/user/installations`, and `installation` in its webhooks):
+/// its `account`, and its `repository_selection`.
 #[must_use]
-pub fn installation_account(id: String, account: &Value) -> Option<Installation> {
+pub fn installation_account(id: String, installation: &Value) -> Option<Installation> {
+    let account = &installation["account"];
     Some(Installation {
         id,
         account_id: account["id"].as_i64()?.to_string(),
         account_login: account["login"].as_str()?.to_string(),
         account_type: account["type"].as_str().unwrap_or("User").to_string(),
+        repository_selection: repository_selection(installation),
     })
+}
+
+/// GitHub's `repository_selection` on an installation object, when it's one of the two it documents.
+#[must_use]
+pub fn repository_selection(installation: &Value) -> Option<String> {
+    installation["repository_selection"].as_str().filter(|s| matches!(*s, "all" | "selected")).map(str::to_string)
 }
 
 /// Page `n` of a paged list (`key` in its object, 100 a page), and GitHub's `total_count` when it says.

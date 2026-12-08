@@ -32,6 +32,18 @@ export function RepositoriesPage() {
   const running = picker.data?.running ?? null
   const progress = useRepositoryImport(org, importId ?? running?.id ?? null)
 
+  // An installation that covers only the repositories picked on GitHub's install page: they come ticked, once, so
+  // nobody picks the same ones twice (sc-11286). An "All repositories" installation is a real choice: nothing's ticked.
+  const [ticked, setTicked] = useState<string | null>(null)
+  const tick = search.installation && !search.q && !search.page ? search.installation : null
+  const listed = picker.data
+  if (listed && tick && ticked !== tick && listed.installations.find((i) => i.installation_id === tick)?.selected) {
+    setTicked(tick)
+    const next = new Map(picked)
+    for (const r of listed.repositories) if (r.can_add && next.size < PICK_LIMIT) next.set(r.repository_id, r.full_name)
+    setPicked(next)
+  }
+
   // The search box updates the URL a moment after typing stops, back to the first page
   useEffect(() => {
     const t = setTimeout(() => {
@@ -90,7 +102,7 @@ export function RepositoriesPage() {
           <h1>Add repositories</h1>
           <p className="muted">
             Pick the repositories to test{account ? ` from ${account.account_login}` : ''}. Each one becomes a project in {o.name}, with
-            checks on its pull requests.
+            checks on its pull requests.{account?.selected && ' The ones you picked on GitHub are ticked.'}
           </p>
         </div>
       </div>
