@@ -33,6 +33,10 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
         "Every changed region is a change a merged pull request approved (two PRs that changed the same screen and \
          merged separately). Approve these with `review` and `only: \"matching\"`.",
     ),
+    (
+        "not_carried",
+        "A merge queue build's change that its pull request approved in another version, so the approval didn't          carry: `base` when the base branch changed the snapshot since that build (the pull request's change over          a new version nobody reviewed), `version` when that build approved other content. Look at what differs.",
+    ),
 ];
 
 /// Fields of the build itself, and what each one means.

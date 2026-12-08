@@ -457,6 +457,8 @@ export type SnapshotRow = {
   approved_elsewhere: ApprovedElsewhere | null
   /** Every changed region is exactly a change a merged pull request approved: "matches PR #8's approved change". */
   matches?: { build: number; branch: string; pr_number: number | null; label: string } | null
+  /** A merge queue build's change its pull request approved in another version: "Not carried: main changed it since…". */
+  not_carried?: { build: number; pr_number: number | null; reason: 'base' | 'version'; label: string } | null
   /** This pull request build's change is the default branch's own unreviewed change: review it on main's build. */
   on_main_unreviewed?: boolean
   thumbnail_url: string | null

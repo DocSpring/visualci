@@ -145,6 +145,7 @@ impl VisualCi {
         detail::sort_for_review(&mut listed, &sizes, args.order);
         let elsewhere = domain::baselines::approved_elsewhere(build.id).await.map_err(internal)?;
         let matching = domain::matching::of_build(build.id).await.map_err(internal)?;
+        let not_carried = domain::not_carried::of_build(&build).await.map_err(internal)?;
         let inherited = domain::inherited::of_build(&build, &project).await.map_err(internal)?;
         let snapshot_url = |e: &domain::baselines::ApprovedElsewhere| {
             format!("{project_url}/builds/{}/snapshots/{}", e.build, e.snapshot_id)
@@ -207,6 +208,10 @@ impl VisualCi {
                 // Every changed region is exactly a change a merged pull request approved: `review` with
                 // `only: "matching"` approves these. A hint: it approves nothing by itself.
                 item["matches"] = json!(m);
+            }
+            if let Some(n) = not_carried.get(&s.id) {
+                // A merge queue build's change its pull request approved in another version: why it waits
+                item["not_carried"] = json!(n);
             }
             domain::flaky::show(&hints, &s, &mut item);
             if let Some(format) = snaps::text_format(&s) {

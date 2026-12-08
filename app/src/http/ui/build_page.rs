@@ -180,6 +180,7 @@ async fn rows_of(
     let notes = domain::baselines::local_notes(&ids).await?;
     let hints = domain::flaky::hints(build).await?;
     let mut matching = domain::matching::of_build(build.id).await?;
+    let mut not_carried = domain::not_carried::of_build(build).await?;
     let refs: Vec<&Snapshot> = list.iter().collect();
     // Page counts and thumbnails, without any page's text: a large build's texts don't belong in memory here.
     let pages_of = domain::pages::of_many_without_text(&refs).await?;
@@ -241,6 +242,7 @@ async fn rows_of(
             "thumbnail_url": thumb,
             "flaky": false,
             "matches": matching.remove(&s.id),
+            "not_carried": not_carried.remove(&s.id),
             "on_main_unreviewed": inherited.is_some_and(|i| i.snapshot_ids.contains(&s.id)),
         });
         // `flaky`, or `same_as_build`: the earlier build whose content it came back to.

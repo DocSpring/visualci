@@ -435,6 +435,17 @@ export function SnapshotPage() {
         </p>
       )}
 
+      {current?.not_carried && (
+        <p className="notice review-notice">
+          <span>
+            {current.not_carried.label}.{' '}
+            <Link to="/$org/$project/builds/$number" params={{ org, project, number: current.not_carried.build }}>
+              See build #{current.not_carried.build}
+            </Link>
+          </span>
+        </p>
+      )}
+
       {(review.isError || pageAction.isError) && (
         <p className="notice review-notice" data-tone="removed">
           {errorMessage(review.error ?? pageAction.error)}
