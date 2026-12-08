@@ -311,10 +311,24 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
         )}
         {state.finished && (
           <div className="setup-row">
-            {first && next && next !== 'install_github_app' && (
-              <Button variant="primary" onClick={() => navigate({ to: '/$org', params: { org }, search: { setup: next } })}>
-                {NEXT[next]}
-              </Button>
+            {/* Two ways in, as equals, before either is set up: a coding agent, or CI by hand */}
+            {first && next === 'connect_agent' ? (
+              <>
+                <Button variant="primary" onClick={() => navigate({ to: '/$org', params: { org }, search: { setup: 'connect_agent' } })}>
+                  Connect your coding agent
+                </Button>
+                <Button variant="primary" onClick={() => navigate({ to: '/$org', params: { org }, search: { setup: 'add_to_ci' } })}>
+                  Add VisualCI to CI yourself
+                </Button>
+              </>
+            ) : (
+              first &&
+              next &&
+              next !== 'install_github_app' && (
+                <Button variant="primary" onClick={() => navigate({ to: '/$org', params: { org }, search: { setup: next } })}>
+                  {NEXT[next]}
+                </Button>
+              )
             )}
             <Button onClick={onMore}>Add more repositories</Button>
           </div>

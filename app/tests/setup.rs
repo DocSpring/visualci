@@ -33,7 +33,9 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     )
     .insert()
     .await?;
-    assert_eq!(app::auth::setup::state(org, Some(ada.pid)).await?["steps"][1]["done"], true);
+    let ticked = app::auth::setup::state(org, Some(ada.pid)).await?;
+    let ticked = (&ticked["steps"][1]["done"], &ticked["next"]);
+    assert_eq!(ticked, (&json!(true), &json!("install_github_app")), "the App comes first: it makes the projects");
     assert_eq!(app::auth::setup::state(org, None).await?["steps"][1]["done"], false);
     db::query!(
         "INSERT INTO projects (pid, organization_id, slug, name, forge_installation, created_at, updated_at) \
@@ -80,6 +82,10 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     .scalar()
     .await?
     .unwrap();
+    // Added to CI without a coding agent (nobody's view has none): the review is next, not the skipped agent step
+    let state = app::auth::setup::state(org, None).await?;
+    assert_eq!(state["steps"][1]["done"], false);
+    assert_eq!(state["next"], "review_changes", "{state}");
     db::query!(
         "INSERT INTO reviews (build_id, user_id, action, created_at, updated_at) \
          VALUES ({build}, {ada_id}, 'approve', now(), now())"

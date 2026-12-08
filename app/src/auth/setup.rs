@@ -20,9 +20,9 @@ pub const STEPS: &[&str] = &["install_github_app", "connect_agent", "add_to_ci",
 
 /// The checklist for an organization as `user_pid` sees it (a connected agent is per person: an MCP connection, or a
 /// personal token that has been used; with no person, such as a project token, it isn't done): each step and whether
-/// it's done, the next one, whether it's complete (a build has been approved) and whether it shows: an admin's choice,
-/// else until it's complete. Callers
-/// check first that the person may see the organization: this reads it as asked.
+/// it's done, the next one (the coding agent's is passed over once a later step is done), whether it's complete (a
+/// build has been approved) and whether it shows: an admin's choice, else until it's complete. Callers check first
+/// that the person may see the organization: this reads it as asked.
 ///
 /// # Errors
 /// On a database error.
@@ -51,7 +51,14 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
     for key in STEPS {
         steps.push((*key, row.try_get::<bool>(*key)?));
     }
-    let next = steps.iter().find(|(_, done)| !done).map(|(key, _)| *key);
+    // The first step left, except the coding agent's once a later step is done: someone who added VisualCI to CI
+    // themselves goes on to the review, and the agent step stays offered without holding it back
+    let later_done = |i: usize| steps[i + 1..].iter().any(|(_, done)| *done);
+    let next = steps
+        .iter()
+        .enumerate()
+        .find(|(i, (key, done))| !done && !(*key == "connect_agent" && later_done(*i)))
+        .map(|(_, (key, _))| *key);
     let complete = steps.last().is_some_and(|(_, done)| *done);
     // The person's installations of the App (an offer to set one up that isn't yet), and what setting up this
     // organization's installations did (the repositories they couldn't add, and why)

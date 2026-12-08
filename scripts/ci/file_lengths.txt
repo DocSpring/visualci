@@ -54,4 +54,4 @@ frontend/src/pages/BuildPage.tsx 645
 frontend/src/pages/ProjectPage.tsx 1100
 frontend/src/pages/SnapshotPage.tsx 1176
 frontend/src/styles.css 5900
-scripts/screenshots/journeys.mjs 800
+scripts/screenshots/journeys.mjs 700

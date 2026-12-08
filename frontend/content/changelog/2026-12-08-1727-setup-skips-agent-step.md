@@ -1,0 +1,1 @@
+Setup no longer sends everyone through a coding agent. After you add a repository, you choose: connect your coding agent, or add VisualCI to CI yourself, which opens straight on the CI setup. The coding agent step has a link to skip it, and once your first CI build arrives, the checklist moves on to reviewing it, with a link to the build waiting for you.
