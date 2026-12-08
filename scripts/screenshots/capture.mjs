@@ -10,12 +10,12 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 
-import { GALLERY, GALLERY_END, GALLERY_START, galleryOf, ownManifest } from '../../frontend/scripts/screenshots-gallery.mjs'
+import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
 import { CHANGELOG_UNTIL, NOW, pages, signInEmail } from './pages.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
-// VisualCI's production gallery (GALLERY, as frontend/src/components/GalleryImage.tsx names it), and the /screenshots/
-// page's gallery, drawn here from this run's own screenshots.
+/** VisualCI's production gallery, as frontend/src/components/GalleryImage.tsx names it. */
+const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
 const GALLERY_PATH = new URL(GALLERY).pathname
 
 // `html:root` outranks a single-class rule such as the app's reduced-motion `.spinner { animation: … !important }`
@@ -43,7 +43,7 @@ async function ownGallery(dir) {
   const shots = pages()
     .filter(([name]) => name.startsWith('app/'))
     .flatMap(([name, , , variants]) => variants.flatMap((v) => [`${name}/${v}`, `${name}/${v}-2x`]))
-  return galleryOf(await ownManifest(dir, shots)).html
+  return drawGallery(dir, shots)
 }
 
 function args() {

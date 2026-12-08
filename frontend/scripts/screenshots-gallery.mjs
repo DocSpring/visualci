@@ -11,8 +11,8 @@ export const GALLERY_MANIFEST = 'https://app.visualci.com/g/docspring/visualci.j
 /** Around the gallery's markup in /screenshots/, so capture.mjs can draw it again from the run's own screenshots. */
 export const GALLERY_START = '<!-- gallery -->'
 export const GALLERY_END = '<!-- /gallery -->'
-/** Where the gallery serves each screenshot: `<GALLERY>/<name>.png`. */
-export const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
+/** Where the gallery serves each screenshot: `<GALLERY>/<name>.png` (capture.mjs serves the run's own there). */
+const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
 
 /** The web app's desktop and phone shots come in two manifest groups (App at 1440, Phone at 390); the page shows each
  * screen once, with both sizes, so they're read as one group. Other groups (the site's own pages, published for its
@@ -30,7 +30,7 @@ function screenTitle(key) {
 }
 
 /** The page's gallery from a manifest: its model, its screens' keys, how many screenshots it shows, and its markup. */
-export function galleryOf(manifest) {
+function galleryOf(manifest) {
   const items = manifest.groups.filter((g) => g.name in GROUPS).flatMap((g) => g.items)
   const shown = { ...manifest, groups: [{ name: 'App', title: 'The web app', items }] }
   const keys = buildModel(shown).groups.flatMap((g) => g.screens.map((sc) => sc.key))
@@ -68,8 +68,8 @@ function pngSize(bytes, file) {
  * their names under `dir` (`app/billing/free/1440-light-2x`). Only what the page draws from: names, sizes and URLs, in
  * name order, with no dates, hashes or byte counts, so the same screenshots always make the same page. A screenshot
  * the run didn't take fails it: the page is never drawn from production, or from part of the app. */
-export async function ownManifest(dir, shots) {
-  const groups = Object.entries(GROUPS).map(([name, width]) => ({ name, items: [] }))
+async function ownManifest(dir, shots) {
+  const groups = Object.keys(GROUPS).map((name) => ({ name, items: [] }))
   for (const shot of [...shots].sort()) {
     const width = shot.split('/').at(-1).split('-')[0]
     const group = groups.find((g) => GROUPS[g.name] === width)
@@ -82,4 +82,9 @@ export async function ownManifest(dir, shots) {
     group.items.push({ name, platform: 'chrome-linux', url: `${GALLERY}/${name}.png`, ...pngSize(bytes, file) })
   }
   return { project: 'docspring/visualci', groups }
+}
+
+/** /screenshots/'s gallery markup from a run's own app screenshots ([`ownManifest`]), for capture.mjs. */
+export async function ownGallery(dir, shots) {
+  return galleryOf(await ownManifest(dir, shots)).html
 }
