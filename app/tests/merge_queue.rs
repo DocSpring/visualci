@@ -323,5 +323,13 @@ async fn into_release(app: Application) -> laravel::Result<()> {
     let q = w.build(&app, "q1", &queue, &["r1", "m1", "m0"], &[("web/home", GREEN)]).await;
     assert_eq!(snapshot(&q, "web/home").await?.state, "unchanged");
     assert_eq!(q.conclusion.as_deref(), Some("unchanged"));
+    // main then approves a blue home page, after release/v2 branched. A queue entry with that page is a change against
+    // release/v2: main's approval isn't in its history, so it doesn't pass as one of main's (compare.rs's exact-match
+    // passes take the same base as baselines::base_branch).
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", BLUE)]).await;
+    review_as(m2, Some(ada.id), "approve", &[]).await?;
+    let queue = format!("gh-readonly-queue/release/v2/pr-8-{}", "c".repeat(40));
+    let q = w.build(&app, "q2", &queue, &["r1", "m1", "m0"], &[("web/home", BLUE)]).await;
+    assert_eq!(snapshot(&q, "web/home").await?.state, "changed");
     Ok(())
 }
