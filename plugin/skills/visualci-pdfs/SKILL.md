@@ -46,15 +46,21 @@ Documents are compared exactly by default: any changed pixel is a change.
 
 ## Fingerprints
 
-Before uploading, the CLI fingerprints each PDF by its content: the drawing operations on each page, its text (invisible text too, such as a scan's OCR layer), the fonts and images it embeds, its page sizes and rotation, and its visible annotations and form fields. The fingerprint leaves out creation dates, document IDs and producer strings, so a regenerated PDF with the same content still matches, and nothing is uploaded, rendered or diffed. (Images are sent by their file's hash alone, but a PDF's bytes change on every run, so it keeps its fingerprint: without it, every PDF would be uploaded every run.)
+Before uploading, the CLI fingerprints each PDF by its content: the drawing operations on each page, its text (invisible text too, such as a scan's OCR layer), the fonts and images it embeds, its page sizes and rotation, and its visible annotations and form fields. The fingerprint leaves out creation dates, document IDs and producer strings, so a regenerated PDF with the same content still matches, and nothing is uploaded, rendered or diffed.
+
+Images are sent by their file's hash alone. A PDF's bytes change on every run, so it keeps its fingerprint: without it, every PDF would be uploaded every run.
 
 Each page is fingerprinted too, so pages are matched by content instead of by position. A document that gains a page shows one inserted page, not every later page changed.
 
 `visualci compare-runs <dir1> <dir2>` checks that your PDFs' fingerprints are stable: run your tests twice, then compare the two output directories. It exits 1 when a fingerprint differs, which usually means the PDF draws something that changes on every run, such as the current time.
 
-A difference you can't see, such as different OCR text, changes the fingerprint too, so `compare-runs` reports it. VisualCI renders the PDF and finds the page's pixels identical, but its text changed, so the page is a change and the snapshot waits for review like any other. `get_snapshot` shows the page as `op: changed` and `state: changed` with no pixel diff, only its text diff, and the web app labels the page "text changed". A page whose PDF changed while its pixels and text stayed the same is unchanged ("same pixels").
+A difference you can't see, such as different OCR text, changes the fingerprint too, so `compare-runs` reports it. When VisualCI renders the PDF and finds the page's pixels identical but its text changed, the page is a change, and the snapshot waits for review like any other.
 
-Embedded fonts count apart from what changes from run to run without changing the font: the random tag a subsetter puts before its name (`ABCDEF+`), and the time it stamps into each font it saves (the `head` table's modification time and the checksums that follow from it). When `compare-runs` reports PDFs that draw the same but whose embedded fonts still differ, the generator is writing something else that changes into its fonts: set `SOURCE_DATE_EPOCH` (for example `SOURCE_DATE_EPOCH=0`) when you generate them. WeasyPrint, fpdf2 and other tools that subset fonts with fontTools honour it, and so do many other generators for their creation dates.
+`get_snapshot` shows such a page as `op: changed` and `state: changed` with no pixel diff, only its text diff, and the web app labels it "text changed". A page whose PDF changed while its pixels and text stayed the same is unchanged ("same pixels").
+
+Embedded fonts count apart from what changes from run to run without changing the font: the random tag a subsetter puts before its name (`ABCDEF+`), and the time it stamps into each font it saves (the `head` table's modification time and the checksums that follow from it).
+
+When `compare-runs` reports PDFs that draw the same but whose embedded fonts still differ, the generator is writing something else that changes into its fonts: set `SOURCE_DATE_EPOCH` (for example `SOURCE_DATE_EPOCH=0`) when you generate them. WeasyPrint, fpdf2 and other tools that subset fonts with fontTools honour it, and so do many other generators for their creation dates.
 
 ## What a change looks like
 
