@@ -185,3 +185,38 @@ async fn matched_from_queue(app: Application) -> laravel::Result<()> {
     assert_eq!((m.pr_number, m.label.as_str()), (Some(7), "matches PR #7's approved change"));
     Ok(())
 }
+
+/// Main builds only a queue group's last commit, whose build carries the earlier entries' approvals: a match through it
+/// names the pull request whose review approved the change, not the group's last one.
+#[laravel::test]
+async fn a_match_through_a_queue_group_names_the_pull_request_that_made_the_change(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(matched_through_group(app)).await
+}
+
+async fn matched_through_group(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    // Pull request 5 turns the home page blue; pull request 6 adds a page. Each approved on its pull request
+    let fifth = pr_build(&w, &app, 5, "a1", "feat-a", &[("web/home", BLUE)]).await;
+    review_as(fifth.clone(), Some(ada.id), "approve", &[]).await?;
+    let sixth = pr_build(&w, &app, 6, "b1", "feat-b", &[("web/home", RED), ("web/b", GREEN)]).await;
+    review_as(sixth, Some(ada.id), "approve", &[]).await?;
+    // The group's second entry, 6's, is built before the first finished: it shows 5's change too, carried from 5
+    let both = [("web/home", BLUE), ("web/b", GREEN)];
+    Box::pin(w.start(&app, "q1", &queue(5), None, &["m1", "m0"], &[("web/home", BLUE)], json!({}))).await;
+    let q2 = w.build(&app, "q2", &queue(6), &["q1", "m1", "m0"], &both).await;
+    assert_eq!(snapshot(&q2, "web/home").await?.review.as_deref(), Some("approved"), "carried from pull request 5");
+    // Main builds only the group's last commit
+    w.build(&app, "q2", "main", &["q1", "m1", "m0"], &both).await;
+
+    // Pull request 9, made from m1, shows 5's home page: the match names 5, not the group's last entry
+    let ours = pr_build(&w, &app, 9, "e1", "feat-e", &[("web/home", BLUE)]).await;
+    let home = snapshot(&ours, "web/home").await?;
+    assert_eq!(home.matches_build_id, Some(fifth.id));
+    let m = app::domain::matching::of_build(ours.id).await?.remove(&home.id).expect("a match");
+    assert_eq!(m.label, "matches PR #5's approved change");
+    Ok(())
+}

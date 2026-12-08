@@ -168,12 +168,14 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     // The pull requests' own snapshots behind each merged approval in this build's history, and each made on a merge
     // queue's build whose commit the base branch has built since. Those in this build's history first, nearest merge
     // first, then the newest: the first `CANDIDATES` of each snapshot, so one with a long history compares a few, never
-    // every approval it ever had.
+    // every approval it ever had. A match names the build whose review made the approval: a queue group's last entry
+    // carries its earlier entries' approvals, and the change is the earlier pull request's.
     let rows = db::query!(
         "SELECT name, platform, commit_sha, build_id, snapshot_id FROM ( \
-           SELECT bl.name, bl.platform, bl.commit_sha, bl.build_id, s.id AS snapshot_id, ROW_NUMBER() OVER ( \
-             PARTITION BY bl.name, bl.platform ORDER BY bl.commit_sha IN ({...ancestry}) DESC, bl.build_id DESC) AS n \
-           FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id \
+           SELECT bl.name, bl.platform, bl.commit_sha, COALESCE(r.build_id, bl.build_id) AS build_id, \
+             s.id AS snapshot_id, ROW_NUMBER() OVER (PARTITION BY bl.name, bl.platform \
+               ORDER BY array_position(ARRAY[{...ancestry}]::text[], bl.commit_sha) NULLS LAST, bl.build_id DESC) AS n \
+           FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id LEFT JOIN reviews r ON r.id = bl.review_id \
            WHERE bl.project_id = {project_id} AND bl.build_name = {build_name} AND bl.name IN ({...names}) \
              AND s.state = 'changed' AND bl.build_id <> {build_id} \
              AND ((bl.approval = 'merged' AND bl.commit_sha IN ({...ancestry})) \
