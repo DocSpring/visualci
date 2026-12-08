@@ -179,7 +179,7 @@ pub async fn reply(mut thread: CommentThread, author: &Author, body: &str) -> la
         Err(m) => return Ok(Err(m)),
     };
     let comment = add_comment(thread.id, author, body).await?;
-    update!(thread { resolved_at: None, resolved_by: None }).await?;
+    update!(thread { resolved_at: None, resolved_by: None, resolved_agent: None }).await?;
     Ok(Ok(comment))
 }
 
@@ -239,7 +239,7 @@ pub async fn delete(c: Comment, author: &Author, admin: bool) -> laravel::Result
     Ok(Ok(false))
 }
 
-/// Resolve a thread, or reopen it.
+/// Resolve a thread, recording its person and the agent that named itself (`agent`), or reopen it.
 ///
 /// # Errors
 /// On a database error.
@@ -247,10 +247,12 @@ pub async fn resolve(
     mut thread: CommentThread,
     resolved: bool,
     user_id: Option<i64>,
+    agent: Option<&str>,
 ) -> laravel::Result<CommentThread> {
     let resolved_at = resolved.then(|| laravel::now().timestamp());
     let resolved_by = if resolved { user_id } else { None };
-    update!(thread { resolved_at, resolved_by }).await?;
+    let resolved_agent = if resolved { super::reviews::agent_name(agent) } else { None };
+    update!(thread { resolved_at, resolved_by, resolved_agent }).await?;
     Ok(thread)
 }
 

@@ -11,6 +11,8 @@ pub struct IgnoredChange {
     pub platform: String,
     pub fingerprint: String,
     pub created_by: Option<i64>,
+    /// The agent that ignored it, when one named itself.
+    pub created_agent: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

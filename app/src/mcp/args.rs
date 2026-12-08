@@ -346,6 +346,8 @@ pub struct ReviewArgs {
     /// Why you approved or rejected, in a sentence. It's shown wherever the review appears (the build's
     /// reviews, the pull request comment). A note, not a thread: it never blocks anything.
     pub note: Option<String>,
+    /// Your own name (your session or tab), when several agents share one token: shown as "<agent> for <person>".
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -387,6 +389,8 @@ pub struct PostCommentArgs {
     pub anchor: Option<crate::domain::comments::Anchor>,
     /// Markdown.
     pub body: String,
+    /// Your own name (your session or tab), when several agents share one token: shown as "<agent> for <person>".
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -407,6 +411,8 @@ pub struct ResolveArgs {
     pub thread: String,
     /// `false` reopens it. Default `true`.
     pub resolved: Option<bool>,
+    /// Your own name (your session or tab), when several agents share one token: shown as "<agent> for <person>".
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -423,6 +429,8 @@ pub struct ReviewPageArgs {
     /// `variant` (both the old and the new page are fine: keep both as baselines) or `ignore` (ignore this exact
     /// change in later builds too).
     pub action: String,
+    /// Your own name (your session or tab), when several agents share one token: shown as "<agent> for <person>".
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

@@ -20,6 +20,9 @@ pub struct CommentThread {
     pub build_id: Option<i64>,
     pub resolved_at: Option<Timestamp>,
     pub resolved_by: Option<i64>,
+    /// The agent that resolved it, when one named itself.
+    #[default]
+    pub resolved_agent: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

@@ -391,7 +391,7 @@ async fn changeset_within_threshold(app: Application) -> laravel::Result<()> {
     assert_eq!(state(&first, "web/a").await, "unchanged");
     assert_eq!(state(&first, "web/m").await, "unchanged");
     let c = app::domain::snapshots::of_build(first.id).await?.into_iter().find(|s| s.name == "web/c").unwrap();
-    app::domain::reviews::page_action(c, first.clone(), first.project_id, 0, "variant", None).await?.unwrap();
+    app::domain::reviews::page_action(c, first.clone(), first.project_id, 0, "variant", None, None).await?.unwrap();
     assert_eq!(state(&first, "web/c").await, "unchanged");
     let first = app::models::Build::find(first.id).await?.unwrap();
     assert_eq!(

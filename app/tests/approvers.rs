@@ -515,3 +515,57 @@ async fn config_review(build_id: i64) -> laravel::Result<Option<String>> {
             .await?;
     Ok(review.expect("the build's visualci.yml item"))
 }
+
+/// Agents sharing one token name themselves (sc-10641): `agent` on `post_comment`, `resolve_comment` and `review` is
+/// cleaned up (control characters and runs of whitespace gone, 100 characters at most), recorded, and leads wherever the
+/// review shows ("visualci ci for VisualCI demo"), with the token's name still in its detail.
+#[laravel::test]
+async fn agents_sharing_one_token_name_themselves(app: Application) -> laravel::Result<()> {
+    use app::domain::reviews::{agent_name, by};
+    assert_eq!(agent_name(Some("  visualci\u{7}  ci\n")).as_deref(), Some("visualci ci"));
+    assert_eq!(agent_name(Some(&"x".repeat(300))).map(|n| n.chars().count()), Some(100));
+    assert_eq!(agent_name(Some("\n\t\u{1b}")), None);
+    assert_eq!(by("personal_token", None, Some("rmcp 3.12.0"), Some("laptop"), Some("Ada"), false), "laptop for Ada");
+    assert_eq!(by("personal_token", None, Some("visualci ci"), Some("laptop"), Some("Ada"), true), "visualci ci for Ada");
+    assert_eq!(by("oauth", Some("Claude Code"), Some("worker 3"), None, Some("Ada"), true), "worker 3 for Ada");
+    assert_eq!(
+        by("project_token", None, Some("visualci ci"), Some("CI"), None, true),
+        "visualci ci with a project token (CI)"
+    );
+
+    let w = world().await?;
+    let token = personal_token(&w.owner).await?;
+    let (build, project) = (w.pending.number.to_string(), "visualci/demo");
+    let page = app.get(format!("{BASE}/builds/{build}")).acting_as(&w.owner).await.json().clone();
+    let snapshot = page["snapshots"][0]["name"].as_str().unwrap().to_string();
+    let args = json!({ "project": project, "build": build, "snapshot": snapshot, "body": "Meant?", "agent": " visualci\n ci " });
+    let (err, text) = mcp(&app, &token, "post_comment", args).await;
+    assert!(!err, "{text}");
+    let project_id = w.project.id;
+    let (thread, author): (laravel::str::Uuid, Option<String>) = {
+        let row = db::query!(
+            "SELECT t.pid, c.agent FROM comment_threads t JOIN comments c ON c.thread_id = t.id \
+             WHERE t.project_id = {project_id} ORDER BY c.id DESC LIMIT 1"
+        )
+        .select_one()
+        .await?
+        .expect("the agent's comment");
+        (row.try_get("pid")?, row.try_get("agent")?)
+    };
+    assert_eq!(author.as_deref(), Some("visualci ci"), "the comment names the agent as it named itself");
+    let args = json!({ "project": project, "thread": thread.to_string(), "agent": "visualci ci" });
+    let (err, text) = mcp(&app, &token, "resolve_comment", args).await;
+    assert!(!err, "{text}");
+    let resolved: Option<String> =
+        db::query!("SELECT resolved_agent FROM comment_threads WHERE pid = {thread}").scalar().await?;
+    assert_eq!(resolved.as_deref(), Some("visualci ci"));
+
+    let args = json!({ "project": project, "build": build, "action": "approve", "agent": "visualci ci" });
+    let (err, text) = mcp(&app, &token, "review", args).await;
+    assert!(!err, "{text}");
+    let shown = app.get(format!("{BASE}/builds/{build}")).acting_as(&w.owner).await.json().clone();
+    let review = &shown["reviews"][0];
+    assert_eq!(review["by"], "visualci ci for VisualCI demo", "{review}");
+    assert_eq!((&review["agent"], &review["token"]), (&json!("visualci ci"), &json!("laptop")), "{review}");
+    Ok(())
+}
