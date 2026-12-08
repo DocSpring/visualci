@@ -7,6 +7,12 @@
 //! changed and that PR approved (the same box, the same old pixels and the same new pixels), the snapshot points at
 //! that build (`snapshots.matches_build_id`): "matches PR #8's approved change". It's a hint and approves nothing;
 //! `review` with `only: "matching"` approves those snapshots in one call.
+//!
+//! An approval made on a merge queue's build counts as its pull request's once the queue's commit is on the base
+//! branch, whether or not the build's own commits hold it: such an approval stays on the queue's branch (it never
+//! becomes the base branch's), and a pull request made before the merge, whose CI ran on GitHub's merge with the base
+//! branch, shows that change against its older baseline. Build #3162 showed PR #411's tooltips, approved only on queue
+//! build #3099, and none of its 84 changes matched (8 Dec 2026).
 
 use std::collections::HashMap;
 
@@ -56,6 +62,8 @@ async fn page_changes(snapshot_id: i64) -> laravel::Result<Vec<PageChange>> {
 }
 
 type Candidate = (usize, i64, i64);
+/// The most approvals a changed snapshot is compared with.
+const CANDIDATES: i64 = 10;
 /// Image files, by blob, so a page shared by several candidates is downloaded once. They stay compressed: a decoded
 /// full-page screenshot is 100 MB or more (VISUALCI-PROD-SERVER-6), and [`same_in_files`] reads a row at a time.
 struct Images<'a> {
@@ -154,13 +162,25 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     }
     let names: Vec<String> = changed.iter().map(|s| s.name.clone()).collect();
     let ancestry = super::baselines::ancestry(build);
-    let (project_id, build_name) = (build.project_id, build.name.as_str());
-    // The pull requests' own snapshots behind each merged approval in this build's history, nearest merge first.
+    let project = crate::models::Project::find_or_fail(build.project_id).await?;
+    let base = super::baselines::base_branch(build, &project);
+    let (project_id, build_name, build_id) = (build.project_id, build.name.as_str(), build.id);
+    // The pull requests' own snapshots behind each merged approval in this build's history, and each made on a merge
+    // queue's build whose commit the base branch has built since. Those in this build's history first, nearest merge
+    // first, then the newest: the first `CANDIDATES` of each snapshot, so one with a long history compares a few, never
+    // every approval it ever had.
     let rows = db::query!(
-        "SELECT bl.name, bl.platform, bl.commit_sha, bl.build_id, s.id AS snapshot_id \
-         FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id \
-         WHERE bl.project_id = {project_id} AND bl.build_name = {build_name} AND bl.approval = 'merged' \
-           AND bl.commit_sha IN ({...ancestry}) AND bl.name IN ({...names}) AND s.state = 'changed'"
+        "SELECT name, platform, commit_sha, build_id, snapshot_id FROM ( \
+           SELECT bl.name, bl.platform, bl.commit_sha, bl.build_id, s.id AS snapshot_id, ROW_NUMBER() OVER ( \
+             PARTITION BY bl.name, bl.platform ORDER BY bl.commit_sha IN ({...ancestry}) DESC, bl.build_id DESC) AS n \
+           FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id \
+           WHERE bl.project_id = {project_id} AND bl.build_name = {build_name} AND bl.name IN ({...names}) \
+             AND s.state = 'changed' AND bl.build_id <> {build_id} \
+             AND ((bl.approval = 'merged' AND bl.commit_sha IN ({...ancestry})) \
+               OR (bl.approval IN ('review', 'carried') AND bl.branch LIKE 'gh-readonly-queue/%' \
+                 AND EXISTS (SELECT 1 FROM builds mb WHERE mb.project_id = {project_id} AND mb.branch = {base} \
+                   AND mb.commit_sha = bl.commit_sha AND mb.mode = 'ci')))) c \
+         WHERE n <= {CANDIDATES}"
     )
     .select()
     .await?;
@@ -180,7 +200,7 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         let Some(mut theirs) = candidates.remove(&(s.name.clone(), s.platform.clone())) else { continue };
         // A snapshot's files are its own: keep only one snapshot's at a time.
         images.cache.clear();
-        theirs.sort_unstable();
+        theirs.sort_unstable_by_key(|&(near, their_build, _)| (near, std::cmp::Reverse(their_build)));
         let ours = page_changes(s.id).await?;
         if ours.is_empty() {
             continue;
@@ -270,8 +290,10 @@ pub async fn of_build(build_id: i64) -> laravel::Result<HashMap<i64, Matches>> {
     .await?;
     let mut out = HashMap::new();
     for r in rows {
-        let pr_number: Option<i32> = r.try_get("pr_number")?;
         let branch: String = r.try_get("branch")?;
+        // A merge queue's build has no pull request of its own: its branch names the one it was made for
+        let pr_number: Option<i32> =
+            r.try_get::<Option<i32>>("pr_number")?.or_else(|| super::merge_queue::queued_pr(&branch));
         let label = match pr_number {
             Some(n) => format!("matches PR #{n}'s approved change"),
             None => format!("matches the change approved on {branch}"),

@@ -148,3 +148,40 @@ async fn rejected_in_queue(app: Application) -> laravel::Result<()> {
     assert_eq!(snapshot(&again, "web/a").await?.review, None);
     Ok(())
 }
+
+/// A change approved only on a merge queue's build counts for `matching` as its pull request's once the queue's commit
+/// is on main: a pull request made before it merged, whose CI ran on GitHub's merge with main (so it shows that
+/// change against its older baseline), matches it (build #3162 and PR #411's queue build #3099, 8 Dec 2026).
+#[laravel::test]
+async fn a_change_approved_in_the_merge_queue_matches_once_it_has_merged(app: Application) -> laravel::Result<()> {
+    Box::pin(matched_from_queue(app)).await
+}
+
+async fn matched_from_queue(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    // Pull request 7 turns the home page blue, approved only in the queue
+    pr_build(&w, &app, 7, "c1", "feat-c", &[("web/home", BLUE)]).await;
+    let q1 = w.build(&app, "q1", &queue(7), &["m1", "m0"], &[("web/home", BLUE)]).await;
+    review_as(q1.clone(), Some(ada.id), "approve", &[]).await?;
+    let matched = |b: &Build| {
+        let id = b.id;
+        async move { app::domain::matching::of_build(id).await }
+    };
+
+    // Pull request 8 was made from m1; its CI ran on its merge with main, so it shows 7's change too. While the queue's
+    // commit isn't on main, nothing matches
+    let early = pr_build(&w, &app, 8, "d1", "feat-d", &[("web/home", BLUE)]).await;
+    assert_eq!(snapshot(&early, "web/home").await?.state, "changed");
+    assert!(matched(&early).await?.is_empty(), "the queue hasn't merged");
+
+    // Main builds the queue's commit: the change matches 7's approval in the queue, named for pull request 7
+    w.build(&app, "q1", "main", &["m1", "m0"], &[("web/home", BLUE)]).await;
+    let later = pr_build(&w, &app, 8, "d2", "feat-d", &[("web/home", BLUE)]).await;
+    let home = snapshot(&later, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.matches_build_id), ("changed", Some(q1.id)));
+    let m = matched(&later).await?.remove(&home.id).expect("a match");
+    assert_eq!((m.pr_number, m.label.as_str()), (Some(7), "matches PR #7's approved change"));
+    Ok(())
+}
