@@ -106,6 +106,22 @@ pub mod fixtures {
         create!(Project { pid: laravel::str::uuid7(), organization_id: organization.id, slug: slug, name: slug }).await
     }
 
+    /// A project token for `project`, named CI; returns the token.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn project_token(project: &Project) -> laravel::Result<String> {
+        let (id, token) = (project.id, format!("vci_{}", laravel::str::uuid7().simple()));
+        let hash = crate::models::token_hash(&token);
+        laravel::db::query!(
+            "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+             VALUES ({id}, 'CI', {hash}, 'vci_ab', now(), now())"
+        )
+        .insert()
+        .await?;
+        Ok(token)
+    }
+
     /// The blob store, with its bucket made. Fails, naming the store, when it isn't running: a test never skips.
     ///
     /// # Errors

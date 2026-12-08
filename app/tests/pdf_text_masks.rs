@@ -20,15 +20,7 @@ async fn project_token() -> laravel::Result<String> {
     let rules = json!([{ "snapshots": "invoice", "pdf_text_patterns": [DATE, ADDRESS] }]);
     let id = project.id;
     db::query!("UPDATE projects SET ignore_rules = {rules} WHERE id = {id}").update().await?;
-    let token = format!("vci_{}", laravel::str::uuid7().simple());
-    let hash = app::models::token_hash(&token);
-    db::query!(
-        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
-         VALUES ({id}, 'CI', {hash}, 'vci_ab', now(), now())"
-    )
-    .insert()
-    .await?;
-    Ok(token)
+    fixtures::project_token(&project).await
 }
 
 /// A 64×40 white page with black (or `shade`) blocks, each `(x, y, width, height)`.

@@ -41,15 +41,7 @@ async fn project_token() -> laravel::Result<String> {
     // A browser suite's usual threshold: a pixel a level or two apart counts as the same.
     let project_id = project.id;
     db::query!("UPDATE projects SET threshold = 0.1 WHERE id = {project_id}").update().await?;
-    let token = format!("vci_{}", laravel::str::uuid7().simple());
-    let hash = app::models::token_hash(&token);
-    db::query!(
-        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
-         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
-    )
-    .insert()
-    .await?;
-    Ok(token)
+    fixtures::project_token(&project).await
 }
 
 /// A finished CI build of these images (name, colour, tweak) on `branch` at `commit`.

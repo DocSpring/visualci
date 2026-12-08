@@ -9,15 +9,9 @@ mkdir -p "$work/a/web" "$work/b/web"
 
 # draw <file> chart|form [extra]: a 480 x 320 picture; `extra` adds the change.
 draw() {
-  python3 -I - "$@" <<'PY'
-import struct, sys, zlib
+  draw_py <<'PY' "$@"
 path, kind, extra = sys.argv[1], sys.argv[2], len(sys.argv) > 3
-w, h = 480, 320
-px = [[(248, 249, 252)] * w for _ in range(h)]
-def box(x0, y0, x1, y1, c):
-    for y in range(max(0, y0), min(h, y1)):
-        for x in range(max(0, x0), min(w, x1)):
-            px[y][x] = c
+blank(480, 320, (248, 249, 252))
 if kind == "chart":
     box(40, 280, 440, 282, (60, 64, 80))                      # axis
     for i, (bar, c) in enumerate(zip([120, 180, 90, 210, 150], [(79, 110, 247), (34, 160, 120)] * 3)):
@@ -31,11 +25,7 @@ else:
         box(40, 98 + i * 55, 440, 124 + i * 55, (225, 228, 236))
     if extra:
         box(380, 20, 440, 80, (220, 60, 70))                  # a new badge
-rows = b"".join(b"\x00" + b"".join(bytes(c) for c in row) for row in px)
-def chunk(k, d):
-    return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d) & 0xFFFFFFFF)
-open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-                      + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+save_png(path)
 PY
 }
 draw "$work/a/web/chart.png" chart

@@ -32,16 +32,10 @@ PY
 # page_png <file> <layout file> base|head: a 600 x 800 report page, bars for text, and its layout (each line's box, text
 # and character edges) as the renderer reads it.
 page_png() {
-  python3 -I - "$@" <<'PY'
-import json, struct, sys, zlib
+  draw_py <<'PY' "$@"
 path, layout_path, side = sys.argv[1], sys.argv[2], sys.argv[3]
 head = side == "head"
-w, h = 600, 800
-px = [[(255, 255, 255)] * w for _ in range(h)]
-def box(x0, y0, x1, y1, c):
-    for y in range(max(0, y0), min(h, y1)):
-        for x in range(max(0, x0), min(w, x1)):
-            px[y][x] = c
+blank(600, 800, (255, 255, 255))
 lines = []
 def text(t, x, top, step, glyphs):
     # glyphs: (first, last, colour) runs of characters drawn as bars, as text would be.
@@ -61,11 +55,7 @@ if head:
     box(60, 470, 470, 484, grey)                                  # a new paragraph: the real change
 time = "09:41" if head else "09:14"
 text(f"Generated 2026-12-07 {time}", 60, 740, 9, [(0, 21, grey), (21, 26, (180, 60, 70) if head else (60, 90, 180))])
-rows = b"".join(b"\x00" + b"".join(bytes(c) for c in row) for row in px)
-def chunk(k, d):
-    return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d) & 0xFFFFFFFF)
-open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-                      + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+save_png(path)
 open(layout_path, "w").write(json.dumps({"lines": lines}))
 PY
 }

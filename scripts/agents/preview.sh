@@ -17,6 +17,7 @@
 # The setup script is sourced on docspring-dev with these at hand (scripts/agents/previews/ has examples):
 #   project <org/slug>                   create a project (as ada) and use it for what follows
 #   png <file> <r> <g> <b> [w h]         write a PNG of one colour
+#   draw_py <args> <<PY                  run a Python drawing with blank, box and save_png (previews/canvas.py)
 #   send <branch> <commit> <dir> [pr]    send a build of the images under <dir>; prints the build's number
 #   approve <build number>               approve every change in a build (as ada, through the MCP server)
 #   open_at <path>                       where the sign-in link sends you (default /)
@@ -226,6 +227,11 @@ data = zlib.compress(row * h, 9)
 open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
                       + chunk(b"IDAT", data) + chunk(b"IEND", b""))
 PY
+}
+
+# draw_py <args>: run the Python on stdin after previews/canvas.py's drawing helpers (blank, box, save_png).
+draw_py() {
+  { cat "${BASH_SOURCE[0]%/*}/previews/canvas.py"; cat; } | python3 -I - "$@"
 }
 
 send() {
