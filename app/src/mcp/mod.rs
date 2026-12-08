@@ -7,6 +7,7 @@
 
 pub mod admin;
 pub mod args;
+mod client_name;
 pub mod context;
 mod counters;
 pub mod images;
@@ -483,7 +484,7 @@ impl VisualCi {
                 via: crate::auth::Via::OAuth { client_id } | crate::auth::Via::Admin { client_id },
                 ..
             }) => {
-                let client = parts.and_then(|p| p.extensions.get::<ClientName>()).map(|c| c.0.clone());
+                let client = parts.and_then(|p| p.extensions.get::<client_name::ClientName>()).map(|c| c.0.clone());
                 domain::reviews::Via { source: "oauth", client: client.or(Some(client_id)), agent, token: None }
             }
             Some(Principal::User { via: crate::auth::Via::Token { name, .. }, .. }) => {
@@ -655,7 +656,7 @@ impl VisualCi {
             Some(name) => json!({ "source": source, "token_name": name }),
             None => {
                 let parts = rc.extensions.get::<axum::http::request::Parts>();
-                let name = parts.and_then(|p| p.extensions.get::<ClientName>()).map(|c| c.0.clone());
+                let name = parts.and_then(|p| p.extensions.get::<client_name::ClientName>()).map(|c| c.0.clone());
                 json!({ "source": source, "client_name": name.or(client.client_id) })
             }
         }
@@ -876,28 +877,6 @@ impl VisualCi {
 /// anything else is an internal error.
 fn refusal(e: laravel::Error) -> Result<String, ErrorData> {
     if e.status().is_client_error() { Ok(e.to_string()) } else { Err(internal(e)) }
-}
-
-/// The OAuth client's display name, when the request came through one (for "Approved by Claude Code for Ada").
-#[derive(Clone, Debug)]
-pub struct ClientName(pub String);
-
-/// An OAuth client's name, for "Approved by Claude Code for Ada": VisualCI's own name for an app it knows, else the
-/// name the client registered with. None when it has none or the store can't be read: reviews then name its
-/// `client_id`.
-pub(crate) async fn client_name(client_id: &str) -> Option<String> {
-    use oauth_provider::Storage as _;
-    let oauth = laravel::container::resolve::<oauth_provider_laravel::OAuth>().await.ok()?;
-    if let Some(known) = oauth.config().known(client_id) {
-        return Some(known.name.clone());
-    }
-    match oauth.provider().storage().client(client_id).await {
-        Ok(client) => client.map(|c| c.name.trim().to_string()).filter(|n| !n.is_empty()),
-        Err(e) => {
-            tracing::warn!(error = %e, "reading an OAuth client's name");
-            None
-        }
-    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -1163,10 +1142,8 @@ pub async fn handle(principal: Result<Principal, laravel::Error>, request: axum:
         },
     };
     let mut request = request;
-    if let Principal::User { via: crate::auth::Via::OAuth { client_id }, .. } = &principal
-        && let Some(name) = client_name(client_id).await
-    {
-        request.extensions_mut().insert(ClientName(name));
+    if let Principal::User { via: crate::auth::Via::OAuth { client_id }, .. } = &principal {
+        client_name::name_into(client_id, &mut request).await;
     }
     request.extensions_mut().insert(principal);
     request.extensions_mut().insert(began);
