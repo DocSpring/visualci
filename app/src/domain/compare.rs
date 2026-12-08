@@ -181,7 +181,8 @@ pub async fn compare(
         };
         rows.push(row);
     }
-    // Neither side has pages: PDFs the renderer couldn't open (encrypted, sc-10424). Their files tell them apart.
+    // Neither side has pages: PDFs the renderer couldn't open (encrypted, sc-10424). Their source fingerprints tell them
+    // apart: by structure where it can be read (sc-10569), else by bytes.
     if head_pages.is_empty() && base_pages.is_empty() && snapshot.source_fingerprint != base.source_fingerprint {
         changed = true;
     }

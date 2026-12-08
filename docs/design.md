@@ -181,7 +181,10 @@ run 1 in all; changed groups' snapshots are charged as usual. A group can be sen
 - An encrypted PDF the renderer can't open (a user password, or certificate encryption: `/Adobe.PubSec`) isn't a
   failure: the render is done with no pages, `encrypted: true` and an `encrypted:` warning the UI explains, and it's
   compared by its fingerprint: unchanged when that's the same, changed when it isn't. A PDF with only an owner
-  password opens with the empty user password and draws (sc-10424).
+  password opens with the empty user password and draws (sc-10424). Where the fingerprint is its structure (sc-10569),
+  the renderer also reports that structure (`structure`: each page's size, its encrypted content length and a hash of
+  the rest, and the document's settings), kept in `renders.structure`; the snapshot page and get_snapshot list what
+  changed from the base's (`structure_changes`), or say the base was rendered before structures were kept.
 - A render failure is permanent when the PDF itself can't be read or drawn (PDFBox's parse errors, MuPDF's errors, no
   page that draws, over the size limit or the pixel budget): the renderer says so, the render's attempts are used up,
   and later builds sending the PDF fail its snapshot at once. Timeouts, out-of-memory, a full disk or a page that

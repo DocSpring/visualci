@@ -602,6 +602,8 @@ export type SnapshotData = {
       error: string | null
     /** Documents drawn, but not quite as the PDF is written (form fields with a fallback appearance): one a line. */
     warning?: string
+    /** A changed encrypted PDF compared by its structure: what changed from the base, one line each (sc-10569). */
+    structure_changes?: string[]
     meta: Record<string, unknown>
     /** Text snapshots: the ignore rules applied to both sides, and where each came from. */
     ignore_rules?: AppliedIgnoreRule[] | null

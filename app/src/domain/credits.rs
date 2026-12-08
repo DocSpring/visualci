@@ -193,18 +193,7 @@ pub async fn renews_at(organization_id: i64) -> laravel::Result<laravel::time::T
 }
 
 /// "1,000,000".
-#[must_use]
-pub fn thousands(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 { format!("-{out}") } else { out }
-}
+pub use visualci_core::thousands;
 
 /// The plan's credits used this month: everything open source projects didn't take from their pool.
 ///

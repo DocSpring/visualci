@@ -504,7 +504,7 @@ export function SnapshotPage() {
               <strong>Couldn’t process this snapshot:</strong> {snapshot.error}
             </p>
           )}
-          {snapshot.warning && <RenderWarning warning={snapshot.warning} />}
+          {snapshot.warning && <RenderWarning warning={snapshot.warning} changes={snapshot.structure_changes} />}
           {moved_lines.length > 0 && <MovedLines lines={moved_lines} />}
           <PageThreads page={null} />
           {pages.length === 0 && !snapshot.error && !snapshot.warning && (

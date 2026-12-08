@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
-import { RenderWarning, isEncrypted } from '../components/RenderWarning'
+import { RenderWarning, byStructure, isEncrypted } from '../components/RenderWarning'
 
 // A render's warning: a PDF drawn with a fallback, or one the renderer couldn't open without its password (sc-10424).
 describe('the render warning', () => {
@@ -16,6 +16,32 @@ describe('the render warning', () => {
     expect(container.textContent).toBe(
       "Encrypted: VisualCI can't open this PDF without its password, so it has no pages to show.",
     )
+  })
+  it('says what a structure comparison misses, in a tooltip', () => {
+    const warning =
+      "encrypted: VisualCI can't open this PDF without its password, so it has no pages to show. It's compared by its structure."
+    const { container, getByRole } = render(<RenderWarning warning={warning} />)
+    expect(byStructure(warning)).toBe(true)
+    expect(getByRole('button', { name: 'What does it miss?' })).toBeTruthy()
+    expect(container.textContent).toContain("An edit that keeps every encrypted length the same isn't seen.")
+  })
+  it('lists what changed in an encrypted PDF', () => {
+    const warning =
+      "encrypted: VisualCI can't open this PDF without its password, so it has no pages to show. It's compared by its structure."
+    const { getAllByRole, container } = render(
+      <RenderWarning warning={warning} changes={['Page 1: 612 × 792 pt → 595 × 792 pt', '1 page → 2 pages']} />,
+    )
+    expect(container.textContent).toContain('What changed:')
+    expect(getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Page 1: 612 × 792 pt → 595 × 792 pt',
+      '1 page → 2 pages',
+    ])
+  })
+  it('gives a PDF compared by its file no tooltip', () => {
+    const { queryByRole } = render(
+      <RenderWarning warning="encrypted: VisualCI can't open this PDF without its password, so it has no pages to show. It's compared by its file: unchanged only when the bytes are the same." />,
+    )
+    expect(queryByRole('button')).toBeNull()
   })
   it('tells an encrypted PDF apart by its warning', () => {
     expect(isEncrypted("encrypted: VisualCI can't open this PDF without its password")).toBe(true)

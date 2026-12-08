@@ -24,7 +24,7 @@ import { BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, StatePill, type
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
-import { isEncrypted } from '../components/RenderWarning'
+import { byStructure, isEncrypted } from '../components/RenderWarning'
 import { EncryptedThumb, TextThumb, ThumbGrid } from '../components/Thumbs'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
@@ -528,7 +528,7 @@ function SnapshotItem({
               <span>
                 {' '}
                 {isEncrypted(s.warning)
-                  ? 'encrypted, compared by its file'
+                  ? `encrypted, compared by its ${byStructure(s.warning) ? 'structure' : 'file'}`
                   : s.state === 'changed' && s.base_pages && s.base_pages !== s.pages
                   ? `${s.base_pages} → ${plural(s.pages, 'page')}, ${s.changed_pages} changed`
                   : s.state === 'changed'

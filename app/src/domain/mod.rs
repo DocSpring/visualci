@@ -44,6 +44,7 @@ pub mod run_marks;
 pub mod shutdown;
 pub mod snapshot_names;
 pub mod snapshots;
+pub mod structure;
 pub mod summary;
 pub mod unstable;
 

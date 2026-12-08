@@ -14,6 +14,13 @@
 //! in their `head` table zeroed: fontTools, which WeasyPrint, fpdf2 and others use to subset fonts, stamps the time
 //! it saves each subset into `head.modified`, and that changes two checksums with it (sc-9164).
 //!
+//! An encrypted PDF that doesn't open with an empty password can't be drawn, and its bytes are no use either: a
+//! certificate-encrypted one (`/Adobe.PubSec`) gets a new random content key each time it's written, and a
+//! password-encrypted one's key depends on its usually random `/ID`. Such a PDF gets a `structure` fingerprint
+//! (sc-10569): the same walk, over the objects as they're stored, with every string and stream counted by its length
+//! alone, plus the encryption settings. The same input then gives the same fingerprint, and a change in page count,
+//! page sizes, resources or any encrypted length shows; an edit that keeps every encrypted length the same doesn't.
+//!
 //! A fingerprint that changes when nothing visible changed only costs a render (identical renders still deduplicate
 //! by image hash). A fingerprint that stays the same when the drawing changed would hide a regression, so when in
 //! doubt this hashes more, not less.
@@ -24,6 +31,10 @@ use std::path::Path;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+#[path = "pdf_structure.rs"]
+mod summary;
+pub use summary::{Structure, StructurePage, changes as structure_changes, structure};
 
 /// Bumped whenever a change could let two PDFs that draw differently share a fingerprint, so fingerprints from
 /// before it never match ones from after. A change that only makes fewer things count (sc-9164's font timestamps)
@@ -39,6 +50,9 @@ pub enum Method {
     Drawn,
     /// The PDF couldn't be parsed, so the fingerprint is the SHA-256 of its bytes.
     Bytes,
+    /// Encrypted, and it doesn't open with an empty password: its structure, with every string and stream counted by
+    /// its length alone (sc-10569).
+    Structure,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,9 +63,9 @@ pub struct PdfFingerprint {
     pub document: String,
     /// SHA-256 of the file's bytes. Byte-stable producers can be matched on this alone.
     pub bytes_sha256: String,
-    /// One fingerprint per page, in page order. Empty when `method` is `bytes`.
+    /// One fingerprint per page, in page order. Empty when `method` is `bytes` or `structure`.
     pub pages: Vec<String>,
-    /// Why the PDF couldn't be parsed, when `method` is `bytes`.
+    /// Why the PDF couldn't be drawn, when `method` is `bytes` or `structure`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -73,15 +87,94 @@ pub fn fingerprint_bytes(bytes: &[u8]) -> PdfFingerprint {
             pages,
             error: None,
         },
-        Err(error) => PdfFingerprint {
-            algorithm: ALGORITHM.to_string(),
-            method: Method::Bytes,
-            document: crate::sha256_hex(format!("{ALGORITHM}:bytes:{bytes_sha256}").as_bytes()),
-            bytes_sha256,
-            pages: Vec::new(),
-            error: Some(error),
-        },
+        Err(error) => {
+            let structure = if error.starts_with("encrypted") { structure_fingerprint(bytes).ok() } else { None };
+            let (method, document) = match structure {
+                Some(document) => (Method::Structure, document),
+                None => (Method::Bytes, crate::sha256_hex(format!("{ALGORITHM}:bytes:{bytes_sha256}").as_bytes())),
+            };
+            PdfFingerprint {
+                algorithm: ALGORITHM.to_string(),
+                method,
+                document,
+                bytes_sha256,
+                pages: Vec::new(),
+                error: Some(error),
+            }
+        }
     }
+}
+
+/// The keys of the encryption dictionary that the structure fingerprint keeps: how the PDF is encrypted, not with
+/// which key. `/Recipients` (a certificate-encrypted PDF's content key, sealed for each recipient) and the trailer's
+/// `/ID` change every time it's written.
+const ENCRYPTION_KEYS: &[&[u8]] = &[b"Filter", b"SubFilter", b"V", b"Length", b"CF", b"P"];
+
+/// The structure fingerprint of an encrypted PDF that doesn't open with an empty password. lopdf won't load the
+/// objects of an encrypted PDF it can't decrypt, so the trailer's `/Encrypt` key is renamed in a copy, keeping every
+/// offset, and the objects load as they're stored: strings and streams still encrypted, which the walk counts by
+/// length only. Fails (and the PDF falls back to its bytes) when the page tree can't be read that way, such as one
+/// kept in an object stream, which is itself encrypted.
+fn structure_fingerprint(bytes: &[u8]) -> Result<String, String> {
+    let doc = open_encrypted(bytes)?;
+    let page_ids: Vec<ObjectId> = doc.get_pages().into_values().collect();
+    if page_ids.is_empty() {
+        return Err("no pages".to_string());
+    }
+    let mut hasher = Hasher::new(&doc, FontPrograms::Normalized);
+    hasher.structure = true;
+    let mut h = Sha256::new();
+    h.update(ALGORITHM.as_bytes());
+    h.update(b":structure");
+    put_len(&mut h, page_ids.len());
+    for id in &page_ids {
+        h.update(hasher.page(*id));
+    }
+    h.update(encrypted_settings(&mut hasher));
+    Ok(hex::encode(h.finalize()))
+}
+
+/// An encrypted PDF's objects as they're stored: lopdf won't load the objects of an encrypted PDF it can't decrypt, so
+/// the trailer's `/Encrypt` key is renamed to `/Xncrypt` in a copy, keeping every offset.
+fn open_encrypted(bytes: &[u8]) -> Result<Document, String> {
+    let mut copy = bytes.to_vec();
+    let key = b"/Encrypt";
+    let mut found = false;
+    let mut i = 0;
+    while let Some(at) = copy[i..].windows(key.len()).position(|w| w == key) {
+        let end = i + at + key.len();
+        // The key itself, not /EncryptMetadata: a delimiter or whitespace follows it.
+        if copy.get(end).is_some_and(|b| b" \t\r\n\x0c\0/<[(".contains(b)) {
+            copy[end - key.len() + 1] = b'X';
+            found = true;
+        }
+        i = end;
+    }
+    if !found {
+        return Err("no /Encrypt key".to_string());
+    }
+    Document::load_mem(&copy).map_err(|e| e.to_string())
+}
+
+/// The hash of an encrypted PDF's document settings and how it's encrypted ([`ENCRYPTION_KEYS`]).
+fn encrypted_settings(hasher: &mut Hasher) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(hasher.document_settings());
+    h.update(b"encryption");
+    let encryption = hasher.doc.trailer.get(b"Xncrypt").ok().and_then(|o| hasher.resolve(o)).cloned();
+    if let Some(Object::Dictionary(encryption)) = encryption {
+        for key in ENCRYPTION_KEYS {
+            put_name(&mut h, key);
+            match encryption.get(key) {
+                Ok(value) => {
+                    let value = value.clone();
+                    hasher.feed(&mut h, &value);
+                }
+                Err(_) => h.update(b"-"),
+            }
+        }
+    }
+    h.finalize().into()
 }
 
 /// The document fingerprint with every embedded font program left out (their dictionaries, names and widths still
@@ -164,13 +257,15 @@ enum FontPrograms {
 struct Hasher<'a> {
     doc: &'a Document,
     fonts: FontPrograms,
+    /// Strings and streams count by their length alone: they're encrypted ([`structure_fingerprint`]).
+    structure: bool,
     memo: HashMap<ObjectId, [u8; 32]>,
     in_progress: HashSet<ObjectId>,
 }
 
 impl<'a> Hasher<'a> {
     fn new(doc: &'a Document, fonts: FontPrograms) -> Self {
-        Self { doc, fonts, memo: HashMap::new(), in_progress: HashSet::new() }
+        Self { doc, fonts, structure: false, memo: HashMap::new(), in_progress: HashSet::new() }
     }
 
     fn page(&mut self, page_id: ObjectId) -> [u8; 32] {
@@ -304,7 +399,11 @@ impl<'a> Hasher<'a> {
         let mut out = Vec::new();
         for part in &streams {
             if let Some(Object::Stream(stream)) = self.resolve(part).cloned() {
-                out.extend_from_slice(&stream_data(&stream).0);
+                if self.structure {
+                    out.extend_from_slice(stream.content.len().to_string().as_bytes());
+                } else {
+                    out.extend_from_slice(&stream_data(&stream).0);
+                }
                 out.push(b'\n');
             }
         }
@@ -342,6 +441,10 @@ impl<'a> Hasher<'a> {
             Object::Integer(i) => put_number(h, *i as f64),
             Object::Real(r) => put_number(h, f64::from(*r)),
             Object::Name(name) => put_name(h, name),
+            Object::String(s, _) if self.structure => {
+                h.update(b"s#");
+                put_len(h, s.len());
+            }
             Object::String(s, _) => {
                 h.update(b"s");
                 put_bytes(h, s);
@@ -389,6 +492,7 @@ impl<'a> Hasher<'a> {
         let mut entries: Vec<(&Vec<u8>, &Object)> = dict
             .iter()
             .filter(|(key, _)| !SKIPPED_KEYS.contains(&key.as_slice()) && !extra_skipped.contains(&key.as_slice()))
+            .filter(|(key, _)| !(self.structure && key.as_slice() == b"Recipients"))
             .collect();
         entries.sort_by(|a, b| a.0.cmp(b.0));
         h.update(b"<<");
@@ -433,6 +537,13 @@ impl<'a> Hasher<'a> {
     }
 
     fn feed_stream_as(&mut self, h: &mut Sha256, stream: &Stream, font_program: bool) {
+        if self.structure {
+            // Encrypted: its dictionary, and the length of its stored bytes (not /Length, which may be a reference).
+            h.update(b"stream#");
+            self.feed_dict(h, &stream.dict, &[]);
+            put_len(h, stream.content.len());
+            return;
+        }
         let (mut data, decoded) = stream_data(stream);
         if font_program && decoded {
             normalize_sfnt(&mut data);
@@ -521,284 +632,5 @@ fn put_number(h: &mut Sha256, n: f64) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use lopdf::content::{Content, Operation};
-    use lopdf::dictionary;
-
-    /// A one-page PDF that draws `text`, with the given document ID and creation date.
-    fn sample_pdf(text: &str, id: &str, date: &str, subset_tag: &str) -> Vec<u8> {
-        let mut doc = Document::with_version("1.7");
-        let pages_id = doc.new_object_id();
-        let font_id = doc.add_object(dictionary! {
-            "Type" => "Font",
-            "Subtype" => "Type1",
-            "BaseFont" => Object::Name(format!("{subset_tag}+Helvetica").into_bytes()),
-        });
-        let resources_id = doc.add_object(dictionary! {
-            "Font" => dictionary! { "F1" => font_id },
-        });
-        let content = Content {
-            operations: vec![
-                Operation::new("BT", vec![]),
-                Operation::new("Tf", vec!["F1".into(), 24.into()]),
-                Operation::new("Td", vec![100.into(), 600.into()]),
-                Operation::new("Tj", vec![Object::string_literal(text)]),
-                Operation::new("ET", vec![]),
-            ],
-        };
-        let mut stream = Stream::new(dictionary! {}, content.encode().unwrap());
-        stream.compress().unwrap();
-        let content_id = doc.add_object(stream);
-        let page_id = doc.add_object(dictionary! {
-            "Type" => "Page",
-            "Parent" => pages_id,
-            "Contents" => content_id,
-        });
-        doc.objects.insert(
-            pages_id,
-            Object::Dictionary(dictionary! {
-                "Type" => "Pages",
-                "Kids" => vec![page_id.into()],
-                "Count" => 1,
-                "Resources" => resources_id,
-                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
-            }),
-        );
-        let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
-        let info_id = doc.add_object(dictionary! {
-            "Producer" => Object::string_literal("test"),
-            "CreationDate" => Object::string_literal(date),
-        });
-        doc.trailer.set("Root", catalog_id);
-        doc.trailer.set("Info", info_id);
-        doc.trailer.set("ID", Object::Array(vec![Object::string_literal(id), Object::string_literal(id)]));
-        let mut out = Vec::new();
-        doc.save_to(&mut out).unwrap();
-        out
-    }
-
-    /// A synthetic TrueType subset: an sfnt with a `head` table (saved at `modified`) and a `glyf` table holding
-    /// `glyphs`, with real table checksums and `checkSumAdjustment`, as fontTools writes them.
-    fn truetype_subset(modified: u64, glyphs: &[u8]) -> Vec<u8> {
-        fn checksum(data: &[u8]) -> u32 {
-            data.chunks(4).fold(0u32, |sum, c| {
-                let mut word = [0u8; 4];
-                word[..c.len()].copy_from_slice(c);
-                sum.wrapping_add(u32::from_be_bytes(word))
-            })
-        }
-        let mut head = Vec::new();
-        head.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // version
-        head.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // fontRevision
-        head.extend_from_slice(&0u32.to_be_bytes()); // checkSumAdjustment, filled in below
-        head.extend_from_slice(&0x5F0F_3CF5u32.to_be_bytes()); // magicNumber
-        head.extend_from_slice(&0x000Bu16.to_be_bytes()); // flags
-        head.extend_from_slice(&1000u16.to_be_bytes()); // unitsPerEm
-        head.extend_from_slice(&3_600_000_000u64.to_be_bytes()); // created
-        head.extend_from_slice(&modified.to_be_bytes()); // modified
-        head.extend_from_slice(&[0, 0, 0, 0, 0x03, 0xE8, 0x03, 0xE8]); // xMin, yMin, xMax, yMax
-        head.extend_from_slice(&[0, 0, 0, 3, 0, 2, 0, 0, 0, 0]); // macStyle .. glyphDataFormat
-        let mut glyf = glyphs.to_vec();
-        let tables: [(&[u8; 4], &mut Vec<u8>); 2] = [(b"glyf", &mut glyf), (b"head", &mut head)];
-        let mut font = Vec::new();
-        font.extend_from_slice(&0x0001_0000u32.to_be_bytes());
-        font.extend_from_slice(&2u16.to_be_bytes());
-        font.extend_from_slice(&[0, 32, 0, 1, 0, 0]); // searchRange, entrySelector, rangeShift
-        let mut offset = 12 + 16 * tables.len();
-        let mut bodies = Vec::new();
-        for (tag, data) in tables {
-            font.extend_from_slice(tag);
-            font.extend_from_slice(&checksum(data).to_be_bytes());
-            font.extend_from_slice(&(offset as u32).to_be_bytes());
-            font.extend_from_slice(&(data.len() as u32).to_be_bytes());
-            while data.len() % 4 != 0 {
-                data.push(0);
-            }
-            offset += data.len();
-            bodies.extend_from_slice(data);
-        }
-        font.extend_from_slice(&bodies);
-        let adjustment = 0xB1B0_AFBAu32.wrapping_sub(checksum(&font));
-        let head_at = 12 + 32 + glyf_len(glyphs.len());
-        font[head_at + 8..head_at + 12].copy_from_slice(&adjustment.to_be_bytes());
-        font
-    }
-
-    fn glyf_len(len: usize) -> usize {
-        len.div_ceil(4) * 4
-    }
-
-    /// A one-page PDF drawing "Hello" in an embedded TrueType font (`FontFile2`, Flate-compressed).
-    fn pdf_with_font(font_program: &[u8], date: &str) -> Vec<u8> {
-        let mut doc = Document::with_version("1.7");
-        let pages_id = doc.new_object_id();
-        let mut file = Stream::new(dictionary! { "Length1" => font_program.len() as i64 }, font_program.to_vec());
-        file.compress().unwrap();
-        let file_id = doc.add_object(file);
-        let descriptor_id = doc.add_object(dictionary! {
-            "Type" => "FontDescriptor",
-            "FontName" => "ABCDEF+DejaVuSans",
-            "Flags" => 32,
-            "FontBBox" => vec![0.into(), 0.into(), 1000.into(), 1000.into()],
-            "ItalicAngle" => 0,
-            "Ascent" => 800,
-            "Descent" => -200,
-            "CapHeight" => 700,
-            "StemV" => 80,
-            "FontFile2" => file_id,
-        });
-        let font_id = doc.add_object(dictionary! {
-            "Type" => "Font",
-            "Subtype" => "TrueType",
-            "BaseFont" => "ABCDEF+DejaVuSans",
-            "FirstChar" => 72,
-            "LastChar" => 72,
-            "Widths" => vec![600.into()],
-            "FontDescriptor" => descriptor_id,
-        });
-        let content = Content {
-            operations: vec![
-                Operation::new("BT", vec![]),
-                Operation::new("Tf", vec!["F1".into(), 24.into()]),
-                Operation::new("Tj", vec![Object::string_literal("Hello")]),
-                Operation::new("ET", vec![]),
-            ],
-        };
-        let content_id = doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
-        let page_id = doc.add_object(dictionary! {
-            "Type" => "Page",
-            "Parent" => pages_id,
-            "Contents" => content_id,
-            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font_id } },
-            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
-        });
-        doc.objects.insert(
-            pages_id,
-            Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 }),
-        );
-        let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
-        let info_id = doc.add_object(dictionary! { "CreationDate" => Object::string_literal(date) });
-        doc.trailer.set("Root", catalog_id);
-        doc.trailer.set("Info", info_id);
-        let mut out = Vec::new();
-        doc.save_to(&mut out).unwrap();
-        out
-    }
-
-    #[test]
-    fn ignores_the_time_a_font_subset_was_saved() {
-        let glyphs = b"glyph outlines for H, e, l and o";
-        let first = truetype_subset(3_900_000_000, glyphs);
-        let second = truetype_subset(3_900_000_042, glyphs);
-        // The subsets differ in head.modified, head.checkSumAdjustment and the directory's head checksum.
-        let differing = first.iter().zip(&second).filter(|(a, b)| a != b).count();
-        assert!((3..=12).contains(&differing), "{differing}");
-        let a = fingerprint_bytes(&pdf_with_font(&first, "D:20261204100000Z"));
-        let b = fingerprint_bytes(&pdf_with_font(&second, "D:20261204100500Z"));
-        assert_eq!(a.method, Method::Drawn);
-        assert_ne!(a.bytes_sha256, b.bytes_sha256);
-        assert_eq!(a.document, b.document);
-        assert_eq!(a.pages, b.pages);
-    }
-
-    #[test]
-    fn a_font_with_other_glyphs_still_changes_the_fingerprint() {
-        let a = fingerprint_bytes(&pdf_with_font(&truetype_subset(3_900_000_000, b"glyph outlines, H e l o"), "D:1"));
-        let b = fingerprint_bytes(&pdf_with_font(&truetype_subset(3_900_000_000, b"glyph outlines, H e l 0"), "D:1"));
-        assert_ne!(a.document, b.document);
-        assert_ne!(a.pages, b.pages);
-        // The drawing is the same apart from the font program, which compare-runs reports as such.
-        let without = |pdf: &[u8]| fingerprint_without_font_programs(pdf).unwrap();
-        assert_eq!(
-            without(&pdf_with_font(&truetype_subset(1, b"glyph outlines, H e l o"), "D:1")),
-            without(&pdf_with_font(&truetype_subset(1, b"glyph outlines, H e l 0"), "D:1"))
-        );
-    }
-
-    #[test]
-    fn a_font_program_left_unchanged_hashes_as_it_did() {
-        // A CFF font (FontFile3 /Type1C) isn't an sfnt: normalizing leaves it as it is.
-        let mut cff = b"\x01\x00\x04\x02CFF data".to_vec();
-        let before = cff.clone();
-        normalize_sfnt(&mut cff);
-        assert_eq!(cff, before);
-    }
-
-    #[test]
-    fn malformed_fonts_are_left_alone_without_panicking() {
-        let good = truetype_subset(3_900_000_000, b"glyphs");
-        let mut cases: Vec<Vec<u8>> = vec![
-            Vec::new(),
-            b"true".to_vec(),
-            good[..10].to_vec(),              // header cut short
-            good[..20].to_vec(),              // directory cut short
-            good[..good.len() - 30].to_vec(), // head table cut short
-        ];
-        // So many tables claimed that the directory runs off the end.
-        let mut many = good.clone();
-        many[4..6].copy_from_slice(&u16::MAX.to_be_bytes());
-        cases.push(many);
-        // head's offset past the end, and one that overflows.
-        for offset in [u32::MAX, u32::MAX - 10, 10_000] {
-            let mut bad = good.clone();
-            let record = 12 + 16; // glyf comes first
-            bad[record + 8..record + 12].copy_from_slice(&offset.to_be_bytes());
-            cases.push(bad);
-        }
-        // head too short to hold modified, and a wrong magic number.
-        let mut short = good.clone();
-        short[12 + 16 + 12..12 + 16 + 16].copy_from_slice(&20u32.to_be_bytes());
-        cases.push(short);
-        let mut magic = good.clone();
-        let head_at = 12 + 32 + glyf_len(6);
-        magic[head_at + 12] ^= 0xFF;
-        cases.push(magic);
-        for case in &mut cases {
-            let before = case.clone();
-            normalize_sfnt(case);
-            assert_eq!(*case, before);
-        }
-        // A well-formed one is normalized.
-        let mut normalized = good.clone();
-        normalize_sfnt(&mut normalized);
-        assert_ne!(normalized, good);
-        // And PDFs embedding the malformed ones still fingerprint.
-        for case in &cases {
-            assert_eq!(fingerprint_bytes(&pdf_with_font(case, "D:1")).method, Method::Drawn);
-        }
-    }
-
-    #[test]
-    fn ignores_dates_ids_and_subset_tags() {
-        let a = fingerprint_bytes(&sample_pdf("Hello", "AAAA", "D:20260101000000Z", "ABCDEF"));
-        let b = fingerprint_bytes(&sample_pdf("Hello", "BBBB", "D:20261126120000Z", "QWERTY"));
-        assert_eq!(a.method, Method::Drawn);
-        assert_ne!(a.bytes_sha256, b.bytes_sha256);
-        assert_eq!(a.document, b.document);
-        assert_eq!(a.pages, b.pages);
-    }
-
-    #[test]
-    fn changes_when_the_drawing_changes() {
-        let a = fingerprint_bytes(&sample_pdf("Hello", "AAAA", "D:20260101000000Z", "ABCDEF"));
-        let b = fingerprint_bytes(&sample_pdf("Hellp", "AAAA", "D:20260101000000Z", "ABCDEF"));
-        assert_ne!(a.document, b.document);
-        assert_ne!(a.pages, b.pages);
-    }
-
-    #[test]
-    fn falls_back_to_bytes_for_unparseable_input() {
-        let f = fingerprint_bytes(b"not a pdf");
-        assert_eq!(f.method, Method::Bytes);
-        assert!(f.pages.is_empty());
-        assert!(f.error.is_some());
-    }
-
-    #[test]
-    fn subset_tags() {
-        assert_eq!(strip_subset_tag(b"ABCDEF+Helvetica"), b"Helvetica");
-        assert_eq!(strip_subset_tag(b"Helvetica"), b"Helvetica");
-        assert_eq!(strip_subset_tag(b"abcdef+Helvetica"), b"abcdef+Helvetica");
-    }
-}
+#[path = "pdf_tests.rs"]
+mod tests;

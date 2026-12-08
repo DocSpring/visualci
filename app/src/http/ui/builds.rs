@@ -162,8 +162,6 @@ pub async fn show_snapshot(
                 true,
             )
             .await?;
-            let render_ids: Vec<i64> = snapshot.render_id.into_iter().collect();
-            let warning = domain::renders::warnings(&render_ids).await?.into_values().next();
             let mut body = json!({
                 "build_number": build.number,
                 "previous": previous_json,
@@ -183,10 +181,9 @@ pub async fn show_snapshot(
                 // Comment threads on this snapshot of the build's branch, resolved ones too (the page folds them).
                 "threads": threads,
             });
-            // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
-            if let Some(warning) = warning {
-                body["snapshot"]["warning"] = json!(warning);
-            }
+            // Drawn, but not quite as the PDF is written (sc-10019), or encrypted, with what changed (sc-10569).
+            let (render, base) = (snapshot.render_id, snapshot.base_snapshot_id);
+            domain::structure::show(render, base, &snapshot.state, &mut body["snapshot"]).await?;
             Ok(body)
         }
         .await,
