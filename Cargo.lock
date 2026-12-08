@@ -4888,7 +4888,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -4943,6 +4943,12 @@ checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
 dependencies = [
  "cfg-if",
 ]
+
+[[package]]
+name = "thumbhash"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b7726e0245a7331bd0c9a1fb4fd99fd695bcd478ca569f0eda2ff2cb14e7a00"
 
 [[package]]
 name = "time"
@@ -5462,6 +5468,7 @@ dependencies = [
  "sqlx",
  "tar",
  "tempfile",
+ "thumbhash",
  "tokio",
  "tower",
  "tracing",
@@ -5474,7 +5481,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-cli"
-version = "0.2.46"
+version = "0.2.47"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5492,7 +5499,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-core"
-version = "0.2.46"
+version = "0.2.47"
 dependencies = [
  "crc32fast",
  "fdeflate",
@@ -5515,7 +5522,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-renderer"
-version = "0.2.46"
+version = "0.2.47"
 dependencies = [
  "anyhow",
  "image",
@@ -5530,7 +5537,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-wasm"
-version = "0.2.46"
+version = "0.2.47"
 dependencies = [
  "image",
  "serde",

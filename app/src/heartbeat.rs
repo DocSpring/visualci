@@ -22,6 +22,7 @@ pub enum Heartbeat {
     WebhookRedelivery,
     PlatformAddresses,
     Onboarding,
+    BlobPreviews,
 }
 
 impl Heartbeats {
@@ -42,6 +43,7 @@ impl Heartbeats {
             Heartbeat::WebhookRedelivery => (&self.webhook_redelivery_url, &self.webhook_redelivery_token),
             Heartbeat::PlatformAddresses => (&self.platform_addresses_url, &self.platform_addresses_token),
             Heartbeat::Onboarding => (&self.onboarding_url, &self.onboarding_token),
+            Heartbeat::BlobPreviews => (&self.blob_previews_url, &self.blob_previews_token),
         };
         (url.as_deref(), token.as_deref())
     }

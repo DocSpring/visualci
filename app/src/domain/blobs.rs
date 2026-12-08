@@ -1,5 +1,5 @@
-//! Blob records: what's stored under each SHA-256, whether its bytes have arrived, and an image's size and pixel
-//! fingerprint (cached on first use).
+//! Blob records: what's stored under each SHA-256, whether its bytes have arrived, and an image's size, pixel
+//! fingerprint and preview (its average colour and ThumbHash, sc-10575), cached on first use.
 
 use std::collections::HashMap;
 
@@ -173,18 +173,37 @@ pub async fn put(store: &BlobStore, bytes: Vec<u8>, content_type: &str) -> larav
 /// An image file's pixel fingerprint, width and height.
 pub type ImageInfo = (String, u32, u32);
 
-/// Decode an image and fingerprint its pixels. CPU-bound, so it runs on the blocking pool ([`decode`]): it gets only
-/// the bytes, and calls nothing that needs the app's context (the database, the cache, `laravel::now()`).
-fn decode_image(sha256: &str, bytes: &[u8]) -> Result<ImageInfo, String> {
+/// What decoding an image file gives: its [`ImageInfo`], and what shows before it loads: its average colour
+/// (`#rrggbb`, over white where transparent) and a ThumbHash of it (standard padded base64).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decoded {
+    pub info: ImageInfo,
+    pub color: String,
+    pub thumbhash: String,
+}
+
+/// Decode an image, fingerprint its pixels and take its preview. CPU-bound, so it runs on the blocking pool
+/// ([`decode`]): it gets only the bytes, and calls nothing that needs the app's context (the database, the cache,
+/// `laravel::now()`).
+fn decode_image(sha256: &str, bytes: &[u8]) -> Result<Decoded, String> {
     // Read a row at a time: eight tall screenshots at once (`VISUALCI_FINGERPRINT_CONCURRENCY`) cost a few rows each,
     // not their full size (VISUALCI-PROD-SERVER-6).
+    use base64::Engine as _;
     use visualci_core::image_hash::{describe_error, info};
-    info(bytes).map_err(|e| format!("{sha256}: {}", describe_error(bytes, &e)))
+    let read = info(bytes).map_err(|e| format!("{sha256}: {}", describe_error(bytes, &e)))?;
+    let small = &read.preview;
+    // At most 100 x 100, as ThumbHash's encoder asks (`visualci_core::image_preview`).
+    let hash = thumbhash::rgba_to_thumb_hash(small.width as usize, small.height as usize, &small.rgba);
+    Ok(Decoded {
+        info: (read.fingerprint, read.width, read.height),
+        color: small.hex(),
+        thumbhash: base64::engine::general_purpose::STANDARD.encode(hash),
+    })
 }
 
 /// [`decode_image`] off the async runtime's threads, so a large image (or hundreds of them) never stalls the other
 /// work on the runtime, such as the processing lock's heartbeat.
-async fn decode(sha256: String, bytes: Vec<u8>) -> Result<ImageInfo, String> {
+async fn decode(sha256: String, bytes: Vec<u8>) -> Result<Decoded, String> {
     // The request's slot goes with the work (crate::held_slot).
     let held = crate::held_slot::for_blocking();
     tokio::task::spawn_blocking(move || {
@@ -202,13 +221,13 @@ pub const FINGERPRINT_BUDGET_BYTES: u64 = 128 * 1024 * 1024;
 /// Fingerprint image files, each given with its size: up to `concurrency` downloads (`fetch`) at a time and at most
 /// `budget` bytes of them held (a file larger than that alone), in the calling task, each file decoded on the blocking
 /// pool. A file's share of the budget is taken before it's downloaded and given back once it's decoded. Each file's
-/// fingerprint and size, or why it couldn't be read.
+/// fingerprint, size and preview, or why it couldn't be read.
 pub async fn fingerprint_files<F, Fut>(
     files: Vec<(String, u64)>,
     concurrency: usize,
     budget: u64,
     fetch: F,
-) -> HashMap<String, Result<ImageInfo, String>>
+) -> HashMap<String, Result<Decoded, String>>
 where
     F: Fn(String) -> Fut,
     Fut: Future<Output = laravel::Result<Vec<u8>>>,
@@ -286,28 +305,65 @@ pub async fn image_infos_at(
     concurrency: usize,
 ) -> laravel::Result<HashMap<String, Result<ImageInfo, String>>> {
     let mut infos = HashMap::new();
-    let mut known: HashMap<String, Option<String>> = HashMap::new();
-    let sizes: HashMap<String, u64> =
-        blobs.iter().map(|b| (b.sha256.clone(), u64::try_from(b.size).unwrap_or(0))).collect();
+    let mut unread: Vec<(String, u64, Option<String>)> = Vec::new();
     for blob in blobs {
         match (&blob.pixel_fingerprint, blob.width, blob.height) {
             (Some(fp), Some(w), Some(h)) => {
                 infos.insert(blob.sha256.clone(), Ok((fp.clone(), dimension(w), dimension(h))));
             }
-            _ => {
-                known.insert(blob.sha256.clone(), blob.pixel_fingerprint.clone());
-            }
+            _ => unread.push((blob.sha256, u64::try_from(blob.size).unwrap_or(0), blob.pixel_fingerprint)),
         }
     }
-    if known.is_empty() {
-        return Ok(infos);
+    for (sha, read) in read_files(unread, store, concurrency).await? {
+        infos.insert(sha, read.map(|d| d.info));
     }
-    let files: Vec<(String, u64)> =
-        known.keys().map(|sha| (sha.clone(), sizes.get(sha).copied().unwrap_or(0))).collect();
+    Ok(infos)
+}
+
+/// Each blob's preview where it has none yet (the previews job, `jobs::blob_previews`): its file decoded
+/// ([`read_files`]) and its row given the preview, and its fingerprint and size where they're missing. How many got
+/// one, and how many couldn't be read (marked, so they aren't tried again).
+///
+/// # Errors
+/// On a database error, or the store out of reach.
+pub async fn fill_previews(blobs: Vec<Blob>, store: &BlobStore, concurrency: usize) -> laravel::Result<(usize, usize)> {
+    let unread = blobs
+        .into_iter()
+        .filter(|b| b.thumbhash.is_none())
+        .map(|b| (b.sha256, u64::try_from(b.size).unwrap_or(0), b.pixel_fingerprint))
+        .collect();
+    let read = read_files(unread, store, concurrency).await?;
+    let ok = read.values().filter(|r| r.is_ok()).count();
+    Ok((ok, read.len() - ok))
+}
+
+/// Decode image files ([`fingerprint_files`]), each given with its size and the fingerprint its row already has, and
+/// record what they give in a few statements: a fingerprint already on a row stays (only a missing size is added), and
+/// the preview is added where the row has none. A file that can't be read gets an empty preview, so the previews job
+/// doesn't try it again; its error is its own `Err` in the map.
+///
+/// # Errors
+/// On a database error, or the store out of reach ([`crate::storage::errors::StoreUnavailable`]).
+async fn read_files(
+    files: Vec<(String, u64, Option<String>)>,
+    store: &BlobStore,
+    concurrency: usize,
+) -> laravel::Result<HashMap<String, Result<Decoded, String>>> {
+    if files.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut known: HashMap<String, Option<String>> = HashMap::new();
+    let sized: Vec<(String, u64)> = files
+        .into_iter()
+        .map(|(sha, size, fp)| {
+            known.insert(sha.clone(), fp);
+            (sha, size)
+        })
+        .collect();
     // The store out of reach isn't the file's fault: the first such read ends the call as an outage
     // (`outage::store_unavailable`), so the run is tried again instead of failing the snapshot (7 Dec 2026).
     let outage: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    let computed = fingerprint_files(files, concurrency, FINGERPRINT_BUDGET_BYTES, |sha| {
+    let computed = fingerprint_files(sized, concurrency, FINGERPRINT_BUDGET_BYTES, |sha| {
         let outage = &outage;
         async move {
             let got = store.get(&sha).await;
@@ -323,32 +379,52 @@ pub async fn image_infos_at(
     if let Some(message) = outage.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
         return Err(crate::storage::errors::unavailable(message));
     }
-    let mut rows: Vec<(String, String, i32, i32)> = Vec::new();
-    for (sha, info) in computed {
-        let info = info.map(|(fp, w, h)| (known.get(&sha).cloned().flatten().unwrap_or(fp), w, h));
-        if let Ok((fp, w, h)) = &info {
-            rows.push((
+    let mut out = HashMap::new();
+    let mut rows: Vec<(String, String, i32, i32, String, String)> = Vec::new();
+    let mut unreadable: Vec<String> = Vec::new();
+    for (sha, read) in computed {
+        let read = read.map(|mut d| {
+            if let Some(fp) = known.get(&sha).cloned().flatten() {
+                d.info.0 = fp;
+            }
+            d
+        });
+        match &read {
+            Ok(Decoded { info: (fp, w, h), color, thumbhash }) => rows.push((
                 sha.clone(),
                 fp.clone(),
                 i32::try_from(*w).unwrap_or(i32::MAX),
                 i32::try_from(*h).unwrap_or(i32::MAX),
-            ));
+                color.clone(),
+                thumbhash.clone(),
+            )),
+            Err(e) => {
+                tracing::warn!(blob = %sha, error = %e, "an image file couldn't be fingerprinted");
+                unreadable.push(sha.clone());
+            }
         }
-        if let Err(e) = &info {
-            tracing::warn!(blob = %sha, error = %e, "an image file couldn't be fingerprinted");
-        }
-        infos.insert(sha, info);
+        out.insert(sha, read);
     }
     for chunk in rows.chunks(5_000) {
         db::query!(
             "UPDATE blobs b SET pixel_fingerprint = COALESCE(b.pixel_fingerprint, v.fingerprint), width = v.width, \
-               height = v.height, updated_at = now() \
-             FROM (VALUES {...chunk(0, 1, 2, 3)}) AS v (sha256, fingerprint, width, height) WHERE b.sha256 = v.sha256"
+               height = v.height, color = COALESCE(NULLIF(b.color, ''), v.color), \
+               thumbhash = COALESCE(NULLIF(b.thumbhash, ''), v.thumbhash), updated_at = now() \
+             FROM (VALUES {...chunk(0, 1, 2, 3, 4, 5)}) AS v (sha256, fingerprint, width, height, color, thumbhash) \
+             WHERE b.sha256 = v.sha256"
         )
         .update()
         .await?;
     }
-    Ok(infos)
+    for chunk in unreadable.chunks(10_000) {
+        db::query!(
+            "UPDATE blobs SET color = '', thumbhash = '', updated_at = now() \
+             WHERE sha256 IN ({...chunk}) AND thumbhash IS NULL"
+        )
+        .update()
+        .await?;
+    }
+    Ok(out)
 }
 
 fn dimension(n: i32) -> u32 {

@@ -559,7 +559,7 @@ async fn fingerprinting_downloads_no_more_files_at_once_than_its_concurrency() {
     assert!(started.elapsed() < std::time::Duration::from_secs(2), "took {:?}", started.elapsed());
     assert_eq!(infos.len(), 40);
     for (i, sha) in shas.iter().enumerate() {
-        let (fp, w, h) = infos[sha].clone().expect("an image");
+        let (fp, w, h) = infos[sha].clone().expect("an image").info;
         assert_eq!((fp, w, h), (pixel_fingerprint(&numbered_png(i)), 64, 64));
     }
 }
@@ -693,5 +693,85 @@ async fn a_finished_render_wakes_only_the_processing_builds_that_wait_on_it(_app
     let mut woken: Vec<i64> = jobs.pushed::<ProcessBuild>().iter().map(|j| j.job().build_id).collect();
     woken.sort_unstable();
     assert_eq!(woken, vec![uses.id, redraws.id]);
+    Ok(())
+}
+
+/// A blob's preview, its ThumbHash decoded to the average colour it draws.
+async fn preview_of(bytes: &[u8]) -> laravel::Result<(Option<String>, Option<[u8; 3]>)> {
+    use base64::Engine as _;
+    let blob = Blob::find(visualci_core::sha256_hex(bytes)).await?.expect("the blob");
+    let drawn = blob.thumbhash.as_deref().filter(|h| !h.is_empty()).map(|h| {
+        let hash = base64::engine::general_purpose::STANDARD.decode(h).expect("base64");
+        let (r, g, b, _) = thumbhash::thumb_hash_to_average_rgba(&hash).expect("a ThumbHash");
+        [r, g, b].map(|c| (c * 255.0).round() as u8)
+    });
+    Ok((blob.color, drawn))
+}
+
+/// Forget the previews a build's processing gave its files, and where the previews job has got to, as before
+/// previews existed.
+async fn forget_previews() -> laravel::Result<()> {
+    db::query!("UPDATE blobs SET color = NULL, thumbhash = NULL").update().await?;
+    for key in ["blob-previews:below", "blob-previews:above"] {
+        laravel::cache::forget(key).await?;
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn processing_gives_a_new_image_its_average_colour_and_thumbhash(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let id = create(&app, &token, "c1", "c0").await;
+    register(&app, &token, &id, vec![image_by_sha("home", &png([30, 31, 34]))]).await;
+    assert_eq!(finalize(&app, &token, &id).await["state"], "completed");
+    let (color, drawn) = preview_of(&png([30, 31, 34])).await?;
+    assert_eq!(color.as_deref(), Some("#1e1f22"));
+    let drawn = drawn.expect("a ThumbHash");
+    assert!(drawn.iter().zip([30, 31, 34]).all(|(&d, w)| d.abs_diff(w) <= 3), "the ThumbHash draws {drawn:?}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_previews_job_fills_in_older_images_and_marks_a_file_it_cant_read(app: Application) -> laravel::Result<()> {
+    use app::domain::blob_previews::{BUDGET, run};
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (red, broken) = (png([255, 0, 0]), b"\x89PNG\r\n\x1a\nnot really".to_vec());
+    let id = create(&app, &token, "c1", "c0").await;
+    register(&app, &token, &id, vec![image_by_sha("red", &red), image_by_sha("broken", &broken)]).await;
+    finalize(&app, &token, &id).await;
+    forget_previews().await?;
+
+    let first = run(&store, BUDGET).await?;
+    assert_eq!((first.filled, first.unreadable, first.backfilled, first.behind), (1, 1, true, false));
+    assert_eq!(preview_of(&red).await?.0.as_deref(), Some("#ff0000"));
+    assert_eq!(preview_of(&broken).await?, (Some(String::new()), None), "marked as unreadable");
+    // Nothing left: the unreadable file isn't tried again.
+    let again = run(&store, BUDGET).await?;
+    assert_eq!((again.filled, again.unreadable), (0, 0));
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_previews_job_is_behind_when_an_hour_old_image_is_past_where_it_got_to(
+    app: Application,
+) -> laravel::Result<()> {
+    use app::domain::blob_previews::run;
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let id = create(&app, &token, "c1", "c0").await;
+    register(&app, &token, &id, vec![image_by_sha("home", &png([1, 1, 1]))]).await;
+    finalize(&app, &token, &id).await;
+    // The walk up got as far as the snapshot before this one, which was stored two hours ago.
+    let newest = db::query!("SELECT max(id) FROM snapshots").scalar::<i64>().await?.expect("a snapshot");
+    db::query!("UPDATE snapshots SET created_at = now() - interval '2 hours' WHERE id = {newest}").update().await?;
+    let before = newest - 1;
+    for key in ["blob-previews:below", "blob-previews:above"] {
+        laravel::cache::put(key, before, laravel::time::ToSpan::minutes(5)).await?;
+    }
+    assert!(run(&store, std::time::Duration::ZERO).await?.behind, "no time to catch up");
+    let caught_up = run(&store, app::domain::blob_previews::BUDGET).await?;
+    assert!(!caught_up.behind);
     Ok(())
 }

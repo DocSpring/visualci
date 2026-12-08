@@ -11,6 +11,7 @@ pub mod bundle;
 pub mod config;
 pub mod diff;
 pub mod image_hash;
+pub mod image_preview;
 pub mod manifest;
 mod overlay_png;
 pub mod pdf;

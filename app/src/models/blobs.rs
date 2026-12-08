@@ -14,6 +14,10 @@ pub struct Blob {
     pub pdf_fingerprint: Option<String>,
     pub width: Option<i32>,
     pub height: Option<i32>,
+    /// An image's average colour (`#rrggbb`) and ThumbHash (base64), for what shows before it loads; both empty when
+    /// it couldn't be read (`domain::blobs`).
+    pub color: Option<String>,
+    pub thumbhash: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     /// Marked by retention before it deletes the object; registering the hash again clears it.

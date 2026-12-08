@@ -88,6 +88,8 @@ laravel_cache = { package = "laravel-rust-cache", version = "=0.1.4", default-fe
 # The same axum Laravel Rust runs on, for extractors (auth::Principal)
 axum = "0.8"
 base64 = "0.22"
+# Image placeholders (domain::blobs, sc-10575): the reference encoder, the format the gallery's decoder reads
+thumbhash = "0.1"
 # Bounded concurrent downloads (domain::blobs::fingerprint_files)
 futures-util = "0.3"
 hex = "0.4"
