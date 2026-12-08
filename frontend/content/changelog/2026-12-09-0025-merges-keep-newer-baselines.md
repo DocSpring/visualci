@@ -1,0 +1,1 @@
+A pull request merged without a rebase no longer takes the default branch back to an older version of a snapshot. Its approval counts only when it was made over the version the branch has now. When another merge changed that snapshot in between, the next build compares with the newer version, and a real difference waits for review.

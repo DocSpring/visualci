@@ -68,6 +68,7 @@ mod carries;
 mod merge_commits;
 mod merges;
 mod pr_changeset;
+mod stale_merges;
 
 pub(crate) const RED: [u8; 3] = [255, 0, 0];
 pub(crate) const GREEN: [u8; 3] = [0, 255, 0];

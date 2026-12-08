@@ -280,7 +280,7 @@ async fn page_state(
         let fingerprint = snapshot.source_fingerprint.as_str();
         let approved: Option<i32> = db::query!(
             "SELECT 1 FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id \
-             WHERE bl.project_id = {project_id} AND bl.name = {name} AND bl.platform = {platform} \
+             WHERE bl.project_id = {project_id} AND bl.name = {name} AND bl.platform = {platform} AND bl.approval <> 'merged' \
                AND s.source_fingerprint = {fingerprint} AND bl.build_name = (SELECT name FROM builds WHERE id = {build_id}) \
                AND EXISTS (SELECT 1 FROM builds b JOIN projects pr ON pr.id = b.project_id WHERE b.id = {build_id} \
                  AND ((bl.branch = b.branch AND (b.mode <> 'ci' OR b.pr_number IS NULL OR s.environment <> {own_env})) \
@@ -327,12 +327,15 @@ async fn page_state(
     // reach its base branch only at its merge (`baselines::record_merge`). A pull request's CI build doesn't count its
     // own branch's in its own environment either: the page stays changed, so its check and comment still list what
     // the pull request changes, and the approval carries (`carried_approvals`, "approved earlier on this branch").
+    // Nor does a merged pull request's approval: it counts only as the baseline, where it still stands
+    // (`baselines::merges::standing`), or a pull request branched before another merge would pass its old version.
     let image = head.image.as_str();
     let environment = snapshot.environment.as_str();
     let approved: Option<String> = db::query!(
         "SELECT s.environment FROM baselines bl \
          JOIN snapshots s ON s.id = bl.snapshot_id JOIN snapshot_pages p ON p.snapshot_id = s.id \
          WHERE bl.project_id = {project_id} AND bl.name = {name} AND bl.platform = {platform} AND p.head_image = {image} \
+           AND bl.approval <> 'merged' \
            AND p.head_index = {page_index} \
            AND bl.build_name = (SELECT name FROM builds WHERE id = {build_id}) \
                AND EXISTS (SELECT 1 FROM builds b JOIN projects pr ON pr.id = b.project_id WHERE b.id = {build_id} \
