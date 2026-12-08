@@ -1,14 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
-import {
-  ArrowLeftIcon,
-  CaretDownIcon,
-  CaretLeftIcon,
-  CaretRightIcon,
-  CheckIcon,
-  KeyboardIcon,
-  XIcon,
-} from '@phosphor-icons/react'
+import { ArrowLeftIcon, CaretDownIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, KeyboardIcon, XIcon } from '@phosphor-icons/react'
 import { useBuild } from '../api/build'
 import { usePageAction, useReview, useSnapshot } from '../api/hooks'
 import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
@@ -16,7 +8,7 @@ import { errorMessage } from '../api/client'
 import { CommentButton, CommentHint, CommentsProvider, PageThreads, Pins } from '../components/Comments'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
-import { Button, Help, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { Button, Help, Kbd, Pill, ReviewPill, SnapshotHints, StatePill, type Tone } from '../components/ui'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, percent, plural } from '../lib/format'
@@ -315,6 +307,7 @@ export function SnapshotPage() {
             <div className="review-sub">
               <StatePill state={snapshot.state} />
               <ReviewPill review={snapshot.review} />
+              <SnapshotHints s={snapshot} />
               {snapshot.platform && <span className="mono muted">{snapshot.platform}</span>}
               {!isText && pages.length > 0 && (
                 <span className="muted">

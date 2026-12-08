@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BuildResult, Pill, ReviewPill, StatCounts, StatePill } from '../components/ui'
+import { BuildResult, Pill, ReviewPill, SnapshotHints, StatCounts, StatePill, UNSTABLE, UnstablePill } from '../components/ui'
 import type { BuildSummary, ReviewState, SnapshotState, Stats } from '../api/types'
 import { renderStatic } from './render'
 
@@ -46,6 +46,34 @@ describe('pills', () => {
   it('review states', () => {
     const states: ReviewState[] = ['none', 'pending', 'approved', 'rejected', 'auto_approved']
     expect(renderStatic(<>{states.map((s) => <ReviewPill key={s} review={s} />)}</>)).toMatchSnapshot()
+  })
+})
+
+describe('UnstablePill', () => {
+  it.each(['runs', 'rerun'] as const)('says unstable, with a (?) that explains %s', (how) => {
+    const div = document.createElement('div')
+    div.append(renderStatic(<UnstablePill how={how} />))
+    const html = div.innerHTML
+    expect(html).toContain('unstable')
+    expect(html).toContain('aria-label="What does unstable mean?"')
+    // Never a native title: the explanation is the (?)'s tooltip.
+    expect(html).not.toContain('title=')
+    expect(UNSTABLE[how]).toContain('Check before approving')
+  })
+})
+
+describe('SnapshotHints', () => {
+  const text = (s: Parameters<typeof SnapshotHints>[0]['s']) => {
+    const div = document.createElement('div')
+    div.append(renderStatic(<SnapshotHints s={s} />))
+    return div.textContent ?? ''
+  }
+
+  it('shows unstable in place of flaky?, only on a change', () => {
+    expect(text({ state: 'changed', unstable: 'rerun', flaky: true })).toBe('unstable')
+    expect(text({ state: 'changed', flaky: true })).toBe('flaky?')
+    expect(text({ state: 'unchanged', unstable: 'rerun' })).toBe('')
+    expect(text({ state: 'changed', same_as_build: 4 })).toBe('Same as build #4 (a revert?)')
   })
 })
 

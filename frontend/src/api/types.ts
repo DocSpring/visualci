@@ -457,6 +457,8 @@ export type SnapshotRow = {
   thumbnail_url: string | null
   /** Its content differed on another run of the commit, or flipped back and forth over recent builds: a hint only. */
   flaky: boolean
+  /** It came out differently between runs of this commit: `runs` in the CLI's own runs, `rerun` in another build. */
+  unstable?: 'runs' | 'rerun' | null
   /** A change back to the content this earlier build had: a revert, or a flip the history can't tell from one. */
   same_as_build?: number
 }
@@ -607,6 +609,10 @@ export type SnapshotData = {
     meta: Record<string, unknown>
     /** Text snapshots: the ignore rules applied to both sides, and where each came from. */
     ignore_rules?: AppliedIgnoreRule[] | null
+    /** The build page's hints: see SnapshotRow. */
+    unstable?: 'runs' | 'rerun' | null
+    flaky?: boolean
+    same_as_build?: number
   }
   pages: PageRow[]
   moved_lines: MovedLine[]

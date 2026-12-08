@@ -31,6 +31,9 @@ use crate::storage::BlobStore;
 pub const MARKER: &str = "<!-- visualci:pr-comment -->";
 /// At most this many changed snapshots get images; the rest are counted, with a link to the build.
 pub const MAX_IMAGES: usize = 4;
+/// What an unstable snapshot is, under the table when one is shown.
+pub const UNSTABLE: &str = "Unstable: it came out differently between runs of the same commit, so the change may not \
+                            be the code's. Check it before approving.";
 /// At most this many removed snapshots are named.
 pub const MAX_REMOVED: usize = 20;
 
@@ -59,6 +62,8 @@ pub struct Change {
     /// The shown page draws the same pixels with other text (an invisible OCR layer redone): the row says so, since its
     /// images show no change.
     pub text_only: bool,
+    /// It came out differently between runs of the same commit (`snapshots.unstable`): the change may not be the code's.
+    pub unstable: bool,
 }
 
 /// One suite's newest build for the pull request.
@@ -74,6 +79,8 @@ pub struct Suite {
     pub error: Option<String>,
     pub changes: Vec<Change>,
     pub more_changes: usize,
+    /// How many of those not shown are unstable, so the row counting them says so.
+    pub more_unstable: usize,
     pub removed: Vec<String>,
     pub more_removed: usize,
     /// "This PR vs base", across all the pull request's builds of the suite.
@@ -148,9 +155,15 @@ pub fn render(suites: &[Suite], request: &str) -> String {
                 out.push(change_row(c));
             }
             if s.more_changes > 0 {
-                out.push(format!("| and {} more in [the build]({}) | | |", s.more_changes, s.url));
+                let unstable =
+                    if s.more_unstable > 0 { format!(" ({} unstable)", s.more_unstable) } else { String::new() };
+                out.push(format!("| and {} more{unstable} in [the build]({}) | | |", s.more_changes, s.url));
             }
             out.push(String::new());
+            if s.more_unstable > 0 || s.changes.iter().any(|c| c.unstable) {
+                out.push(format!("<sub>{UNSTABLE}</sub>"));
+                out.push(String::new());
+            }
         }
         if !s.removed.is_empty() {
             let mut names: Vec<String> = s.removed.iter().map(|n| format!("`{n}`")).collect();
@@ -173,7 +186,8 @@ fn change_row(c: &Change) -> String {
         1 => ", 1 masked area not compared".to_string(),
         n => format!(", {n} masked areas not compared"),
     };
-    let mut name = format!("`{}` ({}{masked})", c.name.replace('|', "\\|"), c.state);
+    let unstable = if c.unstable { ", unstable" } else { "" };
+    let mut name = format!("`{}` ({}{unstable}{masked})", c.name.replace('|', "\\|"), c.state);
     if c.kind == "text" {
         return format!("| {name} | text, see the build | – |");
     }
@@ -282,7 +296,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
         let mut changed: Vec<_> =
             list.iter().filter(|s| matches!(s.state.as_str(), "changed" | "added" | "failed")).collect();
         // Screenshots and PDFs first: they're what the images in the comment are for
-        changed.sort_by_key(|s| (s.kind == "text", s.state != "changed", s.name.clone()));
+        changed.sort_by_key(|s| (s.kind == "text", s.unstable.is_none(), s.state != "changed", s.name.clone()));
         let mut shown = Vec::new();
         for s in changed.iter().take(MAX_IMAGES) {
             let snapshot_id = s.id;
@@ -314,6 +328,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                 rows: page_images.rows,
                 masked,
                 text_only: s.kind != "text" && page.is_some_and(|p| p.state == "changed" && p.diff_id.is_none()),
+                unstable: s.unstable.is_some(),
             });
         }
         let removed: Vec<String> = list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect();
@@ -327,6 +342,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
             stats: stats(&build),
             error: build.error.clone(),
             more_changes: changed.len().saturating_sub(MAX_IMAGES),
+            more_unstable: changed.iter().skip(MAX_IMAGES).filter(|s| s.unstable.is_some()).count(),
             changes: shown,
             more_removed: removed.len().saturating_sub(MAX_REMOVED),
             removed: removed.into_iter().take(MAX_REMOVED).collect(),

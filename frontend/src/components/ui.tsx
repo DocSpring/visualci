@@ -19,6 +19,48 @@ export function Pill({ tone = 'neutral', children, hint }: { tone?: Tone; childr
   return hint ? <Hint content={hint}>{pill}</Hint> : pill
 }
 
+/** What an unstable snapshot's (?) says, by how it was found (`snapshots.unstable`). */
+export const UNSTABLE = {
+  runs: "It differed between this build's own test runs (visualci test --runs), so the change may be the test's, not the code's. Check before approving.",
+  rerun: "Another build of this commit came out differently: maybe a clock, an animation or a font, not the code. Check before approving.",
+} as const
+
+/** A snapshot that came out differently between runs of its commit: the word, and a (?) saying what it means. */
+export function UnstablePill({ how }: { how: keyof typeof UNSTABLE }) {
+  return (
+    <span className="pill" data-tone="neutral">
+      unstable
+      <Help label="What does unstable mean?">{UNSTABLE[how]}</Help>
+    </span>
+  )
+}
+
+/**
+ * The hints beside a snapshot's state, on the build page and the snapshot page: unstable (it differed between runs of
+ * its commit), else flaky? (it flipped back and forth over recent builds), and "Same as build #N" (a revert?).
+ */
+export function SnapshotHints({ s }: { s: { state: SnapshotState; unstable?: keyof typeof UNSTABLE | null; flaky?: boolean; same_as_build?: number } }) {
+  return (
+    <>
+      {s.unstable && s.state !== 'unchanged' && s.state !== 'ignored' ? (
+        <UnstablePill how={s.unstable} />
+      ) : s.flaky && (
+        <Pill
+          tone="neutral"
+          hint="It flipped back and forth over this branch's recent builds: maybe the time, an animation or a font, not a real change. Check before approving."
+        >
+          flaky?
+        </Pill>
+      )}
+      {s.same_as_build != null && (
+        <Pill tone="neutral" hint="Its content matches this earlier build: a revert, a flip whose baseline changed, or a branch behind the default branch. Was undoing that intended?">
+          Same as build #{s.same_as_build} (a revert?)
+        </Pill>
+      )}
+    </>
+  )
+}
+
 const snapshotTone: Record<SnapshotState, Tone> = {
   changed: 'changed',
   added: 'added',
