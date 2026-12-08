@@ -26,6 +26,7 @@ use crate::storage::BlobStore;
 
 mod lifecycle;
 mod lock;
+mod merges;
 
 pub use lifecycle::{
     ABORT_MESSAGE_MAX, ABORTED, GIVE_UP_AFTER_HOURS, LOCAL_FINISH_AFTER_MINUTES, LOCAL_IDLE, LOCAL_IDLE_DAYS,
@@ -34,6 +35,8 @@ pub use lifecycle::{
 };
 use lock::{AGAIN_MINUTES, again_key};
 pub use lock::{GaveUp, HOLD_SECONDS, Hold, JOB_WAIT_SECONDS, RUNS, exclusive, exclusive_with, give_up, lock};
+pub use merges::MERGE_WAIT_MINUTES;
+use merges::{FromMerges, approve_merged, from_merges, wake_merge_builds};
 
 /// A local run the expiry finished keeps saying so.
 pub const LOCAL_FINISHED: &str = "Local run, finished without `visualci build finalize`: nothing new arrived for an \
@@ -397,218 +400,6 @@ async fn redraw_as(settings: &BuildSettings<'_>, key: &str, made_by: i64, base: 
 }
 
 type Key = (String, String);
-
-/// What a subset CI build at a merge commit takes from the pull requests merged there instead of carrying its
-/// baselines forward ([`from_merges`]).
-#[derive(Default)]
-struct FromMerges {
-    /// The snapshots they changed or added without a review: carried in place of the baseline, compared with it.
-    carried: HashMap<Key, Snapshot>,
-    /// The baselines they removed without a review.
-    removed: HashSet<Key>,
-    /// Document bases drawn the way the pull request's render was ([`redraw_like`]).
-    bases: HashMap<Key, Snapshot>,
-    /// The pull request build each of those came from: the one that sent that version.
-    from: HashMap<Key, i64>,
-    /// Those builds, in the order they were first used.
-    builds: Vec<Build>,
-    warnings: Vec<String>,
-    /// A pull request's build at its head commit is still running: the build waits for it ([`MERGE_WAIT_MINUTES`]).
-    waiting: bool,
-    /// It waited that long in vain and took an earlier build's versions: it waits for a review whatever they are.
-    hold: bool,
-    /// Every snapshot a merged pull request's build said something about (changed, removed, unchanged, approved or
-    /// failed): there the pull request's head stands, and the branch's own unreviewed version of it doesn't carry
-    /// (`reruns::unreviewed_carry`).
-    touched: HashSet<Key>,
-}
-
-/// How long a CI build at a merge commit waits for a merged pull request's build at its head commit to finish before
-/// it takes the pull request's newest finished build instead (and waits for a review). Well within
-/// [`GIVE_UP_AFTER_HOURS`]; while it waits, the sweep runs it again every few minutes ([`RESTART_AFTER_MINUTES`]),
-/// and the head build's finishing runs it at once ([`wake_merge_builds`]).
-pub const MERGE_WAIT_MINUTES: i32 = 60;
-
-/// The CI builds at merge commits that wait for this build, a merged pull request's build at its head commit
-/// ([`from_merges`]): run them again now it has finished.
-async fn wake_merge_builds(build_id: i64) -> laravel::Result<()> {
-    let waiting: Vec<i64> = db::query!(
-        "SELECT w.id FROM builds b \
-         JOIN merges m ON m.project_id = b.project_id AND m.head_branch = b.branch AND m.head_sha = b.commit_sha \
-         JOIN builds w ON w.project_id = m.project_id AND w.branch = m.base_branch AND w.commit_sha = m.merge_commit \
-           AND w.mode = 'ci' AND w.name = b.name AND w.environment = b.environment AND w.state = 'processing' \
-         WHERE b.id = {build_id} AND b.mode = 'ci'"
-    )
-    .select_as()
-    .await?;
-    for id in waiting {
-        Box::pin(crate::jobs::process_build::ProcessBuild { build_id: id }.dispatch().into_future()).await?;
-    }
-    Ok(())
-}
-
-/// A version a merged pull request approved after its merge was recorded (so `record_merge` didn't copy it), carried
-/// as a change at the merge commit, is approved here too: its pull request approved that exact content, so it needs no
-/// second review. The approval is recorded under the pull request's review (who approved it, and when).
-async fn approve_merged(build: &Build, merge: &FromMerges) -> laravel::Result<()> {
-    let id = build.id;
-    for ((name, platform), theirs) in &merge.carried {
-        if theirs.review.as_deref() != Some("approved") {
-            continue;
-        }
-        let (name, platform) = (name.as_str(), platform.as_str());
-        let row = Snapshot::query()
-            .filter(Snapshot::build_id.eq(id) & Snapshot::name.eq(name) & Snapshot::platform.eq(platform))
-            .first()
-            .await?;
-        let Some(mut row) = row.filter(|r| is_change(r) && r.review.as_deref() != Some("approved")) else { continue };
-        let theirs_id = theirs.id;
-        let by = db::query!(
-            "SELECT approved_by, review_id FROM baselines WHERE snapshot_id = {theirs_id} ORDER BY id DESC LIMIT 1"
-        )
-        .select()
-        .await?;
-        let (approved_by, review_id): (Option<i64>, Option<i64>) = match by.first() {
-            Some(r) => (r.try_get("approved_by")?, r.try_get("review_id")?),
-            None => (None, None),
-        };
-        // Only while its approver may still approve here, as for a carried approval
-        let project = crate::models::Project::find_or_fail(build.project_id).await?;
-        if !super::approvers::still_approves(&project, approved_by, review_id).await? {
-            continue;
-        }
-        baselines::record(build, &[&row], approved_by, review_id, "merged").await?;
-        let review = Some("approved".to_string());
-        update!(row { review }).await?;
-    }
-    Ok(())
-}
-
-/// A pull request's version of a snapshot holds what the baseline does: the same fingerprint and settings. A document's
-/// render may differ (another renderer drew it); its fingerprint says whether the document did.
-fn same_as_base(theirs: &Snapshot, base: &Snapshot) -> bool {
-    let mut theirs = theirs.clone();
-    theirs.render_id = base.render_id;
-    groups::same_content(&theirs, base)
-}
-
-fn display_key(key: &Key) -> String {
-    if key.1.is_empty() { key.0.clone() } else { format!("{} ({})", key.0, key.1) }
-}
-
-/// At a merge commit, a subset CI build's snapshots that CI skipped are the merged pull requests': their jobs ran on
-/// their branches (CI skips them here, their inputs unchanged since). What a pull request itself changed, added or
-/// removed there without a review comes from its builds up to its head commit (`baselines::merged_snapshots`), to be
-/// compared with this branch's baseline and wait for a review here, instead of the old baseline silently standing
-/// (DocSpring PR #1326, builds 147 and 159). Only snapshots carried because CI skipped them: never one the build sent,
-/// nor one in a group or manifest the client matched with the baseline, which shows the merge commit holds the
-/// baseline. With several pull requests merged at one commit, each counts for its own; where two disagree, the newest
-/// merge's version stands and the build says so.
-async fn from_merges(
-    build: &Build,
-    carry: &groups::Carry,
-    sent: &HashSet<Key>,
-    base_snapshots: &HashMap<Key, Snapshot>,
-) -> laravel::Result<FromMerges> {
-    let mut out = FromMerges::default();
-    if !build.subset {
-        return Ok(out);
-    }
-    let mut failed: Vec<String> = Vec::new();
-    for pr in baselines::merged_prs(build).await? {
-        if let Some(unfinished) = &pr.unfinished {
-            let (id, minutes) = (build.id, MERGE_WAIT_MINUTES);
-            let still_waiting: Option<bool> = db::query!(
-                "SELECT COALESCE(finalized_at, created_at) > now() - make_interval(mins => {minutes}) FROM builds \
-                 WHERE id = {id}"
-            )
-            .scalar()
-            .await?;
-            if still_waiting.unwrap_or(false) {
-                out.waiting = true;
-                return Ok(out);
-            }
-            let used = pr.build.as_ref().map_or_else(
-                || "none of its builds".to_string(),
-                |b| format!("build #{}, of an earlier commit", b.number),
-            );
-            out.warnings.push(format!(
-                "Build #{} of {}, at the pull request's last commit, hadn't finished {MERGE_WAIT_MINUTES} minutes \
-                 after this build, so what the pull request merged at this commit is taken from {used}, and this \
-                 build waits for a review.",
-                unfinished.number, pr.head_branch
-            ));
-            out.hold = true;
-        }
-        if pr.build.is_none() {
-            continue;
-        }
-        let mut theirs: Vec<(Key, Snapshot)> = baselines::merged_snapshots(build, &pr).await?.into_iter().collect();
-        theirs.sort_by(|a, b| a.0.cmp(&b.0));
-        for (key, theirs) in theirs {
-            // An approved version is carried too: one `record_merge` copied is the baseline already (same as base,
-            // below), and one approved after the merge is approved here as well (`approve_merged`).
-            if sent.contains(&key) || carry.covers(&key.0) {
-                continue;
-            }
-            out.touched.insert(key.clone());
-            // The build that sent this version (or compared it), which the build's warnings name.
-            let source = match out.builds.iter().find(|b| b.id == theirs.build_id) {
-                Some(b) => b.clone(),
-                None => {
-                    let b = Build::find_or_fail(theirs.build_id).await?;
-                    out.builds.push(b.clone());
-                    b
-                }
-            };
-            let base = base_snapshots.get(&key);
-            let removal = match theirs.state.as_str() {
-                "changed" | "added" if !base.is_some_and(|b| same_as_base(&theirs, b)) => false,
-                "removed" if base.is_some() => true,
-                "failed" => {
-                    failed.push(format!("{} (build #{} of {})", display_key(&key), source.number, source.branch));
-                    continue;
-                }
-                _ => continue,
-            };
-            if let Some(other) = out.from.get(&key).and_then(|id| out.builds.iter().find(|b| b.id == *id)) {
-                let agree = if removal {
-                    out.removed.contains(&key)
-                } else {
-                    out.carried.get(&key).is_some_and(|o| same_as_base(&theirs, o))
-                };
-                if !agree {
-                    out.warnings.push(format!(
-                        "{} differs between build #{} of {} and build #{} of {}, pull requests both merged at this \
-                         commit: this build takes #{}'s, from the later merge.",
-                        display_key(&key),
-                        other.number,
-                        other.branch,
-                        source.number,
-                        source.branch,
-                        other.number
-                    ));
-                }
-                continue;
-            }
-            out.from.insert(key.clone(), source.id);
-            if removal {
-                out.removed.insert(key);
-            } else {
-                out.carried.insert(key, theirs);
-            }
-        }
-    }
-    if !failed.is_empty() {
-        out.warnings.push(format!(
-            "{} failed in the pull request merged at this commit, so {} this branch's baseline here: {}.",
-            if failed.len() == 1 { "One snapshot" } else { "Some snapshots" },
-            if failed.len() == 1 { "it keeps" } else { "they keep" },
-            failed.join(", ")
-        ));
-    }
-    Ok(out)
-}
 
 /// Record which approval row a snapshot was compared with (for "approved locally by …").
 async fn set_baseline_id(snapshot: &mut Snapshot, row: Option<i64>) -> laravel::Result<()> {
