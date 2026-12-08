@@ -5,30 +5,26 @@ import {
   ArrowBendDownRightIcon,
   CheckIcon,
   DownloadSimpleIcon,
-  FileTextIcon,
-  GearSixIcon,
   GitBranchIcon,
   GitCommitIcon,
   GitPullRequestIcon,
-  ImageIcon,
-  TextAaIcon,
   XIcon,
 } from '@phosphor-icons/react'
 import { useBuild } from '../api/build'
 import { type Download, useDownload, useProject, useReview } from '../api/hooks'
-import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
+import type { BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { QueryState } from '../components/QueryState'
-import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
-import { Ago, BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, SnapshotHints, StatePill, type Tone } from '../components/ui'
+import { useExpiredRefetch } from '../components/PresignedImg'
+import { Ago, BuildResult, Button, CodeBlock, Help, Pill, type Tone } from '../components/ui'
 import { toastFailed } from '../components/Toast'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, plural, shortSha } from '../lib/format'
-import { usePersistentState } from '../lib/theme'
-import { byStructure, isEncrypted } from '../components/RenderWarning'
-import { EncryptedThumb, KeptGroup, TextThumb, ThumbGrid, keptGroups } from '../components/Thumbs'
+import { KeptGroup, ThumbGrid, keptGroups } from '../components/Thumbs'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { GroupsNotice } from '../components/GroupsNotice'
 import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
+import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
+import { environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -40,35 +36,6 @@ const groups: { state: SnapshotState; title: string; tone: Tone }[] = [
   { state: 'pending', title: 'Processing', tone: 'info' },
   { state: 'ignored', title: 'Ignored', tone: 'neutral' },
 ]
-
-export const reviewable = (_b: { mode: string }, s: { state: SnapshotState }) =>
-  s.state === 'changed' || s.state === 'added' || s.state === 'removed'
-
-/** How the build lists its snapshots within a state: the largest change first (as the server sends them), or by name.
- * Shared with the snapshot page, so j and k move in the same order. */
-export const REVIEW_ORDERS = ['change', 'name'] as const
-export type ReviewOrder = (typeof REVIEW_ORDERS)[number]
-export const useReviewOrder = () => usePersistentState<ReviewOrder>('vci-review-order', 'change', REVIEW_ORDERS)
-
-export function compareForReview(order: ReviewOrder) {
-  return (a: SnapshotRow, b: SnapshotRow) => {
-    const byName = a.name.localeCompare(b.name) || a.platform.localeCompare(b.platform)
-    if (order === 'name') return byName
-    const fa = a.change?.fraction ?? 0
-    const fb = b.change?.fraction ?? 0
-    return fb - fa || (b.change?.amount ?? 0) - (a.change?.amount ?? 0) || byName
-  }
-}
-
-/** "Approved in PR #123" (or "on branch-name"), and by whom: the same new version was approved there already. */
-export function approvedElsewhereLabel(e: ApprovedElsewhere) {
-  const where = e.pr_number != null ? `in PR #${e.pr_number}` : `on ${e.branch}`
-  return `Approved ${where}${e.approved_by ? ` by ${e.approved_by}` : ''}`
-}
-
-/** "local-mac" → "Mac", "local-linux" → "Linux", "ci" → "CI". */
-export const environmentLabel = (env: string) =>
-  env === 'ci' ? 'CI' : env === 'local-mac' ? 'Mac' : env === 'local-linux' ? 'Linux' : env
 
 export function BuildPage() {
   const { org, project, number } = route.useParams()
@@ -417,147 +384,6 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
         </details>
       )}
     </div>
-  )
-}
-
-const kindIcon = { document: FileTextIcon, image: ImageIcon, text: TextAaIcon }
-
-/** The build's "visualci.yml" item: its settings could hide changes, so it's reviewed like one. */
-const isConfigItem = (s: Pick<SnapshotRow, 'platform'>) => s.platform === 'visualci'
-
-export const formatLabel = { json: 'JSON', html: 'HTML', text: 'text' } as const
-
-function SnapshotItem({
-  org,
-  project,
-  build,
-  s,
-  onExpired,
-  review,
-  send,
-  canReview,
-}: {
-  org: string
-  project: string
-  build: BuildDetail
-  s: SnapshotRow
-  onExpired: () => void
-  review: ReturnType<typeof useReview>
-  send: (v: { action: 'approve' | 'reject'; snapshot_ids?: string[] }) => void
-  canReview: boolean
-}) {
-  const KindIcon = kindIcon[s.kind] ?? FileTextIcon
-  const busy = review.isPending && review.variables?.snapshot_ids?.[0] === s.id
-  return (
-    <li className="snap-item" data-review={s.review ?? undefined}>
-      <Link
-        to="/$org/$project/builds/$number/snapshots/$id"
-        params={{ org, project, number: build.follows?.build ?? build.number, id: s.id }}
-        className="snap-link"
-      >
-        {isConfigItem(s) ? (
-          <span className="thumb thumb-text thumb-lg" aria-hidden>
-            <GearSixIcon size={22} />
-          </span>
-        ) : s.kind === 'text' ? (
-          <TextThumb s={s} large />
-        ) : isEncrypted(s.warning) ? (
-          <EncryptedThumb large />
-        ) : (
-          <span className="thumb thumb-lg">
-            {s.thumbnail_url && <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />}
-          </span>
-        )}
-        <span className="snap-body">
-          <span className="snap-name mono">{s.name}</span>
-          {s.matched_environment && (
-            <span className="snap-sub muted">matched {environmentLabel(s.matched_environment)}</span>
-          )}
-          {s.baseline_note && <span className="snap-sub muted">Baseline {s.baseline_note}</span>}
-          {s.on_main_unreviewed && <span className="snap-sub muted">Already on {build.inherited?.branch ?? 'main'}, unreviewed</span>}
-          {s.matches && (
-            <span className="snap-sub snap-elsewhere">
-              <CheckIcon size={13} weight="bold" aria-hidden /> {s.matches.label[0].toUpperCase() + s.matches.label.slice(1)}
-            </span>
-          )}
-          {s.approved_elsewhere && (
-            <span className="snap-sub snap-elsewhere">
-              <CheckIcon size={13} weight="bold" aria-hidden /> {approvedElsewhereLabel(s.approved_elsewhere)}
-            </span>
-          )}
-          <span className="snap-sub muted">
-            {isConfigItem(s) ? (
-              <>
-                <GearSixIcon size={13} aria-hidden /> Config change
-              </>
-            ) : (
-              <>
-                <KindIcon size={13} aria-hidden /> {s.kind === 'text' ? formatLabel[s.format ?? 'text'] : s.kind}
-                {s.platform && <span className="mono"> {s.platform}</span>}
-              </>
-            )}
-            {s.kind === 'document' && (
-              <span>
-                {' '}
-                {isEncrypted(s.warning)
-                  ? `encrypted, compared by its ${byStructure(s.warning) ? 'structure' : 'file'}`
-                  : s.state === 'changed' && s.base_pages && s.base_pages !== s.pages
-                  ? `${s.base_pages} → ${plural(s.pages, 'page')}, ${s.changed_pages} changed`
-                  : s.state === 'changed'
-                    ? `${s.changed_pages} of ${plural(s.pages, 'page')} changed`
-                    : plural(s.pages, 'page')}
-              </span>
-            )}
-          </span>
-          {s.kind === 'text' && s.state === 'changed' && (s.lines_added || s.lines_removed) ? (
-            <span className="snap-lines mono">
-              {s.lines_added ? <span className="td-add">+{s.lines_added}</span> : null}
-              {s.lines_removed ? <span className="td-del">−{s.lines_removed}</span> : null}
-              <span className="muted">lines</span>
-            </span>
-          ) : null}
-          {s.error && <span className="snap-error">{s.error}</span>}
-        </span>
-      </Link>
-      <span className="snap-side">
-        {s.warning && (
-          <Pill tone="neutral" hint={s.warning}>
-            {isEncrypted(s.warning) ? 'encrypted' : 'drawn with a warning'}
-          </Pill>
-        )}
-        <SnapshotHints s={s} />
-        <StatePill state={s.state} />
-        <ReviewPill review={s.review} />
-        {canReview && reviewable(build, s) && (
-          <span className="snap-review">
-            <Tooltip content="Approve: this change is intended, and its new image becomes the baseline.">
-            <button
-              type="button"
-              className="icon-btn icon-btn-approve"
-              aria-pressed={s.review === 'approved'}
-              aria-label={`Approve ${s.name}`}
-              disabled={busy}
-              onClick={() => send({ action: 'approve', snapshot_ids: [s.id] })}
-            >
-              <CheckIcon size={16} weight="bold" />
-            </button>
-            </Tooltip>
-            <Tooltip content="Reject: this change is a mistake, and the build fails its check.">
-            <button
-              type="button"
-              className="icon-btn icon-btn-reject"
-              aria-pressed={s.review === 'rejected'}
-              aria-label={`Reject ${s.name}`}
-              disabled={busy}
-              onClick={() => send({ action: 'reject', snapshot_ids: [s.id] })}
-            >
-              <XIcon size={16} weight="bold" />
-            </button>
-            </Tooltip>
-          </span>
-        )}
-      </span>
-    </li>
   )
 }
 

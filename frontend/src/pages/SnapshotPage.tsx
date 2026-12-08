@@ -15,7 +15,7 @@ import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { ShortcutHelp } from '../components/ShortcutHelp'
-import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
+import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from '../lib/review'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { HIGHLIGHTS, type Highlight } from '../components/Regions'
 import { RenderWarning } from '../components/RenderWarning'
