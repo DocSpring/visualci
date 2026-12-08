@@ -62,6 +62,8 @@ Every review is recorded on the build, with the user and the app that made it. A
 
 Pages that legitimately render two ways can be accepted as a variant with `review_page` and `variant`. A change that should never count again can be ignored with `review_page` and `ignore`.
 
+Agents that share one token (one CI token, or one personal token for many sessions) can each pass their own name as `agent` to `review`, `review_page`, `post_comment` and `resolve_comment`. The build page then reads "visualci ci for Ada" instead of the token's name, so people can tell the agents apart.
+
 ## Set up the repository for agents
 
 An agent follows a review loop only if the repository tells it to, and a pending check holds up a merge only if the

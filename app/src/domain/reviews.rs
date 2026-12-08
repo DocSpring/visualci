@@ -408,10 +408,11 @@ pub async fn page_action(
 
 #[cfg(test)]
 mod tests {
-    use super::by;
+    use super::{agent_name, by};
 
     #[test]
     fn says_who_and_through_what() {
+        let by = |s, c, a, t, p| by(s, c, a, t, p, false);
         assert_eq!(by("web", None, None, None, Some("Ada")), "Ada");
         assert_eq!(by("oauth", Some("Claude Code"), Some("claude-code 2.1"), None, Some("Ada")), "Claude Code for Ada");
         let named = by("personal_token", None, Some("rmcp 3.12.0"), Some("Claude Code on the laptop"), Some("Ada"));
@@ -420,5 +421,27 @@ mod tests {
         assert_eq!(by("personal_token", None, None, None, Some("Ada")), "an agent for Ada");
         assert_eq!(by("project_token", None, None, Some("GitHub Actions"), None), "a project token (GitHub Actions)");
         assert_eq!(by("project_token", None, Some("claude-code 2.1"), Some("CI"), None), "a project token (CI)");
+    }
+
+    /// An agent that named itself (sc-10641) leads, ahead of the token's name and the OAuth app's.
+    #[test]
+    fn a_named_agent_comes_first() {
+        let named = |s, c, a, t, p| by(s, c, a, t, p, true);
+        assert_eq!(
+            named("personal_token", None, Some("visualci ci"), Some("laptop"), Some("Ada")),
+            "visualci ci for Ada"
+        );
+        assert_eq!(named("oauth", Some("Claude Code"), Some("worker 3"), None, Some("Ada")), "worker 3 for Ada");
+        let ci = named("project_token", None, Some("visualci ci"), Some("CI"), None);
+        assert_eq!(ci, "visualci ci with a project token (CI)");
+        assert_eq!(named("web", None, Some("visualci ci"), None, Some("Ada")), "Ada", "the web app is the person");
+    }
+
+    #[test]
+    fn an_agents_name_is_cleaned_up() {
+        assert_eq!(agent_name(Some("  visualci\u{7}  ci\n")).as_deref(), Some("visualci ci"));
+        assert_eq!(agent_name(Some(&"x".repeat(300))).map(|n| n.chars().count()), Some(100));
+        assert_eq!(agent_name(Some("\n\t\u{1b}")), None);
+        assert_eq!(agent_name(None), None);
     }
 }

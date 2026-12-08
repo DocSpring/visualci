@@ -300,9 +300,10 @@ pub async fn page_action(
             if !pages.get(&snapshot.id).is_some_and(|p| p.iter().any(|p| p.position == position)) {
                 return Err(UiError::not_found());
             }
-            let build = domain::reviews::page_action(snapshot, build, project.id, position, &action, Some(user.id), None)
-                .await?
-                .map_err(UiError::bad_request)?;
+            let build =
+                domain::reviews::page_action(snapshot, build, project.id, position, &action, Some(user.id), None)
+                    .await?
+                    .map_err(UiError::bad_request)?;
             crate::events::BuildChanged { build_id: build.id }.dispatch().await?;
             Ok(build_summary(&build, true))
         }

@@ -517,22 +517,10 @@ async fn config_review(build_id: i64) -> laravel::Result<Option<String>> {
 }
 
 /// Agents sharing one token name themselves (sc-10641): `agent` on `post_comment`, `resolve_comment` and `review` is
-/// cleaned up (control characters and runs of whitespace gone, 100 characters at most), recorded, and leads wherever the
-/// review shows ("visualci ci for VisualCI demo"), with the token's name still in its detail.
+/// cleaned up, recorded, and leads wherever the review shows ("visualci ci for VisualCI demo"), with the token's name
+/// still in its detail. (`by` and `agent_name` themselves: domain::reviews's tests.)
 #[laravel::test]
 async fn agents_sharing_one_token_name_themselves(app: Application) -> laravel::Result<()> {
-    use app::domain::reviews::{agent_name, by};
-    assert_eq!(agent_name(Some("  visualci\u{7}  ci\n")).as_deref(), Some("visualci ci"));
-    assert_eq!(agent_name(Some(&"x".repeat(300))).map(|n| n.chars().count()), Some(100));
-    assert_eq!(agent_name(Some("\n\t\u{1b}")), None);
-    assert_eq!(by("personal_token", None, Some("rmcp 3.12.0"), Some("laptop"), Some("Ada"), false), "laptop for Ada");
-    assert_eq!(by("personal_token", None, Some("visualci ci"), Some("laptop"), Some("Ada"), true), "visualci ci for Ada");
-    assert_eq!(by("oauth", Some("Claude Code"), Some("worker 3"), None, Some("Ada"), true), "worker 3 for Ada");
-    assert_eq!(
-        by("project_token", None, Some("visualci ci"), Some("CI"), None, true),
-        "visualci ci with a project token (CI)"
-    );
-
     let w = world().await?;
     let token = personal_token(&w.owner).await?;
     let (build, project) = (w.pending.number.to_string(), "visualci/demo");

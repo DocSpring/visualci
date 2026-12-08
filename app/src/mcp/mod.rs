@@ -323,15 +323,25 @@ impl VisualCi {
                 ..
             }) => {
                 let client = parts.and_then(|p| p.extensions.get::<client_name::ClientName>()).map(|c| c.0.clone());
-                domain::reviews::Via { source: "oauth", client: client.or(Some(client_id)), agent, token: None }
+                domain::reviews::Via {
+                    source: "oauth",
+                    client: client.or(Some(client_id)),
+                    agent,
+                    token: None,
+                    named: false,
+                }
             }
             Some(Principal::User { via: crate::auth::Via::Token { name, .. }, .. }) => {
-                domain::reviews::Via { source: "personal_token", client: None, agent, token: Some(name) }
+                domain::reviews::Via { source: "personal_token", client: None, agent, token: Some(name), named: false }
             }
-            Some(Principal::Project { token_name, .. }) => {
-                domain::reviews::Via { source: "project_token", client: None, agent, token: Some(token_name) }
-            }
-            _ => domain::reviews::Via { source: "personal_token", client: None, agent, token: None },
+            Some(Principal::Project { token_name, .. }) => domain::reviews::Via {
+                source: "project_token",
+                client: None,
+                agent,
+                token: Some(token_name),
+                named: false,
+            },
+            _ => domain::reviews::Via { source: "personal_token", client: None, agent, token: None, named: false },
         }
     }
 
