@@ -29,7 +29,9 @@
 //!
 //! The build's "visualci.yml" item (its settings against its base's) carries the same way, though it keeps no baseline:
 //! when an earlier build on the branch approved exactly these settings against exactly the same base settings, and
-//! every build since kept them (`carry_config`, sc-10997). The check names who approved it.
+//! every build since kept them (`carry_config`, sc-10997). It's stricter than a snapshot's: a build in between that
+//! rejected them blocks it whenever that review was made, and so does a rejection made after the approval in any build of
+//! the branch. The check names who approved it, until someone reviews the item in this build by hand.
 
 use std::collections::BTreeMap;
 
@@ -210,7 +212,9 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
         "SELECT o.number, u.name AS approver, r.source, r.client_name, r.agent, r.token_name \
          FROM snapshots s JOIN reviews r ON r.id = (s.meta->>'carried_review_id')::bigint \
          LEFT JOIN builds o ON o.id = r.build_id LEFT JOIN users u ON u.id = r.user_id \
-         WHERE s.build_id = {build_id} AND s.platform = 'visualci' AND s.review = 'approved'"
+         WHERE s.build_id = {build_id} AND s.platform = 'visualci' AND s.review = 'approved' \
+           AND NOT EXISTS (SELECT 1 FROM reviews r2 WHERE r2.build_id = s.build_id \
+             AND r2.snapshot_ids @> jsonb_build_array(s.id))"
     )
     .select()
     .await?;

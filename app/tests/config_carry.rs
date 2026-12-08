@@ -62,6 +62,10 @@ async fn a_branchs_approved_visualci_yml_carries_to_its_next_build_with_the_same
     assert_ne!(two.review_state, "pending", "nothing left to review");
     let check = app::domain::carried_approvals::summary(two.id).await?.unwrap_or_default();
     assert!(check.contains("visualci.yml approved earlier on this branch by"), "the check says so: {check}");
+    // Reviewed again by hand in this build: the check stops naming the earlier approver
+    approve_config(&two).await?;
+    let check = app::domain::carried_approvals::summary(two.id).await?.unwrap_or_default();
+    assert!(!check.contains("visualci.yml approved earlier"), "this build's own review counts: {check}");
 
     // Other settings wait for review; once those are approved, going back to the first waits too
     let three = run_on(&app, &token, feature, "f3", rule("b*"), &[("a.png", RED)]).await;
