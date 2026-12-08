@@ -27,10 +27,10 @@ describe('Tooltip', () => {
   it('opens on keyboard focus at once, describes its control, and closes on blur', () => {
     render(
       <Tooltip content="Count this image as correct too.">
-        <button type="button">Accept as variant</button>
+        <button type="button">Also accept this</button>
       </Tooltip>,
     )
-    const button = screen.getByRole('button', { name: 'Accept as variant' })
+    const button = screen.getByRole('button', { name: 'Also accept this' })
     expect(screen.queryByRole('tooltip')).toBeNull()
     act(() => button.focus())
     const tip = screen.getByRole('tooltip')
