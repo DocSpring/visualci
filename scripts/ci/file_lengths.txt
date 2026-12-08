@@ -15,7 +15,7 @@ app/src/domain/downloads.rs 700
 app/src/domain/gallery.rs 800
 app/src/domain/processing.rs 2078
 app/src/domain/renders.rs 1000
-app/src/domain/reruns.rs 900
+app/src/domain/reruns.rs 879
 app/src/forge/deliveries.rs 800
 app/src/forge/github_app.rs 578
 app/src/forge/installations.rs 1100
@@ -30,7 +30,7 @@ app/tests/abuse.rs 1400
 app/tests/baselines.rs 1900
 app/tests/mcp.rs 1600
 app/tests/renderer.rs 1200
-app/tests/reruns.rs 1200
+app/tests/reruns.rs 1199
 clients/gallery/js/src/gallery.css 600
 clients/gallery/js/src/hydrate.ts 1200
 clients/gallery/js/src/model.ts 1000

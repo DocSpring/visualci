@@ -1,5 +1,26 @@
 import { Link } from '@tanstack/react-router'
+import { buildPath, keys } from '../api/hooks'
+import { livePath, useLive } from '../api/live'
 import type { BuildDetail } from '../api/types'
+
+/**
+ * The build a build page shows: the one this build follows, if any, whose snapshots, reviews and downloads are its,
+ * and whose stream refreshes the page. `reviewed` runs after a review of it, and reads the page again.
+ */
+export function useShownBuild(
+  org: string,
+  project: string,
+  number: number,
+  q: { data?: { build: BuildDetail }; refetch: () => unknown },
+) {
+  const shown = q.data?.build.follows?.build ?? number
+  useLive(shown !== number ? livePath(buildPath(org, project, shown)) : null, [keys.build(org, project, number)])
+  const reviewed = (then: () => void) => {
+    then()
+    if (shown !== number) void q.refetch()
+  }
+  return { shown, reviewed }
+}
 
 /** One line: which build this one shows the result of, and why, that build linked. */
 export function FollowsNotice({

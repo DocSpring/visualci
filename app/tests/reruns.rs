@@ -2,11 +2,10 @@
 //! build of that suite already compared, shows that build's result instead of failing as empty.
 
 use app::domain::builds::EMPTY_BUILD;
-use app::domain::reruns::{behind_warning, covered_warning, followed_in, twin_warning};
+use app::domain::reruns::{behind_warning, covered_warning, twin_warning};
 use app::models::{Build, Organization, Project};
 use app::testing::fixtures;
 use laravel::db;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -345,34 +344,8 @@ async fn a_second_run_that_sent_the_same_snapshots_follows_the_first(app: Applic
     assert!(warnings(&pull).contains(&twin_warning(1)), "{pull}");
     let (one, two) = (build(1).await?, build(2).await?);
     assert_eq!(two.covered_by_build_id, Some(one.id));
-    // Its page names the build whose result it shows, with why, as a notice rather than a settings warning.
-    let project = app::models::Project::find_or_fail(two.project_id).await?;
-    let org = app::models::Organization::find_or_fail(project.organization_id).await?;
-    let email = format!("{}@example.com", laravel::str::uuid7());
-    let member =
-        create!(app::models::User { pid: laravel::str::uuid7(), name: "Ana", email: email, staff: false }).await?;
-    fixtures::member(&org, &member, "member").await?;
-    let page =
-        app.get(format!("/api/ui/orgs/{}/projects/{}/builds/2", org.slug, project.slug)).acting_as(&member).await;
-    page.assert_ok();
-    let body = page.json();
-    let shown = body["build"].clone();
-    assert_eq!(shown["follows"], json!({ "build": 1, "kind": "twin" }), "{shown}");
-    assert!(!shown["warnings"].as_array().unwrap().contains(&json!(twin_warning(1))), "{shown}");
-    // Under its own number and pull request, #1's result: its counts and snapshots, never #2's uncompared ones.
-    assert_eq!((&shown["number"], &shown["pr_number"]), (&json!(2), &json!(7)), "{shown}");
-    assert_eq!(shown["stats"], json!(app::domain::builds::stats(&one)), "{shown}");
-    assert_eq!(two.stats, one.stats, "the lists of builds count #1's snapshots for it too");
-    let ids: Vec<&str> = body["snapshots"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
-    let ones: Vec<String> = app::models::Snapshot::query()
-        .filter(app::models::Snapshot::build_id.eq(one.id))
-        .get()
-        .await?
-        .into_iter()
-        .map(|s| s.pid.to_string())
-        .collect();
-    assert_eq!(ids, ones, "{body}");
-    assert_eq!(body["snapshots"][0]["state"], "added", "{body}");
+    // Its page names the build whose result it shows, with why, and shows #1's result (`follows::page`).
+    Box::pin(follows::page(&app, &one, &two)).await?;
     // Its snapshots were checked as they came in, as any build's are; nothing was compared again.
     assert_eq!(
         (&two.charged["image_diffs"], &two.charged["rendered_pages"]),
@@ -1195,6 +1168,7 @@ async fn waking(app: Application) -> laravel::Result<()> {
 }
 
 mod config;
+mod follows;
 
 /// A stacked pull request's build isn't superseded by a review of the pull request on top of it, approval or
 /// rejection: a neutral "Superseded" check would pass it with changes nobody reviewed, a loosened visualci.yml among
@@ -1222,14 +1196,4 @@ async fn a_stacked_pull_requests_build_isnt_superseded_by_the_one_on_top(app: Ap
     let (status, conclusion, title) = check(4).await?;
     assert_ne!(conclusion.as_deref(), Some("neutral"), "{status} {title}");
     Ok(())
-}
-
-/// A follower moved on to a superseding build drops the warning naming the build it followed: its page names one.
-#[test]
-fn the_build_a_warning_says_this_build_follows_is_read_from_it() {
-    assert_eq!(followed_in(&twin_warning(5)), Some(5));
-    assert_eq!(followed_in(&covered_warning(12)), Some(12));
-    assert_eq!(followed_in(&behind_warning(7)), Some(7));
-    assert_eq!(followed_in("Build #5 used an old visualci.yml."), None);
-    assert_eq!(followed_in(&format!("{} (again)", twin_warning(5))), None);
 }

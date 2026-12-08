@@ -15,8 +15,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { useBuild } from '../api/build'
-import { type Download, buildPath, keys, useDownload, useProject, useReview } from '../api/hooks'
-import { livePath, useLive } from '../api/live'
+import { type Download, useDownload, useProject, useReview } from '../api/hooks'
 import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
@@ -30,7 +29,7 @@ import { byStructure, isEncrypted } from '../components/RenderWarning'
 import { EncryptedThumb, KeptGroup, TextThumb, ThumbGrid, keptGroups } from '../components/Thumbs'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { GroupsNotice } from '../components/GroupsNotice'
-import { FollowsNotice } from '../components/FollowsNotice'
+import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -76,22 +75,14 @@ export function BuildPage() {
   const { org, project, number } = route.useParams()
   const q = useBuild(org, project, number)
   const projectQ = useProject(org, project)
-  // A build that shows another's result shows that build's snapshots: reviews, downloads and snapshot pages are its.
-  const shown = q.data?.build.follows?.build ?? number
-  useLive(shown !== number ? livePath(buildPath(org, project, shown)) : null, [keys.build(org, project, number)])
+  const { shown, reviewed } = useShownBuild(org, project, number, q)
   const review = useReview(org, project, shown)
   // The review's note (sc-8799): every review action on this page sends it, and it clears once one is made.
   const note = useReviewNote()
   const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching' }) =>
     review.mutate(
       { ...v, note: note.value },
-      {
-        onSuccess: () => {
-          note.clear()
-          if (shown !== number) void q.refetch()
-        },
-        onError: (e) => toastError(errorMessage(e)),
-      },
+      { onSuccess: () => reviewed(note.clear), onError: (e) => toastError(errorMessage(e)) },
     )
   const onExpired = useExpiredRefetch(q.refetch)
   const [order, setOrder] = useReviewOrder()
@@ -170,11 +161,7 @@ export function BuildPage() {
         </p>
       )}
       {build.follows && <FollowsNotice org={org} project={project} build={build} follows={build.follows} />}
-      {build.warnings?.map((w) => (
-        <p className="notice" key={w}>
-          {w}
-        </p>
-      ))}
+      {build.warnings?.map((w) => <p className="notice" key={w}>{w}</p>)}
       {build.inherited && (
         <p className="notice">
           <strong>Not this pull request&rsquo;s:</strong> {build.inherited.note}.{' '}
