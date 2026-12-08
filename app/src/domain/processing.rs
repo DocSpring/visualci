@@ -1313,7 +1313,7 @@ async fn warnings_of(
     }
     warnings.append(&mut merge.warnings);
     let names: Vec<String> = rows.into_iter().map(|s| s.name).collect();
-    warnings.extend(settings.unmatched_rule_warnings(&names, project.id).await?);
+    warnings.extend(settings.unmatched_rule_warnings(&names, build).await?);
     // Compare the settings with the anchor's approved ones: when the anchor's own visualci.yml item wasn't approved,
     // with the settings that item was compared with.
     if let Some(a) = anchor.as_ref() {

@@ -58,17 +58,7 @@ pub async fn approved_elsewhere(build_id: i64) -> laravel::Result<HashMap<i64, A
     let mut out = HashMap::new();
     for r in rows {
         let at: laravel::time::Timestamp = r.try_get("created_at")?;
-        let person: Option<String> = r.try_get("approver")?;
-        let approved_by = match r.try_get::<Option<String>>("source")? {
-            Some(source) => Some(crate::domain::reviews::by(
-                &source,
-                r.try_get::<Option<String>>("client_name")?.as_deref(),
-                r.try_get::<Option<String>>("agent")?.as_deref(),
-                r.try_get::<Option<String>>("token_name")?.as_deref(),
-                person.as_deref(),
-            )),
-            None => person,
-        };
+        let approved_by = crate::domain::reviews::by_row(&r)?;
         out.insert(
             r.try_get::<i64>("snapshot_id")?,
             ApprovedElsewhere {

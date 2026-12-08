@@ -60,6 +60,8 @@ async fn a_branchs_approved_visualci_yml_carries_to_its_next_build_with_the_same
     let two = run_on(&app, &token, feature, "f2", rule("a*"), &[("a.png", RED)]).await;
     assert_eq!(config_item(&two).await?.as_deref(), Some("approved"), "the same settings carry their approval");
     assert_ne!(two.review_state, "pending", "nothing left to review");
+    let check = app::domain::carried_approvals::summary(two.id).await?.unwrap_or_default();
+    assert!(check.contains("visualci.yml approved earlier on this branch by"), "the check says so: {check}");
 
     // Other settings wait for review; once those are approved, going back to the first waits too
     let three = run_on(&app, &token, feature, "f3", rule("b*"), &[("a.png", RED)]).await;
@@ -71,6 +73,50 @@ async fn a_branchs_approved_visualci_yml_carries_to_its_next_build_with_the_same
     // Another branch's approval doesn't carry
     let other = run_on(&app, &token, ("other", "default"), "o1", rule("b*"), &[("a.png", RED)]).await;
     assert_eq!(config_item(&other).await?, None, "another branch's approval doesn't count");
+    Ok(())
+}
+
+/// On `branch`, a build with settings `rule("a*")` whose visualci.yml item is approved, after main's first build.
+async fn approved_on(app: &Application, token: &str, branch: &str) -> laravel::Result<()> {
+    run_on(app, token, ("main", "default"), &format!("{branch}0"), Value::Null, &[("a.png", RED)]).await;
+    let first = run_on(app, token, (branch, "default"), &format!("{branch}1"), rule("a*"), &[("a.png", RED)]).await;
+    approve_config(&first).await
+}
+
+#[laravel::test]
+async fn settings_rejected_reverted_or_questioned_since_their_approval_wait_for_review(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+
+    // Rejected in a later build, as a retry of it leaves it: read rejected, with no review naming the new item
+    approved_on(&app, &token, "rejected").await?;
+    let two = run_on(&app, &token, ("rejected", "default"), "rejected2", rule("a*"), &[("a.png", RED)]).await;
+    let two_id = two.id;
+    db::query!("UPDATE snapshots SET review = 'rejected' WHERE build_id = {two_id} AND platform = 'visualci'")
+        .update()
+        .await?;
+    let three = run_on(&app, &token, ("rejected", "default"), "rejected3", rule("a*"), &[("a.png", RED)]).await;
+    assert_eq!(config_item(&three).await?, None, "settings rejected since wait for review");
+
+    // Reverted (a build with no item: its settings hide no more than its base's), then put back
+    approved_on(&app, &token, "reverted").await?;
+    run_on(&app, &token, ("reverted", "default"), "reverted2", Value::Null, &[("a.png", RED)]).await;
+    let back = run_on(&app, &token, ("reverted", "default"), "reverted3", rule("a*"), &[("a.png", RED)]).await;
+    assert_eq!(config_item(&back).await?, None, "settings put back after a revert wait for review");
+
+    // An open thread on visualci.yml needs an answer first
+    approved_on(&app, &token, "asked").await?;
+    let project_id = three.project_id;
+    db::query!(
+        "INSERT INTO comment_threads (pid, project_id, branch, snapshot_name, platform) \
+         VALUES (gen_random_uuid(), {project_id}, 'asked', 'visualci.yml', 'visualci')"
+    )
+    .insert()
+    .await?;
+    let asked = run_on(&app, &token, ("asked", "default"), "asked2", rule("a*"), &[("a.png", RED)]).await;
+    assert_eq!(config_item(&asked).await?, None, "an open thread on visualci.yml blocks carrying");
     Ok(())
 }
 

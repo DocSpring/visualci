@@ -28,8 +28,8 @@
 //! and the snapshot reads as approved. When every change in the build carried, the build concludes approved.
 //!
 //! The build's "visualci.yml" item (its settings against its base's) carries the same way, though it keeps no baseline:
-//! when an earlier build on the branch approved exactly these settings against exactly the same base settings, it's
-//! still the branch's newest approved settings, nobody rejected them since, and its approver still may (sc-10997).
+//! when an earlier build on the branch approved exactly these settings against exactly the same base settings, and
+//! every build since kept them (`carry_config`, sc-10997). The check names who approved it.
 
 use std::collections::BTreeMap;
 
@@ -130,8 +130,11 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
 }
 
 /// Carry an earlier approval of the build's "visualci.yml" item: one on the same branch, environment and suite, of the
-/// same settings against the same base settings (the reviewer saw this very diff), still the branch's newest approved
-/// settings, rejected by nobody since, by someone who still approves. Returns 1 when it carried.
+/// same settings against the same base settings (the reviewer saw this very diff), made by a review that names it.
+/// Only while every build of the branch since kept exactly those settings, unrejected (one that changed them, or went
+/// back to settings no looser than its base and so had no item, means returning to them is reviewed again), nobody
+/// rejected them on the branch since (a rejected item updated after the approval, a retry's recreated one included), no comment thread on visualci.yml is open, and the approver still may. The item
+/// keeps the review it carried (`meta.carried_review_id`), for the check. Returns 1 when it carried.
 async fn carry_config(build: &Build) -> laravel::Result<usize> {
     let id = build.id;
     let found = db::query!(
@@ -140,26 +143,20 @@ async fn carry_config(build: &Build) -> laravel::Result<usize> {
          JOIN builds b ON b.id = s.build_id \
          JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch = b.branch \
            AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
-         JOIN snapshots s2 ON s2.build_id = b2.id AND s2.platform = 'visualci' AND s2.review = 'approved' \
-           AND s2.source_fingerprint = s.source_fingerprint \
+         JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = 'visualci' \
+           AND s2.review = 'approved' AND s2.source_fingerprint = s.source_fingerprint \
          JOIN snapshot_pages p2 ON p2.snapshot_id = s2.id AND p2.position = 0 \
            AND p2.base_text_sha IS NOT DISTINCT FROM p.base_text_sha \
          JOIN reviews r ON r.build_id = b2.id AND r.action = 'approve' AND r.snapshot_ids @> jsonb_build_array(s2.id) \
          WHERE s.build_id = {id} AND s.platform = 'visualci' AND s.state = 'changed' AND s.review IS NULL \
            AND NOT EXISTS ( \
-             SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
-             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b.branch \
-               AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id > b2.id AND b3.id < b.id \
-               AND s3.platform = 'visualci' AND s3.review = 'approved' \
-               AND s3.source_fingerprint <> s.source_fingerprint) \
-           AND NOT EXISTS ( \
-             SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
-               JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
-                 AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
+             SELECT 1 FROM builds b3 LEFT JOIN snapshots s3 ON s3.build_id = b3.id AND s3.name = s.name \
+               AND s3.platform = 'visualci' AND s3.source_fingerprint = s.source_fingerprint \
              WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b.branch \
                AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
-               AND s3.platform = 'visualci' AND s3.source_fingerprint = s.source_fingerprint \
-               AND r3.created_at > r.created_at) \
+               AND ((b3.id > b2.id AND b3.id < b.id AND b3.state = 'completed' \
+                     AND (s3.id IS NULL OR s3.review IS NOT DISTINCT FROM 'rejected')) \
+                 OR (s3.review = 'rejected' AND s3.updated_at > r.created_at))) \
          ORDER BY b2.id DESC, r.id DESC LIMIT 1"
     )
     .select()
@@ -167,18 +164,26 @@ async fn carry_config(build: &Build) -> laravel::Result<usize> {
     let Some(row) = found.into_iter().next() else { return Ok(0) };
     let (snapshot_id, approved_by, review_id) =
         (row.try_get::<i64>("id")?, row.try_get::<Option<i64>>("user_id")?, row.try_get::<i64>("review_id")?);
+    // An open thread on visualci.yml needs an answer before its settings are approved, as with any snapshot
+    let config = [(super::snapshots::CONFIG_NAME.to_string(), super::snapshots::CONFIG_PLATFORM.to_string())];
+    if !super::comments::open_on(build.project_id, &build.branch, &config).await?.is_empty() {
+        return Ok(0);
+    }
     let project = crate::models::Project::find_or_fail(build.project_id).await?;
     if !super::approvers::still_approves(&project, approved_by, Some(review_id)).await? {
         return Ok(0);
     }
-    db::query!("UPDATE snapshots SET review = 'approved', updated_at = now() WHERE id = {snapshot_id}")
-        .update()
-        .await?;
+    db::query!(
+        "UPDATE snapshots SET review = 'approved', updated_at = now(), \
+           meta = meta || jsonb_build_object('carried_review_id', {review_id}) WHERE id = {snapshot_id}"
+    )
+    .update()
+    .await?;
     Ok(1)
 }
 
 /// What a build carried, for its check: "Approved earlier on this branch by Ada Lovelace (build #12)", one line per
-/// approval it carried, or `None` when it carried nothing.
+/// approval it carried (its visualci.yml's last), or `None` when it carried nothing.
 ///
 /// # Errors
 /// On a database error.
@@ -196,22 +201,28 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     .select()
     .await?;
     let mut lines = Vec::new();
-    for r in rows {
-        let person: Option<String> = r.try_get("approver")?;
-        let who = match r.try_get::<Option<String>>("source")? {
-            Some(source) => super::reviews::by(
-                &source,
-                r.try_get::<Option<String>>("client_name")?.as_deref(),
-                r.try_get::<Option<String>>("agent")?.as_deref(),
-                r.try_get::<Option<String>>("token_name")?.as_deref(),
-                person.as_deref(),
-            ),
-            None => person.unwrap_or_else(|| "someone".to_string()),
-        };
+    for r in &rows {
         let n: i64 = r.try_get("n")?;
         let changes = if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
-        let build = r.try_get::<Option<i32>>("number")?.map(|n| format!(" (build #{n})")).unwrap_or_default();
-        lines.push(format!("{changes} approved earlier on this branch by {who}{build}."));
+        lines.push(format!("{changes} approved earlier on this branch by {}.", approved_by(r)?));
+    }
+    let config = db::query!(
+        "SELECT o.number, u.name AS approver, r.source, r.client_name, r.agent, r.token_name \
+         FROM snapshots s JOIN reviews r ON r.id = (s.meta->>'carried_review_id')::bigint \
+         LEFT JOIN builds o ON o.id = r.build_id LEFT JOIN users u ON u.id = r.user_id \
+         WHERE s.build_id = {build_id} AND s.platform = 'visualci' AND s.review = 'approved'"
+    )
+    .select()
+    .await?;
+    for r in &config {
+        lines.push(format!("visualci.yml approved earlier on this branch by {}.", approved_by(r)?));
     }
     Ok((!lines.is_empty()).then(|| lines.join(" ")))
+}
+
+/// Who made a carried approval, and in which build: "Ada Lovelace (build #12)".
+fn approved_by(r: &db::AnyRow) -> laravel::Result<String> {
+    let who = super::reviews::by_row(r)?.unwrap_or_else(|| "someone".to_string());
+    let build = r.try_get::<Option<i32>>("number")?.map(|n| format!(" (build #{n})")).unwrap_or_default();
+    Ok(format!("{who}{build}"))
 }
