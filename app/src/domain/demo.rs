@@ -371,14 +371,15 @@ impl Seeder<'_> {
         Ok(())
     }
 
-    /// For the screenshots: main moves on (a third card on the settings page, approved), then #41 enters the merge
-    /// queue. Its footer over the new card is a diff nobody reviewed, so its approval doesn't carry, and the snapshot
-    /// page says why (`not_carried`).
+    /// For the screenshots: main moves on (a third card on a taller settings page, approved), then #41 enters the merge
+    /// queue. Its footer over the new page is a diff nobody reviewed, so its approval doesn't carry, and the snapshot
+    /// page says why (`not_carried`). Taller, so the footer moved: had main changed only the cards, the footer's region
+    /// would be #41's as approved, and the change would settle by composition.
     async fn queued_after_main_moved(&self, web: &Project, reviewer: i64) -> laravel::Result<()> {
         let (c1, c2, base) = (WEB_C1, WEB_C2, web_items);
         let settings = |footer| Item::Image {
             name: "settings/1440-light",
-            png: screen(720, 450, Screen { cards: 3, footer, ..Screen::default() }),
+            png: screen(720, 480, Screen { cards: 3, footer, ..Screen::default() }),
         };
         let mut moved = base();
         moved[2] = settings(false);
