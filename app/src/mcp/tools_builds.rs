@@ -213,6 +213,10 @@ impl VisualCi {
                 // A merge queue build's change its pull request approved in another version: why it waits
                 item["not_carried"] = json!(n);
             }
+            if let Some(composed) = domain::composition::of_snapshot(&s) {
+                // A merge queue build's change settled as the sum of its pull requests' approved changes
+                item["composed"] = composed;
+            }
             domain::flaky::show(&hints, &s, &mut item);
             if let Some(format) = snaps::text_format(&s) {
                 item["format"] = json!(format.as_str());

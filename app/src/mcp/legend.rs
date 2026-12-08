@@ -41,6 +41,11 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
          build approved it over the pull request's own earlier version, `version` when it approved other content. \
          Look at what differs.",
     ),
+    (
+        "composed",
+        "A merge queue build's change settled without a review: every changed region is one its pull requests (`prs`) \
+         approved, with the same pixels before and after, and no two of them overlap.",
+    ),
 ];
 
 /// Fields of the build itself, and what each one means.

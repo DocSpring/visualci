@@ -1,5 +1,7 @@
 // Shapes of the `/api/ui` and `/auth` JSON responses. Kept by hand, next to the server's `controllers/ui.rs`.
 import type { CreditOverride } from '../lib/credits'
+import type { ApprovedElsewhere, Composed } from './hint-types'
+export type { ApprovedElsewhere, Composed } from './hint-types'
 
 export type Providers = { forges: string[]; dev_login: boolean }
 
@@ -420,6 +422,8 @@ export type SnapshotRow = {
   matches?: { build: number; branch: string; pr_number: number | null; label: string } | null
   /** A merge queue build's change its pull request approved in another version: "Not carried: main changed it since…". */
   not_carried?: { build: number; pr_number: number | null; reason: 'base' | 'queue' | 'steps' | 'version'; label: string } | null
+  /** A merge queue build's change settled as the sum of its pull requests' approved changes. */
+  composed?: Composed | null
   /** This pull request build's change is the default branch's own unreviewed change: review it on main's build. */
   on_main_unreviewed?: boolean
   thumbnail_url: string | null
@@ -632,13 +636,4 @@ export type Thread = {
   resolved: boolean
   resolved_at: string | null
   comments: ThreadComment[]
-}
-
-export type ApprovedElsewhere = {
-  branch: string
-  pr_number: number | null
-  build: number
-  snapshot_id: string
-  approved_by: string | null
-  approved_at: string
 }

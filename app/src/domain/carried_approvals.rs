@@ -206,7 +206,9 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
          LEFT JOIN reviews r ON r.id = bl.review_id \
          LEFT JOIN builds o ON o.id = r.build_id \
          LEFT JOIN users u ON u.id = bl.approved_by \
+         LEFT JOIN snapshots cs ON cs.id = bl.snapshot_id \
          WHERE bl.build_id = {build_id} AND bl.approval = 'carried' \
+           AND NOT COALESCE(jsonb_exists(cs.meta, 'composed_prs'), false) \
          ORDER BY o.number, r.id"
     )
     .select()

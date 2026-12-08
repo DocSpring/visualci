@@ -26,17 +26,17 @@ use crate::models::{Build, Diff, Snapshot, SnapshotPage};
 use crate::storage::BlobStore;
 
 /// A page's change: the diff's canvas and regions, and its two images.
-struct PageChange {
-    position: i32,
-    width: u32,
-    height: u32,
-    regions: Vec<Region>,
+pub(super) struct PageChange {
+    pub(super) position: i32,
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) regions: Vec<Region>,
     base_image: String,
     head_image: String,
 }
 
 /// The changed pages of a snapshot that has stored rows (a changed snapshot always does).
-async fn page_changes(snapshot_id: i64) -> laravel::Result<Vec<PageChange>> {
+pub(super) async fn page_changes(snapshot_id: i64) -> laravel::Result<Vec<PageChange>> {
     let pages: Vec<SnapshotPage> = SnapshotPage::query()
         .filter(SnapshotPage::snapshot_id.eq(snapshot_id) & SnapshotPage::state.eq("changed"))
         .order_by(SnapshotPage::position.asc())
@@ -66,12 +66,21 @@ type Candidate = (usize, i64, i64);
 const CANDIDATES: i64 = 10;
 /// Image files, by blob, so a page shared by several candidates is downloaded once. They stay compressed: a decoded
 /// full-page screenshot is 100 MB or more (VISUALCI-PROD-SERVER-6), and [`same_in_files`] reads a row at a time.
-struct Images<'a> {
+pub(super) struct Images<'a> {
     store: &'a BlobStore,
     cache: HashMap<String, Option<Arc<Vec<u8>>>>,
 }
 
-impl Images<'_> {
+impl<'a> Images<'a> {
+    pub(super) fn new(store: &'a BlobStore) -> Self {
+        Self { store, cache: HashMap::new() }
+    }
+
+    /// Forget the files read so far: a snapshot's files are its own.
+    pub(super) fn clear(&mut self) {
+        self.cache.clear();
+    }
+
     async fn get(&mut self, sha: &str) -> Option<Arc<Vec<u8>>> {
         if !self.cache.contains_key(sha) {
             let bytes = self.store.get(sha).await.ok().map(Arc::new);
@@ -126,9 +135,19 @@ async fn covered(images: &mut Images<'_>, ours: &PageChange, theirs: &PageChange
     if !ours.regions.iter().all(|r| theirs.regions.contains(r)) {
         return false;
     }
+    same_pixels(images, ours, theirs, &ours.regions).await
+}
+
+/// Whether `ours` and `theirs` have the same old pixels and the same new pixels inside `regions`.
+pub(super) async fn same_pixels(
+    images: &mut Images<'_>,
+    ours: &PageChange,
+    theirs: &PageChange,
+    regions: &[Region],
+) -> bool {
     for (a, b) in [(&ours.base_image, &theirs.base_image), (&ours.head_image, &theirs.head_image)] {
         let (Some(a), Some(b)) = (images.get(a).await, images.get(b).await) else { return false };
-        let regions = ours.regions.clone();
+        let regions = regions.to_vec();
         // Decoding is CPU-bound: off the runtime's threads.
         // The request's slot goes with the work (crate::held_slot).
         let held = crate::held_slot::for_blocking();
@@ -196,12 +215,12 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
             r.try_get("snapshot_id")?,
         ));
     }
-    let mut images = Images { store, cache: HashMap::new() };
+    let mut images = Images::new(store);
     let mut marked = 0;
     for s in changed {
         let Some(mut theirs) = candidates.remove(&(s.name.clone(), s.platform.clone())) else { continue };
         // A snapshot's files are its own: keep only one snapshot's at a time.
-        images.cache.clear();
+        images.clear();
         theirs.sort_unstable_by_key(|&(near, their_build, _)| (near, std::cmp::Reverse(their_build)));
         let ours = page_changes(s.id).await?;
         if ours.is_empty() {

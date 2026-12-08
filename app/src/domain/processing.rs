@@ -980,6 +980,10 @@ async fn warnings_of(
     if let Err(e) = super::matching::mark(store, build).await {
         tracing::warn!(build = id, error = %e, "matching approved changes");
     }
+    // A merge queue build's changes made only of its pull requests' approved changes settle (`composition`)
+    if let Err(e) = super::composition::mark(store, build).await {
+        tracing::warn!(build = id, error = %e, "settling by composition");
+    }
 
     // A local run the expiry finished keeps saying so.
     let earlier: Vec<String> = serde_json::from_value(build.warnings.clone()).unwrap_or_default();
@@ -1021,6 +1025,8 @@ async fn settle(
         groups::source_unchanged(&build).await?;
         // Changes this branch already approved in an earlier build, content for content (after a rebase).
         super::carried_approvals::apply(&build).await?;
+        // Then a merge queue build's changes made of its pull requests' approved parts
+        super::composition::apply(&build).await?;
         let warnings = warnings.clone();
         update!(build { warnings }).await?;
         let build = boxed(|| conclude(build, default_branch, base_build_id, has_base, sent, hold)).await?;

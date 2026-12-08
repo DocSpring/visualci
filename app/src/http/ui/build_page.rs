@@ -247,6 +247,7 @@ async fn rows_of(
             "flaky": false,
             "matches": matching.remove(&s.id),
             "not_carried": not_carried.remove(&s.id),
+            "composed": domain::composition::of_snapshot(s),
             "on_main_unreviewed": inherited.is_some_and(|i| i.snapshot_ids.contains(&s.id)),
         });
         // `flaky`, or `same_as_build`: the earlier build whose content it came back to.

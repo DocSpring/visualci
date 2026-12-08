@@ -13,7 +13,7 @@ use serde_json::json;
 /// key) of this test's own. Tests in the one binary (tests/all.rs) run at once, and identical bytes everywhere had them
 /// all writing and verifying the same `blobs/<sha256>` together.
 fn png(rgb: [u8; 3], nonce: &str) -> Vec<u8> {
-    let img = image::RgbImage::from_pixel(8, 6, image::Rgb(rgb));
+    let img = picture(rgb).unwrap_or_else(|| image::RgbImage::from_pixel(8, 6, image::Rgb(rgb)));
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png).unwrap();
     let encoded = out.into_inner();
@@ -23,6 +23,34 @@ fn png(rgb: [u8; 3], nonce: &str) -> Vec<u8> {
     chunk.extend_from_slice(&data);
     chunk.extend_from_slice(&crc32(&data).to_be_bytes());
     [&encoded[..33], &chunk, &encoded[33..]].concat()
+}
+
+/// `[boxes, 0, 254]` is no colour but a 128x64 white page with boxes, one 16-pixel diff tile each, far enough apart
+/// that each changes a region of its own: bit 1 a blue box top left, 2 a green one top right, 4 a yellow one top
+/// middle, 8 a cyan one there instead, 16 a red one top left instead, 32 a purple one lower middle.
+pub(crate) const fn boxes(bits: u8) -> [u8; 3] {
+    [bits, 0, 254]
+}
+
+fn picture(rgb: [u8; 3]) -> Option<image::RgbImage> {
+    let [bits, 0, 254] = rgb else { return None };
+    let mut img = image::RgbImage::from_pixel(128, 64, image::Rgb([255, 255, 255]));
+    let boxes: [(u8, u32, u32, [u8; 3]); 6] = [
+        (1, 0, 0, [0, 0, 255]),
+        (2, 96, 0, [0, 160, 0]),
+        (4, 48, 0, [255, 220, 0]),
+        (8, 48, 0, [0, 220, 220]),
+        (16, 0, 0, [255, 0, 0]),
+        (32, 64, 32, [128, 0, 128]),
+    ];
+    for (bit, x, y, colour) in boxes {
+        if bits & bit != 0 {
+            for (px, py) in (x..x + 16).flat_map(|px| (y..y + 16).map(move |py| (px, py))) {
+                img.put_pixel(px, py, image::Rgb(colour));
+            }
+        }
+    }
+    Some(img)
 }
 
 fn crc32(bytes: &[u8]) -> u32 {

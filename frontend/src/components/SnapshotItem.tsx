@@ -68,6 +68,11 @@ export function SnapshotItem({
               <CheckIcon size={13} weight="bold" aria-hidden /> {s.matches.label[0].toUpperCase() + s.matches.label.slice(1)}
             </span>
           )}
+          {s.composed && (
+            <span className="snap-sub snap-elsewhere">
+              <CheckIcon size={13} weight="bold" aria-hidden /> {s.composed.label}
+            </span>
+          )}
           {s.approved_elsewhere && (
             <span className="snap-sub snap-elsewhere">
               <CheckIcon size={13} weight="bold" aria-hidden /> {approvedElsewhereLabel(s.approved_elsewhere)}

@@ -28,6 +28,7 @@ mod billing;
 mod billing_branches;
 mod branches;
 mod bundle_uploads;
+mod composition;
 mod config_carry;
 mod credit_overrides;
 mod credits;

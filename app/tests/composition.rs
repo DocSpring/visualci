@@ -1,0 +1,109 @@
+//! A merge queue build settles by composition (`domain::composition`): a change made only of regions its group's pull
+//! requests approved, with the same pixels before and after and no two pull requests' regions overlapping, needs no
+//! second review. Anything else waits for a human: a region nobody approved, an overlap, or a region the base branch
+//! changed since the pull request's build.
+
+use app::models::Build;
+use laravel::testing::prelude::*;
+use serde_json::json;
+
+use crate::baselines::{World, boxes, review_as, reviewer, snapshot, world};
+
+/// A merge queue entry's branch for pull request `pr`.
+fn queue(pr: i32) -> String {
+    format!("gh-readonly-queue/main/pr-{pr}-{}", "c".repeat(40))
+}
+
+/// Main at m1 (a white page), then pull requests 5 and 6 from m1 with these pictures, each approved on its build.
+async fn approved(app: &Application, fifth: u8, sixth: u8) -> laravel::Result<(World, app::models::User)> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(app, "m1", "main", &["m0"], &[("web/home", boxes(0))]).await;
+    for (pr, commit, branch, bits) in [(5, "a1", "feat-a", fifth), (6, "b1", "feat-b", sixth)] {
+        let id = Box::pin(w.start(
+            app,
+            commit,
+            branch,
+            Some(("main", Some(pr))),
+            &["m1", "m0"],
+            &[("web/home", boxes(bits))],
+            json!({}),
+        ))
+        .await;
+        let b = Box::pin(w.finish(app, &id)).await;
+        review_as(b, Some(ada.id), "approve", &[]).await?;
+    }
+    Ok((w, ada))
+}
+
+/// The group: 5's entry (started, never finished: it only has to exist) then 6's, built over `base` with `bits`.
+async fn group(w: &World, app: &Application, base: &[&str], bits: u8) -> Build {
+    let first = [&["q1"][..], base].concat();
+    Box::pin(w.start(app, "q1", &queue(5), None, base, &[("web/home", boxes(1))], json!({}))).await;
+    w.build(app, "q2", &queue(6), &first, &[("web/home", boxes(bits))]).await
+}
+
+#[laravel::test]
+async fn a_queue_build_made_of_its_pull_requests_approved_changes_settles(app: Application) -> laravel::Result<()> {
+    Box::pin(settles(app)).await
+}
+
+async fn settles(app: Application) -> laravel::Result<()> {
+    // 5 adds a blue box top left, 6 a green one top right; the group shows both, which neither approved as a whole
+    let (w, _) = approved(&app, 1, 2).await?;
+    let q = group(&w, &app, &["m1", "m0"], 1 | 2).await;
+    assert_eq!(q.review_state, "approved");
+    let home = snapshot(&q, "web/home").await?;
+    assert_eq!(home.review.as_deref(), Some("approved"));
+    let composed = app::domain::composition::of_snapshot(&home).expect("settled by composition");
+    assert_eq!(composed["prs"], json!([5, 6]));
+    assert_eq!(composed["label"], "Settled: made of PR #5's and PR #6's approved changes");
+    // The check says so, naming both
+    let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
+    let check = app::forge::checks::check_for(&q, &w.project, &org).await?;
+    let line = "1 change settled by composition: each changed region is one PR #5 or PR #6 approved";
+    assert!(check.summary.contains(line), "{}", check.summary);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_queue_build_with_anything_nobody_approved_waits(app: Application) -> laravel::Result<()> {
+    Box::pin(waits(app)).await
+}
+
+async fn waits(app: Application) -> laravel::Result<()> {
+    // A region neither pull request changed: the purple box
+    let (w, _) = approved(&app, 1, 2).await?;
+    let q = group(&w, &app, &["m1", "m0"], 1 | 2 | 32).await;
+    assert_eq!(q.review_state, "pending", "a region nobody approved");
+    assert!(app::domain::composition::of_snapshot(&snapshot(&q, "web/home").await?).is_none());
+
+    // Overlap: 5 made the middle box yellow and 6 made it cyan; the group shows 5's yellow, as 5 approved it, beside
+    // 6's green box. Each region is an approved one, but 6's cyan was lost on the way: a person looks
+    let (w, _) = approved(&app, 1 | 4, 2 | 8).await?;
+    let q = group(&w, &app, &["m1", "m0"], 1 | 4 | 2).await;
+    assert_eq!(q.review_state, "pending", "two pull requests changed the middle box");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_region_the_base_branch_changed_since_waits(app: Application) -> laravel::Result<()> {
+    Box::pin(base_changed(app)).await
+}
+
+async fn base_changed(app: Application) -> laravel::Result<()> {
+    let (w, ada) = approved(&app, 1, 2).await?;
+    // Main turns the top left box red since; the group puts 5's blue over it: 5 approved blue over white, not over red
+    let main = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", boxes(16))]).await;
+    review_as(main, Some(ada.id), "approve", &[]).await?;
+    let q = group(&w, &app, &["m2", "m1", "m0"], 1 | 2).await;
+    assert_eq!(q.review_state, "pending");
+
+    // A region main didn't touch still settles: main's red box goes, and the group shows 6's green box alone over it
+    let (w, ada) = approved(&app, 1, 2).await?;
+    let main = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", boxes(32))]).await;
+    review_as(main, Some(ada.id), "approve", &[]).await?;
+    let q = group(&w, &app, &["m2", "m1", "m0"], 2 | 32).await;
+    assert_eq!(q.review_state, "approved", "main's purple box is in the base, 6's green box is 6's");
+    Ok(())
+}

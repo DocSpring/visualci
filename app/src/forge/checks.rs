@@ -159,6 +159,10 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
     {
         summary.push_str(&format!("\n\n{missed}"));
     }
+    // A merge queue build's changes settled as the sum of its pull requests' approved changes
+    if let Some(composed) = crate::domain::composition::summary(build.id).await? {
+        summary.push_str(&format!("\n\n{composed}"));
+    }
     // What changed, from the comparison
     if let Some(line) = crate::domain::summary::summary_line(build).await? {
         summary = format!("{line}\n\n{summary}");
