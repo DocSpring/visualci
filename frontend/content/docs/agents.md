@@ -57,6 +57,8 @@ Every review is recorded on the build, with the user and the app that made it. A
 
 A page that renders two right ways can have the new version accepted too, with `review_page` and `variant` (**Also accept this** in the web app): builds that draw it either way pass. A difference that should never need review again can be ignored for good with `review_page` and `ignore` (**Always ignore this diff**).
 
+Both stay until someone removes them: `list_page_exceptions` lists them and `remove_page_exception` undoes one, as **Also accepted and ignored** on the project's settings tab does. Later builds then compare the page as before.
+
 Agents that share one token (one CI token, or one personal token for many sessions) can each pass their own name as `agent` to `review`, `review_page`, `post_comment` and `resolve_comment`. The build page then reads "visualci ci for Ada" instead of the token's name, so people can tell the agents apart.
 
 ## Set up the repository for agents
@@ -236,6 +238,7 @@ failing in the repository instead of sending them.
 
 - `review`: approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only: "added"` or `"changed"`), or only the changes a merged pull request already approved (`only: "matching"`, below). Add a `note` saying why ("The new header, as the issue asked"): it shows in the build's reviews, `get_build` and the pull request comment. Every review says who made it and how: "Claude Code for Ada Lovelace" for an agent signed in as its person, "Ada Lovelace" in the web app, or "a project token (CI)", so an agent's approval never reads as the person's own. When two pull requests change the same screen and merge separately, the screen after both is one neither showed, so it shows as changed until someone reviews it. If the change is exactly another pull request's approved change (the same regions, from the same old pixels to the same new ones), `get_build` marks it `matches` ("matches PR #8's approved change"), and `only: "matching"` approves those in one call. On a pull request's build whose base is a default-branch build nobody has reviewed yet, the changes that are main's own unreviewed ones are marked `on_main_unreviewed`, and `get_build`'s `inherited` says how many and which build: review those on main's build, and the pull request's own changes here.
 - `review_page`: also accept one page's new version (`variant`), or always ignore one exact diff, in later builds too (`ignore`).
+- `list_page_exceptions`, `remove_page_exception`: the variants and ignored diffs `review_page` left, and undoing one.
 
 **Running a comparison**
 

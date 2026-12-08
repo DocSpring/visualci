@@ -35,6 +35,7 @@ pub mod matching;
 pub mod merge_queue;
 pub mod not_carried;
 pub mod outage;
+pub mod page_exceptions;
 pub mod pages;
 pub mod processing;
 pub mod project_deletion;

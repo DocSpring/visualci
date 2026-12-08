@@ -929,6 +929,29 @@
     },
     {
       "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List page exceptions"
+      },
+      "description": "List what the project's page reviews left in place: `variants` (pages accepted too, with `review_page` `variant`: builds that draw a page like one of these pass) and `ignored` (diffs always ignored, with `review_page` `ignore`). Each has an `id` for `remove_page_exception`.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_page_exceptions"
+    },
+    {
+      "annotations": {
         "destructiveHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
@@ -1022,6 +1045,43 @@
         "type": "object"
       },
       "name": "post_comment"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Remove page exception"
+      },
+      "description": "Undo a page review: remove a variant (`kind: variant`) or an ignored diff (`kind: ignore`) by its `id` from `list_page_exceptions`. Later builds compare that page as if it had never been accepted or ignored; builds already compared keep their result. Needs the same permission as `review_page`.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Its `id` from `list_page_exceptions`.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "`variant` or `ignore`.",
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "remove_page_exception"
     },
     {
       "annotations": {

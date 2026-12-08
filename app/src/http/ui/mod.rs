@@ -12,6 +12,7 @@ pub mod build_page;
 pub mod builds;
 pub mod comments;
 pub mod downloads;
+pub mod page_exceptions;
 pub mod projects;
 
 use axum::http::StatusCode;
@@ -28,6 +29,7 @@ pub fn routes(route: &mut Router) {
     builds::routes(route);
     comments::routes(route);
     downloads::routes(route);
+    page_exceptions::routes(route);
     super::live::ui_routes(route);
 }
 

@@ -225,7 +225,7 @@ async fn changed(build: &Build) -> Result<()> {
 
 /// A 403 unless the person may take this review action in the project: its approver lists
 /// ([`domain::approvers::may_review`]).
-async fn may_review(project: &Project, user: &User, role: Role, action: &str) -> Result<()> {
+pub(super) async fn may_review(project: &Project, user: &User, role: Role, action: &str) -> Result<()> {
     let actor = domain::approvers::Actor::Person { user_id: user.id, role };
     domain::approvers::may_review(project, actor, action).await?.map_err(|description| UiError {
         status: StatusCode::FORBIDDEN,
