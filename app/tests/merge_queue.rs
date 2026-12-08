@@ -220,3 +220,27 @@ async fn matched_through_group(app: Application) -> laravel::Result<()> {
     assert_eq!(m.label, "matches PR #5's approved change");
     Ok(())
 }
+
+/// Main's build of a queue group's commit can finish before anyone reviews the queue build: approving the queue build
+/// settles it, as it settles the pull request builds on top (`inherited::settle_on_approval`).
+#[laravel::test]
+async fn approving_a_queue_build_settles_mains_build_of_the_same_commit(app: Application) -> laravel::Result<()> {
+    Box::pin(same_commit(app)).await
+}
+
+async fn same_commit(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    // Nobody approved the change on its pull request, so the queue build waits; the group lands and main builds it
+    let q = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", BLUE)]).await;
+    assert_eq!(q.review_state, "pending");
+    let main = w.build(&app, "q1", "main", &["m1", "m0"], &[("web/home", BLUE)]).await;
+    assert_eq!(main.review_state, "pending");
+    let q = review_as(q, Some(ada.id), "approve", &[]).await?;
+    assert_eq!(app::domain::inherited::settle_on_approval(&q).await?, vec![main.id]);
+    let main = Build::find_or_fail(main.id).await?;
+    assert_eq!(main.review_state, "approved");
+    assert_eq!(snapshot(&main, "web/home").await?.review.as_deref(), Some("approved"));
+    Ok(())
+}
