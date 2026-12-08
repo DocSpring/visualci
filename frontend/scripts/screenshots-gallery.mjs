@@ -7,15 +7,15 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { buildModel, load, render } from 'visualci-gallery/render'
 
-// capture.mjs imports GALLERY and ownGallery from outside this package, where Knip doesn't look (an entry outside
-// frontend/ is ignored), so it counts them among the unused exports (scripts/ci/unused_exports.txt).
+import { GALLERY } from './gallery-url.mjs'
+
+// capture.mjs imports ownGallery from outside this package, where Knip doesn't look (an entry outside
+// frontend/ is ignored), so it counts it among the unused exports (scripts/ci/unused_exports.txt).
 
 export const GALLERY_MANIFEST = 'https://app.visualci.com/g/docspring/visualci.json'
 /** Around the gallery's markup in /screenshots/, so capture.mjs can draw it again from the run's own screenshots. */
 export const GALLERY_START = '<!-- gallery -->'
 export const GALLERY_END = '<!-- /gallery -->'
-/** Where the gallery serves each screenshot: `<GALLERY>/<name>.png` (capture.mjs serves the run's own there). */
-export const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
 
 /** The web app's desktop and phone shots come in two manifest groups (App at 1440, Phone at 390); the page shows each
  * screen once, with both sizes, so they're read as one group. Other groups (the site's own pages, published for its
