@@ -2,7 +2,7 @@
 //! (its `due_at` moves past the time one send can take, so two runs never send it at once and a crashed run's claim
 //! lapses), posted with a 10-second limit and no redirects, and on anything but a 2xx tried again after 1, 5, 30 and
 //! 120 minutes: five attempts, then it's failed. A project whose webhook was removed since skips what's left, and
-//! finished deliveries are deleted after 30 days.
+//! finished deliveries are deleted after 30 days (all but each project's newest).
 //!
 //! The heartbeat checks VisualCI's side only: it fails when a delivery has been due for half an hour without an
 //! attempt (the job isn't running), never because a team's endpoint is down.
@@ -134,10 +134,14 @@ async fn post(url: &str, secret: &str, id: i64, event: &str, body: &[u8]) -> Res
 /// # Errors
 /// On a database error.
 pub async fn deliver() -> laravel::Result<usize> {
-    // Finished deliveries are kept 30 days, for the settings' last delivery and support
-    db::query!("DELETE FROM webhook_deliveries WHERE state <> 'pending' AND updated_at < now() - interval '30 days'")
-        .update()
-        .await?;
+    // Finished deliveries are kept 30 days, for support, and each project's newest for as long as it's the newest: its
+    // settings show the last delivery
+    db::query!(
+        "DELETE FROM webhook_deliveries d WHERE d.state <> 'pending' AND d.updated_at < now() - interval '30 days' \
+           AND d.id < (SELECT MAX(n.id) FROM webhook_deliveries n WHERE n.project_id = d.project_id)"
+    )
+    .update()
+    .await?;
     let mut sent = 0;
     for _ in 0..50 {
         let claim = CLAIM_MINUTES;

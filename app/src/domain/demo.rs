@@ -646,8 +646,8 @@ async fn seed_repository_picker(ada: i64, acme: i64, side: i64) -> laravel::Resu
     Ok(())
 }
 
-/// The web app's webhook, set after its builds (so they queue nothing), with its last delivery: accepted, five minutes
-/// ago.
+/// The web app's webhook, set after its builds (so they queue nothing), with its last delivery: accepted five minutes
+/// before the screenshots' clock (`VISUALCI_NOW`, 15:00 on 20 November 2026).
 async fn seed_webhook(project_id: i64) -> laravel::Result<()> {
     let sealed =
         laravel::crypt::encrypt_string("seeded-webhook-secret").map_err(|e| laravel::Error::msg(e.to_string()))?;
@@ -660,8 +660,8 @@ async fn seed_webhook(project_id: i64) -> laravel::Result<()> {
     db::query!(
         "INSERT INTO webhook_deliveries (project_id, event, dedupe_key, payload, state, attempts, response_status, \
            sent_at, created_at, updated_at) \
-         VALUES ({project_id}, 'build.completed', 'seed', '{{}}', 'sent', 1, 200, now() - interval '5 minutes', \
-           now() - interval '5 minutes', now() - interval '5 minutes')"
+         VALUES ({project_id}, 'build.completed', 'seed', '{{}}', 'sent', 1, 200, timestamptz '2026-11-20 14:55:00+00', \
+           timestamptz '2026-11-20 14:55:00+00', timestamptz '2026-11-20 14:55:00+00')"
     )
     .insert()
     .await?;

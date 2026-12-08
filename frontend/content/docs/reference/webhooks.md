@@ -98,5 +98,5 @@ The worker sends deliveries as soon as they're queued, and again every minute. S
 `VISUALCI_PROJECT_WEBHOOKS_HEARTBEAT_URL` (with `VISUALCI_PROJECT_WEBHOOKS_HEARTBEAT_TOKEN`) to a heartbeat
 monitor. It fails when a delivery has been due for 30 minutes without being tried, which means the job isn't running.
 A team's endpoint being down never fails it. Webhook secrets are encrypted with `APP_KEY`: after changing the key,
-each project sets its secret again. Finished deliveries are deleted after 30 days. See the
+each project sets its secret again. Finished deliveries are deleted after 30 days, except each project's last. See the
 [environment variables](/docs/self-hosting/environment-variables/).
