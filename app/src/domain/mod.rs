@@ -4,6 +4,7 @@
 pub mod approver_lists;
 pub mod approvers;
 pub mod baselines;
+pub mod blob_previews;
 pub mod blobs;
 pub mod build_settings;
 pub mod builds;

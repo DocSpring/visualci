@@ -120,6 +120,17 @@ events" heartbeat fails when the sweep fails or an event waited 10 minutes for t
 (the workers need the webhook URL and heartbeat token, not only the scheduler) and
 `SELECT key, attempts, last_error FROM onboarding_events WHERE sent_at IS NULL`.
 
+## Image previews
+
+Each image's average colour and ThumbHash (`blobs.color`, `blobs.thumbhash`; sc-10575) are worked out when processing
+first decodes its file, and every minute the scheduler queues `blobs.previews` (`app/src/jobs/blob_previews.rs`), which
+fills in the rest: the images stored before previews existed (walking image snapshots down from the newest, once),
+and any newer one processing didn't decode. A file that can't be read gets empty values and isn't tried again. The
+"VisualCI image previews" heartbeat (`VISUALCI_BLOB_PREVIEWS_HEARTBEAT_URL`) fails after three failed runs in a row,
+or when a snapshot stored over an hour ago is still past where the job has got to: check the worker's logs for
+`blobs.previews`. Where it has got to is in the cache (`blob-previews:below`, `blob-previews:above`); deleting both
+starts it again from the newest snapshot, which only rereads ranges that have previews already.
+
 ## Monitoring
 
 Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira infra) checks

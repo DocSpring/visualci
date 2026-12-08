@@ -97,38 +97,53 @@ fn too_big() -> image::ImageError {
 
 /// Decode an image file (PNG, JPEG, WebP) and fingerprint its pixels.
 pub fn fingerprint_bytes(bytes: &[u8]) -> Result<String, image::ImageError> {
-    Ok(info(bytes)?.0)
+    Ok(info(bytes)?.fingerprint)
 }
 
-/// An image file's pixel fingerprint (the same as [`fingerprint_rgba`] of its decoded pixels), width and height, read
-/// a row at a time ([`Rows`]): a tall screenshot's fingerprint costs a few rows of memory, not the whole image.
-pub fn info(bytes: &[u8]) -> Result<(String, u32, u32), image::ImageError> {
+/// What [`info`] reads from an image file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Info {
+    /// The same as [`fingerprint_rgba`] of its decoded pixels.
+    pub fingerprint: String,
+    pub width: u32,
+    pub height: u32,
+    /// Its average colour and small copy, for what shows before it loads.
+    pub preview: crate::image_preview::Preview,
+}
+
+/// An image file's pixel fingerprint, size and preview, read a row at a time ([`Rows`]): a tall screenshot costs a few
+/// rows of memory, not the whole image.
+pub fn info(bytes: &[u8]) -> Result<Info, image::ImageError> {
+    use crate::image_preview::{Preview, Previewer};
     use sha2::{Digest, Sha256};
-    let hash = |rows: &mut Rows<'_>| -> Result<String, RowsFailed> {
+    let read = |rows: &mut Rows<'_>| -> Result<(String, Preview), RowsFailed> {
         let mut h = Sha256::new();
+        let mut preview = Previewer::new(rows.width(), rows.height());
         h.update(ALGORITHM.as_bytes());
         h.update(rows.width().to_le_bytes());
         h.update(rows.height().to_le_bytes());
         for _ in 0..rows.height() {
-            h.update(rows.next_row()?);
+            let row = rows.next_row()?;
+            h.update(row);
+            preview.row(row);
         }
         rows.finish()?;
-        Ok(hex::encode(h.finalize()))
+        Ok((hex::encode(h.finalize()), preview.finish()))
     };
     // A file that won't stream is decoded whole by `Rows::open`.
     let whole = (!Rows::streams(bytes)).then(lock_whole_decodes);
     let mut rows = Rows::open(bytes)?;
     let (width, height) = (rows.width(), rows.height());
-    let fingerprint = match hash(&mut rows) {
-        Ok(fingerprint) => fingerprint,
+    let (fingerprint, preview) = match read(&mut rows) {
+        Ok(read) => read,
         // A file the streaming decoder gave up on part-way: decoded whole, as before, for the decoder's own answer.
         Err(RowsFailed) => {
             drop(rows);
             let _whole = whole.unwrap_or_else(lock_whole_decodes);
-            hash(&mut Rows::decoded(bytes)?).map_err(|_| unreachable_rows())?
+            read(&mut Rows::decoded(bytes)?).map_err(|_| unreachable_rows())?
         }
     };
-    Ok((fingerprint, width, height))
+    Ok(Info { fingerprint, width, height, preview })
 }
 
 /// One decode of a whole image at a time in the process: the files [`Rows`] can't read a row at a time (JPEG, WebP,
@@ -327,8 +342,9 @@ mod tests {
         let mut png = Vec::new();
         score.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         assert!(Rows::streams(&png), "read a row at a time");
-        let (fingerprint, w, h) = info(&png).unwrap();
+        let Info { fingerprint, width: w, height: h, preview } = info(&png).unwrap();
         assert_eq!((w, h), (24_000, 500));
+        assert_eq!((preview.width, preview.height), (100, 2), "a preview fits in 100 x 100");
         let whole = decode(&png).unwrap().into_rgba8();
         assert_eq!(fingerprint, fingerprint_rgba(&whole), "the same pixels streamed or decoded whole");
 
@@ -423,7 +439,8 @@ mod tests {
                 got.extend_from_slice(rows.next_row().unwrap());
             }
             assert_eq!(got, want.as_raw().as_slice(), "{name}");
-            assert_eq!(info(&file).unwrap(), (fingerprint_rgba(&want), w, h), "{name}");
+            let got = info(&file).unwrap();
+            assert_eq!((got.fingerprint, got.width, got.height), (fingerprint_rgba(&want), w, h), "{name}");
         }
     }
 

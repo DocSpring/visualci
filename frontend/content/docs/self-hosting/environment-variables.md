@@ -207,6 +207,8 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_TOKEN` | string |  | Secret. The platform ranges check's token. |
 | `VISUALCI_ONBOARDING_HEARTBEAT_URL` | string |  | Onboarding events to the team's webhook (every minute; fails when one waited over 10 minutes to be posted). |
 | `VISUALCI_ONBOARDING_HEARTBEAT_TOKEN` | string |  | Secret. The onboarding events' token. |
+| `VISUALCI_BLOB_PREVIEWS_HEARTBEAT_URL` | string |  | Image previews (every minute; fails after three failed runs, or over an hour behind the images stored). |
+| `VISUALCI_BLOB_PREVIEWS_HEARTBEAT_TOKEN` | string |  | Secret. The image previews' token. |
 
 ## Build processing
 
