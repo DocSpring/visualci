@@ -1,6 +1,7 @@
 //! A page of a document passes as "approved before" only when the same page, in the same place, was approved
 //! (sc-10497): a PDF whose two pages swap places, or whose second page becomes a copy of its first, is a change to
-//! review, though every page's image is one an approved version of the document holds somewhere.
+//! review, though every page's image is one an approved version of the document holds somewhere. And a page whose PDF
+//! changed but draws the same pixels is unchanged, with its text diff (DocSpring/visualci#474).
 
 use app::models::{Build, SnapshotPage};
 use app::testing::fixtures;
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 const RENDERER: &str = "Bearer renderer-test-token";
 
 async fn project_token() -> laravel::Result<String> {
-    let org = fixtures::organization("page-positions").await?;
+    let org = fixtures::organization(&format!("pages-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
     let token = format!("vci_{}", laravel::str::uuid7().simple());
     let (hash, project_id) = (app::models::token_hash(&token), project.id);
@@ -64,6 +65,12 @@ async fn send(app: &Application, token: &str, commit: &str, parent: &str, pdf: &
 
 /// Claim the next render and complete it with these pages: each its PNG and the PDF fingerprint of what it draws.
 async fn render_next(app: &Application, pages: &[(&[u8], &str)]) {
+    let pages: Vec<(&[u8], &str, &str)> = pages.iter().map(|&(png, fingerprint)| (png, fingerprint, "")).collect();
+    render_with_text(app, &pages).await;
+}
+
+/// [`render_next`], with each page's text.
+async fn render_with_text(app: &Application, pages: &[(&[u8], &str, &str)]) {
     let claimed = app
         .post("/internal/renderer/claim")
         .header("authorization", RENDERER)
@@ -74,7 +81,7 @@ async fn render_next(app: &Application, pages: &[(&[u8], &str)]) {
     let (id, claim) = (job["id"].as_i64().expect("a render to claim"), job["token"].as_str().unwrap().to_string());
     let files: Vec<Value> = pages
         .iter()
-        .map(|(png, _)| json!({ "sha256": visualci_core::sha256_hex(png), "size": png.len(), "content_type": "image/png" }))
+        .map(|(png, _, _)| json!({ "sha256": visualci_core::sha256_hex(png), "size": png.len(), "content_type": "image/png" }))
         .collect();
     let uploads = app
         .post(format!("/internal/renderer/renders/{id}/uploads"))
@@ -85,14 +92,14 @@ async fn render_next(app: &Application, pages: &[(&[u8], &str)]) {
     uploads.assert_ok();
     let urls = uploads.json()["upload_urls"].clone();
     let mut done_pages = Vec::new();
-    for (png, fingerprint) in pages {
+    for (png, fingerprint, text) in pages {
         let sha = visualci_core::sha256_hex(png);
         if let Some(url) = urls[&sha].as_str() {
             put(url, png.to_vec(), "image/png").await;
         }
         let pixels = visualci_core::image_hash::fingerprint_bytes(png).expect("an image");
         done_pages.push(json!({
-            "image": sha, "image_fingerprint": pixels, "fingerprint": fingerprint, "width": 16, "height": 16, "text": ""
+            "image": sha, "image_fingerprint": pixels, "fingerprint": fingerprint, "width": 16, "height": 16, "text": text
         }));
     }
     let done = app
@@ -102,7 +109,7 @@ async fn render_next(app: &Application, pages: &[(&[u8], &str)]) {
         .json(json!({ "pages": done_pages, "document_fingerprint": format!("{id:0>64}") }))
         .await;
     done.assert_ok();
-    assert_eq!(done.json()["state"], "done");
+    assert_eq!(done.json()["state"], "done", "{}", done.json());
 }
 
 /// The build's snapshot's state, and its pages' states in order.
@@ -157,5 +164,34 @@ async fn swapped(app: Application) -> laravel::Result<()> {
     let (state, pages) = result(4).await?;
     assert!(pages.iter().all(|s| s == "unchanged" || s == "variant"), "{pages:?}");
     assert_eq!(state, "unchanged");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_page_that_draws_the_same_pixels_is_unchanged_with_its_text_diff(app: Application) -> laravel::Result<()> {
+    Box::pin(text_only(app)).await
+}
+
+/// Two scans of a page with different OCR text (an invisible text layer): their PDFs' fingerprints differ, their pixels
+/// don't. The page is compared, found the same and is unchanged, and its text diff says what differs.
+async fn text_only(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let p = png([200, 30, 30]);
+    send(&app, &token, "c1", "c0", b"%PDF-1.4 scan, OCR one").await;
+    render_with_text(&app, &[(&p, &"a".repeat(64), "Visible\nOCR text one")]).await;
+    send(&app, &token, "c2", "c1", b"%PDF-1.4 scan, OCR two").await;
+    render_with_text(&app, &[(&p, &"b".repeat(64), "Visible\nOCR text two")]).await;
+    let (state, pages) = result(2).await?;
+    assert_eq!((state.as_str(), pages.as_slice()), ("unchanged", ["unchanged".to_string()].as_slice()));
+
+    let build = Build::query().filter(Build::number.eq(2)).first().await?.expect("the build");
+    let snapshot = app::domain::snapshots::named_in_build(build.id, "invoice").await?.into_iter().next().expect("it");
+    let store = app::storage::BlobStore::current().await?;
+    let detail = app::domain::detail::review_detail(&snapshot, &store, 3).await?;
+    let page = &detail.pages[0];
+    assert_eq!((page.op.as_str(), page.state.as_str()), ("changed", "unchanged"));
+    let lines: Vec<String> = page.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect();
+    assert!(lines.contains(&"-OCR text one".to_string()) && lines.contains(&"+OCR text two".to_string()), "{lines:?}");
     Ok(())
 }

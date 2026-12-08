@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { opLabel, pageTone } from '../pages/SnapshotPage'
+import { opLabel, pageTone } from '../lib/pageLabels'
 import type { PageRow, TextLine } from '../api/types'
 
 const page = (state: PageRow['state'], text_diff: TextLine[] = []): PageRow => ({
@@ -19,7 +19,8 @@ const page = (state: PageRow['state'], text_diff: TextLine[] = []): PageRow => (
 })
 
 // A PDF page whose fingerprint changed but whose pixels didn't (DocSpring/visualci#474): two scans with different OCR
-// text, an invisible text layer, render the same. The page is unchanged, so it says what differed, not "changed".
+// text, an invisible text layer, render the same. The page is unchanged, so it says what differed, not "changed". The
+// server sends such a page with its text diff (app/tests/page_positions.rs checks that).
 describe('a changed page that draws the same pixels', () => {
   it('says its text changed when its text differs', () => {
     const p = page('unchanged', [

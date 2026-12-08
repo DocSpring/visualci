@@ -52,6 +52,6 @@ frontend/src/components/Comments.tsx 600
 frontend/src/pages/BillingPage.tsx 700
 frontend/src/pages/BuildPage.tsx 645
 frontend/src/pages/ProjectPage.tsx 1100
-frontend/src/pages/SnapshotPage.tsx 1200
+frontend/src/pages/SnapshotPage.tsx 1177
 frontend/src/styles.css 5900
 scripts/screenshots/journeys.mjs 800
