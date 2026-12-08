@@ -1,0 +1,112 @@
+//! A GitHub merge queue's builds carry their queued pull requests' approvals (`domain::merge_queue`): a group of pull
+//! requests whose changes were each approved on its pull request passes without a second review, and a change none of
+//! them approved still waits for one.
+
+use app::models::Build;
+use laravel::testing::prelude::*;
+use serde_json::json;
+
+use crate::baselines::{GREEN, RED, World, review_as, reviewer, snapshot, world};
+
+const BLUE: [u8; 3] = [0, 0, 255];
+
+/// A merge queue entry's branch for pull request `pr`.
+fn queue(pr: i32) -> String {
+    format!("gh-readonly-queue/main/pr-{pr}-{}", "a".repeat(40))
+}
+
+/// A finished CI build of pull request `pr` from `branch` into main.
+async fn pr_build(
+    w: &World,
+    app: &Application,
+    pr: i32,
+    commit: &str,
+    branch: &str,
+    files: &[(&str, [u8; 3])],
+) -> Build {
+    let id = Box::pin(w.start(app, commit, branch, Some(("main", Some(pr))), &["m1", "m0"], files, json!({}))).await;
+    Box::pin(w.finish(app, &id)).await
+}
+
+/// Main's build, then pull request 5 (adds a page) and pull request 6 (changes the home page), each approved by Ada on
+/// its pull request.
+async fn two_approved_prs(app: &Application) -> laravel::Result<World> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    let a = pr_build(&w, app, 5, "a1", "feat-a", &[("web/home", RED), ("web/a", GREEN)]).await;
+    review_as(a, Some(ada.id), "approve", &[]).await?;
+    let b = pr_build(&w, app, 6, "b1", "feat-b", &[("web/home", BLUE)]).await;
+    review_as(b, Some(ada.id), "approve", &[]).await?;
+    Ok(w)
+}
+
+#[laravel::test]
+async fn a_merge_queue_build_carries_its_pull_requests_approvals(app: Application) -> laravel::Result<()> {
+    Box::pin(queued(app)).await
+}
+
+async fn queued(app: Application) -> laravel::Result<()> {
+    let w = two_approved_prs(&app).await?;
+
+    // The queue's first entry is main with pull request 5: its new page carries 5's approval
+    let q1 = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
+    assert_eq!(snapshot(&q1, "web/a").await?.review.as_deref(), Some("approved"));
+    assert_eq!(q1.review_state, "approved", "nothing waits for a second review");
+    let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
+    let check = app::forge::checks::check_for(&q1, &w.project, &org).await?;
+    assert_eq!(check.conclusion.as_deref(), Some("success"));
+    assert!(check.summary.contains("approved on its pull request by Ada"), "{}", check.summary);
+
+    // The second entry adds pull request 6 on top of the first: it compares with the first entry's build (its parent
+    // commit), where 5's page is already approved, and 6's change carries 6's approval
+    let q2 = w.build(&app, "q2", &queue(6), &["q1", "m1", "m0"], &[("web/home", BLUE), ("web/a", GREEN)]).await;
+    let home = snapshot(&q2, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.review.as_deref()), ("changed", Some("approved")));
+    assert_eq!(snapshot(&q2, "web/a").await?.state, "unchanged");
+    assert_eq!(q2.review_state, "approved");
+
+    // A change no queued pull request approved as it is (the home page in yet another colour) waits for review
+    let q3 = w.build(&app, "q3", &queue(6), &["q1", "m1", "m0"], &[("web/home", GREEN), ("web/a", GREEN)]).await;
+    assert_eq!(snapshot(&q3, "web/home").await?.review, None);
+    assert_eq!(q3.review_state, "pending");
+    Ok(())
+}
+
+/// Another branch's build of the same content never carries: only the queued pull requests' approvals count.
+#[laravel::test]
+async fn a_merge_queue_build_ignores_pull_requests_that_arent_queued(app: Application) -> laravel::Result<()> {
+    Box::pin(not_queued(app)).await
+}
+
+async fn not_queued(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    let other = pr_build(&w, &app, 8, "c1", "feat-c", &[("web/home", RED), ("web/a", GREEN)]).await;
+    review_as(other, Some(ada.id), "approve", &[]).await?;
+    let q = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
+    assert_eq!(snapshot(&q, "web/a").await?.review, None, "pull request 8 isn't in the queue");
+    assert_eq!(q.review_state, "pending");
+    Ok(())
+}
+
+/// The group's earlier entries count while their own builds still run: the second entry compares with main (the first
+/// entry's build hasn't finished), and pull request 5's change, found through the first entry's commit, carries too.
+#[laravel::test]
+async fn a_merge_queue_build_carries_its_earlier_entries_approvals(app: Application) -> laravel::Result<()> {
+    Box::pin(earlier_entries(app)).await
+}
+
+async fn earlier_entries(app: Application) -> laravel::Result<()> {
+    let w = two_approved_prs(&app).await?;
+    // The first entry's build has started, not finished
+    let files = [("web/home", RED), ("web/a", GREEN)];
+    Box::pin(w.start(&app, "q1", &queue(5), None, &["m1", "m0"], &files, json!({}))).await;
+    let q2 = w.build(&app, "q2", &queue(6), &["q1", "m1", "m0"], &[("web/home", BLUE), ("web/a", GREEN)]).await;
+    let new = snapshot(&q2, "web/a").await?;
+    assert_eq!((new.state.as_str(), new.review.as_deref()), ("added", Some("approved")));
+    assert_eq!(snapshot(&q2, "web/home").await?.review.as_deref(), Some("approved"));
+    assert_eq!(q2.review_state, "approved");
+    Ok(())
+}

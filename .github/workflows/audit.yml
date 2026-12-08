@@ -4,12 +4,13 @@
 # an allowed licence that no longer matches anything fails too; a Trivy ignore fails again when it expires.
 #
 # Its own workflow, not CI's: a new advisory can turn it red without any change here, and CI's result on main decides
-# the CLI release (release.yml). Pull requests run it (a required check), and so does a daily run on main, whose
-# failure reaches the coordinator like any other.
+# the CLI release (release.yml). Pull requests and the merge queue run it (a required check), and so does a daily run
+# on main, whose failure reaches the coordinator like any other.
 name: Audit
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
   schedule:
