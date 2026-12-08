@@ -482,3 +482,18 @@ pub async fn named_in_build(build_id: i64, name: &str) -> laravel::Result<Vec<Sn
         .select_as()
         .await
 }
+
+/// Every snapshot name the project knows: those any suite ever approved, and those in each suite's latest build.
+///
+/// # Errors
+/// On a database error.
+pub async fn project_names(project_id: i64) -> laravel::Result<Vec<String>> {
+    let rows = db::query!(
+        "SELECT DISTINCT name FROM baselines WHERE project_id = {project_id} \
+         UNION SELECT s.name FROM snapshots s WHERE s.platform <> 'visualci' AND s.build_id IN ( \
+           SELECT DISTINCT ON (name) id FROM builds WHERE project_id = {project_id} ORDER BY name, id DESC)"
+    )
+    .select()
+    .await?;
+    rows.iter().map(|r| r.try_get::<String>("name")).collect()
+}

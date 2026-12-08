@@ -301,6 +301,32 @@ impl<'a> BuildSettings<'a> {
             .collect()
     }
 
+    /// A warning for each visualci.yml ignore rule that matches none of `names` (a build's snapshots), nor anything
+    /// else in the project: a visualci.yml the project's suites share has rules for the others' snapshots, so one
+    /// warns only when it matches nothing any suite ever approved or has in its latest build (sc-10997).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn unmatched_rule_warnings(&self, names: &[String], project_id: i64) -> laravel::Result<Vec<String>> {
+        if self.scoped_rules().0 != Source::File || self.unmatched_rules(names.iter().map(String::as_str)).is_empty() {
+            return Ok(Vec::new());
+        }
+        let known = super::snapshots::project_names(project_id).await?;
+        let all = names.iter().chain(&known).map(String::as_str);
+        Ok(self
+            .unmatched_rules(all)
+            .into_iter()
+            .map(|rule| {
+                format!(
+                    "The ignore rule for {:?} in visualci.yml matched no snapshot in this build or any other suite of \
+                     the project. Globs match snapshot names as VisualCI shows them, without the root of the uploaded \
+                     path.",
+                    rule.snapshots
+                )
+            })
+            .collect())
+    }
+
     /// The settings that decide what counts as a change, as JSON: the ignore rules and thresholds in force. Shown as
     /// the "visualci.yml" item when they hide more than the base build's.
     pub fn review_settings(&self) -> serde_json::Value {

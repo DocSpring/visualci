@@ -26,6 +26,10 @@
 //!
 //! A carried approval is a baseline row with approval `carried`, the original approver and the original review's id,
 //! and the snapshot reads as approved. When every change in the build carried, the build concludes approved.
+//!
+//! The build's "visualci.yml" item (its settings against its base's) carries the same way, though it keeps no baseline:
+//! when an earlier build on the branch approved exactly these settings against exactly the same base settings, it's
+//! still the branch's newest approved settings, nobody rejected them since, and its approver still may (sc-10997).
 
 use std::collections::BTreeMap;
 
@@ -49,6 +53,7 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     if failed.is_some() {
         return Ok(0);
     }
+    let config = carry_config(build).await?;
     let rows = db::query!(
         "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, s.name, s.platform, bl.approved_by, bl.review_id \
          FROM snapshots s \
@@ -105,7 +110,7 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
             by_approval.entry(approval).or_default().push(snapshot_id);
         }
     }
-    let mut carried = 0;
+    let mut carried = config;
     let project = crate::models::Project::find_or_fail(build.project_id).await?;
     for ((approved_by, review_id), ids) in by_approval {
         // An approver who may no longer approve here (on the "can't approve" list, no longer an approver, read-only,
@@ -122,6 +127,54 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
         carried += snapshots.len();
     }
     Ok(carried)
+}
+
+/// Carry an earlier approval of the build's "visualci.yml" item: one on the same branch, environment and suite, of the
+/// same settings against the same base settings (the reviewer saw this very diff), still the branch's newest approved
+/// settings, rejected by nobody since, by someone who still approves. Returns 1 when it carried.
+async fn carry_config(build: &Build) -> laravel::Result<usize> {
+    let id = build.id;
+    let found = db::query!(
+        "SELECT s.id, r.user_id, r.id AS review_id FROM snapshots s \
+         JOIN snapshot_pages p ON p.snapshot_id = s.id AND p.position = 0 \
+         JOIN builds b ON b.id = s.build_id \
+         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch = b.branch \
+           AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
+         JOIN snapshots s2 ON s2.build_id = b2.id AND s2.platform = 'visualci' AND s2.review = 'approved' \
+           AND s2.source_fingerprint = s.source_fingerprint \
+         JOIN snapshot_pages p2 ON p2.snapshot_id = s2.id AND p2.position = 0 \
+           AND p2.base_text_sha IS NOT DISTINCT FROM p.base_text_sha \
+         JOIN reviews r ON r.build_id = b2.id AND r.action = 'approve' AND r.snapshot_ids @> jsonb_build_array(s2.id) \
+         WHERE s.build_id = {id} AND s.platform = 'visualci' AND s.state = 'changed' AND s.review IS NULL \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b.branch \
+               AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id > b2.id AND b3.id < b.id \
+               AND s3.platform = 'visualci' AND s3.review = 'approved' \
+               AND s3.source_fingerprint <> s.source_fingerprint) \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
+               JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
+                 AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b.branch \
+               AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
+               AND s3.platform = 'visualci' AND s3.source_fingerprint = s.source_fingerprint \
+               AND r3.created_at > r.created_at) \
+         ORDER BY b2.id DESC, r.id DESC LIMIT 1"
+    )
+    .select()
+    .await?;
+    let Some(row) = found.into_iter().next() else { return Ok(0) };
+    let (snapshot_id, approved_by, review_id) =
+        (row.try_get::<i64>("id")?, row.try_get::<Option<i64>>("user_id")?, row.try_get::<i64>("review_id")?);
+    let project = crate::models::Project::find_or_fail(build.project_id).await?;
+    if !super::approvers::still_approves(&project, approved_by, Some(review_id)).await? {
+        return Ok(0);
+    }
+    db::query!("UPDATE snapshots SET review = 'approved', updated_at = now() WHERE id = {snapshot_id}")
+        .update()
+        .await?;
+    Ok(1)
 }
 
 /// What a build carried, for its check: "Approved earlier on this branch by Ada Lovelace (build #12)", one line per

@@ -8,7 +8,7 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-async fn project_token() -> laravel::Result<String> {
+pub(crate) async fn project_token() -> laravel::Result<String> {
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
     let token = format!("vci_{}", laravel::str::uuid7().simple());
@@ -32,11 +32,23 @@ fn png(rgb: [u8; 3]) -> Vec<u8> {
 /// Send and finalize a build of these screenshots on `main`, with this visualci.yml (`Value::Null` for none). Its
 /// build.
 async fn run(app: &Application, token: &str, commit: &str, config: Value, shots: &[(&str, [u8; 3])]) -> Build {
+    run_on(app, token, ("main", "default"), commit, config, shots).await
+}
+
+/// [`run`], on a branch and suite: `(branch, suite)`.
+pub(crate) async fn run_on(
+    app: &Application,
+    token: &str,
+    (branch, suite): (&str, &str),
+    commit: &str,
+    config: Value,
+    shots: &[(&str, [u8; 3])],
+) -> Build {
     let auth = format!("Bearer {token}");
     let made = app
         .post("/api/v1/builds")
         .header("authorization", &auth)
-        .json(json!({ "commit": commit, "branch": "main", "config": config }))
+        .json(json!({ "commit": commit, "branch": branch, "name": suite, "config": config }))
         .await;
     made.assert_ok();
     let pid = made.json()["id"].as_str().unwrap().to_string();
