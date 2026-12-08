@@ -10,12 +10,10 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 
-import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
+import { GALLERY, GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
 import { CHANGELOG_UNTIL, NOW, pages, signInEmail } from './pages.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
-/** VisualCI's production gallery, as frontend/src/components/GalleryImage.tsx names it. */
-const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
 const GALLERY_PATH = new URL(GALLERY).pathname
 
 // `html:root` outranks a single-class rule such as the app's reduced-motion `.spinner { animation: … !important }`
