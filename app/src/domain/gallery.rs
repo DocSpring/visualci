@@ -468,9 +468,10 @@ pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Option<T
 }
 
 impl Published {
-    /// The manifest: groups in order with their items, and nothing that changes unless the images do. Each item has
-    /// its file's size (`bytes`), its thumbnail (`thumb`) when it has one, and its average colour and ThumbHash
-    /// (`color`, `thumbhash`) once they're known. With `snapshot_links` (only for a
+    /// The manifest: groups in order with their items, and nothing that changes unless the images do, but for each
+    /// item's average colour and ThumbHash (`color`, `thumbhash`), which appear once when the previews job fills in an
+    /// older image's (a version's manifest too: it's cached for a day, never immutably). Each item also has its
+    /// file's size (`bytes`), and its thumbnail (`thumb`) when it has one. With `snapshot_links` (only for a
     /// project whose builds are public, the check the build pages make), each item also links to the snapshot that
     /// published it (`snapshot`); otherwise nothing about builds is in it at all, since even a build number tells
     /// outsiders about a private project's activity.

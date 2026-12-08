@@ -107,7 +107,7 @@ Always the approved version on the default branch: what the next build there wou
 
 `since` is when that picture first appeared: a build that keeps it as it was doesn't move it.
 
-`color` (its average colour, `#rrggbb`) and `thumbhash` (a [ThumbHash](https://evanw.github.io/thumbhash/) of it, base64) are what a card shows until the picture loads: the gallery libraries draw the blur over the colour, so a dark screenshot never flashes white. A picture published before VisualCI worked them out gets them within a day or so.
+`color` (its average colour, `#rrggbb`) and `thumbhash` (a [ThumbHash](https://evanw.github.io/thumbhash/) of it, base64) are what a card shows until the picture loads: the gallery libraries draw the blur over the colour, so a dark screenshot never flashes white. A picture published before VisualCI worked them out gets them within a day or so, in the gallery's manifest and in each version's.
 
 When the project's builds are public, `snapshot` is the page in VisualCI where the picture came from (the change that made it, beside the picture before); a private project's manifest leaves it out and says nothing else about its builds either.
 
