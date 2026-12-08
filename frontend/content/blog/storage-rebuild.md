@@ -1,12 +1,12 @@
 ---
 title: How VisualCI stopped storing what didn't change
 description: A VisualCI build used to write a row for every snapshot and page, changed or not, with each page's text stored twice. The rebuild stores text once by hash, writes page rows only for real changes and points unchanged groups at the build that holds them. Page rows per build fell from about 241 KiB to about 6.2 KiB.
-date: 2026-12-05T13:00:00+13:00
+date: 2026-12-08T18:33:00+13:00
 author: Nathan Broadbent
-draft: true
+draft: false
 ---
 
-VisualCI compares the PDFs, screenshots and text snapshots a test suite produces with the versions you approved. Most of what a CI run sends is unchanged. Until this week, VisualCI's database didn't reflect that. Every build wrote a row for every snapshot and every page, unchanged ones included, and each page row carried the full text of both versions.
+VisualCI compares the PDFs, screenshots and text snapshots a test suite produces with the versions you approved. Most of what a CI run sends is unchanged. Until recently, VisualCI's database didn't reflect that. Every build wrote a row for every snapshot and every page, unchanged ones included, and each page row carried the full text of both versions.
 
 We rebuilt the storage when VisualCI's server [moved to Laravel Rust](/blog/laravel-rust-rewrite/) on 3 December. These are the numbers from production before and after, and how it works now.
 
@@ -56,7 +56,7 @@ Storage now grows with real changes, not with the number of CI runs. An unchange
 
 **Old builds can't always be deleted.** Sharing rows instead of copying them means a build that other builds point at has to stay. Retention keeps every build that a kept build sources from, and `source_build_id` has no `ON DELETE`, so deleting a held build fails instead of quietly breaking the builds that read it. A nightly check alerts us if any group resolves to zero rows.
 
-**Checking the blob store got harder.** Blobs are shared by content across every project. The first production run of our integrity check reported 1,473 files as missing. All of them were the source files of PDFs whose pages had already been drawn from another file with the same fingerprint, so VisualCI never asked for them and never stored them. Another 46 files had never been uploaded because their 6 builds failed before they finished. We narrowed the check to the files a snapshot actually needs, and it now reports 0.
+**Checking the blob store got harder.** Blobs are shared by content across every project. The first production run of our integrity check reported 1,473 files as missing. All of them were the source files of PDFs whose pages had already been drawn from another file with the same fingerprint, so VisualCI never asked for them and never stored them. Another 46 files had never been uploaded because their 6 builds failed before they finished. We narrowed the check to the files a snapshot needs, and it now reports 0.
 
 **No migration.** VisualCI hadn't launched, so we chose not to keep backwards compatibility. On 3 December, after a backup, we dropped production's schema at 04:36 UTC, and the new server rebuilt it on the new schema at about 04:40 UTC, when it went live. Each project then ran CI again and re-approved its baselines. That's why there's no migration time to report.
 
