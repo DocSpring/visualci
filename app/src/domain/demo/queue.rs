@@ -49,7 +49,7 @@ impl Seeder<'_> {
         let items = |button: bool, cards: u32| {
             let mut items = base();
             let button = if button { [22, 163, 74] } else { Screen::default().button };
-            let page = Screen { cards, footer: false, button };
+            let page = Screen { cards, footer: false, button, ..Screen::default() };
             items[2] = Item::Image { name: "settings/1440-light", png: screen(720, 480, page) };
             items
         };

@@ -65,6 +65,12 @@ async fn seeded() -> laravel::Result<()> {
     let hints = app::domain::not_carried::of_build(queue).await?;
     let labels: Vec<&str> = hints.values().map(|n| n.label.as_str()).collect();
     assert_eq!(labels, ["PR #41's approval didn't carry over: main changed this after build #4"]);
+    // Every build is before the screenshots' clock (`VISUALCI_NOW`, 15:00 on 20 November), so none reads "in 3 hours"
+    let future: i64 = db::query!("SELECT COUNT(*) FROM builds WHERE created_at > timestamptz '2026-11-20 15:00:00+00'")
+        .scalar()
+        .await?
+        .unwrap_or(0);
+    assert_eq!(future, 0, "a seeded build is after the screenshots' clock");
     // …and nothing else: no other pull request's approved page is #41's page too
     let elsewhere = app::domain::baselines::approved_elsewhere(queue.id).await?;
     assert!(elsewhere.is_empty(), "build 6 shows only the not-carried notice");
