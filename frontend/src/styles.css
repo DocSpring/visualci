@@ -2203,6 +2203,8 @@ textarea.input {
 .stat-strip {
   display: flex;
   flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -2248,7 +2250,6 @@ a.stat-cell:hover {
 }
 
 .stat-total {
-  margin-left: auto;
   border-right: 0;
   border-left: 1px solid var(--color-rule);
 }
@@ -4297,8 +4298,8 @@ svg.regions-dim {
     padding: var(--space-2) var(--space-3);
   }
 
-  .stat-total {
-    margin-left: 0;
+  .stat-strip {
+    width: auto;
   }
 
   .review-bar {
