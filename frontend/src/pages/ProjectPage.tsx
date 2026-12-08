@@ -91,7 +91,7 @@ export function ProjectPage() {
       {member && tab === 'settings' && (
         <PageExceptions org={org} project={project} canRemove={q.data.role !== 'read'} />
       )}
-      {member && tab === 'settings' && q.data.role === 'admin' && <ProjectWebhook org={org} project={project} hook={p.webhook} />}
+      {member && tab === 'settings' && q.data.role === 'admin' && <ProjectWebhook key={p.webhook?.url ?? ''} org={org} project={project} hook={p.webhook} />}
       {member && tab === 'settings' && q.data.role === 'admin' && <DangerZone org={org} project={project} name={p.name} />}
       {member && tab === 'tokens' && <Tokens org={org} project={project} data={q.data} canEdit={q.data.role === 'admin'} />}
     </div>

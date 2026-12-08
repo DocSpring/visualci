@@ -29,5 +29,7 @@ CREATE TABLE webhook_deliveries (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX webhook_deliveries_due ON webhook_deliveries (due_at) WHERE state = 'pending';
+CREATE INDEX webhook_deliveries_finished ON webhook_deliveries (updated_at) WHERE state <> 'pending';
 CREATE INDEX webhook_deliveries_project ON webhook_deliveries (project_id, id DESC);
+CREATE INDEX webhook_deliveries_build ON webhook_deliveries (build_id, event, id DESC);
 ";

@@ -297,6 +297,12 @@ pub async fn change_settings(
             Err(e) => return Ok(Err(e)),
         },
     };
+    // Checked with the rest, before anything is saved
+    let webhook = match super::project_webhooks::check(&project, p.webhook_url.as_deref(), p.webhook_secret.as_deref())?
+    {
+        Ok(change) => change,
+        Err(why) => return Ok(Err(why)),
+    };
     if p.receive_timeout_minutes.is_some_and(|m| !RECEIVE_TIMEOUT_MINUTES.contains(&m)) {
         return Ok(Err(format!(
             "receive_timeout_minutes must be {} to {} minutes",
@@ -359,12 +365,9 @@ pub async fn change_settings(
     let threshold = p.threshold.unwrap_or(project.threshold);
     let ignore_anti_aliasing = p.ignore_anti_aliasing.unwrap_or(project.ignore_anti_aliasing);
     let ignore_rules = ignore_rules.unwrap_or_else(|| project.ignore_rules.clone());
-    let webhook = (p.webhook_url.is_some() || p.webhook_secret.is_some()).then_some(());
-    if webhook.is_some()
-        && let Err(why) =
-            super::project_webhooks::change(&project, p.webhook_url.as_deref(), p.webhook_secret.as_deref()).await?
-    {
-        return Ok(Err(why));
+    let webhook_changed = webhook.is_some();
+    if let Some(change) = webhook {
+        super::project_webhooks::save(project.id, change).await?;
     }
     laravel::model::update!(project {
         slug,
@@ -399,7 +402,7 @@ pub async fn change_settings(
     if turned_off {
         crate::jobs::gallery_thumbs::SyncGalleryThumbs { project_id: project.id }.dispatch().await?;
     }
-    if webhook.is_some() {
+    if webhook_changed {
         return Ok(Ok(Project::find_or_fail(project.id).await?));
     }
     Ok(Ok(project))

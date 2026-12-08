@@ -2,9 +2,9 @@
 //! team's own tools (a chat bot, an agent's event feed) hear that a build waits for review or has concluded, without
 //! polling.
 //!
-//! - `build.waiting`: a build concluded with changes waiting for review. Once per build.
-//! - `build.completed`: a build concluded, and again whenever its review state changes after that (approved,
-//!   rejected, closed), with that state: once per build and review state.
+//! - `build.waiting`: a build concluded with changes waiting for review (and again when its pull request reopens).
+//! - `build.completed`: a build concluded or failed (timed out, out of credits), and again whenever its review state
+//!   changes after that (approved, rejected, closed), with that state.
 //!
 //! Each delivery is a JSON body ([`payload`]) posted with `X-VisualCI-Event`, `X-VisualCI-Delivery` (its id, the same
 //! on a retry) and `X-VisualCI-Signature-256: sha256=<hex>`, an HMAC-SHA256 of the body with the secret, as GitHub
@@ -41,23 +41,34 @@ pub fn check_url(url: &str) -> Result<url::Url, String> {
     Ok(parsed)
 }
 
-/// Set, change or remove the project's webhook. `url` empty removes it, secret and all. A new URL needs a secret,
-/// given now or set before; `secret` alone replaces the secret.
+/// A checked change to a project's webhook, ready to save ([`check`], then [`save`]).
+#[derive(Debug)]
+pub enum Change {
+    /// Remove the webhook and its secret.
+    Remove,
+    /// A new URL and/or a new secret (sealed).
+    Set { url: Option<String>, sealed: Option<String> },
+}
+
+/// Check a change to the project's webhook, before anything is saved: `url` empty removes it, secret and all; a new URL
+/// needs a secret, given now or set before; `secret` alone replaces the secret. `None` when neither is given.
 ///
 /// # Errors
-/// `Ok(Err(why))` for a URL or secret that won't do; `Err` on a database or encryption error.
-pub async fn change(project: &Project, url: Option<&str>, secret: Option<&str>) -> laravel::Result<Result<(), String>> {
-    let id = project.id;
+/// `Ok(Err(why))` for a URL or secret that won't do; `Err` on an encryption error.
+pub fn check(
+    project: &Project,
+    url: Option<&str>,
+    secret: Option<&str>,
+) -> laravel::Result<Result<Option<Change>, String>> {
     let url = url.map(str::trim);
     if url == Some("") {
-        db::query!(
-            "UPDATE projects SET webhook_url = NULL, webhook_secret_enc = NULL, updated_at = now() WHERE id = {id}"
-        )
-        .update()
-        .await?;
-        return Ok(Ok(()));
+        return Ok(Ok(Some(Change::Remove)));
     }
-    let sealed = match secret.map(str::trim) {
+    if url.is_none() && secret.is_none() {
+        return Ok(Ok(None));
+    }
+    // The secret as typed: spaces round it are part of it, as the receiver checks it
+    let sealed = match secret {
         Some(s) if s.chars().count() < MIN_SECRET => {
             return Ok(Err(format!("the webhook secret must be at least {MIN_SECRET} characters")));
         }
@@ -65,24 +76,43 @@ pub async fn change(project: &Project, url: Option<&str>, secret: Option<&str>) 
         Some(s) => Some(laravel::crypt::encrypt_string(s).map_err(|e| laravel::Error::msg(e.to_string()))?),
         None => None,
     };
-    if let Some(url) = url {
-        let url = match check_url(url) {
-            Ok(u) => u.to_string(),
-            Err(why) => return Ok(Err(why)),
-        };
-        if sealed.is_none() && project.webhook_secret_enc.is_none() {
-            return Ok(Err("a webhook needs a secret too: `webhook_secret`, at least 16 characters".into()));
-        }
-        db::query!("UPDATE projects SET webhook_url = {url}, updated_at = now() WHERE id = {id}").update().await?;
-    } else if sealed.is_some() && project.webhook_url.is_none() {
+    let url = match url.map(check_url).transpose() {
+        Ok(u) => u.map(|u| u.to_string()),
+        Err(why) => return Ok(Err(why)),
+    };
+    if url.is_some() && sealed.is_none() && project.webhook_secret_enc.is_none() {
+        return Ok(Err("a webhook needs a secret too: `webhook_secret`, at least 16 characters".into()));
+    }
+    if url.is_none() && project.webhook_url.is_none() {
         return Ok(Err("set the webhook's URL with its secret".into()));
     }
-    if let Some(sealed) = sealed {
-        db::query!("UPDATE projects SET webhook_secret_enc = {sealed}, updated_at = now() WHERE id = {id}")
+    Ok(Ok(Some(Change::Set { url, sealed })))
+}
+
+/// Save a change [`check`] passed.
+///
+/// # Errors
+/// On a database error.
+pub async fn save(project_id: i64, change: Change) -> laravel::Result<()> {
+    let id = project_id;
+    match change {
+        Change::Remove => {
+            db::query!(
+                "UPDATE projects SET webhook_url = NULL, webhook_secret_enc = NULL, updated_at = now() WHERE id = {id}"
+            )
             .update()
             .await?;
+        }
+        Change::Set { url, sealed } => {
+            db::query!(
+                "UPDATE projects SET webhook_url = COALESCE({url}, webhook_url), \
+                   webhook_secret_enc = COALESCE({sealed}, webhook_secret_enc), updated_at = now() WHERE id = {id}"
+            )
+            .update()
+            .await?;
+        }
     }
-    Ok(Ok(()))
+    Ok(())
 }
 
 /// The project's webhook for its settings: its URL, whether a secret is set (never the secret), the events and its
@@ -129,6 +159,8 @@ pub async fn payload(event: &str, build: &Build, project: &Project) -> laravel::
     let path = format!("{}/{}", org.slug, project.slug);
     Ok(serde_json::json!({
         "event": event,
+        // When it happened, to put deliveries that arrive out of order (a retry) back in order
+        "at": laravel::time::Timestamp::now(),
         "project": path,
         "build": {
             "number": build.number,
@@ -164,13 +196,15 @@ async fn queue(
     Ok(inserted.is_some())
 }
 
-/// Queue a build's events for its project's webhook, if it has one: `build.completed` once it has concluded (again for
-/// each review state), and `build.waiting` when it waits for review. Returns how many it queued.
+/// Queue a build's events for its project's webhook, if it has one: `build.completed` once it has concluded or failed,
+/// and again each time its state or review state changes after that (back to an earlier one too: approved, rejected,
+/// approved again), with `build.waiting` beside it whenever it's waiting for review (concluded, and again when its
+/// pull request reopens). Returns how many it queued.
 ///
 /// # Errors
 /// On a database error.
 pub async fn on_build_changed(build: &Build) -> laravel::Result<usize> {
-    if build.state != "completed" {
+    if build.state != "completed" && build.state != "failed" {
         return Ok(0);
     }
     let Some(project) = Project::find(build.project_id).await? else { return Ok(0) };
@@ -178,9 +212,28 @@ pub async fn on_build_changed(build: &Build) -> laravel::Result<usize> {
         return Ok(0);
     }
     let id = build.id;
-    let mut events = vec![("build.completed", format!("build.completed:{id}:{}", build.review_state))];
-    if build.review_state == "pending" {
-        events.push(("build.waiting", format!("build.waiting:{id}")));
+    // The build's last `build.completed` said this already: nothing new
+    let last = db::query!(
+        "SELECT payload->'build'->>'state' AS state, payload->'build'->>'review_state' AS review_state, \
+           (SELECT COUNT(*) FROM webhook_deliveries WHERE build_id = {id} AND event = 'build.completed') AS sent \
+         FROM webhook_deliveries WHERE build_id = {id} AND event = 'build.completed' ORDER BY id DESC LIMIT 1"
+    )
+    .select_one()
+    .await?;
+    let seq = match &last {
+        Some(r) => {
+            let said = (r.try_get::<Option<String>>("state")?, r.try_get::<Option<String>>("review_state")?);
+            if said == (Some(build.state.clone()), Some(build.review_state.clone())) {
+                return Ok(0);
+            }
+            r.try_get::<i64>("sent")?
+        }
+        None => 0,
+    };
+    // Keyed by how many came before, so two listeners for the same change queue it once
+    let mut events = vec![("build.completed", format!("build.completed:{id}:{seq}"))];
+    if build.state == "completed" && build.review_state == "pending" {
+        events.push(("build.waiting", format!("build.waiting:{id}:{seq}")));
     }
     let mut queued = 0;
     for (event, key) in events {

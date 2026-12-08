@@ -29,8 +29,9 @@ export function ProjectWebhook({ org, project, hook }: { org: string; project: s
   const [secret, setSecret] = useState('')
   const save = (change: { webhook_url: string; webhook_secret?: string }, done: string) =>
     update.mutate(change, {
-      onSuccess: () => {
+      onSuccess: (settings) => {
         setSecret('')
+        setUrl(settings.webhook?.url ?? '')
         toast(done)
       },
     })
@@ -88,10 +89,7 @@ export function ProjectWebhook({ org, project, hook }: { org: string; project: s
               type="button"
               variant="secondary"
               disabled={update.isPending}
-              onClick={() => {
-                setUrl('')
-                save({ webhook_url: '' }, 'Webhook removed')
-              }}
+              onClick={() => save({ webhook_url: '' }, 'Webhook removed')}
             >
               Remove
             </Button>

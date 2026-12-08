@@ -108,7 +108,73 @@ async fn a_webhook_needs_a_secret_that_is_never_shown_again(_app: Application) -
     let p = projects::change_settings(p, None, change(Some("https://other.example.com/"), None)).await?.unwrap();
     assert!(p.webhook_secret_enc.is_some());
     let p = projects::change_settings(p, None, change(Some(""), None)).await?.unwrap();
-    assert_eq!((p.webhook_url, p.webhook_secret_enc), (None, None));
+    assert_eq!((&p.webhook_url, &p.webhook_secret_enc), (&None, &None));
+
+    // A webhook that won't do refuses the whole change: nothing else in it is saved
+    let both = SettingsChange {
+        approvers_mode: Some("only".into()),
+        approvers: Some(vec!["ada".into()]),
+        ..change(Some(url), Some("short"))
+    };
+    assert!(projects::change_settings(p.clone(), None, both).await?.is_err());
+    let settings = projects::Settings::of(&Project::find_or_fail(p.id).await?).await?;
+    assert_eq!((settings.approvers_mode.as_str(), settings.approvers.len()), ("except", 0));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_failed_build_and_a_return_to_an_earlier_state_are_sent_too(app: Application) -> laravel::Result<()> {
+    Box::pin(returns(app)).await
+}
+
+async fn returns(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    projects::change_settings(w.project.clone(), None, change(Some("http://127.0.0.1:9/"), Some(SECRET)))
+        .await?
+        .unwrap();
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    let pr = w.build_into(&app, "a1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    let pr_id = pr.id;
+    let events = || async move {
+        db::query!(
+            "SELECT event || ':' || (payload->'build'->>'review_state') AS e FROM webhook_deliveries \
+             WHERE build_id = {pr_id} ORDER BY id"
+        )
+        .select()
+        .await
+        .map(|rows| rows.iter().map(|r| r.try_get::<String>("e").unwrap()).collect::<Vec<_>>())
+    };
+    for verdict in ["approve", "reject", "approve"] {
+        let build = app::models::Build::find_or_fail(pr_id).await?;
+        review_as(build, Some(ada.id), verdict, &[]).await?;
+        app::events::BuildChanged { build_id: pr_id }.dispatch().await?;
+    }
+    // Once more with nothing new: nothing sent
+    app::events::BuildChanged { build_id: pr_id }.dispatch().await?;
+    assert_eq!(
+        events().await?,
+        [
+            "build.completed:pending",
+            "build.waiting:pending",
+            "build.completed:approved",
+            "build.completed:rejected",
+            "build.completed:approved"
+        ]
+    );
+
+    // A build that fails (timed out, out of credits) is concluded too
+    let failed = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", RED)]).await;
+    let fid = failed.id;
+    db::query!("DELETE FROM webhook_deliveries WHERE build_id = {fid}").update().await?;
+    db::query!("UPDATE builds SET state = 'failed', conclusion = NULL WHERE id = {fid}").update().await?;
+    app::events::BuildChanged { build_id: fid }.dispatch().await?;
+    let sent: Option<String> = db::query!(
+        "SELECT payload->'build'->>'state' FROM webhook_deliveries WHERE build_id = {fid} AND event = 'build.completed'"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(sent.as_deref(), Some("failed"));
     Ok(())
 }
 
@@ -158,7 +224,7 @@ async fn posted(app: Application) -> laravel::Result<()> {
     let pid = w.project.id;
     let row = db::query!(
         "SELECT state, attempts, response_status, due_at > now() AS later FROM webhook_deliveries \
-         WHERE project_id = {pid} AND dedupe_key LIKE 'build.completed:%:approved'"
+         WHERE project_id = {pid} AND event = 'build.completed' AND payload->'build'->>'review_state' = 'approved'"
     )
     .select_one()
     .await?
