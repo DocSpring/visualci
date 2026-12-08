@@ -20,6 +20,8 @@ VisualCI's own CI uses it from this directory (`uses: ./clients/github-action`, 
 
 ## Publishing
 
-The Marketplace lists an action from its own public repository, with `action.yml` at the root:
-DocSpring/visualci-action, holding a copy of this directory, tagged `v1.0.0` and a moving `v1`. Publishing needs
-DocSpring's verified publisher status on GitHub.
+The Marketplace lists it from its own public repository, with `action.yml` at the root:
+[DocSpring/visualci-action](https://github.com/DocSpring/visualci-action)
+([its listing](https://github.com/marketplace/actions/visualci-visual-review)). Each CLI release copies `action.yml` and
+`install-cli.sh` there (release.yml's `action-repo` job), tags the next v1.x.y and moves `v1`; that repository's
+README and LICENSE are its own. Change the action here, never there.

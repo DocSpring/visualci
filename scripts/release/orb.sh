@@ -9,7 +9,7 @@
 #   scripts/release/orb.sh <CLI version> [out file, default target/orb/orb.yml]
 #
 # Then, with a CircleCI token for the DocSpring organization (clients/circleci-orb/README.md):
-#   circleci orb validate target/orb/orb.yml && circleci orb publish target/orb/orb.yml visualci/visualci@<orb version>
+#   circleci orb validate target/orb/orb.yml && circleci orb publish target/orb/orb.yml docspring/visualci@<orb version>
 set -euo pipefail
 version=${1:?usage: scripts/release/orb.sh <CLI version> [out file]}
 version=${version#v}
