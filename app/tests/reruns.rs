@@ -235,7 +235,7 @@ async fn an_empty_rerun_waits_for_the_review_of_the_build_that_covers_it(app: Ap
     );
     let (status, conclusion, title) = check(2).await?;
     assert_eq!((status.as_str(), conclusion), ("in_progress", None), "{title}");
-    assert!(title.starts_with("1 changes waiting for review"), "{title}");
+    assert!(title.starts_with("1 change waiting for review"), "{title}");
 
     // It can't be reviewed itself: the review belongs to #1.
     let via = app::domain::reviews::Via::default();

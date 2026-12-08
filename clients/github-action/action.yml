@@ -78,7 +78,8 @@ outputs:
 runs:
   using: composite
   steps:
-    - id: token
+    - name: Check the token
+      id: token
       shell: bash
       env:
         TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
@@ -112,7 +113,8 @@ runs:
     # the number is looked up by the fork's branch and checked against the commit. A fork's branch goes by its
     # owner (octocat:main), so it's never taken for this repository's default branch. The pull request's commits are
     # fetched (never checked out or run) so VisualCI finds the baseline it forked from.
-    - id: run
+    - name: Find the pull request
+      id: run
       if: steps.token.outputs.skipped == 'false' && github.event_name == 'workflow_run'
       shell: bash
       env:
@@ -154,7 +156,8 @@ runs:
           echo "::warning title=VisualCI::No checkout, so VisualCI compares with the default branch's latest approved build. Add actions/checkout with fetch-depth: 0 before this step."
         fi
 
-    - if: steps.token.outputs.skipped == 'false' && github.event_name == 'workflow_run' && inputs.artifact != ''
+    - name: Download the snapshots
+      if: steps.token.outputs.skipped == 'false' && github.event_name == 'workflow_run' && inputs.artifact != ''
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ inputs.artifact }}
@@ -165,7 +168,8 @@ runs:
     # zizmor flags the GITHUB_PATH writes: the directory is under RUNNER_TEMP, named by the workflow author's own inputs.
     # A release is installed by install-cli.sh, which checks its attestation (built by DocSpring/visualci's release
     # workflow) with gh and this token before running it.
-    - if: steps.token.outputs.skipped == 'false'
+    - name: Install the VisualCI CLI
+      if: steps.token.outputs.skipped == 'false'
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
@@ -197,7 +201,8 @@ runs:
         add_path "$dir"
 
     # Every job of a workflow run that uses the same name joins one build (the nonce), so matrix and split jobs share it.
-    - id: build
+    - name: Create the build
+      id: build
       if: steps.token.outputs.skipped == 'false'
       shell: bash
       env:
@@ -209,7 +214,8 @@ runs:
         id=$(visualci build create --name "$NAME" --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME")
         echo "id=$id" >> "$GITHUB_OUTPUT"
 
-    - if: steps.token.outputs.skipped == 'false' && inputs.finalize-only != 'true'
+    - name: Upload snapshots
+      if: steps.token.outputs.skipped == 'false' && inputs.finalize-only != 'true'
       shell: bash
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
@@ -234,7 +240,8 @@ runs:
           visualci upload "${args[@]}" "${extra[@]}"
         done <<< "$UPLOAD"
 
-    - if: steps.token.outputs.skipped == 'false' && (inputs.finalize == 'true' || inputs.finalize-only == 'true')
+    - name: Finalize the build
+      if: steps.token.outputs.skipped == 'false' && (inputs.finalize == 'true' || inputs.finalize-only == 'true')
       shell: bash
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
