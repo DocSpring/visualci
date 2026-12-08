@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { LockSimpleIcon } from '@phosphor-icons/react'
 import type { SnapshotRow } from '../api/types'
@@ -90,11 +91,7 @@ export function ThumbGrid({
             ) : isEncrypted(s.warning) ? (
               <EncryptedThumb />
             ) : (
-              <span className="thumb">
-                {s.thumbnail_url && (
-                  <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />
-                )}
-              </span>
+              <ImageThumb s={s} onExpired={onExpired} />
             )}
             <span className="mono thumb-name" title={s.name}>
               {s.name}
@@ -105,6 +102,19 @@ export function ThumbGrid({
         </li>
       ))}
     </ul>
+  )
+}
+
+/** A snapshot's image thumbnail: its average colour until the image loads (sc-10575), so a dark screenshot doesn't
+ * flash the page's colour first; once loaded, the image alone (a transparent one shows the page through, as before). */
+export function ImageThumb({ s, large, onExpired }: { s: SnapshotRow; large?: boolean; onExpired: () => void }) {
+  const [loaded, setLoaded] = useState<string | null>(null)
+  const url = s.thumbnail_url
+  const color = url && loaded !== url ? (s.thumbnail_color ?? undefined) : undefined
+  return (
+    <span className={large ? 'thumb thumb-lg' : 'thumb'} style={color ? { backgroundColor: color } : undefined}>
+      {url && <PresignedImg src={url} alt="" loading="lazy" onExpired={onExpired} onLoad={() => setLoaded(url)} />}
+    </span>
   )
 }
 

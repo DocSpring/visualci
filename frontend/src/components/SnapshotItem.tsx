@@ -2,12 +2,11 @@ import { Link } from '@tanstack/react-router'
 import { CheckIcon, FileTextIcon, GearSixIcon, ImageIcon, TextAaIcon, XIcon } from '@phosphor-icons/react'
 import type { useReview } from '../api/hooks'
 import type { BuildDetail, SnapshotRow } from '../api/types'
-import { PresignedImg } from './PresignedImg'
 import { Pill, ReviewPill, SnapshotHints, StatePill } from './ui'
 import { plural } from '../lib/format'
 import { approvedElsewhereLabel, environmentLabel, reviewable } from '../lib/review'
 import { byStructure, isEncrypted } from './RenderWarning'
-import { EncryptedThumb, TextThumb } from './Thumbs'
+import { EncryptedThumb, ImageThumb, TextThumb } from './Thumbs'
 import { Tooltip } from './Tooltip'
 
 const kindIcon = { document: FileTextIcon, image: ImageIcon, text: TextAaIcon }
@@ -55,9 +54,7 @@ export function SnapshotItem({
         ) : isEncrypted(s.warning) ? (
           <EncryptedThumb large />
         ) : (
-          <span className="thumb thumb-lg">
-            {s.thumbnail_url && <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />}
-          </span>
+          <ImageThumb s={s} large onExpired={onExpired} />
         )}
         <span className="snap-body">
           <span className="snap-name mono">{s.name}</span>

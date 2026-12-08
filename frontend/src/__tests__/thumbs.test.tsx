@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import type { SnapshotRow } from '../api/types'
 
 // An unchanged snapshot that a threshold or a mask hid says which on its tile (sc-10932).
@@ -21,5 +21,16 @@ describe('the thumbnail grid', () => {
     const { container } = render(<ThumbGrid list={list} org="o" project="p" number={1} onExpired={() => {}} />)
     const tiles = [...container.querySelectorAll('.thumb-tile')].map((t) => t.textContent)
     expect(tiles).toEqual(['awithin threshold', 'bmasked', 'c'])
+  })
+
+  it("shows a thumbnail's average colour until its image loads, and nothing behind it after (sc-10575)", () => {
+    const dark = { ...row('dark', null), thumbnail_url: 'https://blobs.test/dark.png', thumbnail_color: '#1e1f22' }
+    const unknown = { ...row('new', null), thumbnail_url: 'https://blobs.test/new.png', thumbnail_color: null }
+    const { container } = render(<ThumbGrid list={[dark, unknown]} org="o" project="p" number={1} onExpired={() => {}} />)
+    const [a, b] = [...container.querySelectorAll<HTMLElement>('.thumb')]
+    expect(a.style.backgroundColor).toBe('rgb(30, 31, 34)')
+    expect(b.style.backgroundColor).toBe('')
+    fireEvent.load(a.querySelector('img')!)
+    expect(a.style.backgroundColor).toBe('')
   })
 })

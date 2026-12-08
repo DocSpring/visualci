@@ -445,13 +445,11 @@ export type SnapshotRow = {
   /** The base's page count: differs from `pages` when the document gained or lost pages. */
   base_pages: number
   changed_pages: number
-  /** How big the change is: the largest share of a page (or of the lines) that changed, and how many pixels (or
-   * lines). The build lists the biggest first. */
+  /** The change's size: the largest share of a page (or lines) changed, and how many pixels (or lines). Biggest first. */
   change: { fraction: number; amount: number } | null
   /** An unchanged snapshot that differs from its baseline only where a mask covers it, or within the threshold. */
   hidden?: 'masked' | 'within_threshold' | null
-  /** An unchanged snapshot whose pages were within the project's or visualci.yml's `max_changed`: the changed pixels
-   * those pages let through. Shown apart from the unchanged ones, never hidden. */
+  /** Within the project's or visualci.yml's `max_changed`: the changed pixels let through. Shown apart, never hidden. */
   within_tolerance?: number | null
   /** The same new version was already approved in another build, on another branch or earlier on this one. A hint. */
   approved_elsewhere: ApprovedElsewhere | null
@@ -460,6 +458,8 @@ export type SnapshotRow = {
   /** This pull request build's change is the default branch's own unreviewed change: review it on main's build. */
   on_main_unreviewed?: boolean
   thumbnail_url: string | null
+  /** The thumbnail's average colour (`#rrggbb`), what its tile shows until it loads; null when not known yet. */
+  thumbnail_color?: string | null
   /** Its content differed on another run of the commit, or flipped back and forth over recent builds: a hint only. */
   flaky: boolean
   /** It came out differently between runs of this commit: `runs` in the CLI's own runs, `rerun` in another build. */
