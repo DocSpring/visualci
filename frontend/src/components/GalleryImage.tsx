@@ -4,10 +4,10 @@ import { GALLERY } from '../../scripts/gallery-url.mjs'
 /** VisualCI's own public gallery: its approved screenshots on main (visualci.yml's `gallery`), so the site's pictures
  * change when a change to them is approved, with no images in git. Always production's, on every build of the site:
  * a screenshot's URL there. */
-export const galleryUrl = (name: string) => `${GALLERY}/${name}.png`
+const galleryUrl = (name: string) => `${GALLERY}/${name}.png`
 
 /** The 2x copy of a gallery screenshot (`…/1440-light-2x`), captured at device scale 2 for high-density screens. */
-export const galleryUrl2x = (name: string) => `${GALLERY}/${name}-2x.png`
+const galleryUrl2x = (name: string) => `${GALLERY}/${name}-2x.png`
 
 /** One gallery screenshot, sized up front so nothing moves while it loads. High-density screens get its 2x copy
  * (`srcset` by width, so a phone picks the 1x one). If the 2x copy can't load (not approved yet), the 1x one is used; if

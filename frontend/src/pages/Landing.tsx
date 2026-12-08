@@ -10,8 +10,8 @@ import { useAppSession } from '../lib/appSession'
 import { SiteFooter } from '../components/SiteFooter'
 import { SiteMenu } from '../components/SiteMenu'
 import { AgentPrompt } from '../components/AgentPrompt'
+import { GalleryGrid } from '../components/GalleryGrid'
 import { GalleryImage } from '../components/GalleryImage'
-import { GalleryZoom } from '../components/GalleryZoom'
 import { demoUrl } from '../lib/demo'
 import { AgentSession, Terminal } from './LandingSessions'
 
@@ -328,31 +328,11 @@ export function Landing() {
               </p>
             </div>
             <figure className="lp-shot lp-shot-side">
-              <GalleryZoom
-                light="screenshots/site/screenshots/1440-light"
-                dark="screenshots/site/screenshots/1440-dark"
-                title="VisualCI's screenshots page"
-                alt="VisualCI's screenshots page: its own app's screenshots, published from its gallery"
-              >
-                <div className="lp-shot-img lp-shot-crop">
-                  <GalleryImage
-                    className="lp-shot-light"
-                    name="screenshots/site/screenshots/1440-light"
-                    width={1440}
-                    height={1100}
-                    sizes="(max-width: 1200px) calc(100vw - 32px), 516px"
-                    alt="VisualCI's screenshots page: its own app's screenshots, published from its gallery"
-                  />
-                  <GalleryImage
-                    className="lp-shot-dark"
-                    name="screenshots/site/screenshots/1440-dark"
-                    width={1440}
-                    height={1100}
-                    sizes="(max-width: 1200px) calc(100vw - 32px), 516px"
-                    alt="The same page in dark mode"
-                  />
-                </div>
-              </GalleryZoom>
+              <GalleryGrid />
+              <figcaption>
+                Four screens from VisualCI’s own <a href={siteUrl('/screenshots/')}>public gallery</a>, which updates
+                when a change to them is approved.
+              </figcaption>
             </figure>
           </div>
         </section>

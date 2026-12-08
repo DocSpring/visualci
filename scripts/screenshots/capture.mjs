@@ -14,6 +14,7 @@ import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
 import { CHANGELOG_UNTIL, NOW, pages, signInEmail } from './pages.mjs'
 import { STEADY_RASTER } from './raster.mjs'
+import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
 
 const GALLERY_PATH = new URL(GALLERY).pathname
 
@@ -37,12 +38,13 @@ async function changelogUntil(page, until) {
   if (!kept) throw new Error(`changelog: no day on or before ${until} on the page`)
 }
 
-/** /screenshots/'s gallery markup from this run's app screenshots: every one pages() takes, at 1x and 2x. */
-async function ownGallery(dir) {
-  const shots = pages()
-    .filter(([name]) => name.startsWith('app/'))
-    .flatMap(([name, , , variants]) => variants.flatMap((v) => [`${name}/${v}`, `${name}/${v}-2x`]))
-  return drawGallery(dir, shots)
+/** Where the gallery's stand-in screens are written (`sample-gallery.mjs`): beside the run's shots, never among them. */
+const samplesDir = (out) => join(dirname(out), 'gallery-samples')
+
+/** /screenshots/'s gallery markup, drawn from the fixed stand-in screens ([`SAMPLE_SHOTS`]). */
+async function ownGallery(out) {
+  await writeSamples(samplesDir(out))
+  return drawGallery(samplesDir(out), SAMPLE_SHOTS)
 }
 
 function args() {
@@ -145,7 +147,7 @@ async function main() {
   const contexts = new Map()
   const missing = new Set()
   const failures = []
-  // The /screenshots/ page's gallery markup, from this run's app screenshots (taken before it).
+  // The /screenshots/ page's gallery markup, drawn once from the stand-in screens (sample-gallery.mjs).
   let own = null
   async function context(variant, signedIn, scale = 1) {
     const key = `${variant}/${signedIn}/${scale}`
@@ -162,24 +164,25 @@ async function main() {
     })
     // The site's figures come from VisualCI's own production gallery (GalleryImage), which changes when its
     // screenshots are approved: a screenshot of them would follow production. Never production here: each gallery
-    // image is this run's own screenshot of the same page, taken first (the app's pages go before the site's), from
-    // the seeded app. One this run hasn't taken (a renamed page) fails the capture.
+    // image is this run's own screenshot of the same page, taken first (the app's pages go before the rest), from
+    // the seeded app, or a stand-in screen (isSample). One this run hasn't taken (a renamed page) fails the capture.
     await ctx.route(`${GALLERY}/**`, async (route) => {
       const name = decodeURIComponent(new URL(route.request().url()).pathname.slice(GALLERY_PATH.length + 1))
       // A gallery thumbnail (`<shot>.thumb.webp`, which the server makes from each published shot) is served this
       // run's screenshot it would be made from: the page scales it to the card either way.
       const shot = name.replace(/\.thumb\.webp$/, '.png')
-      const file = shot.startsWith('screenshots/') ? join(opts.out, shot.slice('screenshots/'.length)) : null
+      const dir = isSample(shot) ? samplesDir(opts.out) : opts.out
+      const file = shot.startsWith('screenshots/') ? join(dir, shot.slice('screenshots/'.length)) : null
       const body = file ? await readFile(file).catch(() => null) : null
       if (!body) missing.add(name)
       await (body ? route.fulfill({ status: 200, contentType: 'image/png', body }) : route.fulfill({ status: 404, body: '' }))
     })
     // /screenshots/ lists the screens production's manifest had when the site was built: its gallery is drawn again
-    // from this run's own app screenshots ([`ownGallery`]), so a new or changed screen shows in the same build.
+    // from fixed stand-in screens ([`ownGallery`]), so its shot doesn't change with every app screen.
     await ctx.route((url) => url.pathname === '/screenshots/', async (route) => {
       const page = await (await route.fetch()).text()
       const [start, end] = [page.indexOf(GALLERY_START), page.indexOf(GALLERY_END)]
-      const why = own === null ? "the run's app screenshots weren't drawn into it" : start < 0 || end < start ? 'its gallery markers are missing' : null
+      const why = own === null ? "the stand-in screens weren't drawn into it" : start < 0 || end < start ? 'its gallery markers are missing' : null
       if (why) {
         failures.push(`/screenshots/: ${why}`)
         return route.fulfill({ status: 500, body: why })
@@ -219,14 +222,13 @@ async function main() {
 
   let count = 0
   // The app's pages first: the site's figures show this run's screenshots of them (the gallery route above).
-  // Then the site's published pages (site/), which the landing page shows too.
-  const rank = (name) => (name.startsWith('app/') ? 0 : name.startsWith('site/') ? 1 : 2)
+  const rank = (name) => (name.startsWith('app/') ? 0 : 1)
   const ordered = pages().sort(([a], [b]) => rank(a) - rank(b))
   for (const [name, target, signedIn, variants, shot = {}] of ordered) {
     if (opts.only && !name.includes(opts.only)) continue
     // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
     // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
-    const scales = name.startsWith('app/') || name.startsWith('site/') ? [1, 2] : [1]
+    const scales = name.startsWith('app/') ? [1, 2] : [1]
     for (const [variant, scale] of variants.flatMap((v) => scales.map((x) => [v, x]))) {
       const ctx = await context(variant, signedIn, scale)
       const page = await ctx.newPage()
@@ -235,7 +237,7 @@ async function main() {
         if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()}`)
         return res.json()
       }
-      if (name === 'site/screenshots' && own === null) own = await ownGallery(opts.out)
+      if (name === 'checks/screenshots-page' && own === null) own = await ownGallery(opts.out)
       const path = typeof target === 'function' ? await target(api) : target
       const response = await page.goto(path, { waitUntil: 'load' })
       if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
