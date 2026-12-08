@@ -87,7 +87,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   are reviewed and another agent has reviewed the code (Nathan, 8 Dec 2026: one PR at a time under a lock was too
   slow). The queue, a ruleset on `main`, tests groups of up to 20 queued PRs together on a
   `gh-readonly-queue/main/pr-N-…` branch and merges each group whose newest entry is green. A PR needn't be up to date
-  with `main` to join it. What it can't do for you:
+  with `main` to join it. `gh` answers only "The merge strategy for main is set by the merge queue": that isn't a
+  failure, the PR is queued or will be once its checks pass. Check with `gh pr view <pr> --json
+  autoMergeRequest,mergeStateStatus` (`DIRTY` means it conflicts with `main`: rebase it) or the queue itself. What it
+  can't do for you:
   - A group's VisualCI build carries the approvals its PRs' builds made (`domain::merge_queue`), so only a change no
     queued PR approved as it is (two that change the same screenshot) waits for review, and it holds the queue: review
     it at once (VisualCI's MCP: `list_builds` with `waiting_for_review`, or `whoami`).
