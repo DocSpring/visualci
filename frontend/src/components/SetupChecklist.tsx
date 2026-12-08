@@ -224,7 +224,7 @@ function CiSnippet({ provider, setProvider }: { provider: Provider; setProvider:
   const s = SNIPPETS[provider]
   const api = apiUrl()
   return (
-    <>
+    <div className="ci-snippet">
       <Tabs label="CI provider" tabs={PROVIDERS} value={provider} onChange={setProvider} />
       <CodeBlock code={s.code} label={s.label} />
       <p className="muted">
@@ -235,7 +235,7 @@ function CiSnippet({ provider, setProvider }: { provider: Provider; setProvider:
         )}
         <a href={`/docs/ci/${s.docs}/`}>{provider} guide</a>
       </p>
-    </>
+    </div>
   )
 }
 
