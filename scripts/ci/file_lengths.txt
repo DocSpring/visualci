@@ -50,7 +50,7 @@ frontend/src/api/hooks.ts 676
 frontend/src/api/types.ts 700
 frontend/src/components/Comments.tsx 600
 frontend/src/pages/BillingPage.tsx 700
-frontend/src/pages/BuildPage.tsx 600
+frontend/src/pages/BuildPage.tsx 590
 frontend/src/pages/ProjectPage.tsx 1100
 frontend/src/pages/SnapshotPage.tsx 1149
 frontend/src/styles.css 5900
