@@ -1768,7 +1768,11 @@ tr.row-clickable button,
   font-size: var(--text-sm);
 }
 
-.danger-zone {
+.danger-zone,
+.plans,
+.gitlab-instances,
+.pdf-page,
+.ci-snippet {
   display: grid;
   gap: var(--space-3);
 }
@@ -2027,11 +2031,6 @@ textarea.input {
   font-weight: 500;
   letter-spacing: -0.03em;
   line-height: 1.1;
-}
-
-.plans {
-  display: grid;
-  gap: var(--space-3);
 }
 
 .plans h2 {
@@ -5431,11 +5430,6 @@ html.vci-signed-in .site-auth-out {
 }
 
 /* ---------- Self-managed GitLab instances (sc-8515) ---------- */
-.gitlab-instances {
-  display: grid;
-  gap: var(--space-3);
-}
-
 .instance {
   display: grid;
   gap: var(--space-2);
@@ -5619,11 +5613,6 @@ html.vci-signed-in .site-auth-out {
 .pdf-results {
   display: grid;
   gap: var(--space-5);
-}
-
-.pdf-page {
-  display: grid;
-  gap: var(--space-3);
 }
 
 .pdf-page h3 {
