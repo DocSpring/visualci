@@ -146,6 +146,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   previews 5180–5199. 5150 is
   Talira's dev server: never use it (on 1 Dec 2026 a VisualCI dev server took it, and Talira's localhost and MCP
   reached VisualCI instead). Production listens on 5150 inside its cluster, which is separate.
+- **`DESIGN.md` is the look and the words** of everything people see (the app, the landing page and docs, emails, PR
+  comments, the CLI's and the MCP server's text): its words, tokens, components, limits and checklist. Read it before
+  changing anything people see, run its checklist before calling it done, and update it in the same PR when you add
+  a component or change a rule. Nathan's own words about a screen stand over it: point out the conflict.
 - Any UI design (the landing page, the review UI, emails): load the `hallmark` skill and the frontend design skills
   before writing markup or CSS.
 - A test never skips quietly. When a service it needs (the blob store, Postgres, a forge stub) is missing, it fails

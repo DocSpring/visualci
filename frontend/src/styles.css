@@ -356,9 +356,21 @@ pre,
   transform: translateY(1px);
 }
 
-.btn:disabled {
+/* Disabled is one look for every variant (DESIGN.md): a neutral fill and muted ink, never a faded primary that reads
+ * as half-active. A ghost button stays without a fill. */
+.btn:disabled,
+.btn:disabled:hover {
   cursor: not-allowed;
-  opacity: 0.5;
+  background: var(--color-hover);
+  border-color: var(--color-rule);
+  color: var(--color-muted);
+  filter: none;
+}
+
+.btn-ghost:disabled,
+.btn-ghost:disabled:hover {
+  background: transparent;
+  border-color: transparent;
 }
 
 .btn[data-loading] {
