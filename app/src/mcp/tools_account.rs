@@ -23,7 +23,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Who this token belongs to (a person or a project), how it reached VisualCI (`via`: `source` as reviews record it, `personal_token`, `project_token`, `oauth` or `web`, with the token's or the MCP client's name), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10). With no builds yet, `demo` names the public demo project to look at first.",
+        description = "Who this token belongs to (a person or a project) and how it reached VisualCI (`via`: `personal_token`, `project_token`, `oauth` or `web`), the organizations and projects it can reach with each organization's setup checklist (`setup`; when `next` is `install_github_app`, send the person to `install_url`), and up to 10 builds waiting for a review (`waiting_for_review`: on a repository that pushes straight to main, review your push's build there). With no builds yet, `demo` names a public demo project to look at first.",
         annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(
@@ -428,7 +428,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Delete a project (organization admins, with their own token; never a project token). `confirm` must repeat the project's full name, `org/project`. It's hidden at once: its pages, API and MCP answers are gone, its project tokens stop working and CI uploads to it are refused; the check on each open pull request's latest commit completes as neutral (\"Project deleted\") and its pull request comments say it was deleted. Its name and repository are free straight away. Everything in it is purged after 7 days; until then, VisualCI support can restore it.",
+        description = "Delete a project, only when the person you work for asked you to (organization admins with their own token, never a project token). `confirm` repeats its full name, `org/project`. It's hidden at once: its pages and answers are gone, its project tokens stop working, CI uploads to it are refused, and each open pull request's check completes as neutral. Its name and repository are free straight away. Everything in it is purged after 7 days; until then, VisualCI support can restore it.",
         annotations(
             title = "Delete project",
             read_only_hint = false,

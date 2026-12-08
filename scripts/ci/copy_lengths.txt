@@ -2,9 +2,7 @@
 # has: app strings over 25 words, Markdown paragraphs and server strings over 90. A number only goes down: shorten or
 # split a passage, then lower the number (the check says to), and delete the line at 0. Never raise one to make room.
 app/src/mcp/admin.rs 1
-app/src/mcp/instructions.rs 1
-app/src/mcp/tools_account.rs 1
-app/src/mcp/tools_builds.rs 4
+app/src/mcp/tools_builds.rs 3
 app/src/mcp/tools_snapshots.rs 1
 frontend/content/blog/first-baseline-loading-skeleton.md 2
 frontend/content/blog/migration-check-blind-spot.md 1

@@ -1,7 +1,6 @@
-//! The MCP server at `/mcp` (Streamable HTTP, stateless), for coding agents. It can do everything the web app and
-//! the CI API can, except buy credits (a person adds a card and decides what to spend): organizations, projects and
-//! their settings, project tokens, builds (create, upload, finalize), the comparison of each snapshot page by page
-//! (base, head and diff images, regions, text diffs), snapshot history, and reviews, down to single pages.
+//! The MCP server at `/mcp` (Streamable HTTP, stateless), for coding agents. It does what the web app and the CI
+//! API do except buy credits (a person decides what to spend): organizations, projects and their settings, project
+//! tokens, builds, each snapshot's comparison (images, regions, text diffs), snapshot history, and reviews.
 //!
 //! Who a request acts for is an [`auth::Principal`](crate::auth::Principal): a person (an MCP client's OAuth token, or
 //! a personal access token `vcu_...`) or a project token (`vci_...`, that one project).
@@ -12,6 +11,7 @@ pub mod context;
 mod counters;
 pub mod images;
 mod instructions;
+mod legend;
 pub mod schema;
 
 pub use counters::{record_tool_timeout, tool_busy, tool_timeouts};
