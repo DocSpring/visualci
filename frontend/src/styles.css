@@ -4042,12 +4042,22 @@ svg.regions-dim {
   }
 }
 
-
-/* On a phone the view modes wrap rather than widen the page, and drop their keyboard hints (no keyboard). */
+/* On a phone the view modes fill one row (tighter, no keyboard hints) and wrap only on the narrowest screens. */
 @media (max-width: 640px) {
   .review-bar .seg {
     flex-wrap: wrap;
     max-width: 100%;
+  }
+
+  .review-bar .view-modes {
+    display: flex;
+    width: 100%;
+  }
+
+  .review-bar .view-modes .seg-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 6px;
   }
 
   .review-bar .seg .kbd {
