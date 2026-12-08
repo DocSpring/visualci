@@ -10,7 +10,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 
-import { NOW, pages, signInEmail } from './pages.mjs'
+import { CHANGELOG_UNTIL, NOW, pages, signInEmail } from './pages.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
 /** VisualCI's production gallery, as frontend/src/components/GalleryImage.tsx names it. */
@@ -22,6 +22,20 @@ const NO_MOTION = `html:root *, html:root *::before, html:root *::after {
   animation: none !important; transition: none !important; caret-color: transparent !important;
   scroll-behavior: auto !important;
 }`
+
+/** The changelog without the days after `until`: each day is an `<h2 id="YYYY-MM-DD">` and what follows it up to the
+ * next day's. Fails when the page has no day left, or none was dropped and none is `until` (the layout changed). */
+async function changelogUntil(page, until) {
+  const kept = await page.evaluate((until) => {
+    const days = [...document.querySelectorAll('h2[id]')].filter((h) => /^\d{4}-\d{2}-\d{2}$/.test(h.id))
+    for (const h of days.filter((d) => d.id > until)) {
+      while (h.nextElementSibling && !(h.nextElementSibling.tagName === 'H2' && h.nextElementSibling.id)) h.nextElementSibling.remove()
+      h.remove()
+    }
+    return days.filter((d) => d.id <= until).length
+  }, until)
+  if (!kept) throw new Error(`changelog: no day on or before ${until} on the page`)
+}
 
 function args() {
   const out = { baseUrl: 'http://127.0.0.1:5151', out: 'out/shots', only: null }
@@ -186,6 +200,7 @@ async function main() {
       const path = typeof target === 'function' ? await target(api) : target
       const response = await page.goto(path, { waitUntil: 'load' })
       if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
+      if (name === 'changelog') await changelogUntil(page, CHANGELOG_UNTIL)
       await settle(page)
       await unstick(page)
       await paint(page)
