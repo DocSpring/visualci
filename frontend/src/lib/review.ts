@@ -1,0 +1,31 @@
+import type { ApprovedElsewhere, SnapshotRow, SnapshotState } from '../api/types'
+import { usePersistentState } from './theme'
+
+export const reviewable = (_b: { mode: string }, s: { state: SnapshotState }) =>
+  s.state === 'changed' || s.state === 'added' || s.state === 'removed'
+
+/** How the build lists its snapshots within a state: the largest change first (as the server sends them), or by name.
+ * Shared with the snapshot page, so j and k move in the same order. */
+export const REVIEW_ORDERS = ['change', 'name'] as const
+export type ReviewOrder = (typeof REVIEW_ORDERS)[number]
+export const useReviewOrder = () => usePersistentState<ReviewOrder>('vci-review-order', 'change', REVIEW_ORDERS)
+
+export function compareForReview(order: ReviewOrder) {
+  return (a: SnapshotRow, b: SnapshotRow) => {
+    const byName = a.name.localeCompare(b.name) || a.platform.localeCompare(b.platform)
+    if (order === 'name') return byName
+    const fa = a.change?.fraction ?? 0
+    const fb = b.change?.fraction ?? 0
+    return fb - fa || (b.change?.amount ?? 0) - (a.change?.amount ?? 0) || byName
+  }
+}
+
+/** "Approved in PR #123" (or "on branch-name"), and by whom: the same new version was approved there already. */
+export function approvedElsewhereLabel(e: ApprovedElsewhere) {
+  const where = e.pr_number != null ? `in PR #${e.pr_number}` : `on ${e.branch}`
+  return `Approved ${where}${e.approved_by ? ` by ${e.approved_by}` : ''}`
+}
+
+/** "local-mac" → "Mac", "local-linux" → "Linux", "ci" → "CI". */
+export const environmentLabel = (env: string) =>
+  env === 'ci' ? 'CI' : env === 'local-mac' ? 'Mac' : env === 'local-linux' ? 'Linux' : env
