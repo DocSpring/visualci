@@ -38,6 +38,16 @@ async fn seeded() -> laravel::Result<()> {
         Snapshot::query().filter(Snapshot::name.eq("invoice_long.pdf")).first().await?.expect("the missing pdf");
     assert_eq!(failed.state, "failed");
     assert_eq!(failed.error.as_deref(), Some("the PDF was never uploaded"), "the wording for a document");
+    // The other invoice moved from Letter to A4 in that build: a page whose size changed, with no boxes.
+    let resized: Option<String> = db::query!(
+        "SELECT d.result::text FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id \
+         JOIN diffs d ON d.id = p.diff_id WHERE s.name = 'invoice_typical.pdf' AND p.state = 'changed'"
+    )
+    .scalar()
+    .await?;
+    let resized: visualci_core::diff::DiffResult =
+        serde_json::from_str(&resized.expect("the resized invoice's diff")).expect("a diff result");
+    assert!(resized.size_changed && resized.regions.is_empty(), "{resized:?}");
     // The web app's receipt prints a later time in build 3: a change only in the text its rule masks, with the hint
     // the screenshots open.
     let masked: i64 = db::query!(

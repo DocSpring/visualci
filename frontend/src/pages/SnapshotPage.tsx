@@ -20,6 +20,7 @@ import { approvedElsewhereLabel, becameBaseline, compareForReview, reviewable, u
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { HIGHLIGHTS, type Highlight } from '../components/Regions'
 import { RenderWarning } from '../components/RenderWarning'
+import { sizeChange } from '../lib/paper'
 import { opLabel, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
 import { OldSide, PageImages } from '../components/PageImages'
 import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
@@ -643,10 +644,8 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
         {d && (
           <span className="diff-stats mono muted">
             {d.size_changed ? (
-              <span>
-                size changed
-                {p.base_size && p.head_size && ` ${p.base_size[0]}×${p.base_size[1]} → ${p.head_size[0]}×${p.head_size[1]}`}
-              </span>
+              // The size is the change: a page laid out again has no pixel count worth reading.
+              p.base_size && p.head_size && <span>{sizeChange(p.base_size, p.head_size)}</span>
             ) : (
               <>
                 <span>

@@ -42,7 +42,9 @@ export function Overlays({ page, style, size }: { page: PageRow; style: Highligh
 export function Regions({ page, style, size }: { page: PageRow; style: Highlight; size?: Size }) {
   const maskId = `dim${useId().replace(/[^A-Za-z0-9_-]/g, '')}`
   const d = page.diff
-  if (style === 'off' || !d || !d.width || !d.height) return null
+  // A page whose size changed has no boxes: it was laid out again, so its pixel diff marks nothing a reader can use
+  // (and diffs from before 8 Dec 2026 had a box over the whole page).
+  if (style === 'off' || !d || !d.width || !d.height || d.size_changed) return null
   const [width, height]: Size = size && size[0] > 0 && size[1] > 0 ? size : [d.width, d.height]
   const regions = regionsOn(d.regions, [width, height])
   if (!regions.length) return null

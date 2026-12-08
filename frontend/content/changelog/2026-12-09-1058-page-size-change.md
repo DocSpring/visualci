@@ -1,0 +1,1 @@
+A page whose size changed no longer shows boxes (one covered the whole page). Its label names the change, as paper sizes when it can ("Letter → A4"), and side by side shows both versions at one scale, like the slider.

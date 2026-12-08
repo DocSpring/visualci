@@ -10,6 +10,14 @@ use super::{Item, PdfPage};
 
 pub(super) const PAGE_W: u32 = 420;
 pub(super) const PAGE_H: u32 = 594;
+/// Paper sizes at 72 dpi: a page that moves from one to the other changed size, and the snapshot page names them.
+pub(super) const LETTER: [u32; 2] = [612, 792];
+pub(super) const A4: [u32; 2] = [595, 842];
+
+/// The pages drawn on another paper size.
+pub(super) fn on_paper(pages: Vec<PdfPage>, size: [u32; 2]) -> Vec<PdfPage> {
+    pages.into_iter().map(|p| PdfPage { size, ..p }).collect()
+}
 
 /// The web app's snapshots on main before anything changed.
 pub(super) fn web_items() -> Vec<Item> {
@@ -82,10 +90,11 @@ pub(super) fn screen(w: u32, h: u32, s: Screen) -> Vec<u8> {
 
 /// A PDF page: a coloured header band and a grey bar per line of text, as wide as the line.
 pub(super) fn page_png(page: &PdfPage) -> Vec<u8> {
-    let mut image = RgbaImage::from_pixel(PAGE_W, PAGE_H, Rgba([255, 255, 255, 255]));
-    rect(&mut image, 32, 32, PAGE_W - 64, 40, page.accent);
+    let [w, h] = page.size;
+    let mut image = RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]));
+    rect(&mut image, 32, 32, w - 64, 40, page.accent);
     for (i, line) in page.lines.iter().enumerate() {
-        let width = (u32::try_from(line.len()).unwrap_or(u32::MAX).saturating_mul(6)).min(PAGE_W - 64);
+        let width = (u32::try_from(line.len()).unwrap_or(u32::MAX).saturating_mul(6)).min(w - 64);
         let y = 96 + u32::try_from(i).unwrap_or(0) * 22;
         rect(&mut image, 32, y, width, 9, [71, 85, 105]);
     }
@@ -124,6 +133,7 @@ pub(super) fn receipt(changed: bool) -> Vec<PdfPage> {
         PdfPage {
             lines: vec!["Receipt #10422", "Acme Inc.", "20 November 2026", "Billed to: Example Customer"],
             accent: blue,
+            size: [PAGE_W, PAGE_H],
         },
         PdfPage {
             lines: if changed {
@@ -132,12 +142,14 @@ pub(super) fn receipt(changed: bool) -> Vec<PdfPage> {
                 vec!["Widget x 2   $40.00", "Gadget x 1   $25.00", "Total        $65.00"]
             },
             accent: blue,
+            size: [PAGE_W, PAGE_H],
         },
     ];
     if changed {
         pages.push(PdfPage {
             lines: vec!["Tax summary", "GST 10%      $6.50", "Registered for GST"],
             accent: [22, 163, 74],
+            size: [PAGE_W, PAGE_H],
         });
     }
     pages
