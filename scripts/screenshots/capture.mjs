@@ -10,11 +10,12 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 
+import { GALLERY, GALLERY_END, GALLERY_START, galleryOf, ownManifest } from '../../frontend/scripts/screenshots-gallery.mjs'
 import { CHANGELOG_UNTIL, NOW, pages, signInEmail } from './pages.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
-/** VisualCI's production gallery, as frontend/src/components/GalleryImage.tsx names it. */
-const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
+// VisualCI's production gallery (GALLERY, as frontend/src/components/GalleryImage.tsx names it), and the /screenshots/
+// page's gallery, drawn here from this run's own screenshots.
 const GALLERY_PATH = new URL(GALLERY).pathname
 
 // `html:root` outranks a single-class rule such as the app's reduced-motion `.spinner { animation: … !important }`
@@ -35,6 +36,14 @@ async function changelogUntil(page, until) {
     return days.filter((d) => d.id <= until).length
   }, until)
   if (!kept) throw new Error(`changelog: no day on or before ${until} on the page`)
+}
+
+/** /screenshots/'s gallery markup from this run's app screenshots: every one pages() takes, at 1x and 2x. */
+async function ownGallery(dir) {
+  const shots = pages()
+    .filter(([name]) => name.startsWith('app/'))
+    .flatMap(([name, , , variants]) => variants.flatMap((v) => [`${name}/${v}`, `${name}/${v}-2x`]))
+  return galleryOf(await ownManifest(dir, shots)).html
 }
 
 function args() {
@@ -136,6 +145,9 @@ async function main() {
   })
   const contexts = new Map()
   const missing = new Set()
+  const failures = []
+  // The /screenshots/ page's gallery markup, from this run's app screenshots (taken before it).
+  let own = null
   async function context(variant, signedIn, scale = 1) {
     const key = `${variant}/${signedIn}/${scale}`
     if (contexts.has(key)) return contexts.get(key)
@@ -162,6 +174,19 @@ async function main() {
       const body = file ? await readFile(file).catch(() => null) : null
       if (!body) missing.add(name)
       await (body ? route.fulfill({ status: 200, contentType: 'image/png', body }) : route.fulfill({ status: 404, body: '' }))
+    })
+    // /screenshots/ lists the screens production's manifest had when the site was built: its gallery is drawn again
+    // from this run's own app screenshots ([`ownGallery`]), so a new or changed screen shows in the same build.
+    await ctx.route((url) => url.pathname === '/screenshots/', async (route) => {
+      const page = await (await route.fetch()).text()
+      const [start, end] = [page.indexOf(GALLERY_START), page.indexOf(GALLERY_END)]
+      const why = own === null ? "the run's app screenshots weren't drawn into it" : start < 0 || end < start ? 'its gallery markers are missing' : null
+      if (why) {
+        failures.push(`/screenshots/: ${why}`)
+        return route.fulfill({ status: 500, body: why })
+      }
+      const body = page.slice(0, start + GALLERY_START.length) + own + page.slice(end)
+      await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body })
     })
     await ctx.addInitScript((css) => {
       document.addEventListener('DOMContentLoaded', () => {
@@ -211,6 +236,7 @@ async function main() {
         if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()}`)
         return res.json()
       }
+      if (name === 'site/screenshots' && own === null) own = await ownGallery(opts.out)
       const path = typeof target === 'function' ? await target(api) : target
       const response = await page.goto(path, { waitUntil: 'load' })
       if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
@@ -230,6 +256,7 @@ async function main() {
   }
   await browser.close()
   // Only a full run takes every page the site's figures show
+  if (failures.length) throw new Error(failures.join('; '))
   if (missing.size && !opts.only) throw new Error(`the site shows gallery images this run didn't take: ${[...missing].join(', ')}`)
   console.log(`${count} screenshots in ${opts.out}`)
 }
