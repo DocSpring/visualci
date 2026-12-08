@@ -20,7 +20,7 @@ Creates a build and prints its id. Export it as `VISUALCI_BUILD_ID`.
 | `--name <name>` | A suite's name, for several suites in one project. Each name has its own builds and baselines. Default `default`. |
 | `--shards <n>` | How many parallel shards will finalize this build. Default 1. |
 | `--nonce <id>` | Shards that create the build with the same nonce get the same build back. Their snapshot names must be unique across the shards: two sending different files under one name is refused. |
-| `--subset` | The build has only some of the project's snapshots: missing ones are carried forward, not removed. |
+| `--subset` | The build has only some of the project's snapshots: missing ones keep their last result and don't count as removed. |
 | `--mode ci\|local` | Default: `ci` when the CLI detects a CI provider (or `CI=true`), else `local`. Local builds get no GitHub check; approving their changes sets the baselines for their branch. |
 | `--environment <name>` | Where the screenshots were taken, instead of the detected `ci`, `local-mac` or `local-linux` (or `$VISUALCI_ENVIRONMENT`). Screenshots keep a baseline set per environment. A local build's is `local` or `local-<name>`; a CI build's can be anything else. |
 

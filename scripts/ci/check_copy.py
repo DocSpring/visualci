@@ -7,17 +7,20 @@ he objected to got fixed where he saw it, and nothing stopped the next one. This
 - the app's and the site's text in frontend/src (JSX text and string literals that read as prose, not comments or
   class names);
 - the Markdown in frontend/content (docs, pages, blog posts and changelog entries), outside code, tables and front
-  matter keys other than title and description.
+  matter keys other than title and description;
+- the server's words (SERVER below): the MCP server's instructions, tool descriptions and answers, the emails, and
+  the pull request comment and check text. Rust string literals that read as prose (not comments, tests, SQL or log
+  lines), and the /// docs inside a #[derive(JsonSchema)] type, which become the argument descriptions.
 
 It fails on two things:
 
 1. A banned phrase (BANNED below): words Nathan has struck out, and the writing habits that mark text as AI-written.
    Say what happens instead.
-2. Text over its length budget: an app string over 25 words (put the rest in a <Help> tooltip, or cut it), or a
-   Markdown paragraph over 90 words (split it, or make it a list). Files that were already over when this check
-   arrived are listed in scripts/ci/copy_lengths.txt with how many long passages each has. That number only goes
-   down: the check fails when a file gains one, and when a file has fewer than its line says, until the line is
-   lowered (or deleted at 0).
+2. Text over its length budget: an app string over 25 words (put the rest in a <Help> tooltip, or cut it), or a Markdown
+   paragraph or server string over 90 words (split it, or make it a list). Files that were already over when this check
+   arrived are listed in scripts/ci/copy_lengths.txt with how many long passages each has. That number only goes down:
+   the check fails when a file gains one, and when a file has fewer than its line says, until the line is lowered (or
+   deleted at 0).
 
 A phrase that's right where it is (a quote, the name of the thing) goes in scripts/ci/copy_exceptions.txt as
 `<path> <phrase> -- <why>`, the way suppressions.txt works.
@@ -63,6 +66,10 @@ BANNED_RE = [(re.compile(rf"\b{p}" if p[0].isalpha() else p, re.I), p, fix) for 
 APP = re.compile(r"^frontend/src/.*\.tsx?$")
 APP_SKIP = re.compile(r"(^|/)__tests__/|\.test\.tsx?$|^frontend/src/bindings/|\.d\.ts$")
 CONTENT = re.compile(r"^frontend/content/.*\.md$")
+SERVER = re.compile(r"^app/src/(mcp/[^/]+|notify/[^/]+|forge/(pr_comment[^/]*|checks|report))\.rs$")
+SERVER_SKIP = re.compile(r"_tests?\.rs$")
+LOG_CALL = re.compile(r"\b(?:trace|debug|info|warn|error|panic|expect|unreachable|assert\w*)!?\(\s*$")
+SQL = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE|WHERE|JOIN|RETURNING)\b")
 
 
 def read(path):
@@ -120,6 +127,84 @@ def app_copy(path):
             text = " ".join(text.split())
             if PROSE.search(text) and not re.search(r"[;=]|&&|\|\||=>|\breturn\b|\bconst\b", text):
                 found.append((src.count("\n", 0, m.start()) + 1, text))
+    return found
+
+
+def rust_strings(src):
+    """(line, text, the code before it on its line) for each string literal in Rust source, outside comments."""
+    found = []
+    i, n = 0, len(src)
+    while i < n:
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        raw = re.match(r'b?r(#*)"', src[i:]) if i == 0 or not (src[i - 1].isalnum() or src[i - 1] == "_") else None
+        if raw:
+            end = '"' + raw.group(1)
+            j = src.find(end, i + raw.end())
+            j = n if j < 0 else j
+            text, nxt = src[i + raw.end() : j], j + len(end)
+        elif src[i] == '"':
+            j = i + 1
+            while j < n and src[j] != '"':
+                j += 2 if src[j] == "\\" else 1
+            text, nxt = src[i + 1 : j], j + 1
+            text = re.sub(r"\\\n\s*", " ", text).replace('\\"', '"').replace("\\n", " ")
+        elif src[i] == "'":
+            char = re.match(r"'(?:\\.|[^\\'])'", src[i:])
+            i += char.end() if char else 1
+            continue
+        else:
+            i += 1
+            continue
+        line_start = src.rfind("\n", 0, i) + 1
+        found.append((src.count("\n", 0, i) + 1, text, src[line_start:i]))
+        i = nxt
+    return found
+
+
+def schema_docs(src):
+    """(line, text) for each /// block inside a #[derive(JsonSchema)] type: the argument descriptions agents read."""
+    found = []
+    for derive in re.finditer(r"#\[derive\([^)]*JsonSchema[^)]*\)\]", src):
+        open_at = src.find("{", derive.end())
+        depth, end = 0, open_at
+        while end < len(src):
+            depth += {"{": 1, "}": -1}.get(src[end], 0)
+            if depth == 0:
+                break
+            end += 1
+        first = src.count("\n", 0, open_at) + 1
+        block, start = [], 0
+        for number, line in enumerate(src[open_at:end].split("\n"), first):
+            doc = re.match(r"\s*///\s?(.*)", line)
+            if doc:
+                start = start or number
+                block.append(doc.group(1))
+            elif block:
+                found.append((start, " ".join(" ".join(block).split())))
+                block, start = [], 0
+    return found
+
+
+def server_copy(path):
+    """(line, text) for each prose string in a server file, before its tests."""
+    src = read(path)
+    tests = re.search(r"^#\[cfg\(test\)\]", src, re.M)
+    if tests:
+        src = src[: tests.start()]
+    found = [(line, text) for line, text in schema_docs(src) if PROSE.search(text)]
+    for line, text, before in rust_strings(src):
+        text = " ".join(re.sub(r"\{[^{}]*\}", "X", re.sub(r"<[^>]+>", " ", text)).split())
+        if LOG_CALL.search(before) or SQL.search(text):
+            continue
+        if PROSE.search(text) and not CLASSY.match(text) and not SVG_PATH.match(text):
+            found.append((line, text))
     return found
 
 
@@ -195,6 +280,8 @@ def scan(path):
         pieces, budget = app_copy(path), APP_WORDS
     elif CONTENT.match(path):
         pieces, budget = content_copy(path), PARAGRAPH_WORDS
+    elif SERVER.match(path) and not SERVER_SKIP.search(path):
+        pieces, budget = server_copy(path), PARAGRAPH_WORDS
     else:
         return None
     phrases, long = [], []

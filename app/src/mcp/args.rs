@@ -443,7 +443,8 @@ pub struct CreateBuildArgs {
     pub mode: Option<String>,
     /// Builds with different names (e.g. `pdfs`, `browser`) keep separate baselines. Default `default`.
     pub name: Option<String>,
-    /// The build has only some of the project's snapshots; missing ones are carried forward, not removed.
+    /// The build has only some of the project's snapshots; missing ones keep their last result and don't
+    /// count as removed.
     #[serde(default)]
     pub subset: bool,
     /// Calls with the same nonce get the same build back (for parallel shards).

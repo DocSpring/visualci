@@ -114,12 +114,14 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   `frontend/content/changelog.md`, which holds only the intro. CI fails a PR whose new entry is dated before
   yesterday: rename it to today's date and time before it merges. Internal work (tests, CI, refactors, staff tools)
   doesn't get one.
-- Words people read (the app's and the site's text in `frontend/src`, the Markdown in `frontend/content`) pass
+- Words people and agents read (the app's and the site's text in `frontend/src`, the Markdown in `frontend/content`,
+  and the server's MCP descriptions and answers, emails, and PR comment and check text) pass
   `scripts/ci/check_copy.py`. It bans phrases Nathan has struck out and the usual AI tells, and it caps an app string
-  at 25 words and a paragraph at 90 (move the detail into a `<Help>` tooltip, or split it). The files that were
-  already long when the check arrived have a count in `scripts/ci/copy_lengths.txt` that only goes down. A phrase
-  that's right where it is goes in `scripts/ci/copy_exceptions.txt`, with the reason. (Nathan, 1 Dec 2026: "ai
-  always adds way too much text to uis".)
+  at 25 words and a paragraph or server string at 90 (move the detail into a `<Help>` tooltip, or split it). The
+  files that were already long when the check arrived have a count in `scripts/ci/copy_lengths.txt` that only goes
+  down. A phrase that's right where it is goes in `scripts/ci/copy_exceptions.txt`, with the reason. Rewording an MCP
+  description changes the golden tools lists in `app/tests/golden/mcp/`: update them in the same change. (Nathan, 1
+  Dec 2026: "ai always adds way too much text to uis".)
 - No backwards compatibility before launch. There are no old setups to keep working: rename, change formats and
   drop old behaviour outright, with no redirects, aliases, fallbacks or shims for the old way (Nathan, 1 Dec 2026).
 - `plugin/skills/` is generated from the docs pages with `skill:` front matter. After editing such a page, run
