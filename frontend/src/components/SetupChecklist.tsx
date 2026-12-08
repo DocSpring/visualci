@@ -150,21 +150,21 @@ function Tabs<T extends string>({ label, tabs, value, onChange }: { label: strin
   )
 }
 
+/** How Claude Code connects to VisualCI: the plugin in production, the MCP server alone on another host (a dev server). */
+function claudeConnect(url: string): string[] {
+  return url === 'https://mcp.visualci.com/mcp'
+    ? ['claude plugin marketplace add DocSpring/visualci', 'claude plugin install visualci@visualci']
+    : [`claude mcp add --transport http visualci ${url}`]
+}
+
 const AGENTS = ['Claude Code', 'Codex', 'Cursor', 'VS Code', 'ChatGPT', 'Other'] as const
 type Agent = (typeof AGENTS)[number]
 
 function ConnectAgent({ onSkip }: { onSkip: () => void }) {
   const [agent, setAgent] = useState<Agent>('Claude Code')
   const url = mcpUrl()
-  const production = url === 'https://mcp.visualci.com/mcp'
   const how: Record<Agent, { code: string; label: string; note?: string }> = {
-    'Claude Code': production
-      ? {
-          code: '$ claude plugin marketplace add DocSpring/visualci\n$ claude plugin install visualci@visualci',
-          label: 'shell',
-          note: 'Then run /mcp and sign in.',
-        }
-      : { code: `$ claude mcp add --transport http visualci ${url}`, label: 'shell', note: 'Then run /mcp and sign in.' },
+    'Claude Code': { code: claudeConnect(url).map((c) => `$ ${c}`).join('\n'), label: 'shell', note: 'Then run /mcp and sign in.' },
     Codex: { code: `$ codex mcp add visualci --url ${url}\n$ codex mcp login visualci`, label: 'shell' },
     Cursor: {
       code: JSON.stringify({ mcpServers: { visualci: { url } } }, null, 2),
@@ -214,11 +214,42 @@ const SNIPPETS: Record<Provider, { code: string; label: string; secret: string; 
   },
 }
 
+/** The snippet for a project's forge: GitLab's for a GitLab project, else GitHub Actions'. */
+function forgeProvider(forge: string | null | undefined): Provider {
+  return forge === 'gitlab' ? 'GitLab' : 'GitHub Actions'
+}
+
+/** The CI provider's snippet, from its docs page, with tabs for the others and a link to its guide. */
+function CiSnippet({ provider, setProvider }: { provider: Provider; setProvider: (p: Provider) => void }) {
+  const s = SNIPPETS[provider]
+  const api = apiUrl()
+  return (
+    <>
+      <Tabs label="CI provider" tabs={PROVIDERS} value={provider} onChange={setProvider} />
+      <CodeBlock code={s.code} label={s.label} />
+      <p className="muted">
+        {api !== 'https://api.visualci.com' && (
+          <>
+            Set <span className="mono">VISUALCI_API_URL={api}</span> too.{' '}
+          </>
+        )}
+        <a href={`/docs/ci/${s.docs}/`}>{provider} guide</a>
+      </p>
+    </>
+  )
+}
+
+/** A project's CI snippet, the one setup shows, starting on its forge's provider: for the project's Tokens tab. */
+export function ProjectCiSnippet({ forge }: { forge: string | null | undefined }) {
+  const [provider, setProvider] = useState<Provider>(forgeProvider(forge))
+  return <CiSnippet provider={provider} setProvider={setProvider} />
+}
+
 /** What to paste into the coding agent connected in the step before: it sets VisualCI up in the repository over MCP. */
 export function setupPrompt(project: string, api: string, mcp: string): string {
   return [
     `Set up VisualCI for the project ${project} in this repository, using VisualCI's MCP tools.`,
-    `If the VisualCI MCP tools aren't available, ask me to connect them: claude mcp add --transport http visualci ${mcp}`,
+    `If the VisualCI MCP tools aren't available, stop and ask me to connect VisualCI first. In Claude Code: ${claudeConnect(mcp).join(', then ')}, then /mcp to sign in.`,
     '',
     '1. Read the setup guide with get_skill (name "visualci"), then the skill for this repository\'s CI provider.',
     '2. Find the screenshots, PDFs and snapshot files the tests already produce. If there are none, propose a few screenshots of the main screens and ask me before adding tests.',
@@ -260,16 +291,19 @@ export function ProjectCiSetup({
   project,
   manual,
   setManual,
+  hasToken = false,
 }: {
   org: string
   project: string
   manual: boolean
   setManual: (manual: boolean) => void
+  /** The project has a token already: offer a new one only for a CI that doesn't have it. */
+  hasToken?: boolean
 }) {
   if (manual) {
     return (
       <>
-        <ManualCi key={project} org={org} project={project} />
+        <ManualCi key={project} org={org} project={project} hasToken={hasToken} />
         <button type="button" className="link-btn setup-manual-link" onClick={() => setManual(false)}>
           Use a coding agent instead
         </button>
@@ -293,19 +327,29 @@ export function githubNewSecret(forge: string | null | undefined, repository: st
 }
 
 /** The manual way: a token to save as a CI secret, and the CI provider's snippet. */
-function ManualCi({ org, project }: { org: string; project: string }) {
-  const [provider, setProvider] = useState<Provider>('GitHub Actions')
+function ManualCi({ org, project, hasToken }: { org: string; project: string; hasToken: boolean }) {
+  const settings = useProject(org, project).data?.project
+  const [chosen, setProvider] = useState<Provider | null>(null)
+  const provider = chosen ?? forgeProvider(settings?.forge)
   const [token, setToken] = useState<string | null>(null)
   const create = useCreateToken(org, project)
-  const settings = useProject(org, project).data?.project
   const s = SNIPPETS[provider]
-  const api = apiUrl()
   const newSecret = provider === 'GitHub Actions' ? githubNewSecret(settings?.forge, settings?.repository_url) : null
+  const createToken = () => create.mutate('CI', { onSuccess: ({ token }) => setToken(token) })
   return (
     <>
-      {!token && (
+      {!token && hasToken && (
+        <p className="muted">
+          This project has a token. If CI doesn’t have it as <span className="mono">VISUALCI_TOKEN</span> yet,{' '}
+          <button type="button" className="link-btn" disabled={create.isPending} onClick={createToken}>
+            create a new one
+          </button>
+          : a token is shown only once.
+        </p>
+      )}
+      {!token && !hasToken && (
         <div className="setup-row">
-          <Button size="sm" variant="primary" loading={create.isPending} onClick={() => create.mutate('CI', { onSuccess: ({ token }) => setToken(token) })}>
+          <Button size="sm" variant="primary" loading={create.isPending} onClick={createToken}>
             Create a token
           </Button>
         </div>
@@ -334,16 +378,7 @@ function ManualCi({ org, project }: { org: string; project: string }) {
           )}
         </div>
       )}
-      <Tabs label="CI provider" tabs={PROVIDERS} value={provider} onChange={setProvider} />
-      <CodeBlock code={s.code} label={s.label} />
-      <p className="muted">
-        {api !== 'https://api.visualci.com' && (
-          <>
-            Set <span className="mono">VISUALCI_API_URL={api}</span> too.{' '}
-          </>
-        )}
-        <a href={`/docs/ci/${s.docs}/`}>{provider} guide</a>
-      </p>
+      <CiSnippet provider={provider} setProvider={setProvider} />
     </>
   )
 }

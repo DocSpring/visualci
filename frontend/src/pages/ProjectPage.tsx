@@ -7,11 +7,10 @@ import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery,
 import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
-import { ProjectCiSetup } from '../components/SetupChecklist'
-import { Ago, BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
+import { ProjectCiSetup, ProjectCiSnippet } from '../components/SetupChecklist'
+import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
-import { apiUrl } from '../lib/hosts'
 import { Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
@@ -154,22 +153,10 @@ function PublicList({ gallery }: { gallery: PublicGallery }) {
   )
 }
 
-function EmptyProjectSetup({ org, project }: { org: string; project: string }) {
-  const [manual, setManual] = useState(false)
-  return <ProjectCiSetup org={org} project={project} manual={manual} setManual={setManual} />
-}
-
-function setupSnippet(token?: string) {
-  const api = apiUrl()
-  const lines = [`$ export VISUALCI_TOKEN=${token ?? 'vci_…'}`]
-  // The CLI's default is https://api.visualci.com; a dev server or self-hosted install has to say where it is.
-  if (api !== 'https://api.visualci.com') lines.push(`$ export VISUALCI_API_URL=${api}`)
-  lines.push(
-    '$ export VISUALCI_BUILD_ID=$(visualci build create)',
-    '$ visualci upload spec/artifacts/pdfs',
-    '$ visualci build finalize --wait',
-  )
-  return lines.join('\n')
+/** With a token made (by setup or an agent), the next step is CI's snippet; without one, the agent's prompt first. */
+function EmptyProjectSetup({ org, project, hasToken }: { org: string; project: string; hasToken: boolean }) {
+  const [manual, setManual] = useState(hasToken)
+  return <ProjectCiSetup org={org} project={project} manual={manual} setManual={setManual} hasToken={hasToken} />
 }
 
 function BuildRef({ org, project, b }: { org: string; project: string; b: BuildSummary }) {
@@ -184,10 +171,15 @@ function BuildRef({ org, project, b }: { org: string; project: string; b: BuildS
 function Builds({ org, project, data }: { org: string; project: string; data: ProjectData }) {
   if (data.builds.length === 0) {
     // An admin gets the setup checklist's CI step for this project, so linking a repository leads straight on to CI
+    const hasToken = data.tokens.length > 0
     return data.role === 'admin' ? (
-      <Empty title="No builds yet" wide>
-        <p className="muted">Add VisualCI to this project’s CI, and each run’s snapshots show up here.</p>
-        <EmptyProjectSetup org={org} project={project} />
+      <Empty title={hasToken ? 'Waiting for your first CI run' : 'No builds yet'} wide>
+        <p className="muted">
+          {hasToken
+            ? 'Add VisualCI to CI with the token saved as VISUALCI_TOKEN, and each run’s snapshots show up here.'
+            : 'Add VisualCI to this project’s CI, and each run’s snapshots show up here.'}
+        </p>
+        <EmptyProjectSetup org={org} project={project} hasToken={hasToken} />
       </Empty>
     ) : (
       <Empty title="No builds yet">
@@ -985,9 +977,9 @@ function Tokens({ org, project, data, canEdit }: { org: string; project: string;
           <h2>Set up CI</h2>
         </div>
         <p className="muted">
-          Save it as <span className="mono">VISUALCI_TOKEN</span>, then run:
+          Save the token as <span className="mono">VISUALCI_TOKEN</span> in CI, then add VisualCI after your tests:
         </p>
-        <CodeBlock code={setupSnippet(created ?? undefined)} />
+        <ProjectCiSnippet forge={data.project.forge} />
       </section>
 
       <section>
