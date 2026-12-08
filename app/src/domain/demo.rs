@@ -262,6 +262,13 @@ async fn fix_ids_and_times() -> laravel::Result<()> {
            finalized_at = timestamptz '2026-11-20 09:00:00+00' + (id - 1) * interval '1 hour' + interval '2 minutes', \
            completed_at = timestamptz '2026-11-20 09:00:00+00' + (id - 1) * interval '1 hour' + interval '3 minutes', \
            updated_at = timestamptz '2026-11-20 09:00:00+00' + (id - 1) * interval '1 hour' + interval '3 minutes';
+         -- The builds after web's six (invoices, blog), a quarter of an hour apart, so they're all before the screenshots'
+         -- clock (15:00): an hour apart, the failed invoices build read 'in 1 hour'
+         UPDATE builds SET created_at = timestamptz '2026-11-20 14:00:00+00' + (id - 6) * interval '15 minutes', \
+           finalized_at = timestamptz '2026-11-20 14:00:00+00' + (id - 6) * interval '15 minutes' + interval '2 minutes', \
+           completed_at = timestamptz '2026-11-20 14:00:00+00' + (id - 6) * interval '15 minutes' + interval '3 minutes', \
+           updated_at = timestamptz '2026-11-20 14:00:00+00' + (id - 6) * interval '15 minutes' + interval '3 minutes' \
+           WHERE id > 6;
          UPDATE snapshots s SET created_at = b.created_at, updated_at = b.completed_at FROM builds b WHERE b.id = s.build_id;
          UPDATE snapshot_pages p SET created_at = s.created_at, updated_at = s.updated_at FROM snapshots s \
            WHERE s.id = p.snapshot_id;
