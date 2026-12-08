@@ -135,7 +135,7 @@ the artifact's files; it never runs anything from it.
 
 ## Commit, branch and pull request
 
-On a `pull_request` event, `GITHUB_SHA` is a merge commit GitHub made. The CLI reads the branch's own commit and the pull request number from the event payload (`GITHUB_EVENT_PATH`) instead, so the check lands on the branch's commit. On other events it reads `GITHUB_SHA`. The branch comes from `GITHUB_HEAD_REF` on pull requests and `GITHUB_REF_NAME` otherwise.
+On a `pull_request` event, `GITHUB_SHA` is a merge commit GitHub made. The CLI reads the branch's own commit and the pull request number from the event payload (`GITHUB_EVENT_PATH`) instead, so the check lands on the branch's commit. On other events it reads `GITHUB_SHA`. The branch comes from `GITHUB_HEAD_REF` on pull requests and `GITHUB_REF_NAME` otherwise. On a `merge_group` event it reads the group's commit from the payload, and the branch is the queue's own (`gh-readonly-queue/main/pr-7-…`), which names the pull request: it sends no pull request number ([GitHub merge queue](#github-merge-queue)).
 
 The checkout step above checks out that same commit, so the history the CLI sends starts from it.
 
@@ -158,6 +158,22 @@ To add the same ruleset from the command line, see [Make the check block merges]
 
 The older **Settings → Branches → Branch protection rules** page works the same way: **Require status checks to pass
 before merging**, then search for the check by name.
+
+## GitHub merge queue
+
+With a [merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue), GitHub tests each queued pull request on a commit of its own before it merges, and requires the same checks there. Run your workflow on `merge_group` too, so VisualCI's check runs on that commit:
+
+```yaml
+on:
+  pull_request:
+  merge_group: # each merge queue entry's commit
+  push:
+    branches: [main]
+```
+
+The checkout step above already checks out the queue's commit: `github.sha` is that commit on a `merge_group` run. Then, in the ruleset from [Make the check required](#make-the-check-required), tick **Require merge queue** as well.
+
+A queue's build compares with the branch the queue merges into, and carries the approvals its pull requests' builds made. A change approved on its pull request, and the same in the queue, is approved there, so the queue doesn't wait for a second review. A change no queued pull request approved as it is waits for review, and its pull request says so. Two queued pull requests that change the same screenshot are an example.
 
 ## Skipping the tests on some pull requests
 
