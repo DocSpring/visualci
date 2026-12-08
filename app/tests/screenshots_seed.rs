@@ -65,6 +65,9 @@ async fn seeded() -> laravel::Result<()> {
     let hints = app::domain::not_carried::of_build(queue).await?;
     let labels: Vec<&str> = hints.values().map(|n| n.label.as_str()).collect();
     assert_eq!(labels, ["PR #41's approval didn't carry over: main changed this after build #4"]);
+    // …and nothing else: no other pull request's approved page is #41's page too
+    let elsewhere = app::domain::baselines::approved_elsewhere(queue.id).await?;
+    assert!(elsewhere.is_empty(), "build 6 shows only the not-carried notice");
     // acme/web's settings list one page also accepted and one diff always ignored (sc-11441).
     let exceptions: (Option<String>, Option<String>) = (
         db::query!("SELECT name FROM variants").scalar().await?,

@@ -39,26 +39,26 @@ impl Seeder<'_> {
     }
 
     /// For the screenshots, after [`Seeder::queued_after_main_moved`]: #43 turns the settings page's button green and
-    /// #44 adds its footer, each from main's newest commit and approved on its build (7 and 8). The merge queue groups
+    /// #44 drops its third card (not #41's footer, so no page here is also #41's), each from main's newest commit and approved on its build (7 and 8). The merge queue groups
     /// them: #44's entry (10) concludes first, over main, showing both changes, which neither approved as a whole, and
     /// settles by composition; #43's (9) then carries #43's approval, so its build page says "Settled: made of PR #43's and PR #44's approved
     /// changes".
     pub(super) async fn queued_composed(&self, web: &Project, reviewer: i64) -> laravel::Result<()> {
         let (c1, c2, base) = (WEB_C1, WEB_C2, web_items);
         let c5 = "e5f60718293a4b5c6d7e8f9012345678901a2b3d";
-        let items = |button: bool, footer: bool| {
+        let items = |button: bool, cards: u32| {
             let mut items = base();
             let button = if button { [22, 163, 74] } else { Screen::default().button };
-            items[2] =
-                Item::Image { name: "settings/1440-light", png: screen(720, 480, Screen { cards: 3, footer, button }) };
+            let page = Screen { cards, footer: false, button };
+            items[2] = Item::Image { name: "settings/1440-light", png: screen(720, 480, page) };
             items
         };
         let via = crate::domain::reviews::Via::default();
-        for (pr, commit, branch, button, footer) in [
-            (43, "a7b8c9d0e1f2031425364758697a8b9c0d1e2f30", "green-save-button", true, false),
-            (44, "b8c9d0e1f2031425364758697a8b9c0d1e2f3041", "settings-footer", false, true),
+        for (pr, commit, branch, button, cards) in [
+            (43, "a7b8c9d0e1f2031425364758697a8b9c0d1e2f30", "green-save-button", true, 3),
+            (44, "b8c9d0e1f2031425364758697a8b9c0d1e2f3041", "two-settings-cards", false, 2),
         ] {
-            let built = self.build(web, commit, branch, Some(pr), &[c5, c2, c1], items(button, footer)).await?;
+            let built = self.build(web, commit, branch, Some(pr), &[c5, c2, c1], items(button, cards)).await?;
             Box::pin(crate::domain::reviews::review(built, Some(reviewer), &via, "approve", None, None))
                 .await?
                 .map_err(error)?;
@@ -67,9 +67,9 @@ impl Seeder<'_> {
         // #44's entry concludes before #43's (the group's builds run at once), so it compares with main
         let first = format!("gh-readonly-queue/main/pr-43-{c5}");
         let at = At { commit: c9, branch: &first, pr_number: None, parents: &[c5, c2, c1] };
-        let first = Box::pin(self.start(web, &at, items(true, false))).await?;
+        let first = Box::pin(self.start(web, &at, items(true, 3))).await?;
         let second = format!("gh-readonly-queue/main/pr-44-{c5}");
-        self.build(web, c10, &second, None, &[c9, c5, c2, c1], items(true, true)).await?;
+        self.build(web, c10, &second, None, &[c9, c5, c2, c1], items(true, 2)).await?;
         Box::pin(self.finish(first)).await?;
         Ok(())
     }
