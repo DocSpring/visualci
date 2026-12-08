@@ -108,7 +108,7 @@ max_changed:
 - It's measured from the image someone last saw (the approved baseline), not from the last build it let through, so small changes can't add up unseen: once the total passes the tolerance, the page is a change.
 - A page that changes size always counts as a change.
 - The project's **Settings** tab (or `update_project`'s `max_changed`) sets one value for every snapshot; the file's value for a snapshot wins over it.
-- The CLI reads `max_changed` from version 0.2.44; older versions refuse the file as having an unknown field.
+- The CLI reads `max_changed` from version 0.2.45; older versions refuse the file as having an unknown field.
 
 A tolerance can let a real change through: a small change, such as a digit in a total, may change fewer pixels than the limit. Keep it as small as works, and scope it to the snapshots that need it.
 
