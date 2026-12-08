@@ -87,6 +87,10 @@ pub fn configure() -> ApplicationBuilder {
             if startup::long_running(std::env::args_os()) {
                 startup::wait_for_database().await?;
             }
+            // Before a web pod listens: its assets for pages of the build before or after it (`http::assets`)
+            if startup::serving(std::env::args_os()) {
+                http::assets::publish().await;
+            }
             Ok(())
         })
         .with_middleware(|middleware, config| {

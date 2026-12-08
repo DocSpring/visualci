@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod app_shell;
+pub mod assets;
 pub mod gallery;
 pub mod hosts;
 pub mod live;

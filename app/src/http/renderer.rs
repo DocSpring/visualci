@@ -481,5 +481,11 @@ async fn metrics_text() -> laravel::Result<String> {
     for (tool, n) in crate::mcp::tool_busy() {
         out.push_str(&format!("visualci_mcp_tool_busy_total{{tool=\"{tool}\"}} {n}\n"));
     }
+    // This pod's own counts: assets it didn't have, served from the store or missing there too (`http::assets`)
+    let (missing, from_store) = crate::http::assets::counts();
+    out.push_str(&format!(
+        "# TYPE visualci_assets_missing_total counter\nvisualci_assets_missing_total {missing}\n\
+         # TYPE visualci_assets_from_store_total counter\nvisualci_assets_from_store_total {from_store}\n"
+    ));
     Ok(out)
 }

@@ -140,13 +140,17 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     // A page is always checked again (a stale one after a deploy would load assets that are gone); the built assets,
     // named by their content's hash, never change
+    let ok = response.status().is_success();
+    let h = response.headers_mut();
     let html = h.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/html"));
-    if html {
+    if assets && !ok {
+        // A miss during a rollout must not outlive it: Cloudflare caches a 404 on a .js or .css for minutes when the
+        // origin doesn't say otherwise
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    } else if html {
         h.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-cache"));
-    } else if assets && response.status().is_success() {
-        response
-            .headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
+    } else if assets {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
     }
     let h = response.headers_mut();
     let policy = POLICY.get().cloned().unwrap_or(HeaderValue::from_static("default-src 'self'"));

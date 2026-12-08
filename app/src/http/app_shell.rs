@@ -2,6 +2,7 @@
 //! path gets the app's `index.html`, so client-side routes such as `/docspring/billing` load. A path that names a file
 //! (`/favicon.ico`, `/logo.png`) and isn't there gets a 404 instead of the page: crawlers would take the HTML for the
 //! file, and Cloudflare caches by extension for hours. So does anything under `/api/`, and anything but GET or HEAD.
+//! An asset this pod doesn't have (`/assets/…`, another build's during a rollout) comes from the store.
 
 use axum::http::{Method, Uri};
 
@@ -27,7 +28,12 @@ pub async fn app_shell(
     auth: laravel::auth::Auth<crate::models::User>,
 ) -> laravel::Result<laravel::http::Response> {
     let path = uri.path();
-    if !(method == Method::GET || method == Method::HEAD) || names_a_file(path) || path.starts_with("/api/") {
+    let reads = method == Method::GET || method == Method::HEAD;
+    // Another build's asset, during a rollout: the store has it (`super::assets`)
+    if reads && let Some(name) = path.strip_prefix("/assets/") {
+        return super::assets::from_store(name).await;
+    }
+    if !reads || names_a_file(path) || path.starts_with("/api/") {
         return Err(laravel::abort(404));
     }
     let configured = [&hosts.site, &hosts.app, &hosts.api, &hosts.mcp].iter().all(|u| u.is_some());
