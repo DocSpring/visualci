@@ -39,10 +39,11 @@
   flex: none;
 }
 
-/* An ignored diff has no image: a blank of the same width keeps the names in line (craftsman). */
+/* An ignored diff has no image: a file icon in the same box keeps the names in line. */
 span.page-exception-thumb {
-  border-color: transparent;
-  background: none;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted);
 }
 
 /* The kind under the name, for a phone, which has no Kind column. */

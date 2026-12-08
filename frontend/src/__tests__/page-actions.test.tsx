@@ -31,7 +31,8 @@ describe('the page actions', () => {
     fireEvent.click(help)
     expect(screen.getByRole('tooltip').textContent).toBe(
       'Also accept this: builds that draw the page like this pass too. The baseline stays.' +
-        'Always ignore this diff: this exact difference never needs review again.',
+        'Always ignore this diff: this exact difference never needs review again.' +
+        "Undo either in the project's settings.",
     )
   })
 

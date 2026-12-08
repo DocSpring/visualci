@@ -20,6 +20,8 @@ export function PageActions({ busy, onAction }: { busy: (a: PageAction) => boole
         <strong>Also accept this:</strong> builds that draw the page like this pass too. The baseline stays.
         <br />
         <strong>Always ignore this diff:</strong> this exact difference never needs review again.
+        <br />
+        Undo either in the project's settings.
       </Help>
     </span>
   )
