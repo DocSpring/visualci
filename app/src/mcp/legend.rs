@@ -1,0 +1,96 @@
+//! `get_build`'s `legend`: what each flag in this answer means, for only the flags it has. The tool's description stays
+//! short, since every client reads it on connect, and an agent reads a flag's meaning when a build has that flag.
+
+use serde_json::{Value, json};
+
+/// Flags set on a listed snapshot, and what each one means.
+const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
+    (
+        "approved_elsewhere",
+        "The same new version was already approved in another build, on another branch or earlier on this one. A \
+         hint: it approves nothing. On its own branch, a CI build carries an earlier approval of the same added \
+         content, or of the same change over the same base, by itself.",
+    ),
+    (
+        "flaky",
+        "This change's content differed on another run of the same commit, or flipped back and forth over the recent \
+         builds of its branch or the default branch. Often something that differs between runs (the time, an \
+         animation, a late font) rather than a real change: check it before approving, and make the test \
+         deterministic.",
+    ),
+    (
+        "same_as_build",
+        "A change back to the content build N had: a revert, or a flip whose baseline moved in between, which the \
+         history can't tell apart. Check whether the change meant to undo something.",
+    ),
+    (
+        "on_main_unreviewed",
+        "The default branch has this change too, unreviewed (its newest build, still waiting for review). It's main's \
+         change, not this pull request's: review it on main's build. `inherited` counts them.",
+    ),
+    (
+        "matches",
+        "Every changed region is a change a merged pull request approved (two PRs that changed the same screen and \
+         merged separately). Approve these with `review` and `only: \"matching\"`.",
+    ),
+];
+
+/// Fields of the build itself, and what each one means.
+const BUILD_FIELDS: &[(&str, &str)] = &[
+    ("config", "The visualci.yml the build was sent. Null when it had none: the project's settings applied."),
+    (
+        "suite_groups",
+        "The CI client sent its suite in groups. `same_files_as_base`: groups whose files matched their approved \
+         baselines', not uploaded, so unchanged. `files_changed`: groups uploaded and compared, which may still \
+         compare unchanged. A group's key is by default its snapshots' names without their last two segments: \
+         `a/b/c/story` is in group `a/b`. The snapshots' own states decide what to review.",
+    ),
+    (
+        "timed_out",
+        "Closed because nothing arrived for the project's `receive_timeout_minutes`. Its CI job most likely stopped \
+         before finalizing: re-run the job.",
+    ),
+];
+
+/// Adds `legend` to a `get_build` answer: each flag or field it has, with its meaning. Nothing when it has none.
+pub(super) fn add(answer: &mut Value) {
+    let snapshots = answer["snapshots"].as_array().cloned().unwrap_or_default();
+    let mut legend = serde_json::Map::new();
+    for (flag, meaning) in SNAPSHOT_FLAGS {
+        if snapshots.iter().any(|s| !s[*flag].is_null()) {
+            legend.insert((*flag).to_string(), json!(meaning));
+        }
+    }
+    for (field, meaning) in BUILD_FIELDS {
+        if !answer[*field].is_null() {
+            legend.insert((*field).to_string(), json!(meaning));
+        }
+    }
+    if !legend.is_empty() {
+        answer["legend"] = Value::Object(legend);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explains_only_the_flags_the_answer_has() {
+        let mut answer = json!({
+            "config": null,
+            "timed_out": true,
+            "snapshots": [{ "name": "a", "flaky": true, "approved_elsewhere": null }, { "name": "b" }],
+        });
+        add(&mut answer);
+        let keys: Vec<&String> = answer["legend"].as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["flaky", "timed_out"]);
+    }
+
+    #[test]
+    fn an_answer_with_no_flags_has_no_legend() {
+        let mut answer = json!({ "config": null, "snapshots": [{ "name": "a", "approved_elsewhere": null }] });
+        add(&mut answer);
+        assert!(answer.get("legend").is_none());
+    }
+}
