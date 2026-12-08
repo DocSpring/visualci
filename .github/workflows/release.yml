@@ -210,7 +210,7 @@ jobs:
   # The CircleCI orb (docspring/visualci, https://circleci.com/developer/orbs/orb/docspring/visualci) follows each
   # release too: scripts/release/orb.sh pins the release's archives (each checked against this workflow's attestation),
   # and the next patch version (1.0.x) is published. A rerun finds the newest orb version already pinning this release
-  # and stops. CIRCLECI_ORB_TOKEN is a CircleCI token of the DocSpring organization (1Password, agents vault,
+  # (or a later one) and stops. CIRCLECI_ORB_TOKEN is a CircleCI token of the DocSpring organization (1Password, agents vault,
   # circleci-orb-publish-token). The CircleCI CLI is a pinned release, checked against its SHA-256.
   orb:
     needs: [version, release]
@@ -234,9 +234,10 @@ jobs:
           echo "01f230b2ff65ee638a3233a90b969cadd4dc7b1ec3ce400cb4bd81e9717154a4  circleci.tar.gz" | sha256sum -c
           mkdir -p "$HOME/bin" && tar xzf circleci.tar.gz -C "$HOME/bin" circleci
           export PATH="$HOME/bin:$PATH"
-          latest=$(circleci orb source docspring/visualci 2>/dev/null || true)
-          if grep -q "pinned=\"${TAG#v}\"" <<<"$latest"; then
-            echo "docspring/visualci already pins CLI ${TAG#v}"
+          # The CLI the newest orb version pins: this release or a later one (a rerun of an older release) stops here.
+          pinned=$(circleci orb source docspring/visualci 2>/dev/null | sed -n 's/.*pinned="\([0-9.]*\)".*/\1/p' | head -1 || true)
+          if [ -n "$pinned" ] && [ "$(printf '%s\n%s\n' "$pinned" "${TAG#v}" | sort -V | tail -1)" = "$pinned" ]; then
+            echo "docspring/visualci already pins CLI $pinned (this release: ${TAG#v})"
             exit 0
           fi
           scripts/release/orb.sh "$TAG"
