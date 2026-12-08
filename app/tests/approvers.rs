@@ -442,12 +442,19 @@ async fn a_main_approval_settles_nothing_once_its_approver_cant_approve(app: App
     Box::pin(settled(app)).await
 }
 
-async fn settled(app: Application) -> laravel::Result<()> {
-    use crate::baselines::{GREEN, RED, review_as, reviewer};
+/// A world whose main has two builds, the second changing web/home and waiting for review, and a reviewer.
+async fn main_with_a_change(app: &Application) -> laravel::Result<(crate::baselines::World, User, Build)> {
+    use crate::baselines::{GREEN, RED, reviewer};
     let w = crate::baselines::world().await?;
     let ada = reviewer(&w).await?;
-    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
-    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    w.build(app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    let m2 = w.build(app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    Ok((w, ada, m2))
+}
+
+async fn settled(app: Application) -> laravel::Result<()> {
+    use crate::baselines::{GREEN, review_as};
+    let (w, ada, m2) = main_with_a_change(&app).await?;
     let only = w.build_into(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN)]).await;
     assert_eq!((m2.review_state.as_str(), only.review_state.as_str()), ("pending", "pending"));
     let m2 = review_as(m2, Some(ada.id), "approve", &[]).await?;
@@ -473,11 +480,8 @@ async fn a_main_approval_doesnt_settle_a_pull_request_that_loosened_its_visualci
 }
 
 async fn loosened(app: Application) -> laravel::Result<()> {
-    use crate::baselines::{GREEN, RED, review_as, reviewer};
-    let w = crate::baselines::world().await?;
-    let ada = reviewer(&w).await?;
-    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
-    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    use crate::baselines::{GREEN, review_as};
+    let (w, ada, m2) = main_with_a_change(&app).await?;
     let loose = serde_json::json!({ "config": { "ignore": [
         { "snapshots": "web/**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] }
     ] } });
