@@ -1,5 +1,8 @@
 //! The MCP server's tools ([`super::VisualCi`]), part of them: Reviews and comments.
 
+use schemars::JsonSchema;
+use serde::Deserialize;
+
 use super::*;
 
 #[tool_router(router = reviews_tools, vis = "pub(super)")]
@@ -63,13 +66,7 @@ impl VisualCi {
                 }
             }
         }
-        let superseded = Self::changed(&build).await?;
-        let mut out = Self::build_json(&project, &build, true).await?;
-        if !superseded.is_empty() {
-            // The older pending builds this review covered.
-            out["superseded_builds"] = json!(superseded.len());
-        }
-        Ok(structured(out))
+        Self::reviewed(&project, &build).await
     }
 
     #[tool(
@@ -248,10 +245,73 @@ impl VisualCi {
             user_id(&rc),
             args.agent.as_deref()
         ));
-        let superseded = Self::changed(&build).await?;
-        let mut out = Self::build_json(&project, &build, true).await?;
+        Self::reviewed(&project, &build).await
+    }
+
+    #[tool(
+        description = "List what the project's page reviews left in place: `variants` (pages accepted too, with `review_page` `variant`: builds that draw a page like one of these pass) and `ignored` (diffs always ignored, with `review_page` `ignore`). Each has an `id` for `remove_page_exception`.",
+        annotations(title = "List page exceptions", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_page_exceptions(
+        &self,
+        Parameters(args): Parameters<PageExceptionsArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Read, "see the project's page exceptions"));
+        let store = BlobStore::current().await.map_err(internal)?;
+        Ok(structured(domain::page_exceptions::list(project.id, Some(&store)).await.map_err(internal)?))
+    }
+
+    #[tool(
+        description = "Undo a page review: remove a variant (`kind: variant`) or an ignored diff (`kind: ignore`) by its `id` from `list_page_exceptions`. Later builds compare that page as if it had never been accepted or ignored; builds already compared keep their result. Needs the same permission as `review_page`.",
+        annotations(
+            title = "Remove page exception",
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn remove_page_exception(
+        &self,
+        Parameters(args): Parameters<RemovePageExceptionArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(kind) = domain::page_exceptions::Kind::parse(&args.kind) else {
+            return Ok(tool_error("kind is variant or ignore"));
+        };
+        need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
+        need!(Self::may_review(&rc, &project, kind.action()));
+        if !domain::page_exceptions::remove(project.id, kind, args.id).await.map_err(internal)? {
+            return Ok(tool_error(format!("no {} {} in this project", args.kind, args.id)));
+        }
+        Ok(structured(json!({ "removed": args.id, "kind": args.kind })))
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PageExceptionsArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemovePageExceptionArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// `variant` or `ignore`.
+    pub kind: String,
+    /// Its `id` from `list_page_exceptions`.
+    pub id: i64,
+}
+
+impl VisualCi {
+    /// A review's answer: the build as it is now, with how many older pending builds the review covered.
+    async fn reviewed(project: &Project, build: &Build) -> Result<CallToolResult, ErrorData> {
+        let superseded = Self::changed(build).await?;
+        let mut out = Self::build_json(project, build, true).await?;
         if !superseded.is_empty() {
-            // The older pending builds this review covered.
             out["superseded_builds"] = json!(superseded.len());
         }
         Ok(structured(out))

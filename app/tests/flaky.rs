@@ -576,3 +576,66 @@ async fn marked_by_rerun(app: Application) -> laravel::Result<()> {
     assert_eq!(unstable(&first, "web/c").await.as_deref(), Some("rerun"));
     Ok(())
 }
+
+/// sc-11441: a variant ("Also accept this") and an ignored diff ("Always ignore this diff") were for ever: nothing
+/// removed them. Removing one, in the project's settings or over MCP, makes the next build compare that page as
+/// before: the accepted version and the ignored diff show as changes again. A read-only member sees the list and
+/// can't remove; an id the project doesn't have is a 404. Builds already compared keep their result, and a branch whose
+/// own builds carry the same images still matches them.
+#[laravel::test]
+async fn removing_a_variant_or_an_ignored_diff_undoes_it_for_later_builds(app: Application) -> laravel::Result<()> {
+    Box::pin(page_exceptions_undo(app)).await
+}
+
+async fn page_exceptions_undo(app: Application) -> laravel::Result<()> {
+    use app::domain::page_exceptions::{Kind, list, remove};
+    let token = project_token().await?;
+    let main = build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/b", BLUE, 0)]).await;
+    let project = app::models::Project::find(main.project_id).await?.unwrap();
+    let files = [("web/a", GREEN, 0), ("web/b", YELLOW, 0)];
+    let first = build(&app, &token, "feature", "f1", &["m1"], &files).await;
+    let snaps = app::domain::snapshots::of_build(first.id).await?;
+    let (a, b) = (snaps.iter().find(|s| s.name == "web/a").unwrap(), snaps.iter().find(|s| s.name == "web/b").unwrap());
+    app::domain::reviews::page_action(a.clone(), first.clone(), project.id, 0, "variant", None, None).await?.unwrap();
+    let first = app::models::Build::find(first.id).await?.unwrap();
+    app::domain::reviews::page_action(b.clone(), first.clone(), project.id, 0, "ignore", None, None).await?.unwrap();
+    let again = build(&app, &token, "feature", "f2", &["f1"], &files).await;
+    assert_eq!((state(&again, "web/a").await, state(&again, "web/b").await), ("unchanged".into(), "unchanged".into()));
+
+    let kept = list(project.id, None).await?;
+    let (variant, ignored) = (kept["variants"][0]["id"].as_i64().unwrap(), kept["ignored"][0]["id"].as_i64().unwrap());
+    assert_eq!((kept["variants"][0]["name"].as_str(), kept["variants"][0]["page"].as_i64()), (Some("web/a"), Some(1)));
+    assert_eq!(kept["ignored"][0]["name"], "web/b");
+
+    // Over the web app: a read-only member reads the list and can't remove; a member removes the variant; an id from
+    // another project, or one already removed, is a 404.
+    let org = app::models::Organization::find(project.organization_id).await?.unwrap();
+    let (reader, member) = (person("reader").await?, person("member").await?);
+    fixtures::member(&org, &reader, "read").await?;
+    fixtures::member(&org, &member, "member").await?;
+    let base = format!("/api/ui/orgs/{}/projects/{}/page-exceptions", org.slug, project.slug);
+    let r = app.get(&base).acting_as(&reader).await;
+    r.assert_status(200);
+    assert_eq!(r.json()["ignored"][0]["id"], ignored);
+    let del = |user: &app::models::User, path: String| {
+        app.delete(format!("{base}/{path}")).acting_as(user).header("sec-fetch-site", "same-origin")
+    };
+    del(&reader, format!("variant/{variant}")).await.assert_status(403);
+    del(&member, format!("ignore/{}", ignored + 1_000_000)).await.assert_status(404);
+    del(&member, format!("other/{variant}")).await.assert_status(404);
+    del(&member, format!("variant/{variant}")).await.assert_status(200);
+    del(&member, format!("variant/{variant}")).await.assert_status(404);
+    assert!(remove(project.id, Kind::Ignore, ignored).await?);
+
+    // A build compared with main again (another branch: the feature branch's own builds now match each other).
+    let third = build(&app, &token, "other", "o1", &["m1"], &files).await;
+    assert_eq!((state(&third, "web/a").await, state(&third, "web/b").await), ("changed".into(), "changed".into()));
+    assert_eq!(list(project.id, None).await?, json!({ "variants": [], "ignored": [] }));
+    Ok(())
+}
+
+async fn person(login: &str) -> laravel::Result<app::models::User> {
+    let email = format!("{login}@example.com");
+    laravel::model::create!(app::models::User { pid: laravel::str::uuid7(), name: login, email: email, staff: false })
+        .await
+}

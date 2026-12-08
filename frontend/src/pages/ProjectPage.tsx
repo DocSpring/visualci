@@ -11,6 +11,7 @@ import { ProjectCiSetup, ProjectCiSnippet } from '../components/SetupChecklist'
 import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
+import { PageExceptions } from '../components/PageExceptions'
 import { Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
@@ -85,6 +86,9 @@ export function ProjectPage() {
           gallery={q.data.gallery}
           gitlabWebhook={q.data.gitlab_webhook ?? null}
         />
+      )}
+      {member && tab === 'settings' && (
+        <PageExceptions org={org} project={project} canRemove={q.data.role !== 'read'} />
       )}
       {member && tab === 'settings' && q.data.role === 'admin' && <DangerZone org={org} project={project} name={p.name} />}
       {member && tab === 'tokens' && <Tokens org={org} project={project} data={q.data} canEdit={q.data.role === 'admin'} />}

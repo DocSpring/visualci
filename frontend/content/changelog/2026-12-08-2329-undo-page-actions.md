@@ -1,0 +1,1 @@
+A page you also accepted, or a diff you always ignored, can be undone: the project's settings list them under Also accepted and ignored, each with Remove. Agents use list_page_exceptions and remove_page_exception.

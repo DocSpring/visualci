@@ -55,6 +55,12 @@ async fn seeded() -> laravel::Result<()> {
     let hints = app::domain::not_carried::of_build(queue).await?;
     let labels: Vec<&str> = hints.values().map(|n| n.label.as_str()).collect();
     assert_eq!(labels, ["PR #41's approval didn't carry over: main changed this after build #4"]);
+    // acme/web's settings list one page also accepted and one diff always ignored (sc-11441).
+    let exceptions: (Option<String>, Option<String>) = (
+        db::query!("SELECT name FROM variants").scalar().await?,
+        db::query!("SELECT name FROM ignored_changes").scalar().await?,
+    );
+    assert_eq!(exceptions, (Some("dashboard/1440-light".into()), Some("receipt.pdf".into())));
     // Fixed ids and prefixes.
     // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
     // its own row's id.
