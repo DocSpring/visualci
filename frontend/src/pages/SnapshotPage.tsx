@@ -23,6 +23,7 @@ import { RenderWarning } from '../components/RenderWarning'
 import { opLabel, pageTitle, pageTone, shownOp, toleratedPixels } from '../lib/pageLabels'
 import { OldSide, PageImages } from '../components/PageImages'
 import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
+import { useModeHighlight } from '../lib/highlightPrefs'
 import { ZOOMS, ZoomContext, zoomLabel, type Zoom } from '../lib/zoom'
 import { NotCarriedLabel } from '../components/NotCarriedLabel'
 
@@ -119,7 +120,7 @@ export function SnapshotPage() {
   useEffect(() => {
     if (linkedMode) setMode(linkedMode)
   }, [linkedMode, setMode])
-  const [highlight, setHighlight] = usePersistentState<Highlight>('vci-highlight', 'boxes', HIGHLIGHTS)
+  const [highlight, setHighlight] = useModeHighlight(mode)
   // Every image on the page shares one zoom; each snapshot opens fitted to the screen.
   const [zoom, setZoom] = useState<Zoom>('fit')
   const zoomValue = useMemo(() => ({ zoom, setZoom }), [zoom])

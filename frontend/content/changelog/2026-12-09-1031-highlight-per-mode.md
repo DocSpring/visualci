@@ -1,0 +1,1 @@
+Each view on the snapshot page keeps its own Highlight. Side by side shows boxes, and Diff, Slider, Baseline and This build start with it off, since the red or the slider already shows the change. Changing it in one view leaves the others as they were.
