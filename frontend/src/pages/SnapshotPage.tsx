@@ -11,6 +11,7 @@ import { useExpiredRefetch } from '../components/PresignedImg'
 import { Button, Kbd, Pill, ReviewPill, SnapshotHints, StatePill } from '../components/ui'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
+import { PageActions, type PageAction } from '../components/PageActions'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
@@ -47,14 +48,6 @@ const zoomHint: Record<Zoom, string> = {
   '100': 'Show the images at their own size.',
   '200': 'Show the images at twice their size.',
 }
-
-const VARIANT_HINT =
-  'Count this image as correct too. The approved image stays the baseline, and from now on a build that draws this ' +
-  'page like this one passes as well, on every branch. Use it when a page renders two right ways, such as fonts ' +
-  'hinted differently on two CI runners.'
-const IGNORE_HINT =
-  'Stop counting this exact difference as a change, in this build and every later one. Any other change to the ' +
-  'page still needs review. Use it for a known, harmless difference you never want to review again.'
 
 const highlightLabel: Record<Highlight, string> = { boxes: 'Boxes', outline: 'Outline', dim: 'Dim the rest', off: 'Off' }
 const HIGHLIGHT_OPTIONS = HIGHLIGHTS.map((h) => ({ value: h, label: highlightLabel[h] }))
@@ -627,7 +620,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
   const shown = useMemo(() => ({ ...p, op: shownOp(p) }), [p])
   const d = p.diff
   const actionable = p.op === 'changed' && p.state === 'changed' && build?.mode === 'ci'
-  const busy = (a: 'variant' | 'ignore') =>
+  const busy = (a: PageAction) =>
     action.isPending && action.variables?.position === p.position && action.variables.action === a
 
   return (
@@ -663,28 +656,10 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
         )}
         {snapshot.snapshot.kind !== 'text' && <CommentHint page={p.position} extra={hintFor(mode, shown)} />}
         {actionable && (
-          <span className="page-actions">
-            <Tooltip content={VARIANT_HINT}>
-              <Button
-                size="sm"
-                variant="ghost"
-                loading={busy('variant')}
-                onClick={() => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: 'variant' })}
-              >
-                Accept as variant
-              </Button>
-            </Tooltip>
-            <Tooltip content={IGNORE_HINT}>
-              <Button
-                size="sm"
-                variant="ghost"
-                loading={busy('ignore')}
-                onClick={() => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: 'ignore' })}
-              >
-                Ignore this change
-              </Button>
-            </Tooltip>
-          </span>
+          <PageActions
+            busy={busy}
+            onAction={(a) => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: a })}
+          />
         )}
       </header>
 

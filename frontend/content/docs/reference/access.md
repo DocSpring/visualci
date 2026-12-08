@@ -9,7 +9,7 @@ Everyone in an organization has one of three roles. A project can then narrow wh
 | Role | Can |
 | --- | --- |
 | Admin | Everything a member can, plus the organization's name and slug, project settings (who can approve included), new and deleted projects, project tokens, billing and members. |
-| Member | Send builds, comment, and review changes (approve, reject, accept a variant, ignore a change) in every project whose approval rules let them. |
+| Member | Send builds, comment, and review changes (approve, reject, also accept a version, always ignore a diff) in every project whose approval rules let them. |
 | Read | See builds and snapshots. Changes nothing, and can't comment. |
 
 What each can do, and where it's set:
@@ -19,7 +19,7 @@ What each can do, and where it's set:
 | See builds, snapshots and diffs | Yes | Yes | Yes | Its project |
 | Send builds | No | Yes | Yes | Its project |
 | Comment and resolve threads | No | Yes | Yes | Its project |
-| Approve, accept a variant, ignore a change | No | Unless the project's rules say no | Unless the project's rules say no | Only with **CI token can approve** on |
+| Approve, also accept a version, always ignore a diff | No | Unless the project's rules say no | Unless the project's rules say no | Only with **CI token can approve** on |
 | Reject | No | Unless the project's rules say no | Unless the project's rules say no | Yes |
 | Change project settings and who can approve | No | No | Yes | No |
 | Make and delete project tokens, members, billing | No | No | Yes | No |
@@ -42,8 +42,8 @@ GitHub App each time someone in the team reviews (the project must be linked to 
 members share a login (one on GitHub, one on GitLab), VisualCI asks which one you mean: write `github:bob` or
 `gitlab:bob`. The lists are shown only to the project's members, even on a public project.
 
-Someone a project's rules leave out reads its builds and comments, as before, but can't approve, reject, accept a
-variant or ignore a change there, in the web app, the CLI or MCP. The build page says why in place of its review
+Someone a project's rules leave out reads its builds and comments, as before, but can't approve, reject, also accept a
+version or always ignore a diff there, in the web app, the CLI or MCP. The build page says why in place of its review
 buttons, and every refusal names who can approve:
 
 ```
@@ -89,7 +89,7 @@ To hold back just two people instead, keep **Everyone with Write** and put those
 ## Project tokens
 
 A project token (`vci_...`, for CI) belongs to one project. It sends builds, comments and rejects changes, but by
-default it can't approve, accept a variant or ignore a change: people approve, in the web app or with their own token.
+default it can't approve, also accept a version or always ignore a diff: people approve, in the web app or with their own token.
 To let an agent in CI approve with the project token, an admin turns on **CI token can approve** (`tokens_can_approve`)
 in the project's settings. A project token can't change settings, make tokens or see the organization's members.
 
