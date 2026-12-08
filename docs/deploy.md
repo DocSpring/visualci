@@ -124,11 +124,12 @@ events" heartbeat fails when the sweep fails or an event waited 10 minutes for t
 
 Each image's average colour and ThumbHash (`blobs.color`, `blobs.thumbhash`; sc-10575) are worked out when processing
 first decodes its file, and every minute the scheduler queues `blobs.previews` (`app/src/jobs/blob_previews.rs`), which
-fills in the rest: the images stored before previews existed (walking image snapshots down from the newest, once),
-and any newer one processing didn't decode. A file that can't be read gets empty values and isn't tried again. The
+fills in the rest: the images stored before previews existed (walking snapshots down from the newest, once), any
+newer one processing didn't decode, and the PDF page images a document's thumbnail can be (its first page and its
+changed ones; sc-11495), which nothing else decodes. A file that can't be read gets empty values and isn't tried again. The
 "VisualCI image previews" heartbeat (`VISUALCI_BLOB_PREVIEWS_HEARTBEAT_URL`) fails after three failed runs in a row,
 or when a snapshot stored over an hour ago is still past where the job has got to: check the worker's logs for
-`blobs.previews`. Where it has got to is in the cache (`blob-previews:below`, `blob-previews:above`); deleting both
+`blobs.previews`. Where it has got to is in the cache (`blob-previews:2:below`, `blob-previews:2:above`); deleting both
 starts it again from the newest snapshot, which only rereads ranges that have previews already.
 
 ## Monitoring

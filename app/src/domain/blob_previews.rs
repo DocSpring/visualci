@@ -1,5 +1,6 @@
 //! Previews for images that don't have one (sc-10575): each image snapshot's file gets its average colour and ThumbHash
-//! ([`super::blobs::fill_previews`]) when processing first decodes it, and this fills in the rest, every minute
+//! ([`super::blobs::fill_previews`]) when processing first decodes it, and this fills in the rest, and the page images
+//! a document's thumbnail can be (sc-11495; the renderer's pages are never decoded otherwise), every minute
 //! ([`crate::jobs::blob_previews`]): the images stored before previews existed (the backfill), and any file processing
 //! didn't decode.
 //!
@@ -31,8 +32,9 @@ const SETTLE_MINUTES: i64 = 15;
 /// How far behind the upward walk may be (a settled snapshot it hasn't reached, this old) before the heartbeat fails.
 pub const BEHIND_MINUTES: i64 = 60;
 
-const BELOW: &str = "blob-previews:below";
-const ABOVE: &str = "blob-previews:above";
+// Version 2 walks again from the newest snapshot, for the document pages version 1 didn't take (sc-11495).
+pub const BELOW: &str = "blob-previews:2:below";
+pub const ABOVE: &str = "blob-previews:2:above";
 
 /// What a run did.
 #[derive(Debug, Default)]
@@ -99,13 +101,18 @@ async fn settled_top(above: i64, minutes: i64) -> laravel::Result<i64> {
     Ok(top.unwrap_or(above))
 }
 
-/// Up to [`STEP_FILES`] stored files of image snapshots with ids in `(lo, hi]` that have no preview.
+/// Up to [`STEP_FILES`] stored files without a preview, of snapshots with ids in `(lo, hi]`: an image snapshot's file,
+/// and the page images a document's thumbnail can be (its first page, and its changed pages and those within
+/// tolerance: `build_page`'s `thumb_of`), each side's.
 async fn without_preview(lo: i64, hi: i64) -> laravel::Result<Vec<Blob>> {
     let limit = i64::try_from(STEP_FILES).unwrap_or(i64::MAX);
     let shas = db::query!(
         "SELECT b.sha256 FROM blobs b WHERE b.thumbhash IS NULL AND b.uploaded_at IS NOT NULL AND NOT b.deleting \
            AND b.sha256 IN (SELECT s.source_blob FROM snapshots s \
-             WHERE s.id > {lo} AND s.id <= {hi} AND s.kind = 'image' AND s.source_blob IS NOT NULL) \
+               WHERE s.id > {lo} AND s.id <= {hi} AND s.kind = 'image' AND s.source_blob IS NOT NULL \
+             UNION ALL SELECT unnest(ARRAY[p.head_image, p.base_image]) FROM snapshot_pages p \
+               WHERE p.snapshot_id > {lo} AND p.snapshot_id <= {hi} \
+                 AND (p.position = 0 OR p.state IN ('changed', 'within_tolerance'))) \
          LIMIT {limit}"
     )
     .select_as::<String>()
