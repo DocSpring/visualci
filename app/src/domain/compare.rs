@@ -184,7 +184,8 @@ pub async fn compare(
                 };
                 let (bl, hl) = (layouts.get(&bp.layout_sha), layouts.get(&hp.layout_sha));
                 let mask = with_text_masks(&mask, &pdf_patterns, bl, hl);
-                let (state, diff_id, matched) = page_state(snapshot, store, project, h, bp, hp, options, &mask, max_changed).await?;
+                let (state, diff_id, matched) =
+                    page_state(snapshot, store, project, h, bp, hp, options, &mask, max_changed).await?;
                 if matched.is_some() {
                     matched_environment = matched;
                 }

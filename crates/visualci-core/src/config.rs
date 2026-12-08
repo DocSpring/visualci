@@ -397,12 +397,8 @@ impl ScopedIgnoreRule {
                 .into());
         }
         glob(&self.snapshots)?;
-        if self.json_paths.is_empty()
-            && self.text_patterns.is_empty()
-            && self.pdf_text_patterns.is_empty()
-            && self.region.is_none()
-            && self.rects.is_empty()
-        {
+        let parts = [self.json_paths.len(), self.text_patterns.len(), self.pdf_text_patterns.len(), self.rects.len()];
+        if parts.iter().all(|n| *n == 0) && self.region.is_none() {
             return Err(format!(
                 "the ignore rule for {:?} ignores nothing: give json_paths or text_patterns (text snapshots), \
                  pdf_text_patterns (PDFs), or region or rects (images)",

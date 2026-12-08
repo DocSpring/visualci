@@ -392,14 +392,8 @@ export type ProjectSettings = {
 /** Values in text snapshots that change on every run, replaced with `[ignored]` before comparing. */
 export type IgnoreRules = { json_paths: string[]; text_patterns: string[] }
 
-/** Ignore rules for the snapshots whose names match a glob (`api/**`; `**` for every snapshot). The settings form
- * edits the text parts; the rest (masked areas, PDF text patterns) come from MCP or the API and are kept as they are. */
-export type ScopedIgnoreRule = IgnoreRules & {
-  snapshots: string
-  region?: { top?: number; bottom?: number; left?: number; right?: number }
-  rects?: { x: number; y: number; width: number; height: number }[]
-  pdf_text_patterns?: string[]
-}
+/** Ignore rules for the snapshots whose names match a glob (`**`: all). The form edits the text parts, keeping the rest. */
+export type ScopedIgnoreRule = IgnoreRules & { snapshots: string; region?: Partial<Record<'top' | 'bottom' | 'left' | 'right', number>>; rects?: Region[]; pdf_text_patterns?: string[] }
 
 export type Token = { id: number; name: string; prefix: string; last_used_at: string | null; created_at: string }
 
@@ -547,12 +541,10 @@ export type DiffResult = {
   anti_aliased_pixels: number
   regions: Region[]
   fingerprint: string
-  /** Areas an ignore rule's `region`, `rects` or `pdf_text_patterns` left out of the diff, in canvas pixels. */
-  masked: Region[]
+  /** Areas an ignore rule's `region`, `rects` or `pdf_text_patterns` left out of the diff (canvas pixels); `masked_labels`: each one's pattern. */
+  masked: Region[]; masked_labels?: string[]
   /** Pixels inside the masked areas that differ: changes the mask hid. */
   masked_pixels: number
-  /** The `pdf_text_patterns` pattern behind each masked area, in `masked`'s order (`''` for a region or rect). */
-  masked_labels?: string[]
 }
 
 export type PageOp = 'unchanged' | 'changed' | 'inserted' | 'removed'
