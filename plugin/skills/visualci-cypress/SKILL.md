@@ -31,7 +31,7 @@ Then upload after the run:
 ```sh
 export VISUALCI_BUILD_ID=$(visualci build create)
 npx --no-install cypress run --browser chrome
-visualci upload --platform chrome-linux --threshold 0.1 cypress/screenshots
+visualci upload --platform chromium-linux --threshold 0.1 cypress/screenshots
 visualci build finalize
 ```
 

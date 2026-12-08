@@ -16,11 +16,11 @@ Each file's path, relative to the directory you upload, without the extension, i
 Screenshots of the same page differ between browsers, operating systems and devices. Give each its own baseline with a platform tag:
 
 ```sh
-visualci upload --platform chrome-linux tmp/screenshots/chrome
+visualci upload --platform chromium-linux tmp/screenshots/chrome
 visualci upload --platform ios-26.1/iphone-16 tmp/screenshots/ios
 ```
 
-The platform is part of the baseline's key: `signup_form` on `chrome-linux` and `signup_form` on `ios-26.1/iphone-16` are compared separately.
+The platform is part of the baseline's key: `signup_form` on `chromium-linux` and `signup_form` on `ios-26.1/iphone-16` are compared separately. The tag is a name you choose: name the browser and the operating system, and keep it the same in every run.
 
 Screenshots are taken on the machine that runs the tests, so a laptop's screenshots won't match CI's pixel for pixel. Compare screenshots from CI with each other.
 

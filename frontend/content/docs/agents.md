@@ -9,7 +9,7 @@ Coding agents write most code now, and they fix most CI failures. VisualCI is bu
 
 ## Connect
 
-The MCP server is at `https://mcp.visualci.com/mcp` (Streamable HTTP). Add that URL to your MCP client. The client opens VisualCI's sign-in, and you approve it once. If you don't have an account yet, signing in with GitHub creates one, with your own organization and a project to start with.
+The MCP server is at `https://mcp.visualci.com/mcp` (Streamable HTTP). Add that URL to your MCP client. The client opens VisualCI's sign-in, and you approve it once. If you don't have an account yet, signing in with GitHub creates one, with your own organization. Its projects come from installing the [GitHub App](/docs/quick-start/#1-install-the-github-app), or from `create_project`.
 
 Claude Code:
 
