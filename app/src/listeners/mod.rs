@@ -75,8 +75,8 @@ pub async fn sync_the_gallery_thumbnails(event: Event<crate::events::BuildChange
     Ok(())
 }
 
-/// A pull request merged: its approvals become the base branch's at the merge commit. A delivery the forge sends twice
-/// records nothing new the second time.
+/// A pull request merged: its approvals become the base branch's at the merge commit, and its branch's builds still
+/// waiting for review close. A delivery the forge sends twice records and closes nothing new the second time.
 #[listener]
 pub async fn record_merged_approvals(event: Event<crate::forge::events::PullRequestMerged>) -> laravel::Result<()> {
     let recorded = crate::domain::baselines::record_merge(
@@ -87,7 +87,9 @@ pub async fn record_merged_approvals(event: Event<crate::forge::events::PullRequ
         event.head_sha.as_deref(),
     )
     .await?;
-    tracing::info!(project = event.project_id, head = %event.head, base = %event.base, recorded, "pull request merged");
+    // Its builds still waiting stop waiting, though the branch may live on: the base branch's build shows what merged
+    let closed = crate::domain::builds::close_branch(event.project_id, &event.head, "merged").await?;
+    tracing::info!(project = event.project_id, head = %event.head, base = %event.base, recorded, closed, "pull request merged");
     Ok(())
 }
 

@@ -12,6 +12,7 @@ pub mod bundle_store;
 pub mod bundles;
 pub mod carried_approvals;
 pub mod changeset;
+pub mod closing;
 pub mod comments;
 pub mod compare;
 pub mod compare_images;
