@@ -35,6 +35,16 @@ describe('the page actions', () => {
     )
   })
 
+  it('opens below the (?), off the page name and view tabs, and Esc closes it', () => {
+    render(<PageActions busy={() => false} onAction={() => {}} />)
+    const help = screen.getByRole('button', { name: 'What do these do?' })
+    fireEvent.pointerDown(help, { pointerType: 'touch' })
+    fireEvent.click(help)
+    expect(document.querySelector('.tip')?.getAttribute('data-side')).toBe('bottom')
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
   it('shows which action is working', () => {
     render(<PageActions busy={(a) => a === 'ignore'} onAction={() => {}} />)
     expect(screen.getByRole('button', { name: /Always ignore this diff/ }).hasAttribute('disabled')).toBe(true)

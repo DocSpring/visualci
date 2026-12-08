@@ -118,10 +118,18 @@ export function Hint({
 }
 
 /** A small (?) with a sentence or two, for the rare thing that needs explaining. */
-export function Help({ children, label = 'What is this?' }: { children: ReactNode; label?: string }) {
+export function Help({
+  children,
+  label = 'What is this?',
+  side,
+}: {
+  children: ReactNode
+  label?: string
+  side?: 'top' | 'bottom'
+}) {
   return (
     <span className="help">
-      <Hint content={children} label={label} className="help-btn">
+      <Hint content={children} label={label} className="help-btn" side={side}>
         <QuestionIcon size={14} weight="bold" aria-hidden />
       </Hint>
     </span>

@@ -10,13 +10,13 @@ export type PageAction = 'variant' | 'ignore'
 export function PageActions({ busy, onAction }: { busy: (a: PageAction) => boolean; onAction: (a: PageAction) => void }) {
   return (
     <span className="page-actions">
-      <Button size="sm" variant="ghost" loading={busy('variant')} onClick={() => onAction('variant')}>
+      <Button size="sm" loading={busy('variant')} onClick={() => onAction('variant')}>
         Also accept this
       </Button>
-      <Button size="sm" variant="ghost" loading={busy('ignore')} onClick={() => onAction('ignore')}>
+      <Button size="sm" loading={busy('ignore')} onClick={() => onAction('ignore')}>
         Always ignore this diff
       </Button>
-      <Help label="What do these do?">
+      <Help label="What do these do?" side="bottom">
         <strong>Also accept this:</strong> builds that draw the page like this pass too. The baseline stays.
         <br />
         <strong>Always ignore this diff:</strong> this exact difference never needs review again.
