@@ -147,7 +147,7 @@ async function main() {
   const contexts = new Map()
   const missing = new Set()
   const failures = []
-  // The /screenshots/ page's gallery markup, from this run's app screenshots (taken before it).
+  // The /screenshots/ page's gallery markup, drawn once from the stand-in screens (sample-gallery.mjs).
   let own = null
   async function context(variant, signedIn, scale = 1) {
     const key = `${variant}/${signedIn}/${scale}`
@@ -164,8 +164,8 @@ async function main() {
     })
     // The site's figures come from VisualCI's own production gallery (GalleryImage), which changes when its
     // screenshots are approved: a screenshot of them would follow production. Never production here: each gallery
-    // image is this run's own screenshot of the same page, taken first (the app's pages go before the site's), from
-    // the seeded app. One this run hasn't taken (a renamed page) fails the capture.
+    // image is this run's own screenshot of the same page, taken first (the app's pages go before the rest), from
+    // the seeded app, or a stand-in screen (isSample). One this run hasn't taken (a renamed page) fails the capture.
     await ctx.route(`${GALLERY}/**`, async (route) => {
       const name = decodeURIComponent(new URL(route.request().url()).pathname.slice(GALLERY_PATH.length + 1))
       // A gallery thumbnail (`<shot>.thumb.webp`, which the server makes from each published shot) is served this
@@ -182,7 +182,7 @@ async function main() {
     await ctx.route((url) => url.pathname === '/screenshots/', async (route) => {
       const page = await (await route.fetch()).text()
       const [start, end] = [page.indexOf(GALLERY_START), page.indexOf(GALLERY_END)]
-      const why = own === null ? "the run's app screenshots weren't drawn into it" : start < 0 || end < start ? 'its gallery markers are missing' : null
+      const why = own === null ? "the stand-in screens weren't drawn into it" : start < 0 || end < start ? 'its gallery markers are missing' : null
       if (why) {
         failures.push(`/screenshots/: ${why}`)
         return route.fulfill({ status: 500, body: why })
@@ -222,14 +222,13 @@ async function main() {
 
   let count = 0
   // The app's pages first: the site's figures show this run's screenshots of them (the gallery route above).
-  // Then the site's published pages (site/), which the landing page shows too.
-  const rank = (name) => (name.startsWith('app/') ? 0 : name.startsWith('site/') ? 1 : 2)
+  const rank = (name) => (name.startsWith('app/') ? 0 : 1)
   const ordered = pages().sort(([a], [b]) => rank(a) - rank(b))
   for (const [name, target, signedIn, variants, shot = {}] of ordered) {
     if (opts.only && !name.includes(opts.only)) continue
     // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
     // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
-    const scales = name.startsWith('app/') || name.startsWith('site/') ? [1, 2] : [1]
+    const scales = name.startsWith('app/') ? [1, 2] : [1]
     for (const [variant, scale] of variants.flatMap((v) => scales.map((x) => [v, x]))) {
       const ctx = await context(variant, signedIn, scale)
       const page = await ctx.newPage()

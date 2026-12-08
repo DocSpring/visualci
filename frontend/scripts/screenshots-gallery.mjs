@@ -1,8 +1,8 @@
 // /screenshots/: VisualCI's own public gallery (visualci.yml's `gallery`), drawn by the shared gallery library
 // (visualci-gallery, clients/gallery). prerender.mjs draws it from production's manifest for the site, and
-// scripts/screenshots/capture.mjs from the run's own app screenshots ([`ownManifest`]): a screenshot of the page drawn
-// from production would show whatever main had approved when the job ran, so a new or changed screen of the app reached
-// it one build late, in every branch (#438's masked-hint tile, 8 Dec 2026).
+// scripts/screenshots/capture.mjs from fixed stand-in screens ([`ownManifest`], sample-gallery.mjs): drawn from
+// production it would show whatever main had approved when the job ran, and drawn from the run's app screenshots every
+// new screen shifted every tile, so the merge queue couldn't settle it.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { buildModel, load, render } from 'visualci-gallery/render'
@@ -13,13 +13,12 @@ import { GALLERY } from './gallery-url.mjs'
 // frontend/ is ignored), so it counts it among the unused exports (scripts/ci/unused_exports.txt).
 
 export const GALLERY_MANIFEST = 'https://app.visualci.com/g/docspring/visualci.json'
-/** Around the gallery's markup in /screenshots/, so capture.mjs can draw it again from the run's own screenshots. */
+/** Around the gallery's markup in /screenshots/, so capture.mjs can draw it again from its stand-in screens. */
 export const GALLERY_START = '<!-- gallery -->'
 export const GALLERY_END = '<!-- /gallery -->'
 
 /** The web app's desktop and phone shots come in two manifest groups (App at 1440, Phone at 390); the page shows each
- * screen once, with both sizes, so they're read as one group. Other groups (the site's own pages, published for its
- * figures) aren't shown here. */
+ * screen once, with both sizes, so they're read as one group. Any other group isn't shown here. */
 const GROUPS = { App: '1440', Phone: '390' }
 
 /** `screenshots/app/billing/free` → "Billing, free"; `screenshots/app/dashboard` → "Dashboard". */
@@ -67,7 +66,7 @@ function pngSize(bytes, file) {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
 }
 
-/** The gallery manifest of a run's own app screenshots, as production's would list them once approved: `shots` are
+/** The gallery manifest of a run's own screenshots (capture.mjs's stand-ins), as production's would list them once approved: `shots` are
  * their names under `dir` (`app/billing/free/1440-light-2x`). Only what the page draws from: names, sizes and URLs, in
  * name order, with no dates, hashes or byte counts, so the same screenshots always make the same page. A screenshot
  * the run didn't take fails it: the page is never drawn from production, or from part of the app. */
@@ -87,7 +86,7 @@ async function ownManifest(dir, shots) {
   return { project: 'docspring/visualci', groups }
 }
 
-/** /screenshots/'s gallery markup from a run's own app screenshots ([`ownManifest`]), for capture.mjs. */
+/** /screenshots/'s gallery markup from a run's own screenshots (capture.mjs's stand-ins) ([`ownManifest`]), for capture.mjs. */
 export async function ownGallery(dir, shots) {
   return galleryOf(await ownManifest(dir, shots)).html
 }

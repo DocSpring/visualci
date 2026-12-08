@@ -26,7 +26,7 @@ export function GalleryGrid() {
               width={1440}
               height={900}
               sizes="(max-width: 1200px) calc(50vw - 24px), 254px"
-              alt={theme === 'light' ? alt : ''}
+              alt={alt}
             />
           ))}
         </span>
