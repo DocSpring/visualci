@@ -10,7 +10,11 @@ through `bash -n` and shellcheck).
 
 ## Publishing
 
-Needs a CircleCI token of a DocSpring organization admin (1Password `circleci-orb-publish-token`, agents vault). The
+Each CLI release publishes the orb's next patch version (1.0.x) by itself: the `orb` job in
+`.github/workflows/release.yml` runs the steps below with the `CIRCLECI_ORB_TOKEN` repository secret. Publish by hand
+only for a minor or major orb version (a change to its commands or parameters), which the next release then patches.
+
+By hand, it needs a CircleCI token of a DocSpring organization admin (1Password `circleci-orb-publish-token`, agents vault). The
 orb is in DocSpring's namespace, `docspring` (CircleCI allows one per organization):
 
 ```sh
@@ -25,5 +29,5 @@ the version into the copy. The orb's `install` downloads the archive straight fr
 doesn't match. `orb.yml` keeps those values empty, so an unpublished copy installs nothing. A user who pins another
 `version` passes that release's `sha256` for their platform.
 
-Bump the orb's version for each change (semver), and keep the CLI version its parameters default to in step with the
-docs' `VISUALCI_VERSION`.
+Bump the orb's version for each change (semver): a change to its commands or parameters by hand, the CLI it pins by
+the release job.
