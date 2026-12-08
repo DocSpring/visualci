@@ -33,7 +33,7 @@ describe('ProjectCiSetup', () => {
       </QueryClientProvider>,
     )
     expect(queryByRole('button', { name: 'Create a token' })).toBeNull()
-    expect(getByRole('button', { name: 'create a new one' })).toBeTruthy()
+    expect(getByRole('button', { name: 'Create a new one' })).toBeTruthy()
     expect(container.textContent).toContain('secrets.VISUALCI_TOKEN')
   })
 

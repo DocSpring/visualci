@@ -340,11 +340,10 @@ function ManualCi({ org, project, hasToken }: { org: string; project: string; ha
     <>
       {!token && hasToken && (
         <p className="muted">
-          This project has a token. If CI doesn’t have it as <span className="mono">VISUALCI_TOKEN</span> yet,{' '}
+          Didn’t save the token?{' '}
           <button type="button" className="link-btn" disabled={create.isPending} onClick={createToken}>
-            create a new one
+            Create a new one
           </button>
-          : a token is shown only once.
         </p>
       )}
       {!token && !hasToken && (
