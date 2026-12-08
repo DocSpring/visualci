@@ -506,7 +506,12 @@ pub async fn recent_in_state(
     if waiting {
         q = q.filter(Build::review_state.eq("pending"));
     }
-    q.order_by(Build::id.desc()).limit(limit).get().await
+    let builds = q.order_by(Build::id.desc()).limit(limit).get().await?;
+    if !waiting {
+        return Ok(builds);
+    }
+    let gone = super::waiting::replaced(&builds).await?;
+    Ok(builds.into_iter().filter(|b| !gone.contains(&b.id)).collect())
 }
 
 /// The build once it can be reviewed: straight after a run it may still be comparing, so it's waited for up to

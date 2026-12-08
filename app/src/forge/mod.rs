@@ -25,6 +25,7 @@ pub mod open_source_refresh;
 pub mod outbound;
 pub mod pr_comment;
 mod pr_comment_images;
+pub mod queue_notice;
 pub mod reach;
 pub mod report;
 pub mod retries;

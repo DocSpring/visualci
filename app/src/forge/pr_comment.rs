@@ -380,7 +380,9 @@ impl PostPrComment {
         use laravel::time::ToSpan;
         let build_id = self.build_id;
         let Some(build) = Build::find(build_id).await? else { return Ok(()) };
-        let Some(pr_number) = build.pr_number.filter(|_| build.mode == "ci") else { return Ok(()) };
+        // A merge queue entry's build posts to its pull request's comment (`queue_notice`)
+        let pr_number = build.pr_number.or_else(|| crate::domain::merge_queue::queued_pr(&build.branch));
+        let Some(pr_number) = pr_number.filter(|_| build.mode == "ci") else { return Ok(()) };
         let project_id = build.project_id;
         // One post at a time per project and pull request (builds of two suites post to the same comment), the
         // comment's row read and written under the lock. The lock is a row in the cache store, taken and released in
@@ -455,12 +457,14 @@ async fn post(project_id: i64, pr_number: i32, build_id: i64) -> laravel::Result
         render_deleted(&format!("{}/{}", org.slug, project.slug), request)
     } else {
         let suites = suites(&project, &org, pr_number).await?;
+        let queue = super::queue_notice::lines(&project, &org, pr_number).await?;
         // Nothing changed: the check says so, and a comment would only fill people's inboxes. One already there (an
-        // earlier build had changes) is still updated, to show the pull request is clean now
-        if !posts(existing.is_some(), project.comment_when_unchanged, &suites) {
+        // earlier build had changes) is still updated, to show the pull request is clean now. A queue entry waiting
+        // for review always posts: nothing else tells anyone
+        if queue.is_empty() && !posts(existing.is_some(), project.comment_when_unchanged, &suites) {
             return Ok(());
         }
-        render(&suites, request)
+        super::queue_notice::with_queue(render(&suites, request), &queue)
     };
     let hash = body_hash(&body);
     if existing.as_ref().and_then(|e| e.1.as_deref()) == Some(hash.as_str()) {

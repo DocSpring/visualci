@@ -692,8 +692,9 @@ impl VisualCi {
             .map_err(internal)?
             .into_iter()
             .filter(|b| domain::builds::waits_for(b, user))
-            .take(10)
             .collect();
+        let gone = domain::waiting::replaced(&pending).await.map_err(internal)?;
+        let pending: Vec<Build> = pending.into_iter().filter(|b| !gone.contains(&b.id)).take(10).collect();
         let mut out = Vec::new();
         for b in pending {
             let Some(project) = reachable.iter().find(|p| p.id == b.project_id) else { continue };
