@@ -1,0 +1,133 @@
+/* ---------- GitLab webhook setup (sc-8515) ---------- */
+.webhook-setup {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  min-width: 0;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.kv dt {
+  color: var(--color-muted);
+}
+
+.kv dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.threads-elsewhere-quote {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.threads-elsewhere a {
+  white-space: nowrap;
+}
+
+.compared-with {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.kv code {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+@media (max-width: 480px) {
+  .kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Self-managed GitLab instances (sc-8515) ---------- */
+.instance {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.instance-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.instance-head strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.instance-form {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 560px;
+}
+
+/* Staff: page-head actions side by side. */
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Staff: every email template, rendered. */
+.email-previews {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.email-preview-head {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.email-frame {
+  width: 100%;
+  height: 420px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-paper);
+}
+
+.email-text {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+  font-size: 13px;
+}

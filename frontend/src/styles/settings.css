@@ -1,0 +1,441 @@
+/* Settings */
+.settings {
+  display: grid;
+  gap: var(--space-6);
+  max-width: 760px;
+}
+
+.settings-group {
+  margin: 0;
+  padding: 0 0 var(--space-6);
+  border: 0;
+  border-bottom: 1px solid var(--color-rule);
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.settings-group legend {
+  padding: 0;
+  margin-bottom: var(--space-4);
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+/* An organization's settings: one section after another, each under a rule. */
+.org-settings {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.org-settings > section {
+  min-width: 0;
+}
+
+.org-settings > section + section {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-rule);
+}
+
+.settings-fields {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 560px;
+  min-width: 0;
+}
+
+.settings-fields .input-row .input {
+  min-width: 0;
+}
+
+/* General's slug sits outside the display-name form (its own Change button): keep the fields' spacing between them. */
+.settings-fields + .settings-fields {
+  margin-top: var(--space-5);
+}
+
+/* A fieldset that only groups (and disables) its fields. */
+.settings-plain {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.settings-value {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-sunken);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* An installation's kind and repositories, under its account */
+.install-meta {
+  display: block;
+  font-size: var(--text-sm);
+}
+
+.danger-zone,
+.plans,
+.gitlab-instances,
+.pdf-page,
+.ci-snippet {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* A project's danger zone: the last thing on its Settings tab, admins only. */
+.danger-zone-project {
+  max-width: 760px;
+  margin-top: var(--space-10);
+}
+
+.danger-zone > h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.danger-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-4);
+  border: 1px solid var(--color-removed-line);
+  border-radius: var(--radius);
+}
+
+.danger-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.danger-text .muted {
+  font-size: var(--text-sm);
+}
+
+.danger-row strong {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.confirm-dialog {
+  width: min(440px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-6);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  box-shadow: var(--shadow-pop);
+}
+
+.confirm-dialog::backdrop {
+  background: var(--color-scrim);
+}
+
+.confirm-dialog form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.confirm-dialog h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog .confirm-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.confirm-dialog .form-actions {
+  justify-content: flex-end;
+}
+
+textarea.input {
+  height: auto;
+  min-height: 84px;
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.6;
+  font-size: var(--text-sm);
+  resize: vertical;
+}
+
+.settings-note {
+  margin: calc(var(--space-2) * -1) 0 0;
+  font-size: var(--text-sm);
+  max-width: 64ch;
+}
+
+.settings-note code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.ignore-rule {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.ignore-rule-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.radio-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.radio-card {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.radio-card:hover {
+  border-color: var(--color-muted);
+}
+
+.radio-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.radio-card strong {
+  color: var(--color-ink);
+  font-weight: 500;
+  font-size: var(--text-base);
+}
+
+.radio-card[data-checked] {
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.radio-card:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.sticky-actions {
+  position: sticky;
+  bottom: 0;
+  padding: var(--space-3) 0;
+  background: var(--color-paper);
+}
+
+/* Tokens */
+.tokens {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8);
+  max-width: 820px;
+}
+
+.tokens .input-row {
+  max-width: 480px;
+}
+
+.token-once {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--color-changed-line);
+  background: var(--color-changed-soft);
+}
+
+.token-once-head {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.token-once-head strong {
+  color: var(--color-ink);
+}
+
+.token-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--color-rule);
+}
+
+.token-value code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+}
+
+.token-secret {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.token-secret-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.token-secret code {
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+}
+
+/* Billing */
+.billing-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.balance-big {
+  font-size: var(--text-3xl);
+  color: var(--color-ink);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.plans h2 {
+  font-size: var(--text-md);
+}
+
+.plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 96px;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+}
+
+.plan + .plan {
+  border-top: 1px solid var(--color-rule);
+}
+
+.plan-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-lg);
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.plan-price {
+  display: grid;
+  justify-items: end;
+}
+
+.plan-price strong {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.plan-price span {
+  font-size: var(--text-xs);
+}
+
+.plan-action {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.usage-panel {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* This month's renders against the plan's allowance. */
+.meter {
+  height: 6px;
+  margin-top: var(--space-2);
+  border-radius: 999px;
+  background: var(--color-rule);
+  overflow: hidden;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+}
+
+.meter[data-full] > span {
+  background: var(--color-removed);
+}
+
+/* The open source pool's meter, under the plan's. */
+.usage-panel .pool {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-rule);
+}
+
+/* An intro that reads best on one line on desktop (the default 70ch would wrap one word). */
+.page-head p.page-intro-wide {
+  max-width: none;
+}

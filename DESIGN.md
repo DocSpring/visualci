@@ -55,7 +55,7 @@ use the precise terms from `docs/design.md`.
 
 ## The system
 
-The tokens live in code, in the `:root` blocks at the top of `frontend/src/styles.css`, light first and dark after.
+The tokens live in code, in the `:root` blocks of `frontend/src/styles/tokens.css`, light first and dark after.
 Use a token by name (`var(--color-accent)`). A value that doesn't exist yet goes into the token block first, under a
 name. The palette is cool paper, charcoal ink and one cobalt accent.
 

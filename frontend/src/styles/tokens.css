@@ -1,0 +1,202 @@
+/* ---------- Tokens ---------- */
+:root {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+  --text-display: clamp(2.375rem, 4.2vw + 0.6rem, 3.75rem);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --radius-full: 999px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+
+  --topbar-h: 52px;
+
+  /* Light */
+  --color-paper: oklch(98.4% 0.003 255);
+  --color-surface: oklch(99.6% 0.0015 255);
+  --color-sunken: oklch(96.1% 0.005 255);
+  --color-hover: oklch(95.2% 0.006 255);
+  --color-rule: oklch(91.5% 0.006 255);
+  --color-rule-strong: oklch(84% 0.009 255);
+  --color-ink: oklch(22% 0.016 262);
+  --color-ink-2: oklch(36% 0.016 262);
+  --color-muted: oklch(50% 0.014 262);
+  --color-faint: oklch(64% 0.012 262);
+  --color-faint: oklch(66% 0.01 262);
+
+  --color-accent: oklch(51% 0.2 264);
+  --color-accent-hover: oklch(45% 0.2 264);
+  --color-accent-ink: oklch(98.5% 0.01 264);
+  --color-button: oklch(51% 0.2 264);
+  --color-button-hover: oklch(45% 0.2 264);
+  --color-button-danger: oklch(51% 0.18 25);
+  --color-button-danger-hover: oklch(45% 0.18 25);
+  --color-accent-soft: oklch(94.5% 0.03 264);
+  --color-accent-text: oklch(46% 0.2 264);
+  --color-focus: oklch(56% 0.21 264);
+
+  --color-changed: oklch(52% 0.13 62);
+  --color-changed-soft: oklch(95.5% 0.05 82);
+  --color-changed-line: oklch(72% 0.16 70);
+  --color-added: oklch(48% 0.12 152);
+  --color-added-soft: oklch(95.3% 0.04 155);
+  --color-added-line: oklch(66% 0.14 152);
+  --color-removed: oklch(51% 0.18 25);
+  --color-removed-soft: oklch(95.6% 0.025 22);
+  --color-removed-line: oklch(66% 0.17 25);
+  --color-info: oklch(50% 0.12 240);
+  --color-info-soft: oklch(95% 0.03 240);
+
+  --color-region: oklch(60% 0.26 345);
+  --color-region-fill: oklch(60% 0.26 345 / 0.12);
+  --color-dim-veil: oklch(18% 0.01 260 / 0.6);
+  --color-mask: oklch(42% 0.03 262 / 0.6);
+  --color-mask-edge: oklch(42% 0.03 262 / 0.75);
+
+  --color-band: oklch(20% 0.018 262);
+  --color-band-ink: oklch(94% 0.008 262);
+  --color-band-muted: oklch(72% 0.014 262);
+  --color-band-rule: oklch(32% 0.02 262);
+
+  --color-code-bg: oklch(20.5% 0.016 262);
+  --color-code-ink: oklch(92% 0.008 262);
+  --color-code-muted: oklch(68% 0.014 262);
+  --color-code-prompt: oklch(74% 0.14 264);
+  --color-code-ok: oklch(80% 0.13 155);
+  --color-code-note: oklch(60% 0.03 262);
+
+  --color-page: oklch(100% 0 0);
+  --shadow-sm: 0 1px 2px oklch(30% 0.02 262 / 0.06);
+  --shadow-pop: 0 8px 28px oklch(30% 0.03 262 / 0.14), 0 1px 3px oklch(30% 0.03 262 / 0.08);
+  /* Behind a dialog: dims the page in its own theme. */
+  --color-scrim: oklch(22% 0.02 262 / 0.55);
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --color-paper: oklch(16.5% 0.01 262);
+    --color-surface: oklch(19.5% 0.012 262);
+    --color-sunken: oklch(14.5% 0.009 262);
+    --color-hover: oklch(23% 0.014 262);
+    --color-rule: oklch(27% 0.014 262);
+    --color-rule-strong: oklch(35% 0.016 262);
+    --color-ink: oklch(95% 0.006 262);
+    --color-ink-2: oklch(84% 0.01 262);
+    --color-muted: oklch(68% 0.014 262);
+  --color-faint: oklch(52% 0.012 262);
+    --color-faint: oklch(52% 0.012 262);
+    --color-faint: oklch(52% 0.014 262);
+    --color-accent: oklch(64% 0.17 264);
+    --color-accent-hover: oklch(70% 0.16 264);
+    --color-accent-ink: oklch(98.5% 0.01 264);
+    --color-button: oklch(55% 0.19 264);
+    --color-button-hover: oklch(50% 0.19 264);
+    --color-button-danger: oklch(53% 0.18 25);
+    --color-button-danger-hover: oklch(48% 0.18 25);
+    --color-accent-soft: oklch(28% 0.07 264);
+    --color-accent-text: oklch(76% 0.13 264);
+    --color-focus: oklch(70% 0.17 264);
+    --color-changed: oklch(82% 0.13 80);
+    --color-changed-soft: oklch(30% 0.06 75);
+    --color-changed-line: oklch(76% 0.15 75);
+    --color-added: oklch(80% 0.13 155);
+    --color-added-soft: oklch(28% 0.05 155);
+    --color-added-line: oklch(68% 0.14 155);
+    --color-removed: oklch(78% 0.13 25);
+    --color-removed-soft: oklch(29% 0.06 25);
+    --color-removed-line: oklch(66% 0.17 25);
+    --color-info: oklch(78% 0.1 240);
+    --color-info-soft: oklch(28% 0.05 240);
+    --color-region: oklch(70% 0.24 345);
+    --color-region-fill: oklch(70% 0.24 345 / 0.14);
+    --color-dim-veil: oklch(8% 0.01 260 / 0.72);
+    --color-mask: oklch(82% 0.02 262 / 0.55);
+    --color-mask-edge: oklch(82% 0.02 262 / 0.7);
+    --color-band: oklch(12.5% 0.01 262);
+    --color-band-rule: oklch(25% 0.014 262);
+    --color-code-bg: oklch(13% 0.01 262);
+    --color-page: oklch(97% 0.002 262);
+    --shadow-sm: 0 1px 2px oklch(0% 0 0 / 0.3);
+    --shadow-pop: 0 10px 30px oklch(0% 0 0 / 0.45), 0 1px 3px oklch(0% 0 0 / 0.3);
+    --color-scrim: oklch(8% 0.01 262 / 0.85);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --color-paper: oklch(16.5% 0.01 262);
+  --color-surface: oklch(19.5% 0.012 262);
+  --color-sunken: oklch(14.5% 0.009 262);
+  --color-hover: oklch(23% 0.014 262);
+  --color-rule: oklch(27% 0.014 262);
+  --color-rule-strong: oklch(35% 0.016 262);
+  --color-ink: oklch(95% 0.006 262);
+  --color-ink-2: oklch(84% 0.01 262);
+  --color-muted: oklch(68% 0.014 262);
+  --color-faint: oklch(52% 0.014 262);
+  --color-accent: oklch(64% 0.17 264);
+  --color-accent-hover: oklch(70% 0.16 264);
+  --color-accent-ink: oklch(98.5% 0.01 264);
+  --color-button: oklch(55% 0.19 264);
+  --color-button-hover: oklch(50% 0.19 264);
+  --color-button-danger: oklch(53% 0.18 25);
+  --color-button-danger-hover: oklch(48% 0.18 25);
+  --color-accent-soft: oklch(28% 0.07 264);
+  --color-accent-text: oklch(76% 0.13 264);
+  --color-focus: oklch(70% 0.17 264);
+  --color-changed: oklch(82% 0.13 80);
+  --color-changed-soft: oklch(30% 0.06 75);
+  --color-changed-line: oklch(76% 0.15 75);
+  --color-added: oklch(80% 0.13 155);
+  --color-added-soft: oklch(28% 0.05 155);
+  --color-added-line: oklch(68% 0.14 155);
+  --color-removed: oklch(78% 0.13 25);
+  --color-removed-soft: oklch(29% 0.06 25);
+  --color-removed-line: oklch(66% 0.17 25);
+  --color-info: oklch(78% 0.1 240);
+  --color-info-soft: oklch(28% 0.05 240);
+  --color-region: oklch(70% 0.24 345);
+  --color-region-fill: oklch(70% 0.24 345 / 0.14);
+  --color-dim-veil: oklch(8% 0.01 260 / 0.72);
+  --color-mask: oklch(82% 0.02 262 / 0.55);
+  --color-mask-edge: oklch(82% 0.02 262 / 0.7);
+  --color-band: oklch(12.5% 0.01 262);
+  --color-band-rule: oklch(25% 0.014 262);
+  --color-code-bg: oklch(13% 0.01 262);
+  --color-page: oklch(97% 0.002 262);
+  --shadow-sm: 0 1px 2px oklch(0% 0 0 / 0.3);
+  --shadow-pop: 0 10px 30px oklch(0% 0 0 / 0.45), 0 1px 3px oklch(0% 0 0 / 0.3);
+  --color-scrim: oklch(8% 0.01 262 / 0.85);
+  color-scheme: dark;
+}
