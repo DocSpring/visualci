@@ -169,9 +169,9 @@ async fn rejecting_main_unsettles_an_inherited_removal(app: Application) -> lara
 }
 
 /// The pull request's change was approved, then it rebased onto a newer main build (main changed another snapshot):
-/// its later builds compare that snapshot with main's version and read unchanged because they match the pull
-/// request's own approval, not their base. Merging copies that approval, so main's next build has nothing to review
-/// (DocSpring/visualci main builds #2105 and #2108 after PR #353, 6 Dec 2026).
+/// its later builds compare that snapshot with main's version, list it as changed and carry the pull request's own
+/// approval (the same change over the same base). Merging copies that approval, so main's next build has nothing to
+/// review (DocSpring/visualci main builds #2105 and #2108 after PR #353, 6 Dec 2026).
 #[laravel::test]
 async fn a_merge_copies_an_approval_its_later_builds_matched(app: Application) -> laravel::Result<()> {
     let w = world().await?;
@@ -186,7 +186,8 @@ async fn a_merge_copies_an_approval_its_later_builds_matched(app: Application) -
     let f2 = w
         .build_into(&app, "f2", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", BLUE)])
         .await;
-    assert_eq!(f2.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&f2).await?);
+    assert_eq!(f2.conclusion.as_deref(), Some("changes"), "{:?}", states(&f2).await?);
+    assert_eq!(f2.review_state, "approved", "the approval carries");
 
     let copied = baselines::record_merge(w.project.id, "feature", "main", "s1", Some("f2")).await?;
     assert_eq!(copied, 1, "f1's approval of the home page is copied");
@@ -196,8 +197,8 @@ async fn a_merge_copies_an_approval_its_later_builds_matched(app: Application) -
 }
 
 /// The pull request's change was approved, then main changed the same snapshot and the pull request rebased but kept
-/// its own version: its later builds match its approval, but nobody compared that version with main's newer one, so
-/// the approval isn't copied and main's next build waits for that review.
+/// its own version: nobody compared that version with main's newer one, so its later builds wait for that review, the
+/// approval isn't copied, and main's next build waits for it too.
 #[laravel::test]
 async fn a_merge_never_copies_an_approval_made_over_a_base_main_has_since_changed(
     app: Application,
@@ -213,7 +214,8 @@ async fn a_merge_never_copies_an_approval_made_over_a_base_main_has_since_change
     let f2 = w
         .build_into(&app, "f2", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)])
         .await;
-    assert_eq!(f2.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&f2).await?);
+    assert_eq!(f2.conclusion.as_deref(), Some("changes"), "{:?}", states(&f2).await?);
+    assert_eq!(f2.review_state, "pending", "approved over red, not over main's blue");
 
     let copied = baselines::record_merge(w.project.id, "feature", "main", "s1", Some("f2")).await?;
     assert_eq!(copied, 0, "f1 approved green over red, not over main's blue");

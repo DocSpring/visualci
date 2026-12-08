@@ -223,6 +223,8 @@ async fn page_state(
 ) -> laravel::Result<(&'static str, Option<i64>, Option<String>)> {
     let (project_id, build_id) = (project.id, snapshot.build_id);
     let (name, platform) = (snapshot.name.as_str(), snapshot.platform.as_str());
+    // A pull request's own approvals in its own environment carry instead (see "Approved before" below)
+    let own_env = snapshot.environment.as_str();
     if snapshot.kind == "text" {
         if base.text == head.text {
             return Ok(("unchanged", None, None));
@@ -235,7 +237,8 @@ async fn page_state(
              WHERE bl.project_id = {project_id} AND bl.name = {name} AND bl.platform = {platform} \
                AND s.source_fingerprint = {fingerprint} AND bl.build_name = (SELECT name FROM builds WHERE id = {build_id}) \
                AND EXISTS (SELECT 1 FROM builds b JOIN projects pr ON pr.id = b.project_id WHERE b.id = {build_id} \
-                 AND (bl.branch = b.branch OR (bl.mode = 'ci' AND ( \
+                 AND ((bl.branch = b.branch AND (b.mode <> 'ci' OR b.pr_number IS NULL OR s.environment <> {own_env})) \
+                   OR (bl.mode = 'ci' AND ( \
                    bl.branch = CASE WHEN b.pr_number IS NOT NULL AND COALESCE(b.base_branch, '') NOT IN ('', b.branch) \
                        AND b.branch <> pr.default_branch THEN b.base_branch ELSE pr.default_branch END \
                      OR (bl.branch = pr.default_branch AND (bl.commit_sha = b.commit_sha \
@@ -275,7 +278,9 @@ async fn page_state(
     // own environment's first, then CI's. Covers other environments (a Linux agent's screenshot that matches the
     // approved Mac one passes). The build's base branch (its pull request's target, else the default branch) counts,
     // and the default branch through the build's history. Another branch's approvals never count: a pull request's
-    // reach its base branch only at its merge (`baselines::record_merge`).
+    // reach its base branch only at its merge (`baselines::record_merge`). A pull request's CI build doesn't count its
+    // own branch's in its own environment either: the page stays changed, so its check and comment still list what
+    // the pull request changes, and the approval carries (`carried_approvals`, "approved earlier on this branch").
     let image = head.image.as_str();
     let environment = snapshot.environment.as_str();
     let approved: Option<String> = db::query!(
@@ -285,7 +290,8 @@ async fn page_state(
            AND p.head_index = {page_index} \
            AND bl.build_name = (SELECT name FROM builds WHERE id = {build_id}) \
                AND EXISTS (SELECT 1 FROM builds b JOIN projects pr ON pr.id = b.project_id WHERE b.id = {build_id} \
-                 AND (bl.branch = b.branch OR (bl.mode = 'ci' AND ( \
+                 AND ((bl.branch = b.branch AND (b.mode <> 'ci' OR b.pr_number IS NULL OR s.environment <> {own_env})) \
+                   OR (bl.mode = 'ci' AND ( \
                    bl.branch = CASE WHEN b.pr_number IS NOT NULL AND COALESCE(b.base_branch, '') NOT IN ('', b.branch) \
                        AND b.branch <> pr.default_branch THEN b.base_branch ELSE pr.default_branch END \
                      OR (bl.branch = pr.default_branch AND (bl.commit_sha = b.commit_sha \
