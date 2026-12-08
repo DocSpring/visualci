@@ -168,12 +168,13 @@ async fn swapped(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn a_page_that_draws_the_same_pixels_is_unchanged_with_its_text_diff(app: Application) -> laravel::Result<()> {
+async fn a_page_that_draws_the_same_pixels_with_other_text_waits_for_review(app: Application) -> laravel::Result<()> {
     Box::pin(text_only(app)).await
 }
 
 /// Two scans of a page with different OCR text (an invisible text layer): their PDFs' fingerprints differ, their pixels
-/// don't. The page is compared, found the same and is unchanged, and its text diff says what differs.
+/// don't. The text is a change to review (Nathan, 8 Dec 2026: like a pixel change), shown by its text diff. A third
+/// scan with the baseline's text, another PDF again, is unchanged.
 async fn text_only(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;
     let token = project_token().await?;
@@ -183,15 +184,23 @@ async fn text_only(app: Application) -> laravel::Result<()> {
     send(&app, &token, "c2", "c1", b"%PDF-1.4 scan, OCR two").await;
     render_with_text(&app, &[(&p, &"b".repeat(64), "Visible\nOCR text two")]).await;
     let (state, pages) = result(2).await?;
-    assert_eq!((state.as_str(), pages.as_slice()), ("unchanged", ["unchanged".to_string()].as_slice()));
+    assert_eq!((state.as_str(), pages.as_slice()), ("changed", ["changed".to_string()].as_slice()));
 
     let build = Build::query().filter(Build::number.eq(2)).first().await?.expect("the build");
+    assert_eq!(build.review_state, "pending", "it waits for review");
     let snapshot = app::domain::snapshots::named_in_build(build.id, "invoice").await?.into_iter().next().expect("it");
     let store = app::storage::BlobStore::current().await?;
     let detail = app::domain::detail::review_detail(&snapshot, &store, 3).await?;
     let page = &detail.pages[0];
-    assert_eq!((page.op.as_str(), page.state.as_str()), ("changed", "unchanged"));
+    assert_eq!((page.op.as_str(), page.state.as_str(), page.diff.is_none()), ("changed", "changed", true));
     let lines: Vec<String> = page.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect();
     assert!(lines.contains(&"-OCR text one".to_string()) && lines.contains(&"+OCR text two".to_string()), "{lines:?}");
+
+    // The baseline's text in another PDF (its fingerprint differs again; #2 isn't approved, so #1 is the baseline):
+    // the same pixels and text, nothing to review
+    send(&app, &token, "c3", "c2", b"%PDF-1.4 scan, OCR one again").await;
+    render_with_text(&app, &[(&p, &"c".repeat(64), "Visible\nOCR text one")]).await;
+    let (state, _) = result(3).await?;
+    assert_eq!(state, "unchanged");
     Ok(())
 }

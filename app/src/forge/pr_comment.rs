@@ -56,6 +56,9 @@ pub struct Change {
     /// How many areas of the shown page an ignore rule masked: left out of its diff, and named in the row, since the
     /// images are shown as they are.
     pub masked: usize,
+    /// The shown page draws the same pixels with other text (an invisible OCR layer redone): the row says so, since its
+    /// images show no change.
+    pub text_only: bool,
 }
 
 /// One suite's newest build for the pull request.
@@ -185,6 +188,9 @@ fn change_row(c: &Change) -> String {
     }
     let img = |u: &str, w: u32| format!("<img src=\"{u}\" width=\"{w}\">");
     let mut page = c.boxed.as_deref().or(c.after.as_deref()).map_or_else(|| "–".to_string(), |u| img(u, 320));
+    if c.text_only {
+        page.push_str("<br><sub>The same pixels with other text: its text diff is in the build.</sub>");
+    }
     if c.moved && c.boxed.is_some() {
         page.push_str("<br><sub>Content below here moved</sub>");
     }
@@ -307,6 +313,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                 moved: page_images.moved,
                 rows: page_images.rows,
                 masked,
+                text_only: s.kind != "text" && page.is_some_and(|p| p.state == "changed" && p.diff_id.is_none()),
             });
         }
         let removed: Vec<String> = list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect();

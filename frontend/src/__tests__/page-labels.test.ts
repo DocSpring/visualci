@@ -19,14 +19,23 @@ const page = (state: PageRow['state'], text_diff: TextLine[] = []): PageRow => (
 })
 
 // A PDF page whose fingerprint changed but whose pixels didn't (DocSpring/visualci#474): two scans with different OCR
-// text, an invisible text layer, render the same. The page is unchanged, so it says what differed, not "changed". The
-// server sends such a page with its text diff (app/tests/page_positions.rs checks that).
+// text, an invisible text layer, render the same. Other text is a change to review, with no pixel diff; the same text
+// is unchanged. Either way the page says what differed. The server sends such a page with its text diff
+// (app/tests/page_positions.rs checks that).
+const ocrRedone: TextLine[] = [
+  { tag: '-', text: 'OCR text one', base_line: 3 },
+  { tag: '+', text: 'OCR text two', head_line: 3 },
+]
+
 describe('a changed page that draws the same pixels', () => {
-  it('says its text changed when its text differs', () => {
-    const p = page('unchanged', [
-      { tag: '-', text: 'OCR text one', base_line: 3 },
-      { tag: '+', text: 'OCR text two', head_line: 3 },
-    ])
+  it('says its text changed, as a change, when its text differs', () => {
+    const p = page('changed', ocrRedone)
+    expect(opLabel(p)).toBe('text changed')
+    expect(pageTone(p)).toBe('changed')
+  })
+
+  it('says its text changed on a build from before text changes were reviewed', () => {
+    const p = page('unchanged', ocrRedone)
     expect(opLabel(p)).toBe('text changed')
     expect(pageTone(p)).toBe('neutral')
   })

@@ -205,8 +205,9 @@ pub async fn compare(
     set_state(snapshot, state, Some(base.id)).await
 }
 
-/// The state of a page whose fingerprint changed: identical pixels, an accepted variant, an image approved before,
-/// within the threshold, different only inside the masked areas, an ignored change, or a change. With the diff, and the
+/// The state of a page whose fingerprint changed: identical pixels (a change when its text differs), an accepted
+/// variant, an image approved before, within the threshold, different only inside the masked areas, an ignored change,
+/// or a change. With the diff, and the
 /// other environment it matched.
 #[allow(clippy::too_many_arguments)]
 async fn page_state(
@@ -249,7 +250,10 @@ async fn page_state(
     if base.image == head.image
         || (!head.image_fingerprint.is_empty() && base.image_fingerprint == head.image_fingerprint)
     {
-        return Ok(("unchanged", None, None));
+        // The same pixels with other text (an invisible OCR layer redone, DocSpring/visualci#474) is a change to review,
+        // shown by its text diff. Both sides need their text: a render from before text extraction has none.
+        let text_changed = !base.text_sha.is_empty() && !head.text_sha.is_empty() && base.text_sha != head.text_sha;
+        return Ok((if text_changed { "changed" } else { "unchanged" }, None, None));
     }
     let page_index = i32::try_from(head_index).unwrap_or(i32::MAX);
     let is_variant = Variant::query()

@@ -209,8 +209,8 @@ async fn detail_of(
             Some(id) => Diff::find(id).await?,
             None => None,
         };
-        // A page that's unchanged has no text diff. One whose PDF changed but draws the same pixels (state unchanged)
-        // keeps it: its text is what differs, such as an invisible OCR layer (DocSpring/visualci#474).
+        // A page that's unchanged has no text diff. One whose PDF changed keeps it, the same pixels included: its text
+        // can be what differs, such as an invisible OCR layer (DocSpring/visualci#474).
         let text_diff = if row.op == "unchanged" {
             Vec::new()
         } else {
