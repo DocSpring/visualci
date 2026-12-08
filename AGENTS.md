@@ -33,7 +33,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   base64, which typos reads as words.
 - **Source files stay under 500 lines** (1,000 for tests and migrations; `scripts/ci/check_file_length.py`). The files
   that were already longer have their own caps in `scripts/ci/file_lengths.txt`: split one rather than grow it past its
-  cap, never raise a cap (CI fails until you lower one whose file shrank), and delete its line once it's under the limit. **Every lint suppression** (`#[allow(...)]`,
+  cap, never raise a cap, lower one whose file shrank, and delete its line once it's under the limit (the pre-commit
+  hook fails on a file you touch until you do; CI only prints a notice, since the merge queue tests shrinking pull
+  requests together). **Every lint suppression** (`#[allow(...)]`,
   `@ts-expect-error`, `# noqa`, a zizmor ignore and the rest) is listed in `scripts/ci/suppressions.txt` with its
   reason, added in the change that adds it (`scripts/ci/check_suppressions.py`). Fix what a lint finds before you
   reach for a suppression.
