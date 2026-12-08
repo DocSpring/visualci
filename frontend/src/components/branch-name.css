@@ -15,6 +15,12 @@
 /* A merge queue build's: "Merge queue" and its pull request. */
 .queue-branch {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 4px var(--space-2);
+}
+
+/* "Merge queue" stays on one line in a narrow column: the pull request wraps below it instead. */
+.queue-branch > :first-child {
+  white-space: nowrap;
 }
