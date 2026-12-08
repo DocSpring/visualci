@@ -1850,44 +1850,6 @@ tr.row-clickable button,
   justify-content: flex-end;
 }
 
-.toast-region {
-  position: fixed;
-  left: 50%;
-  bottom: var(--space-6);
-  z-index: 60;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100vw - 2 * var(--space-4));
-  pointer-events: none;
-}
-
-.toast {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-sm);
-  box-shadow: var(--shadow-pop);
-  pointer-events: auto;
-  animation: toast-in var(--dur) var(--ease-out);
-}
-
-.toast > svg {
-  color: var(--color-added);
-  flex: none;
-}
-
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
 textarea.input {
   height: auto;
   min-height: 84px;

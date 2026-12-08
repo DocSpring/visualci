@@ -1,0 +1,1 @@
+Fixed: "Download images" (and every other button that changes something) failing with "CSRF token mismatch" in browsers that don't say a request comes from the same site. A failed download or review now says why in a toast in the corner, so the button stays where it is.

@@ -30,13 +30,42 @@ async function errorFrom(res: Response): Promise<ApiError> {
   return new ApiError(res.status, message, code)
 }
 
+/**
+ * The headers of a request. A change carries the session's CSRF token from the `XSRF-TOKEN` cookie: browsers send
+ * `Sec-Fetch-Site`, which the server checks first, only over HTTPS, so over plain HTTP (a preview) the token is the
+ * only proof the request comes from the app.
+ */
+export function requestHeaders(method: HttpMethod, hasBody: boolean, cookies: string = document.cookie): Record<string, string> {
+  // Accept: the app answers errors as JSON (with their description) only to a request that asks for it
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (hasBody) headers['Content-Type'] = 'application/json'
+  if (method !== 'GET') {
+    const token = cookieValue(cookies, 'XSRF-TOKEN')
+    if (token) headers['X-XSRF-TOKEN'] = token
+  }
+  return headers
+}
+
+function cookieValue(cookies: string, name: string): string | null {
+  for (const part of cookies.split(';')) {
+    const [key, ...rest] = part.trim().split('=')
+    if (key === name) {
+      try {
+        return decodeURIComponent(rest.join('='))
+      } catch {
+        return null
+      }
+    }
+  }
+  return null
+}
+
 export async function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
     res = await fetch(path, {
       method,
-      // Accept: the app answers errors as JSON (with their description) only to a request that asks for it
-      headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      headers: requestHeaders(method, body !== undefined),
       credentials: 'same-origin',
       body: body === undefined ? undefined : JSON.stringify(body),
     })
