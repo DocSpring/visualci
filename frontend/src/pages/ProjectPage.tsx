@@ -327,7 +327,8 @@ function GitlabWebhook({
   if (at) {
     return (
       <p className="hint">
-        Webhook: set up (last confirmed {timeAgo(at)}). Merged merge requests carry their approvals to the target branch.
+        Webhook: set up, last confirmed {timeAgo(at)}{' '}
+        <Help label="About the GitLab webhook">Merged merge requests carry their approvals to the target branch.</Help>
       </p>
     )
   }

@@ -1,5 +1,5 @@
 import { usePageExceptions, useRemovePageException, type PageExceptionKind } from '../api/pageExceptions'
-import { Ago, Button } from './ui'
+import { Ago, Button, Help } from './ui'
 import { toastFailed } from './Toast'
 import './page-exceptions.css'
 
@@ -36,9 +36,14 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
   return (
     <section className="page-exceptions" aria-labelledby="page-exceptions-title">
       <div className="section-head">
-        <h2 id="page-exceptions-title">Also accepted and ignored</h2>
+        <h2 id="page-exceptions-title">
+          Also accepted and ignored{' '}
+          <Help label="About also accepted and ignored">
+            Pages a reviewer chose to also accept, and diffs they chose to always ignore. Remove one to review its changes
+            again.
+          </Help>
+        </h2>
       </div>
-      <p className="muted">Remove one to review its changes again.</p>
       <div className="table-wrap">
         <table className="tbl">
           <thead>
