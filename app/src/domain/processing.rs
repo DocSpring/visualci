@@ -1287,7 +1287,7 @@ async fn warnings_of(
     // more than the base build's (then the build gets a "visualci.yml" item to review).
     let mut warnings = settings.config_warnings();
     if let Some(u) = unreviewed.filter(|u| !u.rows.is_empty()) {
-        warnings.push(super::reruns::unreviewed_carry_warning(u.rows.len(), u.number));
+        warnings.push(u.warning());
     }
     if let Some(number) = unreviewed.and_then(|u| u.unfinished) {
         warnings.push(super::reruns::unfinished_previous_warning(number));

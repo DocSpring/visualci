@@ -30,18 +30,21 @@
 //! forward and pass. When no build of its commit covers it (above), it follows the branch's newest earlier build of
 //! the suite and environment, whatever its commit, if that build's result isn't settled-good ([`behind`]): still
 //! processing, waiting for review, rejected or failed; a superseded build stands for the review that superseded it
-//! ([`superseder`]). It waits, is rejected or fails with it, and turns green when that build is approved. A subset
-//! build that sent some groups and skipped others carries, for each skipped snapshot
-//! the branch's previous build changed or added without an approval, that build's version instead of the baseline
-//! ([`unreviewed_carry`]): it's compared with the baseline and waits for a review here, and a rejected one stays
-//! rejected. While that build is still processing, the subset build waits for it ([`waits_for_previous`]), and past
-//! [`WAIT_FOR_PREVIOUS_MINUTES`] it carries what's known and waits for a review rather than passing.
+//! ([`superseder`]). It waits, is rejected or fails with it, and turns green when that build is approved. One whose
+//! visualci.yml differs from that build's (a pull request that changed only the file) is compared instead, carrying
+//! that build's versions under its own file (below), with its own visualci.yml item when it hides more (sc-10932). A
+//! subset build that sent some groups and skipped others carries, for each skipped snapshot the branch's previous build
+//! changed or added without an approval, that build's version instead of the baseline ([`unreviewed_carry`]): it's
+//! compared with the baseline and waits for a review here, and a rejected one stays rejected. While that build is
+//! still processing, the subset build waits for it ([`waits_for_previous`]), and past [`WAIT_FOR_PREVIOUS_MINUTES`] it
+//! carries what's known and waits for a review rather than passing.
 
 use std::collections::{HashMap, HashSet};
 
 use laravel::db;
 use laravel::model::update;
 
+use super::build_settings::comparing_config;
 use super::builds::EMPTY_BUILD;
 use super::groups::Carry;
 use super::processing;
@@ -289,6 +292,12 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     // (waiting for a head build still running), and `unreviewed_carry` brings in this branch's own unapproved ones.
     // Only a failed earlier build still shows here: nothing else would.
     let failed = earlier.state == "failed" || earlier.conclusion.as_deref() == Some("failed");
+    // Its visualci.yml changed (a pull request that changed only the file, so CI skipped the suite's jobs): that
+    // build's result is the old file's. It's compared instead, carrying that build's unreviewed versions
+    // ([`unreviewed_carry`]) under its own settings, with its own visualci.yml item when they hide more (sc-10932).
+    if !failed && comparing_config(build) != comparing_config(&earlier) {
+        return Ok(None);
+    }
     let (project_id, branch, commit) = (build.project_id, build.branch.as_str(), build.commit_sha.as_str());
     let merged: Option<i32> = db::query!(
         "SELECT 1 FROM merges WHERE project_id = {project_id} AND base_branch = {branch} AND merge_commit = {commit} \
@@ -416,12 +425,27 @@ pub struct UnreviewedCarry {
     /// The branch's newer previous build, still processing after [`WAIT_FOR_PREVIOUS_MINUTES`]: what it changed isn't
     /// known, so the build waits for a review ([`unfinished_previous_warning`]), never approved on its own.
     pub unfinished: Option<i32>,
+    /// Its visualci.yml differs from the previous build's: `rows` are every snapshot of that build, unchanged ones too.
+    pub config_changed: bool,
+}
+
+impl UnreviewedCarry {
+    /// The build's warning: with a changed visualci.yml, one short line (sc-10932).
+    #[must_use]
+    pub fn warning(&self) -> String {
+        if self.config_changed {
+            return format!("Tests skipped: build #{}'s snapshots compared under this visualci.yml.", self.number);
+        }
+        unreviewed_carry_warning(self.rows.len(), self.number)
+    }
 }
 
 /// For a CI subset build, the snapshots it didn't send (nor carries as a matched group, whose contents are its
 /// baseline's) that the branch's previous build of the suite and environment (its newest earlier completed build, or
 /// the build that one follows) changed, added or removed without an approval, rejected ones included: that build's
 /// rows, to carry (or remove) instead of carrying the baseline. A previous build superseded by an approval has none.
+/// With a visualci.yml that differs from that build's (sc-10932), every snapshot of it not approved is carried,
+/// unchanged ones too, even from an auto-approved build: a stricter file brings back what the old one tolerated.
 /// When the newest previous build hasn't concluded (the build stopped waiting for it, [`waits_for_previous`]), the rows
 /// are the newest completed one's, and `unfinished` names it. `None` when there are none and nothing is unfinished.
 ///
@@ -436,30 +460,33 @@ pub async fn unreviewed_carry(
         return Ok(None);
     }
     let unfinished = unfinished_previous(build).await?.map(|p| p.number);
-    let Some(previous) = previous_on_branch(build, &["completed"]).await? else {
-        return Ok(unfinished.map(|_| UnreviewedCarry { number: 0, rows: HashMap::new(), unfinished }));
+    let none = |number, config_changed| {
+        Ok(unfinished.map(|_| UnreviewedCarry { number, rows: HashMap::new(), unfinished, config_changed }))
     };
+    let Some(previous) = previous_on_branch(build, &["completed"]).await? else { return none(0, false) };
+    let config_changed = comparing_config(build) != comparing_config(&previous);
     // Approved as it was (the default branch's first build, or nothing to review): its snapshots carry no review of
     // their own, and none of them is unreviewed.
-    if previous.review_state == "auto_approved" {
-        return Ok(unfinished.map(|_| UnreviewedCarry { number: previous.number, rows: HashMap::new(), unfinished }));
+    if previous.review_state == "auto_approved" && !config_changed {
+        return none(previous.number, false);
     }
     // Superseded by an approval: a later review covered its changes, and the baseline stands.
     let settled = superseder(previous.clone()).await?;
     if settled.id != previous.id && matches!(settled.review_state.as_str(), "approved" | "auto_approved") {
-        return Ok(unfinished.map(|_| UnreviewedCarry { number: previous.number, rows: HashMap::new(), unfinished }));
+        return none(previous.number, config_changed);
     }
     let rows: HashMap<(String, String), Snapshot> = super::snapshots::of_build(previous.id)
         .await?
         .into_iter()
-        .filter(|s| matches!(s.state.as_str(), "changed" | "added" | "removed") && !is_config_item(s))
+        .filter(|s| matches!(s.state.as_str(), "changed" | "added" | "removed" | "unchanged") && !is_config_item(s))
+        .filter(|s| config_changed || s.state != "unchanged")
         .filter(|s| s.review.as_deref() != Some("approved"))
         .filter(|s| !carry.covers(&s.name))
         .map(|s| ((s.name.clone(), s.platform.clone()), s))
         .filter(|(key, _)| !seen.contains(key))
         .collect();
     let carried = !rows.is_empty() || unfinished.is_some();
-    Ok(carried.then_some(UnreviewedCarry { number: previous.number, rows, unfinished }))
+    Ok(carried.then_some(UnreviewedCarry { number: previous.number, rows, unfinished, config_changed }))
 }
 
 /// The carried rows whose previous version was rejected stay rejected while they're still a change.

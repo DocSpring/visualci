@@ -39,5 +39,6 @@ clients/gallery/ruby/lib/visualci/gallery/engine.rb rubocop:disable Rails/Output
 scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs on purpose: bash -c scripts take their arguments as $1.., and the jq filter uses jq variables ($red), so nothing may expand here
 scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs on purpose: bash -c scripts take their arguments as $1.., and the jq filter uses jq variables ($red), so nothing may expand here
 scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs on purpose: bash -c scripts take their arguments as $1.., and the jq filter uses jq variables ($red), so nothing may expand here
+scripts/agents/previews/config-only.sh shellcheck disable=SC2154 -- url and project_token are set by preview.sh, which sources this setup script
 scripts/ci/test_migration_safety.py noqa: E402 -- the import has to follow the sys.path change that finds the module
 scripts/ci/test_pdf_allowlist.py noqa: E402 -- the import has to follow the sys.path change that finds the module

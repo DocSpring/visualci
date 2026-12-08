@@ -1,0 +1,1 @@
+A pull request that changes only visualci.yml, whose CI skips the tests, now shows the file's change for review and compares the branch's unapproved snapshots under the new file, rather than the branch's earlier result under the old one.

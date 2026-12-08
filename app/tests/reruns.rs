@@ -1121,3 +1121,5 @@ async fn waking(app: Application) -> laravel::Result<()> {
     assert_eq!(build(3).await?.state, "completed");
     Ok(())
 }
+
+mod config;
