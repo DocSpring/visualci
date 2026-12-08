@@ -184,14 +184,36 @@ async fn an_empty_rerun_with_another_visualci_yml_doesnt_follow_the_build_of_its
     let pdf = |nonce| Run { name: "pdf", commit: "c1", branch: "main", nonce };
     let first = run(&app, &token, &pdf("workflow-1-pdf"), &[("invoice.png", RED)]).await;
     assert_eq!(first["passed"], true, "{first}");
-    let loose = json!({ "config": { "ignore": [
-        { "snapshots": "**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] }
-    ] } });
-    let id = send_with(&app, &token, &pdf("workflow-2-pdf"), &[], loose).await;
+    let id = send_with(&app, &token, &pdf("workflow-2-pdf"), &[], loose_config()).await;
     let rerun = finalize(&app, &token, &id, false).await;
     assert_eq!(build(2).await?.covered_by_build_id, None, "it doesn't follow #1: {rerun}");
     assert_eq!(rerun["passed"], false, "#1's result doesn't pass it: {rerun}");
     Ok(())
+}
+
+/// Nor does it finalize and follow its commit's unfinished build when it was sent another visualci.yml (sc-11034).
+#[laravel::test]
+async fn an_empty_rerun_with_another_visualci_yml_doesnt_finalize_the_unfinished_build(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let pdf = |nonce| Run { name: "pdf", commit: "c1", branch: "main", nonce };
+    send(&app, &token, &pdf("workflow-1-pdf"), &[("invoice.png", RED)]).await;
+    quiet(build(1).await?.id).await?;
+    let id = send_with(&app, &token, &pdf("workflow-2-pdf"), &[], loose_config()).await;
+    let rerun = finalize(&app, &token, &id, false).await;
+    assert_eq!(build(1).await?.state, "receiving", "#1 is left alone: {rerun}");
+    assert_eq!(build(2).await?.covered_by_build_id, None, "{rerun}");
+    assert_eq!(rerun["passed"], false, "{rerun}");
+    Ok(())
+}
+
+/// Settings that hide more than none: a visualci.yml loosening.
+fn loose_config() -> Value {
+    json!({ "config": { "ignore": [
+        { "snapshots": "**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] }
+    ] } })
 }
 
 #[laravel::test]
@@ -1144,3 +1166,22 @@ async fn waking(app: Application) -> laravel::Result<()> {
 }
 
 mod config;
+
+/// A build whose visualci.yml item waits for a review isn't superseded by a later build's review: a neutral
+/// "Superseded" check would pass its pull request with settings nobody reviewed (sc-11034).
+#[laravel::test]
+async fn a_build_with_an_unreviewed_visualci_yml_isnt_superseded(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let on = |branch, commit, nonce| Run { name: "pdf", commit, branch, nonce };
+    main_baseline(&app, &token).await;
+    // #2 loosens visualci.yml on feature; #3, a build on top of it with the settings put back, is approved.
+    let id = send_with(&app, &token, &on("feature", "f1", "w2"), &[("invoice.png", BLUE)], loose_config()).await;
+    let loosened = finalize(&app, &token, &id, false).await;
+    assert_eq!(loosened["review_state"], "pending", "{loosened}");
+    run(&app, &token, &on("feature-2", "g1", "w3"), &[("invoice.png", BLUE)]).await;
+    review(3, "approve").await?;
+    supersede(3, "f1").await?;
+    assert_eq!(build(2).await?.review_state, "pending");
+    Ok(())
+}

@@ -165,8 +165,8 @@ pub async fn covering(build: &Build) -> laravel::Result<Option<Build>> {
 }
 
 /// The unfinished build an empty CI build would finalize and follow, when no finalized build covers it: the newest
-/// earlier CI build of the same project, suite, environment, commit and branch that follows no build, was sent at least
-/// one snapshot, and either is still receiving, with nothing arriving for [`ADOPT_AFTER_MINUTES`] (no snapshot or bundle
+/// earlier CI build of the same project, suite, environment, commit, branch and visualci.yml (sc-11034) that follows no
+/// build, was sent at least one snapshot, and either is still receiving, with nothing arriving for [`ADOPT_AFTER_MINUTES`] (no snapshot or bundle
 /// upload, and no bundle still being sent or unpacked), or failed only because it was never finalized: timed out
 /// ([`processing::TIMED_OUT`]), closed by its CI job ([`processing::ABORTED`]) or closed when its GitHub Actions run
 /// failed ([`processing::run_ended_error`]).
@@ -191,6 +191,7 @@ pub async fn unfinished(build: &Build) -> laravel::Result<Option<Build>> {
         "SELECT b.* FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
            AND b.environment = {environment} AND b.commit_sha = {sha} AND b.branch = {branch} AND b.mode = 'ci' \
            AND b.id < {id} AND b.covered_by_build_id IS NULL \
+           AND b.config IS NOT DISTINCT FROM (SELECT config FROM builds WHERE id = {id}) \
            AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND NOT s.carried_forward \
              AND s.state <> 'removed' AND s.platform <> 'visualci') \
            AND ((b.state = 'receiving' \
@@ -280,10 +281,6 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     }
     let Some(earlier) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
     let earlier = Box::pin(superseder(earlier)).await?;
-    // Another visualci.yml is compared as usual, so a looser one gets its own item to review (sc-11034)
-    if earlier.config != build.config {
-        return Ok(None);
-    }
     let unsettled = match earlier.state.as_str() {
         "completed" => {
             earlier.conclusion.as_deref() == Some("failed")
@@ -809,6 +806,11 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
             || build.covered_by_build_id == Some(followed)
             || build.covered_by_build_id == Some(earlier.id);
         if !follows || build.mode != "ci" {
+            return Ok(false);
+        }
+        // The superseding build's review says nothing about another visualci.yml: the follower keeps waiting
+        // (sc-11034)
+        if earlier.id != followed && comparing_config(earlier) != comparing_config(&build) {
             return Ok(false);
         }
         let failed = earlier.state == "failed" || earlier.conclusion.as_deref() == Some("failed");
