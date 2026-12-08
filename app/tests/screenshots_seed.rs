@@ -48,6 +48,13 @@ async fn seeded() -> laravel::Result<()> {
     .await?
     .unwrap_or(0);
     assert_eq!(masked, 1, "receipt.pdf's first page in build 3");
+    // The web app's merge queue build (6) waits on #41's settings page, which main changed since #41's build 4: the
+    // snapshot page's not-carried notice the screenshots show.
+    let queue = builds.iter().find(|b| b.branch.starts_with("gh-readonly-queue/")).expect("a merge queue build");
+    assert_eq!((queue.number, queue.review_state.as_str()), (6, "pending"));
+    let hints = app::domain::not_carried::of_build(queue).await?;
+    let labels: Vec<&str> = hints.values().map(|n| n.label.as_str()).collect();
+    assert_eq!(labels, ["Not carried: main changed it since PR #41's build #4"]);
     // Fixed ids and prefixes.
     // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
     // its own row's id.

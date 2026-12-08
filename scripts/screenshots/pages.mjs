@@ -53,6 +53,8 @@ export function pages() {
     // The receipt's masked print time with its hint open (opened by keyboard, so the page has scrolled to it): the
     // window only, the header still at the top
     ['app/snapshot/pdf-masked-hint', snapshot('web', 3, 'receipt.pdf'), true, ALL, { hint: 'Masked text' }],
+    // A merge queue build's change whose pull request's approval didn't carry: the notice says why
+    ['app/snapshot/not-carried', snapshot('web', 6, 'settings/1440-light'), true, ALL],
     ['app/snapshot/json', snapshot('web', 3, 'api/orders.json'), true, ALL],
     ['app/snapshot/html', snapshot('web', 3, 'emails/welcome.html'), true, ALL],
     ['app/snapshot/text', snapshot('web', 3, 'cli/help.txt'), true, ALL],

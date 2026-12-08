@@ -10,7 +10,7 @@ app/src/domain/baselines.rs 849
 app/src/domain/builds.rs 600
 app/src/domain/bundles.rs 615
 app/src/domain/credits.rs 600
-app/src/domain/demo.rs 800
+app/src/domain/demo.rs 700
 app/src/domain/downloads.rs 700
 app/src/domain/gallery.rs 800
 app/src/domain/processing.rs 1700
