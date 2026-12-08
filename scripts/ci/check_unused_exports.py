@@ -4,9 +4,10 @@ on them, and this fails when a package has more than its count in scripts/ci/unu
 
 Run after each package's install (and the gallery's build), with the same pinned Knip as CI's own Knip steps. A
 package that the root knip.jsonc lists as a workspace is counted from one Knip run at the root, so that it sees what the
-others import from it; any other package from a run in its own directory. A new unused export fails: use it, stop exporting it, or delete it. Counts only go down: when a package has
-fewer than its line says, the check says to lower it (a notice, not a failure: two pull requests that each remove one
-and lower the line would otherwise leave main failing once both merge). Never raise a count to make room.
+others import from it; any other package from a run in its own directory. A new unused export fails: use it, stop
+exporting it, or delete it. Counts only go down: when a package has fewer than its line says, the check says to lower
+it (a notice, not a failure: two pull requests that each remove one and lower the line would otherwise leave main
+failing once both merge). Never raise a count to make room.
 
   scripts/ci/check_unused_exports.py <package dir>...   (from the repository's root)
 """

@@ -8,9 +8,9 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
-    // The root has no code of its own. Its GitHub Actions plugin would make every script a workflow runs an entry,
-    // which hides that script's unused exports, and report the other packages' `pnpm build` as unlisted.
-    ".": { "entry": [], "project": [], "github-actions": false },
+    // The root has no code of its own. Its GitHub Actions and mise plugins would make every script a workflow or a task
+    // runs an entry, which hides that script's unused exports, and report the other packages' `pnpm build` as unlisted.
+    ".": { "entry": [], "project": [], "github-actions": false, "mise": false },
     "frontend": {
       // Scripts run by name where Knip can't see: CI runs scripts/site.mjs and `changelog-entry.mjs --check-new`
       // (ci.yml), and agents make changelog entries with changelog-entry.mjs (AGENTS.md). Knip finds package.json's
