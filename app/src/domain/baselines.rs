@@ -54,9 +54,13 @@ pub fn ancestry(build: &Build) -> Vec<String> {
 
 /// The branch a build's changes are measured against: its pull request's base branch when CI named one, else the
 /// project's default branch. A base branch counts only on a pull request's build that isn't on the default branch: a
-/// push build naming one would otherwise take an unmerged branch's approvals.
+/// push build naming one would otherwise take an unmerged branch's approvals. A merge queue's build merges into the
+/// branch its queue branch names (`gh-readonly-queue/release/v2/pr-7-…`), which GitHub made, so that one counts.
 #[must_use]
 pub fn base_branch<'a>(build: &'a Build, project: &'a Project) -> &'a str {
+    if let Some(base) = super::merge_queue::queue_base(&build.branch) {
+        return base;
+    }
     build
         .base_branch
         .as_deref()

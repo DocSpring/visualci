@@ -303,3 +303,33 @@ async fn replaced(app: Application) -> laravel::Result<()> {
     assert!(after.is_empty(), "{:?}", waiting(after));
     Ok(())
 }
+
+/// A queue into another branch than the default one compares with that branch (the CLI sends no pull request or base
+/// branch for a merge group's run, so the queue branch's name says it).
+#[laravel::test]
+async fn a_merge_queue_into_a_release_branch_compares_with_that_branch(app: Application) -> laravel::Result<()> {
+    Box::pin(into_release(app)).await
+}
+
+async fn into_release(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    // release/v2 has its own approved home page.
+    let r1 = w.build(&app, "r1", "release/v2", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    review_as(r1, Some(ada.id), "approve", &[]).await?;
+    // Its queue's entry has the same home page: nothing changed against release/v2, whatever main has.
+    let queue = format!("gh-readonly-queue/release/v2/pr-7-{}", "b".repeat(40));
+    let q = w.build(&app, "q1", &queue, &["r1", "m1", "m0"], &[("web/home", GREEN)]).await;
+    assert_eq!(snapshot(&q, "web/home").await?.state, "unchanged");
+    assert_eq!(q.conclusion.as_deref(), Some("unchanged"));
+    // main then approves a blue home page, after release/v2 branched. A queue entry with that page is a change against
+    // release/v2: main's approval isn't in its history, so it doesn't pass as one of main's (compare.rs's exact-match
+    // passes take the same base as baselines::base_branch).
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", BLUE)]).await;
+    review_as(m2, Some(ada.id), "approve", &[]).await?;
+    let queue = format!("gh-readonly-queue/release/v2/pr-8-{}", "c".repeat(40));
+    let q = w.build(&app, "q2", &queue, &["r1", "m1", "m0"], &[("web/home", BLUE)]).await;
+    assert_eq!(snapshot(&q, "web/home").await?.state, "changed");
+    Ok(())
+}

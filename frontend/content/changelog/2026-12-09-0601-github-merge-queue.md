@@ -1,0 +1,1 @@
+The GitHub Actions guide has a "GitHub merge queue" section: run the workflow on merge_group, and a queue's build carries its pull requests' approvals. A queue into another branch than the default one now compares with that branch, and the CLI (0.2.49) reads a merge group's commit from its event.

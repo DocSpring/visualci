@@ -13,8 +13,8 @@ use crate::models::{Blob, IgnoredChange, Project, Snapshot, Variant};
 use crate::storage::BlobStore;
 
 /// The exact-match passes below take a baseline row `bl` only when it's current for the snapshot's build: the same
-/// suite, a CI approval on the build's base branch (`baselines::base_branch`: its pull request's target, else the
-/// default branch) or on the default branch at a commit in the build's history, or one from the build's own branch
+/// suite, a CI approval on the build's base branch (`baselines::base_branch`: a merge queue's base from its branch's
+/// name, its pull request's target, else the default branch) or on the default branch at a commit in the build's history, or one from the build's own branch
 /// (local approvals count on their own branch only, and another branch's never count), and not superseded by a later
 /// approval of the same snapshot on the same branch and environment. (Rejected approvals are deleted.)
 /// The snapshot's pages: a document's rendered pages, or an image or a text as a single page.
@@ -285,7 +285,9 @@ async fn page_state(
                AND EXISTS (SELECT 1 FROM builds b JOIN projects pr ON pr.id = b.project_id WHERE b.id = {build_id} \
                  AND ((bl.branch = b.branch AND (b.mode <> 'ci' OR b.pr_number IS NULL OR s.environment <> {own_env})) \
                    OR (bl.mode = 'ci' AND ( \
-                   bl.branch = CASE WHEN b.pr_number IS NOT NULL AND COALESCE(b.base_branch, '') NOT IN ('', b.branch) \
+                   bl.branch = CASE WHEN b.pr_number IS NULL AND b.branch ~ '^gh-readonly-queue/.+/pr-[0-9]+-[0-9a-fA-F]{{40}}$' \
+                       THEN substring(b.branch from '^gh-readonly-queue/(.+)/pr-[0-9]+-[0-9a-fA-F]{{40}}$') \
+                     WHEN b.pr_number IS NOT NULL AND COALESCE(b.base_branch, '') NOT IN ('', b.branch) \
                        AND b.branch <> pr.default_branch THEN b.base_branch ELSE pr.default_branch END \
                      OR (bl.branch = pr.default_branch AND (bl.commit_sha = b.commit_sha \
                        OR b.parent_commits @> jsonb_build_array(bl.commit_sha))))))) \
@@ -341,7 +343,9 @@ async fn page_state(
                AND EXISTS (SELECT 1 FROM builds b JOIN projects pr ON pr.id = b.project_id WHERE b.id = {build_id} \
                  AND ((bl.branch = b.branch AND (b.mode <> 'ci' OR b.pr_number IS NULL OR s.environment <> {own_env})) \
                    OR (bl.mode = 'ci' AND ( \
-                   bl.branch = CASE WHEN b.pr_number IS NOT NULL AND COALESCE(b.base_branch, '') NOT IN ('', b.branch) \
+                   bl.branch = CASE WHEN b.pr_number IS NULL AND b.branch ~ '^gh-readonly-queue/.+/pr-[0-9]+-[0-9a-fA-F]{{40}}$' \
+                       THEN substring(b.branch from '^gh-readonly-queue/(.+)/pr-[0-9]+-[0-9a-fA-F]{{40}}$') \
+                     WHEN b.pr_number IS NOT NULL AND COALESCE(b.base_branch, '') NOT IN ('', b.branch) \
                        AND b.branch <> pr.default_branch THEN b.base_branch ELSE pr.default_branch END \
                      OR (bl.branch = pr.default_branch AND (bl.commit_sha = b.commit_sha \
                        OR b.parent_commits @> jsonb_build_array(bl.commit_sha))))))) \

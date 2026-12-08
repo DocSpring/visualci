@@ -140,9 +140,13 @@ fn github(get: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> Opti
         head.is_some() && head != p["base"]["repo"]["full_name"].as_str()
     });
     let label = pull.and_then(|p| p["head"]["label"].as_str()).filter(|_| from_fork).map(str::to_string);
+    // A merge queue's run (`merge_group`): the group's commit, on its queue branch (`gh-readonly-queue/main/pr-7-…`).
+    // The server reads the queued pull request and the base branch from that name. No pull request number (and so no
+    // base branch): the build is the queue's, and carries its pull requests' approvals.
+    let group_sha = event.as_ref().and_then(|e| e["merge_group"]["head_sha"].as_str()).map(str::to_string);
     CiContext {
         provider: Some("github"),
-        commit: head_sha.or_else(|| get("GITHUB_SHA")),
+        commit: head_sha.or(group_sha).or_else(|| get("GITHUB_SHA")),
         branch: label.or_else(|| get("GITHUB_HEAD_REF")).or_else(|| get("GITHUB_REF_NAME")),
         pr_number: number,
         base_branch: pull
@@ -403,6 +407,28 @@ mod tests {
             &[("/event.json", r#"{"pull_request":{"number":7,"head":{"sha":"head"},"base":{"ref":"release-1"}}}"#)],
         );
         assert_eq!(c, into("release-1", ctx("github", "head", "feature", Some(7))));
+    }
+
+    #[test]
+    fn github_merge_group_sends_the_queue_branch_and_its_commit_but_no_pull_request() {
+        let branch = format!("gh-readonly-queue/release/v2/pr-7-{}", "b".repeat(40));
+        let event = format!(
+            r#"{{"merge_group":{{"head_sha":"group","head_ref":"refs/heads/{branch}","base_ref":"refs/heads/release/v2"}}}}"#
+        );
+        let c = run_with_files(
+            &[
+                ("GITHUB_ACTIONS", "true"),
+                ("GITHUB_EVENT_NAME", "merge_group"),
+                ("GITHUB_SHA", "group"),
+                ("GITHUB_REF", &format!("refs/heads/{branch}")),
+                ("GITHUB_REF_NAME", &branch),
+                ("GITHUB_HEAD_REF", ""),
+                ("GITHUB_EVENT_PATH", "/event.json"),
+            ],
+            &[("/event.json", &event)],
+        );
+        // The server reads pull request 7 and release/v2 from the branch's name.
+        assert_eq!(c, ctx("github", "group", &branch, None));
     }
 
     #[test]
