@@ -106,10 +106,10 @@ pub async fn of_build(build: &Build, project: &Project) -> laravel::Result<Optio
 /// A base-branch build was approved: the open pull request builds on top of it (its commit is in their history), and
 /// the other branches' builds of its very commit (main's build of a merge queue group's commit, made before the queue
 /// build's review), whose every remaining change is exactly one of its approved changes (the same snapshot, the same
-/// new content) are approved with it, as reviewed there. Without this they stayed pending with nothing of their own to review, and blocked
-/// their pull requests' checks until someone approved each by hand (DocSpring/visualci main build #1935 and the PR builds
-/// made before its review). A build with a failed snapshot, a change under an open comment thread, or a change whose
-/// approver may no longer approve here (`approvers::approval_settles`), waits as usual.
+/// new content) are approved with it, as reviewed there. Without this they stayed pending with nothing of their own to
+/// review, and blocked their pull requests' checks until someone approved each by hand (DocSpring/visualci main build
+/// #1935 and the PR builds made before its review). A build with a failed snapshot, a change under an open comment
+/// thread, or a change whose approver may no longer approve here (`approvers::approval_settles`), waits as usual.
 /// Returns their ids, for their checks.
 ///
 /// # Errors
