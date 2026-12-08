@@ -115,7 +115,7 @@ pub async fn show_snapshot(
         async {
             let user = signed_in(&auth).await?;
             let viewer = viewer_project(user.as_ref(), &org, &project).await?;
-            let (project, role) = (&viewer.project, viewer.role);
+            let (project, member, role) = (&viewer.project, viewer.member, viewer.role);
             let store = BlobStore::current().await?;
             let build = build_by_number(project, number).await?;
             let snapshot = snaps::in_build(build.id, pid).await?.ok_or_else(UiError::not_found)?;
@@ -142,13 +142,15 @@ pub async fn show_snapshot(
                     // memory together (sc-10076).
                     let slots = crate::http::api::compare_slots::compare_slots();
                     let work = detail::review_detail_against(&snapshot, &store, earlier, options, &mask, context);
-                    crate::http::api::compare_slots::in_compare_slot(slots, VIEW_SLOT_WAIT, work).await.ok_or_else(
-                        || {
-                            UiError::too_many_requests(
-                                "Comparing with the previous build is busy: try again in a moment",
-                            )
-                        },
-                    )??
+                    // Someone who isn't a member (a public project's visitor) never queues ahead of a customer.
+                    let done = if member {
+                        crate::http::api::compare_slots::in_compare_slot(slots, VIEW_SLOT_WAIT, work).await
+                    } else {
+                        crate::http::api::compare_slots::in_visitor_slot(slots, VIEW_SLOT_WAIT, work).await
+                    };
+                    done.ok_or_else(|| {
+                        UiError::too_many_requests("Comparing with the previous build is busy: try again in a moment")
+                    })??
                 }
                 None => detail::review_detail(&snapshot, &store, context).await?,
             };
