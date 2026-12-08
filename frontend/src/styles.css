@@ -2251,7 +2251,6 @@ a.stat-cell:hover {
 
 .stat-total {
   border-right: 0;
-  border-left: 1px solid var(--color-rule);
 }
 
 .review-hint {
