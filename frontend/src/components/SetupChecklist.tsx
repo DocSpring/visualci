@@ -325,9 +325,11 @@ function ManualCi({ org, project }: { org: string; project: string }) {
               <a className="btn btn-secondary btn-sm" href={newSecret} target="_blank" rel="noopener noreferrer">
                 Add it on GitHub
               </a>
-              <span className="muted">Name</span>
-              <code className="mono">VISUALCI_TOKEN</code>
-              <CopyButton text="VISUALCI_TOKEN" label="Copy the name" />
+              <span className="token-secret-name">
+                <span className="muted">Name</span>
+                <code className="mono">VISUALCI_TOKEN</code>
+                <CopyButton text="VISUALCI_TOKEN" name="Copy the name" />
+              </span>
             </div>
           )}
         </div>

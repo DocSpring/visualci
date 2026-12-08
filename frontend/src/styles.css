@@ -2004,6 +2004,13 @@ textarea.input {
   gap: var(--space-2);
 }
 
+.token-secret-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
 .token-secret code {
   color: var(--color-ink);
   font-size: var(--text-sm);
