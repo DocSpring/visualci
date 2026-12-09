@@ -216,11 +216,21 @@ async fn linked_build(stats: serde_json::Value) -> laravel::Result<Build> {
     )
     .update()
     .await?;
+    pull_request_build(id, 1, "abc123", stats).await
+}
+
+/// A completed CI build of pull request 5 on the `feature` branch, waiting for review.
+async fn pull_request_build(
+    project_id: i64,
+    number: i32,
+    commit_sha: &str,
+    stats: serde_json::Value,
+) -> laravel::Result<Build> {
     let build = create!(Build {
         pid: laravel::str::uuid7(),
-        project_id: id,
-        number: 1,
-        commit_sha: "abc123",
+        project_id: project_id,
+        number: number,
+        commit_sha: commit_sha,
         branch: "feature",
         pr_number: Some(5),
         mode: "ci",
@@ -259,6 +269,7 @@ fn github() -> client::HttpFake {
             }
         })
         .with("api.github.com/repositories/42/issues/5/comments", json!({ "id": 700 }))
+        .with("api.github.com/repositories/42/commits/*", json!({ "total_count": 0, "check_runs": [] }))
 }
 
 #[laravel::test(app = github_app)]
@@ -286,6 +297,79 @@ async fn a_changed_build_gets_a_waiting_check_and_a_comment(_app: Application) -
     assert_eq!(check_id.as_deref(), Some("900"), "the next update edits the same check run");
     let comments: Option<i64> = db::query!("SELECT count(*) FROM pr_comments WHERE pr_number = 5").scalar().await?;
     assert_eq!(comments, Some(1));
+    Ok(())
+}
+
+/// A check run GitHub created whose ID wasn't saved (a timeout after it answered, a crash) is found by name on the
+/// commit and edited, not posted again beside it: two "VisualCI" checks, the stale one pending, could block a merge.
+#[laravel::test(app = github_app)]
+async fn a_check_run_whose_id_wasnt_saved_is_found_by_name_and_edited(_app: Application) -> laravel::Result<()> {
+    let build = linked_build(counts(1, 2)).await?;
+    let runs = json!({ "total_count": 2, "check_runs": [
+        { "id": 811, "name": "VisualCI", "head_sha": "abc123" },
+        { "id": 812, "name": "VisualCI: pdf", "head_sha": "abc123" },
+    ]});
+    let github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/42/commits/abc123/check-runs*", runs)
+        .with("api.github.com/repositories/42/check-runs/811", json!({ "id": 811 }))
+        .with("api.github.com/repositories/42/issues/5/comments*", json!({ "id": 700 }))
+        .prevent_stray_requests();
+    BuildChanged { build_id: build.id }.dispatch().await?;
+
+    let calls: Vec<(String, String)> =
+        github.sent().iter().map(|r| (r.method().to_string(), r.url().to_string())).collect();
+    let lookup = calls.iter().find(|(_, u)| u.contains("/commits/abc123/check-runs")).expect("a lookup by name");
+    assert_eq!(lookup.0, "GET");
+    assert_eq!(
+        lookup.1,
+        "https://api.github.com/repositories/42/commits/abc123/check-runs?check_name=VisualCI&app_id=1&filter=all"
+    );
+    assert!(
+        calls.contains(&("PATCH".into(), "https://api.github.com/repositories/42/check-runs/811".into())),
+        "{calls:?}"
+    );
+    assert!(!calls.iter().any(|(m, u)| m == "POST" && u.ends_with("/check-runs")), "no second check run: {calls:?}");
+    let build_id = build.id;
+    let check_id: Option<String> =
+        db::query!("SELECT forge_check_id FROM builds WHERE id = {build_id}").scalar().await?;
+    assert_eq!(check_id.as_deref(), Some("811"), "its ID saved, so the next update needs no lookup");
+    Ok(())
+}
+
+/// Another build's check run on the same commit (a re-run, a push and its pull request) stays that build's: a new build
+/// with no ID saved posts its own rather than taking it over, so neither's later updates overwrite the other's verdict.
+/// A rate-limited lookup waits like the post would, rather than posting beside a run it couldn't look for.
+#[laravel::test(app = github_app)]
+async fn another_builds_check_run_on_the_commit_isnt_taken_over(_app: Application) -> laravel::Result<()> {
+    let first = linked_build(counts(1, 2)).await?;
+    let (project_id, first_id) = (first.project_id, first.id);
+    db::query!("UPDATE builds SET forge_check_id = '811' WHERE id = {first_id}").update().await?;
+    let rerun = pull_request_build(project_id, 2, "abc123", counts(1, 2)).await?;
+    let runs = json!({ "total_count": 1, "check_runs": [{ "id": 811, "name": "VisualCI", "head_sha": "abc123" }] });
+
+    let limited = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/42/commits/*", client::response().status(429).header("retry-after", "5"))
+        .with("api.github.com/repositories/42/*", json!({ "id": 900 }));
+    let _ = BuildChanged { build_id: rerun.id }.dispatch().await;
+    let posted = limited.sent().iter().any(|r| r.method() == "POST" && r.url().ends_with("/check-runs"));
+    assert!(!posted, "nothing posted while the lookup is rate limited");
+    drop(limited);
+
+    let github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/42/commits/*", runs)
+        .with("api.github.com/repositories/42/check-runs", json!({ "id": 900 }))
+        .with("api.github.com/repositories/42/issues/5/comments*", json!({ "id": 700 }));
+    BuildChanged { build_id: rerun.id }.dispatch().await?;
+    let calls: Vec<(String, String)> =
+        github.sent().iter().map(|r| (r.method().to_string(), r.url().to_string())).collect();
+    assert!(calls.iter().any(|(m, u)| m == "POST" && u.ends_with("/repositories/42/check-runs")), "{calls:?}");
+    assert!(!calls.iter().any(|(m, u)| m == "PATCH" && u.contains("/check-runs/811")), "{calls:?}");
+    let rerun_id = rerun.id;
+    let saved: Option<String> = db::query!("SELECT forge_check_id FROM builds WHERE id = {rerun_id}").scalar().await?;
+    assert_eq!(saved.as_deref(), Some("900"), "its own check run");
     Ok(())
 }
 
@@ -578,20 +662,7 @@ async fn deleting_a_project_clears_its_pull_requests_check_and_edits_its_comment
     drop(first);
     let project_id = older.project_id;
     db::query!("UPDATE projects SET ci_mode = 'strict' WHERE id = {project_id}").update().await?;
-    let newest = create!(Build {
-        pid: laravel::str::uuid7(),
-        project_id: project_id,
-        number: 2,
-        commit_sha: "def456",
-        branch: "feature",
-        pr_number: Some(5),
-        mode: "ci",
-        state: "completed",
-        review_state: "pending",
-        stats: counts(1, 2),
-        base_build_id: None,
-    })
-    .await?;
+    let newest = pull_request_build(project_id, 2, "def456", counts(1, 2)).await?;
     let newest_id = newest.id;
     db::query!("UPDATE builds SET forge_check_id = '901' WHERE id = {newest_id}").update().await?;
     let project = app::models::Project::find_or_fail(project_id).await?;
@@ -688,20 +759,7 @@ async fn a_pull_request_build_that_follows_the_push_build_gets_its_comment(_app:
     let push = linked_build(counts(1, 2)).await?;
     let (push_id, project_id) = (push.id, push.project_id);
     db::query!("UPDATE builds SET pr_number = NULL, branch = 'feature' WHERE id = {push_id}").update().await?;
-    let follower = create!(Build {
-        pid: laravel::str::uuid7(),
-        project_id: project_id,
-        number: 2,
-        commit_sha: "abc123",
-        branch: "feature",
-        pr_number: Some(5),
-        mode: "ci",
-        state: "completed",
-        review_state: "pending",
-        stats: counts(0, 0),
-        base_build_id: None,
-    })
-    .await?;
+    let follower = pull_request_build(project_id, 2, "abc123", counts(0, 0)).await?;
     let follower_id = follower.id;
     db::query!("UPDATE builds SET covered_by_build_id = {push_id} WHERE id = {follower_id}").update().await?;
     let github = github();

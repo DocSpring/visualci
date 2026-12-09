@@ -264,6 +264,18 @@ impl ReportCheck {
     }
 }
 
+/// The check run IDs the project's other builds of the commit have saved: theirs, never this build's to take over.
+async fn saved_on_commit(build: &Build) -> laravel::Result<Vec<String>> {
+    let (project_id, commit, id) = (build.project_id, build.commit_sha.clone(), build.id);
+    let rows = laravel::db::query!(
+        "SELECT forge_check_id FROM builds WHERE project_id = {project_id} AND commit_sha = {commit} AND id <> {id} \
+           AND forge_check_id IS NOT NULL"
+    )
+    .select()
+    .await?;
+    rows.iter().map(|r| r.try_get::<String>("forge_check_id")).collect()
+}
+
 /// Post the build's check as it is now: read it, post it (no transaction open), then record the check's ID. Run
 /// under the build's lock ([`ReportCheck`]).
 async fn post(build_id: i64) -> laravel::Result<()> {
@@ -275,7 +287,11 @@ async fn post(build_id: i64) -> laravel::Result<()> {
     let Some((target, repository)) = report::target(&project).await? else { return Ok(()) };
     let org = Organization::find_or_fail(project.organization_id).await?;
     let check = check_for(&build, &project, &org).await?;
-    let id = report::report_check(&target, &repository, build.forge_check_id.as_deref(), &check).await?;
+    let taken = match build.forge_check_id {
+        Some(_) => Vec::new(),
+        None => saved_on_commit(&build).await?,
+    };
+    let id = report::report_check(&target, &repository, build.forge_check_id.as_deref(), &taken, &check).await?;
     if build.forge_check_id.as_deref() != Some(id.as_str()) {
         laravel::db::query!("UPDATE builds SET forge_check_id = {id} WHERE id = {build_id}").update().await?;
     }

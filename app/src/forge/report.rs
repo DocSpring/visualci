@@ -173,7 +173,53 @@ pub fn github_check_run(check: &Check) -> Value {
     body
 }
 
-/// Create or update a check on a commit; returns its ID for the next update (GitLab keeps one status per name and
+/// The App's own check run of this name on the commit that no build has saved (`taken`), when there is one: a check
+/// run GitHub created whose ID wasn't saved (a timeout after GitHub answered, a crash, a rollback) is edited, not posted
+/// again beside it, where the stale one could stay pending and block a required check. Another build's run on the same
+/// commit (a re-run, a push and its pull request) stays that build's. One call, made only when no ID is saved; a failed
+/// lookup posts as before, except at the rate limit, which waits like the post would.
+async fn github_check_run_named(
+    app: &GithubApp,
+    token: &str,
+    repo: &str,
+    check: &Check,
+    taken: &[String],
+) -> laravel::Result<Option<String>> {
+    let Some(app_id) = app.app_id.as_deref() else { return Ok(None) };
+    let name: String = url::form_urlencoded::byte_serialize(check.name.as_bytes()).collect();
+    let url = format!(
+        "{}{repo}/commits/{}/check-runs?check_name={name}&app_id={app_id}&filter=all",
+        github(),
+        check.head_sha
+    );
+    let request =
+        client::get(url).token(token).header("accept", "application/vnd.github+json").header("user-agent", "visualci");
+    let reply = match outbound::exchange(request, &github()).await {
+        Ok(reply) if reply.successful() => reply,
+        Ok(reply) if rate_limit_wait(&reply).is_some() => return Err(refused("GitHub check runs", &reply)),
+        Ok(reply) => {
+            tracing::warn!(repo, status = reply.status, "looking up a check run by name");
+            return Ok(None);
+        }
+        Err(e) => {
+            tracing::warn!(repo, error = %e, "looking up a check run by name");
+            return Ok(None);
+        }
+    };
+    let Ok(runs) = serde_json::from_str::<Value>(&reply.body) else { return Ok(None) };
+    Ok(runs["check_runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|run| run["name"] == check.name.as_str() && run["head_sha"] == check.head_sha.as_str())
+        .filter_map(|run| run["id"].as_i64())
+        .filter(|id| !taken.contains(&id.to_string()))
+        .max()
+        .map(|id| id.to_string()))
+}
+
+/// Create or update a check on a commit; returns its ID for the next update. With no `existing` ID, GitHub's run of
+/// that name on the commit that no build has saved (`taken`, its other builds' IDs) is edited when there is one (GitLab keeps one status per name and
 /// commit, so its "ID" is the status's name). GitHub's repository is addressed by its ID when known
 /// ([`Repository::github_api_path`]), so a renamed repository or organization still gets its checks.
 ///
@@ -183,6 +229,7 @@ pub async fn report_check(
     target: &Target,
     repository: &Repository,
     existing: Option<&str>,
+    taken: &[String],
     check: &Check,
 ) -> laravel::Result<String> {
     let path = &repository.path;
@@ -190,6 +237,10 @@ pub async fn report_check(
         Target::Github { app, installation } => {
             let token = github_app::installation_token(app, installation).await?;
             let repo = repository.github_api_path();
+            let existing = match existing {
+                Some(id) => Some(id.to_string()),
+                None => github_check_run_named(app, &token, &repo, check, taken).await?,
+            };
             let request = match existing {
                 Some(id) => client::patch(format!("{}{repo}/check-runs/{id}", github())),
                 None => client::post(format!("{}{repo}/check-runs", github())),
