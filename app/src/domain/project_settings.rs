@@ -47,6 +47,8 @@ pub struct Settings {
     /// Whether its builds draw from the open source pool now: open source, public, and not withdrawn by staff.
     pub open_source_pool: bool,
     pub open_source_withdrawn: bool,
+    /// Why VisualCI staff count it as open source when its licence file can't be read word for word, if they do.
+    pub open_source_granted: Option<String>,
     /// A change VisualCI made on its own (made private when its repository went private), until it's dismissed.
     pub notice: Option<String>,
     pub default_branch: String,
@@ -84,6 +86,7 @@ impl From<&Project> for Settings {
             open_source_note: p.open_source_note.clone(),
             open_source_pool: super::credits::counts_as_open_source(p),
             open_source_withdrawn: p.open_source_withdrawn,
+            open_source_granted: p.open_source_granted_reason.clone(),
             notice: p.notice.clone(),
             default_branch: p.default_branch.clone(),
             ci_mode: p.ci_mode.clone(),

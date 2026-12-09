@@ -377,6 +377,16 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     )
     .await;
     assert!(!err && withdrawn["draws_from_pool"] == false, "{withdrawn}");
+    let grant = |reason: &str| json!({ "project": "acme/invoices", "granted": true, "reason": reason });
+    let (err, _) = call(&app, TEST, &token, "set_open_source_granted", grant("ok")).await;
+    assert!(err, "a grant needs a reason");
+    let (err, granted) =
+        call(&app, TEST, &token, "set_open_source_granted", grant("library BSD-3-Clause, frontends GPL-3.0")).await;
+    assert!(!err && granted["granted"] == "library BSD-3-Clause, frontends GPL-3.0", "{granted}");
+    assert_eq!(granted["draws_from_pool"], false, "withdrawal still wins: {granted}");
+    let by: Option<i64> =
+        db::query!("SELECT open_source_granted_by FROM projects WHERE slug = 'invoices'").scalar().await?.flatten();
+    assert_eq!(by, Some(grace.id), "who granted it is recorded");
     let (err, rerun) = call(
         &app,
         TEST,
@@ -501,6 +511,8 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
             "set_plan",
             "mark_feedback_handled",
             "set_open_source_withdrawn",
+            "set_open_source_granted",
+            "set_open_source_granted",
             "rerun_build",
             "rerun_build",
             "resolve_email",

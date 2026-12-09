@@ -567,6 +567,7 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
 /// # Errors
 /// On a database error.
 async fn record(p: &Project, status: &Status) -> laravel::Result<bool> {
+    let status = &super::open_source_grant::apply(p.id, status).await?;
     let made_private = p.public && !status.repository_public;
     let lost_pool = p.counts && !status.open_source && !made_private;
     let (id, public, open_source, note) = (p.id, status.repository_public, status.open_source, status.note.clone());
@@ -581,8 +582,7 @@ async fn record(p: &Project, status: &Status) -> laravel::Result<bool> {
     )
     .update()
     .await?;
-    let org = p.organization_id;
-    let now = laravel::now().timestamp().as_second();
+    let (org, now) = (p.organization_id, laravel::now().timestamp().as_second());
     if made_private {
         tracing::info!(project_id = id, note = status.note, "project made private: its repository isn't public");
         let kind = Kind::MadePrivate { project: p.slug.clone() };

@@ -48,6 +48,8 @@ pub struct Project {
     pub open_source_note: Option<String>,
     #[default]
     pub open_source_withdrawn: bool,
+    /// A staff grant's reason (`forge::open_source_grant`); who gave it and when are columns read only by audits.
+    pub open_source_granted_reason: Option<String>,
     pub notice: Option<String>,
     pub linked_by: Option<i64>,
     /// Whether a project token may approve, accept a variant or ignore a change (off by default: tokens upload).
