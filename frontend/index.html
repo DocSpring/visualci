@@ -20,7 +20,8 @@
     </script>
     <script>
       // A shell the service worker kept (public/sw.js) can name assets a later deploy removed: then drop that copy and
-      // load the page once more from the server. The flag stops a loop, and only a load with every asset clears it.
+      // load the page once more from the server. The flag stops a loop. Only a page that has had every asset clears it,
+      // a while after loading: a preloaded module's error can come after the load event.
       try {
         var stale = false
         addEventListener('error', function (ev) {
@@ -34,7 +35,9 @@
           ;(window.caches ? caches.delete('vci-shell-v1') : Promise.resolve()).then(again, again)
         }, true)
         addEventListener('load', function () {
-          if (!stale) sessionStorage.removeItem('vci-stale-shell')
+          setTimeout(function () {
+            if (!stale) sessionStorage.removeItem('vci-stale-shell')
+          }, 5000)
         })
       } catch (err) {}
     </script>

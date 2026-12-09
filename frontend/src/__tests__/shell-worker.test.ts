@@ -194,13 +194,27 @@ describe("index.html's stale shell guard", () => {
     expect(again.win.location.reload).not.toHaveBeenCalled()
   })
 
-  it('clears its flag after a load with every asset, and ignores other files', async () => {
+  it('clears its flag a while after a load with every asset, and ignores other files', async () => {
+    vi.useFakeTimers()
     const p = page()
     p.session.set('vci-stale-shell', '1')
-    await p.fire('error', { src: 'https://pa.docspring.com/js/script.js' })
-    await p.fire('load')
+    p.fire('error', { src: 'https://pa.docspring.com/js/script.js' })
+    p.fire('load')
+    expect(p.session.has('vci-stale-shell')).toBe(true)
+    vi.advanceTimersByTime(5_000)
     expect(p.win.location.reload).not.toHaveBeenCalled()
     expect(p.session.has('vci-stale-shell')).toBe(false)
+  })
+
+  it("keeps its flag when a preloaded module's error comes after the load event", async () => {
+    vi.useFakeTimers()
+    const p = page()
+    p.session.set('vci-stale-shell', '1')
+    p.fire('load')
+    p.fire('error', { href: 'https://app.visualci.test/assets/shared-OLD.js' })
+    vi.advanceTimersByTime(5_000)
+    expect(p.win.location.reload).not.toHaveBeenCalled()
+    expect(p.session.get('vci-stale-shell')).toBe('1')
   })
 
   it('names the cache the worker keeps', () => {
