@@ -33,6 +33,18 @@ const REMEMBERED_HOURS: i64 = 24;
 /// # Errors
 /// On a database error.
 pub async fn claim(renderer_version: &str, text_layout: bool) -> laravel::Result<Option<(Render, String)>> {
+    let started = std::time::Instant::now();
+    let claimed = claim_timed(renderer_version, text_layout).await?;
+    // The organization served, for the metrics' count of turns (a render of a purged project has none)
+    let organization = match claimed.as_ref().and_then(|(r, _)| r.project_id) {
+        Some(project) => db::query!("SELECT organization_id FROM projects WHERE id = {project}").scalar().await?,
+        None => None,
+    };
+    super::claim_metrics::record(started.elapsed().as_secs_f64(), organization);
+    Ok(claimed)
+}
+
+async fn claim_timed(renderer_version: &str, text_layout: bool) -> laravel::Result<Option<(Render, String)>> {
     fail_exhausted_claims().await?;
     let token = laravel::str::random(40);
     let hash = visualci_core::sha256_hex(token.as_bytes());

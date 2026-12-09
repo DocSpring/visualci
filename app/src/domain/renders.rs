@@ -10,10 +10,12 @@ use serde::{Deserialize, Serialize};
 use crate::models::Render;
 
 mod claim;
+mod claim_metrics;
 mod fault;
 mod sweeper;
 
 pub use claim::{claim, forget_old_turns};
+pub use claim_metrics::text as claim_metrics;
 pub use fault::{EMPTY_WARNING, INPUT_FAULT, failure_shown};
 
 pub use sweeper::{
