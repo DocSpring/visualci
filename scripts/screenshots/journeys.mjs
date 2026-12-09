@@ -7,7 +7,7 @@ import { chromium, request } from 'playwright'
 import { firstRunJourneys, importerFinished } from './journeys-first-run.mjs'
 import { bothWidths, connectWithOAuth, json, result, rpc, shootKnownConsent, tool } from './journeys-mcp.mjs'
 import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
-import { paint } from './paint.mjs'
+import { paint, steadyHeight } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { standInFor } from './sample-gallery.mjs'
 
@@ -82,27 +82,6 @@ async function journey(name, steps) {
   } finally {
     await context.close()
   }
-}
-
-/** Waits until the page's height has held for five frames in a row (a list re-rendering after a refetch). */
-async function steadyHeight(page) {
-  await page.waitForFunction(
-    () =>
-      new Promise((resolve) => {
-        let last = -1
-        let same = 0
-        const tick = () => {
-          const h = document.documentElement.scrollHeight
-          same = h === last ? same + 1 : 0
-          last = h
-          if (same >= 5) resolve(true)
-          else requestAnimationFrame(tick)
-        }
-        requestAnimationFrame(tick)
-      }),
-    null,
-    { timeout: 10000 },
-  )
 }
 
 function expect(condition, message) {
