@@ -63,11 +63,6 @@ export function OrgPage() {
         />
       )}
 
-      {/* "How did you hear about VisualCI?" waits until setup is finished or hidden, so it never competes with a step */}
-      {me.data?.heard_about_pending && me.data.heard_about_options && !showSetup && (
-        <HeardAboutCard options={me.data.heard_about_options} />
-      )}
-
       <section>
         <div className="section-head">
           <h2>Projects</h2>
@@ -202,6 +197,12 @@ export function OrgPage() {
           </div>
         )}
       </section>
+
+      {/* "How did you hear about VisualCI?" below the projects, and only until the organization has its first one:
+          a returning person with projects never sees it. Answered or skipped, it's gone for good. */}
+      {me.data?.heard_about_pending && me.data.heard_about_options && o.projects.length === 0 && (
+        <HeardAboutCard options={me.data.heard_about_options} />
+      )}
 
       {(o.gitlab_instances_enabled || (o.gitlab_instances ?? []).length > 0) && (
         <GitlabInstances org={org} instances={o.gitlab_instances ?? []} isAdmin={o.role === 'admin' && o.gitlab_instances_enabled} />
