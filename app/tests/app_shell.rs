@@ -52,3 +52,23 @@ async fn only_the_app_host_serves_the_app(app: Application) {
     app.get("/mcp/unknown").header("host", "mcp.visualci.test").await.assert_status(404);
     app.get("/webhooks/unknown").header("host", "api.visualci.test").await.assert_status(404);
 }
+
+/// The service worker never learns the server's own first path segments (`SERVER` in frontend/public/sw.js), so a
+/// sign-in callback or an API page is never answered from its copy of the shell. A new server route under a segment
+/// that isn't listed fails here: add the segment to `SERVER` (sc-11292).
+#[laravel::test]
+async fn the_service_worker_knows_every_server_segment(app: Application) {
+    let worker = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../frontend/public/sw.js")).unwrap();
+    let list = worker.split("const SERVER = [").nth(1).and_then(|s| s.split(']').next()).expect("sw.js has SERVER");
+    let listed: Vec<&str> = list.split(',').map(|s| s.trim().trim_matches('\'')).filter(|s| !s.is_empty()).collect();
+    let mut missing: Vec<String> = app
+        .routes()
+        .iter()
+        .filter(|r| r.methods.iter().any(|m| m == "GET" || m == "ANY"))
+        .filter_map(|r| r.uri.trim_start_matches('/').split('/').next().map(str::to_string))
+        .filter(|s| !s.is_empty() && !s.starts_with('{') && !listed.contains(&s.as_str()))
+        .collect();
+    missing.sort();
+    missing.dedup();
+    assert!(missing.is_empty(), "server routes under segments sw.js's SERVER doesn't list: {missing:?}");
+}
