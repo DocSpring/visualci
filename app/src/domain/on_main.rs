@@ -50,8 +50,9 @@ impl OnMain {
 /// The build's changes (changed, added or removed snapshots) that the base branch already had when the build came in:
 /// its newest approved CI build then, older than this one and not built on this build's commit (a merged pull
 /// request's own builds aren't measured against its merge), has the same content (by fingerprint) or the same removal,
-/// and what the change was compared with is the base branch's older version (from a base or default branch build, with
-/// other content): a change over the pull request's own earlier approved version, a revert, is its own. Empty for a
+/// and what the change was compared with isn't this branch's own version (a base branch build's, or a merged pull
+/// request's or its queue build's that the base branch took): a change over the pull request's own earlier approved
+/// version, a revert, is its own. Empty for a
 /// build on its base branch, a merge queue build (it can't be rebased), and one that isn't a completed CI build.
 ///
 /// # Errors
@@ -76,8 +77,12 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, OnMain>> {
     .select_one_as()
     .await?;
     let Some(newest) = newest.filter(|n| Some(n.id) != build.base_build_id) else { return Ok(HashMap::new()) };
-    let (main_id, default, config) = (newest.id, project.default_branch.as_str(), super::snapshots::CONFIG_PLATFORM);
-    // What each change was compared with: a base or default branch build's version that main has since replaced
+    let (main_id, own, config) = (newest.id, build.branch.as_str(), super::snapshots::CONFIG_PLATFORM);
+    // What each change was compared with: a version from anywhere but this branch, which main has since replaced. Main's
+    // version of a snapshot a merged pull request changed is that pull request's own, or its merge queue build's
+    // (`baselines::record_merge`): build #3903's 8 settings changes were compared with #575's queue build 3838, and
+    // only its 8 added snapshots were counted (9 Dec 2026). A change over this branch's own earlier version, a revert,
+    // is its own.
     let ids: Vec<i64> = db::query!(
         "SELECT s.id FROM effective_snapshots s \
          LEFT JOIN snapshots bs ON bs.id = s.base_snapshot_id \
@@ -85,7 +90,7 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, OnMain>> {
          LEFT JOIN effective_snapshots m ON m.build_id = {main_id} AND m.name = s.name AND m.platform = s.platform \
            AND m.state <> 'removed' \
          WHERE s.build_id = {id} AND s.platform <> {config} \
-           AND (bb.branch IN ({branch}, {default}) OR (s.state = 'added' AND bs.id IS NULL)) \
+           AND (bb.branch <> {own} OR (s.state = 'added' AND bs.id IS NULL)) \
            AND ((s.state IN ('changed', 'added') AND s.source_fingerprint <> '' \
                  AND m.source_fingerprint = s.source_fingerprint) \
              OR (s.state = 'removed' AND m.id IS NULL))"
