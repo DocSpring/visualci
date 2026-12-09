@@ -4,7 +4,8 @@
 #
 #   scripts/ci/smoke.sh wait <commit>        wait (up to SMOKE_WAIT minutes, default 15) until production serves the
 #                                            commit or one after it
-#   scripts/ci/smoke.sh pages                the app host, the API's status and a public gallery's manifest answer
+#   scripts/ci/smoke.sh pages                the app host, the API's status and a public gallery's manifest answer,
+#                                            and the service worker comes with no-cache
 #   scripts/ci/smoke.sh image <file>         write the smoke build's one PNG (the same bytes every run)
 #   scripts/ci/smoke.sh verdict <build.json> the smoke build changed nothing (`visualci build show --json`)
 #
@@ -50,6 +51,14 @@ case ${1:?usage: smoke.sh wait|pages|image|verdict} in
     jq -e 'type == "object"' >/dev/null <<<"$manifest" ||
       { echo "::error::$APP/g/$GALLERY/gallery.json isn't a JSON object"; exit 1; }
     echo "gallery manifest for $GALLERY is JSON"
+    # The service worker as browsers get it, through Cloudflare: no-cache, or its kill switch and each new app shell
+    # wait out whatever the edge says. The origin's own header is app/tests/app_shell.rs's; on 9 Dec 2026 the zone's
+    # four-hour Browser Cache TTL replaced it with max-age=14400 (fixed by a cache rule in talira-ai/infra,
+    # visualci-galleries.tf).
+    worker=$(get -o /dev/null -D - "$APP/sw.js" | tr -d '\r' | awk 'tolower($1) == "cache-control:" { $1 = ""; sub(/^ /, ""); print }')
+    [ "$worker" = no-cache ] ||
+      { echo "::error::$APP/sw.js says cache-control: ${worker:-nothing}, not no-cache: check the Cloudflare cache rule for it"; exit 1; }
+    echo "service worker is served no-cache"
     ;;
   image)
     out=${2:?usage: smoke.sh image <file>}
