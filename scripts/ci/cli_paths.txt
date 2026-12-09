@@ -1,0 +1,6 @@
+# The crates the CLI's binary is built from: visualci-cli and its path dependencies, all the way down (not dev ones).
+# A change under one is a CLI change (scripts/ci/cli_version.sh, release.yml's version job). test_cli_version.py fails
+# when this list and the crates' Cargo.toml files disagree.
+crates/visualci-cli
+crates/visualci-core
+crates/snapshot-diff

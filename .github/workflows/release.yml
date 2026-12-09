@@ -59,7 +59,9 @@ jobs:
             # change share the version of the change ahead of it) but merged after that version was released: it would
             # never ship. The bump job below opens the pull request that releases it.
             if [ "$EVENT" != push ]; then
-              changed=$(git diff --name-only "$tag" HEAD -- crates/visualci-cli crates/visualci-core | wc -l)
+              # Without the list, the diff would take the whole repository
+              test -s scripts/ci/cli_paths.txt
+              changed=$(grep -v '^#' scripts/ci/cli_paths.txt | xargs git diff --name-only "$tag" HEAD -- | wc -l)
               if [ "$changed" != 0 ]; then
                 echo "The CLI changed since $tag ($changed files) under that released version: the bump job opens its release"
                 echo "unshipped=true" >> "$GITHUB_OUTPUT"
@@ -120,7 +122,7 @@ jobs:
             gh pr create -R "$REPO" --base main --head "$branch" --title "CLI $next: release the CLI changes after $TAG" --body "$body"
             pr=$(gh pr list -R "$REPO" --head "$branch" --state open --json number --jq '.[0].number')
           fi
-          gh pr merge "$pr" -R "$REPO" --auto --squash
+          gh pr merge "$pr" -R "$REPO" --auto
           echo "::error::The CLI changed on main after $TAG was released, under that version. Pull request #$pr bumps it to $next, with auto-merge on."
           exit 1
 

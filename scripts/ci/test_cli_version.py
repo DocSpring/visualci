@@ -2,6 +2,7 @@
 python3 -m unittest scripts/ci/test_cli_version.py"""
 
 import os
+import tomllib
 import subprocess
 import tempfile
 import unittest
@@ -197,3 +198,44 @@ class TheReleaseBump(unittest.TestCase):
         self.repo.git("commit", "-q", "-am", "bump")
         status, out = self.repo.check(base)
         self.assertEqual(status, 0, out)
+
+
+class TheCliCrates(unittest.TestCase):
+    """cli_paths.txt names visualci-cli and every crate it's built from, through path dependencies."""
+
+    def test_the_list_is_the_cli_and_its_path_dependencies(self):
+        root = os.path.normpath(os.path.join(os.path.dirname(SCRIPT), "..", ".."))
+        with open(os.path.join(root, "Cargo.toml"), "rb") as f:
+            workspace = tomllib.load(f)["workspace"].get("dependencies", {})
+        found, todo = set(), ["crates/visualci-cli"]
+        while todo:
+            crate = todo.pop()
+            if crate in found:
+                continue
+            found.add(crate)
+            with open(os.path.join(root, crate, "Cargo.toml"), "rb") as f:
+                manifest = tomllib.load(f)
+            tables = [manifest.get("dependencies", {}), manifest.get("build-dependencies", {})]
+            tables += [t.get(k, {}) for t in manifest.get("target", {}).values() for k in ("dependencies", "build-dependencies")]
+            for deps in tables:
+                for name, spec in deps.items():
+                    if isinstance(spec, dict) and spec.get("workspace"):
+                        spec = workspace.get(name, {})
+                    if isinstance(spec, dict) and "path" in spec:
+                        base = root if spec is workspace.get(name) else os.path.join(root, crate)
+                        todo.append(os.path.relpath(os.path.normpath(os.path.join(base, spec["path"])), root))
+        with open(os.path.join(os.path.dirname(SCRIPT), "cli_paths.txt")) as f:
+            listed = {line.strip() for line in f if line.strip() and not line.startswith("#")}
+        self.assertEqual(listed, found)
+
+    def test_a_snapshot_diff_change_counts_as_a_cli_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(tmp)
+            repo.commit("0.2.47", cli_change=True)
+            base = repo.git("rev-parse", "HEAD")
+            repo.git("tag", "v0.2.47")
+            repo.write("crates/snapshot-diff/src/lib.rs", "// changed\n")
+            repo.commit("0.2.47")
+            status, out = repo.check(base)
+            self.assertEqual(status, 1, out)
+            self.assertIn("crates/snapshot-diff/src/lib.rs", out)
