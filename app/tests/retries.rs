@@ -44,12 +44,13 @@ pub(crate) async fn run_on(
     config: Value,
     shots: &[(&str, [u8; 3])],
 ) -> Build {
+    run_with(app, token, json!({ "commit": commit, "branch": branch, "name": suite, "config": config }), shots).await
+}
+
+/// [`run_on`] with the build's own fields (`parent_commits`, `pr_number` and the rest).
+pub(crate) async fn run_with(app: &Application, token: &str, build: Value, shots: &[(&str, [u8; 3])]) -> Build {
     let auth = format!("Bearer {token}");
-    let made = app
-        .post("/api/v1/builds")
-        .header("authorization", &auth)
-        .json(json!({ "commit": commit, "branch": branch, "name": suite, "config": config }))
-        .await;
+    let made = app.post("/api/v1/builds").header("authorization", &auth).json(build).await;
     made.assert_ok();
     let pid = made.json()["id"].as_str().unwrap().to_string();
     let mut files = Vec::new();

@@ -993,7 +993,7 @@ async fn settle(
         .unwrap_or(0);
         groups::source_unchanged(&build).await?;
         // Changes this branch already approved in an earlier build, content for content (after a rebase).
-        super::carried_approvals::apply(&build).await?;
+        super::carried_approvals::apply(&build, base_build_id).await?;
         // Then a merge queue build's changes made of its pull requests' approved parts
         super::composition::apply(&build).await?;
         // Then pictures of approved snapshots (`derived`)

@@ -8,7 +8,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-use crate::retries::{project_token, run_on};
+use crate::retries::{project_token, run_on, run_with};
 
 const RED: [u8; 3] = [255, 0, 0];
 
@@ -145,5 +145,164 @@ async fn a_shared_visualci_ymls_rule_for_another_suites_snapshots_does_not_warn(
         warnings.contains("\\\"nowhere*\\\" in visualci.yml matched no snapshot in this build or any other suite"),
         "a rule that matches nothing anywhere still warns: {warnings}"
     );
+    Ok(())
+}
+
+/// A finished build of `(suite, branch)` at `commit` (its `parents` nearest first) with this visualci.yml and one
+/// screenshot of this colour: off main, pull request #7's.
+async fn built(
+    app: &Application,
+    token: &str,
+    (suite, branch): (&str, &str),
+    commit: &str,
+    parents: &[&str],
+    config: Value,
+    rgb: [u8; 3],
+) -> Build {
+    let mut body =
+        json!({ "commit": commit, "branch": branch, "name": suite, "config": config, "parent_commits": parents });
+    if branch != "main" {
+        body["pr_number"] = json!(7);
+        body["base_branch"] = json!("main");
+    }
+    run_with(app, token, body, &[("a.png", rgb)]).await
+}
+
+/// A pull request's approved visualci.yml carries to its base branch's build at the merge commit, whichever build that
+/// build compares with. DocSpring #1506 (9 Dec 2026): browser's main build at the merge compared with the pull
+/// request's own build (main's browser build at the first parent waited for review) and was fine; pdf's compared with
+/// main's approved build at the first parent, from before the change, and asked for the approved settings again on
+/// every main build after it.
+#[laravel::test]
+async fn a_merged_pull_request_s_approved_visualci_yml_carries_to_main_whatever_its_build_compares_with(
+    app: Application,
+) -> laravel::Result<()> {
+    const GREEN: [u8; 3] = [0, 255, 0];
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let run = async |suite: &str, branch: &str, commit: &str, parents: &[&str], config: Value, rgb: [u8; 3]| {
+        built(&app, &token, (suite, branch), commit, parents, config, rgb).await
+    };
+    // main: pdf unchanged at c2 (approved); browser changed there, still waiting for review
+    for suite in ["pdf", "browser"] {
+        run(suite, "main", "c1", &[], Value::Null, RED).await;
+    }
+    run("pdf", "main", "c2", &["c1"], Value::Null, RED).await;
+    let waiting = run("browser", "main", "c2", &["c1"], Value::Null, GREEN).await;
+    assert_eq!(waiting.review_state, "pending");
+
+    // The pull request loosens the settings: pdf's build compares with main's c2, browser's with c1. Both approved.
+    let via = app::domain::reviews::Via::default();
+    let mut pr = Vec::new();
+    for (suite, rgb) in [("pdf", RED), ("browser", GREEN)] {
+        let b = run(suite, "feature", "f1", &["c2", "c1"], rule("a*"), rgb).await;
+        let b = app::domain::reviews::review(b, None, &via, "approve", None, None).await?.expect("approved");
+        assert_eq!(config_item(&b).await?.as_deref(), Some("approved"));
+        pr.push(b);
+    }
+    assert_ne!(pr[0].base_build_id, pr[1].base_build_id, "the two suites' builds had different bases");
+    app::domain::baselines::record_merge(pr[0].project_id, "feature", "main", "m1", Some("f1")).await?;
+
+    // main at the merge commit: neither suite asks for the settings again
+    for (suite, rgb) in [("pdf", RED), ("browser", GREEN)] {
+        let b = run(suite, "main", "m1", &["c2", "f1", "c1"], rule("a*"), rgb).await;
+        assert_ne!(b.review_state, "pending", "{suite} carries the pull request's approval");
+        let item =
+            Snapshot::query().filter(Snapshot::build_id.eq(b.id) & Snapshot::platform.eq("visualci")).first().await?;
+        assert!(item.as_ref().is_none_or(|i| i.review.as_deref() == Some("approved")), "{suite}: {item:?}");
+    }
+    let pdf = Build::query().filter(Build::name.eq("pdf") & Build::commit_sha.eq("m1")).first().await?.unwrap();
+    let check = app::domain::carried_approvals::summary(pdf.id).await?.unwrap_or_default();
+    assert!(check.contains("visualci.yml approved in pull request #7 by"), "the check names it: {check}");
+
+    // Other settings at a later merge wait for review: only what the pull request approved carries
+    let other = run("pdf", "main", "m2", &["m1", "c2", "f1", "c1"], rule("b*"), RED).await;
+    assert_eq!(config_item(&other).await?, None, "settings nobody approved wait");
+    Ok(())
+}
+
+/// The project's pdf suite, one red screenshot a build: [`built`] with the token.
+struct Pdf<'a> {
+    app: &'a Application,
+    token: String,
+}
+
+impl Pdf<'_> {
+    async fn run(&self, branch: &str, commit: &str, parents: &[&str], config: Value) -> Build {
+        built(self.app, &self.token, ("pdf", branch), commit, parents, config, RED).await
+    }
+}
+
+/// main's first pdf build at c1, then "feature" loosening the settings at f1, its visualci.yml approved, merged at m1.
+/// The suite and the pull request's build.
+async fn merged_feature(app: &Application) -> laravel::Result<(Pdf<'_>, Build)> {
+    fixtures::blob_store().await?;
+    let pdf = Pdf { app, token: project_token().await? };
+    pdf.run("main", "c1", &[], Value::Null).await;
+    let pr = pdf.run("feature", "f1", &["c1"], rule("a*")).await;
+    approve_config(&pr).await?;
+    app::domain::baselines::record_merge(pr.project_id, "feature", "main", "m1", Some("f1")).await?;
+    Ok((pdf, pr))
+}
+
+/// A merged pull request's approved settings carry only until the branch moves past the merge, and never over the
+/// branch's own rejection of them: going back to them later (main's own push, a revert of a revert) is reviewed
+/// again, and settings main rejected since aren't approved by a pull request.
+#[laravel::test]
+async fn a_merged_pull_request_s_settings_don_t_carry_past_a_newer_anchor_or_main_s_rejection(
+    app: Application,
+) -> laravel::Result<()> {
+    let (pdf, _pr) = merged_feature(&app).await?;
+
+    // main goes back to no rule (nothing to review: its build is approved, the newer anchor), then to the rule again
+    let back = pdf.run("main", "m2", &["m1", "c1", "f1"], Value::Null).await;
+    assert_ne!(back.review_state, "pending");
+    let again = pdf.run("main", "m3", &["m2", "m1", "c1", "f1"], rule("a*")).await;
+    assert_eq!(config_item(&again).await?, None, "the merge is behind the anchor: reviewed again");
+
+    // A merge since the anchor, but main rejected those very settings after the pull request's approval
+    let pr2 = pdf.run("feature2", "g1", &["m3", "m2"], rule("a*")).await;
+    approve_config(&pr2).await?;
+    let main_id = again.id;
+    db::query!(
+        "UPDATE snapshots SET review = 'rejected', updated_at = now() + interval '1 second' \
+         WHERE build_id = {main_id} AND platform = 'visualci'"
+    )
+    .update()
+    .await?;
+    app::domain::baselines::record_merge(pr2.project_id, "feature2", "main", "m4", Some("g1")).await?;
+    let after = pdf.run("main", "m4", &["m3", "g1", "m2", "m1", "c1", "f1"], rule("a*")).await;
+    assert_eq!(config_item(&after).await?, None, "main's rejection holds");
+    Ok(())
+}
+
+/// Each merged pull request's approval carries on its own: only its builds from before it merged count (a branch name
+/// used again later approves nothing for the merge), and a visualci.yml thread left open on it blocks only its own
+/// carry, never the branch's.
+#[laravel::test]
+async fn a_merged_pull_request_carries_only_its_own_pre_merge_approval_and_threads(
+    app: Application,
+) -> laravel::Result<()> {
+    let (pdf, pr) = merged_feature(&app).await?;
+    // The branch name used again after the merge: its approval of other settings isn't the merged pull request's
+    let reused = pdf.run("feature", "f9", &["m1", "c1"], rule("b*")).await;
+    approve_config(&reused).await?;
+    let other = pdf.run("main", "m2", &["m1", "c1", "f1"], rule("b*")).await;
+    assert_eq!(config_item(&other).await?, None, "an approval made after the merge doesn't carry");
+
+    // A visualci.yml thread left open on the merged branch: its approval waits for the answer...
+    let project_id = pr.project_id;
+    db::query!(
+        "INSERT INTO comment_threads (pid, project_id, branch, snapshot_name, platform) \
+         VALUES (gen_random_uuid(), {project_id}, 'feature', 'visualci.yml', 'visualci')"
+    )
+    .insert()
+    .await?;
+    let merged = pdf.run("main", "m3", &["m2", "m1", "c1", "f1"], rule("a*")).await;
+    assert_eq!(config_item(&merged).await?, None, "the merged pull request's thread holds its own approval");
+    // ...but main's own approval of those settings still carries to main's next build
+    approve_config(&merged).await?;
+    let next = pdf.run("main", "m4", &["m3", "m2", "m1", "c1", "f1"], rule("a*")).await;
+    assert_eq!(config_item(&next).await?.as_deref(), Some("approved"), "main's own approval isn't held by it");
     Ok(())
 }
