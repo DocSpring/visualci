@@ -1,5 +1,7 @@
 import {
+  Suspense,
   createContext,
+  lazy,
   useContext,
   useEffect,
   useRef,
@@ -14,9 +16,13 @@ import { ChatCircleIcon, CheckIcon, RobotIcon, TrashIcon } from '@phosphor-icons
 import { errorMessage } from '../api/client'
 import { useComments } from '../api/hooks'
 import type { Anchor, Thread } from '../api/types'
-import { Ago, Button } from './ui'
-import { CommentMarkdown } from './CommentMarkdown'
+import { Ago, Button, Skeleton } from './ui'
+import { loadCommentMarkdown } from './commentMarkdownLoad'
 import { Tooltip } from './Tooltip'
+
+// The Markdown parser loads when a snapshot has comments (withCommentMarkdown), not with every page. Should it still be
+// on its way, each comment keeps its space with a skeleton, never its raw Markdown.
+const CommentMarkdown = lazy(() => loadCommentMarkdown().then((m) => ({ default: m.CommentMarkdown })))
 
 /** A thread being written: on a page (or the whole snapshot), with its pin once the reviewer clicks the image. */
 type Draft = { page: number | null; side: 'base' | 'head'; anchor: Anchor }
@@ -510,7 +516,9 @@ function ThreadView({ thread, n }: { thread: Thread; n: number }) {
             )}
           </div>
           <div className="comment-body">
-            <CommentMarkdown text={c.body} />
+            <Suspense fallback={<Skeleton lines={Math.min(6, c.body.split('\n').length + Math.floor(c.body.length / 70))} />}>
+              <CommentMarkdown text={c.body} />
+            </Suspense>
           </div>
         </div>
       ))}

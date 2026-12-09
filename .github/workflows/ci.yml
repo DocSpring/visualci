@@ -797,6 +797,9 @@ jobs:
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
+      # The script an app page loads before it draws, under its budget (gzipped)
+      - run: node scripts/js-budget.mjs
+        working-directory: frontend
       # Unused files and dependencies in the frontend and the screenshot scripts, in one run so each sees the other's
       # imports (the root knip.jsonc; unused exports are reported, not failed). Pinned here rather than in a
       # package.json, so its dependency tree stays out of the lockfiles. It loads vite.config.ts, which reads the CLI

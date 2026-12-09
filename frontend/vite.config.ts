@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { analytics } from './analytics'
 import { latestCliSha256, latestCliVersion } from './scripts/cli-version.mjs'
 import { hasBlog } from './scripts/has-blog.mjs'
+import { iconWeights } from './scripts/icon-weights.mjs'
 import { buildHosts } from './scripts/hosts.mjs'
 
 // The app (app/) listens on `SERVER_PORT`, so this proxy reads the same
@@ -16,7 +17,7 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
   const backend = `http://127.0.0.1:${env.SERVER_PORT || '5250'}`
 
   return {
-    plugins: [react(), analytics(env.VISUALCI_ANALYTICS === '1')],
+    plugins: [react(), analytics(env.VISUALCI_ANALYTICS === '1'), iconWeights()],
     define: {
       __VISUALCI_BLOG__: JSON.stringify(hasBlog(env.VISUALCI_BLOG_DRAFTS === '1')),
       // The hosts the server-rendered site links to (scripts/hosts.mjs); the browser reads the meta tags instead
@@ -34,15 +35,26 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
       ...(isSsrBuild ? {} : { outDir: 'dist' }),
       // Source maps next to the bundles, for Sentry to read a browser error's stack from (the repository is public)
       sourcemap: !isSsrBuild,
+      // Which chunks each page loads first (.vite/manifest.json), for their budget (scripts/js-budget.mjs)
+      manifest: !isSsrBuild,
       rollupOptions: {
         input: isSsrBuild
           ? ({ 'landing-server': 'src/landing-server.tsx', 'docs-server': 'src/docs-server.tsx' } as Record<string, string>)
           : ({ main: 'index.html', landing: 'landing.html', docs: 'docs.html' } as Record<string, string>),
-        // React, the router and queries, which every page loads, in a chunk named for them: otherwise it takes the name of
-        // a module that shares it, and the app's pages seemed to load the landing page (Landing-*.js, sc-11292)
+        // A chunk the pages share takes the name of one module in it, so app pages seemed to load the landing page
+        // (Landing-*.js) and a 65 KB theme switch (ThemeToggle-*.js, really Sentry, icons and the API hooks): sc-11292.
+        // React, the router and queries, which every page loads, are vendor-*.js; other shared code is shared-*.js. (Not
+        // Sentry: only the app reports errors, and in vendor the landing page and the docs loaded all of it.)
         ...(isSsrBuild
           ? {}
-          : { output: { codeSplitting: { groups: [{ name: 'vendor', test: /node_modules[\\/](react|react-dom|scheduler|@tanstack)[\\/]/ }] } } }),
+          : {
+              output: {
+                codeSplitting: { groups: [{ name: 'vendor', test: /node_modules[\\/](react|react-dom|scheduler|@tanstack)[\\/]/ }] },
+                // A chunk with a module of its own (a page or a component loaded when it shows) keeps that module's name
+                chunkFileNames: (chunk: { name: string; facadeModuleId: string | null }) =>
+                  `assets/${chunk.facadeModuleId || chunk.name === 'vendor' ? '[name]' : 'shared'}-[hash].js`,
+              },
+            }),
       },
     },
     server: {
