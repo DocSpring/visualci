@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useState } from 'react'
 import { Link, getRouteApi } from '@tanstack/react-router'
 import {
   ArrowBendDownRightIcon,
@@ -21,12 +21,15 @@ import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/
 import { n, plural, shortSha } from '../lib/format'
 import { KeptGroup, ThumbGrid, keptGroups } from '../components/Thumbs'
 import { Hint, Tooltip } from '../components/Tooltip'
-import { GroupsNotice } from '../components/GroupsNotice'
 import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
 import { baselineBuild, environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
 import { BranchName } from '../components/BranchName'
-import { BuildWarning } from '../components/BuildWarning'
+
+// Notices only some builds show load after the page, outside every page's script (js-budget): a build's warnings,
+// with their links and (?), and its unchanged groups.
+const BuildWarnings = lazy(() => import('../components/BuildWarning'))
+const GroupsNotice = lazy(() => import('../components/GroupsNotice').then((m) => ({ default: m.GroupsNotice })))
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -129,7 +132,9 @@ export function BuildPage() {
         </p>
       )}
       {build.follows && <FollowsNotice org={org} project={project} build={build} follows={build.follows} />}
-      {build.warnings?.map((w) => <BuildWarning key={w} org={org} project={project} text={w} />)}
+      <Suspense>
+        <BuildWarnings org={org} project={project} warnings={build.warnings} />
+      </Suspense>
       {build.inherited && (
         <p className="notice">
           <strong>Not this pull request&rsquo;s:</strong> {build.inherited.note}.{' '}
@@ -138,7 +143,11 @@ export function BuildPage() {
           </Link>
         </p>
       )}
-      {build.groups && build.groups.unchanged_groups > 0 && <GroupsNotice org={org} project={project} groups={build.groups} />}
+      {build.groups && build.groups.unchanged_groups > 0 && (
+        <Suspense>
+          <GroupsNotice org={org} project={project} groups={build.groups} />
+        </Suspense>
+      )}
       {build.notes && <p className="build-summary">{build.notes}</p>}
 
       <nav className="stat-strip" aria-label="Snapshots by state">

@@ -29,3 +29,8 @@ export function BuildWarning({ org, project, text }: { org: string; project: str
     </p>
   )
 }
+
+/** A build's warnings, one notice each: the build page loads them after it draws. */
+export default function BuildWarnings({ org, project, warnings }: { org: string; project: string; warnings?: string[] }) {
+  return warnings?.map((w) => <BuildWarning key={w} org={org} project={project} text={w} />)
+}
