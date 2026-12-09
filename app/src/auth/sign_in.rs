@@ -134,14 +134,28 @@ pub async fn start(
     social::redirect(provider)
 }
 
+#[laravel::input]
+#[validate(authenticated)]
+pub struct LinkInput {
+    /// The page to come back to once it's linked (the account page), a path on this site.
+    return_to: Option<String>,
+}
+
 /// `POST /auth/{forge}/link`: link another forge account to the signed-in user. A JSON POST, which a page on another
-/// site can't make with the session cookie. Returns where to go.
+/// site can't make with the session cookie. Returns where to go; the forge's callback comes back to `return_to`.
 pub async fn link(
     Params(forge): Params<String>,
     _user: laravel::auth::Authenticated<User>,
     session: Session,
+    Valid(p): Valid<LinkInput>,
 ) -> laravel::Result<Json<serde_json::Value>> {
     let provider = provider(&forge)?;
+    match p.return_to.as_deref().and_then(safe_return) {
+        Some(to) => session.put(RETURN_TO, to),
+        None => {
+            let _: Option<String> = session.pull(RETURN_TO);
+        }
+    }
     session.put(LINKING, true);
     let redirect = laravel::http::Response::new(social::redirect(provider)?).into_http();
     let url = redirect.headers().get(axum::http::header::LOCATION).and_then(|v| v.to_str().ok()).unwrap_or_default();

@@ -196,6 +196,34 @@ async fn an_unconfirmed_gitlab_address_matches_no_account(app: Application) -> l
     Ok(())
 }
 
+/// Linking GitLab from the account page adds the identity to the signed-in account and comes back to that page (10
+/// Dec 2026: the return address it sent was dropped, and linking ended on the app's front page).
+#[laravel::test]
+async fn linking_gitlab_adds_it_to_the_account_and_comes_back_to_the_page(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _gitlab = client::fake().with("gitlab.com/api/v4/projects*", json!([]));
+    let _social = social::fake().with(Provider::GITHUB, ada()).with(
+        "gitlab",
+        social::User::fake("gl-10").name("Ada").raw(json!({
+            "username": "ada-gl", "email": "ada.other@example.com", "confirmed_at": "2020-01-01T00:00:00Z",
+        })),
+    );
+    let signed_in = app.get("/auth/github/callback").await;
+    let ada_id = User::first_where(User::email.eq("ada@example.com")).await?.expect("an account").id;
+
+    let link = app.post("/auth/gitlab/link").with_cookies_from(&signed_in).json(json!({ "return_to": "/account" })).await;
+    link.assert_ok();
+    app.get("/auth/gitlab/callback").with_cookies_from(&link).await.assert_redirect_to("/account");
+    let login: Option<String> =
+        db::query!("SELECT login FROM identities WHERE forge = 'gitlab' AND user_id = {ada_id}").scalar().await?;
+    assert_eq!(login.as_deref(), Some("ada-gl"), "the GitLab account is Ada's, though its address isn't hers");
+
+    // Another site's address is never one to come back to
+    let link = app.post("/auth/gitlab/link").with_cookies_from(&signed_in).json(json!({ "return_to": "//evil.com" })).await;
+    app.get("/auth/gitlab/callback").with_cookies_from(&link).await.assert_redirect_to("/");
+    Ok(())
+}
+
 fn self_managed() -> Application {
     app::testing::configure().with_env("VISUALCI_GITLAB_URL", "https://gitlab.example.com").create()
 }
