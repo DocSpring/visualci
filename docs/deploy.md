@@ -155,7 +155,13 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
   the renderer pods' logs and restarts, and `renders_queued`.
 - `oldest_processing_seconds < 600`: a build processing for 10 minutes (a healthy one takes seconds). A worker is
   stuck or there are too few of them: check the worker pods, then `visualci-app queue:failed`; the builds sweep runs
-  a build again 3 minutes after its last progress.
+  a build again 3 minutes after its last progress. A pull request's build waiting for its base branch's build of the
+  suite isn't counted: that wait is as long as the base branch's CI takes (next line).
+- `oldest_waiting_for_base_seconds < 4500`: a pull request's build has waited 75 minutes for its base branch's build.
+  A waiting build stops waiting an hour after it came in and the sweep runs it again within 3 minutes, so the sweep or
+  the scheduler stopped: check them as for `oldest_receiving_seconds`. Under an hour is a slow CI run on the base
+  branch, which is expected; a base build that's stuck shows in `oldest_receiving_seconds` or
+  `oldest_processing_seconds`.
 - `oldest_receiving_seconds < 7200`: a build still receiving after two hours. The builds sweep (every minute) fails
   one after an hour without uploads, so the sweep or the scheduler stopped: check the scheduler pod and the
   "Abandoned builds" heartbeat. Under two hours is a normal abandoned upload waiting for the sweep.
@@ -201,8 +207,8 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
 
 Fields with no alert, and why:
 
-- `renders_queued`, `builds_processing`, `live_streams_open`, `last_render_seconds_ago`: load, not failure; the ages
-  above alert on the same problems without paging on a busy hour or a quiet night.
+- `renders_queued`, `builds_processing`, `builds_waiting_for_base`, `live_streams_open`, `last_render_seconds_ago`: load,
+  not failure; the ages above alert on the same problems without paging on a busy hour or a quiet night.
 - `forge_posts_retrying`: posts still retrying, which most often succeed; the ones that don't show in
   `forge_posts_failed`.
 - `gallery_purges_failed`: a 7-day count, so one failure would hold a check red for a week; it's a Prometheus warning

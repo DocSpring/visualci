@@ -1,6 +1,7 @@
 //! Merge commits: a subset CI build at a merge commit takes what the merged pull requests changed there without a
 //! review from their own builds ([`from_merges`]), approves what they approved ([`approve_merged`]), and waits for
-//! their head builds to finish ([`MERGE_WAIT_MINUTES`], [`wake_merge_builds`]).
+//! their head builds to finish ([`MERGE_WAIT_MINUTES`], [`wake_merge_builds`]). A pull request's build also waits for
+//! its base branch's build ([`wait_for_base`]).
 
 use super::*;
 
@@ -59,40 +60,69 @@ pub(super) async fn wake_merge_builds(build_id: i64) -> laravel::Result<()> {
 /// and show the base branch's newer changes as the branch's own: build #3757 was compared with main's #3736 while
 /// main's build of the commit it was based on, with #563's changes, was still processing (9 Dec 2026). It waits at
 /// most [`MERGE_WAIT_MINUTES`] after the build came in, then compares with the anchor it has (its page names it);
-/// the base build's finishing runs it again at once ([`wake_waiting_on_base`]).
-pub(super) async fn base_still_processing(
+/// the base build's finishing runs it again at once ([`wake_waiting_on_base`]). It records the build it waits for
+/// (`builds.waiting_for_build_id`), the oldest of them, so `/status` counts it apart from the builds being processed
+/// and its check says so; the first time, its check is posted again ("Waiting for main's build #N").
+pub(super) async fn wait_for_base(
     build: &Build,
     project: &crate::models::Project,
     anchor: Option<&Build>,
 ) -> laravel::Result<bool> {
+    let base = Box::pin(base_still_processing(build, project, anchor)).await?;
+    let id = build.id;
+    let changed: Option<i64> = db::query!(
+        "UPDATE builds SET waiting_for_build_id = {base}, \
+           waited_until = CASE WHEN waiting_for_build_id IS NOT NULL THEN now() ELSE waited_until END \
+         WHERE id = {id} AND waiting_for_build_id IS DISTINCT FROM {base} RETURNING id"
+    )
+    .scalar()
+    .await?;
+    if base.is_some() {
+        tracing::info!(build_id = id, base = base, "waiting for the base branch's build of the suite");
+        // Only the check's text depends on it: a failure to post it mustn't fail the build
+        if changed.is_some()
+            && let Err(e) = Box::pin(crate::events::BuildChanged { build_id: id }.dispatch().into_future()).await
+        {
+            tracing::warn!(build_id = id, error = %e, "couldn't post the check of a build waiting for its base");
+        }
+    }
+    Ok(base.is_some())
+}
+
+/// [`wait_for_base`]'s test: the oldest base branch build it should wait for, if any.
+async fn base_still_processing(
+    build: &Build,
+    project: &crate::models::Project,
+    anchor: Option<&Build>,
+) -> laravel::Result<Option<i64>> {
     let base = baselines::base_branch(build, project);
     if build.mode != "ci" || build.branch == base || build.branch == project.default_branch {
-        return Ok(false);
+        return Ok(None);
     }
     let commits = baselines::ancestry(build);
     // Only commits nearer than the anchor's: an older one's build couldn't change what it's compared with
     let nearer = anchor.and_then(|a| commits.iter().position(|c| *c == a.commit_sha)).unwrap_or(commits.len());
     let commits = &commits[..nearer];
     if commits.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let (project_id, name, environment) = (build.project_id, build.name.as_str(), build.environment.as_str());
     let (id, minutes, default) = (build.id, MERGE_WAIT_MINUTES, project.default_branch.as_str());
-    let waiting: Option<bool> = db::query!(
-        "SELECT COALESCE(w.finalized_at, w.created_at) > now() - make_interval(mins => {minutes}) FROM builds w \
-         WHERE w.id = {id} AND EXISTS ( \
-           SELECT 1 FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
+    let waiting: Option<i64> = db::query!(
+        "SELECT b.id FROM builds w JOIN builds b ON b.project_id = {project_id} AND b.name = {name} \
              AND b.environment = {environment} AND b.mode = 'ci' AND b.id <> {id} \
              AND (b.state = 'processing' OR (b.state = 'receiving' AND b.created_at > now() - make_interval(mins => {minutes}))) \
-             AND b.branch IN ({base}, {default}) AND b.commit_sha IN ({...commits}))"
+             AND b.branch IN ({base}, {default}) AND b.commit_sha IN ({...commits}) \
+         WHERE w.id = {id} AND COALESCE(w.finalized_at, w.created_at) > now() - make_interval(mins => {minutes}) \
+         ORDER BY b.created_at, b.id LIMIT 1"
     )
     .scalar()
     .await?;
-    Ok(waiting.unwrap_or(false))
+    Ok(waiting)
 }
 
 /// The CI builds on other branches waiting for this one, a base branch's build of a commit in their history
-/// ([`base_still_processing`]): run them again now it has finished.
+/// ([`wait_for_base`]): run them again now it has finished.
 pub(super) async fn wake_waiting_on_base(build_id: i64) -> laravel::Result<()> {
     let waiting: Vec<i64> = db::query!(
         "SELECT w.id FROM builds b \
@@ -271,4 +301,16 @@ pub(super) async fn from_merges(
         ));
     }
     Ok(out)
+}
+
+/// The base branch's build a pull request's build is waiting for ([`wait_for_base`]), while that build is unfinished.
+///
+/// # Errors
+/// On a database error.
+pub async fn waiting_base(build: &Build) -> laravel::Result<Option<Build>> {
+    if build.state != "processing" {
+        return Ok(None);
+    }
+    let Some(id) = build.waiting_for_build_id else { return Ok(None) };
+    Ok(Build::find(id).await?.filter(|b| matches!(b.state.as_str(), "receiving" | "processing")))
 }

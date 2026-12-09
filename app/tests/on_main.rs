@@ -195,6 +195,63 @@ async fn waits_for_upload(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// A pull request build waiting for main's build is expected, however long main's CI takes: `/status` counts it apart
+/// from the builds being processed (so a slow main never pages anyone as a stuck build), and its check says what it
+/// waits for. Pull request builds that sent nothing waited 13 minutes for main's #2668 on 9 Dec 2026 and counted in
+/// `oldest_processing_seconds`.
+#[laravel::test]
+async fn a_build_waiting_for_main_s_build_counts_apart_and_says_so(app: Application) -> laravel::Result<()> {
+    Box::pin(waiting_counts_apart(app)).await
+}
+
+async fn waiting_counts_apart(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    // Main's build of m2 started receiving 20 minutes ago and is still uploading
+    let main_pid = Box::pin(w.start(&app, "m2", "main", None, &["m1", "m0"], &[("web/home", RED)], json!({}))).await;
+    let pid: laravel::str::Uuid = main_pid.parse()?;
+    let main =
+        app::models::Build::query().filter(app::models::Build::pid.eq(pid)).first().await?.expect("main's build");
+    let main_id = main.id;
+    db::query!("UPDATE builds SET created_at = now() - interval '20 minutes' WHERE id = {main_id}").update().await?;
+    let pr_id = waiting_pr(&app, &w).await?;
+    db::query!("UPDATE builds SET finalized_at = now() - interval '15 minutes' WHERE id = {pr_id}").update().await?;
+    let pr = app::models::Build::find_or_fail(pr_id).await?;
+    assert_eq!((pr.state.as_str(), pr.waiting_for_build_id), ("processing", Some(main_id)));
+
+    let status = app.get("/status").await.json().clone();
+    assert_eq!(status["builds_waiting_for_base"], 1, "{status}");
+    let waited = status["oldest_waiting_for_base_seconds"].as_i64().unwrap();
+    assert!((15 * 60..20 * 60).contains(&waited), "since its own finalize, not main's start: {status}");
+    assert_eq!(status["builds_processing"], 0, "not counted as processing: {status}");
+    assert_eq!(status["oldest_processing_seconds"], 0, "{status}");
+
+    let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
+    let check = app::forge::checks::check_for(&pr, &w.project, &org).await?;
+    assert_eq!(check.title, format!("Waiting for main's build #{}", main.number));
+    assert!(check.summary.starts_with(&format!("main's build #{} of this suite", main.number)), "{}", check.summary);
+
+    // Main's build completes before the waiting one has run again: it counts as processing again, from main's
+    // finishing (a second ago), not its 15 minutes since finalize
+    db::query!("UPDATE builds SET state = 'completed', completed_at = now() WHERE id = {main_id}").update().await?;
+    let status = app.get("/status").await.json().clone();
+    assert_eq!((status["builds_waiting_for_base"].clone(), status["builds_processing"].clone()), (json!(0), json!(1)));
+    assert!(status["oldest_processing_seconds"].as_i64().unwrap() < 60, "from main's finishing: {status}");
+    db::query!("UPDATE builds SET state = 'receiving', completed_at = NULL WHERE id = {main_id}").update().await?;
+
+    // Main's build finishes, which runs the waiting one: done, and counted nowhere
+    Box::pin(w.finish(&app, &main_pid)).await;
+    let pr = app::models::Build::find_or_fail(pr_id).await?;
+    assert_eq!((pr.state.as_str(), pr.waiting_for_build_id), ("completed", None));
+    let waited: Option<bool> =
+        db::query!("SELECT waited_until IS NOT NULL FROM builds WHERE id = {pr_id}").scalar().await?;
+    assert_eq!(waited, Some(true), "when it stopped waiting");
+    let status = app.get("/status").await.json().clone();
+    assert_eq!((status["builds_waiting_for_base"].clone(), status["builds_processing"].clone()), (json!(0), json!(0)));
+    assert_ne!(app::forge::checks::check_for(&pr, &w.project, &org).await?.title, check.title);
+    Ok(())
+}
+
 /// Pull request 7's build at `p1`, over main's `m2`, finalized while main's build of `m2` hasn't finished: it waits.
 async fn waiting_pr(app: &Application, w: &crate::baselines::World) -> laravel::Result<i64> {
     let at = Some(("main", Some(7)));
