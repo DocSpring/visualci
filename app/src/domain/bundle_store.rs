@@ -15,8 +15,10 @@ use futures_util::StreamExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use visualci_core::bundle::{self, Limits};
 
-/// How many files are sent to the store at once.
-pub const PUTS_AT_ONCE: usize = 8;
+/// How many files are sent to the store at once. Each write takes about a second however small the file (9 Dec 2026,
+/// sc-11751: 256 files took 38.5 s eight at a time, slower than the client sending them one by one, 32 at once), and
+/// memory is bounded by [`BUDGET_BYTES`], not by this.
+pub const PUTS_AT_ONCE: usize = 32;
 /// The most bytes of a bundle's files held in memory at once, from reading to stored (worker-bundles has 256 MiB).
 pub const BUDGET_BYTES: u64 = 64 * 1024 * 1024;
 /// The budget is counted in KiB, a semaphore's permits being a `u32`.
