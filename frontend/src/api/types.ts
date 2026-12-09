@@ -401,6 +401,8 @@ export type SnapshotRow = {
 }
 
 export type BuildDetail = BuildSummary & {
+  /** The repository's forge and the build's pull (merge) request and commit pages there; null without a repository. */
+  forge: { label: string; pr_url: string | null; commit_url: string | null } | null
   /** What the list of snapshots doesn't say ("No snapshots this run (inputs unchanged): baseline from #12"). */
   notes: string | null
   /** A pull request build's changes that are the default branch's own unreviewed ones ("3 changes are already on main and unreviewed (build #77)"). */

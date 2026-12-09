@@ -120,6 +120,9 @@ pub async fn show_build(
                 summary[key] = mine[key].clone();
             }
             summary["base_build_number"] = json!(base_number);
+            // The forge's pages for its pull request and commit, with the build: the header draws them at once, not
+            // after the project's own read (which drew it twice: plain "#1", then "#1 on GitHub")
+            summary["forge"] = forge_links(project, mine["pr_number"].as_i64(), mine["commit_sha"].as_str());
             summary["ci_mode"] = json!(BuildSettings::shown(project, &build).ci_mode());
             summary["config"] = json!(build.config);
             // The shown build's warnings, but those that say which build a build follows: the notice says it. Why
@@ -317,4 +320,22 @@ async fn text_line_counts(list: &[Snapshot]) -> Result<std::collections::HashMap
             (*id, (d.iter().filter(|l| l.tag == "+").count(), d.iter().filter(|l| l.tag == "-").count()))
         })
         .collect())
+}
+
+/// The repository's forge, its label and the pages of the build's pull (merge) request and commit there, or null when
+/// the project has no repository on a forge VisualCI knows.
+fn forge_links(project: &crate::models::Project, pr: Option<i64>, sha: Option<&str>) -> serde_json::Value {
+    let Some(repo) = project.repository_url.as_deref().map(|r| r.trim_end_matches('/')) else {
+        return serde_json::Value::Null;
+    };
+    let (label, pr_path, commit_path) = match project.forge.as_deref() {
+        Some("github") => ("GitHub", "pull", "commit"),
+        Some("gitlab") => ("GitLab", "-/merge_requests", "-/commit"),
+        _ => return serde_json::Value::Null,
+    };
+    json!({
+        "label": label,
+        "pr_url": pr.map(|n| format!("{repo}/{pr_path}/{n}")),
+        "commit_url": sha.map(|s| format!("{repo}/{commit_path}/{s}")),
+    })
 }

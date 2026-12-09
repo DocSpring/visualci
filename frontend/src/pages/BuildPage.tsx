@@ -1,4 +1,3 @@
-import { forgeLinks } from '../lib/forges'
 import { useMemo, useState } from 'react'
 import { Link, getRouteApi } from '@tanstack/react-router'
 import {
@@ -67,8 +66,6 @@ export function BuildPage() {
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} skeleton={<BuildSkeleton number={number} />} />
   const { build } = q.data
-  // The forge's pages for the pull (merge) request and commit.
-  const repo = forgeLinks(projectQ.data?.project.forge, projectQ.data?.project.repository_url)
   const canReviewBuild = build.review_state === 'pending' && q.data.can_review !== false && !q.data.review_refused
   // Each snapshot's own buttons: hidden for someone the project's approver lists leave out (review_refused says why)
   const canReviewSnapshots = q.data.can_review !== false && !q.data.review_refused
@@ -120,7 +117,7 @@ export function BuildPage() {
         {build.review_state === 'pending' && q.data.review_refused && <p className="muted review-refused">{q.data.review_refused}</p>}
       </div>
 
-      <BuildMeta org={org} project={project} build={build} repo={repo} />
+      <BuildMeta org={org} project={project} build={build} />
       {baselineBuild(build) && (
         <p className="muted baseline-note">The first build on {build.branch}: these become the baseline, with nothing to review.</p>
       )}
@@ -340,7 +337,9 @@ function Reviews({ reviews }: { reviews: BuildReview[] }) {
   )
 }
 
-function BuildMeta({ org, project, build, repo }: { org: string; project: string; build: BuildDetail; repo: ReturnType<typeof forgeLinks> }) {
+/** The build's branch, pull request and commit (with their pages on the forge, from the build's own read), and its base. */
+function BuildMeta({ org, project, build }: { org: string; project: string; build: BuildDetail }) {
+  const forge = build.forge
   return (
     <div className="build-meta">
       <span className="meta-item">
@@ -355,17 +354,17 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
               #{build.pr_number}
             </Link>
           </Tooltip>
-          {repo && (
-            <a href={repo.pr(build.pr_number)} target="_blank" rel="noreferrer" className="muted">
-              on {repo.label}
+          {forge?.pr_url && (
+            <a href={forge.pr_url} target="_blank" rel="noreferrer" className="muted">
+              on {forge.label}
             </a>
           )}
         </span>
       )}
       <span className="meta-item">
         <GitCommitIcon size={15} aria-hidden />
-        {repo ? (
-          <a href={repo.commit(build.commit_sha)} target="_blank" rel="noreferrer" className="mono">
+        {forge?.commit_url ? (
+          <a href={forge.commit_url} target="_blank" rel="noreferrer" className="mono">
             {shortSha(build.commit_sha)}
           </a>
         ) : (
