@@ -110,9 +110,16 @@ fn status_line(s: &Suite) -> String {
     }
 }
 
+/// Still receiving or comparing: what looks removed may yet match ("60 removed" ended 60 unchanged, 8 Dec 2026).
+fn comparing(s: &Suite) -> bool {
+    matches!(s.state.as_str(), "receiving" | "processing")
+}
+
 fn counts_of(s: &Suite) -> String {
+    let received = s.stats.total.saturating_sub(s.stats.removed);
     match s.state.as_str() {
-        "receiving" | "processing" if s.stats.total == 0 => "nothing received yet".to_string(),
+        _ if comparing(s) && received == 0 => "nothing received yet".to_string(),
+        _ if comparing(s) => format!("{received} received so far"),
         _ if s.received_nothing => "nothing received".to_string(),
         _ => counts(&s.stats),
     }
@@ -173,7 +180,7 @@ pub fn render(suites: &[Suite], request: &str) -> String {
                 out.push(String::new());
             }
         }
-        if !s.removed.is_empty() {
+        if !s.removed.is_empty() && !comparing(s) {
             let mut names: Vec<String> = s.removed.iter().map(|n| format!("`{n}`")).collect();
             if s.more_removed > 0 {
                 names.push(format!("and {} more", s.more_removed));
