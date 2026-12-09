@@ -33,7 +33,7 @@ script:
   - visualci build finalize
 ```
 
-Pin the OS the tests run in to a fixed release (`dist: noble`): the fonts and system libraries a browser draws screenshots with come with the OS, so when a floating tag moves to a new release, every screenshot changes against its baseline.
+Pin the OS the tests run in to a fixed release (`dist: noble`): the fonts and system libraries a browser draws screenshots with come with the OS, so when Travis's default `dist` moves to a new release, every screenshot changes against its baseline.
 
 `git: depth: false` gives VisualCI the commit's history, so a branch compares with the build it started from.
 
