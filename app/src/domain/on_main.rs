@@ -1,14 +1,16 @@
 //! A pull request build's changes that its base branch already has: the build was compared with the base branch as it
 //! was when the branch left it, and the base branch approved the same versions since. Rebasing drops them. Four of
 //! VisualCI's own pull request builds showed 60 to 76 such changes in one day, among the few of their own (9 Dec 2026).
-//! A hint for the reviewer, counted apart from the pull request's own changes: it approves nothing.
+//! Counted apart from the pull request's own changes, and approved as main's when the build concludes ([`settle`]):
+//! nobody has to approve again what main approved already (#667's builds 4477 and 4492 waited on 4 such install-md
+//! changes alone, 9 Dec 2026).
 
 use std::collections::HashMap;
 
 use laravel::db;
 
 use super::baselines::base_branch;
-use crate::models::{Build, Project};
+use crate::models::{Build, Project, Snapshot};
 
 /// The base branch's build that already has a change: the newest approved CI build of the suite there.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -25,24 +27,20 @@ impl OnMain {
     }
 
     /// The build's line, for its page and check: "12 of these changes are already on main (build #3768): rebase to
-    /// drop them."
+    /// drop them.", or, once they're approved as main's, "…, approved there."
     #[must_use]
-    pub fn line(&self, count: usize, changes: usize) -> String {
+    pub fn line(&self, count: usize, changes: usize, approved: bool) -> String {
+        let (one, many) = if approved {
+            (", approved there.", ", approved there.")
+        } else {
+            (": rebase to drop it.", ": rebase to drop them.")
+        };
+        let at = format!("already on {} (build #{})", self.branch, self.build);
         match (count, changes) {
-            (1, 1) => format!("This change is already on {} (build #{}): rebase to drop it.", self.branch, self.build),
-            (1, _) => {
-                format!("1 of these changes is already on {} (build #{}): rebase to drop it.", self.branch, self.build)
-            }
-            (n, c) if n == c => {
-                format!(
-                    "These {n} changes are already on {} (build #{}): rebase to drop them.",
-                    self.branch, self.build
-                )
-            }
-            (n, _) => format!(
-                "{n} of these changes are already on {} (build #{}): rebase to drop them.",
-                self.branch, self.build
-            ),
+            (1, 1) => format!("This change is {at}{one}"),
+            (1, _) => format!("1 of these changes is {at}{one}"),
+            (n, c) if n == c => format!("These {n} changes are {at}{many}"),
+            (n, _) => format!("{n} of these changes are {at}{many}"),
         }
     }
 }
@@ -58,13 +56,22 @@ impl OnMain {
 /// # Errors
 /// On a database error.
 pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, OnMain>> {
-    if build.mode != "ci" || build.state != "completed" || super::merge_queue::queue_base(&build.branch).is_some() {
+    if build.state != "completed" {
         return Ok(HashMap::new());
     }
-    let Some(project) = Project::find(build.project_id).await? else { return Ok(HashMap::new()) };
+    let Some((on, _, ids)) = found(build).await? else { return Ok(HashMap::new()) };
+    Ok(ids.into_iter().map(|i| (i, on.clone())).collect())
+}
+
+/// [`of_build`]'s changes, whatever the build's state, with the base branch's build that has them (its id).
+async fn found(build: &Build) -> laravel::Result<Option<(OnMain, i64, Vec<i64>)>> {
+    if build.mode != "ci" || super::merge_queue::queue_base(&build.branch).is_some() {
+        return Ok(None);
+    }
+    let Some(project) = Project::find(build.project_id).await? else { return Ok(None) };
     let branch = base_branch(build, &project);
     if build.branch == branch {
-        return Ok(HashMap::new());
+        return Ok(None);
     }
     let (project_id, name, environment) = (build.project_id, build.name.as_str(), build.environment.as_str());
     let (id, commit) = (build.id, build.commit_sha.as_str());
@@ -76,7 +83,7 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, OnMain>> {
     )
     .select_one_as()
     .await?;
-    let Some(newest) = newest.filter(|n| Some(n.id) != build.base_build_id) else { return Ok(HashMap::new()) };
+    let Some(newest) = newest.filter(|n| Some(n.id) != build.base_build_id) else { return Ok(None) };
     let (main_id, own, config) = (newest.id, build.branch.as_str(), super::snapshots::CONFIG_PLATFORM);
     // What each change was compared with: a version from anywhere but this branch, which main has since replaced. Main's
     // version of a snapshot a merged pull request changed is that pull request's own, or its merge queue build's
@@ -97,8 +104,93 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, OnMain>> {
     )
     .select_as()
     .await?;
-    let on = OnMain { branch: branch.to_string(), build: newest.number };
-    Ok(ids.into_iter().map(|i| (i, on.clone())).collect())
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((OnMain { branch: branch.to_string(), build: newest.number }, main_id, ids)))
+}
+
+/// Who approved main's version, with which review, in which build.
+type Approval = (Option<i64>, Option<i64>, i64);
+
+/// Approve the build's changes main already has ([`of_build`]), as main's: each with the approval of main's version (its
+/// newest baseline row there, up to main's build that has it), recorded as `inherited` from that row's build, so a
+/// later rejection of that build withdraws them (`inherited::unsettle_on_rejection`). A change with no such row waits. Runs once, in the conclusion's
+/// transaction, after the branch's own carried approvals and before the build concludes; a build whose every change is
+/// main's concludes approved. As with carried approvals, a build with a failed snapshot settles nothing, and a change
+/// under an open comment thread (or any, under a note on the build's branch) or whose approver may no longer approve
+/// here waits for review. Returns how many it approved.
+///
+/// # Errors
+/// On a database error.
+pub async fn settle(build: &Build) -> laravel::Result<usize> {
+    let Some((on, main_id, ids)) = found(build).await? else { return Ok(0) };
+    let id = build.id;
+    let failed: Option<i32> =
+        db::query!("SELECT 1 FROM snapshots WHERE build_id = {id} AND state = 'failed' LIMIT 1").scalar().await?;
+    if failed.is_some() {
+        return Ok(0);
+    }
+    let snapshots: Vec<Snapshot> = Snapshot::query()
+        .filter(Snapshot::id.is_in(ids))
+        .get()
+        .await?
+        .into_iter()
+        .filter(|s| s.review.is_none() && !s.sourced)
+        .collect();
+    let keys: Vec<(String, String)> = snapshots.iter().map(|s| (s.name.clone(), s.platform.clone())).collect();
+    let open = super::comments::open_on(build.project_id, &build.branch, &keys).await?;
+    let noted = open.iter().any(|t| super::comments::is_build_level(t) && t.branch == build.branch);
+    let blocked = |s: &Snapshot| noted || open.iter().any(|t| t.snapshot_name == s.name && t.platform == s.platform);
+    // Main's approval of each: its newest baseline row there, up to main's build that has it. A change with none (no
+    // approval to name) waits for review.
+    let (project_id, suite) = (build.project_id, build.name.as_str());
+    let names: Vec<String> = keys.iter().map(|k| k.0.clone()).collect();
+    let branch = on.branch.as_str();
+    let rows = db::query!(
+        "SELECT DISTINCT ON (name, platform, environment) name, platform, environment, approved_by, review_id, build_id \
+         FROM baselines WHERE project_id = {project_id} AND build_name = {suite} AND branch = {branch} \
+           AND build_id <= {main_id} AND approval <> 'inherited' AND name IN ({...names}) \
+         ORDER BY name, platform, environment, id DESC"
+    )
+    .select()
+    .await?;
+    let mut approval_of = HashMap::new();
+    for r in rows {
+        let key: (String, String, String) = (r.try_get("name")?, r.try_get("platform")?, r.try_get("environment")?);
+        let approval: Approval = (r.try_get("approved_by")?, r.try_get("review_id")?, r.try_get("build_id")?);
+        approval_of.insert(key, approval);
+    }
+    // Grouped by the approval they take, and the build it's from: rejecting that build withdraws them
+    // (`inherited::unsettle_on_rejection`)
+    let mut by_approval: std::collections::BTreeMap<Approval, Vec<&Snapshot>> = std::collections::BTreeMap::new();
+    for s in snapshots.iter().filter(|s| !blocked(s)) {
+        let key = (s.name.clone(), s.platform.clone(), s.environment.clone());
+        if let Some(approval) = approval_of.get(&key) {
+            by_approval.entry(*approval).or_default().push(s);
+        }
+    }
+    let project = Project::find_or_fail(build.project_id).await?;
+    let mut settled = 0;
+    for ((approved_by, review_id, from), group) in by_approval {
+        // An approver who may no longer approve here: the change waits for review
+        if !super::approvers::still_approves(&project, approved_by, review_id).await? {
+            continue;
+        }
+        let ids: Vec<i64> = group.iter().map(|s| s.id).collect();
+        db::query!("UPDATE snapshots SET review = 'approved', updated_at = now() WHERE id IN ({...ids})")
+            .update()
+            .await?;
+        super::baselines::record(build, &group, approved_by, review_id, "inherited").await?;
+        db::query!(
+            "UPDATE baselines SET inherited_from_build_id = {from} \
+             WHERE build_id = {id} AND approval = 'inherited' AND inherited_from_build_id IS NULL"
+        )
+        .update()
+        .await?;
+        settled += group.len();
+    }
+    Ok(settled)
 }
 
 /// The build's line ("12 of these changes are already on main (build #3768): rebase to drop them."), or `None`.
@@ -115,10 +207,11 @@ pub async fn summary(build: &Build) -> laravel::Result<Option<String>> {
 /// On a database error.
 pub async fn line(build: &Build, found: &HashMap<i64, OnMain>) -> laravel::Result<Option<String>> {
     let Some(on) = found.values().next() else { return Ok(None) };
-    let changes = super::snapshots::of_build(build.id)
-        .await?
+    let all = super::snapshots::of_build(build.id).await?;
+    let changes = all
         .iter()
         .filter(|s| super::snapshots::is_change(s) && s.platform != super::snapshots::CONFIG_PLATFORM)
         .count();
-    Ok(Some(on.line(found.len(), changes.max(found.len()))))
+    let approved = all.iter().filter(|s| found.contains_key(&s.id)).all(|s| s.review.as_deref() == Some("approved"));
+    Ok(Some(on.line(found.len(), changes.max(found.len()), approved)))
 }

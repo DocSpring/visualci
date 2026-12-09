@@ -408,7 +408,7 @@ export type BuildDetail = BuildSummary & {
   notes: string | null
   /** A pull request build's changes that are the default branch's own unreviewed ones ("3 changes are already on main and unreviewed (build #77)"). */
   inherited?: { build: number; branch: string; count: number; note: string } | null
-  /** "12 of these changes are already on main (build #3768): rebase to drop them." The rows say which. */
+  /** "12 of these changes are already on main (build #3768): rebase to drop them.", or "…, approved there." once they are approved as main's. The rows say which. */
   already_on_main?: string | null
   /** The build whose results and reviews this one shows (review actions go to it), and why: `twin` (the same snapshots
    * as a push run beside it), `covered` (a rerun that sent nothing) or `behind` (sent nothing, behind it unapproved). */

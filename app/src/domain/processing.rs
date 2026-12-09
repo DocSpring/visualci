@@ -994,6 +994,8 @@ async fn settle(
         groups::source_unchanged(&build).await?;
         // Changes this branch already approved in an earlier build, content for content (after a rebase).
         super::carried_approvals::apply(&build, base_build_id).await?;
+        // Then changes main approved since the branch left it, as main's (wired here for the #675 review)
+        Box::pin(super::on_main::settle(&build)).await?;
         // Then a merge queue build's changes made of its pull requests' approved parts
         super::composition::apply(&build).await?;
         // Then pictures of approved snapshots (`derived`)

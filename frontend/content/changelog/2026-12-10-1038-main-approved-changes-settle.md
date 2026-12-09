@@ -1,0 +1,1 @@
+A pull request build no longer waits for review on changes the default branch approved since the branch left it: they're approved as the default branch's, and the build page says "approved there" instead of asking for a rebase.

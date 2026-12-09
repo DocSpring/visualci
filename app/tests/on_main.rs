@@ -1,5 +1,5 @@
-//! A pull request build's changes its base branch already has (`domain::on_main`): counted apart, with a line on the
-//! build page and the check, and gone after a rebase. And a pull request build waits while its base branch's build of
+//! A pull request build's changes its base branch already has (`domain::on_main`): counted apart, approved as main's,
+//! with a line on the build page and the check, and gone after a rebase. And a pull request build waits while its base branch's build of
 //! a commit in its history is still processing, so it isn't compared with an older one (build #3757, 9 Dec 2026).
 
 use laravel::db;
@@ -49,7 +49,11 @@ async fn counted_apart(app: Application) -> laravel::Result<()> {
     let on = &found[&home.id];
     assert_eq!((on.branch.as_str(), on.build), ("main", m2.number));
     assert_eq!(on.label(), format!("Already on main (build #{})", m2.number));
-    let line = format!("1 of these changes is already on main (build #{}): rebase to drop it.", m2.number);
+    // Main's change is approved as main's; the pull request's own waits for review
+    assert_eq!(snapshot(&pr, "web/home").await?.review.as_deref(), Some("approved"));
+    assert_eq!(snapshot(&pr, "web/about").await?.review, None);
+    assert_eq!(pr.review_state, "pending");
+    let line = format!("1 of these changes is already on main (build #{}), approved there.", m2.number);
     assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line.clone()));
     // The check says so
     let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
@@ -74,7 +78,31 @@ async fn every_change_already_on_main_says_these(app: Application) -> laravel::R
     let pr =
         Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", GREEN)]))
             .await;
-    let line = format!("These 2 changes are already on main (build #{}): rebase to drop them.", m2.number);
+    let line = format!("These 2 changes are already on main (build #{}), approved there.", m2.number);
+    assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line));
+    // Nothing of its own: it concludes approved, with nobody's review (#667's builds 4477 and 4492, 9 Dec 2026)
+    assert_eq!(pr.review_state, "approved");
+    Ok(())
+}
+
+/// A change main already has waits for review under an open comment thread on the branch (a review couldn't approve it
+/// either), and the line still says to rebase.
+#[laravel::test]
+async fn a_change_already_on_main_under_an_open_thread_waits(app: Application) -> laravel::Result<()> {
+    let (w, m2, _) = main_moved_on(&app, &["web/home"]).await?;
+    let first = w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let (project_id, pid, build_id) = (w.project.id, laravel::str::uuid7(), first.id);
+    db::query!(
+        "INSERT INTO comment_threads (pid, project_id, branch, snapshot_name, build_id) \
+         VALUES ({pid}, {project_id}, 'feat', 'web/home', {build_id})"
+    )
+    .insert()
+    .await?;
+    let pr =
+        w.build_into(&app, "p2", "feat", "main", &["p1", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!(snapshot(&pr, "web/home").await?.review, None, "the thread needs an answer first");
+    assert_eq!(pr.review_state, "pending");
+    let line = format!("This change is already on main (build #{}): rebase to drop it.", m2.number);
     assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line));
     Ok(())
 }
@@ -296,7 +324,103 @@ async fn over_queue_build(app: Application) -> laravel::Result<()> {
     assert_eq!((home.state.as_str(), about.state.as_str()), ("changed", "removed"));
     let found = app::domain::on_main::of_build(&pr).await?;
     assert_eq!((found.contains_key(&home.id), found.contains_key(&about.id)), (true, true), "{found:?}");
-    let line = format!("These 2 changes are already on main (build #{}): rebase to drop them.", m3.number);
+    let line = format!("These 2 changes are already on main (build #{}), approved there.", m3.number);
     assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line));
+    Ok(())
+}
+
+/// Main's change was approved (on its pull request) by someone who has since left the organization: the copy waits
+/// for review rather than settle on an approval that couldn't be given now (review of #675).
+#[laravel::test]
+async fn a_change_main_got_from_someone_who_left_waits(app: Application) -> laravel::Result<()> {
+    let (w, _m2, ada) = main_moved_on(&app, &["web/home"]).await?;
+    let org = w.project.organization_id;
+    db::query!("DELETE FROM memberships WHERE organization_id = {org} AND user_id = {ada}").delete().await?;
+    let pr =
+        Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]))
+            .await;
+    assert!(app::domain::on_main::of_build(&pr).await?.contains_key(&snapshot(&pr, "web/home").await?.id));
+    assert_eq!(snapshot(&pr, "web/home").await?.review, None, "ada may no longer approve here");
+    assert_eq!(pr.review_state, "pending");
+    Ok(())
+}
+
+/// A pull request that reverts a change main approved (its revert approved on the branch) and then applies it again:
+/// the change is over the branch's own version, so it's the pull request's to review (review of #675).
+#[laravel::test]
+async fn reapplying_main_s_change_after_an_approved_revert_waits_for_review(app: Application) -> laravel::Result<()> {
+    let (w, _m2, ada) = main_moved_on(&app, &["web/home"]).await?;
+    // p1 is based on m2 (home green) and turns it red again; ada approves the revert on the branch
+    let p1 = Box::pin(w.build_into(
+        &app,
+        "p1",
+        "feat",
+        "main",
+        &["m2", "b1", "m1", "m0"],
+        &[("web/home", RED), ("web/about", RED)],
+    ))
+    .await;
+    review_as(p1, Some(ada), "approve", &[]).await?;
+    let p2 = Box::pin(w.build_into(
+        &app,
+        "p2",
+        "feat",
+        "main",
+        &["p1", "m2", "b1", "m1", "m0"],
+        &[("web/home", GREEN), ("web/about", RED)],
+    ))
+    .await;
+    assert_eq!(snapshot(&p2, "web/home").await?.state, "changed");
+    assert_eq!(snapshot(&p2, "web/home").await?.review, None, "the branch's own change back");
+    assert_eq!(p2.review_state, "pending");
+    Ok(())
+}
+
+/// Main's change is approved with the approval of the baseline row it copies, from that row's build: rejecting that
+/// build withdraws it, and the pull request's build waits again (review of #675).
+#[laravel::test]
+async fn rejecting_the_build_main_s_approval_came_from_withdraws_it(app: Application) -> laravel::Result<()> {
+    let (w, _m2, _) = main_moved_on(&app, &["web/home"]).await?;
+    let pr =
+        Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]))
+            .await;
+    assert_eq!(pr.review_state, "approved");
+    let (pr_id, project_id) = (pr.id, w.project.id);
+    let from: Option<i64> = db::query!(
+        "SELECT inherited_from_build_id FROM baselines WHERE build_id = {pr_id} AND name = 'web/home' \
+           AND approval = 'inherited'"
+    )
+    .scalar()
+    .await?;
+    let copied: Option<i64> = db::query!(
+        "SELECT build_id FROM baselines WHERE project_id = {project_id} AND branch = 'main' AND name = 'web/home' \
+           AND approval <> 'inherited' ORDER BY id DESC LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(from, copied, "keyed to the build of the row it copied");
+    let from = from.expect("an inherited row");
+    db::query!("UPDATE builds SET review_state = 'rejected' WHERE id = {from}").update().await?;
+    let rejected = app::models::Build::find_or_fail(from).await?;
+    assert_eq!(app::domain::inherited::unsettle_on_rejection(&rejected).await?, vec![pr_id]);
+    let pr = app::models::Build::find_or_fail(pr_id).await?;
+    assert_eq!((pr.review_state.as_str(), snapshot(&pr, "web/home").await?.review), ("pending", None));
+    Ok(())
+}
+
+/// A change main has with no approval row behind it on main has nobody's approval to take: it waits (review of #675).
+#[laravel::test]
+async fn a_change_main_has_with_no_approval_row_waits(app: Application) -> laravel::Result<()> {
+    let (w, _m2, _) = main_moved_on(&app, &["web/home"]).await?;
+    let project_id = w.project.id;
+    db::query!("DELETE FROM baselines WHERE project_id = {project_id} AND branch = 'main' AND name = 'web/home'")
+        .delete()
+        .await?;
+    let pr =
+        Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]))
+            .await;
+    let home = snapshot(&pr, "web/home").await?;
+    assert!(app::domain::on_main::of_build(&pr).await?.contains_key(&home.id), "still counted as main's");
+    assert_eq!((home.review, pr.review_state.as_str()), (None, "pending"));
     Ok(())
 }
