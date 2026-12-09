@@ -6,8 +6,10 @@
 //! - `pool`: the time those queries waited for a pooled connection.
 //! - `github`: how many GitHub calls it made, in `desc` (`forge::calls`).
 //!
-//! What's left of `app` is the server's own work and its waits on anything else.
+//! What's left of `app` is the server's own work and its waits on anything else. Queries in tasks the request spawns
+//! aren't counted, the framework's transaction commits among them.
 
+use std::panic::Location;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -19,9 +21,10 @@ struct Timing {
     queries: u32,
     db: Duration,
     pool: Duration,
-    /// When each query still running in this request asked for its connection: a query runs to its end in the task
-    /// that started it, so the last one asked for is the next to end
-    asked: Vec<Instant>,
+    /// Where each query still running in this request was made, and when it asked for its connection. A query that
+    /// fails is never heard of again, and a transaction's begin and end are heard of without asking: each query that
+    /// ends takes the newest entry made where it was.
+    asked: Vec<(&'static Location<'static>, Instant)>,
 }
 
 tokio::task_local! {
@@ -34,8 +37,9 @@ fn with(f: impl FnOnce(&mut Timing)) {
 
 /// Count every query's time towards the request that runs it. Once, as the application boots.
 pub fn listen(db: &laravel::db::DatabaseManager) {
-    db.before_executing(|_| {
-        with(|t| t.asked.push(Instant::now()));
+    db.before_executing(|query| {
+        let location = query.location;
+        with(|t| t.asked.push((location, Instant::now())));
         Ok(())
     });
     db.listen(|query| {
@@ -43,7 +47,8 @@ pub fn listen(db: &laravel::db::DatabaseManager) {
         with(|t| {
             t.queries += 1;
             t.db += elapsed;
-            if let Some(asked) = t.asked.pop() {
+            if let Some(i) = t.asked.iter().rposition(|(at, _)| *at == query.location) {
+                let (_, asked) = t.asked.remove(i);
                 t.pool += asked.elapsed().saturating_sub(elapsed);
             }
         });

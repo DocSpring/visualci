@@ -50,7 +50,7 @@ export function OrgsPage() {
                   <span className="mono muted">{o.slug}</span>
                 </span>
                 <span className="muted">{roleLabel(o.role)}</span>
-                <span className="muted">{o.usage.plan.name}</span>
+                <span className="muted">{o.plan.name}</span>
                 <CaretRightIcon size={16} className="row-caret" aria-hidden />
               </Link>
             </li>

@@ -80,7 +80,7 @@ export type ProjectUsage = {
   open_source_credits: number
 }
 
-export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage }
+export type OrgSummary = { slug: string; name: string; role: Role; plan: { id: string; name: string } }
 
 export type Me = {
   user: { name: string; email: string; login: string | null; identities: Identity[]; avatar_url: string | null }
@@ -258,7 +258,8 @@ export type UsageEntry = {
   created_at: string
 }
 
-export type Org = OrgSummary & {
+export type Org = Omit<OrgSummary, 'plan'> & {
+  usage: Usage
   subscribed: boolean
   /** Where billing emails go instead of the admins (admins only). */
   billing_email: string | null
