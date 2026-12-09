@@ -142,30 +142,33 @@ where
 {
     use laravel::time::ToSpan;
     let lock = laravel::cache::lock(&processing_lock_name(build_id), hold.seconds.seconds())?;
-    let out = lock
-        .block(wait_seconds.seconds())
-        .get(|| async {
-            // Renew the hold while the work runs, so it lapses soon after a killed worker stops renewing it.
-            let heartbeat = async {
-                loop {
-                    tokio::time::sleep(hold.heartbeat).await;
-                    match lock.refresh().await {
-                        Ok(true) => {}
-                        Ok(false) => tracing::warn!(build_id, "the build's processing lock lapsed during a run"),
-                        Err(e) => tracing::warn!(build_id, error = %e, "renewing the build's processing lock failed"),
-                    }
-                }
-            };
-            let work = work();
-            tokio::pin!(heartbeat, work);
+    // `work` and the lock's own futures go on the heap. Each layer of the lock (waiting, holding, releasing) is generic
+    // over the work's future, and in a debug build each one's poll frame holds copies of it: an early comparison's
+    // layers came to about 800 KB of stack, so a test running one overflowed the test thread's 2 MiB once Project
+    // grew (tests/processing.rs, a_stored_config_that_no_longer_validates_fails_the_build_and_names_the_field, now runs
+    // on 1.75 MiB to keep that margin).
+    let out = Box::pin(lock.block(wait_seconds.seconds()).get(|| async {
+        // Renew the hold while the work runs, so it lapses soon after a killed worker stops renewing it.
+        let heartbeat = async {
             loop {
-                tokio::select! {
-                    out = &mut work => break out,
-                    _ = &mut heartbeat => {}
+                tokio::time::sleep(hold.heartbeat).await;
+                match lock.refresh().await {
+                    Ok(true) => {}
+                    Ok(false) => tracing::warn!(build_id, "the build's processing lock lapsed during a run"),
+                    Err(e) => tracing::warn!(build_id, error = %e, "renewing the build's processing lock failed"),
                 }
             }
-        })
-        .await;
+        };
+        let mut work = Box::pin(work());
+        tokio::pin!(heartbeat);
+        loop {
+            tokio::select! {
+                out = &mut work => break out,
+                _ = &mut heartbeat => {}
+            }
+        }
+    }))
+    .await;
     if !matches!(&out, Err(e) if e.is::<laravel::cache::LockTimeout>())
         && laravel::cache::pull::<bool>(&again_key(build_id)).await?.is_some()
     {
