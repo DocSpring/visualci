@@ -18,28 +18,97 @@ type Cache = std::collections::HashMap<laravel::str::Uuid, (Vec<i64>, String, st
 /// The longest a request waits for another's computation of the same gallery before computing it itself.
 const WAIT_AT_MOST: std::time::Duration = std::time::Duration::from_secs(20);
 
-type Lock = std::sync::Arc<tokio::sync::Mutex<()>>;
-
-/// Gallery computations under way, one lock per project: [`published`] holds its project's while it computes.
-static COMPUTING: std::sync::OnceLock<std::sync::Mutex<HashMap<laravel::str::Uuid, Lock>>> = std::sync::OnceLock::new();
-
-/// The project's computation lock, made when none is held.
-fn computing(pid: laravel::str::Uuid) -> Lock {
-    let map = COMPUTING.get_or_init(Default::default);
-    let mut map = map.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    map.entry(pid).or_default().clone()
+/// A computation that failed, kept in its project's lock for the requests that were waiting for it.
+#[derive(Clone)]
+struct Failed {
+    at: std::time::Instant,
+    /// The database pool timed out ([`crate::http::busy`]): its waiters answer 503 as well.
+    busy: bool,
+    message: String,
 }
 
-/// Release the project's lock, and forget it when nobody else holds or waits for it.
-fn done(pid: laravel::str::Uuid, lock: &Lock, held: Option<tokio::sync::OwnedMutexGuard<()>>) {
-    drop(held);
-    let map = COMPUTING.get_or_init(Default::default);
-    let mut map = map.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // Ours and the map's: nobody else has it.
-    if std::sync::Arc::strong_count(lock) <= 2 {
-        map.remove(&pid);
+impl Failed {
+    fn error(&self) -> laravel::Error {
+        let error = if self.busy {
+            laravel::Error::from(laravel::db::sqlx::Error::PoolTimedOut)
+        } else {
+            laravel::Error::msg(self.message.clone())
+        };
+        error.context("computing the gallery (another request's computation, which failed)")
     }
 }
+
+type Lock = std::sync::Arc<tokio::sync::Mutex<Option<Failed>>>;
+
+/// Gallery computations under way, one lock per project with the number of requests holding or waiting for it.
+static COMPUTING: std::sync::OnceLock<std::sync::Mutex<HashMap<laravel::str::Uuid, (Lock, usize)>>> =
+    std::sync::OnceLock::new();
+
+fn computing_map() -> std::sync::MutexGuard<'static, HashMap<laravel::str::Uuid, (Lock, usize)>> {
+    COMPUTING.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A request's turn at its project's lock, counted while it lives, so the lock is forgotten with the last request
+/// however that ends: done, failed or cancelled (a client that disconnects drops the request mid-computation).
+struct Turn {
+    pid: laravel::str::Uuid,
+    lock: Lock,
+}
+
+impl Turn {
+    fn new(pid: laravel::str::Uuid) -> Self {
+        let mut map = computing_map();
+        let entry = map.entry(pid).or_insert_with(|| (Lock::default(), 0));
+        entry.1 += 1;
+        Turn { pid, lock: entry.0.clone() }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mut map = computing_map();
+        if let Some(entry) = map.get_mut(&self.pid) {
+            entry.1 -= 1;
+            if entry.1 == 0 {
+                map.remove(&self.pid);
+            }
+        }
+    }
+}
+
+/// One computation per project at a time: a burst on a cold cache (a page's dozen thumbnails) waits for the first
+/// and reads its result, instead of each resolving every baseline at once (the web pod's OOM of 9 Dec 2026).
+/// `hit` reads the cache, and `compute` computes and caches (before the lock is released, so the next waiter finds
+/// it). When the computation fails, the requests that waited for it get its error at once rather than each trying
+/// again in turn; a request that comes after it tries again. A wait past [`WAIT_AT_MOST`] computes on its own, so a
+/// stuck computation never holds the others' requests.
+async fn one_at_a_time<T>(
+    pid: laravel::str::Uuid,
+    hit: impl Fn() -> Option<T>,
+    compute: impl std::future::Future<Output = laravel::Result<T>>,
+) -> laravel::Result<(T, bool)> {
+    let turn = Turn::new(pid);
+    let asked = std::time::Instant::now();
+    let mut held = tokio::time::timeout(WAIT_AT_MOST, turn.lock.clone().lock_owned()).await.ok();
+    if let Some(v) = hit() {
+        return Ok((v, false));
+    }
+    if let Some(failed) = held.as_ref().and_then(|g| g.as_ref()).filter(|f| f.at >= asked) {
+        return Err(failed.error());
+    }
+    COMPUTES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let computed = compute.await;
+    if let Some(slot) = held.as_mut() {
+        **slot = computed.as_ref().err().map(|e| Failed {
+            at: std::time::Instant::now(),
+            busy: crate::http::busy(e),
+            message: format!("{e:#}"),
+        });
+    }
+    // The lock (`held`) is released before the turn ends: locals drop in reverse order.
+    Ok((computed?, true))
+}
+
 static COMPUTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// How many galleries this process has computed since it started ([`published`]'s cache misses), for the metrics.
@@ -91,30 +160,67 @@ pub async fn published_computing(project: &Project) -> laravel::Result<(Publishe
     if let Some(p) = hit() {
         return Ok((p, false));
     }
-    // One computation per project at a time: a burst on a cold cache (a page's dozen thumbnails) waits for the first
-    // and reads its result, instead of each resolving every baseline at once (the web pod's OOM of 9 Dec 2026).
-    // A wait past WAIT_AT_MOST computes on its own, so a stuck computation never holds the others' requests.
-    let lock = computing(project.pid);
-    let held = tokio::time::timeout(WAIT_AT_MOST, lock.clone().lock_owned()).await.ok();
-    if let Some(p) = hit() {
-        done(project.pid, &lock, held);
-        return Ok((p, false));
-    }
-    COMPUTES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let computed = match compute(project, None).await {
-        Ok(computed) => computed,
-        Err(e) => {
-            done(project.pid, &lock, held);
-            return Err(e);
+    let computing = async {
+        let computed = compute(project, None).await?;
+        if let Ok(mut c) = cache.lock() {
+            if c.len() > 10_000 {
+                c.retain(|_, (_, _, at, _)| at.elapsed() < CACHE_FOR);
+            }
+            let at = std::time::Instant::now();
+            c.insert(project.pid, (inputs.clone(), project.default_branch.clone(), at, computed.clone()));
         }
+        Ok(computed)
     };
-    // Cached before the lock is released, so the next waiter finds it
-    if let Ok(mut c) = cache.lock() {
-        if c.len() > 10_000 {
-            c.retain(|_, (_, _, at, _)| at.elapsed() < CACHE_FOR);
-        }
-        c.insert(project.pid, (inputs, project.default_branch.clone(), std::time::Instant::now(), computed.clone()));
+    one_at_a_time(project.pid, hit, computing).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn computing_now(pid: laravel::str::Uuid) -> bool {
+        computing_map().contains_key(&pid)
     }
-    done(project.pid, &lock, held);
-    Ok((computed, true))
+
+    #[tokio::test]
+    async fn a_request_cancelled_mid_computation_leaves_no_lock_behind() {
+        let pid = laravel::str::Uuid::new_v4();
+        let (started, finish) = (tokio::sync::Notify::new(), tokio::sync::Notify::new());
+        let compute = async {
+            started.notify_one();
+            finish.notified().await;
+            Ok(1)
+        };
+        let request = one_at_a_time(pid, || None, compute);
+        tokio::select! {
+            _ = request => panic!("it never finishes"),
+            () = started.notified() => {}
+        }
+        // Dropped mid-computation, as when a client disconnects
+        assert!(!computing_now(pid), "the cancelled request's lock is still in the map");
+        assert_eq!(one_at_a_time(pid, || None, async { Ok(2) }).await.unwrap(), (2, true));
+        assert!(!computing_now(pid));
+    }
+
+    #[tokio::test]
+    async fn the_requests_waiting_for_a_failed_computation_get_its_error_at_once() {
+        let pid = laravel::str::Uuid::new_v4();
+        let computed = &AtomicUsize::new(0);
+        let fail = move || async move {
+            computed.fetch_add(1, Ordering::Relaxed);
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            Err::<u32, _>(laravel::Error::from(laravel::db::sqlx::Error::PoolTimedOut))
+        };
+        let started = std::time::Instant::now();
+        let burst = futures_util::future::join_all((0..6).map(|_| one_at_a_time(pid, || None, fail()))).await;
+        assert_eq!(computed.load(Ordering::Relaxed), 1, "the waiters tried again");
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+        for answer in &burst {
+            assert!(crate::http::busy(answer.as_ref().expect_err("an error")), "still a 503");
+        }
+        assert!(!computing_now(pid));
+        // A request after the failure tries again
+        assert_eq!(one_at_a_time(pid, || None, async { Ok(3) }).await.unwrap(), (3, true));
+    }
 }
