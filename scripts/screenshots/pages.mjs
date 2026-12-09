@@ -90,8 +90,8 @@ export function pages() {
     ['app/snapshot/no-pages', snapshot('invoices', 2, 'credit_note.pdf'), true, ALL],
     // A derived picture (visualci.yml `derived`): where it draws each of its screens, outlined with the screen's name.
     // Added: always. Changed: with the Boxes highlight, over the diff's own boxes.
-    ['app/snapshot/derived-added', snapshot('blog', 3, 'site/pricing', 'side-project'), true, ALL],
-    ['app/snapshot/derived-changed', snapshot('blog', 3, 'site/landing', 'side-project'), true, ALL],
+    ['app/snapshot/derived-added', snapshot('site', 2, 'site/pricing'), true, ALL],
+    ['app/snapshot/derived-changed', snapshot('site', 2, 'site/landing'), true, ALL],
     // An ignored page in a later build: who ignored it, when, and Remove beside it (#563)
     ['app/snapshot/ignored', onBranch('web', 'receipt-totals', 'receipt.pdf'), true, ALL],
     // The toast after a page action, with Undo: the window only. The action's request is answered in the browser, so

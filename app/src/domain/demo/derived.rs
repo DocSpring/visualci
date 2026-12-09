@@ -1,4 +1,5 @@
-//! The screenshots' derived snapshots (visualci.yml `derived`): the blog's landing page shows two of its app's screens.
+//! The screenshots' derived snapshots (visualci.yml `derived`): Acme's marketing site, whose landing page shows two of
+//! its app's screens.
 //! Main approves the screens and the landing page; then #12 turns the dashboard's button green, which changes the
 //! landing page where it shows the dashboard, and adds a pricing page showing the settings screen. The snapshot page
 //! outlines where each picture draws its sources (`app/snapshot/derived-changed`, `app/snapshot/derived-added`).
@@ -36,8 +37,8 @@ fn rects(tiles: &[(u32, u32, &str)]) -> serde_json::Value {
 }
 
 impl Seeder<'_> {
-    /// The blog's two derived builds, after its first: see the module's doc.
-    pub(super) async fn derived_builds(&self, blog: &Project, reviewer: i64) -> laravel::Result<()> {
+    /// The marketing site's two builds: see the module's doc.
+    pub(super) async fn derived_builds(&self, site: &Project, reviewer: i64) -> laravel::Result<()> {
         let dashboard = |button| screen(480, 300, Screen { cards: 2, button, ..Screen::default() });
         let settings = screen(480, 300, Screen { cards: 1, ..Screen::default() });
         let blue = dashboard([37, 99, 235]);
@@ -49,9 +50,8 @@ impl Seeder<'_> {
             Item::Image { name: "app/settings", png: settings.clone() },
             Item::Image { name: "site/landing", png: landing(&blue)? },
         ];
-        let at =
-            At { commit: c1, branch: "main", pr_number: None, parents: &["1111111111111111111111111111111111111111"] };
-        let main = self.derived_build(blog, &at, items, &[("site/landing", &landing_at)]).await?;
+        let at = At { commit: c1, branch: "main", pr_number: None, parents: &[] };
+        let main = self.derived_build(site, &at, items, &[("site/landing", &landing_at)]).await?;
         let via = crate::domain::reviews::Via::default();
         Box::pin(crate::domain::reviews::review(main, Some(reviewer), &via, "approve", None, None))
             .await?
@@ -71,19 +71,19 @@ impl Seeder<'_> {
             parents: &[c1],
         };
         let metas = [("site/landing", &landing_at), ("site/pricing", &pricing_at)];
-        self.derived_build(blog, &at, items, &metas).await?;
+        self.derived_build(site, &at, items, &metas).await?;
         Ok(())
     }
 
     /// A build sent with [`config`] as its visualci.yml and each picture's rectangles in its `meta`, as the CLI sends.
     async fn derived_build(
         &self,
-        blog: &Project,
+        site: &Project,
         at: &At<'_>,
         items: Vec<Item>,
         metas: &[(&str, &serde_json::Value)],
     ) -> laravel::Result<Build> {
-        let build = Box::pin(self.start(blog, at, items)).await?;
+        let build = Box::pin(self.start(site, at, items)).await?;
         let (id, config) = (build.id, config());
         db::query!("UPDATE builds SET config = {config} WHERE id = {id}").update().await?;
         for &(name, meta) in metas {

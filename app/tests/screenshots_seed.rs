@@ -1,4 +1,4 @@
-//! `screenshots:seed` (the CI visual job's dataset): organizations on the two plans (and a newcomer's), three projects,
+//! `screenshots:seed` (the CI visual job's dataset): organizations on the two plans (and a newcomer's), four projects,
 //! builds that cover every kind of change, and ids and timestamps fixed so every run gives the same pixels.
 
 use app::models::{Build, Organization, Snapshot};
@@ -45,7 +45,7 @@ async fn seeded() -> laravel::Result<()> {
     let builds = Build::query().order_by(Build::id.asc()).get().await?;
     assert!(builds.len() >= 7, "{} builds", builds.len());
     assert!(builds.iter().all(|b| b.state == "completed"), "every build concluded");
-    // The blog's pull request #12: its landing page changed where it shows the dashboard (waiting on it), and its new
+    // The marketing site's pull request #12: its landing page changed where it shows the dashboard (waiting on it), and its new
     // pricing page is added; both draw their sources (app/snapshot/derived-changed, -added).
     let derived: Option<String> = db::query!(
         "SELECT string_agg(s.name || ' ' || s.state || ' ' || jsonb_exists(s.meta, 'derived_rects'), ',' \

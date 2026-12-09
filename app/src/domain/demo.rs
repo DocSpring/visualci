@@ -99,7 +99,7 @@ pub async fn reset(store: &BlobStore, renderer_version: &str) -> laravel::Result
 pub const SCREENSHOTS_EMAIL: &str = "ada@example.com";
 
 /// Fill an empty database with the fixed dataset VisualCI's own screenshots are taken against (`scripts/screenshots`,
-/// the CI's visual job): two organizations (Team and Free), three projects, builds covering every kind of change
+/// the CI's visual job): two organizations (Team and Free), four projects, builds covering every kind of change
 /// (the demo's web builds, invoices with a missing PDF, a blog), tokens and credit usage. Afterwards every id the
 /// pages show (UUIDs, token prefixes) and every timestamp is fixed, so the same code gives the same pixels each run.
 ///
@@ -209,7 +209,9 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
         ],
     ))
     .await?;
-    Box::pin(seeder.derived_builds(&blog, ada.id)).await?;
+    // Acme's marketing site, last so no other row's id moves: pictures of other snapshots (`demo::derived`)
+    let site = seed_project(&acme, "site", "Marketing site").await?;
+    Box::pin(seeder.derived_builds(&site, ada.id)).await?;
     fix_ids_and_times().await
 }
 
