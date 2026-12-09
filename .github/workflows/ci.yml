@@ -521,7 +521,8 @@ jobs:
   visual:
     needs: [app, visual-capture]
     if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    # visual-capture's runner: it runs the CLI that job built (a host build, not the static release binary)
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - env:
