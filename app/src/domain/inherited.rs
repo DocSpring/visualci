@@ -108,7 +108,9 @@ pub async fn of_build(build: &Build, project: &Project) -> laravel::Result<Optio
 /// build's review), whose every remaining change is exactly one of its approved changes (the same snapshot, the same
 /// new content) are approved with it, as reviewed there. Without this they stayed pending with nothing of their own to
 /// review, and blocked their pull requests' checks until someone approved each by hand (DocSpring/visualci main build
-/// #1935 and the PR builds made before its review). A build with a failed snapshot, a change under an open comment
+/// #1935 and the PR builds made before its review). The same goes for the build's own branch's newer builds made before
+/// the review: compared with the approved build underneath, they showed its change again, marked approved elsewhere, and
+/// their checks waited (docspring/fleetlayer main build #2863 after #2848's approval, 9 Dec 2026). A build with a failed snapshot, a change under an open comment
 /// thread, or a change whose approver may no longer approve here (`approvers::approval_settles`), waits as usual.
 /// Returns their ids, for their checks.
 ///
@@ -165,7 +167,7 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
     let candidates: Vec<i64> = db::query!(
         "SELECT id FROM (SELECT DISTINCT ON (branch) id FROM builds \
            WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
-             AND mode = 'ci' AND branch <> {branch} AND id <> {id} AND state = 'completed' \
+             AND mode = 'ci' AND (branch <> {branch} OR id > {id}) AND state = 'completed' \
              AND review_state = 'pending' AND covered_by_build_id IS NULL \
              AND (parent_commits @> jsonb_build_array({sha}::text) OR commit_sha = {sha}) \
            ORDER BY branch, id DESC) newest \
