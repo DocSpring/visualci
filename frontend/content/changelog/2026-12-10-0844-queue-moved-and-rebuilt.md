@@ -1,0 +1,1 @@
+Merge queue builds: a pull request's approved change still settles when main added a line above it since, which moved it down the page. A group rebuilt after the queue dropped it carries the approvals its first build got for the same diff.

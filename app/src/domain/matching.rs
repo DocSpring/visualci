@@ -142,6 +142,135 @@ async fn covered(images: &mut Images<'_>, ours: &PageChange, theirs: &PageChange
     same_pixels(images, ours, theirs, &ours.regions).await
 }
 
+/// Each region's pixels in an image file, read a row at a time; `None` when it isn't an image or a region reaches past
+/// its edge.
+fn pixels_in(file: &[u8], regions: &[Region]) -> Option<Vec<Vec<u8>>> {
+    let read = |rows: &mut Rows<'_>| -> Result<Option<Vec<Vec<u8>>>, RowsFailed> {
+        let bottom = regions.iter().map(|r| r.y.saturating_add(r.height)).max().unwrap_or(0);
+        if bottom > rows.height() || regions.iter().any(|r| r.x.saturating_add(r.width) > rows.width()) {
+            return Ok(None);
+        }
+        let mut out = vec![Vec::new(); regions.len()];
+        for y in 0..bottom {
+            let row = rows.next_row()?;
+            for (pixels, r) in out.iter_mut().zip(regions).filter(|(_, r)| y >= r.y && y < r.y + r.height) {
+                pixels.extend_from_slice(&row[r.x as usize * 4..(r.x + r.width) as usize * 4]);
+            }
+        }
+        Ok(Some(out))
+    };
+    let whole = (!Rows::streams(file)).then(lock_whole_decodes);
+    let mut rows = Rows::open(file).ok()?;
+    match read(&mut rows) {
+        Ok(found) => found,
+        Err(RowsFailed) => {
+            drop(rows);
+            let _whole = whole.unwrap_or_else(lock_whole_decodes);
+            read(&mut Rows::decoded(file).ok()?).ok().flatten()
+        }
+    }
+}
+
+/// A hash of each pixel row of an image file, read a row at a time; `None` when it isn't an image.
+fn row_hashes(file: &[u8]) -> Option<Vec<u64>> {
+    use std::hash::{Hash, Hasher};
+    let read = |rows: &mut Rows<'_>| -> Result<Vec<u64>, RowsFailed> {
+        let mut out = Vec::with_capacity(rows.height() as usize);
+        for _ in 0..rows.height() {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            rows.next_row()?.hash(&mut h);
+            out.push(h.finish());
+        }
+        Ok(out)
+    };
+    let whole = (!Rows::streams(file)).then(lock_whole_decodes);
+    let mut rows = Rows::open(file).ok()?;
+    match read(&mut rows) {
+        Ok(hashes) => Some(hashes),
+        Err(RowsFailed) => {
+            drop(rows);
+            let _whole = whole.unwrap_or_else(lock_whole_decodes);
+            read(&mut Rows::decoded(file).ok()?).ok()
+        }
+    }
+}
+
+/// How long aligning two pages' rows may take before the diff settles for a rougher answer (fewer rows matched).
+pub(super) const ALIGN_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Where each of the `old` rows (by hash) is among the `new` ones, aligned as a line diff aligns lines (Myers): `None`
+/// for a row changed or removed. Past `deadline` the diff stops searching and answers with fewer rows matched, never
+/// with a wrong one: a region with a row left unmatched waits for review.
+#[must_use]
+pub fn align_rows(old: &[u64], new: &[u64], deadline: std::time::Instant) -> Vec<Option<u32>> {
+    let mut at = vec![None; old.len()];
+    for op in similar::capture_diff_slices_deadline(similar::Algorithm::Myers, old, new, Some(deadline)) {
+        if let similar::DiffOp::Equal { old_index, new_index, len } = op {
+            for i in 0..len {
+                at[old_index + i] = u32::try_from(new_index + i).ok();
+            }
+        }
+    }
+    at
+}
+
+/// Where each row of `theirs`'s base is on `ours`'s base ([`align_rows`]): rows the base branch kept, moved by what it
+/// added or removed above them. `None` overall when either isn't an image.
+pub(super) async fn moved_rows(
+    images: &mut Images<'_>,
+    theirs: &PageChange,
+    ours: &PageChange,
+    deadline: std::time::Instant,
+) -> Option<Vec<Option<u32>>> {
+    let (a, b) = (images.get(&theirs.base_image).await?, images.get(&ours.base_image).await?);
+    let held = crate::held_slot::for_blocking();
+    tokio::task::spawn_blocking(move || {
+        let _held = held;
+        Some(align_rows(&row_hashes(&a)?, &row_hashes(&b)?, deadline))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// For each pair of same-sized regions, whether `a`'s pixels in the first are `b`'s in the second: a block that moved
+/// between the two files (a line added above it) compared where it is in each.
+#[must_use]
+pub fn same_moved_in_files(a: &[u8], b: &[u8], pairs: &[(Region, Region)]) -> Vec<bool> {
+    let firsts: Vec<Region> = pairs.iter().map(|p| p.0).collect();
+    let seconds: Vec<Region> = pairs.iter().map(|p| p.1).collect();
+    match (pixels_in(a, &firsts), pixels_in(b, &seconds)) {
+        (Some(pa), Some(pb)) => pa.iter().zip(&pb).map(|(x, y)| x == y).collect(),
+        _ => vec![false; pairs.len()],
+    }
+}
+
+/// For each pair (a region of `theirs`, one of `ours`), whether the two pages have the same old pixels and the same new
+/// pixels there.
+pub(super) async fn same_moved(
+    images: &mut Images<'_>,
+    theirs: &PageChange,
+    ours: &PageChange,
+    pairs: &[(Region, Region)],
+) -> Vec<bool> {
+    let mut same = vec![true; pairs.len()];
+    for (a, b) in [(&theirs.base_image, &ours.base_image), (&theirs.head_image, &ours.head_image)] {
+        let (Some(a), Some(b)) = (images.get(a).await, images.get(b).await) else { return vec![false; pairs.len()] };
+        let pairs = pairs.to_vec();
+        let held = crate::held_slot::for_blocking();
+        let found = tokio::task::spawn_blocking(move || {
+            let _held = held;
+            same_moved_in_files(&a, &b, &pairs)
+        })
+        .await
+        .unwrap_or_default();
+        for (s, f) in same.iter_mut().zip(found.iter().chain(std::iter::repeat(&false))) {
+            *s = *s && *f;
+        }
+    }
+    same
+}
+
 /// Whether `ours` and `theirs` have the same old pixels and the same new pixels inside `regions`.
 /// Whether the page's base and head have the same pixels inside every one of `regions`.
 pub(super) async fn unchanged_in(images: &mut Images<'_>, page: &PageChange, regions: &[Region]) -> bool {

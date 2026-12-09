@@ -6,8 +6,9 @@
 //! earlier entries of its group) whose newest approval changed that snapshot has its approved change in the queue
 //! build whole: every region it changed is a changed region here, with the same old pixels and the same new pixels.
 //! Together they hold every changed region of every changed page, and no two pull requests' changed regions on a page
-//! overlap. The old pixels matter: when the base branch changed a region since a pull request's build, the region's old
-//! pixels differ, and it waits. A region nobody approved, an approved change left out or half applied (a conflict the
+//! overlap. A region the base branch moved since (a line added above it) is found where it is now, the same size at the
+//! same left edge. The old pixels matter: when the base branch changed a region since a pull request's build, the
+//! region's old pixels differ, and it waits. A region nobody approved, an approved change left out or half applied (a conflict the
 //! queue build is there to catch), a page added or removed, any overlap, a page with as many regions as a diff keeps
 //! (some may have been dropped), or an approval withdrawn, rejected or made by someone who may no longer approve: it
 //! waits for a human. A change an earlier entry settled by composition is never a part itself: its own parts are.
@@ -22,7 +23,7 @@
 use laravel::db;
 use visualci_core::diff::Region;
 
-use super::matching::{Images, PageChange, page_changes, same_pixels};
+use super::matching::{ALIGN_FOR, Images, PageChange, moved_rows, page_changes, same_moved, same_pixels};
 use super::merge_queue::queued_pr;
 use crate::models::{Build, Snapshot};
 use crate::storage::BlobStore;
@@ -46,14 +47,17 @@ fn overlaps(a: &Region, b: &Region) -> bool {
         && b.y < a.y.saturating_add(a.height)
 }
 
-/// Whether two parts from different pull requests changed overlapping regions of any page.
-fn clash(a: &Part, b: &Part) -> bool {
-    a.pr != b.pr
-        && a.pages.iter().any(|pa| {
-            b.pages
-                .iter()
-                .filter(|pb| pb.position == pa.position)
-                .any(|pb| pa.regions.iter().any(|ra| pb.regions.iter().any(|rb| overlaps(ra, rb))))
+/// A part found in the queue build: which of the queue build's regions it holds, by page position.
+struct Found<'p> {
+    part: &'p Part,
+    held: Vec<(i32, Vec<Region>)>,
+}
+
+/// Whether two found parts from different pull requests hold overlapping regions of any page.
+fn clash(a: &Found<'_>, b: &Found<'_>) -> bool {
+    a.part.pr != b.part.pr
+        && a.held.iter().any(|(pa, ra)| {
+            b.held.iter().filter(|(pb, _)| pb == pa).any(|(_, rb)| ra.iter().any(|x| rb.iter().any(|y| overlaps(x, y))))
         })
 }
 
@@ -61,24 +65,62 @@ fn clash(a: &Part, b: &Part) -> bool {
 /// changes, so it proves nothing.
 const MAX_REGIONS: usize = 200;
 
-/// Whether every region of every page `part` changed is a changed region of `ours` with the same old and new pixels:
-/// the part's change is in the queue build whole.
-async fn whole(images: &mut Images<'_>, ours: &[PageChange], part: &Part) -> bool {
-    if part.pages.is_empty() {
-        return false;
+/// Each of the part's regions on `theirs` as a changed region of `page` with the same old and new pixels: where it is,
+/// or moved down or up by what the base branch added or removed above it since the part's build (PR #659's added line
+/// moved PR #660's changed step 15 px down, and queue build #4444 waited, 9 Dec 2026). A region's offset is where the
+/// two bases' rows align ([`moved_rows`]): identical pixels elsewhere on the page (a list's repeated rows) never stand
+/// in for it, and an unmoved base allows no offset. Rows are compared whole, so a moved region whose rows the base also
+/// changed beside it (an earlier entry's change on the same rows) waits for review, on purpose: nobody saw the two
+/// together. Each of the queue build's regions holds one region of the part at most: a change applied in half never
+/// counts whole. The same size and the same left edge; only the height of the
+/// page may differ. `None` when one isn't found.
+async fn held_on(images: &mut Images<'_>, page: &PageChange, theirs: &PageChange) -> Option<Vec<Region>> {
+    if page.width != theirs.width || theirs.regions.is_empty() || theirs.regions.len() >= MAX_REGIONS {
+        return None;
     }
-    for theirs in &part.pages {
-        let Some(page) = ours.iter().find(|p| p.position == theirs.position) else { return false };
-        if (page.width, page.height) != (theirs.width, theirs.height)
-            || theirs.regions.is_empty()
-            || theirs.regions.len() >= MAX_REGIONS
-            || !theirs.regions.iter().all(|r| page.regions.contains(r))
-            || !same_pixels(images, page, theirs, &theirs.regions).await
-        {
-            return false;
+    if page.height == theirs.height
+        && theirs.regions.iter().all(|r| page.regions.contains(r))
+        && same_pixels(images, page, theirs, &theirs.regions).await
+    {
+        return Some(theirs.regions.clone());
+    }
+    let rows = moved_rows(images, theirs, page, std::time::Instant::now() + ALIGN_FOR).await?;
+    let mut pairs = Vec::new();
+    for r in &theirs.regions {
+        // Every row of the region kept by the base branch, all moved by the same offset
+        let mut offset = None;
+        for y in r.y..r.y.saturating_add(r.height) {
+            let to = (*rows.get(y as usize)?)?;
+            let dy = i64::from(to) - i64::from(y);
+            if *offset.get_or_insert(dy) != dy {
+                return None;
+            }
         }
+        let y = u32::try_from(i64::from(r.y) + offset?).ok()?;
+        let moved = Region { y, ..*r };
+        if !page.regions.contains(&moved) || pairs.iter().any(|(_, q)| *q == moved) {
+            return None;
+        }
+        pairs.push((*r, moved));
     }
-    true
+    if !same_moved(images, theirs, page, &pairs).await.into_iter().all(|same| same) {
+        return None;
+    }
+    Some(pairs.into_iter().map(|(_, q)| q).collect())
+}
+
+/// The queue build's regions `part` holds, when every region of every page it changed is one of them with the same old
+/// and new pixels: the part's change is in the queue build whole.
+async fn whole<'p>(images: &mut Images<'_>, ours: &[PageChange], part: &'p Part) -> Option<Found<'p>> {
+    if part.pages.is_empty() {
+        return None;
+    }
+    let mut held = Vec::new();
+    for theirs in &part.pages {
+        let page = ours.iter().find(|p| p.position == theirs.position)?;
+        held.push((theirs.position, held_on(images, page, theirs).await?));
+    }
+    Some(Found { part, held })
 }
 
 /// The parts the queue build's change is exactly the sum of, one per pull request, or `None`: each pull request with
@@ -96,15 +138,15 @@ async fn compose<'p>(images: &mut Images<'_>, ours: &[PageChange], parts: &'p [P
     for pr in prs {
         let mut found = None;
         for part in parts.iter().filter(|p| p.pr == pr) {
-            if whole(images, ours, part).await {
-                found = Some(part);
+            if let Some(f) = whole(images, ours, part).await {
+                found = Some(f);
                 break;
             }
         }
         used.push(found?);
     }
     let held = |page: &PageChange, r: &Region| {
-        used.iter().any(|p| p.pages.iter().any(|t| t.position == page.position && t.regions.contains(r)))
+        used.iter().any(|f| f.held.iter().any(|(position, regions)| *position == page.position && regions.contains(r)))
     };
     if !ours.iter().all(|page| page.regions.iter().all(|r| held(page, r))) {
         return None;
@@ -112,7 +154,7 @@ async fn compose<'p>(images: &mut Images<'_>, ours: &[PageChange], parts: &'p [P
     if used.iter().any(|a| used.iter().any(|b| clash(a, b))) {
         return None;
     }
-    Some(used)
+    Some(used.into_iter().map(|f| f.part).collect())
 }
 
 /// Mark the merge queue build's changed snapshots made only of its group's approved changes (`meta.composed_from`).

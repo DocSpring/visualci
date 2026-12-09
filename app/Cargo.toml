@@ -119,6 +119,8 @@ rusty-s3 = "0.12"
 globset = "0.4"
 schemars = "1"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres"] }
+# Aligning two versions of a page by their rows (`domain::matching::moved_rows`)
+similar.workspace = true
 tracing = "0.1"
 # Errors to Sentry when SENTRY_DSN is set: every failure Laravel logs at error level (lib.rs)
 sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic", "tracing", "reqwest", "rustls"] }
