@@ -52,7 +52,9 @@ def main():
             path, found = line.split(" ", 1)
             allowed[(path, found)] += 1
     present = collections.Counter()
-    for path in subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0"):
+    # Uncommitted files too (not ignored ones), so a run before the commit checks what the commit will have
+    listed = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    for path in subprocess.check_output(listed, text=True).split("\0"):
         if not path or SKIP.search(path) or not os.path.isfile(path):
             continue
         try:

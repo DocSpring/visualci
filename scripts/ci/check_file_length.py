@@ -9,7 +9,7 @@ the check fails until that's done, so whoever touches a shrunk file lowers its c
 two pull requests that shrink the same file can each pass alone, and the merge queue tests them together. Never raise
 a cap to make room.
 
-  scripts/ci/check_file_length.py [<file>...]   (no files: every tracked one)
+  scripts/ci/check_file_length.py [<file>...]   (no files: every file git tracks or would add)
 """
 
 import os
@@ -39,7 +39,10 @@ def main(args):
         if line:
             path, cap = line.rsplit(None, 1)
             caps[path] = int(cap)
-    tracked = subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")
+    tracked = subprocess.check_output(
+        # Uncommitted files too (not ignored ones), so a run before the commit checks what the commit will have
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], text=True
+    ).split("\0")
     paths = args or tracked
     failed, notices = [], []
     # Lowering a cap fails only for the files named (a commit's own); over every file it's a notice

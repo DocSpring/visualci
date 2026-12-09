@@ -26,7 +26,7 @@ It fails on two things:
 A phrase that's right where it is (a quote, the name of the thing) goes in scripts/ci/copy_exceptions.txt as
 `<path> <phrase> -- <why>`, the way suppressions.txt works.
 
-  scripts/ci/check_copy.py [<file>...]   (no files: every tracked file it reads)
+  scripts/ci/check_copy.py [<file>...]   (no files: every file git tracks or would add (uncommitted ones too), that it reads)
   scripts/ci/check_copy.py --list        (print every long passage, longest first)
 """
 
@@ -76,6 +76,13 @@ SQL = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE|WHERE|JOIN|RETURNING)\b")
 def read(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
+
+
+def listed():
+    """The files git tracks, and the uncommitted ones it would add (not ignored ones): a run before the commit checks
+    what the commit will have."""
+    out = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], text=True)
+    return [p for p in out.split("\0") if p]
 
 
 def words(text):
@@ -301,7 +308,7 @@ def main(args):
     os.chdir(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
     listing = "--list" in args
     args = [a for a in args if a != "--list"]
-    tracked = subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")
+    tracked = listed()
     paths = args or tracked
     allowed, caps = load_exceptions(), load_lengths()
     failed, everything, used, notices = [], [], set(), []

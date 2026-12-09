@@ -8,6 +8,8 @@
     "dev": "vite",
     "build": "node scripts/wasm.mjs && tsc -b && vite build && vite build --ssr --outDir dist-ssr && node scripts/prerender.mjs",
     "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "lint": "cd .. && oxlint --deny-warnings .",
     "test": "vitest run -u"
   },
   "dependencies": {
