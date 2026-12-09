@@ -1,0 +1,1 @@
+In a project's settings, each also accepted version and ignored change links to the page it was made on. Removing one, there or on an ignored page, shows a toast with Undo that puts it back as it was.

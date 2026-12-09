@@ -283,7 +283,7 @@ impl VisualCi {
         };
         need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
         need!(Self::may_review(&rc, &project, kind.action()));
-        if !domain::page_exceptions::remove(project.id, kind, args.id).await.map_err(internal)? {
+        if domain::page_exceptions::remove(project.id, kind, args.id).await.map_err(internal)?.is_none() {
             return Ok(tool_error(format!("no {} {} in this project", args.kind, args.id)));
         }
         Ok(structured(json!({ "removed": args.id, "kind": args.kind })))

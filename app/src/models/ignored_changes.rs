@@ -14,6 +14,9 @@ pub struct IgnoredChange {
     pub page_index: i32,
     /// The diff it was made from: its areas and image, for the project's settings and the build page.
     pub diff_id: Option<i64>,
+    /// The build and snapshot it was made on, for a link to that page (sc-11457); none on rows from before.
+    pub build_id: Option<i64>,
+    pub snapshot_id: Option<i64>,
     pub created_by: Option<i64>,
     /// The agent that ignored it, when one named itself.
     pub created_agent: Option<String>,

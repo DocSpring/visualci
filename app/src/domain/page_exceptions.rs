@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use laravel::db;
 use serde_json::{Value, json};
 
-use crate::models::{Blob, Diff, IgnoredChange, User, Variant};
+use crate::models::{Blob, Build, Diff, IgnoredChange, Snapshot, User, Variant};
 use crate::storage::BlobStore;
 
 /// The two kinds, as the actions name them.
@@ -61,7 +61,14 @@ pub async fn list(project_id: i64, store: Option<&BlobStore>) -> laravel::Result
     let names =
         names(variants.iter().filter_map(|v| v.created_by).chain(ignored.iter().filter_map(|i| i.created_by))).await?;
     let sources = sources(ignored.iter().filter_map(|i| i.diff_id)).await?;
+    let made_on =
+        made_on(variants.iter().filter_map(|v| v.snapshot_id).chain(ignored.iter().filter_map(|i| i.snapshot_id)))
+            .await?;
     let by = |id: Option<i64>| id.and_then(|id| names.get(&id).cloned());
+    // The build number and snapshot it was made on, while both are still there (sc-11457).
+    let on = |id: Option<i64>| {
+        id.and_then(|id| made_on.get(&id)).map(|(build, pid)| json!({"build": build, "snapshot": pid}))
+    };
     Ok(json!({
         "variants": variants.iter().map(|v| json!({
             "id": v.id,
@@ -69,6 +76,7 @@ pub async fn list(project_id: i64, store: Option<&BlobStore>) -> laravel::Result
             "platform": v.platform,
             "page": v.page_index + 1,
             "image_url": store.and_then(|s| s.download_url(&v.image).ok()),
+            "made_on": on(v.snapshot_id),
             "added_by": by(v.created_by),
             "added_at": super::gallery::rfc3339(v.created_at),
         })).collect::<Vec<_>>(),
@@ -83,11 +91,31 @@ pub async fn list(project_id: i64, store: Option<&BlobStore>) -> laravel::Result
             "image_url": source.filter(|s| s.stored).and_then(|s| store?.download_url(&s.image).ok()),
             "image_size": source.and_then(|s| s.size),
             "regions": source.map(|s| &s.regions),
+            "made_on": on(i.snapshot_id),
             "added_by": by(i.created_by),
             "added_at": super::gallery::rfc3339(i.created_at),
             })
         }).collect::<Vec<_>>(),
     }))
+}
+
+/// Each snapshot's build number and public id, by snapshot id: those still there (retention removes old builds).
+async fn made_on(ids: impl Iterator<Item = i64>) -> laravel::Result<HashMap<i64, (i32, String)>> {
+    let mut ids: Vec<i64> = ids.collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let snapshots = Snapshot::query().filter(Snapshot::id.is_in(ids)).get().await?;
+    let builds: HashMap<i64, i32> = Build::query()
+        .filter(Build::id.is_in(snapshots.iter().map(|s| s.build_id).collect::<Vec<_>>()))
+        .get()
+        .await?
+        .into_iter()
+        .map(|b| (b.id, b.number))
+        .collect();
+    Ok(snapshots.into_iter().filter_map(|s| builds.get(&s.build_id).map(|n| (s.id, (*n, s.pid.to_string())))).collect())
 }
 
 /// What an ignored change was made from: the page's image, whether it's still stored, its size when recorded, and
@@ -156,9 +184,42 @@ pub async fn ignored_by(
     })))
 }
 
-/// Remove one, so later builds compare that page as if its action never happened. False when the project has no
-/// such row (already removed, or another project's).
-pub async fn remove(project_id: i64, kind: Kind, id: i64) -> laravel::Result<bool> {
+/// How long after Remove its Undo still puts the row back.
+const UNDO_FOR: i64 = 24 * 60 * 60;
+
+/// Remove one, so later builds compare that page as if its action never happened. Returns the removed row sealed with
+/// the app's key, for [`restore`] (the toast's Undo); None when the project has no such row (already removed, or another
+/// project's).
+pub async fn remove(project_id: i64, kind: Kind, id: i64) -> laravel::Result<Option<String>> {
+    let row = match kind {
+        Kind::Variant => {
+            let Some(v) =
+                Variant::query().filter(Variant::id.eq(id) & Variant::project_id.eq(project_id)).first().await?
+            else {
+                return Ok(None);
+            };
+            json!({
+                "id": v.id, "name": v.name, "platform": v.platform, "page_index": v.page_index, "image": v.image,
+                "build_id": v.build_id, "snapshot_id": v.snapshot_id, "created_by": v.created_by,
+                "created_agent": v.created_agent, "created_at": super::gallery::rfc3339(v.created_at),
+            })
+        }
+        Kind::Ignore => {
+            let Some(i) = IgnoredChange::query()
+                .filter(IgnoredChange::id.eq(id) & IgnoredChange::project_id.eq(project_id))
+                .first()
+                .await?
+            else {
+                return Ok(None);
+            };
+            json!({
+                "id": i.id, "name": i.name, "platform": i.platform, "page_index": i.page_index,
+                "fingerprint": i.fingerprint, "diff_id": i.diff_id, "build_id": i.build_id,
+                "snapshot_id": i.snapshot_id, "created_by": i.created_by, "created_agent": i.created_agent,
+                "created_at": super::gallery::rfc3339(i.created_at),
+            })
+        }
+    };
     let removed = match kind {
         Kind::Variant => {
             db::query!("DELETE FROM variants WHERE id = {id} AND project_id = {project_id}").delete().await?
@@ -167,5 +228,70 @@ pub async fn remove(project_id: i64, kind: Kind, id: i64) -> laravel::Result<boo
             db::query!("DELETE FROM ignored_changes WHERE id = {id} AND project_id = {project_id}").delete().await?
         }
     };
-    Ok(removed > 0)
+    if removed == 0 {
+        return Ok(None);
+    }
+    let sealed = json!({
+        "project_id": project_id,
+        "kind": kind.action(),
+        "removed_at": laravel::now().timestamp().as_second(),
+        "row": row,
+    });
+    Ok(Some(laravel::crypt::encrypt_string(&sealed.to_string())?))
+}
+
+/// Undo a [`remove`]: put the row back as it was (its id, who added it and when), from the sealed copy Remove returned.
+/// `Ok(Err(message))` when the copy isn't one of this project's, is of the other kind, or is more than a day old.
+/// Putting back a row that's back already does nothing.
+pub async fn restore(project_id: i64, kind: Kind, sealed: &str) -> laravel::Result<Result<i64, String>> {
+    let refused = |m: &str| Ok(Err(m.to_string()));
+    let Ok(plain) = laravel::crypt::decrypt_string(sealed) else { return refused("this undo isn't valid") };
+    let Ok(copy) = serde_json::from_str::<Value>(&plain) else { return refused("this undo isn't valid") };
+    if copy["project_id"].as_i64() != Some(project_id) || copy["kind"].as_str() != Some(kind.action()) {
+        return refused("this undo is for something else");
+    }
+    if copy["removed_at"].as_i64().is_none_or(|at| laravel::now().timestamp().as_second() - at > UNDO_FOR) {
+        return refused("it was removed more than a day ago: take the page action again");
+    }
+    let r = &copy["row"];
+    let (Some(id), Some(name), Some(platform), Some(page_index), Some(created_at)) = (
+        r["id"].as_i64(),
+        r["name"].as_str(),
+        r["platform"].as_str(),
+        r["page_index"].as_i64().and_then(|p| i32::try_from(p).ok()),
+        r["created_at"].as_str(),
+    ) else {
+        return refused("this undo isn't valid");
+    };
+    let (build_id, snapshot_id, created_by) =
+        (r["build_id"].as_i64(), r["snapshot_id"].as_i64(), r["created_by"].as_i64());
+    let created_agent = r["created_agent"].as_str();
+    match kind {
+        Kind::Variant => {
+            let Some(image) = r["image"].as_str() else { return refused("this undo isn't valid") };
+            db::query!(
+                "INSERT INTO variants (id, project_id, name, platform, page_index, image, build_id, snapshot_id,
+                   created_by, created_agent, created_at, updated_at)
+                 VALUES ({id}, {project_id}, {name}, {platform}, {page_index}, {image}, {build_id}, {snapshot_id},
+                   {created_by}, {created_agent}, CAST({created_at} AS timestamptz), now())
+                 ON CONFLICT DO NOTHING"
+            )
+            .insert()
+            .await?;
+        }
+        Kind::Ignore => {
+            let Some(fingerprint) = r["fingerprint"].as_str() else { return refused("this undo isn't valid") };
+            let diff_id = r["diff_id"].as_i64();
+            db::query!(
+                "INSERT INTO ignored_changes (id, project_id, name, platform, fingerprint, page_index, diff_id,
+                   build_id, snapshot_id, created_by, created_agent, created_at, updated_at)
+                 VALUES ({id}, {project_id}, {name}, {platform}, {fingerprint}, {page_index}, {diff_id}, {build_id},
+                   {snapshot_id}, {created_by}, {created_agent}, CAST({created_at} AS timestamptz), now())
+                 ON CONFLICT DO NOTHING"
+            )
+            .insert()
+            .await?;
+        }
+    }
+    Ok(Ok(id))
 }

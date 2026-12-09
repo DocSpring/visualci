@@ -1,23 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { del, get } from '../api/client'
-import { PageExceptions } from '../components/PageExceptions'
+import type { ReactNode } from 'react'
+import { del, get, post } from '../api/client'
 import type { PageExceptions as Data } from '../api/pageExceptions'
+import { Toaster } from '../components/Toast'
 
-vi.mock('../api/client', async (actual) => ({ ...(await actual<object>()), get: vi.fn(), del: vi.fn() }))
+vi.mock('../api/client', async (actual) => ({ ...(await actual<object>()), get: vi.fn(), del: vi.fn(), post: vi.fn() }))
+// A row's name links to the page it was made on: the link's address is what's checked here.
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ params, children, className }: { params: Record<string, string | number>; children: ReactNode; className?: string }) => (
+    <a className={className} href={`/${params.org}/${params.project}/builds/${params.number}/snapshots/${params.id}`}>
+      {children}
+    </a>
+  ),
+}))
+const { PageExceptions } = await import('../components/PageExceptions')
 const mockGet = vi.mocked(get)
 const mockDel = vi.mocked(del)
+const mockPost = vi.mocked(post)
 
 const BASE = '/api/ui/orgs/acme/projects/web/page-exceptions'
 const data: Data = {
   variants: [
-    { id: 4, name: 'web/home', platform: 'chrome-linux', page: 1, image_url: 'https://blobs.test/v.png', added_by: 'Ada',
-      added_at: '2026-12-08T09:00:00Z' },
+    { id: 4, name: 'web/home', platform: 'chrome-linux', page: 1, image_url: 'https://blobs.test/v.png',
+      made_on: { build: 42, snapshot: 'snap-1' }, added_by: 'Ada', added_at: '2026-12-08T09:00:00Z' },
   ],
   ignored: [
     { id: 7, name: 'receipt.pdf', platform: '', page: 2, fingerprint: 'f1', image_url: 'https://blobs.test/r.png',
-      image_size: [800, 1000], regions: [{ x: 600, y: 40, width: 120, height: 20 }], added_by: null,
+      image_size: [800, 1000], regions: [{ x: 600, y: 40, width: 120, height: 20 }], made_on: null, added_by: null,
       added_at: '2026-12-08T10:00:00Z' },
   ],
 }
@@ -27,6 +38,7 @@ function view(canRemove = true) {
   return render(
     <QueryClientProvider client={client}>
       <PageExceptions org="acme" project="web" canRemove={canRemove} />
+      <Toaster />
     </QueryClientProvider>,
   )
 }
@@ -41,12 +53,14 @@ describe('the page exceptions list', () => {
     showModal.mockReset()
     mockGet.mockReset()
     mockDel.mockReset()
+    mockPost.mockReset()
   })
   afterEach(cleanup)
 
   it('lists each kind under its own heading, and Remove undoes one', async () => {
     mockGet.mockResolvedValue(data)
-    mockDel.mockResolvedValue({ removed: 7 })
+    mockDel.mockResolvedValue({ removed: 7, undo: 'sealed-7' })
+    mockPost.mockResolvedValue({ restored: 7 })
     view()
     const accepted = (await screen.findByRole('heading', { name: /Also accepted versions/ })).closest('section')!
     const ignored = screen.getByRole('heading', { name: /Ignored changes/ }).closest('section')!
@@ -69,8 +83,17 @@ describe('the page exceptions list', () => {
     expect(screen.getByRole('button', { name: 'About also accepted versions' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'About ignored changes' })).toBeTruthy()
     expect(screen.queryByText(/Remove one to review/)).toBeNull()
+    // A row made since its build was recorded links to that page; one from before is plain text (sc-11457).
+    expect(within(accepted as HTMLElement).getByRole('link', { name: 'web/home' }).getAttribute('href')).toBe(
+      '/acme/web/builds/42/snapshots/snap-1',
+    )
+    expect(within(ignored as HTMLElement).queryByRole('link')).toBeNull()
+    // Remove, then the toast's Undo puts it back.
     fireEvent.click(within(ignored as HTMLElement).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(mockDel).toHaveBeenCalledWith(`${BASE}/ignore/7`))
+    expect((await screen.findByRole('status')).textContent).toContain('Removed. Later builds review changes here again.')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(mockPost).toHaveBeenCalledWith(`${BASE}/ignore/restore`, { undo: 'sealed-7' }))
   })
 
   it("shows nothing when there's nothing to undo", async () => {

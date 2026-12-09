@@ -1,9 +1,10 @@
 import { FileTextIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import type { Region } from '../api/types'
-import { usePageExceptions, useRemovePageException, type PageExceptionKind } from '../api/pageExceptions'
+import { Link } from '@tanstack/react-router'
+import { usePageExceptions, type PageExceptionKind } from '../api/pageExceptions'
 import { Ago, Button, Help } from './ui'
-import { toastFailed } from './Toast'
+import { useRemoveWithUndo } from './removeWithUndo'
 import { PagePreview } from './PagePreview'
 import './page-exceptions.css'
 
@@ -15,6 +16,8 @@ type Row = {
   image: string | null
   /** An ignored change's areas on its image, boxed in the thumbnail. */
   areas?: { size: [number, number]; regions: Region[] }
+  /** The page it was made on, linked from its name (sc-11457). */
+  madeOn: { build: number; snapshot: string } | null
   by: string | null
   at: string
 }
@@ -27,9 +30,9 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
   const q = usePageExceptions(org, project)
   if (!q.data) return null
   const variants: Row[] = q.data.variants.map((v) => ({ id: v.id, name: v.name, platform: v.platform, page: v.page,
-    image: v.image_url, by: v.added_by, at: v.added_at }))
+    image: v.image_url, madeOn: v.made_on, by: v.added_by, at: v.added_at }))
   const ignored: Row[] = q.data.ignored.map((i) => ({ id: i.id, name: i.name, platform: i.platform, page: i.page,
-    image: i.image_url, by: i.added_by, at: i.added_at,
+    image: i.image_url, madeOn: i.made_on, by: i.added_by, at: i.added_at,
     areas: i.image_size && i.regions?.length ? { size: i.image_size, regions: i.regions } : undefined }))
   const props = { org, project, canRemove }
   return (
@@ -64,7 +67,7 @@ function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
   help: ReactNode
   rows: Row[]
 }) {
-  const remove = useRemovePageException(org, project)
+  const { run, remove } = useRemoveWithUndo(org, project)
   if (rows.length === 0) return null
   const id = `page-exceptions-${kind}`
   const busy = (r: Row) => remove.isPending && remove.variables?.id === r.id
@@ -104,7 +107,17 @@ function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
                         </span>
                       ))}
                     <span className="page-exception-label">
-                      <span className="mono">{r.name}</span>
+                      {r.madeOn ? (
+                        <Link
+                          to="/$org/$project/builds/$number/snapshots/$id"
+                          params={{ org, project, number: r.madeOn.build, id: r.madeOn.snapshot }}
+                          className="mono"
+                        >
+                          {r.name}
+                        </Link>
+                      ) : (
+                        <span className="mono">{r.name}</span>
+                      )}
                       {r.page !== null && r.page > 1 && <span className="muted">page {r.page}</span>}
                       {r.platform && <span className="muted">{r.platform}</span>}
                     </span>
@@ -119,7 +132,7 @@ function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
                     <Button
                       size="sm"
                       loading={busy(r)}
-                      onClick={() => remove.mutate({ kind, id: r.id }, { onError: toastFailed })}
+                      onClick={() => run(kind, r.id)}
                     >
                       Remove
                     </Button>

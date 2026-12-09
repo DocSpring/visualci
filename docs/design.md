@@ -372,7 +372,10 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   Right after either action, the toast's Undo (`DELETE` on the same page-action path, `domain::page_undo`) removes what
   it added and puts the page back to changed.
   Both are listed on the project's settings tab, where a member removes one to undo it (`list_page_exceptions`,
-  `remove_page_exception` over MCP; sc-11441).
+  `remove_page_exception` over MCP; sc-11441). Each row keeps the build and snapshot it was made on (`build_id`,
+  `snapshot_id`; none on older rows), and its name links there. Remove returns the row sealed with the app's key
+  (`laravel::crypt`), and the toast's Undo posts it back to `…/page-exceptions/{kind}/restore`, which re-inserts it as
+  it was (id, author, date) within a day, with Remove's permission (sc-11457).
 - GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a
   repository with several suites (one project per repository) gets one check each (`pending` while there are unreviewed changes, `success` once approved,
   `failure` if rejected).

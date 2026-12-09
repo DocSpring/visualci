@@ -367,6 +367,8 @@ pub async fn page_action(
                 platform: snapshot.platform.as_str(),
                 page_index: page.head_index.unwrap_or(0),
                 image: image,
+                build_id: Some(build.id),
+                snapshot_id: Some(snapshot.id),
                 created_by: user_id,
                 created_agent: agent,
             })
@@ -385,6 +387,8 @@ pub async fn page_action(
                 fingerprint: fingerprint,
                 page_index: page.head_index.unwrap_or(0),
                 diff_id: Some(diff_id),
+                build_id: Some(build.id),
+                snapshot_id: Some(snapshot.id),
                 created_by: user_id,
                 created_agent: agent,
             })
