@@ -915,8 +915,8 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # Not after `app` (11 minutes of tests under coverage): the images need only the release binaries, so they build beside
-  # the tests and every run (pull requests and the merge queue too) ends about 2.5 minutes sooner. deploy needs `app`.
+  # Not after `app`, whose tests under coverage take longest: the images use only the release binaries, so they build
+  # beside the tests and the run ends sooner. deploy needs `app` itself.
   images:
     needs: [lint, test, clients, release-bins]
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
