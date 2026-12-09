@@ -47,6 +47,8 @@ describe('the page exceptions list', () => {
     const firstCells = (s: Element) => Array.from(s.querySelectorAll('tbody tr')).map((r) => r.querySelector('td')?.textContent)
     expect(firstCells(accepted)).toEqual(['web/homechrome-linux'])
     expect(firstCells(ignored)).toEqual(['receipt.pdf'])
+    // An ignored change without a kept page still gets its file icon (#555).
+    expect(ignored.querySelector('span.page-exception-thumb svg')).not.toBeNull()
     // Each list explains itself in its heading's (?), not a paragraph under it.
     expect(screen.getByRole('button', { name: 'About also accepted versions' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'About ignored changes' })).toBeTruthy()

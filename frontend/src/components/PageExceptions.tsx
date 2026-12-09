@@ -60,7 +60,8 @@ function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
   if (rows.length === 0) return null
   const id = `page-exceptions-${kind}`
   const busy = (r: Row) => remove.isPending && remove.variables?.id === r.id
-  const withImages = rows.some((r) => r.image)
+  // An ignored change always has a thumbnail: its page, or the file icon when the page isn't kept (#555).
+  const withImages = kind === 'ignore' || rows.some((r) => r.image)
   return (
     <section className="page-exceptions" aria-labelledby={id}>
       <div className="section-head">
