@@ -13,8 +13,10 @@ use visualci_core::snapshot_text::Format;
 
 pub const DEFAULT_API_URL: &str = "https://api.visualci.com";
 const BATCH: usize = 500;
-/// At most this many uploads to storage at once: more makes the store refuse writes (429) sooner.
-const UPLOADS: usize = 8;
+/// At most this many uploads to storage at once. Each PUT waits about a second however small the file (from a US
+/// runner, 9 Dec 2026, sc-11751), so 100 new files took 14 s eight at once and 4.5 s 32 at once, with no write refused:
+/// the 429s that once capped this came from identical files written together, now uploaded once (sc-9174).
+const UPLOADS: usize = 32;
 /// A batch needing more new files than this sends them as one bundle (sc-8868): one PUT instead of hundreds.
 const BUNDLE_MIN_FILES: usize = 200;
 /// A batch whose new files come to more than this uploads them one by one, as a bundle is built in memory.
