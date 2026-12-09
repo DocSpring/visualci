@@ -138,4 +138,4 @@ if ((${#failed[@]})); then
   echo "::error::renderer fixtures failed: ${joined%, } (each one's lines above say why)"
   exit 1
 fi
-echo "renderer fixtures: all ${#listed[@]} ok"
+echo "renderer fixtures: all ${#listed[@]} fixtures and the --layout check ok"
