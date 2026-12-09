@@ -1,6 +1,6 @@
 //! Linking a project to its repository: only a maintainer of it may, VisualCI must reach it (the GitHub App
-//! installed, the GitLab bot a Developer), a repository belongs to one organization (moving it tells the other one),
-//! and an empty URL unlinks.
+//! installed, the GitLab bot a Developer), a repository has one project (moving it from another organization tells
+//! that one), and an empty URL unlinks.
 
 use app::forge::link::link_repository;
 use app::models::{Project, User};
@@ -281,6 +281,42 @@ async fn a_repository_belongs_to_one_organization(_app: Application) -> laravel:
         Some(1),
         "the other organization's admins hear about it (it has none here, so the outbox has one)"
     );
+    Ok(())
+}
+
+/// A repository has one project, in its organization too: a second project linking it is refused, naming the first
+/// (its suites are named builds there, since two projects would post the same check names on each commit). The index
+/// behind it refuses two live projects on one repository even when two requests pass the check at once; a deleted
+/// project's link doesn't count.
+#[laravel::test(app = forges)]
+async fn a_repository_has_one_project(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let org = app::models::Organization::find_or_fail(web.organization_id).await?;
+    let docs = fixtures::project(&org, "docs").await?;
+    let _github = github("admin");
+    let web = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+
+    let e = link_repository(docs.clone(), &ada, "https://github.com/acme/web", None, false).await.unwrap_err();
+    let refused = "This repository is already linked to the project acme/web. Unlink it there first, or send these \
+                   snapshots to that project as a named build.";
+    assert!(e.to_string().contains(refused), "{e}");
+    let e = link_repository(docs.clone(), &ada, "https://github.com/acme/web", None, true).await.unwrap_err();
+    assert!(e.to_string().contains("already linked to the project acme/web"), "moving is for other organizations: {e}");
+    let relinked = link_repository(web.clone(), &ada, "https://github.com/acme/web", None, false).await?;
+    assert_eq!(relinked.repository_id.as_deref(), Some("42"), "linking the same project again is fine");
+
+    let docs_id = docs.id;
+    let raced = db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', repository_id = '42' \
+         WHERE id = {docs_id}"
+    )
+    .update()
+    .await;
+    assert!(raced.is_err_and(|e| app::domain::projects::is_unique_violation(&e)), "the index refuses a second link");
+    let web_id = web.id;
+    db::query!("UPDATE projects SET deleted_at = now() WHERE id = {web_id}").update().await?;
+    let docs = link_repository(docs, &ada, "https://github.com/acme/web", None, false).await?;
+    assert_eq!(docs.repository_id.as_deref(), Some("42"), "a deleted project's link doesn't hold the repository");
     Ok(())
 }
 

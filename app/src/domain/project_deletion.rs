@@ -107,7 +107,7 @@ pub async fn delete(project: &Project, by: &User) -> laravel::Result<()> {
 
 /// Restore a deleted project that hasn't been purged: the newest deleted one with this slug in the organization.
 /// Refused, saying why, when there's none, when its restore window is over (its purge may be running), when a live
-/// project has the slug now, or when another organization's project links its repository now. A link through a GitHub
+/// project has the slug now, or when another project links its repository now. A link through a GitHub
 /// installation that was removed or suspended while it was deleted (whose webhook skipped it) is cleared, as that
 /// webhook would have cleared it.
 ///
@@ -137,8 +137,7 @@ pub async fn restore(organization_id: i64, slug: &str) -> laravel::Result<Result
     }
     if let Some(other) = linked_now(&project).await? {
         return Ok(Err(format!(
-            "its repository is linked to {other} now, and a repository belongs to one organization: unlink it there \
-             first"
+            "its repository is linked to {other} now, and a repository has one project: unlink it there first"
         )));
     }
     let (id, days) = (project.id, PURGE_AFTER_DAYS);
@@ -152,9 +151,12 @@ pub async fn restore(organization_id: i64, slug: &str) -> laravel::Result<Result
     match restored {
         Ok(Some(_)) => {}
         Ok(None) => return Ok(Err(format!("{slug} was purged, restored or past its restore window meanwhile"))),
-        // A project took the slug between the check and the update.
+        // A project took the slug, or linked the repository, between the checks and the update.
         Err(e) if super::projects::is_unique_violation(&e) => {
-            return Ok(Err(format!("a project made since it was deleted has the slug {slug}")));
+            return Ok(Err(match linked_now(&project).await? {
+                Some(other) => format!("its repository is linked to {other} now, and a repository has one project"),
+                None => format!("a project made since it was deleted has the slug {slug}"),
+            }));
         }
         Err(e) => return Err(e),
     }
@@ -169,17 +171,17 @@ pub async fn restore(organization_id: i64, slug: &str) -> laravel::Result<Result
     Project::find_or_fail(id).await.map(Ok)
 }
 
-/// The live project (`org/project`) in another organization that links the deleted project's repository now, if one
-/// does: a repository belongs to one organization (`forge::link`), though several of its projects may link it.
+/// The live project (`org/project`) that links the deleted project's repository now, if one does: a repository has one
+/// project (`forge::link`, and the `projects_repository_id_live` index).
 async fn linked_now(project: &Project) -> laravel::Result<Option<String>> {
     let (Some(forge), Some(url)) = (project.forge.clone(), project.repository_url.as_deref().map(str::to_lowercase))
     else {
         return Ok(None);
     };
-    let (repo_id, organization_id) = (project.repository_id.clone(), project.organization_id);
+    let (repo_id, id) = (project.repository_id.clone(), project.id);
     db::query!(
         "SELECT o.slug || '/' || p.slug FROM projects p JOIN organizations o ON o.id = p.organization_id \
-         WHERE p.deleted_at IS NULL AND p.forge = {forge} AND p.organization_id <> {organization_id} \
+         WHERE p.deleted_at IS NULL AND p.forge = {forge} AND p.id <> {id} \
            AND ((p.repository_id IS NOT NULL AND p.repository_id = {repo_id}) OR lower(p.repository_url) = {url}) \
          ORDER BY p.id LIMIT 1"
     )

@@ -333,6 +333,34 @@ async fn a_restore_clears_a_link_through_an_installation_removed_meanwhile(app: 
     Ok(())
 }
 
+/// A deleted project whose repository another project of its organization links now isn't restored beside it: a
+/// repository has one project.
+#[laravel::test]
+async fn a_restore_waits_while_another_project_links_its_repository(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let id = w.project.id;
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', repository_id = '4242' \
+         WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    delete_as(&app, &w.admin, &path(&w), "web").await.assert_ok();
+    let site = fixtures::project(&w.org, "site").await?;
+    let site_id = site.id;
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', repository_id = '4242' \
+         WHERE id = {site_id}"
+    )
+    .update()
+    .await?;
+
+    let refused = project_deletion::restore(w.org.id, "web").await?.expect_err("refused");
+    let expected = format!("its repository is linked to {}/site now, and a repository has one project", w.org.slug);
+    assert!(refused.starts_with(&expected), "{refused}");
+    Ok(())
+}
+
 #[laravel::test]
 async fn a_group_naming_a_newer_build_in_another_batch_still_purges(app: Application) -> laravel::Result<()> {
     let w = world().await?;
