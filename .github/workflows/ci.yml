@@ -19,8 +19,8 @@ permissions:
 
 # Every commit on main runs to the end, each in a group of its own: with one group for main, a run waiting behind the
 # running one was cancelled by the next push, so 1982698, 18e03b1, 4af8c6f and 35f2e85 (9 Dec 2026) never made the
-# VisualCI builds later pull requests compare with. Deploys stay in order: `site` deploys only main's newest commit,
-# and `deploy` only one that comes after production's. A branch's newer push still cancels its older run.
+# VisualCI builds later pull requests compare with. Deploys stay in order: `site` and `deploy` each deploy only a
+# commit that comes after the one live, and Release CLI releases nothing from a commit behind the newest release. A branch's newer push still cancels its older run.
 concurrency:
   group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -877,6 +877,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # The history, for the forward-only check below
+          fetch-depth: 0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: dist-site
@@ -895,11 +897,13 @@ jobs:
             echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID isn't set: visualci.com wasn't deployed."
             exit 0
           fi
-          # Main's runs overlap (one group per commit): an older one must not deploy over a newer commit's site.
-          tip=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
-          if [ "$tip" != "$GITHUB_SHA" ]; then
-            echo "::notice::Not deployed: main is at $tip now, and its run deploys the site"; exit 0
+          # Main's runs overlap (one group per commit): the site only moves forward, like the app (`deploy`). The
+          # deployed commit is served as /site-commit.txt; anything else there (none yet) lets this one deploy.
+          deployed=$(curl -fsS --max-time 20 https://visualci.com/site-commit.txt || true)
+          if grep -Eqx '[0-9a-f]{40}' <<<"$deployed" && ! git merge-base --is-ancestor "$deployed" "$GITHUB_SHA"; then
+            echo "::notice::Not deployed: the site runs $deployed, which this commit doesn't come after"; exit 0
           fi
+          printf '%s\n' "$GITHUB_SHA" > ../dist-site/site-commit.txt
           npx --yes wrangler@4.168.0 deploy
 
   # The app's and the renderer's release binaries, built with the compile cache in the rust image the Dockerfiles use
