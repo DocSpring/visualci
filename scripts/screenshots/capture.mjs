@@ -297,9 +297,24 @@ async function main() {
       }),
     )
   }
-  async function take({ name, target, signedIn, variant, scale, shot }) {
+  // A shot that fails names itself, its path and the requests still loading (a page that never goes network-idle
+  // fails settle's wait with only Playwright's timeout, which names none of them)
+  async function take(job) {
+    const loading = new Set()
+    const where = { path: null }
+    try {
+      await shoot(job, loading, where)
+    } catch (e) {
+      const still = loading.size ? `; still loading: ${[...loading].join(', ')}` : ''
+      const at = where.path ? ` at ${where.path}` : ''
+      throw new Error(`${job.name} (${job.variant}${job.scale === 2 ? ' 2x' : ''})${at}: ${e.message}${still}`, { cause: e })
+    }
+  }
+  async function shoot({ name, target, signedIn, variant, scale, shot }, loading, where) {
     const ctx = await context(variant, signedIn, scale)
     const page = await ctx.newPage()
+    page.on('request', (r) => loading.add(r.url()))
+    for (const done of ['requestfinished', 'requestfailed']) page.on(done, (r) => loading.delete(r.url()))
     const api = async (path) => {
       const res = await ctx.request.get(path)
       if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()}`)
@@ -307,6 +322,7 @@ async function main() {
     }
     if (name === 'checks/screenshots-page') own = await (ownDrawn ??= ownGallery(opts.out))
     const path = typeof target === 'function' ? await target(api) : target
+    where.path = path
     // A held read is never answered, so the page stays as it is while it loads
     if (shot.hold) {
       await page.route(
