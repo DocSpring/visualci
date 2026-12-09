@@ -61,6 +61,18 @@ pub fn key(name: &str) -> Option<String> {
     valid.then(|| format!("assets/{name}"))
 }
 
+/// Whether a name is shaped like one of a build's files, `<name>-<hash>.<ext>` (`Landing-CTUOUXBp.js`): only those are
+/// looked for in the store and counted as missing. A crawler that pulls template text out of the scripts and asks for
+/// `/assets/{forge.pr_url}` or `/assets/signIn` gets a 404 and trips no alert (GPTBot, 9 Dec 2026: 18 such 404s in
+/// ten seconds fired `VisualCIAssetsMissing` with nothing missing).
+#[must_use]
+pub fn hashed(name: &str) -> bool {
+    let Some((base, ext)) = name.rsplit_once('.') else { return false };
+    key(name).is_some()
+        && !ext.is_empty()
+        && base.split_once('-').is_some_and(|(stem, hash)| !stem.is_empty() && hash.len() >= 8)
+}
+
 /// The content type for an asset's name, by its extension.
 #[must_use]
 pub fn content_type(name: &str) -> &'static str {
@@ -180,7 +192,7 @@ pub async fn missing_from_store(store: &BlobStore, html: &str) -> laravel::Resul
 /// # Errors
 /// A 404 when the store doesn't have it either; a 503 when the store can't be reached.
 pub async fn from_store(name: &str) -> laravel::Result<laravel::http::Response> {
-    let found = match key(name).filter(|_| !missed_lately(name)) {
+    let found = match key(name).filter(|_| hashed(name) && !missed_lately(name)) {
         Some(key) => BlobStore::current().await?.get_object(&key).await.map_err(|e| {
             tracing::warn!(error = %e, name, "couldn't read an asset from the store");
             laravel::abort(503)
@@ -188,8 +200,11 @@ pub async fn from_store(name: &str) -> laravel::Result<laravel::http::Response> 
         None => None,
     };
     let Some(bytes) = found else {
+        if !hashed(name) {
+            return Err(laravel::abort(404));
+        }
         MISSING.fetch_add(1, Ordering::Relaxed);
-        if key(name).is_some() && !missed_lately(name) {
+        if !missed_lately(name) {
             tracing::warn!(name, "an asset neither this pod nor the store has");
             remember_miss(name);
         }
