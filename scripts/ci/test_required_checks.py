@@ -13,9 +13,11 @@ spec.loader.exec_module(check)
 WORKFLOW = """name: CI
 on:
   pull_request:
-jobs:
+jobs: # every job
   lint:
     runs-on: ubuntu-latest
+# a comment between jobs
+
   action-os:
     if: github.actor != 'dependabot[bot]'
     strategy:
@@ -68,6 +70,16 @@ class RequiredChecks(unittest.TestCase):
         base = WORKFLOW.replace("  matrices:\n    needs: [action-os, action-install]\n    if: always()\n", "")
         self.assertEqual(check.problems(WORKFLOW, rules("lint", "visual"), base), [])
         self.assertNotEqual(check.problems(WORKFLOW, rules("lint", "visual")), [])
+
+    def test_a_job_that_also_runs_on_pull_requests_isnt_main_only(self):
+        workflow = WORKFLOW.replace(
+            "if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'",
+            "if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'",
+        )
+        self.assertIn("deploy runs on pull requests", check.problems(workflow, rules("lint", "matrices", "visual"))[0])
+
+    def test_nothing_read_fails(self):
+        self.assertEqual(len(check.problems("name: CI\n", rules("lint"))), 1)
 
 
 if __name__ == "__main__":

@@ -28,10 +28,18 @@ GATE = "matrices"
 MAIN_ONLY = re.compile(r"github\.ref == 'refs/heads/main'")
 
 
+def main_only(condition):
+    """Whether a job's `if` keeps it to main: it names main's ref, and allows nothing else (no `||`)."""
+    return bool(MAIN_ONLY.search(condition)) and "||" not in condition
+
+
 def jobs(text):
     """Each job of a workflow: {name: {"if": str, "matrix": bool, "needs": [str]}}, read without a YAML library."""
     out, current, in_jobs, needs_list = {}, None, False, False
     for line in text.splitlines():
+        if line.lstrip().startswith("#") or not line.strip():
+            continue
+        line = re.sub(r"\s+#.*$", "", line)
         if re.match(r"^\S", line):
             in_jobs, current = line.rstrip() == "jobs:", None
             continue
@@ -78,8 +86,12 @@ def problems(workflow, rules, base_workflow=None):
     all_jobs = jobs(workflow)
     on_main = set(jobs(base_workflow)) if base_workflow is not None else set(all_jobs)
     have = required(rules)
-    pr_jobs = {n: j for n, j in all_jobs.items() if not MAIN_ONLY.search(j["if"])}
+    if not all_jobs:
+        return [f"no jobs read from {WORKFLOW}: the check can't tell what's required"]
+    pr_jobs = {n: j for n, j in all_jobs.items() if not main_only(j["if"])}
     out = []
+    if GATE not in pr_jobs:
+        out.append(f"no `{GATE}` job: the matrix jobs' checks can't be required by name")
     gate = pr_jobs.get(GATE)
     for name, job in sorted(pr_jobs.items()):
         if job["matrix"]:
@@ -103,13 +115,16 @@ def main():
     base_workflow = None
     if args.base:
         shown = subprocess.run(["git", "show", f"{args.base}:{WORKFLOW}"], capture_output=True, text=True)
-        base_workflow = shown.stdout if shown.returncode == 0 else ""
+        if shown.returncode != 0:
+            print(f"couldn't read {WORKFLOW} at {args.base}: {shown.stderr.strip()}", file=sys.stderr)
+            return 1
+        base_workflow = shown.stdout
     if args.rules_file:
         with open(args.rules_file) as f:
             rules = json.load(f)
     else:
         fetched = subprocess.run(
-            ["gh", "api", "repos/DocSpring/visualci/rules/branches/main"], capture_output=True, text=True
+            ["gh", "api", "repos/DocSpring/visualci/rules/branches/main?per_page=100"], capture_output=True, text=True
         )
         if fetched.returncode != 0:
             print(f"couldn't read main's rules: {fetched.stderr.strip()}", file=sys.stderr)
