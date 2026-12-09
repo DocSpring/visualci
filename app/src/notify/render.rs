@@ -96,6 +96,13 @@ pub enum Kind {
         name: String,
         project: Option<String>,
     },
+    /// An admin changed where the organization's billing emails go. To its admins and to the old and new addresses, so
+    /// a stolen admin token can't move invoices quietly. `None` is the admins.
+    BillingEmailChanged {
+        from: Option<String>,
+        to: Option<String>,
+        by: String,
+    },
     /// To the team (`VISUALCI_TEAM_EMAIL`): someone signed up. Plain text; replying reaches them.
     NewSignup {
         subject: String,
@@ -126,6 +133,7 @@ impl Kind {
             Self::ApprovalChanged { .. } => "approval_changed",
             Self::DeviceSignIn { .. } => "device_sign_in",
             Self::TokenCreated { .. } => "token_created",
+            Self::BillingEmailChanged { .. } => "billing_email_changed",
             Self::NewSignup { .. } => "new_signup",
         }
     }
@@ -489,6 +497,17 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
                 None => ("Account".into(), format!("{}/account", about.app_url)),
             },
         ),
+        Kind::BillingEmailChanged { from, to, by } => {
+            let place = |e: &Option<String>| e.clone().unwrap_or_else(|| "its admins".into());
+            (
+                format!("{org}'s billing email changed"),
+                vec![
+                    format!("{by} changed where {org}'s VisualCI billing emails and receipts go: from {} to {}.", place(from), place(to)),
+                    "If you didn't expect this, change it back on the organization's settings page and check who its admins are.".to_string(),
+                ],
+                ("Settings".into(), format!("{}/{}/settings", about.app_url, about.org_slug)),
+            )
+        }
     };
     let button = (button.0.as_str(), button.1.as_str());
     Rendered { text: text(&paragraphs, button, footer), html: html(&paragraphs, button, footer), subject }
@@ -596,5 +615,10 @@ pub fn samples() -> Vec<(&'static str, Kind)> {
         }),
         ("Personal token created", Kind::TokenCreated { name: "Claude Code".into(), project: None }),
         ("Project token created", Kind::TokenCreated { name: "GitHub Actions".into(), project: Some("web".into()) }),
+        ("Billing email changed", Kind::BillingEmailChanged {
+            from: None,
+            to: Some("billing@acme.com".into()),
+            by: "Grace Hopper".into(),
+        }),
     ]
 }

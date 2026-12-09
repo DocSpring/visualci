@@ -234,7 +234,11 @@ pub async fn update_billing_email(
         Some(_) => return Err(laravel::abort_with(403, "only admins can change the billing email")),
         None => return Err(laravel::abort(404)),
     }
-    let change = super::orgs::Change { billing_email: Some(p.billing_email.unwrap_or_default()), ..Default::default() };
+    let change = super::orgs::Change {
+        billing_email: Some(p.billing_email.unwrap_or_default()),
+        changed_by: Some(user.name.clone()),
+        ..Default::default()
+    };
     let org = super::orgs::change(org_id, change).await?;
     Ok(Json(json!({ "billing_email": org.billing_email })))
 }

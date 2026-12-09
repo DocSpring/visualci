@@ -31,7 +31,7 @@ pub struct UpdateOrgArgs {
 impl UpdateOrgArgs {
     /// What the arguments change ([`crate::auth::orgs::change`]).
     #[must_use]
-    pub fn change(self) -> crate::auth::orgs::Change {
+    pub fn change(self, by: &str) -> crate::auth::orgs::Change {
         crate::auth::orgs::Change {
             name: self.name,
             slug: self.slug,
@@ -39,6 +39,7 @@ impl UpdateOrgArgs {
             project_default_diff_options: self.project_default_diff_options,
             project_comment_when_unchanged: self.project_comment_when_unchanged,
             billing_email: self.billing_email,
+            changed_by: Some(by.to_string()),
         }
     }
 }

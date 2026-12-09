@@ -115,6 +115,7 @@ async fn update_org(
         project_default_diff_options: body.project_default_diff_options,
         project_comment_when_unchanged: body.project_comment_when_unchanged,
         billing_email: body.billing_email,
+        changed_by: principal.user().map(|u| u.name.clone()),
     };
     let org = crate::auth::orgs::change(org.id, change).await.map_err(ApiError::refused)?;
     answer(&org, &role, &principal).await

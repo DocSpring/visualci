@@ -102,11 +102,12 @@ impl VisualCi {
         let Some(principal @ Principal::User { .. }) = principal_of(&rc) else {
             return Ok(tool_error("changing an organization needs a personal access token, not a project token"));
         };
+        let by = principal.user().map(|u| u.name.clone()).unwrap_or_default();
         let (org, role) = need!(Self::org(&rc, &args.org));
         if let Err(e) = crate::auth::orgs::need_admin(Role::parse(&role).unwrap_or(Role::Read)) {
             return Ok(tool_error(refusal(e)?));
         }
-        let org = match crate::auth::orgs::change(org.id, args.change()).await {
+        let org = match crate::auth::orgs::change(org.id, args.change(&by)).await {
             Ok(org) => org,
             Err(e) => return Ok(tool_error(refusal(e)?)),
         };

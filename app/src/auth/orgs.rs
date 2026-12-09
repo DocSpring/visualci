@@ -324,6 +324,8 @@ pub struct Change {
     pub project_comment_when_unchanged: Option<bool>,
     /// Where billing emails go instead of the admins; empty sends them to the admins again ([`billing_email`]).
     pub billing_email: Option<String>,
+    /// Who changes it, named in the email a billing email change sends.
+    pub changed_by: Option<String>,
 }
 
 /// A billing email as it's stored: lowercased, and `None` for an empty one (billing emails go to the admins). 422 for
@@ -379,6 +381,10 @@ pub async fn change(org_id: i64, p: Change) -> laravel::Result<Organization> {
     let (threshold, comment) = (p.project_threshold, p.project_comment_when_unchanged);
     let reset = p.project_default_diff_options == Some(true);
     let (set_billing, billing) = (billing.is_some(), billing.flatten());
+    let before: Option<String> = db::query!("SELECT billing_email FROM organizations WHERE id = {org_id}")
+        .scalar::<Option<String>>()
+        .await?
+        .flatten();
     db::query!(
         "UPDATE organizations SET name = COALESCE({name}, name), \
            billing_email = CASE WHEN {set_billing} THEN {billing} ELSE billing_email END, \
@@ -389,7 +395,27 @@ pub async fn change(org_id: i64, p: Change) -> laravel::Result<Organization> {
     )
     .update()
     .await?;
+    if set_billing && before != billing {
+        billing_email_changed(org_id, before, billing, p.changed_by.unwrap_or_else(|| "An admin".into())).await?;
+    }
     Organization::find_or_fail(org_id).await
+}
+
+/// Tell the admins and the old and new billing addresses that billing emails moved (once per address).
+async fn billing_email_changed(
+    org_id: i64,
+    from: Option<String>,
+    to: Option<String>,
+    by: String,
+) -> laravel::Result<()> {
+    use crate::notify::outbox::{To, queue};
+    let key = format!("billing_email_changed:{org_id}:{}", laravel::str::uuid7());
+    let kind = crate::notify::render::Kind::BillingEmailChanged { from: from.clone(), to: to.clone(), by };
+    queue(&kind, To::Admins(org_id), None, &key).await?;
+    for address in [from, to].into_iter().flatten() {
+        queue(&kind, To::Address(address), Some(org_id), &key).await?;
+    }
+    Ok(())
 }
 
 /// `PATCH /api/ui/orgs/{org}` (admins): its slug, its name and the settings new projects start with; fields left out stay as
@@ -408,6 +434,7 @@ pub async fn update(
         project_default_diff_options: p.project_default_diff_options,
         project_comment_when_unchanged: p.project_comment_when_unchanged,
         billing_email: None,
+        changed_by: Some(user.name.clone()),
     };
     let org = self::change(org_id, change).await?;
     Ok(Json(json!({

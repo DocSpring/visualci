@@ -8,7 +8,7 @@ use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
-async fn person(name: &str, email: &str) -> laravel::Result<User> {
+pub async fn person(name: &str, email: &str) -> laravel::Result<User> {
     create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: false }).await
 }
 
@@ -245,7 +245,7 @@ async fn app_paths_stay_the_apps_and_renames_are_capped(app: Application) -> lar
 }
 
 /// A token for `owner` in `table` (`user_tokens` or `project_tokens`).
-async fn token(table: &str, owner: i64) -> laravel::Result<String> {
+pub async fn token(table: &str, owner: i64) -> laravel::Result<String> {
     let prefix = if table == "user_tokens" { "vcu" } else { "vci" };
     let token = format!("{prefix}_{}", laravel::str::uuid7().simple());
     let (hash, short) = (app::models::token_hash(&token), token[..6].to_string());
