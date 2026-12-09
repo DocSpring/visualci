@@ -81,6 +81,7 @@ mod project_webhooks;
 mod redelivery_retries;
 mod render_turns;
 mod renderer;
+mod renderer_empty;
 mod renderer_encrypted;
 mod renderer_redraws;
 mod repository_reach;

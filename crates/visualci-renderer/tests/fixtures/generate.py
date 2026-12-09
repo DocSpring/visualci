@@ -18,6 +18,9 @@ the same on every run, and scripts/ci/renderer-fixtures.sh says what each must d
   nested form XObject stress test does: 8^8 draws from an 18 KB file (sc-10424). Drawn up to the renderer's form budget,
   with a warning, instead of running into its timeout.
 
+- empty.pdf: a page tree with no pages (/Count 0), as FOP's test suite writes some. Not a failure: drawn with no pages
+  and a warning, and compared as a PDF with none.
+
 - text_lines.pdf: two lines of text in Helvetica, a date and time with an object's address, and a footer time, for
   the layouts pdf_text_patterns match (sc-10701). Draws cleanly; `--layout` gives both lines.
 
@@ -284,6 +287,13 @@ def text_lines() -> bytes:
     ])
 
 
+def empty() -> bytes:
+    return pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [] /Count 0 >>",
+    ])
+
+
 FIXTURES = {
     "annots_indirect_array.pdf": annots_indirect_array,
     "form_field_kids.pdf": form_field_kids,
@@ -295,6 +305,7 @@ FIXTURES = {
     "user_password.pdf": user_password,
     "public_key.pdf": public_key,
     "text_lines.pdf": text_lines,
+    "empty.pdf": empty,
 }
 
 if __name__ == "__main__":

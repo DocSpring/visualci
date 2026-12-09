@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 use crate::models::Render;
 
 mod claim;
+mod fault;
 mod sweeper;
 
 pub use claim::{claim, forget_old_turns};
+pub use fault::{EMPTY_WARNING, INPUT_FAULT, failure_shown};
 
 pub use sweeper::{
     CLAIMS_RAN_OUT, PROJECT_DELETED, Swept, fail_deleted_projects, fail_exhausted_claims, sweep, wake_all, wake_waiting,
@@ -275,8 +277,9 @@ pub enum Guard<'a> {
     Claim(&'a str),
 }
 
-/// The render's final state, written only while `guard` holds: with its warnings (`None` for a failure), and its
-/// attempts raised to `min_attempts` (a failure no other attempt would get past). Returns it, or `None` when the render
+/// The render's final state, written only while `guard` holds: with its warnings (`None` for a failure), and for a
+/// `permanent` failure (no other attempt would get past it: the PDF itself) its attempts used up and its `fault` the
+/// input's ([`INPUT_FAULT`]). Returns it, or `None` when the render
 /// moved on.
 async fn finalize(
     render: &Render,
@@ -285,8 +288,9 @@ async fn finalize(
     pages: Option<serde_json::Value>,
     error: Option<String>,
     warning: Option<String>,
-    min_attempts: i32,
+    permanent: bool,
 ) -> laravel::Result<Option<Render>> {
+    let (min_attempts, fault) = if permanent { (MAX_ATTEMPTS, Some(INPUT_FAULT)) } else { (0, None) };
     let now = laravel::now().timestamp();
     let render_ms = render.claimed_at.map(|claimed| now.as_millisecond() - claimed.as_millisecond());
     let id = render.id;
@@ -298,6 +302,7 @@ async fn finalize(
     db::query!(
         "UPDATE renders SET state = {state}, pages = COALESCE({pages}, pages), error = {error}, completed_at = {now}, \
            render_ms = {render_ms}, warning = {warning}, attempts = GREATEST(attempts, {min_attempts}), report = NULL, \
+           fault = {fault}, \
            finishing_until = NULL, updated_at = {now} \
          WHERE id = {id} AND ({any} OR ({verifying} AND state = 'verifying') \
            OR (state = 'rendering' AND claim_token_hash = {claim})) \
@@ -356,7 +361,7 @@ async fn record(
     }
     record_image_sizes(&stored).await?;
     let pages = serde_json::to_value(stored).unwrap_or_default();
-    finalize(&render, guard, "done", Some(pages), None, warning, 0).await
+    finalize(&render, guard, "done", Some(pages), None, warning, false).await
 }
 
 /// Each page image's size, as the renderer measured it, where its blob doesn't have one yet: get_snapshot and the build
@@ -663,7 +668,7 @@ pub async fn warnings(render_ids: &[i64]) -> laravel::Result<std::collections::H
 /// On a database error.
 pub async fn fail(render: &Render, guard: Guard<'_>, error: &str) -> laravel::Result<Option<Render>> {
     let error = Some(error.chars().take(4000).collect::<String>());
-    finalize(render, guard, "failed", None, error, None, 0).await
+    finalize(render, guard, "failed", None, error, None, false).await
 }
 
 /// Record a failure no other attempt would get past (the renderer found the PDF itself can't be read or drawn): its
@@ -674,7 +679,7 @@ pub async fn fail(render: &Render, guard: Guard<'_>, error: &str) -> laravel::Re
 /// On a database error.
 pub async fn fail_permanently(render: &Render, guard: Guard<'_>, error: &str) -> laravel::Result<Option<Render>> {
     let error = Some(error.chars().take(4000).collect::<String>());
-    finalize(render, guard, "failed", None, error, None, MAX_ATTEMPTS).await
+    finalize(render, guard, "failed", None, error, None, true).await
 }
 
 /// The most pages a render may report.

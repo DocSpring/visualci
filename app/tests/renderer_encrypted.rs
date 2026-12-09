@@ -1,5 +1,5 @@
 //! PDFs the renderer can't open without a password (sc-10424), and renders a build dropped when it ran out of credits:
-//! neither is a renderer failure, so neither counts in `visualci_renders_finished_24h{state="failed"}`.
+//! neither is a renderer failure, so neither counts in `visualci_renders_finished_24h{state="failed",fault="renderer"}`.
 
 use super::renderer::{RENDERER, claim, mcp, metrics, project_token, send_build, waiting_build_of};
 use app::models::{Build, Render};
@@ -18,7 +18,8 @@ async fn report_encrypted(app: &Application) -> i64 {
     report_encrypted_with(app, json!({ "pages": [], "encrypted": true, "warnings": [WARNING] })).await
 }
 
-async fn report_encrypted_with(app: &Application, body: Value) -> i64 {
+/// Report the next claimed render with `body`, as the renderer sends it, and check it's done.
+pub(super) async fn report_encrypted_with(app: &Application, body: Value) -> i64 {
     let (render_id, claim_token) = claim(app).await;
     let r = app
         .post(format!("/internal/renderer/renders/{render_id}/complete"))
@@ -32,7 +33,7 @@ async fn report_encrypted_with(app: &Application, body: Value) -> i64 {
 }
 
 /// The state build `n`'s one snapshot is in, as get_build shows it.
-async fn snapshot_state(app: &Application, token: &str, n: i64) -> Value {
+pub(super) async fn snapshot_state(app: &Application, token: &str, n: i64) -> Value {
     let build = mcp(app, token, "get_build", json!({ "build": n, "include_unchanged": true })).await;
     build["snapshots"].as_array().and_then(|s| s.first()).cloned().unwrap_or_default()
 }
@@ -79,7 +80,10 @@ async fn encrypted(app: Application) -> laravel::Result<()> {
     let snapshot = mcp(&app, &token, "get_snapshot", json!({ "build": 3, "name": "invoice" })).await;
     assert_eq!(snapshot["warning"], WARNING, "{snapshot}");
     let text = metrics(&app).await;
-    assert!(text.contains("visualci_renders_finished_24h{state=\"failed\"} 0"), "not a renderer failure: {text}");
+    assert!(
+        text.contains("visualci_renders_finished_24h{state=\"failed\",fault=\"renderer\"} 0"),
+        "not a renderer failure: {text}"
+    );
     Ok(())
 }
 
@@ -154,6 +158,9 @@ async fn renders_dropped_for_credits_arent_counted_as_renderer_failures(app: App
     .unwrap_or(0);
     assert_eq!(failed, 1, "the render was dropped");
     let text = metrics(&app).await;
-    assert!(text.contains("visualci_renders_finished_24h{state=\"failed\"} 0"), "not a renderer failure: {text}");
+    assert!(
+        text.contains("visualci_renders_finished_24h{state=\"failed\",fault=\"renderer\"} 0"),
+        "not a renderer failure: {text}"
+    );
     Ok(())
 }

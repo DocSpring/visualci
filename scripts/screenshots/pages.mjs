@@ -86,6 +86,8 @@ export function pages() {
     ['app/snapshot/within-tolerance', snapshot('web', 3, 'pricing/1440-light'), true, ALL],
     // A page that moved from Letter to A4: its size is the change, named as paper sizes, with no boxes
     ['app/snapshot/size-changed', snapshot('invoices', 2, 'invoice_typical.pdf'), true, ALL],
+    // A PDF with no pages, whose base had one: "No pages", a change, never a failure
+    ['app/snapshot/no-pages', snapshot('invoices', 2, 'credit_note.pdf'), true, ALL],
     // An ignored page in a later build: who ignored it, when, and Remove beside it (#563)
     ['app/snapshot/ignored', onBranch('web', 'receipt-totals', 'receipt.pdf'), true, ALL],
     // The toast after a page action, with Undo: the window only. The action's request is answered in the browser, so

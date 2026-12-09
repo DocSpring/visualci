@@ -177,10 +177,20 @@ pub(crate) async fn complete(
     claim: &str,
     pages: Value,
 ) -> laravel::testing::TestResponse {
+    complete_with(app, render_id, claim, json!({ "pages": pages })).await
+}
+
+/// Report render `render_id` under `claim` with `body`, as the renderer sends it (pages, an error, `empty`).
+pub(crate) async fn complete_with(
+    app: &Application,
+    render_id: i64,
+    claim: &str,
+    body: Value,
+) -> laravel::testing::TestResponse {
     app.post(format!("/internal/renderer/renders/{render_id}/complete"))
         .header("authorization", RENDERER)
         .header("x-render-token", claim)
-        .json(json!({ "pages": pages }))
+        .json(body)
         .await
 }
 
@@ -758,7 +768,10 @@ async fn deleted_project(app: Application) -> laravel::Result<()> {
     assert_eq!((render.state.as_str(), render.error.as_deref()), ("failed", Some(renders::PROJECT_DELETED)));
     assert_ne!(Build::find_or_fail(build.id).await?.state, "processing", "its build stopped waiting");
     let text = metrics(&app).await;
-    assert!(text.contains("visualci_renders_finished_24h{state=\"failed\"} 0"), "not a renderer failure: {text}");
+    assert!(
+        text.contains("visualci_renders_finished_24h{state=\"failed\",fault=\"renderer\"} 0"),
+        "not a renderer failure: {text}"
+    );
 
     // Render 798's case: deleted while being drawn, its claim abandoned. The sweep fails it.
     let token = project_token().await?;
@@ -1069,7 +1082,9 @@ async fn permanent_failure(app: Application) -> laravel::Result<()> {
     assert_ne!(first.state, "processing", "its build stopped waiting");
     let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(first.id)).first().await?.unwrap();
     assert_eq!(snapshot.state, "failed");
-    assert_eq!(snapshot.error.as_deref(), Some(format!("rendering failed: {error}").as_str()));
+    // The PDF's own fault, said so (9 Dec 2026).
+    let said = format!("this PDF can't be read or drawn, so it has no pages to compare: {error}");
+    assert_eq!(snapshot.error.as_deref(), Some(said.as_str()));
 
     // A later build sending the same PDF isn't queued: its snapshot fails at once with the same reason.
     let (_, later) = send_build(&app, &token, "p2", Some("broken")).await;
@@ -1082,7 +1097,9 @@ async fn permanent_failure(app: Application) -> laravel::Result<()> {
     assert_eq!(next.json()["job"], Value::Null, "the broken PDF isn't handed out again");
     let second = Build::query().filter(Build::commit_sha.eq("p2")).first().await?.unwrap();
     let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(second.id)).first().await?.unwrap();
-    assert_eq!(snapshot.error.as_deref(), Some(format!("rendering failed: {error}").as_str()));
+    // The PDF's own fault, said so (9 Dec 2026).
+    let said = format!("this PDF can't be read or drawn, so it has no pages to compare: {error}");
+    assert_eq!(snapshot.error.as_deref(), Some(said.as_str()));
     Ok(())
 }
 

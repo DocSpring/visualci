@@ -586,7 +586,7 @@ async fn confirm(cx: &Steps<'_>) -> laravel::Result<Option<Confirmed>> {
             match render.state.as_str() {
                 "done" => fill_document_fingerprint(snapshot).await?,
                 "failed" => {
-                    let error = format!("rendering failed: {}", render.error.unwrap_or_default());
+                    let error = super::renders::failure_shown(&render);
                     mark_failed(snapshot, &error).await?;
                 }
                 _ => waiting = true,
@@ -1246,7 +1246,7 @@ pub async fn compare_now(
             match render.state.as_str() {
                 "done" => fill_document_fingerprint(&mut snapshot).await?,
                 "failed" => {
-                    let error = format!("rendering failed: {}", render.error.unwrap_or_default());
+                    let error = super::renders::failure_shown(&render);
                     mark_failed(&mut snapshot, &error).await?;
                     out.push(snapshot);
                     continue;

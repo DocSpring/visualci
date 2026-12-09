@@ -6,7 +6,7 @@
 #
 # Expectations, one a line: <fixture> draws <pages> <warning substring or ->, <fixture> fails <error substring>, or
 # <fixture> encrypted (no pages, reported as encrypted with its warning, so the server compares it by its bytes;
-# sc-10424).
+# sc-10424), or <fixture> empty (a PDF with no pages: none, reported as empty with its warning, not a failure).
 set -euo pipefail
 
 image=${1:?usage: renderer-fixtures.sh <renderer image>}
@@ -26,6 +26,7 @@ owner_password_only.pdf draws 1 -
 user_password.pdf encrypted
 public_key.pdf encrypted
 text_lines.pdf draws 1 -
+empty.pdf empty
 LIST
 )
 
@@ -62,6 +63,16 @@ if outcome == "encrypted":
             problems.append(f"{len(got['pages'])} pages, expected none")
         if not any(w.startswith("encrypted:") for w in got.get("warnings", [])):
             problems.append(f"no encrypted warning: {got.get('warnings')}")
+elif outcome == "empty":
+    if "error" in got:
+        problems.append(f"failed: {got['error']}")
+    else:
+        if not got.get("empty"):
+            problems.append("not reported as empty")
+        if got["pages"]:
+            problems.append(f"{len(got['pages'])} pages, expected none")
+        if not any(w.startswith("empty:") for w in got.get("warnings", [])):
+            problems.append(f"no empty warning: {got.get('warnings')}")
 elif outcome == "draws":
     pages, _, warning = rest.partition(" ")
     if "error" in got:

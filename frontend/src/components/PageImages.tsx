@@ -103,6 +103,7 @@ export function PageImages({
   onExpired,
   name,
   kind,
+  alone,
 }: {
   page: PageRow
   mode: Mode
@@ -110,6 +111,8 @@ export function PageImages({
   onExpired: () => void
   name: string
   kind: string
+  /** The snapshot has pages on one side only: show the side this page has, without the empty one */
+  alone?: boolean
 }) {
   const old = useContext(OldSide)
   const { zoom } = useContext(ZoomContext)
@@ -168,6 +171,8 @@ export function PageImages({
   // The image as it is: the snapshot's and the page's pills already say nothing changed (or, for a PDF that changed
   // but draws the same pixels, what did)
   if (p.op === 'unchanged') return one(headSize, <Frame label="">{head()}</Frame>)
+  // A snapshot with pages on one side only (the page says which above them): the side it has, alone
+  if (alone) return p.head_url ? one(headSize, <Frame label="">{head()}</Frame>) : one(baseSize, <Frame label="">{base()}</Frame>)
 
   // One version: the baseline as it was for this build, or this build's. An added page has no baseline and a removed
   // one no new version, so they show the side they have.

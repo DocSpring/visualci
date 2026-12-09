@@ -185,10 +185,15 @@ run 1 in all; changed groups' snapshots are charged as usual. A group can be sen
   the renderer also reports that structure (`structure`: each page's size, its encrypted content length and a hash of
   the rest, and the document's settings), kept in `renders.structure`; the snapshot page and get_snapshot list what
   changed from the base's (`structure_changes`), or say the base was rendered before structures were kept.
+- A PDF whose page tree has no pages (FOP's tests write some) isn't a failure either: when the engine draws none and
+  lopdf reads the PDF with no pages, the render is done with none, `empty: true` and an `empty:` warning, shown as "No
+  pages". A base with pages makes it a change; another PDF with none is the same, whatever its bytes.
 - A render failure is permanent when the PDF itself can't be read or drawn (PDFBox's parse errors, MuPDF's errors, no
   page that draws, over the size limit or the pixel budget): the renderer says so, the render's attempts are used up,
-  and later builds sending the PDF fail its snapshot at once. Timeouts, out-of-memory, a full disk or a page that
-  couldn't be written, an engine that exits cleanly with no pages, an unknown engine, killed engines and storage or API
+  its `fault` is `input`, its snapshot says the PDF can't be read or drawn, and later builds sending the PDF fail their
+  snapshot at once. `visualci_renders_finished_24h` counts such failures under `fault="input"`, apart from the
+  renderer's own (`fault="renderer"`), which the alert reads. Timeouts, out-of-memory, a full disk or a page that
+  couldn't be written, an engine that exits cleanly with no pages for a PDF that has some, an unknown engine, killed engines and storage or API
   errors are transient, and the next build that needs the PDF draws it again, up to three attempts. A renderer version
   bump draws
   every PDF afresh, permanent failures included. CI draws `crates/visualci-renderer/tests/fixtures` with the image

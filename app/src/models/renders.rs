@@ -45,4 +45,7 @@ pub struct Render {
     pub renderer_update: bool,
     /// An encrypted PDF's structure (`visualci_core::pdf::Structure`): what the snapshot page says changed (sc-10569).
     pub structure: Option<serde_json::Value>,
+    /// A failed render's fault: `input` (`domain::renders::INPUT_FAULT`) when the PDF itself can't be read or drawn,
+    /// `None` when the renderer failed.
+    pub fault: Option<String>,
 }

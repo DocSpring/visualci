@@ -210,29 +210,27 @@ pub async fn uploads(Params(id): Params<i64>, headers: HeaderMap, body: axum::bo
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct CompleteParams {
-    #[serde(default)]
     pages: Vec<RenderPage>,
     error: Option<String>,
     /// The PDF's fingerprint, as the renderer computed it from the file (sc-8999). Older renderers don't send it.
-    #[serde(default)]
     document_fingerprint: Option<String>,
     /// With `error`: the renderer found the PDF itself can't be read or drawn, so another attempt would fail the same
     /// way (sc-10019). The render isn't drawn again.
-    #[serde(default)]
     permanent: bool,
     /// With `pages`: what the renderer drew differently from the PDF as written (sc-10019).
-    #[serde(default)]
     warnings: Vec<String>,
     /// The PDF is encrypted and the renderer can't open it without its password (a user password, or certificate
     /// encryption): no pages, a warning saying so, and the render is done (sc-10424). Its snapshot is compared by the
     /// file's fingerprint. Without it, a report with no pages is a failure.
-    #[serde(default)]
     encrypted: bool,
+    /// The PDF's page tree has no pages (a test suite can make one): no pages, a warning saying so, and the render is
+    /// done. It compares as a PDF with none: a change from a base with pages, unchanged beside another empty one.
+    empty: bool,
     /// With `encrypted`: the PDF's structure, when its fingerprint is made of it (sc-10569). Kept so the snapshot page
     /// can say what changed; one that doesn't parse is left out.
-    #[serde(default)]
     structure: Option<serde_json::Value>,
 }
 
@@ -240,8 +238,8 @@ struct CompleteParams {
 ///
 /// Answers at once whatever the page count: the pages are checked for shape here ([`renders::validate_pages`]) and kept
 /// with the render, which moves to `verifying`; a job checks the page images in the blob store and finishes it
-/// ([`renders::finish`]), and the builds waiting on it are processed again then. An error or no pages fails the render
-/// here. Sending a report again with the same claim's token after it went through (its answer lost) changes nothing
+/// ([`renders::finish`]), and the builds waiting on it are processed again then. An error, or no pages from a PDF
+/// that isn't encrypted or empty, fails the render here. Sending a report again with the same claim's token after it went through (its answer lost) changes nothing
 /// and answers the render's state.
 pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
     if let Err(r) = renderer_token(&headers) {
@@ -276,7 +274,7 @@ pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::b
             renders::wake_waiting(&failed).await?;
             return Ok(Refused(m));
         }
-        let state = if params.error.is_some() || (params.pages.is_empty() && !params.encrypted) {
+        let state = if params.error.is_some() || (params.pages.is_empty() && !params.encrypted && !params.empty) {
             let error = params.error.as_deref().unwrap_or("the renderer produced no pages");
             // A PDF that can't be read fails the same way every time: its attempts are used up (sc-10019).
             let failed = if params.permanent && params.error.is_some() {
@@ -337,7 +335,7 @@ pub async fn metrics(headers: HeaderMap) -> Response {
 async fn metrics_text() -> laravel::Result<String> {
     let (claim_timeout, verify_overdue) = (renders::CLAIM_TIMEOUT_SECONDS, renders::VERIFY_OVERDUE_SECONDS);
     let give_up_hours = crate::domain::processing::GIVE_UP_AFTER_HOURS;
-    let project_deleted = renders::PROJECT_DELETED;
+    let (project_deleted, input_fault) = (renders::PROJECT_DELETED, renders::INPUT_FAULT);
     let row = db::query!(
         "WITH recent AS (SELECT * FROM renders WHERE completed_at > now() - interval '24 hours'), \
               done AS (SELECT render_ms / 1000.0 / GREATEST(jsonb_array_length(pages), 1) AS per_page, \
@@ -354,8 +352,10 @@ async fn metrics_text() -> laravel::Result<String> {
            (SELECT COALESCE(SUM(per_page), 0) FROM done)::FLOAT8 AS page_sum, \
            (SELECT COALESCE(SUM(wait), 0) FROM done)::FLOAT8 AS wait_sum, \
            (SELECT COALESCE(SUM(pages), 0) FROM done)::BIGINT AS pages, \
-           (SELECT COUNT(*) FROM recent WHERE state = 'failed' \
+           (SELECT COUNT(*) FROM recent WHERE state = 'failed' AND fault IS NULL \
              AND error IS DISTINCT FROM {project_deleted})::BIGINT AS failed_count, \
+           (SELECT COUNT(*) FROM recent WHERE state = 'failed' AND fault = {input_fault} \
+             AND error IS DISTINCT FROM {project_deleted})::BIGINT AS failed_input_count, \
            (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS queued, \
            (SELECT COUNT(*) FROM renders WHERE state = 'rendering')::BIGINT AS rendering, \
            (SELECT COUNT(*) FROM renders WHERE state = 'verifying')::BIGINT AS verifying, \
@@ -419,8 +419,14 @@ async fn metrics_text() -> laravel::Result<String> {
     gauge(
         &mut out,
         "visualci_renders_finished_24h",
-        "Renders finished in the last 24 hours, by state.",
-        &[("{state=\"done\"}", n("done_count")), ("{state=\"failed\"}", n("failed_count"))],
+        "Renders finished in the last 24 hours, by state; failures by fault: the renderer's (a timeout, a crash, out of \
+         memory), which VisualCIRendersFailing alerts on, or the input's (a PDF that can't be read or drawn), shown to \
+         the person on its snapshot.",
+        &[
+            ("{state=\"done\"}", n("done_count")),
+            ("{state=\"failed\",fault=\"renderer\"}", n("failed_count")),
+            ("{state=\"failed\",fault=\"input\"}", n("failed_input_count")),
+        ],
     );
     gauge(&mut out, "visualci_render_pages_24h", "Pages drawn in the last 24 hours.", &[("", n("pages"))]);
     // Alerted on a rise (a warning: Cloudflare may serve a stale public-gallery screenshot until its cache expires).
