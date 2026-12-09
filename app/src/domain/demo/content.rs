@@ -4,7 +4,7 @@ use std::io::Cursor;
 
 use image::{ImageFormat, Rgba, RgbaImage};
 
-use super::{Item, PdfPage};
+use super::Item;
 
 // Drawing. Simple flat shapes, so the images are small and the same on every machine.
 
@@ -13,6 +13,16 @@ pub(super) const PAGE_H: u32 = 594;
 /// Paper sizes at 72 dpi: a page that moves from one to the other changed size, and the snapshot page names them.
 pub(super) const LETTER: [u32; 2] = [612, 792];
 pub(super) const A4: [u32; 2] = [595, 842];
+
+/// A seeded PDF's page.
+#[derive(Clone)]
+pub(super) struct PdfPage {
+    /// Lines of text, drawn as bars and recorded as the page's text.
+    pub(super) lines: Vec<&'static str>,
+    pub(super) accent: [u8; 3],
+    /// Its size in pixels: [`PAGE_W`] by [`PAGE_H`], or a paper size at 72 dpi ([`LETTER`], [`A4`]).
+    pub(super) size: [u32; 2],
+}
 
 /// The pages drawn on another paper size.
 pub(super) fn on_paper(pages: Vec<PdfPage>, size: [u32; 2]) -> Vec<PdfPage> {

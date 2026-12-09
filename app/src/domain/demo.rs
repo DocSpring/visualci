@@ -174,7 +174,10 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
         "main",
         None,
         &[],
-        vec![Item::Pdf { name: "invoice_typical.pdf", pages: on_paper(receipt(false), LETTER) }],
+        vec![
+            Item::Pdf { name: "invoice_typical.pdf", pages: on_paper(receipt(false), LETTER) },
+            Item::Pdf { name: "credit_note.pdf", pages: on_paper(receipt(false), LETTER) },
+        ],
     ))
     .await?;
     Box::pin(seeder.build(
@@ -187,6 +190,8 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
             // The invoice moved from Letter to A4: a page whose size changed, which has no boxes.
             Item::Pdf { name: "invoice_typical.pdf", pages: on_paper(receipt(false), A4) },
             Item::MissingPdf { name: "invoice_long.pdf" },
+            // A PDF with no pages: a result, compared as having none (a change from its base's page).
+            Item::Pdf { name: "credit_note.pdf", pages: vec![] },
         ],
     ))
     .await?;
@@ -326,15 +331,6 @@ enum Item {
     MissingPdf {
         name: &'static str,
     },
-}
-
-#[derive(Clone)]
-struct PdfPage {
-    /// Lines of text, drawn as bars and recorded as the page's text.
-    lines: Vec<&'static str>,
-    accent: [u8; 3],
-    /// Its size in pixels: [`PAGE_W`] by [`PAGE_H`], or a paper size at 72 dpi ([`LETTER`], [`A4`]).
-    size: [u32; 2],
 }
 
 fn error(e: impl std::fmt::Display) -> laravel::Error {
@@ -546,13 +542,17 @@ impl Seeder<'_> {
                         text,
                     });
                 }
-                let source: String = rendered.iter().map(|p| p.fingerprint.as_str()).collect();
+                let mut source: String = rendered.iter().map(|p| p.fingerprint.as_str()).collect();
+                if source.is_empty() {
+                    source = name.to_string(); // a PDF with no pages still has bytes
+                }
                 let fingerprint = visualci_core::sha256_hex(source.as_bytes());
                 let blob = super::blobs::put(self.store, source.into_bytes(), "application/pdf").await?;
                 let render =
                     super::renders::find_or_queue(project.id, &fingerprint, &renderer_key, &blob.sha256, None).await?;
+                let warnings = if pages.is_empty() { vec![super::renders::EMPTY_WARNING.to_string()] } else { vec![] };
                 if render.state != "done" {
-                    super::renders::complete(render, &rendered, None, &[]).await?;
+                    super::renders::complete(render, &rendered, None, &warnings).await?;
                 }
                 params(name, "document", fingerprint, blob.sha256, blob.size, "application/pdf")
             }

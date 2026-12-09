@@ -61,6 +61,9 @@ async fn no_pages(app: Application) -> laravel::Result<()> {
     let emptied = snapshot(&app, &token, 2).await;
     assert_eq!(emptied["state"], "changed", "its base had a page: {emptied}");
     assert_eq!(emptied["warning"], EMPTY, "{emptied}");
+    let answer = mcp(&app, &token, "get_snapshot", json!({ "build": 2, "name": "invoice" })).await;
+    assert_eq!((answer["base_pages"].clone(), answer["head_pages"].clone()), (json!(1), json!(0)), "{answer}");
+    assert_eq!(answer["warning"], EMPTY, "{answer}");
 
     // Two PDFs with no pages, whatever their bytes (a producer's dates): the same.
     let token = project_token().await?;
