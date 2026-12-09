@@ -85,6 +85,8 @@ export function pages() {
     ['app/build/composed', '/acme/web/builds/10', true, ALL],
     // A pull request's build of a branch that left main before #46 merged: #46's changes counted apart, already on main
     ['app/build/already-on-main', '/acme/web/builds/14', true, ALL],
+    // Another branch that left main then, with no changes of its own: every change is main's, so it's approved
+    ['app/build/all-on-main', buildOnBranch('web', 'footer-links'), true, ALL],
     // A suite CI skipped after a rebase: the branch's pending build isn't in its history, so it waits for a review
     ['app/build/left-out', buildOnBranch('web', 'pricing-copy'), true, ALL],
     // A rejection's note on the whole build (sc-11779): one thread above the snapshots, and Approve resolves it
