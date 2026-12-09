@@ -22,16 +22,77 @@ pub fn ignore_rules(project: &Project) -> Vec<ScopedIgnoreRule> {
         .collect()
 }
 
-/// Diff options for a snapshot, from its own overrides or the project's defaults.
+/// Where a snapshot's threshold or anti-aliasing setting came from: its own upload's, the build's visualci.yml, the
+/// project's settings, or the default for its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OptionSource {
+    Snapshot,
+    #[serde(rename = "visualci.yml")]
+    File,
+    Project,
+    Default,
+}
+
+/// A snapshot's diff options and where each came from.
+#[derive(Clone, Copy, Debug)]
+pub struct Effective {
+    pub options: visualci_core::diff::DiffOptions,
+    pub threshold_from: OptionSource,
+    pub anti_aliasing_from: OptionSource,
+}
+
+impl Effective {
+    /// As the API and MCP show it: `{"threshold": 0.05, "threshold_from": "default", "ignore_anti_aliasing": true,
+    /// "anti_aliasing_from": "default"}`.
+    #[must_use]
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "threshold": self.options.threshold,
+            "threshold_from": self.threshold_from,
+            "ignore_anti_aliasing": self.options.ignore_anti_aliasing,
+            "anti_aliasing_from": self.anti_aliasing_from,
+        })
+    }
+}
+
+/// The options a snapshot of this kind is compared with when nothing sets them: a screenshot (`image`) 0.05 with
+/// anti-aliasing skipped, which absorbs what a browser's text and edge rendering varies between runs; anything else (a
+/// PDF's rendered pages) exact.
 #[must_use]
-pub fn diff_options(
+pub fn default_options(kind: &str) -> visualci_core::diff::DiffOptions {
+    if kind == "image" { visualci_core::diff::DiffOptions::SCREENSHOT } else { visualci_core::diff::DiffOptions::EXACT }
+}
+
+/// Diff options for a snapshot of `kind`: each of the threshold and the anti-aliasing setting from the first that
+/// sets it of the snapshot's own (`snapshot`), the build's visualci.yml (`file`), the project's settings, and the
+/// default for the kind ([`default_options`]).
+#[must_use]
+pub fn effective_options(
     project: &Project,
-    threshold: Option<f64>,
-    ignore_anti_aliasing: Option<bool>,
-) -> visualci_core::diff::DiffOptions {
-    visualci_core::diff::DiffOptions {
-        threshold: threshold.unwrap_or(project.threshold),
-        ignore_anti_aliasing: ignore_anti_aliasing.unwrap_or(project.ignore_anti_aliasing),
+    kind: &str,
+    snapshot: (Option<f64>, Option<bool>),
+    file: (Option<f64>, Option<bool>),
+) -> Effective {
+    let default = default_options(kind);
+    let pick = |own: Option<f64>, file: Option<f64>, project: Option<f64>, default: f64| match (own, file, project) {
+        (Some(v), _, _) => (v, OptionSource::Snapshot),
+        (None, Some(v), _) => (v, OptionSource::File),
+        (None, None, Some(v)) => (v, OptionSource::Project),
+        (None, None, None) => (default, OptionSource::Default),
+    };
+    let (threshold, threshold_from) = pick(snapshot.0, file.0, project.threshold, default.threshold);
+    let as_f = |b: Option<bool>| b.map(|b| if b { 1.0 } else { 0.0 });
+    let (aa, anti_aliasing_from) = pick(
+        as_f(snapshot.1),
+        as_f(file.1),
+        as_f(project.ignore_anti_aliasing),
+        if default.ignore_anti_aliasing { 1.0 } else { 0.0 },
+    );
+    Effective {
+        options: visualci_core::diff::DiffOptions { threshold, ignore_anti_aliasing: aa > 0.5 },
+        threshold_from,
+        anti_aliasing_from,
     }
 }
 
@@ -154,8 +215,12 @@ pub struct SettingsChange {
     /// a change: a pixel count (`200px`) or a percentage of the page (`0.5%`). Pages within it are shown, never hidden;
     /// a page that changes size always counts. An empty string turns it off (the default).
     pub max_changed: Option<String>,
-    /// Ignore anti-aliasing differences in images.
+    /// Ignore anti-aliasing differences in images, at any threshold (0 included: colours otherwise exact).
     pub ignore_anti_aliasing: Option<bool>,
+    /// `true` puts `threshold` and `ignore_anti_aliasing` back to the defaults for each snapshot's kind: a screenshot
+    /// 0.05 with anti-aliasing skipped, a PDF exact. Taken before `threshold` and `ignore_anti_aliasing`, so either can
+    /// still be set in the same request.
+    pub default_diff_options: Option<bool>,
     /// Values in text snapshots that change on every run, ignored when comparing. Replaces the project's rules. Each
     /// rule names the snapshots it applies to with a glob (`api/invoices/**`; `**` for every snapshot). A build's
     /// `visualci.yml` replaces these rules when it has `ignore`.
@@ -213,6 +278,9 @@ pub async fn create(organization_id: i64, slug: &str, name: &str) -> laravel::Re
         slug: slug,
         name: name,
         threshold: org.project_threshold,
+        // An organization that set a threshold for new projects set it before anti-aliasing had a default, when
+        // every project counted it: they keep counting it. One that never set one starts with the defaults.
+        ignore_anti_aliasing: org.project_threshold.map(|_| false),
         comment_when_unchanged: org.project_comment_when_unchanged,
         gallery_enabled: false,
     })
@@ -362,8 +430,9 @@ pub async fn change_settings(
     let ci_mode = p.ci_mode.unwrap_or_else(|| project.ci_mode.clone());
     let renderer = p.renderer.unwrap_or_else(|| project.renderer.clone());
     let dpi = p.dpi.unwrap_or(project.dpi);
-    let threshold = p.threshold.unwrap_or(project.threshold);
-    let ignore_anti_aliasing = p.ignore_anti_aliasing.unwrap_or(project.ignore_anti_aliasing);
+    let reset = p.default_diff_options == Some(true);
+    let threshold = p.threshold.or(if reset { None } else { project.threshold });
+    let ignore_anti_aliasing = p.ignore_anti_aliasing.or(if reset { None } else { project.ignore_anti_aliasing });
     let ignore_rules = ignore_rules.unwrap_or_else(|| project.ignore_rules.clone());
     let webhook_changed = webhook.is_some();
     if let Some(change) = webhook {

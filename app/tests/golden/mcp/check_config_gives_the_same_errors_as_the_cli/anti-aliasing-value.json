@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "anti_aliasing:\n  \"charts/**\": true\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"anti_aliasing is ignore or count, not true\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "anti_aliasing is ignore or count, not true",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}

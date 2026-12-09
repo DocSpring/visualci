@@ -6,6 +6,7 @@
 
 pub mod adapters;
 pub mod align;
+pub mod anti_aliasing;
 #[cfg(feature = "bundle")]
 pub mod bundle;
 pub mod config;

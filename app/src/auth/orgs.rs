@@ -98,8 +98,9 @@ pub async fn create_org(user: &User, slug: &str, name: &str) -> laravel::Result<
     let created = db::transaction(async |tx| {
         let org: Option<i64> = db::query!(
             tx,
-            "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
-             VALUES (gen_random_uuid(), {slug}, {name}, now(), now()) ON CONFLICT (slug) DO NOTHING RETURNING id"
+            // Its new projects start with the defaults for each snapshot's kind (no threshold of its own)
+            "INSERT INTO organizations (pid, slug, name, project_threshold, created_at, updated_at) \
+             VALUES (gen_random_uuid(), {slug}, {name}, NULL, now(), now()) ON CONFLICT (slug) DO NOTHING RETURNING id"
         )
         .scalar()
         .await?;
@@ -266,6 +267,9 @@ pub struct UpdateInput {
     slug: Option<String>,
     /// The diff threshold a new project starts with, 0 to 1.
     project_threshold: Option<f64>,
+    /// `true`: new projects start with the defaults for each snapshot's kind (0.05 with anti-aliasing ignored for a
+    /// screenshot, exact for a PDF) in place of a threshold. Taken before `project_threshold`.
+    project_default_diff_options: Option<bool>,
     /// Whether a new project comments on pull requests whose builds are unchanged.
     project_comment_when_unchanged: Option<bool>,
 }
@@ -314,6 +318,8 @@ pub struct Change {
     pub slug: Option<String>,
     /// The diff threshold a new project starts with, 0 to 1.
     pub project_threshold: Option<f64>,
+    /// `true`: new projects start with the defaults for each snapshot's kind in place of a threshold.
+    pub project_default_diff_options: Option<bool>,
     /// Whether a new project comments on pull requests whose builds are unchanged.
     pub project_comment_when_unchanged: Option<bool>,
 }
@@ -350,9 +356,11 @@ pub async fn change(org_id: i64, p: Change) -> laravel::Result<Organization> {
         rename(org_id, new).await?;
     }
     let (threshold, comment) = (p.project_threshold, p.project_comment_when_unchanged);
+    let reset = p.project_default_diff_options == Some(true);
     db::query!(
         "UPDATE organizations SET name = COALESCE({name}, name), \
-           project_threshold = COALESCE({threshold}, project_threshold), \
+           project_threshold = CASE WHEN {threshold}::float8 IS NOT NULL THEN {threshold} \
+             WHEN {reset} THEN NULL ELSE project_threshold END, \
            project_comment_when_unchanged = COALESCE({comment}, project_comment_when_unchanged), \
            updated_at = now() WHERE id = {org_id}"
     )
@@ -374,6 +382,7 @@ pub async fn update(
         name: p.name,
         slug: p.slug,
         project_threshold: p.project_threshold,
+        project_default_diff_options: p.project_default_diff_options,
         project_comment_when_unchanged: p.project_comment_when_unchanged,
     };
     let org = self::change(org_id, change).await?;

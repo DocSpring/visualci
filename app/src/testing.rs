@@ -97,13 +97,23 @@ pub mod fixtures {
     /// # Errors
     /// On a database error.
     pub async fn organization(slug: &str) -> laravel::Result<Organization> {
-        create!(Organization { pid: laravel::str::uuid7(), slug: slug, name: slug }).await
+        // New projects start exact, as in every organization made before the per-kind defaults
+        create!(Organization { pid: laravel::str::uuid7(), slug: slug, name: slug, project_threshold: Some(0.0) }).await
     }
 
     /// # Errors
     /// On a database error.
     pub async fn project(organization: &Organization, slug: &str) -> laravel::Result<Project> {
-        create!(Project { pid: laravel::str::uuid7(), organization_id: organization.id, slug: slug, name: slug }).await
+        // Exact, as every project made before the per-kind defaults was: a test of the defaults unsets them
+        create!(Project {
+            pid: laravel::str::uuid7(),
+            organization_id: organization.id,
+            slug: slug,
+            name: slug,
+            threshold: Some(0.0),
+            ignore_anti_aliasing: Some(false),
+        })
+        .await
     }
 
     /// A project token for `project`, named CI; returns the token.

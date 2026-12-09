@@ -590,9 +590,14 @@ async fn create_for_account(user: &User, login: &str, name: &str) -> laravel::Re
         }
         let user_id = user.id;
         let made = db::transaction(async |_| {
-            let org =
-                laravel::model::create!(Organization { pid: laravel::str::uuid7(), slug: slug.as_str(), name: name })
-                    .await?;
+            // Its new projects start with the defaults for each snapshot's kind (no threshold of its own)
+            let org = laravel::model::create!(Organization {
+                pid: laravel::str::uuid7(),
+                slug: slug.as_str(),
+                name: name,
+                project_threshold: None::<f64>,
+            })
+            .await?;
             laravel::model::create!(Membership {
                 organization_id: org.id,
                 user_id: user_id,

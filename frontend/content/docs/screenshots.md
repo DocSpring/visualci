@@ -26,13 +26,15 @@ Screenshots are taken on the machine that runs the tests, so a laptop's screensh
 
 ## Thresholds
 
-By default every pixel must match. Browsers draw text and edges with anti-aliasing that varies slightly between runs, so browser screenshots usually need a threshold:
+Browsers draw text and edges with anti-aliasing that varies slightly between runs. So by default a screenshot is compared at a threshold of 0.05, and pixels that look like anti-aliasing (an edge drawn a shade lighter or darker) don't count. A PDF's pages are compared exactly.
+
+The threshold is the colour difference (0 to 1) below which two pixels count as the same, as in pixelmatch. At 0.05 a grey may move about 13 levels out of 255, so a real change of colour still shows. To choose your own, pass it with the upload:
 
 ```sh
 visualci upload --threshold 0.1 tmp/screenshots
 ```
 
-The threshold is the colour difference (0 to 1) below which two pixels count as the same, as in pixelmatch; 0.1 is pixelmatch's default. The project's **Settings** tab has a project-wide threshold, and a setting that skips pixels that look like anti-aliasing (with a threshold above 0).
+Or set it in the project's **Settings** tab, or by snapshot glob with `threshold` and `anti_aliasing` in [visualci.yml](/docs/reference/config/#fields). `anti_aliasing: count` counts anti-aliased pixels too, and `threshold: 0` with `anti_aliasing: ignore` compares colours exactly while still skipping anti-aliasing. `get_snapshot` says which threshold and anti-aliasing setting a snapshot was compared with, and where each came from.
 
 When a change pushes the rest of a page down (a line of text added, a banner shown above the content), the content below it hasn't changed, only moved. VisualCI finds blocks that moved up or down and compares them with where they came from. The snapshot page outlines each one in green with how far it moved ("↓ 20 px").
 

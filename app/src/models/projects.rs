@@ -18,10 +18,10 @@ pub struct Project {
     pub renderer: String,
     #[default]
     pub dpi: i32,
-    #[default]
-    pub threshold: f64,
-    #[default]
-    pub ignore_anti_aliasing: bool,
+    /// The diff threshold; `None` uses the default for each snapshot's kind (`domain::projects::diff_options`).
+    pub threshold: Option<f64>,
+    /// Whether anti-aliasing is skipped; `None` uses the default for each snapshot's kind.
+    pub ignore_anti_aliasing: Option<bool>,
     /// How much of a page may change and still count as within tolerance (`200px`, `0.5%`); `None` is off.
     pub max_changed: Option<String>,
     pub created_at: Timestamp,

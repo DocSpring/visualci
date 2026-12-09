@@ -1656,6 +1656,13 @@
               "null"
             ]
           },
+          "default_diff_options": {
+            "description": "`true` puts `threshold` and `ignore_anti_aliasing` back to the defaults for each snapshot's kind: a screenshot\n0.05 with anti-aliasing skipped, a PDF exact. Taken before `threshold` and `ignore_anti_aliasing`, so either can\nstill be set in the same request.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "dismiss_notice": {
             "description": "`true` dismisses the project's notice.",
             "type": [
@@ -1686,7 +1693,7 @@
             ]
           },
           "ignore_anti_aliasing": {
-            "description": "Ignore anti-aliasing differences in images.",
+            "description": "Ignore anti-aliasing differences in images, at any threshold (0 included: colours otherwise exact).",
             "type": [
               "boolean",
               "null"

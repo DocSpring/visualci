@@ -83,7 +83,7 @@ async fn visualci_yml_overrides(app: Application) -> laravel::Result<()> {
     let mut shot = regs[1].clone();
     shot.name = "screenshots/home".into();
     assert!((settings.diff_options(&shot).threshold - 0.2).abs() < 1e-9);
-    assert!((settings.diff_options(&regs[1]).threshold - project.threshold).abs() < 1e-9);
+    assert!((settings.diff_options(&regs[1]).threshold - project.threshold.unwrap_or(0.0)).abs() < 1e-9);
 
     // An invalid rule in the test is refused.
     assert!(text("x", Some(json!({ "json_paths": ["$.a["] }))).validate().is_err());

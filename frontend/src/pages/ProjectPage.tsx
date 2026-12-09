@@ -4,6 +4,7 @@ import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/re
 import { useQueryClient } from '@tanstack/react-query'
 import { keys, useAddGitlabWebhook, useCreateToken, useDeleteProject, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
 import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, Renderer } from '../api/types'
+import type { ProjectChange } from '../api/project-settings-types'
 import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
@@ -19,6 +20,8 @@ import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
 import { BranchName } from '../components/BranchName'
 import '../components/build-rows.css'
 import { ProjectWebhook } from '../components/ProjectWebhook'
+import { DiffOptionsFields } from '../components/DiffOptionsFields'
+import { describeDiffOptions, diffOptionsChange } from '../lib/diffOptions'
 
 export type ProjectTab = 'settings' | 'tokens'
 
@@ -48,7 +51,7 @@ export function ProjectPage() {
                 {p.renderer} at {p.dpi} dpi
               </span>
             )}
-            <span>{p.threshold === 0 ? 'exact match' : `threshold ${p.threshold}`}</span>
+            <span>{describeDiffOptions(p)}</span>
             {p.max_changed && <span>tolerance {p.max_changed}</span>}
             <span>{p.ci_mode} mode</span>
             {p.repository_url && (
@@ -431,6 +434,10 @@ function Settings({
   const { rules: _rules, cant_approve_text: _cant, approvers_text: _approvers, ...fields } = Object.fromEntries(
     (Object.keys(draft) as (keyof Draft)[]).filter((k) => draft[k] !== original[k]).map((k) => [k, draft[k]]),
   ) as Partial<Draft>
+  // The threshold and anti-aliasing setting go together: both values, or back to the default for each kind
+  delete fields.threshold
+  delete fields.ignore_anti_aliasing
+  const diffOptions = diffOptionsChange(draft, original) ?? {}
   const rulesChanged = JSON.stringify(toRules(draft.rules)) !== JSON.stringify(toRules(original.rules))
   // An empty repository URL unlinks the project (the server reads null as "unchanged").
   if ('repository_url' in fields && !fields.repository_url) fields.repository_url = ''
@@ -440,10 +447,10 @@ function Settings({
   const lists: Pick<Partial<ProjectSettings>, 'cant_approve' | 'approvers'> = {}
   if (lines(draft.cant_approve_text).join() !== lines(original.cant_approve_text).join()) lists.cant_approve = lines(draft.cant_approve_text)
   if (lines(draft.approvers_text).join() !== lines(original.approvers_text).join()) lists.approvers = lines(draft.approvers_text)
-  const changes: Partial<ProjectSettings> & { forge_token?: string; move_link?: boolean } = rulesChanged
-    ? { ...fields, ...withToken, ...lists, ignore_rules: toRules(draft.rules) }
-    : { ...fields, ...withToken, ...lists }
-  const dirty = Object.keys(fields).length > 0 || Object.keys(lists).length > 0 || rulesChanged || 'forge_token' in withToken
+  const changes: ProjectChange = rulesChanged
+    ? { ...fields, ...diffOptions, ...withToken, ...lists, ignore_rules: toRules(draft.rules) }
+    : { ...fields, ...diffOptions, ...withToken, ...lists }
+  const dirty = Object.keys(fields).length > 0 || Object.keys(diffOptions).length > 0 || Object.keys(lists).length > 0 || rulesChanged || 'forge_token' in withToken
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setSaved(false)
     setDraft((d) => ({ ...d, [k]: v }))
@@ -650,23 +657,14 @@ function Settings({
             />
           </Field>
         </div>
-        <Field
-          label="Threshold"
-          htmlFor="s-threshold"
-          hint="0 compares exactly; above 0 is a colour threshold, for screenshots."
-        >
-          <input
-            id="s-threshold"
-            className="input mono input-short"
-            type="number"
-            min={0}
-            max={1}
-            step="any"
-            required
-            value={draft.threshold}
-            onChange={(e) => set('threshold', Number(e.target.value))}
-          />
-        </Field>
+        <DiffOptionsFields
+          id="s"
+          value={draft}
+          onChange={(v) => {
+            set('threshold', v.threshold)
+            set('ignore_anti_aliasing', v.ignore_anti_aliasing)
+          }}
+        />
         <Field
           label="Tolerance"
           htmlFor="s-max-changed"
@@ -682,18 +680,6 @@ function Settings({
             onChange={(e) => set('max_changed', e.target.value)}
           />
         </Field>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={draft.ignore_anti_aliasing}
-            onChange={(e) => set('ignore_anti_aliasing', e.target.checked)}
-          />
-          <span>
-            <strong>
-              Ignore anti-aliased pixels <Help>Only with a threshold above 0.</Help>
-            </strong>
-          </span>
-        </label>
       </fieldset>
 
       {settings.repository_public && (

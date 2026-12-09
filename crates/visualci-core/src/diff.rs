@@ -42,13 +42,18 @@ const MAX_REGIONS: usize = 200;
 pub struct DiffOptions {
     /// 0 for exact; otherwise 0..1, pixelmatch's colour threshold (0.1 is its default).
     pub threshold: f64,
-    /// Don't count pixels that look like anti-aliasing (perceptual mode only).
+    /// Don't count pixels that look like anti-aliasing: at threshold 0 too, where the colours must otherwise match
+    /// exactly.
     pub ignore_anti_aliasing: bool,
 }
 
 impl DiffOptions {
     pub const EXACT: Self = Self { threshold: 0.0, ignore_anti_aliasing: false };
     pub const BROWSER: Self = Self { threshold: 0.1, ignore_anti_aliasing: true };
+    /// What a screenshot (an image snapshot) is compared with when nothing sets its options: a colour difference under
+    /// 0.05 and anti-aliasing don't count. It absorbs the text and edge rendering a browser varies between runs, and
+    /// still counts a colour change past a few grey levels.
+    pub const SCREENSHOT: Self = Self { threshold: 0.05, ignore_anti_aliasing: true };
 }
 
 impl Default for DiffOptions {
@@ -400,10 +405,11 @@ fn compare<B: Pixels, H: Pixels>(base: &B, head: &H, x: u32, y: u32, options: Di
     let (a, b) = (pixel(base, x, y), pixel(head, x, y));
     let verdict = match (a, b) {
         (Some(a), Some(b)) if a == b => (false, false),
-        (Some(_), Some(_)) if options.threshold <= 0.0 => (true, false),
+        (Some(_), Some(_)) if options.threshold <= 0.0 && !options.ignore_anti_aliasing => (true, false),
         (Some(pa), Some(pb)) => {
+            // At threshold 0 every differing pixel goes to the anti-aliasing test: exact colours, anti-aliasing skipped
             let max_delta = 35215.0 * options.threshold * options.threshold;
-            if color_delta(pa, pb, false).abs() <= max_delta {
+            if options.threshold > 0.0 && color_delta(pa, pb, false).abs() <= max_delta {
                 (false, false)
             } else if options.ignore_anti_aliasing && (antialiased(base, x, y, head) || antialiased(head, x, y, base)) {
                 (false, true)

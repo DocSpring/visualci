@@ -43,10 +43,11 @@ export type ProjectSettings = {
   ci_mode: CiMode
   renderer: Renderer
   dpi: number
-  threshold: number
+  /** `null`: the default for each snapshot's kind (0.05 for a screenshot, exact for a PDF), with `ignore_anti_aliasing`. */
+  threshold: number | null
   /** How much of a page may change and still count as within tolerance (`200px`, `0.5%`); null is off. */
   max_changed: string | null
-  ignore_anti_aliasing: boolean
+  ignore_anti_aliasing: boolean | null
   ignore_rules: ScopedIgnoreRule[]
 }
 
@@ -72,6 +73,8 @@ export type ProjectChange = Partial<Omit<ProjectSettings, 'webhook'>> & {
   forge_token?: string
   dismiss_notice?: boolean
   move_link?: boolean
+  /** Back to the default for each snapshot's kind, in place of `threshold` and `ignore_anti_aliasing`. */
+  default_diff_options?: boolean
   /** An empty string removes the webhook and its secret. */
   webhook_url?: string
   webhook_secret?: string

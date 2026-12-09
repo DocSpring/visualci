@@ -26,9 +26,9 @@ pub struct Organization {
     pub stripe_event_at: Option<Timestamp>,
     /// An admin's choice to show or hide the setup checklist; `None` shows it until it's complete.
     pub setup_shown: Option<bool>,
-    /// The diff threshold and the unchanged-PR comment a new project starts with.
-    #[default]
-    pub project_threshold: f64,
+    /// The diff threshold a new project starts with (`None`: unset, the default for each snapshot's kind), and the
+    /// unchanged-PR comment.
+    pub project_threshold: Option<f64>,
     #[default]
     pub project_comment_when_unchanged: bool,
     /// Team's subscription billing day, as Stripe's `billing_cycle_anchor`: its monthly credits renew a whole number of

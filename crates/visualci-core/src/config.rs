@@ -40,6 +40,10 @@ pub struct Config {
     /// snapshot, or a map of snapshot globs to thresholds, where the longest matching glob wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold: Option<Threshold>,
+    /// Whether pixels that look like anti-aliasing count as changes: `ignore` or `count`. One value for every snapshot,
+    /// or a map of snapshot globs to values, where the longest matching glob wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anti_aliasing: Option<crate::anti_aliasing::AntiAliasingRule>,
     /// How much of a page may change and still count as unchanged (shown as within tolerance): `200px` or `0.5%` of
     /// the page, after the threshold and masks. One value, or a map of snapshot globs to values (the longest wins).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -376,6 +380,35 @@ pub struct Upload {
     pub keep_extension: bool,
 }
 
+/// The value of the longest glob in `map` that matches the snapshot `name` (by its length in characters), as
+/// `threshold`, `anti_aliasing` and `max_changed` choose. A glob that doesn't compile matches nothing.
+pub fn longest_match<'a, T>(map: &'a BTreeMap<String, T>, name: &str) -> Option<&'a T> {
+    map.iter().filter(|(g, _)| glob(g).is_ok_and(|m| m.is_match(name))).max_by_key(|(g, _)| g.len()).map(|(_, v)| v)
+}
+
+/// One value for every snapshot (`Ok`), or values by snapshot glob (`Err`).
+pub type OneOrByGlob<T> = Result<T, BTreeMap<String, T>>;
+
+/// A setting that's one value or a map of snapshot globs to values, read through `serde_json::Value` (see
+/// [`Threshold`]'s reader): `Ok(Ok(value))` or `Ok(Err(map))`, each value read with `one`.
+///
+/// # Errors
+/// `one`'s, or the deserializer's.
+pub fn one_or_by_glob<'de, D: serde::Deserializer<'de>, T>(
+    d: D,
+    one: impl Fn(&serde_json::Value) -> Result<T, String>,
+) -> Result<OneOrByGlob<T>, D::Error> {
+    use serde::de::Error;
+    match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Object(map) => map
+            .iter()
+            .map(|(glob, v)| Ok((glob.clone(), one(v).map_err(D::Error::custom)?)))
+            .collect::<Result<_, _>>()
+            .map(Err),
+        v => one(&v).map(Ok).map_err(D::Error::custom),
+    }
+}
+
 /// A glob over snapshot names: `*` stays within a segment, `**` crosses them.
 ///
 /// # Errors
@@ -591,6 +624,7 @@ impl Config {
             _ => {}
         }
         self.max_changed.as_ref().map_or(Ok(()), crate::tolerance::Tolerance::validate)?;
+        self.anti_aliasing.as_ref().map_or(Ok(()), crate::anti_aliasing::AntiAliasingRule::validate)?;
         if let Some(dpi) = self.pdf.as_ref().and_then(|p| p.dpi)
             && !(36..=600).contains(&dpi)
         {
