@@ -28,7 +28,7 @@ export function MovedBlocks({ page, size, side }: { page: PageRow; size?: Size; 
         return (
           <span
             key={i}
-            className="moved-block"
+            className={y === 0 ? 'moved-block moved-block-at-top' : 'moved-block'}
             style={{
               left: `${(m.x / width) * 100}%`,
               top: `${(y / height) * 100}%`,

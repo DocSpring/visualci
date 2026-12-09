@@ -32,6 +32,13 @@ describe('moved blocks', () => {
     expect(blocks('base', [2000, 368])).toEqual([{ top: `${(242 / 368) * 100}%`, label: '↓ 4 px' }])
   })
 
+  it('label a block at the image top from its bottom corner', () => {
+    const top = { ...page, diff: { ...diff, moved: [{ ...diff.moved![0], y: 0 }] } } as PageRow
+    const { container } = render(<Overlays page={top} style="boxes" />)
+    expect(container.querySelector('.moved-block')?.className).toBe('moved-block moved-block-at-top')
+    expect(render(<Overlays page={page} style="boxes" />).container.querySelector('.moved-block')?.className).toBe('moved-block')
+  })
+
   it('are drawn beside the boxes, not as one', () => {
     const { container } = render(<Overlays page={page} style="boxes" />)
     expect(container.querySelectorAll('.region')).toHaveLength(1)
