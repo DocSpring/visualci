@@ -217,9 +217,30 @@ pub const LABEL: &str = "VisualCI command-line sign-in";
 pub const WARNING: &str = "Only approve this if you just ran visualci login yourself. Approving gives whoever asked a \
                            token that acts as you.";
 
-/// `GET /api/ui/device/{code}`: the sign-in a user code asks for, to approve or deny: a fixed label and warning, where
-/// and when it was asked for, and the name the CLI sent as a detail (`client`), since anyone can choose that. 404 when
-/// there's no such pending code.
+/// Where a user code's sign-in stands: `pending` (waiting to be approved or denied), `approved`, `denied` or
+/// `expired`. `None` for a code there's no record of.
+async fn state_of(code: &str) -> laravel::Result<Option<&'static str>> {
+    let row = db::query!(
+        "SELECT (approved_at IS NOT NULL) AS approved, (denied_at IS NOT NULL) AS denied, (expires_at > now()) AS live \
+         FROM device_logins WHERE user_code = {code}"
+    )
+    .select_one()
+    .await?;
+    let Some(r) = row else { return Ok(None) };
+    Ok(Some(if r.try_get::<bool>("approved")? {
+        "approved"
+    } else if r.try_get::<bool>("denied")? {
+        "denied"
+    } else if r.try_get::<bool>("live")? {
+        "pending"
+    } else {
+        "expired"
+    }))
+}
+
+/// `GET /api/ui/device/{code}`: the sign-in a user code asks for. Pending: a fixed label and warning, where and when it
+/// was asked for, the name the CLI sent as a detail (`client`, since anyone can choose that) and the seconds left to
+/// approve it (`expires_in`). Approved, denied or expired: only that `state`. 404 for a code there's no record of.
 pub async fn show(
     Authenticated(_user): Authenticated<User>,
     Params(code): Params<String>,
@@ -227,19 +248,25 @@ pub async fn show(
     let code = normalize_user_code(&code);
     let row = db::query!(
         "SELECT client_name, requester_ip, \
-           to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS requested_at \
+           to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS requested_at, \
+           ceil(extract(epoch FROM expires_at - now()))::bigint AS expires_in \
          FROM device_logins WHERE user_code = {code} AND expires_at > now() \
            AND approved_at IS NULL AND denied_at IS NULL"
     )
     .select_one()
-    .await?
-    .ok_or_else(|| laravel::abort(404))?;
+    .await?;
+    let Some(row) = row else {
+        let state = state_of(&code).await?.ok_or_else(|| laravel::abort(404))?;
+        return Ok(Json(json!({ "state": state })));
+    };
     Ok(Json(json!({
+        "state": "pending",
         "label": LABEL,
         "warning": WARNING,
         "requested_from": row.try_get::<Option<String>>("requester_ip")?,
         "requested_at": row.try_get::<String>("requested_at")?,
         "client": row.try_get::<String>("client_name")?,
+        "expires_in": row.try_get::<i64>("expires_in")?,
     })))
 }
 
@@ -277,11 +304,13 @@ pub struct DecideInput {
 }
 
 /// `POST /api/ui/device/{code}`: approve or deny. Approving gives the waiting CLI a personal token for this person.
+/// A code that's no longer waiting is 409, with why as `error` (`approved`, `denied` or `expired`); one there's no
+/// record of, 404.
 pub async fn decide(
     Authenticated(user): Authenticated<User>,
     Params(code): Params<String>,
     Valid(p): Valid<DecideInput>,
-) -> laravel::Result<Json<Value>> {
+) -> laravel::Result<Response> {
     let (code, user_id) = (normalize_user_code(&code), user.id);
     let decided: Option<i64> = if p.approve {
         db::query!(
@@ -298,8 +327,16 @@ pub async fn decide(
         .scalar()
         .await?
     };
-    decided.ok_or_else(|| laravel::abort(404))?;
-    Ok(Json(json!({ "ok": true })))
+    if decided.is_some() {
+        return Ok(Response::new(Json(json!({ "ok": true }))));
+    }
+    let state = state_of(&code).await?.ok_or_else(|| laravel::abort(404))?;
+    let message = match state {
+        "approved" => "This sign-in was already approved",
+        "denied" => "This sign-in was already denied",
+        _ => "This code has expired",
+    };
+    Ok(Response::new(Json(json!({ "error": state, "message": message }))).with_status(409))
 }
 
 #[cfg(test)]

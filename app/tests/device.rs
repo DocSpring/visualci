@@ -28,14 +28,29 @@ async fn an_approved_code_gives_the_cli_one_token(app: Application) -> laravel::
         .await
         .assert_ok()
         .assert_json_path("label", "VisualCI command-line sign-in")
-        .assert_json_path("client", "visualci CLI on ada-laptop");
+        .assert_json_path("client", "visualci CLI on ada-laptop")
+        .assert_json_path("state", "pending");
+    let left = app.get(format!("/api/ui/device/{user_code}")).acting_as(&ada).await.json()["expires_in"].as_i64();
+    assert!(left.is_some_and(|s| (590..=600).contains(&s)), "{left:?}");
     app.post(format!("/api/ui/device/{user_code}"))
         .acting_as(&ada)
         .header("sec-fetch-site", "same-origin")
         .json(json!({ "approve": true }))
         .await
         .assert_ok();
-    app.get(format!("/api/ui/device/{user_code}")).acting_as(&ada).await.assert_status(404);
+    // Approved: the page says so, and approving again is refused with why
+    app.get(format!("/api/ui/device/{user_code}"))
+        .acting_as(&ada)
+        .await
+        .assert_ok()
+        .assert_json_path("state", "approved");
+    app.post(format!("/api/ui/device/{user_code}"))
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "approve": true }))
+        .await
+        .assert_status(409)
+        .assert_json_path("error", "approved");
 
     let approved = poll().await;
     approved.assert_ok().assert_json_path("status", "approved").assert_json_path("user", "Ada");
@@ -64,6 +79,7 @@ async fn a_denied_code_says_so(app: Application) -> laravel::Result<()> {
         .json(json!({ "approve": false }))
         .await
         .assert_ok();
+    app.get(format!("/api/ui/device/{user_code}")).acting_as(&ada).await.assert_json_path("state", "denied");
     app.post("/api/v1/device/token").json(json!({ "device_code": device })).await.assert_json_path("status", "denied");
     app.post("/api/v1/device/token")
         .json(json!({ "device_code": "nothing-like-it" }))
@@ -95,5 +111,29 @@ async fn one_address_gets_a_few_codes_and_old_ones_are_pruned(app: Application) 
     .await?;
     assert_eq!(app::auth::device::prune().await?, app::auth::device::CODES_PER_ADDRESS as u64);
     app.post("/api/v1/device/code").json(json!({})).await.assert_ok();
+    Ok(())
+}
+
+/// A code that expired while the page was open: the page and the approval both say it expired; a code nobody asked
+/// for is 404.
+#[laravel::test]
+async fn an_expired_code_says_so(app: Application) -> laravel::Result<()> {
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let pair = app.post("/api/v1/device/code").json(json!({})).await;
+    let user_code = pair.json()["user_code"].as_str().unwrap().to_string();
+    db::query!("UPDATE device_logins SET expires_at = now() - interval '1 second'").update().await?;
+    app.get(format!("/api/ui/device/{user_code}"))
+        .acting_as(&ada)
+        .await
+        .assert_ok()
+        .assert_json_path("state", "expired");
+    app.post(format!("/api/ui/device/{user_code}"))
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "approve": true }))
+        .await
+        .assert_status(409)
+        .assert_json_path("error", "expired");
+    app.get("/api/ui/device/BCDF-GHJK").acting_as(&ada).await.assert_status(404);
     Ok(())
 }

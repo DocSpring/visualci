@@ -12,6 +12,9 @@ export const MEMBER_EMAIL = 'grace@example.com'
  * request adds one here; changelog.test.ts checks that the newest entry renders. */
 export const CHANGELOG_UNTIL = '2026-12-06'
 
+/** A `visualci login` code waiting to be approved, as `/api/ui/device/{code}` answers it. */
+const DEVICE_WAITING = { state: 'pending', client: 'visualci CLI on ada-laptop', expires_in: 240 }
+
 /** Who a page is taken as: `true` is Ada (EMAIL), an email address someone else from the seed. */
 export const signInEmail = (signedIn) => (signedIn === true ? EMAIL : signedIn)
 
@@ -105,6 +108,11 @@ export function pages() {
     ['app/billing/team', '/acme/billing', true, ALL],
     ['app/billing/free', '/side-project/billing', true, ALL],
     ['app/account', '/account', true, ALL],
+    // `visualci login`'s approval page: a code waiting (its read answered in the browser, so its minutes left don't
+    // follow the server's clock), one approved already, and one that expired
+    ['app/device/waiting', '/device?code=BCDF-GHJK', true, ALL, { answer: { '/api/ui/device/BCDF-GHJK': [200, DEVICE_WAITING] } }],
+    ['app/device/approved', '/device?code=BCDF-GHJK', true, ALL, { answer: { '/api/ui/device/BCDF-GHJK': [200, { state: 'approved' }] } }],
+    ['app/device/expired', '/device?code=BCDF-GHJK', true, ALL, { answer: { '/api/ui/device/BCDF-GHJK': [200, { state: 'expired' }] } }],
     // Loading states, held so they stay (sc-11292): the frame and a skeleton while the first reads finish, then each
     // page's own. Checked, never published (checks/).
     ['checks/loading/frame', '/acme/web/builds/3', true, ALL, { hold: 'all' }],
