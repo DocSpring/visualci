@@ -175,9 +175,18 @@ async fn numbers() -> laravel::Result<Json<Value>> {
                AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL)), 0)::BIGINT \
              AS oldest_render_seconds, \
            (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
-             WHERE b.state = 'processing' AND p.deleted_at IS NULL)::BIGINT AS builds_processing, \
+             WHERE b.state = 'processing' AND p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builds w \
+               WHERE w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing')))::BIGINT AS builds_processing, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(b.finalized_at)) FROM builds b JOIN projects p ON p.id = b.project_id \
-             WHERE b.state = 'processing' AND p.deleted_at IS NULL), 0)::BIGINT AS oldest_processing_seconds, \
+             WHERE b.state = 'processing' AND p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builds w \
+               WHERE w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing'))), 0)::BIGINT \
+             AS oldest_processing_seconds, \
+           (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
+             JOIN builds w ON w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing') \
+             WHERE b.state = 'processing' AND p.deleted_at IS NULL)::BIGINT AS builds_waiting_for_base, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(w.created_at)) FROM builds b JOIN projects p ON p.id = b.project_id \
+             JOIN builds w ON w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing') \
+             WHERE b.state = 'processing' AND p.deleted_at IS NULL), 0)::BIGINT AS oldest_waiting_for_base_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MAX(updated_at)) FROM renders WHERE state = 'done'), -1)::BIGINT \
              AS last_render_seconds_ago, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(GREATEST(b.updated_at, COALESCE((SELECT MAX(s.updated_at) \
@@ -225,7 +234,14 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         "builds_processing": get("builds_processing")?,
         // The builds sweep (every minute) runs a build again 3 minutes after its last progress once nothing holds it, and fails it
         // after 6 hours: past that, the sweep has stopped.
+        // Builds waiting for their base branch's build of the suite (`processing::merges::wait_for_base`) are left out
+        // of both: a slow CI run on main holds its pull requests' builds for as long as it takes, which is expected.
         "oldest_processing_seconds": get("oldest_processing_seconds")?,
+        // Pull request builds waiting for their base branch's build, and how long ago the oldest such base build started
+        // receiving. A base build is failed after an hour without uploads (the sweep), and a waiting build stops waiting
+        // an hour after it came in, so past two hours something has stopped.
+        "builds_waiting_for_base": get("builds_waiting_for_base")?,
+        "oldest_waiting_for_base_seconds": get("oldest_waiting_for_base_seconds")?,
         "last_render_seconds_ago": get("last_render_seconds_ago")?,
         // A build left receiving: the sweep fails it after an hour without uploads, so past two hours it has stopped.
         "oldest_receiving_seconds": get("oldest_receiving_seconds")?,

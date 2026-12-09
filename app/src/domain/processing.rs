@@ -39,7 +39,8 @@ pub use lifecycle::{
 use lock::{AGAIN_MINUTES, again_key};
 pub use lock::{GaveUp, HOLD_SECONDS, Hold, JOB_WAIT_SECONDS, RUNS, exclusive, exclusive_with, give_up, lock};
 pub use merges::MERGE_WAIT_MINUTES;
-use merges::{FromMerges, approve_merged, base_still_processing, from_merges, wake_merge_builds, wake_waiting_on_base};
+pub use merges::waiting_base;
+use merges::{FromMerges, approve_merged, from_merges, wait_for_base, wake_merge_builds, wake_waiting_on_base};
 
 /// A local run the expiry finished keeps saying so.
 pub const LOCAL_FINISHED: &str = "Local run, finished without `visualci build finalize`: nothing new arrived for an \
@@ -623,7 +624,7 @@ struct Bases {
 async fn find_bases(cx: &Steps<'_>, snapshots: &[Snapshot]) -> laravel::Result<Option<Bases>> {
     let (build, settings, id) = (cx.build, cx.settings, cx.build.id);
     let (resolved, anchor) = boxed(|| baselines::resolve(build, settings.project)).await?;
-    if base_still_processing(build, settings.project, anchor.as_ref()).await? {
+    if wait_for_base(build, settings.project, anchor.as_ref()).await? {
         return Ok(None);
     }
     let baseline_rows: HashMap<(String, String), i64> =

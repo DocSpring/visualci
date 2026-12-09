@@ -131,13 +131,23 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
         Some(id) => Build::find(id).await?.map(|b| b.number),
         None => None,
     };
-    let (status, conclusion, title) = check_state(build, project, superseded_by);
+    let (status, conclusion, mut title) = check_state(build, project, superseded_by);
     let stats = stats(build);
     let url = crate::http::api::builds::BuildResponse::new(build, project, org).url;
     let mut summary = format!(
         "{} unchanged, {} changed, {} added, {} removed, {} ignored, {} failed.\n\n[Review build #{}]({url})",
         stats.unchanged, stats.changed, stats.added, stats.removed, stats.ignored, stats.failed, build.number
     );
+    // A pull request's build waiting for its base branch's build of the suite (`processing::merges`), so it isn't
+    // compared with an older base and shown the base branch's newer changes as its own
+    if let Some(base) = crate::domain::processing::waiting_base(build).await? {
+        title = format!("Waiting for {}'s build #{}", base.branch, base.number).chars().take(120).collect();
+        summary = format!(
+            "{}'s build #{} of this suite, at a commit this branch is based on, is still running. This build is compared \
+             once it finishes (or after an hour at most), so {}'s newer changes aren't shown as this pull request's.\n\n{summary}",
+            base.branch, base.number, base.branch
+        );
+    }
     // Who reviewed it: an agent for its person reads as the agent, never as the person's own review
     if let Some(r) = crate::domain::reviews::shown(build.id, 1).await?.into_iter().next() {
         let mut line = r.line();

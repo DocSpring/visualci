@@ -64,4 +64,7 @@ pub struct Build {
     /// The earlier build of the same suite and commit whose result this one shows: it was finalized with no
     /// snapshots (a rerun of only the failed jobs), see `domain::reruns`.
     pub covered_by_build_id: Option<i64>,
+    /// The base branch's build of the suite this pull request's build waits for before it's compared
+    /// (`processing::merges::wait_for_base`). Only meaningful while that build is still receiving or processing.
+    pub waiting_for_build_id: Option<i64>,
 }
