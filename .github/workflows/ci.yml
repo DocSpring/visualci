@@ -17,8 +17,12 @@ permissions:
   contents: read
   packages: read
 
+# Every commit on main runs to the end, each in a group of its own: with one group for main, a run waiting behind the
+# running one was cancelled by the next push, so 1982698, 18e03b1, 4af8c6f and 35f2e85 (9 Dec 2026) never made the
+# VisualCI builds later pull requests compare with. Deploys stay in order: `site` deploys only main's newest commit,
+# and `deploy` only one that comes after production's. A branch's newer push still cancels its older run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -864,6 +868,9 @@ jobs:
   site:
     needs: [lint, test, clients]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    concurrency:
+      group: site-main
+      cancel-in-progress: false
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
@@ -887,6 +894,11 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID isn't set: visualci.com wasn't deployed."
             exit 0
+          fi
+          # Main's runs overlap (one group per commit): an older one must not deploy over a newer commit's site.
+          tip=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::notice::Not deployed: main is at $tip now, and its run deploys the site"; exit 0
           fi
           npx --yes wrangler@4.168.0 deploy
 
@@ -1098,6 +1110,9 @@ jobs:
   deploy:
     needs: [app, images, site]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    concurrency:
+      group: deploy-main
+      cancel-in-progress: false
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 5
     env:
