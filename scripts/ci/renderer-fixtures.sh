@@ -29,21 +29,28 @@ text_lines.pdf draws 1 -
 LIST
 )
 
-failed=0
+# Each run's stderr, kept for when it prints no JSON (with docker's exit status): the renderer's own errors, or
+# docker's (an image it couldn't start, a container killed for memory: 137).
+stderr=$(mktemp)
+trap 'rm -f "$stderr"' EXIT
+
+failed=()
 listed=()
 while read -r name outcome rest; do
   listed+=("$name")
   set +e
   out=$(docker run --rm --network none --read-only --tmpfs /tmp -v "$fixtures:/fixtures:ro" \
-    --entrypoint /usr/local/bin/visualci-renderer "$image" draw "/fixtures/$name" --dpi 72 2>/dev/null)
+    --entrypoint /usr/local/bin/visualci-renderer "$image" draw "/fixtures/$name" --dpi 72 2>"$stderr")
+  status=$?
   set -e
-  if ! OUT=$out OUTCOME=$outcome REST=$rest python3 - "$name" <<'PY'; then
+  if ! OUT=$out STATUS=$status ERR=$(tail -c 2000 "$stderr") OUTCOME=$outcome REST=$rest python3 - "$name" <<'PY'; then
 import json, os, sys
 name, outcome, rest = sys.argv[1], os.environ["OUTCOME"], os.environ["REST"]
 try:
     got = json.loads(os.environ["OUT"].strip().splitlines()[-1])
 except (IndexError, ValueError):
-    sys.exit(f"{name}: no JSON from the renderer: {os.environ['OUT']!r}")
+    sys.exit(f"{name}: FAILED: no JSON from the renderer (docker run exited {os.environ['STATUS']}): "
+             f"stdout {os.environ['OUT']!r}, stderr's end {os.environ['ERR']!r}")
 problems = []
 if outcome == "encrypted":
     if "error" in got:
@@ -82,7 +89,7 @@ for p in problems:
     print(f"  {p}")
 sys.exit(1 if problems else 0)
 PY
-    failed=1
+    failed+=("$name")
   fi
 done <<<"$expectations"
 
@@ -90,11 +97,16 @@ done <<<"$expectations"
 # its memory limit (prlimit), in the image as it runs.
 set +e
 out=$(docker run --rm --network none --read-only --tmpfs /tmp -v "$fixtures:/fixtures:ro" \
-  --entrypoint /usr/local/bin/visualci-renderer "$image" draw /fixtures/text_lines.pdf --dpi 144 --layout 2>/dev/null)
+  --entrypoint /usr/local/bin/visualci-renderer "$image" draw /fixtures/text_lines.pdf --dpi 144 --layout 2>"$stderr")
+status=$?
 set -e
-if ! OUT=$out python3 - <<'PY'; then
+if ! OUT=$out STATUS=$status ERR=$(tail -c 2000 "$stderr") python3 - <<'PY'; then
 import json, os, sys
-got = json.loads(os.environ["OUT"].strip().splitlines()[-1])
+try:
+    got = json.loads(os.environ["OUT"].strip().splitlines()[-1])
+except (IndexError, ValueError):
+    sys.exit(f"text_lines.pdf --layout: FAILED: no JSON from the renderer (docker run exited {os.environ['STATUS']}): "
+             f"stdout {os.environ['OUT']!r}, stderr's end {os.environ['ERR']!r}")
 problems = [f"warnings {got['warnings']}"] if got.get("warnings") else []
 layout = json.loads(got["pages"][0]["layout"] or "{}") if got.get("pages") else {}
 lines = {l["t"]: l for l in layout.get("lines", [])}
@@ -108,7 +120,7 @@ for p in problems:
     print(f"  {p}")
 sys.exit(1 if problems else 0)
 PY
-  failed=1
+  failed+=("text_lines.pdf --layout")
 fi
 
 # Every fixture has an expectation.
@@ -116,7 +128,14 @@ for f in "$fixtures"/*.pdf; do
   name=$(basename "$f")
   if [[ ! " ${listed[*]} " =~ \ $name\  ]]; then
     echo "$name: no expectation in $0"
-    failed=1
+    failed+=("$name (no expectation)")
   fi
 done
-exit $failed
+
+# Say which failed at the end too: a failure early on is easy to miss above a screenful of ok lines.
+if ((${#failed[@]})); then
+  joined=$(printf '%s, ' "${failed[@]}")
+  echo "::error::renderer fixtures failed: ${joined%, } (each one's lines above say why)"
+  exit 1
+fi
+echo "renderer fixtures: all ${#listed[@]} fixtures and the --layout check ok"
