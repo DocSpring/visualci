@@ -1,0 +1,1 @@
+CLI 0.2.55 uploads up to 32 files at once instead of 8. Each upload to storage waits about a second however small the file, so a build of 100 new screenshots from a US CI runner now uploads in about 4.5 s instead of 14 s.

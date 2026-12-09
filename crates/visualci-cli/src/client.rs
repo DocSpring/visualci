@@ -13,8 +13,10 @@ use visualci_core::snapshot_text::Format;
 
 pub const DEFAULT_API_URL: &str = "https://api.visualci.com";
 const BATCH: usize = 500;
-/// At most this many uploads to storage at once: more makes the store refuse writes (429) sooner.
-const UPLOADS: usize = 8;
+/// At most this many uploads to storage at once. Each PUT waits about a second however small the file (from a US
+/// runner, 9 Dec 2026, sc-11751), so 100 new files took 14 s eight at once and 4.5 s 32 at once, with no write refused:
+/// the 429s that once capped this came from identical files written together, now uploaded once (sc-9174).
+const UPLOADS: usize = 32;
 /// A batch needing more new files than this sends them as one bundle (sc-8868): one PUT instead of hundreds.
 const BUNDLE_MIN_FILES: usize = 200;
 /// A batch whose new files come to more than this uploads them one by one, as a bundle is built in memory.
@@ -492,15 +494,18 @@ impl Client {
                     .with_context(|| format!("uploading {count} files as a bundle"))?;
                 continue;
             }
+            let next = std::sync::atomic::AtomicUsize::new(0);
             timed(
                 || format!("uploaded {count} files, {} KB", upload_bytes / 1024),
                 || {
                     std::thread::scope(|scope| -> Result<()> {
-                        let handles: Vec<_> = uploads
-                            .chunks(uploads.len().div_ceil(UPLOADS).max(1))
-                            .map(|part| {
+                        // Each thread takes the next file when it's done with one, so a large PDF holds up no others.
+                        let (next, uploads) = (&next, &uploads);
+                        let handles: Vec<_> = (0..UPLOADS.min(uploads.len()))
+                            .map(|_| {
                                 scope.spawn(move || -> Result<()> {
-                                    for (url, content_type, bytes, file) in part {
+                                    let take = || next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    while let Some((url, content_type, bytes, file)) = uploads.get(take()) {
                                         self.put_blob(url, content_type, bytes)
                                             .with_context(|| format!("uploading {file}"))?;
                                     }
