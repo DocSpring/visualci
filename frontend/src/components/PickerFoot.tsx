@@ -33,15 +33,15 @@ export function PickerFoot({
       )}
       {inView?.selected ? (
         <p className="muted picker-foot">
-          VisualCI sees only the repositories you chose for the App on {inView.account_login}:{' '}
-          <a href={inView.settings_url}>choose more on GitHub</a>, then{' '}
+          VisualCI sees only the repositories you chose on {inView.account_login}.{' '}
+          <a href={inView.settings_url}>Add more on GitHub</a>, then{' '}
           <a href={refresh} onClick={remember}>
-            refresh the list
+            refresh
           </a>
           .{' '}
           <Help label="Why isn't my repository listed?">
-            The App on {inView.account_login} was installed for the repositories picked then. One made since, or not picked,
-            is added on GitHub's page for the App, which asks for your GitHub password.
+            It covers the repositories picked at install. Add newer ones on GitHub's page for the App, which asks for your
+            password.
           </Help>
         </p>
       ) : (
