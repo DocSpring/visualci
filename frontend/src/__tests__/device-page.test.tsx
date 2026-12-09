@@ -39,7 +39,7 @@ describe('DevicePage', () => {
     open([200, waiting], [409, { error: 'expired', message: 'This code has expired' }])
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }))
     expect(await screen.findByText('This code has expired.')).toBeTruthy()
-    expect(screen.getByText('Run visualci login again.')).toBeTruthy()
+    expect(screen.getByText('visualci login').className).toBe('mono')
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
   })
 

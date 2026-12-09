@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ApiError, errorMessage, get, post } from '../api/client'
 import { Button } from '../components/ui'
@@ -27,7 +27,7 @@ export function DevicePage() {
   const decide = useMutation({
     mutationFn: (approve: boolean) => post(`/api/ui/device/${encodeURIComponent(code)}`, { approve }),
   })
-  const left = useSecondsLeft(pending.data?.deadline ?? null)
+  const left = useSecondsLeft(pending.data?.deadline ?? null, pending.data?.expires_in)
 
   const ended = endedState(pending.data?.state, left, decide.isSuccess ? decide.variables : null, decide.error)
 
@@ -112,12 +112,18 @@ export function endedState(
   return null
 }
 
-const ENDED: Record<Ended, [string, string]> = {
+const AGAIN = (
+  <>
+    Run <span className="mono">visualci login</span> again
+  </>
+)
+
+const ENDED: Record<Ended, [string, ReactNode]> = {
   signed_in: ['Signed in.', 'You can go back to the terminal.'],
   refused: ['Denied.', 'The CLI wasn’t signed in.'],
   approved: ['Already approved.', 'You can go back to the terminal.'],
-  denied: ['Already denied.', 'The CLI wasn’t signed in. Run visualci login again to sign it in.'],
-  expired: ['This code has expired.', 'Run visualci login again.'],
+  denied: ['Already denied.', <>The CLI wasn’t signed in. {AGAIN} to sign it in.</>],
+  expired: ['This code has expired.', <>{AGAIN}.</>],
 }
 
 /** What the page says once a sign-in can no longer be approved or denied. */
@@ -136,13 +142,14 @@ export function expiresIn(seconds: number): string {
   return seconds >= 60 ? `Expires in ${Math.ceil(seconds / 60)} min` : `Expires in ${Math.max(seconds, 0)} s`
 }
 
-/** Seconds until `deadline` (a time in ms), ticking each second; null without one. */
-function useSecondsLeft(deadline: number | null): number | null {
-  const [, tick] = useState(0)
+/** Seconds until `deadline` (a time in ms), ticking each second, never more than the `most` the server gave (the clock
+ *  read at mount is from before the answer came); null without one. */
+function useSecondsLeft(deadline: number | null, most: number | undefined): number | null {
+  const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (deadline === null) return
-    const timer = window.setInterval(() => tick((n) => n + 1), 1000)
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [deadline])
-  return deadline === null ? null : Math.ceil((deadline - Date.now()) / 1000)
+  return deadline === null ? null : Math.min(most ?? Infinity, Math.ceil((deadline - now) / 1000))
 }
