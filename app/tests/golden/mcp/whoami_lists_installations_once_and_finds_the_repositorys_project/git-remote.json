@@ -1,0 +1,68 @@
+{
+  "arguments": {
+    "repository": "git@github.com:acme/invoices.git"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"email\":\"<uuid:1>@example.com\",\"identities\":[],\"installations\":[],\"kind\":\"user\",\"name\":\"owner\",\"organizations\":[{\"blocked\":null,\"name\":\"Org\",\"project_count\":2,\"projects\":[\"<org:1>/pdfs\",\"<org:1>/shots\"],\"role\":\"admin\",\"setup\":{\"github\":[],\"github_sync\":\"done\",\"install_url\":\"https://app.visualci.test/github/install\",\"next\":\"install_github_app\",\"shown\":true,\"steps\":[{\"done\":false,\"key\":\"install_github_app\"},{\"done\":true,\"key\":\"connect_agent\"},{\"done\":false,\"key\":\"add_to_ci\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>\"}],\"repository\":{\"name\":\"acme/invoices\",\"project\":\"<org:1>/pdfs\"},\"via\":{\"source\":\"personal_token\",\"token_name\":\"agent\"},\"waiting_for_review\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "email": "<uuid:1>@example.com",
+      "identities": [],
+      "installations": [],
+      "kind": "user",
+      "name": "owner",
+      "organizations": [
+        {
+          "blocked": null,
+          "name": "Org",
+          "project_count": 2,
+          "projects": [
+            "<org:1>/pdfs",
+            "<org:1>/shots"
+          ],
+          "role": "admin",
+          "setup": {
+            "github": [],
+            "github_sync": "done",
+            "install_url": "https://app.visualci.test/github/install",
+            "next": "install_github_app",
+            "shown": true,
+            "steps": [
+              {
+                "done": false,
+                "key": "install_github_app"
+              },
+              {
+                "done": true,
+                "key": "connect_agent"
+              },
+              {
+                "done": false,
+                "key": "add_to_ci"
+              },
+              {
+                "done": false,
+                "key": "review_changes"
+              }
+            ]
+          },
+          "slug": "<org:1>"
+        }
+      ],
+      "repository": {
+        "name": "acme/invoices",
+        "project": "<org:1>/pdfs"
+      },
+      "via": {
+        "source": "personal_token",
+        "token_name": "agent"
+      },
+      "waiting_for_review": []
+    }
+  }
+}

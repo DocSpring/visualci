@@ -253,7 +253,7 @@ failing in the repository instead of sending them.
 
 **Organizations and projects**
 
-- `whoami` (who the token belongs to, and the newest builds waiting for a review), `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits).
+- `whoami` (who the token belongs to, each organization's project count and setup checklist, and the newest builds waiting for a review; pass `repository` for the project of the repository you're in, or how to add it), `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits).
 - Out of credits: `whoami` (for each organization) and `get_build` return `blocked`, with what fixes it and a `message` to pass on to your person as it is. Buying credits stays with them.
 - `create_organization`, `update_organization` (its name or slug, admins with a person's token: the old slug keeps working, and links to it redirect), `create_project`, `get_project`, `update_project` (settings and [ignore rules](https://visualci.com/docs/reference/api.md#project-settings)), `create_project_token`, `delete_project_token`, `delete_project` (admins, with the full `org/project` name to confirm; support can restore it for 7 days).
 

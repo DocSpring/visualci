@@ -1,4 +1,4 @@
-//! The MCP server's tools ([`super::VisualCi`]), part of them: Getting skills, who you are, organizations, projects and their tokens.
+//! The MCP server's tools ([`super::VisualCi`]), part of them: Getting skills, organizations, projects and their tokens.
 
 use super::*;
 
@@ -19,77 +19,6 @@ impl VisualCi {
         match crate::skills::get(&name) {
             Some(skill) => Ok(CallToolResult::success(vec![Content::text(skill.text)])),
             None => Ok(tool_error(format!("no skill {name}; call get_skill without a name to list them"))),
-        }
-    }
-
-    #[tool(
-        description = "Who this token belongs to (a person or a project) and how it reached VisualCI (`via`: `personal_token`, `project_token`, `oauth` or `web`), the organizations and projects it can reach with each organization's setup checklist (`setup`; when `next` is `install_github_app`, send the person to `install_url`; it's the organization's: check a repository with `get_project`), and up to 10 builds waiting for a review (`waiting_for_review`: on a repository that pushes straight to main, review your push's build there). With no builds yet, `demo` names a public demo project to look at first.",
-        annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
-    )]
-    async fn whoami(
-        &self,
-        Parameters(_): Parameters<NoArgs>,
-        rc: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let via = Self::via_json(&rc);
-        match principal_of(&rc) {
-            Some(Principal::User { user, .. }) => {
-                let mut orgs = Vec::new();
-                let mut reachable = Vec::new();
-                for org in Self::organizations_of(user.id).await? {
-                    let role = Self::role_of(org.id, user.id).await?.map(Role::as_str);
-                    let projects = Self::projects_of(org.id).await?;
-                    let names: Vec<String> = projects.iter().map(|p| format!("{}/{}", org.slug, p.slug)).collect();
-                    let setup = crate::auth::setup::for_agents(org.id, Some(user.pid)).await.map_err(internal)?;
-                    // Out of credits: why builds aren't compared, and what fixes it.
-                    let blocked = domain::credits::blocked(&org, &app_url(), None).await.map_err(internal)?;
-                    orgs.push(json!({
-                        "slug": org.slug, "name": org.name, "role": role, "projects": names, "setup": setup,
-                        "blocked": blocked,
-                    }));
-                    reachable.extend(projects);
-                }
-                let waiting = Self::waiting_for_review(&reachable, Some(user.id)).await?;
-                let user_id = user.id;
-                let identities: Vec<serde_json::Value> =
-                    db::query!("SELECT forge, login FROM identities WHERE user_id = {user_id} ORDER BY id")
-                        .select()
-                        .await
-                        .map_err(internal)?
-                        .iter()
-                        .map(|r| {
-                            json!({ "forge": r.try_get::<String>("forge").ok(), "login": r.try_get::<String>("login").ok() })
-                        })
-                        .collect();
-                let mut out = json!({
-                    "kind": "user", "name": user.name, "email": user.email, "identities": identities,
-                    "organizations": orgs, "waiting_for_review": waiting, "via": via,
-                });
-                let threads = Self::open_threads(&reachable).await?;
-                if !threads.is_empty() {
-                    // Branches where someone asked something: an open thread blocks approving its snapshot.
-                    out["open_comment_threads"] = json!(threads);
-                }
-                // Nothing sent yet: point at the public demo, so the first look is a real review.
-                if let Some(demo) = Self::demo_if_new(&reachable).await? {
-                    out["demo"] = demo;
-                }
-                Ok(structured(out))
-            }
-            Some(Principal::Project { project_id, .. }) => {
-                let p = Project::find_or_fail(project_id).await.map_err(internal)?;
-                let org = Self::organization_of(&p).await?;
-                let waiting = Self::waiting_for_review(std::slice::from_ref(&p), None).await?;
-                let threads = Self::open_threads(std::slice::from_ref(&p)).await?;
-                let blocked = domain::credits::blocked(&org, &app_url(), Some(domain::credits::Spender::of(&p)))
-                    .await
-                    .map_err(internal)?;
-                Ok(structured(json!({
-                    "kind": "project", "project": format!("{}/{}", org.slug, p.slug), "waiting_for_review": waiting,
-                    "open_comment_threads": threads, "blocked": blocked, "via": via,
-                })))
-            }
-            None => Ok(tool_error("missing token")),
         }
     }
 

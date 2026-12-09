@@ -1,0 +1,1 @@
+`whoami` is shorter: your GitHub installations once rather than in every organization, and each organization's project count with up to 20 names. Pass `repository` and it names that repository's project, or says how to add it.

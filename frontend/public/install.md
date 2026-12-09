@@ -30,8 +30,8 @@ That's the only sign-in you need. The CLI runs in CI, with the project token fro
 
 ## 3. Get the project and its token
 
-Call `whoami` for the organization, then `get_project` for this repository's project (`<org>/<repository name>`). If
-there's none, create it (`create_project`, named after the repository), and on GitHub link it to the repository
+Call `whoami` with this repository (`repository`: `owner/name`, or its remote URL): its `repository` answer names the
+project, or says how to add it. If there's none and the App can't reach the repository, create it (`create_project`, named after the repository), and on GitHub link it to the repository
 (`update_project` with `repository_url`) so its pull requests get a check.
 
 Then create a project token for CI (`create_project_token`) and save it as the CI secret `VISUALCI_TOKEN` yourself. On
