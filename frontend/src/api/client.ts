@@ -64,7 +64,7 @@ function cookieValue(cookies: string, name: string): string | null {
 const EARLY_FOR_MS = 30_000
 
 /** The answer index.html started for this read as the page opened, if there is one: each is taken once (sc-11292). */
-export function early(path: string, holder: { __vciEarly?: { at: number; reads: Record<string, Promise<Response>> } } = window as never): Promise<Response> | null {
+export function early(path: string, holder: { __vciEarly?: { at: number; reads: Record<string, Promise<Response | null>> } } = window as never): Promise<Response | null> | null {
   const e = holder.__vciEarly
   const read = e?.reads[path]
   if (!e || !read) return null

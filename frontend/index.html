@@ -25,7 +25,10 @@
         var s = location.pathname.split('/').filter(Boolean).map(decodeURIComponent)
         var e = (window.__vciEarly = { at: Date.now(), reads: {} })
         var read = function (p) {
-          e.reads[p] = fetch(p, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+          // A failed read is null, not a rejection nobody handles: the app reads it again itself
+          e.reads[p] = fetch(p, { headers: { Accept: 'application/json' }, credentials: 'same-origin' }).catch(function () {
+            return null
+          })
         }
         var org = function (o) { return '/api/ui/orgs/' + encodeURIComponent(o) }
         read('/api/ui/me')
@@ -33,9 +36,11 @@
         if (s.length && own.indexOf(s[0]) < 0) {
           if (s.length === 1 || ['repositories', 'settings', 'billing'].indexOf(s[1]) >= 0) read(org(s[0]))
           else {
+            // Only the pages that read the project: its own, and a build's (a snapshot's or a pull's don't)
             var project = org(s[0]) + '/projects/' + encodeURIComponent(s[1])
-            read(project)
-            if (s[2] === 'builds' && /^[0-9]+$/.test(s[3] || '') && s.length === 4) read(project + '/builds/' + s[3])
+            var build = s.length === 4 && s[2] === 'builds' && /^[1-9][0-9]*$/.test(s[3])
+            if (s.length === 2 || build) read(project)
+            if (build) read(project + '/builds/' + s[3])
           }
         }
       } catch (err) {}

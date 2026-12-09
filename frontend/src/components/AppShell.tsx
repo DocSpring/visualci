@@ -241,13 +241,13 @@ function InvitationsBanner() {
 
 /** On the public demo: what it is, and the way to try it on your own tests. */
 function DemoBanner() {
-  const me = useMe().data
+  const { data: me, isPending } = useMe()
   return (
     <div className="demo-banner" role="note">
       <span>
         <strong>VisualCI’s demo.</strong> Read-only, reset every night.
       </span>
-      {!me && (
+      {!me && !isPending && (
         <a href={appUrl(`/auth/github?return_to=${encodeURIComponent('/')}`)} className="btn btn-primary btn-sm">
           Try it on your tests
         </a>
