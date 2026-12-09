@@ -23,7 +23,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Who this token belongs to (a person or a project) and how it reached VisualCI (`via`: `personal_token`, `project_token`, `oauth` or `web`), the organizations and projects it can reach with each organization's setup checklist (`setup`; when `next` is `install_github_app`, send the person to `install_url`), and up to 10 builds waiting for a review (`waiting_for_review`: on a repository that pushes straight to main, review your push's build there). With no builds yet, `demo` names a public demo project to look at first.",
+        description = "Who this token belongs to (a person or a project) and how it reached VisualCI (`via`: `personal_token`, `project_token`, `oauth` or `web`), the organizations and projects it can reach with each organization's setup checklist (`setup`; when `next` is `install_github_app`, send the person to `install_url`; it's the organization's: check a repository with `get_project`), and up to 10 builds waiting for a review (`waiting_for_review`: on a repository that pushes straight to main, review your push's build there). With no builds yet, `demo` names a public demo project to look at first.",
         annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(
@@ -40,7 +40,7 @@ impl VisualCi {
                     let role = Self::role_of(org.id, user.id).await?.map(Role::as_str);
                     let projects = Self::projects_of(org.id).await?;
                     let names: Vec<String> = projects.iter().map(|p| format!("{}/{}", org.slug, p.slug)).collect();
-                    let setup = crate::auth::setup::state(org.id, Some(user.pid)).await.map_err(internal)?;
+                    let setup = crate::auth::setup::for_agents(org.id, Some(user.pid)).await.map_err(internal)?;
                     // Out of credits: why builds aren't compared, and what fixes it.
                     let blocked = domain::credits::blocked(&org, &app_url(), None).await.map_err(internal)?;
                     orgs.push(json!({

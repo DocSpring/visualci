@@ -271,7 +271,8 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
       expect(reviewed.review_state === 'approved', `after review, the build is ${reviewed.review_state}`)
       const done = await call('whoami')
       const setup = done.organizations?.find((o) => o.slug === own.slug)?.setup
-      expect(setup?.complete, `setup isn't complete after the agent's review: ${JSON.stringify(setup?.steps)}`)
+      // Every step done: nothing next, and no claim beyond that (whoami doesn't say the setup is complete)
+      expect(setup && setup.next === null && setup.steps.every((s) => s.done) && !('complete' in setup), `whoami's setup after the agent's review: ${JSON.stringify(setup)}`)
       await page.goto(`${APP}/${own.slug}/repo-001/builds/${change.number}`)
       await page.getByRole('heading', { name: new RegExp(`Build\\s*#${change.number}`) }).waitFor()
       await shot('build-approved')
