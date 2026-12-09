@@ -105,6 +105,7 @@ mod sweep;
 mod timeouts;
 mod tokens;
 mod ui;
+mod webhook_stall;
 mod webhooks;
 
 #[test]
