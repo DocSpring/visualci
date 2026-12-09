@@ -294,7 +294,7 @@ async fn project_grant_open_source_counts_a_public_project(app: Application) -> 
     app.command("project:grant-open-source --project acme/zint --reason \"library BSD-3-Clause, frontends GPL\"")
         .await
         .assert_successful()
-        .assert_output_contains("acme/zint: open source true");
+        .assert_output_contains("acme/zint: open source true, open source pool yes");
     let p = app::models::Project::find_or_fail(id).await?;
     assert!(p.open_source && app::domain::credits::counts_as_open_source(&p));
     assert_eq!(p.open_source_granted_reason.as_deref(), Some("library BSD-3-Clause, frontends GPL"));

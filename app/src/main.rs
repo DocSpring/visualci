@@ -8,11 +8,13 @@ use std::process::ExitCode;
 #[global_allocator]
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-/// jemalloc's settings, read when it starts: a background thread purges pages freed a second ago, dirty and muzzy.
+/// jemalloc's settings, read when it starts: its background thread (the crate's `background_threads` feature) purges
+/// pages freed a second ago, dirty and muzzy. A C string, as jemalloc reads it; tests/memory.rs has the same.
 #[cfg(not(target_env = "msvc"))]
 #[allow(non_upper_case_globals)]
 #[unsafe(export_name = "_rjem_malloc_conf")]
-pub static malloc_conf: &[u8] = b"background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000\0";
+pub static malloc_conf: Option<&'static std::ffi::c_char> =
+    Some(unsafe { &*c"dirty_decay_ms:1000,muzzy_decay_ms:1000".as_ptr() });
 
 fn main() -> ExitCode {
     app::configure().run()

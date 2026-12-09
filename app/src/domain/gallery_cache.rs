@@ -101,14 +101,20 @@ pub async fn published_computing(project: &Project) -> laravel::Result<(Publishe
         return Ok((p, false));
     }
     COMPUTES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let computed = compute(project, None).await;
-    done(project.pid, &lock, held);
-    let computed = computed?;
+    let computed = match compute(project, None).await {
+        Ok(computed) => computed,
+        Err(e) => {
+            done(project.pid, &lock, held);
+            return Err(e);
+        }
+    };
+    // Cached before the lock is released, so the next waiter finds it
     if let Ok(mut c) = cache.lock() {
         if c.len() > 10_000 {
             c.retain(|_, (_, _, at, _)| at.elapsed() < CACHE_FOR);
         }
         c.insert(project.pid, (inputs, project.default_branch.clone(), std::time::Instant::now(), computed.clone()));
     }
+    done(project.pid, &lock, held);
     Ok((computed, true))
 }

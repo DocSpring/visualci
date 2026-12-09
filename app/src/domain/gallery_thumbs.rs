@@ -251,9 +251,9 @@ fn area_scale(
 }
 
 /// Download a screenshot with `fetch` and make its thumbnail on the blocking pool, holding [`crate::image_work`] from before the
-/// download until the thumbnail is encoded: one screenshot's bytes and pixels at a time in the process, MCP's image work
-/// included (VISUALCI-PROD-SERVER-9, and the web pod's OOM of 9 Dec 2026). A decode abandoned by a job's timeout holds
-/// the permit until it finishes, so the next job's don't pile on top of it. `Ok(Err(_))` when the bytes are no image a
+/// download until the thumbnail is encoded: one screenshot's bytes and pixels at a time among the process's thumbnails
+/// and MCP images (VISUALCI-PROD-SERVER-9). A decode abandoned by a job's timeout holds the permit until it finishes,
+/// so the next job's don't pile on top of it. `Ok(Err(_))` when the bytes are no image a
 /// thumbnail can be made of.
 ///
 /// # Errors
