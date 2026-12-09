@@ -1,6 +1,6 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { siteUrl } from '../lib/hosts'
-import { ApiError, del, get, patch, post, request } from './client'
+import { ApiError, del, get, patch, post } from './client'
 import { STREAM_BACKSTOP, live, livePath, useLive } from './live'
 import { checkedOrg, checkedSetup } from './setup'
 import type {
@@ -30,7 +30,7 @@ import type { ProjectChange, ProjectSettings } from './project-settings-types'
 import type { Signup, StaffFeedback, Waitlist } from './staff-types'
 
 const enc = encodeURIComponent
-const orgPath = (org: string) => `/api/ui/orgs/${enc(org)}`
+export const orgPath = (org: string) => `/api/ui/orgs/${enc(org)}`
 const projectPath = (org: string, project: string) => `${orgPath(org)}/projects/${enc(project)}`
 export const buildPath = (org: string, project: string, n: number) => `${projectPath(org, project)}/builds/${n}`
 
@@ -94,6 +94,7 @@ export function useProject(org: string, project: string, options: { enabled?: bo
     enabled,
     queryKey: keys.project(org, project),
     queryFn: () => get<ProjectData>(projectPath(org, project)),
+    staleTime: 10_000, // not read again by a page opening just after the gate's probe; the stream reads changes
     refetchInterval: (q) =>
       q.state.data?.builds.some((b) => live(b.state)) ? (streaming ? STREAM_BACKSTOP : 4000) : false,
   })
@@ -354,39 +355,6 @@ export function useComments(org: string, project: string, n: number, snapshotId:
   return { send, resolve, remove }
 }
 
-/** Stripe Checkout for a plan: the browser goes to Stripe and comes back to the billing page. */
-export function useCheckout(org: string) {
-  return useMutation({
-    mutationFn: (plan: string) => post<{ url: string }>(`${orgPath(org)}/billing/checkout`, { plan }),
-    onSuccess: ({ url }) => window.location.assign(url),
-  })
-}
-
-/** Stripe Checkout for credit packs (Team only). */
-export function useBuyPacks(org: string) {
-  return useMutation({
-    mutationFn: (packs: number) => post<{ url: string }>(`${orgPath(org)}/billing/packs`, { packs }),
-    onSuccess: ({ url }) => window.location.assign(url),
-  })
-}
-
-/** How many packs automatic reloads may buy in a month (0 turns them off). */
-export function useSetAutoReload(org: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (packs: number) => request('PUT', `${orgPath(org)}/billing/auto-reload`, { packs }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
-  })
-}
-
-/** Stripe's customer portal: the card, invoices, cancelling. */
-export function useBillingPortal(org: string) {
-  return useMutation({
-    mutationFn: () => post<{ url: string }>(`${orgPath(org)}/billing/portal`, {}),
-    onSuccess: ({ url }) => window.location.assign(url),
-  })
-}
-
 /** The signed-in user's personal access tokens (`vcu_...`), for the MCP server and scripts. */
 export function useUserTokens() {
   return useQuery({ queryKey: keys.userTokens, queryFn: () => get<{ tokens: Token[] }>('/api/ui/me/tokens') })
@@ -455,16 +423,6 @@ export function useUpdateNotifications() {
   return useMutation({
     mutationFn: (n: Partial<Notifications>) => patch<Notifications>('/api/ui/me/notifications', n),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.me }),
-  })
-}
-
-/** Where an organization's billing emails go (empty: its admins). */
-export function useBillingEmail(org: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (billing_email: string) =>
-      request<{ billing_email: string | null }>('PUT', `${orgPath(org)}/billing-email`, { billing_email }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
   })
 }
 
@@ -599,71 +557,4 @@ export function useHeardAbout() {
 /** "What do you need from VisualCI?": the team gets it by email and replies to `email`. */
 export function useSendRequest() {
   return useMutation({ mutationFn: (text: string) => post<{ email: string }>('/api/ui/requests', { text }) })
-}
-
-export type PaymentMethod = {
-  id: string
-  type: string
-  brand: string | null
-  last4: string | null
-  exp_month: number | null
-  exp_year: number | null
-  default: boolean
-}
-
-export type Invoice = {
-  id: string
-  number: string | null
-  created: number
-  description: string | null
-  total: number
-  currency: string
-  status: 'draft' | 'open' | 'paid' | 'uncollectible' | 'void'
-  pdf: string | null
-  url: string | null
-}
-
-/** The organization's saved payment methods (admins only). */
-export function usePaymentMethods(org: string) {
-  return useQuery({
-    queryKey: ['payment-methods', org],
-    queryFn: () => get<{ methods: PaymentMethod[] }>(`${orgPath(org)}/billing/payment-methods`),
-  })
-}
-
-/** "Add payment method": off to Stripe Checkout (setup mode), which comes back to the tab. */
-export function useAddPaymentMethod(org: string) {
-  return useMutation({
-    mutationFn: () => post<{ url: string }>(`${orgPath(org)}/billing/payment-methods/setup`, {}),
-    onSuccess: ({ url }) => window.location.assign(url),
-  })
-}
-
-export function useMakeDefaultMethod(org: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => post(`${orgPath(org)}/billing/payment-methods/${enc(id)}/default`, {}),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-methods', org] }),
-  })
-}
-
-export function useRemoveMethod(org: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => del(`${orgPath(org)}/billing/payment-methods/${enc(id)}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-methods', org] }),
-  })
-}
-
-/** The organization's Stripe invoices, newest first, 20 a page (Stripe's cursor). */
-export function useInvoices(org: string) {
-  return useInfiniteQuery({
-    queryKey: ['invoices', org],
-    initialPageParam: '',
-    queryFn: ({ pageParam }) =>
-      get<{ invoices: Invoice[]; has_more: boolean }>(
-        `${orgPath(org)}/billing/invoices${pageParam ? `?after=${enc(pageParam)}` : ''}`,
-      ),
-    getNextPageParam: (last) => (last.has_more && last.invoices.length ? last.invoices[last.invoices.length - 1].id : undefined),
-  })
 }

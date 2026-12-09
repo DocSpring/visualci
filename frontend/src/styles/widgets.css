@@ -155,6 +155,31 @@
   animation: pulse 1.4s var(--ease-in-out) infinite;
 }
 
+/* A block where a page's text will be (components/PageSkeletons.tsx): on the text's own line, so it keeps the
+   line's height. */
+.ph {
+  display: inline-block;
+  max-width: 100%;
+  height: 0.9em;
+  vertical-align: middle;
+}
+
+.ph-pill {
+  height: 18px;
+  border-radius: var(--radius-pill, 999px);
+}
+
+.ph-control {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.ph-card {
+  height: 240px;
+  margin-top: var(--space-4);
+}
+
 @keyframes pulse {
   50% {
     opacity: 0.55;

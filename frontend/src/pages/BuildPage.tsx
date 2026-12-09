@@ -14,6 +14,7 @@ import { useBuild } from '../api/build'
 import { type Download, useDownload, useProject, useReview } from '../api/hooks'
 import type { BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { QueryState } from '../components/QueryState'
+import { BuildSkeleton } from '../components/PageSkeletons'
 import { useExpiredRefetch } from '../components/PresignedImg'
 import { Ago, BuildResult, Button, CodeBlock, Help, Pill, type Tone } from '../components/ui'
 import { toastFailed } from '../components/Toast'
@@ -63,7 +64,7 @@ export function BuildPage() {
     return m
   }, [q.data, order])
 
-  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} skeleton={<BuildSkeleton number={number} />} />
   const { build } = q.data
   // The forge's pages for the pull (merge) request and commit.
   const repo = forgeLinks(projectQ.data?.project.forge, projectQ.data?.project.repository_url)

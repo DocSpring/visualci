@@ -21,7 +21,9 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
 
 /** The pages: [name, path or async (api) => path, signed in? (true for Ada, or another seeded person's email),
  * variants, and optionally `{ hint }`: the shot is of the window with the hint on the control so labelled open, or
- * `{ action }`: of the window after clicking the button so named, with its toast]. */
+ * `{ action }`: of the window after clicking the button so named, with its toast, or `{ hold }`: the page while its
+ * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
+ * state)]. */
 export function pages() {
   const snapshot = (project, number, name) => async (api) => {
     const data = await api(`/api/ui/orgs/acme/projects/${project}/builds/${number}`)
@@ -97,6 +99,12 @@ export function pages() {
     ['app/billing/team', '/acme/billing', true, ALL],
     ['app/billing/free', '/side-project/billing', true, ALL],
     ['app/account', '/account', true, ALL],
+    // Loading states, held so they stay (sc-11292): the frame and a skeleton while the first reads finish, then each
+    // page's own. Checked, never published (checks/).
+    ['checks/loading/frame', '/acme/web/builds/3', true, ALL, { hold: 'all' }],
+    ['checks/loading/org', '/acme', true, ALL, { hold: 'page' }],
+    ['checks/loading/project', '/acme/web', true, ALL, { hold: 'page' }],
+    ['checks/loading/build', '/acme/web/builds/3', true, ALL, { hold: 'page' }],
   ])
 }
 

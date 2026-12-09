@@ -7,6 +7,7 @@ import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery,
 import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
+import { ProjectSkeleton } from '../components/PageSkeletons'
 import { ProjectCiSetup, ProjectCiSnippet } from '../components/SetupChecklist'
 import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
@@ -28,7 +29,7 @@ export function ProjectPage() {
   const { tab } = route.useSearch()
   const q = useProject(org, project)
 
-  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} skeleton={<ProjectSkeleton tab={tab} />} />
   // A visitor to a public project (the demo) sees its builds only.
   const member = q.data.member !== false
   const { project: p } = q.data

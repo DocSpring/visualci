@@ -1,9 +1,12 @@
+import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ApiError } from '../api/client'
 import { ErrorBox, Skeleton } from './ui'
 
-/** Loading and error states for a page-level query. 404 reads as "not found", not as a failure. */
-export function QueryState({ error, isPending }: { error: unknown; isPending: boolean }) {
+/** Loading and error states for a page-level query. 404 reads as "not found", not as a failure. While it loads, the
+ * page's own `skeleton` (PageSkeletons.tsx) where it has one. */
+export function QueryState({ error, isPending, skeleton }: { error: unknown; isPending: boolean; skeleton?: ReactNode }) {
+  if (isPending && skeleton) return skeleton
   if (isPending) {
     return (
       <div className="page">

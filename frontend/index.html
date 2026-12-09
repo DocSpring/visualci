@@ -18,6 +18,33 @@
         if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
       } catch (e) {}
     </script>
+    <script>
+      // The page's first reads start now, beside the app's script, not after it (sc-11292): who's signed in, and the
+      // organization, project or build in the address. The app takes each answer once (api/client.ts, early()).
+      try {
+        var s = location.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+        var e = (window.__vciEarly = { at: Date.now(), reads: {} })
+        var read = function (p) {
+          // A failed read is null, not a rejection nobody handles: the app reads it again itself
+          e.reads[p] = fetch(p, { headers: { Accept: 'application/json' }, credentials: 'same-origin' }).catch(function () {
+            return null
+          })
+        }
+        var org = function (o) { return '/api/ui/orgs/' + encodeURIComponent(o) }
+        read('/api/ui/me')
+        var own = ['account', 'staff', 'device', 'oauth', 'github', 'auth', 'api', 'docs', 'invitations']
+        if (s.length && own.indexOf(s[0]) < 0) {
+          if (s.length === 1 || ['repositories', 'settings', 'billing'].indexOf(s[1]) >= 0) read(org(s[0]))
+          else {
+            // Only the pages that read the project: its own, and a build's (a snapshot's or a pull's don't)
+            var project = org(s[0]) + '/projects/' + encodeURIComponent(s[1])
+            var build = s.length === 4 && s[2] === 'builds' && /^[1-9][0-9]*$/.test(s[3])
+            if (s.length === 2 || build) read(project)
+            if (build) read(project + '/builds/' + s[3])
+          }
+        }
+      } catch (err) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -60,10 +60,23 @@ function cookieValue(cookies: string, name: string): string | null {
   return null
 }
 
+/** How long after the page opened its early reads (index.html) are still taken: later, a read asks again. */
+const EARLY_FOR_MS = 30_000
+
+/** The answer index.html started for this read as the page opened, if there is one: each is taken once (sc-11292). */
+export function early(path: string, holder: { __vciEarly?: { at: number; reads: Record<string, Promise<Response | null>> } } = window as never): Promise<Response | null> | null {
+  const e = holder.__vciEarly
+  const read = e?.reads[path]
+  if (!e || !read) return null
+  delete e.reads[path]
+  return Date.now() - e.at < EARLY_FOR_MS ? read : null
+}
+
 export async function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
-    res = await fetch(path, {
+    const started = method === 'GET' && body === undefined ? early(path) : null
+    res = (started && (await started.catch(() => null))) || await fetch(path, {
       method,
       headers: requestHeaders(method, body !== undefined),
       credentials: 'same-origin',

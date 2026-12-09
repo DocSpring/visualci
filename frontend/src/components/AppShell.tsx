@@ -3,11 +3,12 @@ import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router'
 import { ChatTextIcon, CreditCardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, PaperPlaneTiltIcon, SignOutIcon, UsersIcon } from '@phosphor-icons/react'
 import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
 import { errorMessage } from '../api/client'
-import { Avatar, Button, ErrorBox, Spinner } from './ui'
+import { Avatar, Button, ErrorBox, Skeleton } from './ui'
 import { Logo } from './Logo'
 import { appUrl } from '../lib/hosts'
 import { isDemoPath } from '../lib/demo'
 import { SignIn } from './SignIn'
+import { skeletonFor } from './PageSkeletons'
 import { Toaster } from './Toast'
 import { ThemeToggle } from './ThemeToggle'
 
@@ -241,13 +242,13 @@ function InvitationsBanner() {
 
 /** On the public demo: what it is, and the way to try it on your own tests. */
 function DemoBanner() {
-  const me = useMe().data
+  const { data: me, isPending } = useMe()
   return (
     <div className="demo-banner" role="note">
       <span>
         <strong>VisualCI’s demo.</strong> Read-only, reset every night.
       </span>
-      {!me && (
+      {!me && !isPending && (
         <a href={appUrl(`/auth/github?return_to=${encodeURIComponent('/')}`)} className="btn btn-primary btn-sm">
           Try it on your tests
         </a>
@@ -275,11 +276,17 @@ export function AppGate() {
   const signedOut = !me.isPending && !me.isError && !me.data
   // Signed out on a project's page: a public project (the demo, an open source project) can be read without an account.
   const probe = useProject(path?.org ?? '', path?.project ?? '', { enabled: signedOut && !!path })
+  // The frame first (logo, the address's crumbs, the theme switch) while the page's reads finish: they started with
+  // the page itself (index.html), so the page that replaces this skeleton has its data straight away (sc-11292).
   if (me.isPending || (signedOut && path && probe.isPending)) {
     return (
-      <div className="splash">
-        <Spinner />
-      </div>
+      <AppShell>
+        {skeletonFor(location.pathname) ?? (
+          <div className="page" aria-busy="true">
+            <Skeleton lines={6} />
+          </div>
+        )}
+      </AppShell>
     )
   }
   if (me.isError) {
