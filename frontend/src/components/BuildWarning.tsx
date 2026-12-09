@@ -31,6 +31,7 @@ export function BuildWarning({ org, project, text }: { org: string; project: str
 }
 
 export { GroupsNotice } from './GroupsNotice'
+export { ReviewNotes } from './ReviewNotes'
 
 /** A build's warnings, one notice each. The build page loads this module apart from every page's script (js-budget),
  * starting as soon as its own module loads. */

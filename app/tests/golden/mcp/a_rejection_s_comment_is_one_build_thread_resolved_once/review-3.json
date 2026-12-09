@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "action": "approve",
+    "build": 2,
+    "resolve": true
+  },
+  "result": {
+    "content": [
+      {
+        "text": "footer has an open comment thread (thread <uuid:1>): \"Why?\". Answer it, then resolve it (resolve_comment with thread \"<uuid:1>\", or review with resolve: true) before approving, or reject.",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

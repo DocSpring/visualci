@@ -213,8 +213,8 @@ pub async fn review(
         .filter(|s| is_change(s) && !s.sourced)
         .filter(|s| snapshot_ids.as_ref().is_none_or(|ids| ids.contains(&s.id)))
         .collect();
-    // An open comment thread blocks approving its snapshot: someone asked something, and it needs an answer first.
-    // Rejecting still works.
+    // An open comment thread blocks approving its snapshot, and an open build-level one every change on the branch:
+    // someone asked something, and it needs an answer first. Rejecting still works.
     if verdict == "approved" {
         let keys: Vec<(String, String)> = targets.iter().map(|s| (s.name.clone(), s.platform.clone())).collect();
         let open = super::comments::open_on(build.project_id, &build.branch, &keys).await?;
@@ -228,10 +228,15 @@ pub async fn review(
                 }
                 _ => String::new(),
             };
+            let what = if super::comments::is_build_level(t) {
+                format!("{} has an open review note", build.branch)
+            } else {
+                format!("{} has an open comment thread", t.snapshot_name)
+            };
             return Ok(Err(format!(
-                "{} has an open comment thread{on} ({}): \"{line}\"{more}. Answer it and resolve it (resolve_comment) \
-                 before approving, or reject.",
-                t.snapshot_name, t.pid
+                "{what}{on} (thread {}): \"{line}\"{more}. Answer it, then resolve it (resolve_comment with thread \
+                 \"{}\", or review with resolve: true) before approving, or reject.",
+                t.pid, t.pid
             )));
         }
     }

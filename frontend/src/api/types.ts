@@ -2,8 +2,8 @@
 import type { CreditOverride } from '../lib/credits'
 import type { ApprovedElsewhere, Composed } from './hint-types'
 export type { ApprovedElsewhere } from './hint-types'
-import type { Thread } from './thread-types'
-export type { Anchor, Thread } from './thread-types'
+import type { BuildNote, Thread } from './thread-types'
+export type { Anchor, BuildNote, Thread } from './thread-types'
 import type { ProjectSettings } from './project-settings-types'
 
 export type Providers = { forges: string[]; dev_login: boolean }
@@ -420,6 +420,8 @@ export type BuildDetail = BuildSummary & {
   config: Record<string, unknown> | null
   /** About the build: its settings (a ci_mode the file can't loosen, unmatched ignore rules) and how it was sent. */
   warnings?: string[]
+  /** The branch's open review notes: they hold its changes, and "Resolve and approve" resolves them. */
+  review_notes?: BuildNote[]
   /** A large suite's groups (sc-8868): those that matched their baselines were carried forward, not sent. */
   groups?: BuildGroups | null
 }

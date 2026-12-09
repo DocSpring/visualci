@@ -61,7 +61,7 @@ export function BuildPage() {
   const review = useReview(org, project, shown)
   // The review's note (sc-8799): every review action on this page sends it, and it clears once one is made.
   const note = useReviewNote()
-  const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching' }) =>
+  const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching'; resolve?: boolean }) =>
     review.mutate({ ...v, note: note.value }, { onSuccess: reviewed(note.clear), onError: toastFailed })
   const onExpired = useExpiredRefetch(q.refetch)
   const [order, setOrder] = useReviewOrder()
@@ -82,6 +82,8 @@ export function BuildPage() {
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} skeleton={<BuildSkeleton number={number} />} />
   const { build } = q.data
   const canReviewBuild = build.review_state === 'pending' && q.data.can_review !== false && !q.data.review_refused
+  // The branch's open review notes (sc-11779): shown above the snapshots, and Approve resolves them with it.
+  const noted = !!build.review_notes?.length
   // Each snapshot's own buttons: hidden for someone the project's approver lists leave out (review_refused says why)
   const canReviewSnapshots = q.data.can_review !== false && !q.data.review_refused
   const configItems = q.data.snapshots.filter(isConfigItem)
@@ -121,14 +123,15 @@ export function BuildPage() {
             <Button
               variant="approve"
               loading={review.isPending && review.variables?.action === 'approve' && !review.variables.snapshot_ids && !review.variables.only}
-              onClick={() => send({ action: 'approve' })}
+              onClick={() => send({ action: 'approve', resolve: noted })}
             >
-              <CheckIcon size={15} weight="bold" /> Approve all
+              <CheckIcon size={15} weight="bold" /> {noted ? 'Resolve and approve' : 'Approve all'}
             </Button>
             <Help>Approved snapshots become the baseline for later builds on {build.branch}.</Help>
           </div>
         )}
         {canReviewBuild && <ReviewNoteField note={note} />}
+        {noted && <Later show={(m) => <m.ReviewNotes org={org} project={project} build={build.number} notes={build.review_notes!} />} />}
         {build.review_state === 'pending' && q.data.review_refused && <p className="muted review-refused">{q.data.review_refused}</p>}
       </div>
 

@@ -3,7 +3,7 @@
 /** Where a thread is pinned, as fractions of the image. */
 export type Anchor = { kind: 'image' } | { kind: 'point'; x: number; y: number } | { kind: 'box'; x: number; y: number; w: number; h: number }
 
-type ThreadComment = {
+export type ThreadComment = {
   id: string
   author: { kind: 'person' | 'agent'; name: string | null; agent: string | null }
   body: string
@@ -13,6 +13,7 @@ type ThreadComment = {
 
 export type Thread = {
   id: string
+  scope?: 'snapshot'
   snapshot: string
   platform: string
   page: number | null
@@ -23,5 +24,14 @@ export type Thread = {
   started_in_snapshot: string | null
   resolved: boolean
   resolved_at: string | null
+  comments: ThreadComment[]
+}
+
+/** A build-level thread (sc-11779): a rejection's comment on a whole build, open on its branch until resolved. */
+export type BuildNote = {
+  id: string
+  scope: 'build'
+  started_in_build: number | null
+  resolved: boolean
   comments: ThreadComment[]
 }

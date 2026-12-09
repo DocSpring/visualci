@@ -141,6 +141,14 @@ pub async fn show_build(
                 json!({ "build": f.number, "kind": kind })
             }));
             summary["warnings"] = json!(warnings);
+            // The branch's open build-level threads (a rejection's comment): shown above the snapshots, and approving
+            // resolves them ("Resolve and approve").
+            let notes: Vec<serde_json::Value> = domain::comments::list(project.id, &build.branch, None, false)
+                .await?
+                .into_iter()
+                .filter(|t| t["scope"] == "build")
+                .collect();
+            summary["review_notes"] = json!(notes);
             summary["error"] = json!(build.error);
             // What its list of snapshots doesn't say (sent nothing on purpose, visualci.yml could hide changes)
             summary["notes"] = json!(domain::summary::notes_line(&build).await?);

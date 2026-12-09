@@ -1227,7 +1227,7 @@
             ]
           },
           "comment": {
-            "description": "With `reject`: why, as a comment thread on each rejected snapshot (Markdown), so the next person or agent sees\nwhat's wrong. Approving a snapshot with an open thread is refused until the thread is resolved.",
+            "description": "With `reject`: why (Markdown), so the next person or agent sees what's wrong. With `snapshots` or `only`, a\ncomment thread on each rejected snapshot; otherwise one thread on the build. Approving is refused while a\nthread on the snapshot, or the build's, is open.",
             "type": [
               "string",
               "null"
@@ -1253,6 +1253,11 @@
               "string",
               "null"
             ]
+          },
+          "resolve": {
+            "default": false,
+            "description": "With `approve`: first resolve the branch's open build-level threads (a rejection's comment), once its note is\nanswered. Threads on single snapshots still need resolve_comment.",
+            "type": "boolean"
           },
           "snapshots": {
             "default": null,

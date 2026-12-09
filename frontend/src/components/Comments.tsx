@@ -1,7 +1,5 @@
 import {
-  Suspense,
   createContext,
-  lazy,
   useContext,
   useEffect,
   useRef,
@@ -12,17 +10,14 @@ import {
   type ReactNode,
 } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ChatCircleIcon, CheckIcon, RobotIcon, TrashIcon } from '@phosphor-icons/react'
+import { ChatCircleIcon, CheckIcon, TrashIcon } from '@phosphor-icons/react'
 import { useComments } from '../api/hooks'
 import type { Anchor, Thread } from '../api/types'
-import { Ago, Button, Skeleton } from './ui'
-import { loadCommentMarkdown } from './commentMarkdownLoad'
+import { Button } from './ui'
+import { CommentEntry } from './CommentEntry'
 import { toastFailed } from './Toast'
 import { Tooltip } from './Tooltip'
 
-// The Markdown parser loads when a snapshot has comments (withCommentMarkdown), not with every page. Should it still be
-// on its way, each comment keeps its space with a skeleton, never its raw Markdown.
-const CommentMarkdown = lazy(() => loadCommentMarkdown().then((m) => ({ default: m.CommentMarkdown })))
 
 /** A thread being written: on a page (or the whole snapshot), with its pin once the reviewer clicks the image. */
 type Draft = { page: number | null; side: 'base' | 'head'; anchor: Anchor }
@@ -511,28 +506,19 @@ function ThreadView({ thread, n }: { thread: Thread; n: number }) {
         )}
       </header>
       {thread.comments.map((c) => (
-        <div key={c.id} className="comment">
-          <div className="comment-meta">
-            {c.author.kind === 'agent' && <RobotIcon size={14} aria-label="An agent" />}
-            <strong>{c.author.kind === 'agent' ? (c.author.agent ?? 'An agent') : (c.author.name ?? 'Someone')}</strong>
-            {c.author.kind === 'agent' && c.author.name && <span className="muted">for {c.author.name}</span>}
-            <span className="muted">
-              <Ago at={c.created_at} />
-            </span>
-            {ctx.canComment && (
+        <CommentEntry
+          key={c.id}
+          c={c}
+          actions={
+            ctx.canComment && (
               <Tooltip content="Delete this comment. You can delete your own; admins can delete anyone's.">
                 <button type="button" className="comment-delete" aria-label="Delete this comment" onClick={() => ctx.api.remove.mutate(c.id, { onError: toastFailed })}>
                   <TrashIcon size={13} />
                 </button>
               </Tooltip>
-            )}
-          </div>
-          <div className="comment-body">
-            <Suspense fallback={<Skeleton lines={Math.min(6, c.body.split('\n').length + Math.floor(c.body.length / 70))} />}>
-              <CommentMarkdown text={c.body} />
-            </Suspense>
-          </div>
-        </div>
+            )
+          }
+        />
       ))}
       {ctx.canComment && (
         <form

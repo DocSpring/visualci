@@ -2,6 +2,11 @@
 //! follows the branch: it shows on every newer build of that snapshot there. It's pinned to a point, a box or the whole
 //! image, on a page's base or head side (coordinates in that image's pixels). An open thread blocks approving its
 //! snapshot ([`open_on`]), so a person's question stops an agent's approval until someone answers and resolves it.
+//!
+//! A build-level thread ([`start_on_build`]) is a reviewer's note on a whole build: the comment of a rejection that
+//! names no snapshots. It has no snapshot ([`BUILD_LEVEL`]), follows the branch too, and while it's open it blocks
+//! approving any change on the branch, so the note is answered once, not once per snapshot (sc-11779: a rejection of
+//! a 20-change build made 20 threads, each to resolve).
 
 use std::collections::HashMap;
 
@@ -135,6 +140,27 @@ pub async fn start(
     if let Err(m) = place.anchor.validate(size) {
         return Ok(Err(m));
     }
+    let at =
+        Pinned { name: &snapshot.name, platform: &snapshot.platform, page, side: &place.side, anchor: &place.anchor };
+    create_thread(build, &at, author, body).await
+}
+
+/// Where a new thread is: its snapshot (none for a build's, [`BUILD_LEVEL`]) and its pin.
+struct Pinned<'a> {
+    name: &'a str,
+    platform: &'a str,
+    page: Option<i32>,
+    side: &'a str,
+    anchor: &'a Anchor,
+}
+
+/// A new thread on a build's branch, with its first comment.
+async fn create_thread(
+    build: &Build,
+    at: &Pinned<'_>,
+    author: &Author,
+    body: &str,
+) -> laravel::Result<Result<CommentThread, String>> {
     let body = match clean_body(body) {
         Ok(b) => b,
         Err(m) => return Ok(Err(m)),
@@ -144,11 +170,11 @@ pub async fn start(
             pid: laravel::str::uuid7(),
             project_id: build.project_id,
             branch: build.branch.as_str(),
-            snapshot_name: snapshot.name.as_str(),
-            platform: snapshot.platform.as_str(),
-            page: page,
-            side: place.side.as_str(),
-            anchor: place.anchor.json(),
+            snapshot_name: at.name,
+            platform: at.platform,
+            page: at.page,
+            side: at.side,
+            anchor: at.anchor.json(),
             build_id: Some(build.id),
             resolved_at: None,
             resolved_by: None,
@@ -159,6 +185,56 @@ pub async fn start(
     })
     .await?;
     Ok(Ok(thread))
+}
+
+/// A build-level thread's snapshot name: none (a snapshot's name is never empty).
+pub const BUILD_LEVEL: &str = "";
+
+/// Whether a thread is a build's, not a snapshot's.
+#[must_use]
+pub fn is_build_level(t: &CommentThread) -> bool {
+    t.snapshot_name == BUILD_LEVEL
+}
+
+/// Start a build-level thread: a note on the whole build, for its branch.
+///
+/// # Errors
+/// `Ok(Err(message))` for a bad body; `Err` on a database error.
+pub async fn start_on_build(
+    build: &Build,
+    author: &Author,
+    body: &str,
+) -> laravel::Result<Result<CommentThread, String>> {
+    let at = Pinned { name: BUILD_LEVEL, platform: "", page: None, side: "head", anchor: &Anchor::Image };
+    create_thread(build, &at, author, body).await
+}
+
+/// A branch's open build-level threads.
+///
+/// # Errors
+/// On a database error.
+pub async fn open_on_build(project_id: i64, branch: &str) -> laravel::Result<Vec<CommentThread>> {
+    CommentThread::query()
+        .filter(
+            CommentThread::project_id.eq(project_id)
+                & CommentThread::branch.eq(branch)
+                & CommentThread::snapshot_name.eq(BUILD_LEVEL)
+                & CommentThread::resolved_at.is_null(),
+        )
+        .order_by(CommentThread::id.asc())
+        .get()
+        .await
+}
+
+/// Resolve a branch's open build-level threads, as a review that answers them approves (`review` with `resolve`).
+///
+/// # Errors
+/// On a database error.
+pub async fn resolve_on_build(build: &Build, user_id: Option<i64>, agent: Option<&str>) -> laravel::Result<()> {
+    for t in open_on_build(build.project_id, &build.branch).await? {
+        resolve(t, true, user_id, agent).await?;
+    }
+    Ok(())
 }
 
 /// The thread with this id in a project.
@@ -256,7 +332,8 @@ pub async fn resolve(
     Ok(thread)
 }
 
-/// The open threads on these snapshots (name, platform) of a project's branch.
+/// The open threads on these snapshots (name, platform) of a project's branch, and its open build-level threads (first),
+/// which block every change on it.
 ///
 /// # Errors
 /// On a database error.
@@ -271,11 +348,15 @@ pub async fn open_on(
     let names: Vec<String> = snapshots.iter().map(|(n, _)| n.clone()).collect();
     let rows: Vec<CommentThread> = db::query!(
         "SELECT * FROM comment_threads WHERE project_id = {project_id} AND branch = {branch} AND resolved_at IS NULL \
-           AND snapshot_name IN ({...names}) ORDER BY id"
+           AND (snapshot_name IN ({...names}) OR snapshot_name = {BUILD_LEVEL}) \
+         ORDER BY snapshot_name <> {BUILD_LEVEL}, id"
     )
     .select_as()
     .await?;
-    Ok(rows.into_iter().filter(|t| snapshots.iter().any(|(n, p)| &t.snapshot_name == n && &t.platform == p)).collect())
+    Ok(rows
+        .into_iter()
+        .filter(|t| is_build_level(t) || snapshots.iter().any(|(n, p)| &t.snapshot_name == n && &t.platform == p))
+        .collect())
 }
 
 /// A thread's first comment's first line, to name it in a refusal.
@@ -353,9 +434,17 @@ pub async fn list(
                     })
                 })
                 .collect();
+            if is_build_level(t) {
+                return serde_json::json!({
+                    "id": t.pid, "scope": "build", "snapshot": null,
+                    "started_in_build": t.build_id.and_then(|id| build_numbers.get(&id)),
+                    "resolved": t.resolved_at.is_some(), "resolved_at": t.resolved_at.map(|d| d.to_string()),
+                    "comments": list,
+                });
+            }
             serde_json::json!({
-                "id": t.pid, "snapshot": t.snapshot_name, "platform": t.platform, "page": t.page, "side": t.side,
-                "anchor": t.anchor, "started_in_build": t.build_id.and_then(|id| build_numbers.get(&id)),
+                "id": t.pid, "scope": "snapshot", "snapshot": t.snapshot_name, "platform": t.platform, "page": t.page,
+                "side": t.side, "anchor": t.anchor, "started_in_build": t.build_id.and_then(|id| build_numbers.get(&id)),
                 "started_in_snapshot": t.build_id.and_then(|id| drawn_on.get(&(id, t.snapshot_name.clone(), t.platform.clone()))),
                 "resolved": t.resolved_at.is_some(), "resolved_at": t.resolved_at.map(|d| d.to_string()),
                 "comments": list,

@@ -17,6 +17,7 @@ mod check_config;
 mod credits;
 mod guesses;
 mod organizations;
+mod review_notes;
 mod settings;
 mod whoami;
 

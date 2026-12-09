@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use super::*;
+use crate::domain::review_notes::Request;
 
 #[tool_router(router = reviews_tools, vis = "pub(super)")]
 impl VisualCi {
@@ -40,24 +41,34 @@ impl VisualCi {
         if args.comment.is_some() && args.action != "reject" {
             return Ok(tool_error("a comment goes with `reject`; to comment otherwise, use post_comment"));
         }
+        let named = ids.is_some();
         // A review with a project token is recorded without a user.
         let via = Self::via(&rc).named(args.agent.as_deref());
         let rejected_ids = ids.clone();
-        // Under the build's lock, so two approvals at once can't both record the same baselines.
-        let (user, action, note) = (user_id(&rc), args.action.clone(), args.note.clone());
-        let reviewed = laravel::db::transaction(async |_| {
-            domain::processing::lock(build.id).await?;
-            let fresh = Build::find_or_fail(build.id).await?;
-            domain::reviews::review(fresh, user, &via, &action, ids.clone(), note.as_deref()).await
-        })
-        .await
-        .map_err(internal)?;
-        let build = match reviewed {
+        let reviewed = domain::review_notes::review_resolving(
+            build.id,
+            user_id(&rc),
+            &via,
+            args.agent.as_deref(),
+            Request {
+                action: &args.action,
+                snapshot_ids: ids.clone(),
+                note: args.note.as_deref(),
+                resolve: args.resolve,
+            },
+        )
+        .await;
+        let build = match reviewed.map_err(internal)? {
             Ok(b) => b,
             Err(message) => return Ok(tool_error(message)),
         };
         if let Some(body) = &args.comment {
             let author = Self::author_as(&rc, args.agent.as_deref());
+            // A whole build's rejection is one thread, resolved once, not one per change.
+            if !named {
+                refuse!(comments::start_on_build(&build, &author, body));
+                return Self::reviewed(&project, &build).await;
+            }
             let place = comments::Place { page: None, side: "head".into(), anchor: comments::Anchor::Image };
             for s in all {
                 let named = rejected_ids.as_ref().is_none_or(|ids| ids.contains(&s.id));

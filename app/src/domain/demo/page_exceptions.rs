@@ -5,7 +5,7 @@ use laravel::db;
 use super::content::WEB_C2;
 use super::content::printed;
 use super::{Item, Seeder};
-use crate::models::Project;
+use crate::models::{Build, Project};
 
 /// One also accepted version and one ignored change on acme/web, from PR #42's changed pages, so the project
 /// settings' "Also accepted versions" and "Ignored changes" sections is in the screenshots (sc-11441).
@@ -47,4 +47,19 @@ impl Seeder<'_> {
         self.build(web, c, "receipt-totals", Some(45), &[WEB_C2], items).await?;
         Ok(())
     }
+}
+
+/// For the screenshots: a reviewer's agent rejected the receipt-totals build with a note (sc-11779), one build-level
+/// thread, so its build page shows the note above the snapshots and "Resolve and approve".
+pub(super) async fn review_note(web: &Project, reviewer: i64) -> laravel::Result<()> {
+    let build = Build::query()
+        .filter(Build::project_id.eq(web.id) & Build::branch.eq("receipt-totals"))
+        .order_by(Build::id.desc())
+        .first()
+        .await?
+        .ok_or_else(|| laravel::Error::msg("no receipt-totals build"))?;
+    let author = crate::domain::comments::Author { user_id: Some(reviewer), agent: Some("Claude Code".into()) };
+    let body = "The receipt's new third page repeats the totals table. Drop it, or say why it's meant.";
+    crate::domain::comments::start_on_build(&build, &author, body).await?.map_err(laravel::Error::msg)?;
+    Ok(())
 }

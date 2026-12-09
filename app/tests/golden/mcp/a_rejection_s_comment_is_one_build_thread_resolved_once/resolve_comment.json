@@ -1,0 +1,18 @@
+{
+  "arguments": {
+    "thread": "<uuid:1>"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"resolved\":true,\"thread\":\"<uuid:1>\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "resolved": true,
+      "thread": "<uuid:1>"
+    }
+  }
+}

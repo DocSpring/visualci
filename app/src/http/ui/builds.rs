@@ -15,6 +15,7 @@ use super::projects::build_summary;
 use super::{Result, UiError, member_project, need, required, respond, rfc3339, signed_in, viewer_project};
 use crate::auth::Role;
 use crate::domain::build_settings::BuildSettings;
+use crate::domain::review_notes::Request;
 use crate::domain::{self, detail, snapshots as snaps};
 use crate::models::{Build, Project, Snapshot, User};
 use crate::storage::BlobStore;
@@ -213,6 +214,9 @@ pub struct ReviewParams {
     only: Option<String>,
     /// Why: the review's note.
     note: Option<String>,
+    /// With `approve`: resolve the branch's open build-level threads first ("Resolve and approve").
+    #[serde(default)]
+    resolve: bool,
 }
 
 /// The build changed: its forge check, PR comment and live updates follow; and the older builds a review superseded,
@@ -271,10 +275,15 @@ pub async fn review(
                 (None, None) => None,
             };
             let via = domain::reviews::Via::default();
-            let build =
-                Box::pin(domain::reviews::review(build, Some(user.id), &via, &p.action, ids, p.note.as_deref()))
-                    .await?
-                    .map_err(UiError::bad_request)?;
+            let reviewed = domain::review_notes::review_resolving(
+                build.id,
+                Some(user.id),
+                &via,
+                None,
+                Request { action: &p.action, snapshot_ids: ids, note: p.note.as_deref(), resolve: p.resolve },
+            )
+            .await;
+            let build = reviewed?.map_err(UiError::bad_request)?;
             changed(&build).await?;
             Ok(build_summary(&build, true))
         }
