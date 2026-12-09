@@ -23,6 +23,8 @@ pub fn diff_masked(
     let max_delta = 35215.0 * options.threshold * options.threshold;
     let exact = options.threshold <= 0.0;
 
+    let faint = crate::faint::find(&mut Whole(base), &mut Whole(head), options, (&[], None), masked);
+    let Ok(faint) = faint else { unreachable!("an image in memory has every row") };
     let mut overlay = RgbaImage::new(width, height);
     let mut changed = vec![false; (width as usize) * (height as usize)];
     let mut changed_pixels = 0u64;
@@ -34,7 +36,7 @@ pub fn diff_masked(
             let a = pixel(base, x, y);
             let b = pixel(head, x, y);
             let shown = b.or(a).unwrap_or(Rgba([255, 255, 255, 255]));
-            let (is_changed, is_aa) = match (a, b) {
+            let (mut is_changed, is_aa) = match (a, b) {
                 (Some(a), Some(b)) if a == b => (false, false),
                 (Some(a), Some(b)) => {
                     if exact && !options.ignore_anti_aliasing {
@@ -55,6 +57,15 @@ pub fn diff_masked(
                 // Outside one of the images: the canvas grew or shrank there.
                 _ => (true, false),
             };
+            if let (Some(a), Some(b)) = (a, b)
+                && !is_changed
+                && !is_aa
+                && faint.at(x, y)
+                && a != b
+                && crate::faint::faint(a, b, options)
+            {
+                is_changed = true;
+            }
             let out = if mask[(y * width + x) as usize] {
                 if is_changed || is_aa {
                     masked_pixels += 1;
@@ -89,6 +100,7 @@ pub fn diff_masked(
     let result = DiffResult {
         masked_labels: Vec::new(),
         moved: Vec::new(),
+        faint: faint.areas.clone(),
         algorithm: ALGORITHM.to_string(),
         width,
         height,

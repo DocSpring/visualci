@@ -36,6 +36,8 @@ visualci upload --threshold 0.1 tmp/screenshots
 
 Or set it in the project's **Settings** tab, or by snapshot glob with `threshold` and `anti_aliasing` in [visualci.yml](/docs/reference/config/#fields). `anti_aliasing: count` counts anti-aliased pixels too, and `threshold: 0` with `anti_aliasing: ignore` compares colours exactly while still skipping anti-aliasing. `get_snapshot` says which threshold and anti-aliasing setting a snapshot was compared with, and where each came from.
 
+A threshold is for small, scattered differences. A solid area whose colour changed a little everywhere (a fill going from light grey to white) still counts as a change, even when every pixel is under the threshold. It has to be at least 32 × 32 px, with three quarters of its pixels about 4 grey levels apart or more. The summary calls it "a faint change across 960 × 112 px", and `get_snapshot` lists each area as `faint`.
+
 When a change pushes the rest of a page down (a line of text added, a banner shown above the content), the content below it hasn't changed, only moved. VisualCI finds blocks that moved up or down and compares them with where they came from. The snapshot page outlines each one in green with how far it moved ("↓ 20 px").
 
 Only what's left is boxed and counted, the tolerance below included: rows added, removed or changed, and anything inside a moved block that also changed. A block has to be at least 8 rows tall, and only whole rows moving up or down are found, not content moving sideways.

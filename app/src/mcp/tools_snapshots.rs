@@ -155,6 +155,8 @@ impl VisualCi {
                     // compared where they came from, so they aren't in `regions` or the counts; any pixel in one that
                     // still differs is.
                     "moved": p.diff.as_ref().map(|d| &d.moved),
+                    // Solid areas that changed faintly, under the threshold at every pixel, counted as changed
+                    "faint": p.diff.as_ref().map(|d| &d.faint),
                     "text_diff": p.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect::<Vec<_>>(),
                     "images_included": wanted.contains(&p.position) && which != "none" && !p.expired,
                     "expired": p.expired,
