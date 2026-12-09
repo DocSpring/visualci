@@ -15,9 +15,8 @@ async fn check_config_gives_the_same_errors_as_the_cli(app: Application) -> lara
     for (name, message) in &expected {
         let text = std::fs::read_to_string(dir.join(format!("{name}.yml")))?;
         // A project token can check a file too: it names no project
-        let (err, answer) =
-            call(&app, TEST, &f.project_token, "check_config", json!({ "text": text, "path": "ci/visualci.yml" }))
-                .await;
+        let args = json!({ "text": text, "path": "ci/visualci.yml" });
+        let (err, answer) = call_named(&app, TEST, name, &f.project_token, "check_config", args).await;
         assert!(!err, "{name}: {answer}");
         assert_eq!(answer["valid"], false, "{name}: {answer}");
         assert_eq!(answer["path"], "ci/visualci.yml");
@@ -25,7 +24,7 @@ async fn check_config_gives_the_same_errors_as_the_cli(app: Application) -> lara
     }
 
     let valid = "project: acme/web\nuploads:\n  - path: screenshots\n    prefix: screenshots\nthreshold:\n  \"screenshots/**\": 0.1\n";
-    let (err, answer) = call(&app, TEST, &f.user_token, "check_config", json!({ "text": valid })).await;
+    let (err, answer) = call_named(&app, TEST, "valid", &f.user_token, "check_config", json!({ "text": valid })).await;
     assert!(!err, "{answer}");
     assert_eq!(answer["valid"], true);
     assert_eq!(answer["path"], "visualci.yml", "the default path");
