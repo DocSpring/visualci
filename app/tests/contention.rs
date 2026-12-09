@@ -10,24 +10,64 @@ use app::domain::{compare, outage};
 use app::storage::texts;
 use sqlx::postgres::PgPoolOptions;
 
-/// The test server's `postgres` database: the tests' own databases are per-test copies, used inside a transaction.
-fn database() -> String {
+/// A database on the test server, by name.
+fn on_server(name: &str) -> String {
     let url = app::testing::database_url();
     let server = url.rsplit_once('/').map_or(url.as_str(), |(server, _)| server);
-    format!("{server}/postgres")
+    format!("{server}/{name}")
 }
 
-/// The tests' own SQL: table names made here, never input.
+/// The test database's name, without the URL's options.
+fn test_database() -> String {
+    let url = app::testing::database_url();
+    let name = url.rsplit_once('/').map_or("", |(_, name)| name);
+    name.split('?').next().unwrap_or(name).to_string()
+}
+
+/// A database of these tests' own, `<test database>_contention`, made on first use: the tests' own databases are
+/// per-test copies, used inside a transaction, and the server's `postgres` database lets only its owner create tables
+/// from Postgres 15 on (docspring-dev's, where both tests failed with "permission denied for schema public", 9 Dec
+/// 2026). The role that makes this one owns it, so it may.
+async fn database() -> String {
+    static MADE: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+    MADE.get_or_init(|| async {
+        let name = format!("{}_contention", test_database());
+        let admin = PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&on_server("postgres"))
+            .await
+            .unwrap_or_else(|e| panic!("the test server's Postgres ({}): {e}", on_server("postgres")));
+        let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_database WHERE datname = $1")
+            .bind(&name)
+            .fetch_optional(&admin)
+            .await
+            .expect("pg_database answers");
+        if exists.is_none()
+            && let Err(e) = sqlx::query(sql(format!("CREATE DATABASE \"{name}\""))).execute(&admin).await
+        {
+            // Another test process made it meanwhile
+            let made = e.as_database_error().and_then(sqlx::error::DatabaseError::code).is_some_and(|c| c == "42P04");
+            assert!(made, "the contention tests' database {name}: {e}");
+        }
+        admin.close().await;
+        on_server(&name)
+    })
+    .await
+    .clone()
+}
+
+/// The tests' own SQL: table and database names made here, never input.
 fn sql(text: String) -> sqlx::AssertSqlSafe<String> {
     sqlx::AssertSqlSafe(text)
 }
 
 async fn pool(connections: u32) -> sqlx::PgPool {
+    let database = database().await;
     PgPoolOptions::new()
         .max_connections(connections)
-        .connect(&database())
+        .connect(&database)
         .await
-        .unwrap_or_else(|e| panic!("the test database's Postgres ({}): {e}", database()))
+        .unwrap_or_else(|e| panic!("the contention tests' database ({database}): {e}"))
 }
 
 /// A table shaped as `texts`, of the test's own.
