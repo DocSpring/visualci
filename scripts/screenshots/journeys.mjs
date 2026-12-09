@@ -162,7 +162,7 @@ await journey('sign-out-lands-on-the-site-and-the-app-signs-in', async ({ page, 
   await page.getByRole('link', { name: 'Sign in with GitHub' }).first().click()
   await page.waitForURL((url) => url.host === 'app.visualci.test' && !url.pathname.startsWith('/auth/'), { timeout: 15000 })
   await page.waitForLoadState('networkidle')
-  expect(path(page) === '/', `signing in from the app's sign-in page landed on ${page.url()}, not /`)
+  expect(path(page) === '/journey-ada', `signing in from /login landed on ${page.url()}, not / (their only org)`)
 })
 
 // 4. Signed out, an app page asks to sign in and comes back to it; the page's own API call is never where sign-in
