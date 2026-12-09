@@ -79,9 +79,9 @@ export function pages() {
     // The toast after a page action, with Undo: the window only. The action's request is answered in the browser, so
     // the seed doesn't change (capture.mjs `action`)
     ['app/snapshot/ignore-toast', snapshot('web', 3, 'dashboard/1440-light'), true, ALL, { action: 'Always ignore changes in these areas' }],
-    // The review controls mid-use: the note's field open and a comment being placed, each button where it was, and the
-    // hint in the page's header where its numbers were (sc-11140). The window only; nothing is sent (capture.mjs `clicks`)
-    ['app/snapshot/placing-comment', snapshot('web', 3, 'dashboard/1440-light'), true, ALL, { clicks: ['Add note', 'Comment'] }],
+    // A comment being placed: Comment pressed, each review button where it was, and the hint in the page's header where
+    // its numbers were (on a phone, on a line of its own) (sc-11140). The window only; nothing is sent (capture.mjs `clicks`)
+    ['app/snapshot/placing-comment', snapshot('web', 3, 'dashboard/1440-light'), true, ALL, { clicks: ['Comment'] }],
     ['app/snapshot/json', snapshot('web', 3, 'api/orders.json'), true, ALL],
     ['app/snapshot/html', snapshot('web', 3, 'emails/welcome.html'), true, ALL],
     ['app/snapshot/text', snapshot('web', 3, 'cli/help.txt'), true, ALL],
