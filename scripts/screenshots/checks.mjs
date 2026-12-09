@@ -51,7 +51,8 @@ try {
     const page = await ctx.newPage()
     await page.goto('/#start')
     await page.getByRole('heading', { name: /Set up VisualCI/ }).waitFor({ timeout: 10000 })
-    // The survey waits until the GitHub App is installed: a new account's first step is the App.
+    // The survey waits until the GitHub App is installed (then shows below the projects until the first one): a new
+    // account's first step is the App.
     if ((await page.getByRole('heading', { name: 'How did you hear about VisualCI?' }).count()) > 0)
       throw new Error('a new account sees the "How did you hear" survey before installing the GitHub App')
     const url = new URL(page.url())
