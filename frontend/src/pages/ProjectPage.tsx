@@ -9,7 +9,8 @@ import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
 import { ProjectSkeleton } from '../components/PageSkeletons'
-import { ProjectCiSetup, ProjectCiSnippet } from '../components/SetupChecklist'
+import { eager, soon } from '../lib/eager'
+import { isSetUp, markSetUp } from '../lib/newcomer'
 import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
@@ -22,6 +23,12 @@ import '../components/build-rows.css'
 import { ProjectWebhook } from '../components/ProjectWebhook'
 import { DiffOptionsFields } from '../components/DiffOptionsFields'
 import { describeDiffOptions, diffOptionsChange } from '../lib/diffOptions'
+
+// A project's CI setup (with the CI docs it quotes) shows only until its first build: out of every page's script,
+// its module loading from here on for a newcomer (lib/eager, lib/newcomer), else when a page shows it
+const setup = soon(() => import('../components/SetupChecklist'), !isSetUp())
+const ProjectCiSetup = eager(setup, (m) => m.ProjectCiSetup)
+const ProjectCiSnippet = eager(setup, (m) => m.ProjectCiSnippet)
 
 export type ProjectTab = 'settings' | 'tokens'
 
@@ -36,6 +43,7 @@ export function ProjectPage() {
   // A visitor to a public project (the demo) sees its builds only.
   const member = q.data.member !== false
   const { project: p } = q.data
+  if (q.data.builds.length > 0) markSetUp()
 
   return (
     <div className="page">
@@ -74,7 +82,16 @@ export function ProjectPage() {
             <Link to="/$org/$project" params={{ org, project }} search={{ tab: 'settings' }} data-active={tab === 'settings' || undefined}>
               Settings
             </Link>
-            <Link to="/$org/$project" params={{ org, project }} search={{ tab: 'tokens' }} data-active={tab === 'tokens' || undefined}>
+            {/* The tab's "Set up CI" snippet starts loading as the pointer or focus arrives, usually done by the click */}
+            <Link
+              to="/$org/$project"
+              params={{ org, project }}
+              search={{ tab: 'tokens' }}
+              data-active={tab === 'tokens' || undefined}
+              onPointerEnter={() => void setup()}
+              onFocus={() => void setup()}
+              onTouchStart={() => void setup()}
+            >
               Tokens <span className="tab-count">{q.data.tokens.length}</span>
             </Link>
           </>
