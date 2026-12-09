@@ -6,6 +6,7 @@ import type { PickerRepository, RepositoryImport, RepositoryPicker, SetupStepKey
 import { QueryState } from '../components/QueryState'
 import { Button, Empty, Help } from '../components/ui'
 import { GithubSyncNotice } from '../components/GithubSyncNotice'
+import { PickerFoot } from '../components/PickerFoot'
 import { PickerNotes } from '../components/PickerNotes'
 import { Tooltip } from '../components/Tooltip'
 
@@ -219,11 +220,7 @@ export function RepositoriesPage() {
         </ul>
       )}
 
-      <p className="muted picker-foot">
-        Missing one? <a href={refresh}>Refresh the list from GitHub</a>. Not listed?{' '}
-        <ChooseOnGithub installations={account ? [account] : p.installations} />
-        <a href="/github/install/another">install it on another account</a>. GitHub may ask for your password.
-      </p>
+      <PickerFoot org={org} installations={p.installations} inView={account ?? (p.installations.length === 1 ? p.installations[0] : undefined)} refresh={refresh} />
 
       <div className="picker-bar" aria-live="polite">
         <span>
@@ -351,29 +348,5 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
         )}
       </div>
     </div>
-  )
-}
-
-
-/** The App's settings on GitHub, where its repositories are chosen: one link, or one per account. */
-function ChooseOnGithub({ installations }: { installations: RepositoryPicker['installations'] }) {
-  if (installations.length === 0) return null
-  if (installations.length === 1)
-    return (
-      <>
-        <a href={installations[0].settings_url}>Choose the App's repositories</a> or{' '}
-      </>
-    )
-  return (
-    <>
-      choose the App's repositories on{' '}
-      {installations.map((i, n) => (
-        <span key={i.installation_id}>
-          {n > 0 && ', '}
-          <a href={i.settings_url}>{i.account_login}</a>
-        </span>
-      ))}{' '}
-      or{' '}
-    </>
   )
 }

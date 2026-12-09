@@ -49,6 +49,8 @@ export function pages() {
     // visualci.yml's published groups (app/, site/): it's checked, never shown on visualci.com.
     ['checks/screenshots-page', '/screenshots/', false, ['1440-light', '1440-dark']],
     ['landing', '/', false, ALL],
+    // The page a coding agent follows to set VisualCI up, as a browser shows the text file
+    ['install-md', '/install.md', false, ALL, { text: true }],
     ['docs/index', '/docs/', false, ALL],
     ['docs/page', '/docs/quick-start/', false, ALL],
     // The blog's list (newest first: the order Nathan checks) and a post. Only a post has its title on a row of its
@@ -102,6 +104,10 @@ export function pages() {
     ['app/repositories', '/acme/repositories', true, ALL],
     ['app/repositories/search', '/acme/repositories?q=pdf', true, ALL],
     ['app/repositories/progress', '/side-project/repositories', true, ALL],
+    // An installation that covers only the repositories picked on GitHub: one line says a new one is chosen there, and
+    // after a refresh that listed nothing new, it says so (the count kept before leaving for GitHub's sign-in)
+    ['app/repositories/selected', '/katherine/repositories', NEWCOMER_EMAIL, ALL],
+    ['app/repositories/selected/refreshed', '/katherine/repositories', NEWCOMER_EMAIL, ALL, { storage: { 'vci-refreshed:katherine:': '1' } }],
     // A personal organization's checklist: Ada's own installation, and Acme's listed under "Your other GitHub installations"
     ['app/org/personal', '/side-project', true, ALL],
     // A newcomer's organization: the GitHub App installed, no project yet, so "How did you hear about VisualCI?" shows

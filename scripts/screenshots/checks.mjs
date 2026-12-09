@@ -100,7 +100,9 @@ try {
     }
     const wide = []
     let checked = 0
-    for (const [name, target, signedIn] of pages()) {
+    for (const [name, target, signedIn, , shot = {}] of pages()) {
+      // A text file isn't a page: the browser would download it
+      if (shot.text) continue
       const ctx = await context(signedIn)
       const api = async (path) => {
         const res = await ctx.request.get(path)
