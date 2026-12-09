@@ -97,7 +97,7 @@ export function DevicePage() {
  * How the sign-in ended, if it has: decided here (`signed_in`, `refused`), refused by the server because it no longer
  * waits (409 with why, or 404: expired), found that way on opening, or out of time while the page was open.
  */
-export function endedState(
+function endedState(
   state: DeviceState | undefined,
   left: number | null,
   decided: boolean | null,
@@ -127,7 +127,7 @@ const ENDED: Record<Ended, [string, ReactNode]> = {
 }
 
 /** What the page says once a sign-in can no longer be approved or denied. */
-export function DeviceEnded({ state }: { state: Ended }) {
+function DeviceEnded({ state }: { state: Ended }) {
   const [title, line] = ENDED[state]
   return (
     <section className="panel" role="status">
