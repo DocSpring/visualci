@@ -1,5 +1,6 @@
-//! `screenshots:seed` (the CI visual job's dataset): organizations on the two plans (and a newcomer's), four projects,
-//! builds that cover every kind of change, and ids and timestamps fixed so every run gives the same pixels.
+//! `screenshots:seed` (the CI visual job's dataset): organizations on the two plans (a newcomer's, and one out of
+//! credits), five projects, builds that cover every kind of change, and ids and timestamps fixed so every run gives the
+//! same pixels.
 
 use app::models::{Build, Organization, Snapshot};
 use app::testing::fixtures;
@@ -27,9 +28,21 @@ async fn seeded() -> laravel::Result<()> {
         [
             ("acme".to_string(), "team".to_string()),
             ("side-project".to_string(), "free".to_string()),
-            ("katherine".to_string(), "free".to_string())
+            ("katherine".to_string(), "free".to_string()),
+            ("studio".to_string(), "team".to_string())
         ]
     );
+    // Studio has no pack credits and a month's 1,000,000 used, dated in the screenshots' month (their clock, 20 November):
+    // its billing page shows the out-of-credits notice (app/billing/out-of-credits).
+    let studio = Organization::query().filter(Organization::slug.eq("studio")).first().await?.expect("studio");
+    let studio_id = studio.id;
+    let used: Option<i64> = db::query!(
+        "SELECT (-SUM(amount))::BIGINT FROM credit_transactions WHERE organization_id = {studio_id} \
+           AND created_at >= timestamptz '2026-11-01 00:00:00+00' AND created_at < timestamptz '2026-11-20 00:00:00+00'"
+    )
+    .scalar()
+    .await?;
+    assert_eq!((studio.plan.as_str(), studio.credits_balance, used), ("team", 0, Some(1_000_000)));
     // The newcomer's organization: the App installed, no project, the survey waiting (app/org/newcomer)
     let katherine = Organization::query().filter(Organization::slug.eq("katherine")).first().await?.expect("katherine");
     let setup = app::auth::setup::state(katherine.id, None).await?;

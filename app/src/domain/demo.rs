@@ -16,6 +16,7 @@ mod newcomer;
 mod page_exceptions;
 mod queue;
 mod setup;
+mod spent;
 
 use content::*;
 
@@ -99,9 +100,10 @@ pub async fn reset(store: &BlobStore, renderer_version: &str) -> laravel::Result
 pub const SCREENSHOTS_EMAIL: &str = "ada@example.com";
 
 /// Fill an empty database with the fixed dataset VisualCI's own screenshots are taken against (`scripts/screenshots`,
-/// the CI's visual job): two organizations (Team and Free), four projects, builds covering every kind of change
-/// (the demo's web builds, invoices with a missing PDF, a blog), tokens and credit usage. Afterwards every id the
-/// pages show (UUIDs, token prefixes) and every timestamp is fixed, so the same code gives the same pixels each run.
+/// the CI's visual job): organizations on Team and Free (one out of credits), five projects, builds covering every kind
+/// of change (the demo's web builds, invoices with a missing PDF, a blog), tokens and credit usage. Afterwards every
+/// id the pages show (UUIDs, token prefixes) and every timestamp is fixed, so the same code gives the same pixels on
+/// every run.
 ///
 /// # Errors
 /// When the database isn't empty, or on a database or storage error.
@@ -159,6 +161,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     .await?;
     let blog = seed_project(&side, "blog", "Blog").await?;
     newcomer::seed().await?;
+    spent::seed(grace.id).await?;
     setup::seed_repository_picker(ada.id, acme_id, side_id).await?;
 
     let seeder = Seeder { store, renderer_version };

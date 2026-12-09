@@ -62,6 +62,9 @@ export function pages() {
     ['app/org', '/acme', true, ALL],
     ['app/project/builds', '/acme/web', true, ALL],
     ['app/project/settings', '/acme/web?tab=settings', true, ALL],
+    // Linking to GitLab, nothing saved: gitlab.com's hint, and a self-managed GitLab's access token and its hint
+    ['app/project/settings/gitlab', '/acme/web?tab=settings', true, ALL, { fill: { Repository: 'https://gitlab.com/acme/web' }, hint: 'About repository' }],
+    ['app/project/settings/gitlab-token', '/acme/web?tab=settings', true, ALL, { fill: { Repository: 'https://gitlab.acme.test/acme/web' }, hint: 'About access token' }],
     // Remove in the settings' ignored changes, then the toast with Undo (sc-11457): the window only, the request
     // answered in the browser (capture.mjs `action`)
     ['app/project/settings-removed', '/acme/web?tab=settings', true, ALL, { action: 'Remove' }],
@@ -129,9 +132,13 @@ export function pages() {
     ['app/org/newcomer', '/katherine', NEWCOMER_EMAIL, ALL],
     // The organization's settings, for its admin and (read-only) for a member whose access follows GitHub
     ['app/org/settings', '/acme/settings', true, ALL],
+    // A field's hint, open: the slug's
+    ['app/org/settings/slug-hint', '/acme/settings', true, ALL, { hint: 'About slug' }],
     ['app/org/settings/member', '/acme/settings', MEMBER_EMAIL, ALL],
     ['app/billing/team', '/acme/billing', true, ALL],
     ['app/billing/free', '/side-project/billing', true, ALL],
+    // A Team organization with its month and its pack credits used up: the notice (Grace is Studio's admin)
+    ['app/billing/out-of-credits', '/studio/billing', MEMBER_EMAIL, ALL],
     ['app/account', '/account', true, ALL],
     // `visualci login`'s approval page: a code waiting (its read answered in the browser, so its minutes left don't
     // follow the server's clock), one approved already, and one that expired
