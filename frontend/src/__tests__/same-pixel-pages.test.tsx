@@ -23,26 +23,24 @@ const page: PageRow = {
 
 afterEach(cleanup)
 
-function view(pdfChanged: boolean) {
+function view() {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <CommentsProvider org="acme" project="web" build={3} snapshotId="s1" threads={[]} compared={{ kind: 'baseline' }}
         previousBuild={null} showPrevious={() => {}} canComment canResolve>
-        <PageImages page={page} pdfChanged={pdfChanged} mode="side" highlight="off" onExpired={() => {}} name="scans/a" kind="pdf" />
+        <PageImages page={page} mode="side" highlight="off" onExpired={() => {}} name="scans/a" kind="pdf" />
       </CommentsProvider>
     </QueryClientProvider>,
   )
 }
 
-// A page whose PDF changed but draws the same pixels shows as unchanged, and its pill says what differed ("text
-// changed", "same pixels"): a "No changes" caption over its image would contradict it.
+// An unchanged page is its image with no caption: the snapshot's and the page's pills already say it's unchanged (or,
+// for a PDF that changed but draws the same pixels, what differed). Nathan, 9 Dec 2026: "you don't need the No changes
+// text in there, you already show an unchanged badge above".
 describe('an unchanged page', () => {
-  it('says "No changes" over its image', () => {
-    expect(view(false).container.querySelector('figcaption')?.textContent).toBe('No changes')
-  })
-  it('has no caption when its PDF changed but its pixels are the same', () => {
-    const { container } = view(true)
+  it('shows its image with no caption', () => {
+    const { container } = view()
     expect(container.querySelector('figure img')).toBeTruthy()
     expect(container.querySelector('figcaption')).toBeNull()
   })

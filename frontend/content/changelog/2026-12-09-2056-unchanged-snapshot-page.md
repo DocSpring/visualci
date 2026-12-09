@@ -1,0 +1,1 @@
+An unchanged snapshot's page shows the image (every page of a PDF, the whole text) and only the controls that still mean something: zoom, comments and the next snapshot. The views of a change and the highlight come back when you compare with a build where it differs.

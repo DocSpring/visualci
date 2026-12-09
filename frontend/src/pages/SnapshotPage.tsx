@@ -25,7 +25,7 @@ import { RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
 import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
 import { OldSide, PageImages } from '../components/PageImages'
-import { SNAPSHOT_MODES, type SnapshotMode, showsViewer } from '../lib/snapshotModes'
+import { SNAPSHOT_MODES, type SnapshotMode, showsComparison, showsViewer } from '../lib/snapshotModes'
 import { useModeHighlight } from '../lib/highlightPrefs'
 import { ZOOMS, ZoomContext, zoomLabel, type Zoom } from '../lib/zoom'
 import { NotCarriedLabel } from '../components/NotCarriedLabel'
@@ -164,6 +164,8 @@ export function SnapshotPage() {
   )
   const stops = text ? text.hunks.length : pages.length
   const viewer = showsViewer(isText, pages.length)
+  // Every page unchanged: no views of a change and no highlight, only the images
+  const comparing = viewer && showsComparison(pages.map(shownOp))
 
   const goTo = useCallback((i: number) => {
     const el = pageRefs.current[i]
@@ -239,7 +241,7 @@ export function SnapshotPage() {
         case '1':
         case '2':
         case '3':
-          if (isText) return
+          if (!comparing) return
           setMode(MODES[Number(e.key) - 1])
           break
         case 'z':
@@ -247,7 +249,7 @@ export function SnapshotPage() {
           setZoom((z) => ZOOMS[(ZOOMS.indexOf(z) + 1) % ZOOMS.length])
           break
         case 'h':
-          if (isText) return
+          if (!comparing) return
           setHighlight((h) => (h === 'off' ? lastHighlight.current : 'off'))
           break
         case 'a':
@@ -275,7 +277,7 @@ export function SnapshotPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, stops, isText, goTo, setMode, setHighlight, canReview, review.isPending, doReview, next, prev, navigate, org, project, number])
+  }, [active, stops, isText, comparing, goTo, setMode, setHighlight, canReview, review.isPending, doReview, next, prev, navigate, org, project, number])
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { snapshot, moved_lines } = q.data
@@ -346,7 +348,7 @@ export function SnapshotPage() {
           </div>
         </div>
 
-        {viewer && (
+        {comparing && (
         <div className="seg view-modes" role="radiogroup" aria-label="View mode">
           {MODES.map((m, i) => (
             <Tooltip key={m} content={modeHint[m]} side="bottom">
@@ -373,7 +375,7 @@ export function SnapshotPage() {
 
         <div className="review-bar-end">
           {!isText && pages.length > 0 && <CommentButton page={pages[Math.max(0, active)]?.position ?? 0} />}
-          {viewer && (
+          {comparing && (
             <span className="highlight-pick">
               <span aria-hidden>Highlight</span>
               <Tooltip content={<>How the changed regions are marked on the images. <Kbd>h</Kbd> turns the marks off and on.</>}>
@@ -426,7 +428,7 @@ export function SnapshotPage() {
         {q.data.review_refused && build && reviewable(build, snapshot) && <p className="muted review-refused">{q.data.review_refused}</p>}
       </div>
 
-      {help && <ShortcutHelp onClose={() => setHelp(false)} canReview={canReview} isText={isText} />}
+      {help && <ShortcutHelp onClose={() => setHelp(false)} canReview={canReview} isText={isText} comparing={comparing} />}
 
       {current?.approved_elsewhere && (
         <p className="notice review-notice">
@@ -489,7 +491,7 @@ export function SnapshotPage() {
                   onClick={() => goTo(i)}
                 >
                   <span className="mono">{pageLabel(p)}</span>
-                  <span className="rail-op">{opLabel(p)}</span>
+                  {comparing && <span className="rail-op">{opLabel(p)}</span>}
                 </button>
               </li>
             ))}
@@ -528,6 +530,8 @@ export function SnapshotPage() {
               highlight={highlight}
               active={i === active}
               collapsedByDefault={shownOp(p) === 'unchanged' && changedPages > 0}
+              plain={!comparing}
+              manyPages={pages.length > 1}
               snapshot={q.data!}
               build={build}
               onExpired={onExpired}
@@ -618,6 +622,10 @@ type PageViewProps = {
   highlight: Highlight
   active: boolean
   collapsedByDefault: boolean
+  /** Every page unchanged: the image alone, under the snapshot's header, which already names it and says so */
+  plain: boolean
+  /** More than one page: each plain page says which it is */
+  manyPages: boolean
   snapshot: SnapshotData
   build: BuildDetail | undefined
   onExpired: () => void
@@ -626,10 +634,30 @@ type PageViewProps = {
   ref: (el: HTMLElement | null) => void
 }
 
-function PageView({ index, page: p, mode, highlight, active, collapsedByDefault, snapshot, build, onExpired, action, undo, ref }: PageViewProps) {
+function PageView(props: PageViewProps) {
+  const { index, page: p, mode, highlight, active, collapsedByDefault, plain, manyPages, snapshot, build, onExpired, action, undo, ref } = props
   const [open, setOpen] = useState(!collapsedByDefault)
   // A page that draws the same pixels shows as unchanged: one image, no diff views
   const shown = useMemo(() => ({ ...p, op: shownOp(p) }), [p])
+  const images = (
+    <PageImages page={shown} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
+  )
+
+  // Nathan, 9 Dec 2026: "just show the image". A PDF's pages say which page they are, and nothing else.
+  if (plain) {
+    return (
+      <article ref={ref} data-index={index} className="page-plain" data-op={shown.op}>
+        <header className="page-plain-head">
+          {manyPages && <strong>{pageTitle(p)}</strong>}
+          <span className="page-status">
+            <CommentHint page={p.position} />
+          </span>
+        </header>
+        {images}
+        <PageThreads page={p.position} />
+      </article>
+    )
+  }
   const d = p.diff
   const actionable = p.op === 'changed' && p.state === 'changed' && build?.mode === 'ci'
   const busy = (a: PageAction) =>
@@ -684,7 +712,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
 
       {open && (
         <>
-          <PageImages page={shown} pdfChanged={p.op === 'changed'} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
+          {images}
           {p.text_diff.length > 0 && <TextDiff lines={p.text_diff} />}
         </>
       )}

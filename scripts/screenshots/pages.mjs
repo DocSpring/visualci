@@ -97,6 +97,11 @@ export function pages() {
     ['app/snapshot/json', snapshot('web', 3, 'api/orders.json'), true, ALL],
     ['app/snapshot/html', snapshot('web', 3, 'emails/welcome.html'), true, ALL],
     ['app/snapshot/text', snapshot('web', 3, 'cli/help.txt'), true, ALL],
+    // Unchanged snapshots (web's build 5, on main, is the same as its baseline): the image, every page or the text,
+    // with no views of a change and no highlight
+    ['app/snapshot/unchanged-image', snapshot('web', 5, 'dashboard/1440-light'), true, ALL],
+    ['app/snapshot/unchanged-pdf', snapshot('web', 5, 'receipt.pdf'), true, ALL],
+    ['app/snapshot/unchanged-text', snapshot('web', 5, 'cli/help.txt'), true, ALL],
     // The slider and diff views, last of the snapshot pages: a ?mode= link is remembered, like the buttons.
     ['app/snapshot/slider', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=slider`, true, ALL],
     // The diff view: its own Highlight, off until someone turns it on (Side by side keeps boxes).
