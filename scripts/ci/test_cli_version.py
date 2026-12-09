@@ -167,3 +167,33 @@ class AgainstTheTags(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheReleaseBump(unittest.TestCase):
+    """scripts/release/bump.sh, which release.yml's bump job runs for a CLI change under a released version."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(self.tmp.name)
+        bump = os.path.join(os.path.dirname(SCRIPT), "..", "release", "bump.sh")
+        os.makedirs(os.path.join(self.tmp.name, "scripts", "release"))
+        with open(bump) as f, open(os.path.join(self.tmp.name, "scripts", "release", "bump.sh"), "w") as g:
+            g.write(f.read())
+        self.repo.write("Cargo.lock", 'name = "visualci-cli"\nversion = "0.2.47"\n\nname = "other"\nversion = "0.2.47"\n')
+        self.repo.commit("0.2.47", cli_change=True)
+        self.repo.git("tag", "v0.2.47")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_change_under_the_released_version_passes_once_bumped(self):
+        base = self.repo.git("rev-parse", "HEAD")
+        self.repo.commit("0.2.47", cli_change=True, message="the change that missed v0.2.47")
+        self.assertEqual(self.repo.check(base)[0], 1)
+        r = subprocess.run(["bash", "scripts/release/bump.sh", "0.2.48"], cwd=self.tmp.name, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(self.tmp.name, "Cargo.lock")) as f:
+            self.assertEqual(f.read(), 'name = "visualci-cli"\nversion = "0.2.48"\n\nname = "other"\nversion = "0.2.47"\n')
+        self.repo.git("commit", "-q", "-am", "bump")
+        status, out = self.repo.check(base)
+        self.assertEqual(status, 0, out)
