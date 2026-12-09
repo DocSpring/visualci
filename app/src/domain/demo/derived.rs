@@ -5,6 +5,8 @@
 //! outlines where each picture draws its sources (`app/snapshot/derived-changed`, `app/snapshot/derived-added`).
 //! #12 also adds a callout near the top of the getting-started guide, which moves the rest down 20 px, and rewords a
 //! line further down: one moved block, with the reworded line boxed inside it (`app/snapshot/moved-block`, sc-9079).
+//! Its FAQ page's answer panels go from a light grey to a lighter one, under the page's 0.1 threshold at every pixel:
+//! two faint areas, outlined and counted (`app/snapshot/faint-area`, sc-11840).
 
 use image::RgbaImage;
 use laravel::db;
@@ -15,7 +17,7 @@ use crate::models::{Build, Project};
 
 /// Every `site/` page is a picture of `app/` screens.
 fn config() -> serde_json::Value {
-    serde_json::json!({ "derived": [{ "snapshots": "site/*", "from": "app/*" }] })
+    serde_json::json!({ "derived": [{ "snapshots": "site/*", "from": "app/*" }], "threshold": { "docs/faq": 0.1 } })
 }
 
 /// A made-up marketing page: a dark hero band and, under it, each screen drawn at its place.
@@ -62,6 +64,20 @@ fn guide(callout: bool, reworded: bool) -> Vec<u8> {
     png(&image)
 }
 
+/// A docs page of questions, each answered in a panel of `panel`'s grey.
+fn faq(panel: [u8; 3]) -> Vec<u8> {
+    let mut image = RgbaImage::from_pixel(720, 450, image::Rgba([255, 255, 255, 255]));
+    rect(&mut image, 32, 28, 200, 20, [15, 23, 42]);
+    for (i, y) in [76u32, 256].into_iter().enumerate() {
+        rect(&mut image, 32, y, 300 + 90 * u32::try_from(i).unwrap_or(0), 10, [15, 23, 42]);
+        rect(&mut image, 32, y + 24, 656, 136, panel);
+        for line in 0..5 {
+            rect(&mut image, 52, y + 44 + line * 20, 600 - (line * 47) % 140, 8, [100, 116, 139]);
+        }
+    }
+    png(&image)
+}
+
 /// Where a picture draws each source, as the uploader sends it (`meta.derived_rects`): screens are 480 by 300.
 fn rects(tiles: &[(u32, u32, &str)]) -> serde_json::Value {
     let list: Vec<_> = tiles.iter().map(|&(x, y, source)| serde_json::json!([x, y, 480, 300, source])).collect();
@@ -82,6 +98,7 @@ impl Seeder<'_> {
             Item::Image { name: "app/settings", png: settings.clone() },
             Item::Image { name: "site/landing", png: landing(&blue)? },
             Item::Image { name: "docs/getting-started", png: guide(false, false) },
+            Item::Image { name: "docs/faq", png: faq([240, 242, 245]) },
         ];
         let at = At { commit: c1, branch: "main", pr_number: None, parents: &[] };
         let main = self.derived_build(site, &at, items, &[("site/landing", &landing_at)]).await?;
@@ -96,6 +113,7 @@ impl Seeder<'_> {
             Item::Image { name: "site/landing", png: landing(&green)? },
             Item::Image { name: "site/pricing", png: page(560, 480, &[(40, 160, &settings)])? },
             Item::Image { name: "docs/getting-started", png: guide(true, true) },
+            Item::Image { name: "docs/faq", png: faq([250, 251, 252]) },
         ];
         let pricing_at = rects(&[(40, 160, "app/settings")]);
         let at = At {

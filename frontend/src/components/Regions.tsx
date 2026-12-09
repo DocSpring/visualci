@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { PageRow, Region } from '../api/types'
 import { MaskedAreas } from './MaskedAreas'
+import { FaintAreas } from './FaintAreas'
 import { MovedBlocks } from './MovedBlocks'
 
 /** How changed regions are marked on a page's images: filled boxes, rings around them, everything else dimmed, or
@@ -36,6 +37,7 @@ export function Overlays({ page, style, size, side }: { page: PageRow; style: Hi
     <>
       <MaskedAreas diff={page.diff} />
       <MovedBlocks page={page} size={size} side={side} />
+      <FaintAreas page={page} size={size} />
       <Regions page={page} style={style} size={size} />
     </>
   )

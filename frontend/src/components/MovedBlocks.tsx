@@ -1,5 +1,6 @@
 import type { DiffResult, Moved, PageRow } from '../api/types'
 import { plural } from '../lib/format'
+import { placed } from './Regions'
 import { Hint } from './Tooltip'
 
 type Size = [number, number]
@@ -29,12 +30,7 @@ export function MovedBlocks({ page, size, side }: { page: PageRow; size?: Size; 
           <span
             key={i}
             className={y === 0 ? 'moved-block moved-block-at-top' : 'moved-block'}
-            style={{
-              left: `${(m.x / width) * 100}%`,
-              top: `${(y / height) * 100}%`,
-              width: `${(Math.min(m.width, width - m.x) / width) * 100}%`,
-              height: `${((bottom - y) / height) * 100}%`,
-            }}
+            style={placed({ x: m.x, y, width: Math.min(m.width, width - m.x), height: bottom - y }, [width, height])}
           >
             <span className="moved-block-label">{movedLabel(m)}</span>
           </span>

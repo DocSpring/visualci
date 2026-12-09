@@ -90,6 +90,19 @@ async fn seeded() -> laravel::Result<()> {
     let block = guide.moved[0];
     let inside = |r: &visualci_core::diff::Region| r.y >= block.y && r.y + r.height <= block.y + block.height;
     assert!(guide.regions.iter().any(inside), "the reworded line is boxed inside the block: {:?}", guide.regions);
+    // Its FAQ's two answer panels went a shade lighter, under the 0.1 threshold at every pixel: two faint areas, counted
+    // (app/snapshot/faint-area).
+    let faq: Option<String> = db::query!(
+        "SELECT s.state || ' ' || d.result::text FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id \
+         JOIN builds b ON b.id = s.build_id JOIN diffs d ON d.id = p.diff_id \
+         WHERE b.pr_number = 12 AND s.name = 'docs/faq'"
+    )
+    .scalar()
+    .await?;
+    let faq = faq.expect("the FAQ's diff");
+    let (state, faq) = faq.split_once(' ').expect("state and diff");
+    let faq: visualci_core::diff::DiffResult = serde_json::from_str(faq)?;
+    assert_eq!((state, faq.faint.len()), ("changed", 2), "{faq:?}");
     // The invoices' second build has a PDF that was never uploaded.
     let failed =
         Snapshot::query().filter(Snapshot::name.eq("invoice_long.pdf")).first().await?.expect("the missing pdf");
