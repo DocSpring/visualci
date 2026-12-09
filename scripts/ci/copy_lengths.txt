@@ -49,12 +49,4 @@ frontend/content/docs/reference/credits.md 2
 frontend/content/docs/screenshots/deterministic.md 4
 frontend/content/docs/screenshots/playwright.md 1
 frontend/content/pages/privacy.md 1
-frontend/src/components/ApprovalSettings.tsx 1
-frontend/src/components/GitlabInstances.tsx 1
-frontend/src/components/Members.tsx 1
-frontend/src/components/SetupChecklist.tsx 3
-frontend/src/pages/BillingPage.tsx 2
 frontend/src/pages/Landing.tsx 11
-frontend/src/pages/ProjectPage.tsx 3
-frontend/src/pages/PullPage.tsx 1
-frontend/src/pages/SettingsPage.tsx 1

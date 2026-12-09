@@ -27,8 +27,8 @@ export function PullPage() {
           <h1>
             Pull request #{number}{' '}
             <Help label="About this view">
-              Every snapshot the pull request adds, changes or removes, across all of its builds, against the baseline
-              it forked from. A change approved in an earlier build still shows here.
+              Every snapshot this pull request adds, changes or removes, across its builds, against the baseline it
+              forked from, including changes already approved.
             </Help>
           </h1>
           <p className="muted">

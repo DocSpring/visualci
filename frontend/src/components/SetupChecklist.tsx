@@ -86,9 +86,8 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
           {offers.length || results.length ? 'Install on another account' : 'Install on GitHub'}
         </a>
         <Help>
-          Install it on your GitHub account or organization, then pick the repositories to test. Each one you pick becomes
-          a project here, with checks on its pull requests and access that follows people’s permission on it. It opens a
-          repository’s files only to find its licence, so open-source projects get free credits.
+          Each repository you pick becomes a project with pull request checks. VisualCI opens its files only to read the
+          licence, for open-source credits.
         </Help>
       </div>
       {setup.github.length > 0 && (
@@ -252,8 +251,8 @@ export function setupPrompt(project: string, api: string, mcp: string): string {
     `If the VisualCI MCP tools aren't available, stop and ask me to connect VisualCI first. In Claude Code: ${claudeConnect(mcp).join(', then ')}, then /mcp to sign in.`,
     '',
     '1. Read the setup guide with get_skill (name "visualci"), then the skill for this repository\'s CI provider.',
-    '2. Find the screenshots, PDFs and snapshot files the tests already produce. If there are none, propose a few screenshots of the main screens and ask me before adding tests.',
-    `3. Create a CI token with create_project_token for ${project}, and save it as the CI secret VISUALCI_TOKEN (on GitHub Actions: gh secret set VISUALCI_TOKEN). Never commit it.`,
+    '2. Find the screenshots, PDFs and snapshot files the tests already produce. If none, propose screenshots of main screens and ask me before adding tests.',
+    `3. With create_project_token, create a CI token for ${project} and save it as CI secret VISUALCI_TOKEN (gh secret set on GitHub Actions). Never commit it.`,
     `4. Add visualci.yml, and a VisualCI step in CI after the tests that produce those files.${
       api === 'https://api.visualci.com' ? '' : ` Set VISUALCI_API_URL=${api} in CI too.`
     }`,

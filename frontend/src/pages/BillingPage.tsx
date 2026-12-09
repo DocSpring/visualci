@@ -119,8 +119,8 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
               <div className="muted">
                 Open source: <span className="mono">{n(u.open_source.used)}</span> of {n(u.open_source.pool)}{' '}
                 <Help label="About open source credits">
-                  Projects whose GitHub repository is public with an OSI-approved licence, and that are public here, use
-                  these free credits first, on any plan. Then they use the plan’s.
+                  Projects public here, with a public GitHub repository under an OSI-approved licence, use these free
+                  credits first, on any plan.
                 </Help>
               </div>
               <div
@@ -144,7 +144,7 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
           {u.out_of_credits && (
             <p className="notice" data-tone="removed">
               {u.plan.credit_packs
-                ? 'This month’s credits and your pack credits are used up, so new builds aren’t compared. Buy a pack below, or raise the limit on automatic reloads.'
+                ? 'Your monthly and pack credits are used up, so new builds aren’t compared. Buy a pack below, or raise the automatic reload limit.'
                 : 'This month’s free credits are used up, so new builds aren’t compared until it renews. Team includes 1,000,000 a month.'}
             </p>
           )}

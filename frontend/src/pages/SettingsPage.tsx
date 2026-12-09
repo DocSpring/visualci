@@ -116,8 +116,8 @@ function Slug({ org }: { org: Org }) {
         label="Slug"
         hint={
           <>
-            Part of every address and project name: {org.slug}/project. The old slug keeps working after a change: its
-            pages and gallery URLs redirect to the new one, and the CLI, API and MCP accept project names with either.
+            Part of every address and project name: {org.slug}/project. After a change, old addresses redirect and old
+            project names keep working.
           </>
         }
         htmlFor="org-slug"

@@ -101,8 +101,8 @@ export function ApprovalSettings({
           <strong>
             CI token can approve{' '}
             <Help label="About approving with the project token">
-              Off by default: a project token uploads builds, rejects changes and comments, and people approve, in the
-              web app or with their own token. Turn it on to let an agent in CI approve with the project token.
+              Off: only people approve, in the web app or with their own token. On: an agent in CI can approve with the
+              project token.
             </Help>
           </strong>
         </span>
