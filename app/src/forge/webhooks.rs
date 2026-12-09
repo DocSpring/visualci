@@ -691,8 +691,21 @@ pub async fn release_delivery(delivery: &str, owner: &str) -> laravel::Result<()
 pub async fn github(
     app: laravel::config::Section<GithubApp>,
     limits: laravel::config::Section<Limits>,
-    request: laravel::http::Request,
+    request: axum::extract::Request,
 ) -> laravel::Result<laravel::http::Response> {
+    receive(&app, &limits, request).await
+}
+
+/// [`github`] on the raw request. It takes axum's request, not `laravel::http::Request`'s extractor, which reads the
+/// whole body before the handler runs, with no deadline: a body that never arrived then held the request for the
+/// 30-second limit with nothing logged, and [`read_body`]'s deadline and budget never applied (Sentry
+/// VISUALCI-PROD-SERVER-7, 9 Dec 2026: `body_ms` was 0 for every delivery).
+pub async fn receive(
+    app: &GithubApp,
+    limits: &Limits,
+    request: axum::extract::Request,
+) -> laravel::Result<laravel::http::Response> {
+    let request = laravel::http::Request::from_http(request);
     let Some(secret) = app.webhook_secret.clone().filter(|s| !s.is_empty()) else {
         return Err(laravel::abort(404));
     };
@@ -754,12 +767,12 @@ pub async fn github(
     if let Some(id) = installation.as_deref().filter(|_| claim.claimed())
         && super::deliveries::has_deferred(id).await?
     {
-        let (status, outcome) = super::deliveries::defer(&limits, claim, id, &delivery, &kind, &body).await?;
+        let (status, outcome) = super::deliveries::defer(limits, claim, id, &delivery, &kind, &body).await?;
         return keep(status, outcome);
     }
-    if admit(&limits, &kind, installation.as_deref(), claim).await == Admission::Over {
+    if admit(limits, &kind, installation.as_deref(), claim).await == Admission::Over {
         if let Some(id) = installation.as_deref().filter(|_| claim.claimed()) {
-            let (status, outcome) = super::deliveries::defer(&limits, claim, id, &delivery, &kind, &body).await?;
+            let (status, outcome) = super::deliveries::defer(limits, claim, id, &delivery, &kind, &body).await?;
             return keep(status, outcome);
         }
         log_dropped(installation.as_deref(), &kind, &delivery);
@@ -778,7 +791,7 @@ pub async fn github(
             }
         }
     }
-    let outcome = match process(&app, &kind, &event, claim.claimed()).await {
+    let outcome = match process(app, &kind, &event, claim.claimed()).await {
         Ok(outcome) => outcome,
         Err(e) => {
             if let Some(owner) = &owner {
