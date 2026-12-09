@@ -102,11 +102,42 @@ pub async fn mark_failed(snapshot: &mut Snapshot, error: &str) -> laravel::Resul
 }
 
 /// Compare with the baseline snapshot (or record it as added), storing its pages unless every one is the same as the
-/// base's ([`pages::plain_unchanged`]). Sets the snapshot's state.
+/// base's ([`pages::plain_unchanged`]). Sets the snapshot's state. A comparison whose writes meet another's locks
+/// (a deadlock between a build's comparisons storing the same texts) runs again from the start, which replaces what
+/// it stored: [`outage::retry_contended`](super::outage::retry_contended).
 ///
 /// # Errors
 /// When a page can't be loaded or diffed.
 pub async fn compare(
+    snapshot: &mut Snapshot,
+    store: &BlobStore,
+    settings: &BuildSettings<'_>,
+    base: Option<&Snapshot>,
+) -> laravel::Result<()> {
+    let done = super::outage::retry_contended(|| {
+        let mut attempt = snapshot.clone();
+        async move { Box::pin(compare_once(&mut attempt, store, settings, base)).await.map(|()| attempt) }
+    })
+    .await?;
+    *snapshot = done;
+    Ok(())
+}
+
+/// Why a comparison failed, as its snapshot says it. A database error is VisualCI's, never the test's, and says so.
+#[must_use]
+pub fn failure_message(e: &laravel::Error) -> String {
+    let ours = e.chain().any(|c| c.is::<laravel::db::sqlx::Error>());
+    if ours {
+        format!(
+            "VisualCI's server failed to compare this snapshot, not your test: {e}. Retry the build's failed snapshots."
+        )
+    } else {
+        format!("comparison failed: {e}")
+    }
+}
+
+/// One try of [`compare`].
+async fn compare_once(
     snapshot: &mut Snapshot,
     store: &BlobStore,
     settings: &BuildSettings<'_>,

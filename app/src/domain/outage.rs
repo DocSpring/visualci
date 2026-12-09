@@ -41,11 +41,59 @@ pub fn store_unavailable(e: &laravel::Error) -> bool {
     e.chain().any(|c| c.is::<crate::storage::errors::StoreUnavailable>())
 }
 
-/// Either: the database ([`database_unavailable`]) or the object store ([`store_unavailable`]) out of reach. Work that
-/// meets one is tried again later rather than recorded as failed.
+/// Whether `e`, or any error in its chain, is Postgres cancelling a statement or transaction for a deadlock (`40P01`)
+/// or a serialization failure (`40001`): two writers took the same rows' locks in different orders. Neither says the
+/// work was wrong, and running it again succeeds ([`retry_contended`]).
+#[must_use]
+pub fn contended(e: &laravel::Error) -> bool {
+    let cancelled =
+        |e: &Sqlx| matches!(e, Sqlx::Database(db) if db.code().is_some_and(|c| c == "40P01" || c == "40001"));
+    e.downcast_ref::<Sqlx>().is_some_and(cancelled)
+        || e.chain().any(|c| c.downcast_ref::<Sqlx>().is_some_and(cancelled))
+}
+
+/// Either: the database ([`database_unavailable`]) or the object store ([`store_unavailable`]) out of reach, or the
+/// database still cancelling the work for contention after [`retry_contended`]'s tries. Work that meets one is tried
+/// again later rather than recorded as failed: none of them is the customer's fault.
 #[must_use]
 pub fn out_of_reach(e: &laravel::Error) -> bool {
-    database_unavailable(e) || store_unavailable(e)
+    database_unavailable(e) || store_unavailable(e) || contended(e)
+}
+
+/// How many times [`retry_contended`] runs its work, counting the first.
+pub const CONTENDED_ATTEMPTS: u32 = 5;
+
+/// Run `attempt` again while it fails for contention ([`contended`]), up to [`CONTENDED_ATTEMPTS`] times, after a pause
+/// that grows with each try and is jittered, so the writers that collided don't collide again. Only for work that's
+/// safe to run again from the start and isn't inside a transaction of its caller's (a deadlock aborts the whole
+/// transaction).
+///
+/// # Errors
+/// The last attempt's error.
+pub async fn retry_contended<T, F, Fut>(mut attempt: F) -> laravel::Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = laravel::Result<T>>,
+{
+    let mut tries = 1;
+    loop {
+        match attempt().await {
+            Err(e) if contended(&e) && tries < CONTENDED_ATTEMPTS => {
+                tracing::info!(error = %e, tries, "a write met another's locks; trying again");
+                tokio::time::sleep(contended_pause(tries)).await;
+                tries += 1;
+            }
+            done => return done,
+        }
+    }
+}
+
+/// The pause before try `tries + 1`: a random time up to 50 ms, doubled for each try before.
+fn contended_pause(tries: u32) -> std::time::Duration {
+    use std::hash::BuildHasher;
+    let random = std::collections::hash_map::RandomState::new().hash_one(tries);
+    let cap = 50_u64 << tries.saturating_sub(1).min(4);
+    std::time::Duration::from_millis(10 + random % cap)
 }
 
 /// How long [`when_back`] waits for the database: longer than a restart or a failover (two minutes on 6 Dec 2026).
@@ -114,5 +162,14 @@ mod tests {
         }
         assert!(!database_unavailable(&laravel::Error::from(Sqlx::RowNotFound)), "another database error");
         assert!(!database_unavailable(&laravel::Error::msg("couldn't connect to database")), "not its words");
+    }
+
+    #[test]
+    fn contention_pauses_grow_and_stay_short() {
+        for tries in 1..CONTENDED_ATTEMPTS {
+            let pause = contended_pause(tries);
+            assert!(pause >= std::time::Duration::from_millis(10), "{tries}: {pause:?}");
+            assert!(pause < std::time::Duration::from_millis(10 + (50 << (tries - 1))), "{tries}: {pause:?}");
+        }
     }
 }

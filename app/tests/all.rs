@@ -33,6 +33,7 @@ mod build_forge_links;
 mod bundle_uploads;
 mod composition;
 mod config_carry;
+mod contention;
 mod credit_overrides;
 mod credits;
 mod db_outage;

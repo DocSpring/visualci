@@ -1,0 +1,1 @@
+Large builds no longer fail a snapshot when two of its comparisons store the same page text at once. When a comparison fails on VisualCI's side, its snapshot now says so, rather than looking like a problem with your test.

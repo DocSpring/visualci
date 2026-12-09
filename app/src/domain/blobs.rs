@@ -43,7 +43,10 @@ pub struct NewBlob {
 /// On a database error.
 pub async fn register_many(files: &[NewBlob]) -> laravel::Result<std::collections::HashMap<String, Blob>> {
     let mut seen = std::collections::HashSet::new();
-    let files: Vec<&NewBlob> = files.iter().filter(|f| seen.insert(f.sha256.as_str())).collect();
+    let mut files: Vec<&NewBlob> = files.iter().filter(|f| seen.insert(f.sha256.as_str())).collect();
+    // In hash order, as every multi-row write of `blobs` is, so two registrations naming the same files lock their
+    // rows in the same order and never deadlock (`storage::texts::rows`).
+    files.sort_by(|a, b| a.sha256.cmp(&b.sha256));
     let mut out = std::collections::HashMap::with_capacity(files.len());
     // Three bindings a file: well inside PostgreSQL's 65,535.
     for chunk in files.chunks(10_000) {
@@ -142,7 +145,8 @@ pub async fn confirm_uploads(store: &BlobStore, hashes: &[String]) -> laravel::R
         }
     }
     let now = laravel::now().timestamp();
-    let updates: Vec<(String, i64)> = confirmed.iter().map(|(sha, size)| (sha.clone(), *size)).collect();
+    let mut updates: Vec<(String, i64)> = confirmed.iter().map(|(sha, size)| (sha.clone(), *size)).collect();
+    updates.sort_unstable(); // in hash order, as `register_many`'s upsert
     for chunk in updates.chunks(5_000) {
         db::query!(
             "UPDATE blobs b SET uploaded_at = {now}, size = v.size, updated_at = {now} \
