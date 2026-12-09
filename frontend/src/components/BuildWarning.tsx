@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { Help } from './ui'
 
 /** What leaves a branch's earlier build out of a commit's history: the (?) beside that warning. */
-export const HISTORY_NOTE =
+const HISTORY_NOTE =
   "A rebase, a force-push or a shallow clone left it out. Its changes may be the old branch's, so they aren't compared here."
 
 /** A build's warning, as the server words it for every place it shows (the build page, get_build, the GitHub check):
@@ -13,15 +13,18 @@ export function BuildWarning({ org, project, text }: { org: string; project: str
   const parts = text.split(/(Build #\d+)/)
   return (
     <p className="notice">
-      {parts.map((part, i) => {
-        const number = /^Build #(\d+)$/.exec(part)?.[1]
-        if (!number) return <Fragment key={i}>{part}</Fragment>
-        return (
-          <Link key={i} to="/$org/$project/builds/$number" params={{ org, project, number: Number(number) }}>
-            {part}
-          </Link>
-        )
-      })}
+      {/* One inline run of text: the notice is a flex row, and only the (?) sits beside it. */}
+      <span>
+        {parts.map((part, i) => {
+          const number = /^Build #(\d+)$/.exec(part)?.[1]
+          if (!number) return <Fragment key={i}>{part}</Fragment>
+          return (
+            <Link key={i} to="/$org/$project/builds/$number" params={{ org, project, number: Number(number) }}>
+              {part}
+            </Link>
+          )
+        })}
+      </span>
       {text.includes("isn't in this commit's history") && <Help label="Why isn't it in the history?">{HISTORY_NOTE}</Help>}
     </p>
   )

@@ -78,13 +78,15 @@ describe('SnapshotHints', () => {
 })
 
 describe('BuildResult', () => {
+  const changed = stats({ total: 4, changed: 1, unchanged: 3 })
   it.each([
     ['processing', build({ state: 'processing', conclusion: null })],
     ['failed', build({ state: 'failed', conclusion: null })],
     ['timed out', build({ state: 'failed', conclusion: 'failed', error_code: 'timed_out' })],
     ['unchanged', build({ review_state: 'auto_approved' })],
-    ['changes waiting', build({ conclusion: 'changes', review_state: 'pending' })],
-    ['changes approved', build({ conclusion: 'changes', review_state: 'approved' })],
+    ['changes waiting', build({ conclusion: 'changes', review_state: 'pending', stats: changed })],
+    ['changes approved', build({ conclusion: 'changes', review_state: 'approved', stats: changed })],
+    ['held with no change of its own', build({ conclusion: 'changes', review_state: 'pending' })],
     ['snapshot failures', build({ conclusion: 'failed' })],
   ])('%s', (_, b) => {
     expect(renderStatic(<BuildResult build={b} />)).toMatchSnapshot()
