@@ -12,6 +12,7 @@ mod client_name;
 pub mod context;
 mod counters;
 mod deadline;
+mod guesses;
 pub mod images;
 mod instructions;
 mod legend;
@@ -294,15 +295,15 @@ impl VisualCi {
                 let Some((org_slug, project_slug)) = arg.split_once('/') else {
                     return Ok(Err(format!("name the project as `org/project`, not {arg:?}")));
                 };
-                let not_found = || Err(format!("no project {arg} that you can see"));
-                let Some(p) = crate::http::api::project_by_slugs(org_slug, project_slug).await.map_err(internal)?
-                else {
-                    return Ok(not_found());
-                };
+                let found = crate::http::api::project_by_slugs(org_slug, project_slug).await.map_err(internal)?;
                 // A public project (the demo) can be read by anyone; writes still need a role (`need_role`).
-                if !p.public && principal.role_in(&p).await.map_err(internal)?.is_none() {
-                    return Ok(not_found());
-                }
+                let visible = match &found {
+                    Some(p) => p.public || principal.role_in(p).await.map_err(internal)?.is_some(),
+                    None => false,
+                };
+                let Some(p) = found.filter(|_| visible) else {
+                    return Ok(Err(guesses::not_found(&principal, arg).await.map_err(internal)?));
+                };
                 Ok(Ok(p))
             }
         }
@@ -740,10 +741,11 @@ impl ServerHandler for VisualCi {
         rc: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
         let tool = self.tool_router.get(&request.name).cloned();
+        let mut request = request;
+        let notes = tool.as_ref().map(|t| guesses::rename(t, request.arguments.as_mut())).unwrap_or_default();
         if let Some(refused) = tool.as_ref().and_then(|t| unknown_arguments(t, request.arguments.as_ref())) {
             return Ok(refused);
         }
-        let mut request = request;
         if let Some(t) = &tool {
             coerce_numbers(t, request.arguments.as_mut());
         }
@@ -761,7 +763,7 @@ impl ServerHandler for VisualCi {
             Some(c) => within_deadline(&name, started, Slots::Tools, past, c.scope(call)).await,
             None => Err(internal("no Laravel context for this MCP request")),
         };
-        explain_arguments(tool.as_ref(), result)
+        guesses::with_notes(&notes, explain_arguments(tool.as_ref(), result))
     }
 
     fn get_info(&self) -> ServerConfig {

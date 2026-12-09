@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "no project <org:1>/pdfs that you can see",
+        "text": "no project <org:1>/pdfs that you can see. Projects you can see: <org:1>/monorepo, <org:1>/shots",
         "type": "text"
       }
     ],

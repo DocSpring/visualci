@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 mod check_config;
 mod credits;
+mod guesses;
 mod organizations;
 mod settings;
 mod whoami;

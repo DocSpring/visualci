@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "project": "elsewhere/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no project elsewhere/pdfs that you can see. Projects you can see: <org:1>/pdfs, <org:1>/shots",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
