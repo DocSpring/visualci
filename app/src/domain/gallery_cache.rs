@@ -184,7 +184,9 @@ pub async fn published_computing(project: &Project) -> laravel::Result<(Publishe
         }
         Ok(computed)
     };
-    one_at_a_time(project.pid, hit, computing).await
+    // Boxed: the computation runs a gallery's whole history, and this is awaited inside requests and jobs (a sync
+    // queue runs those inside the build's processing in tests).
+    one_at_a_time(project.pid, hit, Box::pin(computing)).await
 }
 
 #[cfg(test)]

@@ -21,7 +21,8 @@ pub struct SyncGalleryThumbs {
 impl SyncGalleryThumbs {
     async fn handle(self) -> laravel::Result<()> {
         let Some(project) = Project::find(self.project_id).await? else { return Ok(()) };
-        let synced = gallery_thumbs::sync(&project, gallery_thumbs::BUDGET).await?;
+        // Boxed: a sync queue (tests) runs this inside the request or the build processing that queued it.
+        let synced = Box::pin(gallery_thumbs::sync(&project, gallery_thumbs::BUDGET)).await?;
         if synced.made + synced.deleted > 0 {
             tracing::info!(
                 project_id = project.id,

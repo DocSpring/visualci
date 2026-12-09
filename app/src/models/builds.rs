@@ -67,4 +67,6 @@ pub struct Build {
     /// The base branch's build of the suite this pull request's build waits for before it's compared
     /// (`processing::merges::wait_for_base`). Only meaningful while that build is still receiving or processing.
     pub waiting_for_build_id: Option<i64>,
+    /// When it last stopped waiting for that build, so `/status` measures its processing from then.
+    pub waited_until: Option<Timestamp>,
 }
