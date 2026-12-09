@@ -9,7 +9,8 @@
 //! builds sweep, every minute (it can take minutes, so it holds nothing up), and at most one daily task: the projects
 //! purge in this process, or a command in a process of its own, which takes a connection here only for its locks.
 //! `schedule:run` raises a smaller `DB_MAX_CONNECTIONS` to [`MIN_POOL`], a ceiling: the pool opens only what it uses.
-//! `tests/scheduler_pool.rs` holds the schedule to this.
+//! It also waits longer for a connection than the web does ([`ACQUIRE_TIMEOUT`]). `tests/scheduler_pool.rs` holds the
+//! schedule to this.
 
 use std::ffi::OsString;
 
@@ -27,13 +28,22 @@ pub const HEADROOM: u32 = 1;
 /// The smallest pool `schedule:run` runs with.
 pub const MIN_POOL: u32 = SERIAL + ALONGSIDE + HEADROOM;
 
-/// In a `schedule:run` process (`args`), raises the default connection's pool to [`MIN_POOL`]. Returns the pool it
-/// had when it raised it.
+/// How long `schedule:run` waits for a connection. Its pool starts empty every minute, so each run connects afresh,
+/// and a connect that stalls (around a rollout, when every process reconnects) ran past the web's 5 seconds: the
+/// minute's task failed with "pool timed out" at hh:mm:05 (Sentry VISUALCI-PROD-SERVER-D, 8 Dec 2026: 09:55 and 15:54
+/// at rollouts, 17:49 without). Nobody waits on a scheduled task, and each runs without overlapping, so it waits.
+pub const ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// In a `schedule:run` process (`args`), raises the default connection's pool to [`MIN_POOL`] and its wait for a
+/// connection to [`ACQUIRE_TIMEOUT`], each when lower. Returns the pool it had when it raised it.
 pub fn raise(database: &mut Database, args: impl IntoIterator<Item = OsString>) -> Option<u32> {
     if !args.into_iter().any(|a| a == "schedule:run") {
         return None;
     }
     let connection = database.connections.get_mut(&database.default)?;
+    if *connection.acquire_timeout < ACQUIRE_TIMEOUT {
+        connection.acquire_timeout = ACQUIRE_TIMEOUT.into();
+    }
     let had = connection.max_connections;
     (had < MIN_POOL).then(|| {
         connection.max_connections = MIN_POOL;

@@ -133,7 +133,7 @@ pub struct Network {
     #[env("VISUALCI_MCP_HOSTS", default = "")]
     pub mcp_hosts: Vec<String>,
     /// How long, in seconds, a request waits for a pooled database connection before it fails with a 503 and
-    /// Retry-After, rather than hanging while the queue grows.
+    /// Retry-After, rather than hanging while the queue grows (`schedule:run` waits 30).
     #[env("VISUALCI_DB_ACQUIRE_TIMEOUT", default = 5)]
     pub db_acquire_timeout: u64,
     /// The `application_name` of this process's database connections, in Postgres's metrics and
@@ -518,7 +518,7 @@ const FRAMEWORK: &[Variable] = &[
         "DB_MAX_CONNECTIONS",
         "The most database connections each process holds. Keep the sum across processes within Postgres's limit. Each \
          minute's `schedule:run` raises it to 6 when lower: its dispatches run one after another, beside the builds sweep and one \
-         daily task.",
+         daily task. It also waits up to 30 seconds for a connection, not VISUALCI_DB_ACQUIRE_TIMEOUT's 5.",
     )
     .kind("integer")
     .default("10"),
