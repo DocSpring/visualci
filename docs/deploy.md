@@ -157,10 +157,11 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
   stuck or there are too few of them: check the worker pods, then `visualci-app queue:failed`; the builds sweep runs
   a build again 3 minutes after its last progress. A pull request's build waiting for its base branch's build of the
   suite isn't counted: that wait is as long as the base branch's CI takes (next line).
-- `oldest_waiting_for_base_seconds < 7200`: a pull request's build still waiting for its base branch's build, which
-  started receiving two hours ago. The sweep fails a base build after an hour without uploads, and a waiting build
-  stops waiting an hour after it came in, so past two hours the sweep or the scheduler stopped: check them as for
-  `oldest_receiving_seconds`. Under two hours is a slow CI run on the base branch, which is expected.
+- `oldest_waiting_for_base_seconds < 4500`: a pull request's build has waited 75 minutes for its base branch's build.
+  A waiting build stops waiting an hour after it came in and the sweep runs it again within 3 minutes, so the sweep or
+  the scheduler stopped: check them as for `oldest_receiving_seconds`. Under an hour is a slow CI run on the base
+  branch, which is expected; a base build that's stuck shows in `oldest_receiving_seconds` or
+  `oldest_processing_seconds`.
 - `oldest_receiving_seconds < 7200`: a build still receiving after two hours. The builds sweep (every minute) fails
   one after an hour without uploads, so the sweep or the scheduler stopped: check the scheduler pod and the
   "Abandoned builds" heartbeat. Under two hours is a normal abandoned upload waiting for the sweep.

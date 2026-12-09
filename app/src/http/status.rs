@@ -186,7 +186,8 @@ async fn numbers() -> laravel::Result<Json<Value>> {
            (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
              JOIN builds w ON w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing') \
              WHERE b.state = 'processing' AND p.deleted_at IS NULL)::BIGINT AS builds_waiting_for_base, \
-           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(w.created_at)) FROM builds b JOIN projects p ON p.id = b.project_id \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(COALESCE(b.finalized_at, b.created_at))) FROM builds b \
+             JOIN projects p ON p.id = b.project_id \
              JOIN builds w ON w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing') \
              WHERE b.state = 'processing' AND p.deleted_at IS NULL), 0)::BIGINT AS oldest_waiting_for_base_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MAX(updated_at)) FROM renders WHERE state = 'done'), -1)::BIGINT \
@@ -240,9 +241,9 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // of both: a slow CI run on main holds its pull requests' builds for as long as it takes, which is expected.
         // Once one stops waiting, its age counts from then (its base's finishing), not from its finalize.
         "oldest_processing_seconds": get("oldest_processing_seconds")?,
-        // Pull request builds waiting for their base branch's build, and how long ago the oldest such base build started
-        // receiving. A base build is failed after an hour without uploads (the sweep), and a waiting build stops waiting
-        // an hour after it came in, so past two hours something has stopped.
+        // Pull request builds waiting for their base branch's build, and the longest one has waited (since its own
+        // finalize). One stops waiting an hour after it came in and the sweep runs it again within 3 minutes, so past
+        // 75 minutes the sweep or the scheduler has stopped. A stuck base build shows in the receiving and processing ages.
         "builds_waiting_for_base": get("builds_waiting_for_base")?,
         "oldest_waiting_for_base_seconds": get("oldest_waiting_for_base_seconds")?,
         "last_render_seconds_ago": get("last_render_seconds_ago")?,

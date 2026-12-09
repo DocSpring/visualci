@@ -221,10 +221,8 @@ async fn waiting_counts_apart(app: Application) -> laravel::Result<()> {
 
     let status = app.get("/status").await.json().clone();
     assert_eq!(status["builds_waiting_for_base"], 1, "{status}");
-    assert!(
-        status["oldest_waiting_for_base_seconds"].as_i64().unwrap() >= 20 * 60,
-        "since main's build began: {status}"
-    );
+    let waited = status["oldest_waiting_for_base_seconds"].as_i64().unwrap();
+    assert!((15 * 60..20 * 60).contains(&waited), "since its own finalize, not main's start: {status}");
     assert_eq!(status["builds_processing"], 0, "not counted as processing: {status}");
     assert_eq!(status["oldest_processing_seconds"], 0, "{status}");
 
