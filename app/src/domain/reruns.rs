@@ -51,7 +51,9 @@ use super::processing;
 use super::snapshots::is_config_item;
 use crate::models::{Build, Snapshot};
 
+mod held;
 mod previous;
+pub use held::Held;
 mod warnings;
 use previous::{branch_previous, previous_on_branch};
 pub use warnings::{behind_warning, covered_warning, follow_kind, followed_in, twin_warning};
@@ -209,7 +211,7 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     if !matches!(super::groups::carry(build).await?, Carry::Nothing) || sent(build.id).await? > 0 {
         return Ok(None);
     }
-    let Some(earlier) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
+    let Some(earlier) = Box::pin(branch_previous(build, false)).await? else { return Ok(None) };
     let earlier = Box::pin(superseder(earlier)).await?;
     let unsettled = match earlier.state.as_str() {
         "completed" => {
@@ -307,7 +309,7 @@ async fn unfinished_previous(build: &Build) -> laravel::Result<Option<Build>> {
     if build.mode != "ci" || !build.subset {
         return Ok(None);
     }
-    let Some(previous) = branch_previous(build).await? else { return Ok(None) };
+    let Some(previous) = branch_previous(build, false).await? else { return Ok(None) };
     let unfinished = match previous.state.as_str() {
         "processing" | "receiving" => true,
         "failed" => previous.finalized_at.is_none(),
@@ -360,21 +362,8 @@ pub struct UnreviewedCarry {
     pub unfinished: Option<i32>,
     /// Its visualci.yml differs from the previous build's: `rows` are every snapshot of that build, unchanged ones too.
     pub config_changed: bool,
-    /// The branch's newest completed build, when it isn't in this build's history (a rebase, a force-push or a shallow
-    /// clone), and how many unreviewed changes it has: they aren't carried, but the build waits for a review
-    /// ([`left_out_warning`]) rather than passing.
-    pub left_out: Option<(i32, usize)>,
-}
-
-/// The warning on a build held because the branch's newest build isn't in its history ([`UnreviewedCarry::left_out`]).
-#[must_use]
-pub fn left_out_warning(number: i32, changes: usize) -> String {
-    let changes =
-        if changes == 1 { "1 unreviewed change".to_string() } else { format!("{changes} unreviewed changes") };
-    format!(
-        "Build #{number} isn't in this commit's history (a rebase, or a shallow clone): its {changes} aren't shown here. \
-         Re-run the suite, or approve."
-    )
+    /// Why it waits for a review although it carries nothing ([`Held`]), if it does.
+    pub held: Option<Held>,
 }
 
 impl UnreviewedCarry {
@@ -409,13 +398,7 @@ pub async fn unreviewed_carry(
     }
     let unfinished = unfinished_previous(build).await?.map(|p| p.number);
     let previous = previous_on_branch(build, &["completed"], false).await?;
-    let left_out = match previous::left_out(build, previous.as_ref()).await? {
-        Some(newest) => {
-            let n = unreviewed_rows(&newest, seen, carry, false).await?.len();
-            (n > 0).then_some((newest.number, n))
-        }
-        None => None,
-    };
+    let held = held::of(build, previous.as_ref(), seen, carry).await?;
     let (number, rows, config_changed) = match &previous {
         Some(p) => {
             let config_changed = comparing_config(build) != comparing_config(p);
@@ -423,8 +406,8 @@ pub async fn unreviewed_carry(
         }
         None => (0, HashMap::new(), false),
     };
-    let carried = !rows.is_empty() || unfinished.is_some() || left_out.is_some();
-    Ok(carried.then_some(UnreviewedCarry { number, rows, unfinished, config_changed, left_out }))
+    let carried = !rows.is_empty() || unfinished.is_some() || held.is_some();
+    Ok(carried.then_some(UnreviewedCarry { number, rows, unfinished, config_changed, held }))
 }
 
 /// The rows of the branch's previous build `previous` that a subset build carries ([`unreviewed_carry`]): its changes,
@@ -620,7 +603,7 @@ pub async fn adopt_on_branch(build: &Build) -> laravel::Result<Option<i64>> {
     if build.mode != "ci" || !build.subset || build.state != "processing" {
         return Ok(None);
     }
-    let Some(previous) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
+    let Some(previous) = Box::pin(branch_previous(build, false)).await? else { return Ok(None) };
     if build.covered_by_build_id.is_some_and(|id| id != previous.id) {
         return Ok(None);
     }

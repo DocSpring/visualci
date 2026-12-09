@@ -31,7 +31,10 @@ async fn rebased(app: Application) -> laravel::Result<()> {
     let skipped = skip_with(&app, &token, &pdf("r1", "w3"), json!({ "parent_commits": ["c1", "c0"] })).await;
     assert_eq!(build(3).await?.covered_by_build_id, None);
     assert!(!warnings(&skipped).contains(&behind_warning(2)), "{skipped}");
-    assert!(warnings(&skipped).contains(&app::domain::reruns::left_out_warning(2, 1)), "{skipped}");
+    assert!(
+        warnings(&skipped).contains(&app::domain::reruns::Held::LeftOut { number: 2, changes: Some(1) }.warning()),
+        "{skipped}"
+    );
     assert_eq!((&skipped["conclusion"], &skipped["review_state"]), (&json!("changes"), &json!("pending")), "{skipped}");
     assert_eq!(skipped["stats"]["changed"], 0, "no stale change shows: {skipped}");
     // One approval passes it.
@@ -91,11 +94,61 @@ async fn shallow(app: Application) -> laravel::Result<()> {
     main_baseline(&app, &token).await;
     run(&app, &token, &pdf("f1", "w2"), &[("invoice.png", NEAR_RED)]).await;
     // `fetch-depth: 2` on a merge-ref checkout: only main's tip.
-    let skipped = skip_with(&app, &token, &pdf("f2", "w3"), json!({ "parent_commits": ["c1"], "shallow": true })).await;
+    let skipped = skip_with(
+        &app,
+        &token,
+        &pdf("f2", "w3"),
+        json!({ "parent_commits": ["c1"], "environment_info": { "shallow": true } }),
+    )
+    .await;
     assert!(warnings(&skipped).contains(&behind_warning(2)), "{skipped}");
     let id = build(3).await?.id;
     let recorded: Option<bool> =
         laravel::db::query!("SELECT history_shallow FROM builds WHERE id = {id}").scalar().await?;
     assert_eq!(recorded, Some(true));
+    Ok(())
+}
+
+/// The build held after a rebase isn't reviewed, and the next push runs part of the suite: it waits too, naming the held
+/// build, or it would pass on the baseline while the old build's change may still be in the code.
+#[laravel::test]
+async fn the_push_after_a_held_build_waits_for_it_too(app: Application) -> laravel::Result<()> {
+    Box::pin(held_twice(app)).await
+}
+
+async fn held_twice(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let pdf = |commit, branch, nonce| Run { name: "pdf", commit, branch, nonce };
+    run(&app, &token, &pdf("c1", "main", "m1"), &[("invoice.png", RED), ("total.png", RED)]).await;
+    run(&app, &token, &pdf("f1", "feature", "w2"), &[("invoice.png", NEAR_RED), ("total.png", RED)]).await;
+    let skipped = skip_with(&app, &token, &pdf("r1", "feature", "w3"), json!({ "parent_commits": ["c1", "c0"] })).await;
+    assert_eq!(skipped["review_state"], "pending", "{skipped}");
+    // #4 sends only the total, unchanged; #3, in its history, has no change of its own to carry.
+    let partial = json!({ "subset": true, "parent_commits": ["r1", "c1", "c0"] });
+    let id = send_with(&app, &token, &pdf("r2", "feature", "w4"), &[("total.png", RED)], partial).await;
+    let next = finalize(&app, &token, &id, false).await;
+    assert!(warnings(&next).contains(&app::domain::reruns::Held::Waiting { number: 3 }.warning()), "{next}");
+    assert_eq!((&next["conclusion"], &next["review_state"]), (&json!("changes"), &json!("pending")), "{next}");
+    Ok(())
+}
+
+/// The pre-rebase build was sent its snapshots and never finalized (a rebase while CI ran): what it changed isn't
+/// known, so the skipped build after the rebase waits for a review rather than passing.
+#[laravel::test]
+async fn a_skipped_build_after_a_rebase_waits_for_an_unfinished_old_build(app: Application) -> laravel::Result<()> {
+    Box::pin(unfinished_old(app)).await
+}
+
+async fn unfinished_old(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let pdf = |commit, nonce| Run { name: "pdf", commit, branch: "feature", nonce };
+    main_baseline(&app, &token).await;
+    send_with(&app, &token, &pdf("f1", "w2"), &[("invoice.png", NEAR_RED)], json!({})).await;
+    let skipped = skip_with(&app, &token, &pdf("r1", "w3"), json!({ "parent_commits": ["c1", "c0"] })).await;
+    let held = app::domain::reruns::Held::LeftOut { number: 2, changes: None };
+    assert!(warnings(&skipped).contains(&held.warning()), "{skipped}");
+    assert_eq!(skipped["review_state"], "pending", "{skipped}");
     Ok(())
 }

@@ -1,4 +1,4 @@
-//! Whether the CLI found its checkout shallow (`git rev-parse --is-shallow-repository`): the build's `parent_commits`
+//! Whether the CLI found its checkout shallow (`git rev-parse --is-shallow-repository`, sent as `environment_info.shallow`): the build's `parent_commits`
 //! then stop where the clone does, so a branch's earlier build missing from them may only be past its edge. The branch's
 //! previous build is then the newest, as for a build sent no history (`reruns::previous`), and get_build shows it.
 //! Only those read it, so it isn't on the `Build` model: every field there makes the futures that hold a build larger,

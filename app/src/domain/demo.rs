@@ -442,7 +442,6 @@ impl Seeder<'_> {
             pr_number,
             base_branch: None,
             parent_commits: parents.iter().map(ToString::to_string).collect(),
-            shallow: false,
             mode: "ci".to_string(),
             name: "default".to_string(),
             shard_total: 1,

@@ -137,6 +137,8 @@ mod tests {
         full.commit("two");
         assert!(!super::shallow(|a| full.git(a)));
         let clone = Repo(std::env::temp_dir().join(format!("visualci-shallow-clone-{}", std::process::id())));
+        // A run that crashed with the same process id leaves its clone behind, and git won't clone into it.
+        let _ = std::fs::remove_dir_all(&clone.0);
         let source = format!("file://{}", full.0.display());
         let cloned = std::process::Command::new("git")
             .args(["clone", "-q", "--depth", "1", &source])

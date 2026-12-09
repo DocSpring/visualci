@@ -41,9 +41,6 @@ pub struct CreateParams {
     /// Ancestor commits, nearest first, for finding the baseline.
     #[serde(default)]
     pub parent_commits: Vec<String>,
-    /// The checkout was shallow: `parent_commits` stop where the clone does (`builds.history_shallow`).
-    #[serde(default)]
-    pub shallow: bool,
     #[serde(default = "default_mode")]
     pub mode: String,
     #[serde(default = "default_name")]
@@ -284,14 +281,18 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
         Ok(made) => made,
         Err(e) => return server(e),
     };
-    if !new {
-        return Ok(build);
-    }
-    if params.shallow {
+    // The checkout was shallow (`environment_info.shallow`, which a server from before it stores and ignores): the
+    // history stops where the clone does (`builds.history_shallow`). Any shard's checkout, and a retry, can say so.
+    let shallow = params.environment_info.as_ref().and_then(|e| e.get("shallow")).and_then(serde_json::Value::as_bool);
+    if shallow == Some(true) {
         let id = build.id;
-        if let Err(e) = db::query!("UPDATE builds SET history_shallow = true WHERE id = {id}").update().await {
+        let marked = db::query!("UPDATE builds SET history_shallow = true WHERE id = {id} AND NOT history_shallow");
+        if let Err(e) = marked.update().await {
             return server(e);
         }
+    }
+    if !new {
+        return Ok(build);
     }
     // Warnings the CLI prints when the build is created: a ci_mode the file can't loosen, a build from another
     // repository than the project's.

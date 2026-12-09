@@ -1,4 +1,4 @@
-//! The screenshots' build held because the branch's newest build isn't in its history (`reruns::left_out_warning`).
+//! The screenshots' build held because the branch's newest build isn't in its history (`reruns::Held::LeftOut`).
 
 use super::content::{Screen, WEB_C1, WEB_C2, screen, web_items};
 use super::{At, Item, Seeder};
