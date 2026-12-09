@@ -12,6 +12,7 @@ import { BaselinePill, Button, Kbd, Pill, ReviewPill, SnapshotHints, StatePill }
 import { Hint, Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { PageActions, type PageAction } from '../components/PageActions'
+import { IgnoredBy } from '../components/IgnoredBy'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
@@ -643,6 +644,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
           <strong>{snapshot.snapshot.kind === 'image' ? snapshot.snapshot.name : pageTitle(p)}</strong>
         </button>
         <Pill tone={pageTone(p)}>{pillLabel(p)}</Pill>
+        {p.state === 'ignored' && p.ignored_by && <IgnoredBy by={p.ignored_by} canRemove={snapshot.can_review !== false} />}
         {d && (
           <span className="diff-stats mono muted">
             {d.size_changed ? (

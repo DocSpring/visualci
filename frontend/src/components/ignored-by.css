@@ -1,0 +1,8 @@
+/* Beside an ignored page's pill: who ignored it and when, and Remove. */
+.ignored-by {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}

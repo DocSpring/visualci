@@ -1,3 +1,4 @@
+import type { Region } from './types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { del, get } from './client'
 
@@ -17,7 +18,12 @@ type IgnoredDiff = {
   id: number
   name: string
   platform: string
+  page: number
   fingerprint: string
+  /** The page it was ignored on, and its size, to box `regions` on it. Null for one from before pages were kept. */
+  image_url: string | null
+  image_size: [number, number] | null
+  regions: Region[] | null
   added_by: string | null
   added_at: string
 }

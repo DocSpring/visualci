@@ -16,7 +16,9 @@ const data: Data = {
       added_at: '2026-12-08T09:00:00Z' },
   ],
   ignored: [
-    { id: 7, name: 'receipt.pdf', platform: '', fingerprint: 'f1', added_by: null, added_at: '2026-12-08T10:00:00Z' },
+    { id: 7, name: 'receipt.pdf', platform: '', page: 2, fingerprint: 'f1', image_url: 'https://blobs.test/r.png',
+      image_size: [800, 1000], regions: [{ x: 600, y: 40, width: 120, height: 20 }], added_by: null,
+      added_at: '2026-12-08T10:00:00Z' },
   ],
 }
 
@@ -46,9 +48,11 @@ describe('the page exceptions list', () => {
     const ignored = screen.getByRole('heading', { name: /Ignored changes/ }).closest('section')!
     const firstCells = (s: Element) => Array.from(s.querySelectorAll('tbody tr')).map((r) => r.querySelector('td')?.textContent)
     expect(firstCells(accepted)).toEqual(['web/homechrome-linux'])
-    expect(firstCells(ignored)).toEqual(['receipt.pdf'])
-    // An ignored change without a kept page still gets its file icon (#555).
-    expect(ignored.querySelector('span.page-exception-thumb svg')).not.toBeNull()
+    expect(firstCells(ignored)).toEqual(['receipt.pdfpage 2'])
+    // An ignored change's thumbnail is its page cropped to its areas, each boxed.
+    const thumb = ignored.querySelector('svg.area-thumb')!
+    expect(thumb.querySelectorAll('rect')).toHaveLength(1)
+    expect(thumb.getAttribute('viewBox')).toBe('540 0 240 180')
     // Each list explains itself in its heading's (?), not a paragraph under it.
     expect(screen.getByRole('button', { name: 'About also accepted versions' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'About ignored changes' })).toBeTruthy()

@@ -1,8 +1,10 @@
 import { FileTextIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import type { Region } from '../api/types'
 import { usePageExceptions, useRemovePageException, type PageExceptionKind } from '../api/pageExceptions'
 import { Ago, Button, Help } from './ui'
 import { toastFailed } from './Toast'
+import { AreaThumb } from './AreaThumb'
 import './page-exceptions.css'
 
 type Row = {
@@ -11,6 +13,8 @@ type Row = {
   platform: string
   page: number | null
   image: string | null
+  /** An ignored change's areas on its image, boxed in the thumbnail. */
+  areas?: { size: [number, number]; regions: Region[] }
   by: string | null
   at: string
 }
@@ -24,8 +28,9 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
   if (!q.data) return null
   const variants: Row[] = q.data.variants.map((v) => ({ id: v.id, name: v.name, platform: v.platform, page: v.page,
     image: v.image_url, by: v.added_by, at: v.added_at }))
-  const ignored: Row[] = q.data.ignored.map((i) => ({ id: i.id, name: i.name, platform: i.platform, page: null,
-    image: null, by: i.added_by, at: i.added_at }))
+  const ignored: Row[] = q.data.ignored.map((i) => ({ id: i.id, name: i.name, platform: i.platform, page: i.page,
+    image: i.image_url, by: i.added_by, at: i.added_at,
+    areas: i.image_size && i.regions?.length ? { size: i.image_size, regions: i.regions } : undefined }))
   const props = { org, project, canRemove }
   return (
     <>
@@ -88,7 +93,9 @@ function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
                 <td>
                   <span className="page-exception-name">
                     {withImages &&
-                      (r.image ? (
+                      (r.image && r.areas ? (
+                        <AreaThumb url={r.image} size={r.areas.size} regions={r.areas.regions} />
+                      ) : r.image ? (
                         <img className="page-exception-thumb" src={r.image} alt="" loading="lazy" />
                       ) : (
                         <span className="page-exception-thumb" aria-hidden>

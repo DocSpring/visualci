@@ -64,7 +64,7 @@ A page that renders two right ways can have its new version accepted too, with `
 
 Content that changes on every run, such as a timestamp, can be ignored with `review_page` and `ignore` (**Always ignore changes in these areas**): later changes in exactly these areas pass without review, even real bugs, so use it only for such content.
 
-Both stay until someone removes them: `list_page_exceptions` lists them and `remove_page_exception` undoes one, as **Also accepted versions** and **Ignored changes** on the project's settings tab do. Later builds then compare the page as before.
+Both stay until someone removes them: `list_page_exceptions` lists them and `remove_page_exception` undoes one, as **Also accepted versions** and **Ignored changes** on the project's settings tab do. Later builds then compare the page as before. An ignored page in `get_snapshot` names the ignored change it matched (`ignored_by`, with its `id`), so undoing it doesn't need the list.
 
 Agents that share one token (one CI token, or one personal token for many sessions) can each pass their own name as `agent` to `review`, `review_page`, `post_comment` and `resolve_comment`. The build page then reads "visualci ci for Ada" instead of the token's name, so people can tell the agents apart.
 

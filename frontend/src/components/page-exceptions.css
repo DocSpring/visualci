@@ -39,7 +39,8 @@
   flex: none;
 }
 
-/* An ignored diff has no image: a file icon in the same box keeps the names in line. */
+/* A row whose image is gone, or an ignored change from before pages were kept: a file icon in the same box keeps
+   the names in line. */
 span.page-exception-thumb {
   display: grid;
   place-items: center;
@@ -57,4 +58,11 @@ span.page-exception-thumb {
     column-gap: var(--space-2);
     row-gap: 0;
   }
+}
+
+/* An ignored change's areas, boxed on its page in the region colour (AreaThumb). */
+.area-thumb rect {
+  fill: var(--color-region-fill);
+  stroke: var(--color-region);
+  stroke-width: 1.5px;
 }

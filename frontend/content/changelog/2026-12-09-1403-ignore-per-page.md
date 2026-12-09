@@ -1,0 +1,1 @@
+Always ignore changes in these areas now applies to the page it was used on: on a PDF, the same areas changing on another page still need review. An ignored page in a build says who ignored it and when, with Remove right there, and the project's Ignored changes list shows each one's areas boxed on its page.
