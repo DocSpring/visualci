@@ -85,6 +85,7 @@ pub fn configure() -> ApplicationBuilder {
             http::security::check(config, production)?;
             http::app_head::load(config);
             config.section::<config::DevLogin>().check(&config.app.env)?;
+            http::server_timing::listen(&*app.resolve::<laravel::db::DatabaseManager>().await?);
             // A new pod's first connections can fail while its network or DNS comes up (Sentry E): wait, then start
             if startup::long_running(std::env::args_os()) {
                 startup::wait_for_database().await?;
@@ -105,6 +106,8 @@ pub fn configure() -> ApplicationBuilder {
                 tracing::error!(error = %e, "VISUALCI_TRUSTED_PROXIES: trusting no proxies");
             }
             middleware.prepend(http::hosts::route_by_host);
+            // The web app's API answers say where their time went (sc-11292); inside the GitHub count, to report it
+            middleware.prepend(http::server_timing::server_timing);
             // Every request's GitHub calls, held to a fixed budget (sc-9124)
             middleware.prepend(forge::calls::count_github_calls);
             // Anonymous OAuth client registrations, limited per address and in total (sc-9144)

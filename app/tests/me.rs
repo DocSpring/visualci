@@ -115,3 +115,17 @@ async fn the_team_hears_about_a_sign_up_once_it_is_answered(app: Application) ->
     assert_eq!(queued().await?, Some(1));
     Ok(())
 }
+
+#[laravel::test]
+async fn the_apps_reads_say_where_their_time_went(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    org_with(&ada, "acme", "admin").await?;
+    let response = app.get("/api/ui/me").acting_as(&ada).await;
+    response.assert_ok();
+    let timing = response.header("server-timing").unwrap_or_default().to_string();
+    assert!(timing.starts_with("app;dur="), "{timing}");
+    let queries: u32 = timing.split("desc=\"").nth(1).and_then(|s| s.split(' ').next()).unwrap().parse().unwrap();
+    assert!(queries > 0, "the session and the person's own rows are queries: {timing}");
+    assert!(timing.contains(", pool;dur=") && timing.ends_with("github;desc=\"0 calls\""), "{timing}");
+    Ok(())
+}
