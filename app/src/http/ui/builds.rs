@@ -185,6 +185,8 @@ pub async fn show_snapshot(
                     "state": snapshot.state, "review": snapshot.review, "error": snapshot.error,
                     "meta": snapshot.meta,
                     "ignore_rules": (snapshot.kind == "text").then(|| settings.applied_rules(&snapshot)),
+                    // A derived picture's rectangles, each with the source it draws (`derived` in visualci.yml)
+                    "derived_rects": domain::derived::shown(&build, &snapshot),
                 },
                 "pages": shown.pages,
                 "moved_lines": shown.moved,

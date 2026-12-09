@@ -384,7 +384,7 @@ export type SnapshotRow = {
   /** A merge queue build's change settled as the sum of its pull requests' approved changes. */
   composed?: Composed | null
   /** A picture of other snapshots (visualci.yml `derived`): settled with them, waiting on them, or changed outside them. */
-  derived?: { state: 'settled' | 'waiting' | 'outside'; label: string } | null
+  derived?: { state: 'settled' | 'waiting' | 'outside' | 'moved'; label: string } | null
   /** This pull request build's change is the default branch's own unreviewed change: review it on main's build. */
   on_main_unreviewed?: boolean
   /** The base branch's newest approved build already has this change: the branch predates it, and a rebase drops it. */
@@ -554,6 +554,8 @@ export type SnapshotData = {
     /** A changed encrypted PDF compared by its structure: what changed from the base, one line each (sc-10569). */
     structure_changes?: string[]
     meta: Record<string, unknown>
+    /** A derived picture's rectangles (visualci.yml `derived`), each with the source it draws. */
+    derived_rects?: DerivedRect[] | null
     /** Text snapshots: the ignore rules applied to both sides, and where each came from. */
     ignore_rules?: AppliedIgnoreRule[] | null
     /** The build page's hints: see SnapshotRow. */
@@ -566,6 +568,9 @@ export type SnapshotData = {
   /** Text, JSON and HTML snapshots only. */
   text: TextDetail | null
 }
+
+/** Where a derived picture draws one of its sources, in its image's pixels. */
+export type DerivedRect = { x: number; y: number; width: number; height: number; source: string }
 
 export type PlansData = {
   plans: Plan[]

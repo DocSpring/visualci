@@ -39,7 +39,7 @@ Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, a
 | `--threshold <0..1>` | 0 is exact; above 0, the colour difference below which two pixels count as the same. |
 | `--engine pdfbox\|mutool` | The renderer for these PDFs. Default: the project's. |
 | `--format text\|json\|html` | How text files are compared. Default: from each file's extension, else plain text. |
-| `--manifest <file>` | A JSON array or JSON Lines of `{"name", "path", "platform"?, "threshold"?, "engine"?, "format"?, "ignore"?}`, for test helpers that choose names themselves. `ignore` is `{"json_paths": [...], "text_patterns": [...]}` for that snapshot only. A test that crashed before writing its file adds `{"name", "error", "kind"?}` with no `path`, as `visualci fail` does. |
+| `--manifest <file>` | A JSON array or JSON Lines of `{"name", "path", "platform"?, "threshold"?, "engine"?, "format"?, "ignore"?, "meta"?}`, for test helpers that choose names themselves. `ignore` is `{"json_paths": [...], "text_patterns": [...]}` for that snapshot only. `meta` carries a [derived snapshot](/docs/reference/config/#derived-snapshots)'s `derived_rects`. A test that crashed before writing its file adds `{"name", "error", "kind"?}` with no `path`, as `visualci fail` does. |
 | `--allow-empty` | Succeed when there's nothing to upload. Without it, an upload that finds no snapshot files is an error. |
 
 `upload` sends each image by its file's SHA-256 alone, without decoding it: a file VisualCI already has isn't uploaded,

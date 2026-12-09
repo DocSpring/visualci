@@ -5,6 +5,7 @@ import type { PageRow } from '../api/types'
 import { Pins } from './Comments'
 import { PresignedImg } from './PresignedImg'
 import { Overlays, type Highlight } from './Regions'
+import { SourceRects } from './SourceRects'
 import { SliderStage } from './SliderStage'
 import { Help, type Tone } from './ui'
 import { pageWords } from '../lib/pageLabels'
@@ -157,6 +158,7 @@ export function PageImages({
     <Shot size={headSize} scale={scale} canvas={on}>
       <PresignedImg src={p.head_url} draggable={false} alt={`${name}, this build${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('head')} />
       <Overlays page={p} style={highlight} size={headSize} />
+      <SourceRects size={headSize} highlight={highlight} />
       <Pins page={p.position} side="head" size={p.head_size} />
     </Shot>
   ) : (

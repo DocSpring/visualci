@@ -25,6 +25,7 @@ import { OneSide, RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
 import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
 import { OldSide, PageImages } from '../components/PageImages'
+import { SourceRectsContext, sourceRectsOf } from '../components/SourceRects'
 import { SNAPSHOT_MODES, type SnapshotMode, oneSided, showsComparison, showsViewer } from '../lib/snapshotModes'
 import { useModeHighlight } from '../lib/highlightPrefs'
 import { ZOOMS, ZoomContext, zoomLabel, type Zoom } from '../lib/zoom'
@@ -305,6 +306,7 @@ export function SnapshotPage() {
     >
     <OldSide.Provider value={comparedPrevious ? `Build #${previous.build}` : 'Baseline'}>
     <ZoomContext.Provider value={zoomValue}>
+    <SourceRectsContext.Provider value={sourceRectsOf(snapshot, current?.derived?.state === 'moved')}>
     <div className="review">
       <div className="review-bar" ref={reviewBar}>
         <div className="review-bar-id">
@@ -548,6 +550,7 @@ export function SnapshotPage() {
       </div>
       )}
     </div>
+    </SourceRectsContext.Provider>
     </ZoomContext.Provider>
     </OldSide.Provider>
     </CommentsProvider>

@@ -211,3 +211,30 @@ async fn a_picture_of_a_derived_picture_never_settles_by_it(app: Application) ->
     assert_eq!(b.review_state, "pending");
     Ok(())
 }
+
+/// The snapshot page outlines where a derived picture draws each source, with its name, so the first approval of a
+/// rule's picture sees what it stands for. Only a picture a rule names has them: another snapshot's `meta` draws none.
+#[laravel::test]
+async fn the_snapshot_page_shows_where_a_picture_draws_each_source(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let b = Box::pin(pull_request(&app, &w, Case::new(boxes(1), shown()))).await?;
+    let project = app::models::Project::find_or_fail(b.project_id).await?;
+    let org = app::models::Organization::find_or_fail(project.organization_id).await?;
+    let ada = reviewer(&w).await?;
+    let page = async |name: &str| {
+        let s = snapshot(&b, name).await.unwrap();
+        let path =
+            format!("/api/ui/orgs/{}/projects/{}/builds/{}/snapshots/{}", org.slug, project.slug, b.number, s.pid);
+        let ui = app.get(path).acting_as(&ada).await;
+        ui.assert_ok();
+        ui.json()["snapshot"]["derived_rects"].clone()
+    };
+    let landing = json!([
+        { "x": 0, "y": 0, "width": 16, "height": 16, "source": "app/home" },
+        { "x": 96, "y": 0, "width": 16, "height": 16, "source": "app/settings" },
+    ]);
+    assert_eq!(page("site/home").await, landing);
+    set_meta(&b.pid.to_string(), "app/home", &shown()).await?;
+    assert_eq!(page("app/home").await, serde_json::Value::Null, "not a derived picture");
+    Ok(())
+}
