@@ -31,6 +31,7 @@ export function OrgPage() {
   const canCreate = o.role === 'admin'
   // Shown until it's complete, unless an admin chose otherwise (its Hide, or Settings' toggle)
   const showSetup = o.setup.shown
+  const appInstalled = o.setup.steps.some((s) => s.key === 'install_github_app' && s.done)
 
   return (
     <div className="page">
@@ -61,11 +62,6 @@ export function OrgPage() {
           installation={installation}
           onCreateProject={canCreate ? () => setCreating(true) : undefined}
         />
-      )}
-
-      {/* "How did you hear about VisualCI?" waits until setup is finished or hidden, so it never competes with a step */}
-      {me.data?.heard_about_pending && me.data.heard_about_options && !showSetup && (
-        <HeardAboutCard options={me.data.heard_about_options} />
       )}
 
       <section>
@@ -202,6 +198,14 @@ export function OrgPage() {
           </div>
         )}
       </section>
+
+      {/* "How did you hear about VisualCI?" below the projects, once the GitHub App is installed (the first step comes
+          first) and only until the organization has its first project: a returning person with projects never sees
+          it. Answered or skipped, it's gone for good. */}
+      {me.data?.heard_about_pending &&
+        me.data.heard_about_options &&
+        appInstalled &&
+        o.projects.length === 0 && <HeardAboutCard options={me.data.heard_about_options} />}
 
       {(o.gitlab_instances_enabled || (o.gitlab_instances ?? []).length > 0) && (
         <GitlabInstances org={org} instances={o.gitlab_instances ?? []} isAdmin={o.role === 'admin' && o.gitlab_instances_enabled} />

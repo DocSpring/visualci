@@ -11,6 +11,7 @@ use laravel::db;
 use laravel::model::create;
 
 mod content;
+mod newcomer;
 mod page_exceptions;
 mod queue;
 
@@ -155,6 +156,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     .insert()
     .await?;
     let blog = seed_project(&side, "blog", "Blog").await?;
+    newcomer::seed().await?;
     seed_repository_picker(ada.id, acme_id, side_id).await?;
 
     let seeder = Seeder { store, renderer_version };

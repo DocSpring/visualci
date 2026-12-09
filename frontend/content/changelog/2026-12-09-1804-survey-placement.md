@@ -1,0 +1,1 @@
+"How did you hear about VisualCI?" now sits below your projects, once the GitHub App is installed and only until your organization has its first project. A returning visit to an organization with projects no longer shows it.
