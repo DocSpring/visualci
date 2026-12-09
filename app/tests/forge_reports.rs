@@ -125,6 +125,18 @@ fn the_comment_says_a_text_only_page_changed_its_text() {
     assert!(body.contains("The same pixels with other text: its text diff is in the build."), "{body}");
 }
 
+/// A build that hasn't received anything says so, never "16 removed" (a Fleetlayer job sent nothing, sc-9177).
+#[test]
+fn the_comment_says_when_nothing_was_received() {
+    let line = |state: &str| {
+        let suite =
+            Suite { name: "ios".into(), state: state.into(), error: Some("No snapshots".into()), ..Default::default() };
+        render(&[suite], "PR")
+    };
+    assert!(line("receiving").contains("nothing received yet · comparing…"), "{}", line("receiving"));
+    assert!(line("failed").contains("nothing received · failed: No snapshots"), "{}", line("failed"));
+}
+
 /// An agent's approval says it was the agent, for its person, never the person alone (Nathan, 2 Dec 2026).
 #[test]
 fn the_comment_says_who_approved_and_why() {
