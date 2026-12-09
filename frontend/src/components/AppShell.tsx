@@ -8,6 +8,7 @@ import { Logo } from './Logo'
 import { appUrl } from '../lib/hosts'
 import { isDemoPath } from '../lib/demo'
 import { SignIn } from './SignIn'
+import { skeletonFor } from './PageSkeletons'
 import { Toaster } from './Toast'
 import { ThemeToggle } from './ThemeToggle'
 
@@ -280,9 +281,11 @@ export function AppGate() {
   if (me.isPending || (signedOut && path && probe.isPending)) {
     return (
       <AppShell>
-        <div className="page" aria-busy="true">
-          <Skeleton lines={6} />
-        </div>
+        {skeletonFor(location.pathname) ?? (
+          <div className="page" aria-busy="true">
+            <Skeleton lines={6} />
+          </div>
+        )}
       </AppShell>
     )
   }

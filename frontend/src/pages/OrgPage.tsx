@@ -8,6 +8,7 @@ import { roleLabel } from '../components/roles'
 import { GitlabInstances } from '../components/GitlabInstances'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { QueryState } from '../components/QueryState'
+import { OrgSkeleton } from '../components/PageSkeletons'
 import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
 import { n } from '../lib/format'
 import { Tooltip } from '../components/Tooltip'
@@ -25,7 +26,7 @@ export function OrgPage() {
   const [creating, setCreating] = useState(false)
   const me = useMe()
 
-  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} skeleton={<OrgSkeleton />} />
   const o = q.data
   const canCreate = o.role === 'admin'
   // Shown until it's complete, unless an admin chose otherwise (its Hide, or Settings' toggle)
