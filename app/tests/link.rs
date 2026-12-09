@@ -433,6 +433,7 @@ async fn a_gnu_notice_whose_text_is_missing_is_not_open_source(_app: Application
         )
         .with("api.github.com/repositories/42/contents", json!([{ "name": "LICENSE", "type": "file", "size": 1200 }]));
     let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
-    assert!(!linked.open_source, "{:?}", linked.open_source_note);
+    // Checked (the repository's public), and not open source
+    assert!(linked.repository_public && !linked.open_source, "{:?}", linked.open_source_note);
     Ok(())
 }

@@ -4,7 +4,7 @@
 //! LICENSE-LGPL-2.1.txt beside it). GitHub says NOASSERTION for such a file, and it isn't any licence word for word.
 //!
 //! It counts as that GNU licence when the notice grants it in the FSF's own words ([`grant`]) and a file in the
-//! repository's root is the licence's terms word for word ([`same_terms`]). Other sentences in the notice aren't read:
+//! repository's root, or one the notice names by its path ([`pointed`]), is the licence's terms word for word ([`same_terms`]). Other sentences in the notice aren't read:
 //! the GNU licences forbid further restrictions (GPL-2.0 section 6, LGPL-2.1 section 10, GPL-3.0 and AGPL-3.0 section 7
 //! let a recipient remove them), so a restriction written beside the grant can't take it back.
 
@@ -136,16 +136,23 @@ const MOST_POINTED: usize = 3;
 pub fn pointed(text: &str) -> Vec<String> {
     static LINK: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:[a-z][a-z0-9+.-]*://|www\.)\S+").expect("a valid pattern"));
-    static IN_DIR: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r"(?i)`?(?P<file>[\w.-]+)`?\s+file\s+(?:located\s+|found\s+)?in\s+the\s+`?(?P<dir>[\w./-]+?)/?`?\s+(?:directory|folder)",
-        )
-        .expect("a valid pattern")
+    // "the `COPYING` file located in the `doc` directory" (Redmine's) and "the file COPYING in the doc subdirectory",
+    // names quoted, bold or bare
+    static IN_DIR: LazyLock<[regex::Regex; 2]> = LazyLock::new(|| {
+        let q = r#"[`'"*]*"#;
+        let dir = format!(
+            r"\s*,?\s+(?:located\s+|found\s+)?in\s+the\s+{q}(?P<dir>[\w./-]+?)/?{q}\s+(?:sub)?(?:directory|folder)"
+        );
+        [
+            regex::Regex::new(&format!(r"(?i){q}(?P<file>[\w.-]+){q}\s+file{dir}")).expect("a valid pattern"),
+            regex::Regex::new(&format!(r"(?i)\bfile\s+(?:named\s+|called\s+)?{q}(?P<file>[\w.-]+?){q}{dir}"))
+                .expect("a valid pattern"),
+        ]
     });
     static PATH: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(?:^|[^\w./-])(?P<path>[\w.-]+(?:/[\w.-]+)+)").expect("a valid pattern"));
     let text = LINK.replace_all(text, " ");
-    let in_dir = IN_DIR.captures_iter(&text).map(|c| format!("{}/{}", &c["dir"], &c["file"]));
+    let in_dir = IN_DIR.iter().flat_map(|re| re.captures_iter(&text)).map(|c| format!("{}/{}", &c["dir"], &c["file"]));
     let mut paths: Vec<String> = Vec::new();
     for path in in_dir.chain(PATH.captures_iter(&text).map(|c| c["path"].to_string())) {
         let path = path.trim_start_matches("./").trim_end_matches('.').to_string();
@@ -153,9 +160,12 @@ pub fn pointed(text: &str) -> Vec<String> {
         let safe = !path.starts_with('/') && !path.split('/').any(|s| s == ".." || s.is_empty());
         if safe && path.contains('/') && may_be_licence(name) && !paths.contains(&path) {
             paths.push(path);
+            // Enough: a notice of thousands of paths costs no more
+            if paths.len() == MOST_POINTED {
+                break;
+            }
         }
     }
-    paths.truncate(MOST_POINTED);
     paths
 }
 
@@ -252,6 +262,14 @@ mod tests {
             ["docs/LICENSE-GPL.txt", "licenses/COPYING"]
         );
         assert_eq!(pointed("the `COPYING` file found in the `legal/` folder"), ["legal/COPYING"]);
+        for wording in [
+            "see the file COPYING in the doc directory",
+            "the \"COPYING\" file in the 'doc' directory",
+            "the **COPYING** file, located in the doc subdirectory",
+            "the file named COPYING in the doc folder",
+        ] {
+            assert_eq!(pointed(wording), ["doc/COPYING"], "{wording}");
+        }
         let none = "see ../../etc/COPYING, /etc/COPYING, https://example.com/x/COPYING, www.gnu.org/licenses/gpl.txt, \
             src/main.rs and doc/README";
         assert!(pointed(none).is_empty(), "{:?}", pointed(none));
