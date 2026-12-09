@@ -39,7 +39,7 @@ async fn me_shows_their_organizations_and_email_choices(app: Application) -> lar
         .assert_json_path("user.name", "Ada")
         .assert_json_path("organizations.0.slug", "acme")
         .assert_json_path("organizations.0.role", "admin")
-        .assert_json_path("organizations.0.usage.plan.name", "Free")
+        .assert_json_path("organizations.0.slug", "acme")
         .assert_json_path("notifications.low_credits", true)
         .assert_json_path("heard_about_options.1.key", "ai_assistant")
         .assert_json_path("forges", json!([]));
@@ -113,5 +113,40 @@ async fn the_team_hears_about_a_sign_up_once_it_is_answered(app: Application) ->
     // Once only.
     app::auth::me::NotifySignups.dispatch().await?;
     assert_eq!(queued().await?, Some(1));
+    Ok(())
+}
+
+/// How many queries a signed-in request made, from its `Server-Timing` (`db;desc="N queries"`).
+fn queries(timing: &str) -> u32 {
+    timing.split("desc=\"").nth(1).and_then(|s| s.split(' ').next()).and_then(|n| n.parse().ok()).unwrap()
+}
+
+#[laravel::test]
+async fn me_reads_the_same_whatever_the_number_of_organizations(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    org_with(&ada, "acme", "admin").await?;
+    let count = |r: &laravel::testing::TestResponse| queries(r.header("server-timing").unwrap_or_default());
+    let one = app.get("/api/ui/me").acting_as(&ada).await;
+    one.assert_ok().assert_json_path("organizations.0.plan.name", "Free");
+    for i in 0..5 {
+        org_with(&ada, &format!("org-{i}"), "member").await?;
+    }
+    let six = app.get("/api/ui/me").acting_as(&ada).await;
+    six.assert_ok().assert_json_path("organizations.5.plan.name", "Free");
+    // Each organization's credits were several queries apiece, on every page load (sc-11292)
+    assert_eq!(count(&six), count(&one), "/api/ui/me's queries grew with the person's organizations");
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_apps_reads_say_where_their_time_went(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    org_with(&ada, "acme", "admin").await?;
+    let response = app.get("/api/ui/me").acting_as(&ada).await;
+    response.assert_ok();
+    let timing = response.header("server-timing").unwrap_or_default().to_string();
+    assert!(timing.starts_with("app;dur="), "{timing}");
+    assert!(queries(&timing) > 0, "the session and the person's own rows are queries: {timing}");
+    assert!(timing.contains(", pool;dur=") && timing.ends_with("github;desc=\"0 calls\""), "{timing}");
     Ok(())
 }
