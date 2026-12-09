@@ -275,19 +275,29 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
 
 /// Ask GitHub about up to `limit` branches with CI builds waiting for review (not a fork's, not asked in the last
 /// day), longest unasked first, starting none after `until`, and close the ones that are gone through
-/// `BranchClosed { why: "branch_deleted" }`, which the domain handles. Each repository is asked about once per run,
-/// then each of its branches. A branch GitHub couldn't answer for is asked about again the next day, not every hour.
+/// `BranchClosed { why: "branch_deleted" }`, which the domain handles. A project linked to no repository is asked about
+/// through the repository its builds name (`environment_info.repository_url`), when its organization's own GitHub
+/// installation is on that repository's account: a project that uploads with a token alone kept its deleted branches'
+/// builds waiting for ever (docspring/visualci-smoke, 24 builds of a deleted probe branch, 9 Dec 2026). Each repository is
+/// asked about once per run, then each of its branches. A branch GitHub couldn't answer for is asked about again the next day, not every hour.
 /// Returns how many were gone.
 ///
 /// # Errors
 /// When GitHub's rate limit is low, or on a database error.
 pub async fn close_deleted_branches(app: &GithubApp, limit: i64, until: Instant) -> laravel::Result<usize> {
     let rows = db::query!(
-        "SELECT b.project_id, b.branch, p.repository_id, p.repository_url, p.forge_installation \
+        "SELECT b.project_id, b.branch, p.repository_id, \
+           COALESCE(p.repository_url, MAX(b.environment_info->>'repository_url')) AS repository_url, \
+           COALESCE(p.forge_installation, MAX(g.installation_id)) AS forge_installation \
          FROM builds b JOIN projects p ON p.id = b.project_id \
+         LEFT JOIN github_installations g ON p.forge IS NULL AND g.organization_id = p.organization_id \
+           AND g.deleted_at IS NULL AND g.suspended_at IS NULL \
+           AND lower(g.account_login) = lower(split_part( \
+             substring(b.environment_info->>'repository_url' from '^https://github\\.com/(.+)$'), '/', 1)) \
          LEFT JOIN branch_checks c ON c.project_id = b.project_id AND c.branch = b.branch \
          WHERE b.review_state = 'pending' AND b.mode = 'ci' AND b.branch <> '' AND position(':' in b.branch) = 0 \
-           AND p.forge = 'github' AND p.forge_installation IS NOT NULL AND p.deleted_at IS NULL \
+           AND p.deleted_at IS NULL \
+           AND ((p.forge = 'github' AND p.forge_installation IS NOT NULL) OR g.installation_id IS NOT NULL) \
            AND (c.checked_at IS NULL OR c.checked_at < now() - interval '1 day') \
          GROUP BY b.project_id, b.branch, p.repository_id, p.repository_url, p.forge_installation, c.checked_at \
          ORDER BY c.checked_at NULLS FIRST, b.project_id, b.branch LIMIT {limit}"
