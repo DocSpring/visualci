@@ -37,6 +37,6 @@ visualci build finalize
 
 Cypress deletes `cypress/screenshots` before each run, so the directory holds only this run's screenshots.
 
-To keep screenshots the same from run to run (the clock, randomness, fonts, animations), see [Deterministic screenshots](https://visualci.com/docs/screenshots/deterministic.md#cypress).
+Cypress can't hide the text cursor itself, so a focused field's blinking caret shows in one run and not the next. [Deterministic screenshots](https://visualci.com/docs/screenshots/deterministic.md#cypress) has a `stableScreenshot` command that waits for fonts and turns the caret, animations and transitions off before each screenshot, and pins the clock and randomness.
 
 This skill is the page https://visualci.com/docs/screenshots/cypress.md. All of VisualCI's documentation: https://visualci.com/llms.txt

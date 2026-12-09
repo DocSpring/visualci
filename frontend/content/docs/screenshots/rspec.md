@@ -31,8 +31,22 @@ A feature spec takes the screenshot with Capybara first:
 it 'signs up' do
   visit '/signup'
   path = Rails.root.join('tmp/screenshots/signup_form.png').to_s
+  steady_page
   page.save_screenshot(path)
   expect_image_to_match_visual('signup_form/1280', path, threshold: 0.1)
+end
+```
+
+`steady_page` hides the blinking text cursor and turns animations and transitions off, then waits for the page's fonts: a caret in a focused field otherwise shows in one run and not the next. Put it in a support file:
+
+```ruby
+def steady_page
+  page.execute_script(<<~JS)
+    const style = document.createElement('style')
+    style.textContent = '*, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; caret-color: transparent !important }'
+    document.head.appendChild(style)
+  JS
+  page.evaluate_async_script('document.fonts.ready.then(arguments[0])')
 end
 ```
 

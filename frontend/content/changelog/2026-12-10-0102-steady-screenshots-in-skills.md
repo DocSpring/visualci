@@ -1,0 +1,1 @@
+The Playwright, Cypress and RSpec setup guides (and their agent skills) now hide the blinking text cursor, turn animations off and wait for fonts before each screenshot, so a focused field doesn't show as a change in one run and not the next.
