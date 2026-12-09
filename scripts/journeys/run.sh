@@ -20,7 +20,8 @@
 #   run's leftover Caddy) and
 #   Playwright's Chromium (scripts/screenshots).
 #
-# Screenshots of every step go to tmp/journeys/screenshots; the logs to tmp/journeys.
+# Screenshots of every step go to tmp/journeys/screenshots, and the upload's manifest (with each failed journey as a
+# failed snapshot) to tmp/journeys/manifest.jsonl; the logs, and a failed journey's last page (failed/), to tmp/journeys.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -186,6 +187,8 @@ done
 curl -fsSk https://app.visualci.test/up >/dev/null || { tail -50 "$out/server.log"; docker logs "$caddy" 2>&1 | tail -20; fail "the app isn't up behind Caddy"; }
 
 status=0
+# Each failed journey's entry for VisualCI (scripts/screenshots/journey-report.mjs), shared by both runs
+: >"$out/failures.jsonl"
 (cd "$root/scripts/screenshots" && node journeys.mjs --out "$out/screenshots") || status=$?
 
 # Sign-ups closed, as production runs until launch: the app again with VISUALCI_WAITLIST=true
@@ -197,4 +200,7 @@ for _ in $(seq 1 60); do curl -fsSk https://app.visualci.test/up >/dev/null 2>&1
 (cd "$root/scripts/screenshots" && node journeys.mjs --out "$out/screenshots" --only waitlist) || status=$?
 echo "== server errors"
 grep -hE ' 5[0-9][0-9] |panicked' "$out/server.log" "$out/server-waitlist.log" | head -20 || true
+# What CI uploads: every screenshot, and each failed journey as a failed snapshot, which fails the build
+node "$root/scripts/screenshots/journey-report.mjs" --screenshots "$out/screenshots" --failures "$out/failures.jsonl" \
+  --status "$status" >"$out/manifest.jsonl" || status=1
 exit $status
