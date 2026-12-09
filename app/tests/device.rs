@@ -39,18 +39,7 @@ async fn an_approved_code_gives_the_cli_one_token(app: Application) -> laravel::
         .await
         .assert_ok();
     // Approved: the page says so, and approving again is refused with why
-    app.get(format!("/api/ui/device/{user_code}"))
-        .acting_as(&ada)
-        .await
-        .assert_ok()
-        .assert_json_path("state", "approved");
-    app.post(format!("/api/ui/device/{user_code}"))
-        .acting_as(&ada)
-        .header("sec-fetch-site", "same-origin")
-        .json(json!({ "approve": true }))
-        .await
-        .assert_status(409)
-        .assert_json_path("error", "approved");
+    ended(&app, &ada, &user_code, "approved").await;
 
     let approved = poll().await;
     approved.assert_ok().assert_json_path("status", "approved").assert_json_path("user", "Ada");
@@ -122,18 +111,19 @@ async fn an_expired_code_says_so(app: Application) -> laravel::Result<()> {
     let pair = app.post("/api/v1/device/code").json(json!({})).await;
     let user_code = pair.json()["user_code"].as_str().unwrap().to_string();
     db::query!("UPDATE device_logins SET expires_at = now() - interval '1 second'").update().await?;
-    app.get(format!("/api/ui/device/{user_code}"))
-        .acting_as(&ada)
-        .await
-        .assert_ok()
-        .assert_json_path("state", "expired");
+    ended(&app, &ada, &user_code, "expired").await;
+    app.get("/api/ui/device/BCDF-GHJK").acting_as(&ada).await.assert_status(404);
+    Ok(())
+}
+
+/// The page reads the code as `state`, and approving it again is refused (409) with the same word.
+async fn ended(app: &Application, ada: &User, user_code: &str, state: &str) {
+    app.get(format!("/api/ui/device/{user_code}")).acting_as(ada).await.assert_ok().assert_json_path("state", state);
     app.post(format!("/api/ui/device/{user_code}"))
-        .acting_as(&ada)
+        .acting_as(ada)
         .header("sec-fetch-site", "same-origin")
         .json(json!({ "approve": true }))
         .await
         .assert_status(409)
-        .assert_json_path("error", "expired");
-    app.get("/api/ui/device/BCDF-GHJK").acting_as(&ada).await.assert_status(404);
-    Ok(())
+        .assert_json_path("error", state);
 }
