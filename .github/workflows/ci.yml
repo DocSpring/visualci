@@ -304,6 +304,22 @@ jobs:
           bash clients/github-action/install-cli.sh "${latest##*/v}" /tmp/visualci
 
   # The CircleCI orb's scripts (clients/circleci-orb), rendered and linted: validating it with CircleCI needs a token.
+  # The matrix jobs' checks are named per entry (action-container's by image digest, which Renovate bumps), and a job
+  # skipped as a whole reports one unexpanded name, so main's ruleset requires this gate instead: it fails unless each
+  # passed or was skipped. scripts/ci/check_required_checks.py keeps its needs and the ruleset in step with this file.
+  matrices:
+    needs: [action-os, action-install, action-container]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            case "$r" in success | skipped) ;; *) echo "a matrix job ended $r: $RESULTS" >&2; exit 1 ;; esac
+          done
+
   orb:
     runs-on: ubuntu-latest
     timeout-minutes: 5
