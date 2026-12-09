@@ -12,6 +12,7 @@ import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
 import { n } from '../lib/format'
 import { Tooltip } from '../components/Tooltip'
 import { BranchName } from '../components/BranchName'
+import '../components/build-rows.css'
 
 const route = getRouteApi('/_app/$org')
 
@@ -144,7 +145,7 @@ export function OrgPage() {
           </Empty>
         ) : (
           <div className="table-wrap">
-            <table className="tbl">
+            <table className="tbl build-rows">
               <thead>
                 <tr>
                   <th>Project</th>
@@ -159,7 +160,7 @@ export function OrgPage() {
                   const b = p.last_build
                   return (
                     <tr key={p.slug} className="row-clickable">
-                      <td>
+                      <td className="bt-title">
                         <Link to="/$org/$project" params={{ org, project: p.slug }} className="cell-link row-cover">
                           <strong>{p.name}</strong>
                           {p.name !== p.slug && <span className="mono muted"> {p.slug}</span>}
@@ -167,7 +168,7 @@ export function OrgPage() {
                       </td>
                       {b ? (
                         <>
-                          <td>
+                          <td className="bt-sub">
                             <Link
                               to="/$org/$project/builds/$number"
                               params={{ org, project: p.slug, number: b.number }}
@@ -177,18 +178,18 @@ export function OrgPage() {
                             </Link>{' '}
                             <BranchName branch={b.branch} queuedPr={b.queued_pr} muted />
                           </td>
-                          <td>
+                          <td className="bt-result">
                             <BuildResult build={b} />
                           </td>
                           <td className="hide-sm">
                             <StatCounts stats={b.stats} limit={2} />
                           </td>
-                          <td className="num muted">
+                          <td className="num muted nowrap bt-when">
                             <Ago at={b.created_at} />
                           </td>
                         </>
                       ) : (
-                        <td colSpan={4} className="muted">
+                        <td colSpan={4} className="muted bt-sub">
                           No builds yet
                         </td>
                       )}

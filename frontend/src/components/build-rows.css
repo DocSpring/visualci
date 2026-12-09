@@ -1,0 +1,92 @@
+/* Lists of builds on a phone (a project's builds, an organization's projects with their last build): each row a
+ * two-line card, its title (the build's number, the project's name) and result, then the branch (cut short, the full
+ * name on hover) and when. Five columns didn't fit 390 px: the time ran off the edge and branch names broke at every
+ * hyphen. */
+@media (max-width: 720px) {
+  .tbl.build-rows thead {
+    display: none;
+  }
+
+  .tbl.build-rows,
+  .tbl.build-rows tbody {
+    display: block;
+  }
+
+  .tbl.build-rows tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title result result'
+      'sub sub when';
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .tbl.build-rows tbody tr + tr {
+    border-top: 1px solid var(--color-rule);
+  }
+
+  .tbl.build-rows tbody tr.row-clickable td {
+    text-align: left;
+    padding: 0;
+    border-top: 0;
+    background: none;
+  }
+
+  .tbl.build-rows tbody tr:hover {
+    background: var(--color-hover);
+  }
+
+  .tbl.build-rows .bt-title {
+    grid-area: title;
+  }
+
+  .tbl.build-rows .bt-result {
+    grid-area: result;
+  }
+
+  .tbl.build-rows .bt-sub {
+    grid-area: sub;
+    min-width: 0;
+  }
+
+  .tbl.build-rows .bt-when {
+    grid-area: when;
+  }
+
+  /* One line: the branch name gives way to an ellipsis; its icon, pull request and pills keep their size. */
+  .tbl.build-rows .bt-sub,
+  .tbl.build-rows .bt-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tbl.build-rows .branch {
+    display: flex;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .tbl.build-rows .branch > * {
+    flex: none;
+  }
+
+  .tbl.build-rows .branch > .branch-name,
+  .tbl.build-rows .branch > .queue-branch {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tbl.build-rows .branch .queue-branch {
+    flex-wrap: nowrap;
+  }
+
+  .tbl.build-rows .sha {
+    display: none;
+  }
+}

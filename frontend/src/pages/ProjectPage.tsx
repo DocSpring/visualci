@@ -16,6 +16,7 @@ import { Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
 import { BranchName } from '../components/BranchName'
+import '../components/build-rows.css'
 import { ProjectWebhook } from '../components/ProjectWebhook'
 
 export type ProjectTab = 'settings' | 'tokens'
@@ -195,7 +196,7 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
   }
   return (
     <div className="table-wrap">
-      <table className="tbl builds-tbl">
+      <table className="tbl build-rows">
         <thead>
           <tr>
             <th>Build</th>
@@ -208,10 +209,10 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
         <tbody>
           {data.builds.map((b) => (
             <tr key={b.number} className="row-clickable">
-              <td>
+              <td className="bt-title">
                 <BuildRef org={org} project={project} b={b} />
               </td>
-              <td>
+              <td className="bt-sub">
                 <span className="branch">
                   <GitBranchIcon size={14} aria-hidden />
                   <BranchName branch={b.branch} queuedPr={b.queued_pr} />
@@ -229,13 +230,13 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
                   )}
                 </span>
               </td>
-              <td>
+              <td className="bt-result">
                 <BuildResult build={b} />
               </td>
               <td className="hide-sm">
                 <StatCounts stats={b.stats} limit={3} />
               </td>
-              <td className="num muted nowrap">
+              <td className="num muted nowrap bt-when">
                 <Ago at={b.created_at} />
               </td>
             </tr>

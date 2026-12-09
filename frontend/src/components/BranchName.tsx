@@ -9,7 +9,14 @@ export function BranchName({ branch, queuedPr, fallback = 'unknown', muted = fal
   fallback?: string
   muted?: boolean
 }) {
-  if (queuedPr == null) return <span className={muted ? 'mono muted' : 'mono'}>{branch || fallback}</span>
+  if (queuedPr == null) {
+    // The full name on hover: a phone's build list cuts a long one short.
+    return (
+      <span className={muted ? 'mono muted branch-name' : 'mono branch-name'} title={branch || undefined}>
+        {branch || fallback}
+      </span>
+    )
+  }
   return (
     <span className="queue-branch" title={branch}>
       <span className={muted ? 'muted' : undefined}>Merge queue</span>
