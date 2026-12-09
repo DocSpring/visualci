@@ -38,21 +38,6 @@ if [ "${1:-}" = refs ]; then
   exit 0
 fi
 
-# An image's manifest digest, or nothing when the registry says it doesn't exist; any other error, after retries, fails.
-digest_of() {
-  local out
-  for attempt in 1 2 3; do
-    if out=$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>&1); then
-      python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])["digest"])' "$out"
-      return 0
-    fi
-    if grep -qiE 'not found|manifest unknown' <<<"$out"; then return 0; fi
-    [ "$attempt" = 3 ] || sleep $((attempt * 5))
-  done
-  echo "::error::couldn't read $1: $out" >&2
-  return 1
-}
-
 # The linux/amd64 image of a multi-platform index.
 amd64_of() {
   local out
@@ -72,7 +57,7 @@ contexts=
 while read -r ref; do
   name=${ref%%@*} index=${ref#*@sha256:}
   image=${name%%:*} tag=${name#*:}
-  copy=$(digest_of "$mirror/$name--${index:0:16}")
+  copy=$("$root/scripts/ci/image_digest.sh" "$mirror/$name--${index:0:16}")
   if [ -n "$copy" ]; then
     contexts+="$ref=docker-image://$mirror/$image@$copy"$'\n'
   else

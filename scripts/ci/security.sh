@@ -36,6 +36,7 @@ check md-width scripts/ci/check_md_width.py
 check md-width-tests python3 -m unittest scripts/ci/test_check_md_width.py
 check duplication-tests python3 -m unittest scripts/ci/test_duplication.py
 check required-checks-tests python3 -m unittest scripts/ci/test_required_checks.py
+check image-digest-tests python3 -m unittest scripts/ci/test_image_digest.py
 # Main's ruleset requires every job that runs on pull requests (it reads the rules with GH_TOKEN)
 if [ -n "$base" ]; then
   check required-checks scripts/ci/check_required_checks.py --base "$base"

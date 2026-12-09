@@ -93,11 +93,9 @@ jobs:
           persist-credentials: false
       # Base images come from GHCR's copy of Docker Hub (.github/mirror.txt), pinned by digest, so a Docker Hub outage
       # can't fail the job.
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - uses: ./.github/actions/ghcr-login
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
       # S3 storage for the blob tests: RustFS, as the visual-capture job uses.
       - run: scripts/ci/s3.sh
       # Trial (c) on this job: rust-cache restores target/ (incremental state and our own crates), with kache behind
@@ -434,11 +432,9 @@ jobs:
           fetch-depth: 101
       # Base images come from GHCR's copy of Docker Hub (.github/mirror.txt), pinned by digest, so a Docker Hub outage
       # can't fail the job.
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - uses: ./.github/actions/ghcr-login
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
       # S3 storage for the seeded blobs: RustFS (Apache-2.0), since MinIO's images are no longer public. A step rather
       # than a service, so the job doesn't wait on a health check the image doesn't define.
       - run: scripts/ci/s3.sh
@@ -603,11 +599,9 @@ jobs:
       - run: echo "127.0.0.1 visualci.test app.visualci.test api.visualci.test mcp.visualci.test github.test" | sudo tee -a /etc/hosts
       # Base images come from GHCR's copy of Docker Hub (.github/mirror.txt), pinned by digest, so a Docker Hub outage
       # can't fail the job.
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - uses: ./.github/actions/ghcr-login
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
       - run: scripts/ci/s3.sh
       - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
@@ -1003,11 +997,9 @@ jobs:
           path: tmp/bin
       - run: chmod +x tmp/bin/*
       # Logged in on pull requests too: BuildKit and the Dockerfiles' base images come from ghcr.io/docspring/visualci/mirror.
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - uses: ./.github/actions/ghcr-login
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
       # setup-buildx pulls its BuildKit image once, with no retry, so one EOF from ghcr.io failed the job (run
       # 48408055345, which dropped a pull request from the merge queue). Pull it here with retries: buildx still
       # tries its own pull, but its docker-container driver runs the local copy when that fails.
@@ -1064,7 +1056,10 @@ jobs:
           # The image release-bins compiles it in (its `container:`) is an input too.
           hash=$( { git ls-files -s docker/renderer.Dockerfile docker/renderer.version docker/renderer rust-toolchain.toml $paths; grep -v '^version = ' Cargo.toml; echo "$deps"; grep -m1 '^ *image: ghcr.io/docspring/visualci/mirror/rust:' .github/workflows/ci.yml; } | sha256sum | cut -c1-24)
           echo "tag=ghcr.io/docspring/visualci-renderer:inputs-$hash" >>"$GITHUB_OUTPUT"
-          if digest=$(docker buildx imagetools inspect "ghcr.io/docspring/visualci-renderer:inputs-$hash" --format '{{json .Manifest}}' 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])'); then
+          # Empty when no renderer was built from these inputs; a registry error, after retries, fails the job rather
+          # than read as "not built", which would rebuild the renderer and restart the renderers on main.
+          digest=$(scripts/ci/image_digest.sh "ghcr.io/docspring/visualci-renderer:inputs-$hash")
+          if [ -n "$digest" ]; then
             echo "existing=$digest" >>"$GITHUB_OUTPUT"
             echo "::notice::Renderer inputs unchanged: reusing $digest"
           fi
@@ -1097,7 +1092,11 @@ jobs:
           DIGEST: ${{ steps.renderer_inputs.outputs.existing || steps.renderer_build.outputs.digest }}
         run: echo "digest=$DIGEST" >>"$GITHUB_OUTPUT"
       # The renderer image draws each PDF in crates/visualci-renderer/tests/fixtures, or fails it at once as permanent
-      # (sc-10019). A reused image is pulled from the registry.
+      # (sc-10019). A reused image, or one main pushed rather than loaded, is pulled from the registry first, with retries.
+      - if: steps.renderer_inputs.outputs.existing != '' || env.PUSH == 'true'
+        env:
+          IMAGE: ${{ steps.renderer_inputs.outputs.tag }}
+        run: scripts/ci/pull.sh "$IMAGE"
       - name: Renderer fixtures
         env:
           IMAGE: ${{ steps.renderer_inputs.outputs.tag }}
