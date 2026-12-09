@@ -20,6 +20,7 @@ form_field_kids.pdf draws 1 -
 da_missing_font.pdf draws 1 naming a font the form doesn't have
 page_2_fails.pdf draws 2 page 2 couldn't be drawn
 no_page_draws.pdf fails no page could be drawn
+zero_pages.pdf fails the PDF has no pages
 not_a_pdf.pdf fails End-of-File
 nested_forms.pdf draws 1 past the 20,000 a page may ask for
 owner_password_only.pdf draws 1 -

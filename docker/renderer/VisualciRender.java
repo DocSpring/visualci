@@ -185,6 +185,11 @@ public final class VisualciRender {
             BudgetedRenderer renderer = new BudgetedRenderer(document);
             renderer.setSubsamplingAllowed(false);
             int pages = document.getNumberOfPages();
+            if (pages == 0) {
+                // A page tree with no pages (FOP writes one for a document it couldn't fill): there's nothing to draw,
+                // and the same file never will have. Failing as unreadable makes it permanent, not retried.
+                throw new IOException("the PDF has no pages");
+            }
             List<String> blank = new ArrayList<>();
             Throwable firstFailure = null;
             for (int i = 0; i < pages; i++) {

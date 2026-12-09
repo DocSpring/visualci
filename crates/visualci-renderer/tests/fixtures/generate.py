@@ -13,6 +13,8 @@ the same on every run, and scripts/ci/renderer-fixtures.sh says what each must d
   with a warning, and the document keeps both pages.
 - no_page_draws.pdf: one page, painting the same unknown shading. No page draws, so the render fails, as permanent,
   rather than passing as a blank document.
+- zero_pages.pdf: a page tree with no pages (/Count 0), as FOP writes for a document whose only content is an external
+  document it couldn't include. It fails, as permanent, saying the PDF has no pages, rather than being drawn again.
 
 - nested_forms.pdf: 8 levels of 8 shared form XObjects, each form drawing every form of the level below, as OpenPDF's
   nested form XObject stress test does: 8^8 draws from an 18 KB file (sc-10424). Drawn up to the renderer's form budget,
@@ -130,6 +132,13 @@ def no_page_draws() -> bytes:
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Contents 4 0 R /Resources << /Shading << /S1 5 0 R >> >> >>",
         stream(b"/S1 sh"),
         b"<< /ShadingType 99 /ColorSpace /DeviceRGB >>",
+    ])
+
+
+def zero_pages() -> bytes:
+    return pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [] /Count 0 >>",
     ])
 
 
@@ -290,6 +299,7 @@ FIXTURES = {
     "da_missing_font.pdf": da_missing_font,
     "page_2_fails.pdf": page_2_fails,
     "no_page_draws.pdf": no_page_draws,
+    "zero_pages.pdf": zero_pages,
     "nested_forms.pdf": nested_forms,
     "owner_password_only.pdf": owner_password_only,
     "user_password.pdf": user_password,
