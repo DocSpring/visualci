@@ -107,7 +107,12 @@ async fn make_images(
     page: &SnapshotPage,
     diff: &crate::models::Diff,
 ) -> laravel::Result<Option<(Vec<String>, Shown, bool)>> {
-    let Some(result) = crate::domain::diffs::result(diff) else { return Ok(None) };
+    // The regions as every surface shows them, whatever version of the diff stored them
+    let Some(result) =
+        crate::domain::diffs::shown_for(diff, page.base_image.as_deref(), page.head_image.as_deref()).await?
+    else {
+        return Ok(None);
+    };
     let fetch = |sha: Option<&String>| {
         let sha = sha.cloned();
         async move {

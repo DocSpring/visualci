@@ -28,6 +28,34 @@ pub fn result(diff: &Diff) -> Option<DiffResult> {
     serde_json::from_value(diff.result.clone()).ok()
 }
 
+/// A stored diff's result with its regions as they're shown ([`visualci_core::diff::shown_regions`]): what every
+/// surface that sends regions out (the review page, the MCP and API, a PR comment's images, a download) uses, so they
+/// agree whatever version of the diff stored them. `base` and `head` are the two images' sizes; without both, the
+/// regions are as stored.
+#[must_use]
+pub fn shown(mut result: DiffResult, base: Option<[i32; 2]>, head: Option<[i32; 2]>) -> DiffResult {
+    let size = |s: [i32; 2]| Some((u32::try_from(s[0]).ok()?, u32::try_from(s[1]).ok()?));
+    if let (Some(base), Some(head)) = (base.and_then(size), head.and_then(size)) {
+        result.regions = visualci_core::diff::shown_regions(&result.regions, base, head);
+    }
+    result
+}
+
+/// [`shown`], with the two images' sizes looked up by their SHA-256s.
+pub async fn shown_for(diff: &Diff, base: Option<&str>, head: Option<&str>) -> laravel::Result<Option<DiffResult>> {
+    let Some(r) = result(diff) else { return Ok(None) };
+    if !r.size_changed {
+        return Ok(Some(r));
+    }
+    let named: Vec<String> = [base, head].into_iter().flatten().map(str::to_owned).collect();
+    let blobs = crate::models::Blob::query().filter(crate::models::Blob::sha256.is_in(named)).get().await?;
+    let size = |sha: Option<&str>| {
+        let b = blobs.iter().find(|b| Some(b.sha256.as_str()) == sha)?;
+        Some([b.width?, b.height?])
+    };
+    Ok(Some(shown(r, size(base), size(head))))
+}
+
 #[must_use]
 pub fn is_change(diff: &Diff) -> bool {
     diff.size_changed || diff.changed_pixels > 0

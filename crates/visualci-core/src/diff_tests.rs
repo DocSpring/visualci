@@ -355,6 +355,33 @@ fn a_masked_strip_has_no_box() {
 }
 
 #[test]
+fn stored_regions_are_shown_by_the_rule_whatever_made_them() {
+    let r = |x, y, width, height| Region { x, y, width, height };
+    // visualcihq/gotenberg build 6's CSV page, Letter (1190 x 1540) to A4 (1157 x 1637), as vci-diff-1 stored it: a
+    // box over the whole page and five inside it. Its width changed: none.
+    let gotenberg = [
+        r(0, 0, 1190, 1637),
+        r(560, 1408, 64, 32),
+        r(624, 352, 64, 16),
+        r(144, 352, 48, 16),
+        r(224, 352, 32, 16),
+        r(336, 352, 16, 16),
+    ];
+    assert_eq!(shown_regions(&gotenberg, (1190, 1540), (1157, 1637)), vec![]);
+    // visualcihq/latexjs build 3, 4 px taller, as vci-diff-1 stored it: the strip merged with the change above it.
+    let latexjs = [r(0, 320, 2000, 52), r(496, 224, 176, 32), r(480, 272, 160, 32)];
+    let shown = shown_regions(&latexjs, (2000, 368), (2000, 372));
+    assert_eq!(shown, vec![r(0, 368, 2000, 4), r(0, 320, 2000, 48), r(496, 224, 176, 32), r(480, 272, 160, 32)]);
+    // What this version makes comes out as it went in.
+    assert_eq!(shown_regions(&shown, (2000, 368), (2000, 372)), shown);
+    let (fresh, _) = diff(&white(800, 1000), &white(800, 1200), DiffOptions::EXACT);
+    assert_eq!(shown_regions(&fresh.regions, (800, 1000), (800, 1200)), fresh.regions);
+    // A masked strip had no region: still none. The same size: as they are.
+    assert_eq!(shown_regions(&latexjs[1..], (2000, 368), (2000, 372)), latexjs[1..].to_vec());
+    assert_eq!(shown_regions(&latexjs, (2000, 372), (2000, 372)), latexjs.to_vec());
+}
+
+#[test]
 fn same_change_same_fingerprint() {
     let base = white(64, 64);
     let mut a = base.clone();

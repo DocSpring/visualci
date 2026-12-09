@@ -86,6 +86,7 @@ mod scaffold;
 mod scheduler_pool;
 mod screenshots_seed;
 mod setup;
+mod shown_regions;
 mod sign_in;
 mod staff;
 mod staff_commands;

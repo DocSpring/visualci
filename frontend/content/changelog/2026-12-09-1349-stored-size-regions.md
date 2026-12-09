@@ -1,0 +1,1 @@
+Pages whose size changed before 9 December now give the same boxes everywhere: the MCP and API regions, PR comment images and downloads follow the snapshot page (none when the width changed; the strip boxed on its own when only the height did).
