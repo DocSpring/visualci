@@ -11,24 +11,27 @@ Ask the person to open https://app.visualci.com/github/install. It signs them in
 their account), installs the VisualCI GitHub App on the account or organization that owns this repository (installing
 on an organization takes one of its owners), and lets them pick the repositories to test. Each one they pick becomes a
 project, linked to its repository, so its pull requests get a `VisualCI` check. This is the only time you ask for the
-App. Not on GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create
+App. Already installed it on that account? Ask them instead to sign in at https://app.visualci.com and pick this
+repository under **Add repositories** (GitHub's install page would ask for their GitHub password). Not on GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create
 the project in step 3.
 
 ## 2. Connect to VisualCI
 
-- **MCP:** if you don't have VisualCI's tools (`whoami`, `get_build`), add the server `https://mcp.visualci.com/mcp`
-  (Streamable HTTP, OAuth). In Claude Code: `claude plugin marketplace add DocSpring/visualci` and
-  `claude plugin install visualci@visualci` (the MCP server and the skills), then ask the person to run `/mcp` and sign
-  in. Other clients: add the URL as a custom MCP server. A newly added server's tools load only in a new session: ask the
-  person to start one and paste the same prompt there, and stop here. That session carries on from step 3.
-- **CLI:** `curl -fsSL https://visualci.com/install.sh | sh`, then `visualci login`: it prints a link and a code for the
-  person to approve in their browser, and keeps a token on this machine.
+If you don't have VisualCI's tools (`whoami`, `get_build`), add its MCP server, `https://mcp.visualci.com/mcp`
+(Streamable HTTP, OAuth). In Claude Code: `claude plugin marketplace add DocSpring/visualci` and
+`claude plugin install visualci@visualci` (the MCP server and the skills). If you now have its `authenticate` tool,
+call it and ask the person to approve the sign-in in their browser: the tools work in this session. Otherwise ask the
+person to run `/mcp` and sign in. Other clients: add the URL as a custom MCP server. When a newly added server's tools
+don't appear until a new session, ask the person to start one and paste the same prompt there, and stop here. That
+session carries on from step 3.
+
+That's the only sign-in you need. The CLI runs in CI, with the project token from step 3.
 
 ## 3. Get the project and its token
 
-Call `whoami`, then `get_organization`, and find this repository's project. No project yet: if the App is installed,
-ask the person to pick the repository under **Add repositories** on their organization's page; not on GitHub, create a
-project named after the repository (`create_project`).
+Call `whoami` for the organization, then `get_project` for this repository's project (`<org>/<repository name>`). If
+there's none, create it (`create_project`, named after the repository), and on GitHub link it to the repository
+(`update_project` with `repository_url`) so its pull requests get a check.
 
 Then create a project token for CI (`create_project_token`) and save it as the CI secret `VISUALCI_TOKEN` yourself. On
 GitHub, pipe it into `gh secret set VISUALCI_TOKEN` without printing it, and tell the person it's done. Only for a CI
@@ -62,7 +65,8 @@ uploads:
 
 For browser screenshots, give their upload `prefix: screenshots` and add `threshold: {"screenshots/**": 0.1}`
 (snapshot names leave out the uploaded folder, so the prefix is what the glob matches), and `ignore` rules for values that change on every
-run. Run `visualci config check`.
+run. Check it with `visualci config check`, which needs no sign-in (install the CLI with
+`curl -fsSL https://visualci.com/install.sh | sh`).
 
 ## 6. Add it to CI
 
@@ -72,7 +76,7 @@ Follow https://visualci.com/ci.md. Snapshot tests must write their snapshots ins
 
 ## 7. First build
 
-Run the tests, then `visualci check <paths>` locally, or push and let CI send the first build. The default branch's
+Run the tests, then push and let CI send the first build. The default branch's
 first build has nothing to compare against, so it becomes the baseline without a review. Every later build is compared
 with a baseline, and a change waits for review. A pull request's build also waits for review while the default branch
 has no approved build yet.

@@ -4,9 +4,8 @@
 
 ## Set it up: one prompt
 
-Ask your agent: "Fetch https://visualci.com/install.md and follow it". It connects the MCP server, signs in the CLI
-(`visualci login`), finds what to send, creates the project, writes visualci.yml and adds CI
-(https://visualci.com/ci.md).
+Ask your agent: "Fetch https://visualci.com/install.md and follow it". It connects the MCP server (the one sign-in),
+finds what to send, creates the project, writes visualci.yml and adds CI (https://visualci.com/ci.md).
 
 ## The demo
 
