@@ -19,7 +19,8 @@ pub struct NotCarried {
     /// `base`: the base branch changed the snapshot since that build (named by the pull request whose merge did, when
     /// one did: "PR #536 changed this on main"). `queue`: a pull request ahead in the queue
     /// changed it. `steps`: that build approved it over the pull request's own earlier version. `version`: that
-    /// build approved other content.
+    /// build approved other content. `rejected`: that build's newest review of it rejected it. A removal's reasons are
+    /// a change's, its base the version it removes.
     pub reason: &'static str,
     /// "PR #476's approval didn't carry over: main changed this after build #3158", the same words on the snapshot
     /// page (with `build #3158` its link), in `get_build` and in the check.
@@ -56,22 +57,23 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
            qbaseb.pr_number AS base_pr, \
            EXISTS (SELECT 1 FROM baselines mb WHERE mb.snapshot_id = q.base_snapshot_id \
              AND mb.project_id = qb.project_id AND mb.branch = {base_branch}) AS base_on_branch, \
-           p.source_fingerprint = q.source_fingerprint AS same_version, \
+           p.source_fingerprint = q.source_fingerprint AS same_version, p.review AS p_review, \
            qbase.source_fingerprint IS NOT DISTINCT FROM pbase.source_fingerprint AS same_base, \
            pbaseb.branch = pb.branch AS own_base, \
-           BOOL_OR(p.source_fingerprint = q.source_fingerprint \
+           BOOL_OR(p.review = 'approved' AND p.source_fingerprint = q.source_fingerprint \
              AND qbase.source_fingerprint IS NOT DISTINCT FROM pbase.source_fingerprint) OVER (PARTITION BY q.id) AS exact \
          FROM snapshots q \
          JOIN builds qb ON qb.id = q.build_id \
          JOIN builds pb ON pb.branch IN ({...branches}) AND pb.id < qb.id AND pb.mode = 'ci' \
            AND (pb.project_id, pb.name, pb.environment) = (qb.project_id, qb.name, qb.environment) \
-         JOIN snapshots p ON p.build_id = pb.id AND p.review = 'approved' AND p.state IN ('added', 'changed') \
+         JOIN snapshots p ON p.build_id = pb.id AND p.review IN ('approved', 'rejected') \
+           AND (p.state = 'removed') = (q.state = 'removed') AND p.state IN ('added', 'changed', 'removed') \
            AND (p.name, p.platform, p.environment) = (q.name, q.platform, q.environment) \
          LEFT JOIN snapshots qbase ON qbase.id = q.base_snapshot_id \
          LEFT JOIN builds qbaseb ON qbaseb.id = qbase.build_id \
          LEFT JOIN snapshots pbase ON pbase.id = p.base_snapshot_id \
          LEFT JOIN builds pbaseb ON pbaseb.id = pbase.build_id \
-         WHERE q.build_id = {id} AND q.state IN ('added', 'changed') AND q.review IS NULL AND NOT q.sourced \
+         WHERE q.build_id = {id} AND q.state IN ('added', 'changed', 'removed') AND q.review IS NULL AND NOT q.sourced \
            AND q.source_fingerprint <> '' AND q.platform <> 'visualci' \
          ORDER BY q.id, pb.branch LIKE 'gh-readonly-queue/%', pb.id DESC"
     )
@@ -103,14 +105,24 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
         let changed = |who: &str| {
             (format!("{who} changed this after build #{number}"), format!("{who} changed them after build #{number}"))
         };
-        let (reason, (one, many)) = if state == "changed" && !same_base && ahead.is_some() {
+        // A removal has a base like a change: the version it removes
+        let over_base = matches!(state.as_str(), "changed" | "removed");
+        if r.try_get::<String>("p_review")? == "rejected" {
+            let who = pr_number.map_or_else(|| format!("Build #{number}"), |n| format!("PR #{n}"));
+            let label = format!("{who} rejected this in build #{number}");
+            let many = format!("{who} rejected these {{count}} changes in build #{number}");
+            let reason = "rejected";
+            out.insert(r.try_get::<i64>("id")?, NotCarried { build: number, pr_number, reason, label, many });
+            continue;
+        }
+        let (reason, (one, many)) = if over_base && !same_base && ahead.is_some() {
             ("queue", changed(&format!("PR #{}", ahead.unwrap_or_default())))
-        } else if state == "changed" && !same_base && from_base_branch && own_base {
+        } else if over_base && !same_base && from_base_branch && own_base {
             // The pull request approved its change over its own earlier version, and the queue shows it over the base
             // branch's: the diff nobody reviewed is the whole change, whatever the base branch did
             let why = format!("build #{number} approved it over the pull request's own earlier version");
             ("steps", (why.clone(), why.replacen(" it ", " them ", 1)))
-        } else if state == "changed" && !same_base && from_base_branch {
+        } else if over_base && !same_base && from_base_branch {
             // Named by the pull request whose merge changed it there, when one did: "PR #536 changed this on main"
             let said = match merged_pr {
                 Some(n) => (

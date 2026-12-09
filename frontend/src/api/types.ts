@@ -380,7 +380,7 @@ export type SnapshotRow = {
   /** Every changed region is exactly a change a merged pull request approved: "matches PR #8's approved change". */
   matches?: { build: number; branch: string; pr_number: number | null; label: string } | null
   /** A merge queue build's change its pull request approved in another version: "Not carried: main changed it since…". */
-  not_carried?: { build: number; pr_number: number | null; reason: 'base' | 'queue' | 'steps' | 'version'; label: string } | null
+  not_carried?: { build: number; pr_number: number | null; reason: 'base' | 'queue' | 'steps' | 'version' | 'rejected'; label: string } | null
   /** A merge queue build's change settled as the sum of its pull requests' approved changes. */
   composed?: Composed | null
   /** A picture of other snapshots (visualci.yml `derived`): settled with them, waiting on them, or changed outside them. */

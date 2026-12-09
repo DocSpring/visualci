@@ -93,7 +93,7 @@ async fn a_merge_queue_build_carries_an_approved_removal(app: Application) -> la
 async fn removal_carried(app: Application) -> laravel::Result<()> {
     let (w, ada, pr) = removed_on_pr(&app).await?;
     assert_eq!(snapshot(&pr, "web/a").await?.state, "removed");
-    review_as(pr, Some(ada.id), "approve", &[]).await?;
+    let pr = review_as(pr, Some(ada.id), "approve", &[]).await?;
 
     let q1 = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", RED)]).await;
     let a = snapshot(&q1, "web/a").await?;
@@ -109,6 +109,10 @@ async fn removal_carried(app: Application) -> laravel::Result<()> {
     let q2 = w.build(&app, "q2", &requeued, &["m2", "m1", "m0"], &[("web/home", RED)]).await;
     let a = snapshot(&q2, "web/a").await?;
     assert_eq!((a.state.as_str(), a.review.as_deref()), ("removed", None));
+    // It says why, as a change does (#581's build 3864 waited with no word on its removal)
+    let hint = app::domain::not_carried::of_build(&q2).await?.remove(&a.id).expect("a hint");
+    assert_eq!(hint.reason, "base");
+    assert_eq!(hint.label, format!("PR #5's approval didn't carry over: main changed this after build #{}", pr.number));
     Ok(())
 }
 
@@ -121,12 +125,14 @@ async fn a_rejected_removal_doesnt_carry_into_the_queue(app: Application) -> lar
 async fn removal_rejected(app: Application) -> laravel::Result<()> {
     let (w, ada, pr) = removed_on_pr(&app).await?;
     let pr = review_as(pr, Some(ada.id), "approve", &[]).await?;
-    review_as(pr, Some(ada.id), "reject", &["web/a"]).await?;
+    let pr = review_as(pr, Some(ada.id), "reject", &["web/a"]).await?;
 
     let q1 = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", RED)]).await;
     let a = snapshot(&q1, "web/a").await?;
     assert_eq!((a.state.as_str(), a.review.as_deref()), ("removed", None));
     assert_eq!(q1.review_state, "pending");
+    let hint = app::domain::not_carried::of_build(&q1).await?.remove(&a.id).expect("a hint");
+    assert_eq!((hint.reason, hint.label), ("rejected", format!("PR #5 rejected this in build #{}", pr.number)));
     Ok(())
 }
 
