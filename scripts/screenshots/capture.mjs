@@ -298,23 +298,36 @@ async function main() {
     )
   }
   // A shot that fails names itself, its path and the requests still loading (a page that never goes network-idle
-  // fails settle's wait with only Playwright's timeout, which names none of them)
+  // fails settle's wait with only Playwright's timeout, which names none of them). A timeout while the page settles,
+  // before the shot did anything to it, is tried once more in a fresh tab: main's capture timed out there twice on 9
+  // Dec 2026, on /changelog/ with no request left loading. A page that never settles fails both times.
   async function take(job) {
-    const loading = new Set()
-    const where = { path: null }
-    try {
-      await shoot(job, loading, where)
-    } catch (e) {
-      const still = loading.size ? `; still loading: ${[...loading].join(', ')}` : ''
-      const at = where.path ? ` at ${where.path}` : ''
-      throw new Error(`${job.name} (${job.variant}${job.scale === 2 ? ' 2x' : ''})${at}: ${e.message}${still}`, { cause: e })
+    for (let attempt = 1; ; attempt++) {
+      const loading = new Set()
+      const where = { path: null, page: null, settling: false }
+      try {
+        return await shoot(job, loading, where)
+      } catch (e) {
+        await where.page?.close().catch(() => {})
+        const urls = [...new Set([...loading].map((r) => r.url()))]
+        const still = urls.length ? `; still loading: ${urls.join(', ')}` : ''
+        const at = where.path ? ` at ${where.path}` : ''
+        const error = new Error(`${job.name} (${job.variant}${job.scale === 2 ? ' 2x' : ''})${at}: ${e.message}${still}`, { cause: e })
+        if (attempt === 1 && where.settling && e.name === 'TimeoutError') {
+          console.warn(`${error.message}; trying it once more`)
+          continue
+        }
+        throw error
+      }
     }
   }
   async function shoot({ name, target, signedIn, variant, scale, shot }, loading, where) {
     const ctx = await context(variant, signedIn, scale)
     const page = await ctx.newPage()
-    page.on('request', (r) => loading.add(r.url()))
-    for (const done of ['requestfinished', 'requestfailed']) page.on(done, (r) => loading.delete(r.url()))
+    where.page = page
+    // Each request, not its URL: a URL asked for twice stays loading until both are done
+    page.on('request', (r) => loading.add(r))
+    for (const done of ['requestfinished', 'requestfailed']) page.on(done, (r) => loading.delete(r))
     const api = async (path) => {
       const res = await ctx.request.get(path)
       if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()}`)
@@ -354,7 +367,11 @@ async function main() {
     if (!shot.text && (!response || response.status() >= 400)) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
     if (name === 'changelog') await changelogUntil(page, CHANGELOG_UNTIL)
     if (shot.hold) await held(page, shot.hold)
-    else await settle(page)
+    else {
+      where.settling = true
+      await settle(page)
+      where.settling = false
+    }
     if (shot.hold) await paint(page)
     else if (shot.hint) {
       if (shot.fill) await fillFields(page, shot.fill)
