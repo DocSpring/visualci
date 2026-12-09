@@ -688,8 +688,6 @@ await journey('waitlist-keeps-new-people-out', async ({ page, shot }) => {
   expect(me === 401, `someone on the waitlist is signed in (/api/ui/me answers ${me})`)
 })
 
-// TEMPORARY (#638): fails on purpose, to show a failed journey as a failed snapshot; reverted in the next commit
-await journey('fails-on-purpose', async ({ page }) => { await page.goto(`${APP}/up`); expect(false, 'this journey fails on purpose (#638)') })
 await browser.close()
 
 if (failures.length) {
