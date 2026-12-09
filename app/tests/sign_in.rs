@@ -210,7 +210,8 @@ async fn linking_gitlab_adds_it_to_the_account_and_comes_back_to_the_page(app: A
     let signed_in = app.get("/auth/github/callback").await;
     let ada_id = User::first_where(User::email.eq("ada@example.com")).await?.expect("an account").id;
 
-    let link = app.post("/auth/gitlab/link").with_cookies_from(&signed_in).json(json!({ "return_to": "/account" })).await;
+    let link =
+        app.post("/auth/gitlab/link").with_cookies_from(&signed_in).json(json!({ "return_to": "/account" })).await;
     link.assert_ok();
     app.get("/auth/gitlab/callback").with_cookies_from(&link).await.assert_redirect_to("/account");
     let login: Option<String> =
@@ -218,7 +219,8 @@ async fn linking_gitlab_adds_it_to_the_account_and_comes_back_to_the_page(app: A
     assert_eq!(login.as_deref(), Some("ada-gl"), "the GitLab account is Ada's, though its address isn't hers");
 
     // Another site's address is never one to come back to
-    let link = app.post("/auth/gitlab/link").with_cookies_from(&signed_in).json(json!({ "return_to": "//evil.com" })).await;
+    let link =
+        app.post("/auth/gitlab/link").with_cookies_from(&signed_in).json(json!({ "return_to": "//evil.com" })).await;
     app.get("/auth/gitlab/callback").with_cookies_from(&link).await.assert_redirect_to("/");
     Ok(())
 }

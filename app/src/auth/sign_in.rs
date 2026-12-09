@@ -106,6 +106,17 @@ fn intended_page(url: &str, hosts: &crate::config::HostUrls) -> Option<String> {
     safe_return(&path)
 }
 
+/// The page the forge's callback comes back to: `to` when it's a page on this site, else none (an earlier one is
+/// forgotten).
+fn remember_return(session: &Session, to: Option<&str>) {
+    match to.and_then(safe_return) {
+        Some(to) => session.put(RETURN_TO, to),
+        None => {
+            let _: Option<String> = session.pull(RETURN_TO);
+        }
+    }
+}
+
 /// `GET /login`: where a page that needs a signed-in person (an MCP client's consent page) sends someone who isn't,
 /// and where they come back from afterwards (sign-in returns to the page they were sent from). One line per forge.
 #[laravel::auth::page(login)]
@@ -124,12 +135,7 @@ pub async fn start(
     session: Session,
 ) -> laravel::Result<Redirect> {
     let provider = provider(&forge)?;
-    match q.return_to.as_deref().and_then(safe_return) {
-        Some(to) => session.put(RETURN_TO, to),
-        None => {
-            let _: Option<String> = session.pull(RETURN_TO);
-        }
-    }
+    remember_return(&session, q.return_to.as_deref());
     let _: Option<bool> = session.pull(LINKING);
     social::redirect(provider)
 }
@@ -150,12 +156,7 @@ pub async fn link(
     Valid(p): Valid<LinkInput>,
 ) -> laravel::Result<Json<serde_json::Value>> {
     let provider = provider(&forge)?;
-    match p.return_to.as_deref().and_then(safe_return) {
-        Some(to) => session.put(RETURN_TO, to),
-        None => {
-            let _: Option<String> = session.pull(RETURN_TO);
-        }
-    }
+    remember_return(&session, p.return_to.as_deref());
     session.put(LINKING, true);
     let redirect = laravel::http::Response::new(social::redirect(provider)?).into_http();
     let url = redirect.headers().get(axum::http::header::LOCATION).and_then(|v| v.to_str().ok()).unwrap_or_default();
