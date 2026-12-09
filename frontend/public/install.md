@@ -78,9 +78,10 @@ Follow https://visualci.com/ci.md. Snapshot tests must write their snapshots ins
 
 ## 7. First build
 
-Run the tests, then push and let CI send the first build. The default branch's
-first build has nothing to compare against, so it becomes the baseline without a review. Every later build is compared
-with a baseline, and a change waits for review. A pull request's build also waits for review while the default branch
+Run the tests, then push and let CI send the first build. The project's first build on the default branch has nothing
+to compare against, so it becomes the baseline without a review. Every later build is compared with a baseline, and
+its changes wait for review, on the default branch too: a changed image, and an image that's new since the baseline.
+Once they're approved, they're the new baseline. A pull request's build also waits for review while the default branch
 has no approved build yet.
 
 Check that `get_project` shows `forge_app_installed: true`: then each push gets a `VisualCI` check. If it's false, the
