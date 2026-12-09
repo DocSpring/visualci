@@ -32,9 +32,8 @@ describe('the page actions', () => {
     expect(screen.getByRole('tooltip').textContent).toBe(
       'Also accept this version: Builds that render this page exactly like this also pass. The approved baseline ' +
         'stays.' +
-        'Always ignore changes in these areas: Later builds that change exactly these areas of this snapshot, and ' +
-        'nothing else, pass without review, even if what changed there is a real bug. Use it only for content that ' +
-        'changes on every run, such as a timestamp. Undo it in Settings → Ignored changes.',
+        'Always ignore changes in these areas: Later changes in exactly these areas pass without review, even real ' +
+        'bugs. Use only for content that changes every run, like a timestamp.',
     )
   })
 

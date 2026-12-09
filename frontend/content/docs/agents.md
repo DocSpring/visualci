@@ -55,7 +55,9 @@ Anyone reviewing can pin a comment to a spot on a snapshot (a point, a box or th
 
 Every review is recorded on the build, with the user and the app that made it. A review made with a project token is recorded without a user.
 
-A page that renders two right ways can have its new version accepted too, with `review_page` and `variant` (**Also accept this version** in the web app): builds that render the page exactly like this also pass, and the approved baseline stays. Content that changes on every run, such as a timestamp, can be ignored with `review_page` and `ignore` (**Always ignore changes in these areas**): later builds that change exactly these areas of the snapshot, and nothing else, pass without review, even if what changed there is a real bug, so use it only for such content.
+A page that renders two right ways can have its new version accepted too, with `review_page` and `variant` (**Also accept this version** in the web app): builds that render the page exactly like this also pass, and the approved baseline stays.
+
+Content that changes on every run, such as a timestamp, can be ignored with `review_page` and `ignore` (**Always ignore changes in these areas**): later changes in exactly these areas pass without review, even real bugs, so use it only for such content.
 
 Both stay until someone removes them: `list_page_exceptions` lists them and `remove_page_exception` undoes one, as **Also accepted versions** and **Ignored changes** on the project's settings tab do. Later builds then compare the page as before.
 
