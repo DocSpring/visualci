@@ -6,7 +6,7 @@
 //
 // Pages must come out the same on every run of unchanged code (`node stable.mjs` checks): the browser's clock is frozen
 // at the seed's NOW, animations and transitions are off, and each shot waits for the network, fonts and images.
-import { mkdir, readFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 
@@ -297,10 +297,20 @@ async function main() {
       }),
     )
   }
+  // Each retry is a warning on the run and a line in its step summary, so a page that keeps needing one shows up
+  async function retried(message) {
+    const command = message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
+    if (process.env.GITHUB_ACTIONS) console.log(`::warning title=Screenshot retried::${command}`)
+    else console.warn(`${message}; trying it once more`)
+    // Best effort: a summary that can't be written never stops the retry
+    const summary = process.env.GITHUB_STEP_SUMMARY
+    if (summary) await appendFile(summary, `- Screenshot retried: ${message.split('\n')[0]}\n`).catch(() => {})
+  }
   // A shot that fails names itself, its path and the requests still loading (a page that never goes network-idle
   // fails settle's wait with only Playwright's timeout, which names none of them). A timeout while the page settles,
   // before the shot did anything to it, is tried once more in a fresh tab: main's capture timed out there twice on 9
-  // Dec 2026, on /changelog/ with no request left loading. A page that never settles fails both times.
+  // Dec 2026, once on /changelog/, which loads only static files and listed none still loading (the tracker held URLs
+  // then, not requests). A page that never settles fails both times.
   async function take(job) {
     for (let attempt = 1; ; attempt++) {
       const loading = new Set()
@@ -314,7 +324,7 @@ async function main() {
         const at = where.path ? ` at ${where.path}` : ''
         const error = new Error(`${job.name} (${job.variant}${job.scale === 2 ? ' 2x' : ''})${at}: ${e.message}${still}`, { cause: e })
         if (attempt === 1 && where.settling && e.name === 'TimeoutError') {
-          console.warn(`${error.message}; trying it once more`)
+          await retried(error.message)
           continue
         }
         throw error
