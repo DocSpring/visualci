@@ -67,3 +67,30 @@ pub(super) fn regions(tiles: &[bool], width: u32, height: u32) -> Vec<Region> {
     out.truncate(MAX_REGIONS);
     out
 }
+
+/// A stored diff's regions as they're shown, whatever version of the diff made them: the rule of
+/// [`resized_regions`] applied to them. When the size didn't change, they're as they are. When the width changed, none.
+/// When only the height changed, the regions in the rows both images have, cut at the strip only one has, and one box
+/// over that strip when any of them reached into it (a diff before vci-diff-2 merged it with the changes beside it; a
+/// mask can leave it without one). Regions this version made come out as they went in.
+#[must_use]
+pub fn shown_regions(regions: &[Region], base: (u32, u32), head: (u32, u32)) -> Vec<Region> {
+    if base == head {
+        return regions.to_vec();
+    }
+    if base.0 != head.0 {
+        return Vec::new();
+    }
+    let (width, shared, tall) = (base.0, base.1.min(head.1), base.1.max(head.1));
+    let mut out: Vec<Region> = regions
+        .iter()
+        .filter_map(|r| {
+            let (right, bottom) = ((r.x + r.width).min(width), (r.y + r.height).min(shared));
+            (right > r.x && bottom > r.y).then(|| Region { x: r.x, y: r.y, width: right - r.x, height: bottom - r.y })
+        })
+        .collect();
+    if regions.iter().any(|r| r.y + r.height > shared) {
+        out.insert(0, Region { x: 0, y: shared, width, height: tall - shared });
+    }
+    out
+}

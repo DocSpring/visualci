@@ -93,7 +93,7 @@ async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) 
     let kept: Option<serde_json::Value> =
         db::query!("SELECT comment_images FROM diffs WHERE id = {diff_id}").scalar().await?;
     let kept = kept.expect("the images kept on the diff");
-    assert_eq!((&kept["moved"], &kept["rows"], &kept["version"]), (&json!(false), &json!(null), &json!(2)));
+    assert_eq!((&kept["moved"], &kept["rows"], &kept["version"]), (&json!(false), &json!(null), &json!(3)));
     let shas: Vec<String> = serde_json::from_value(kept["shas"].clone()).unwrap();
     assert_eq!(shas.len(), 3);
     let store = app::storage::BlobStore::current().await?;

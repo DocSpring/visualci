@@ -145,7 +145,9 @@ async fn describe(s: &Snapshot) -> laravel::Result<String> {
                 if let Some(id) = p.diff_id
                     && let Some(d) = Diff::find(id).await?
                 {
-                    regions += super::diffs::result(&d).map_or(0, |r| r.regions.len());
+                    // Counted as shown, so "(N regions)" agrees with the snapshot page
+                    let shown = super::diffs::shown_for(&d, p.base_image.as_deref(), p.head_image.as_deref()).await?;
+                    regions += shown.map_or(0, |r| r.regions.len());
                 }
             }
             _ => {}

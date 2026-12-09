@@ -23,6 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use visualci_core::bundle;
+use visualci_core::diff::DiffResult;
 
 use super::pages;
 use crate::models::{Build, Diff, Download, Snapshot};
@@ -401,8 +402,13 @@ async fn chosen(build: &Build, filter: &Filter) -> Result<Vec<Snapshot>, String>
 
 /// A page's files the filter wants, in the archive's order, each with the blob it's made from. The regions image is
 /// left out when the page has no changed regions.
-fn page_files<'a>(p: &'a pages::Page, diff: Option<&'a Diff>, filter: &Filter) -> Vec<(&'static str, &'a str)> {
-    let has_regions = || diff.and_then(super::diffs::result).is_some_and(|r| !r.regions.is_empty());
+fn page_files<'a>(
+    p: &'a pages::Page,
+    diff: Option<&'a Diff>,
+    result: Option<&DiffResult>,
+    filter: &Filter,
+) -> Vec<(&'static str, &'a str)> {
+    let has_regions = || result.is_some_and(|r| !r.regions.is_empty());
     SIDES
         .iter()
         .filter(|side| filter.wants(side))
@@ -435,12 +441,25 @@ async fn write_archive(
             diffs.insert(d.id, d);
         }
     }
+    // Each page's diff result, its regions as every surface shows them
+    let mut results: HashMap<(i64, i32), DiffResult> = HashMap::new();
+    for s in &chosen {
+        for p in pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default() {
+            let Some(d) = p.diff_id.and_then(|id| diffs.get(&id)) else { continue };
+            let shown = super::diffs::shown_for(d, p.base_image.as_deref(), p.head_image.as_deref());
+            if let Some(r) = shown.await.map_err(text)? {
+                results.insert((s.id, p.position), r);
+            }
+        }
+    }
 
     // Count the files first, so the answers while it builds can say how far it has got.
     let total: usize = chosen
         .iter()
-        .flat_map(|s| pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default())
-        .map(|p| page_files(p, p.diff_id.and_then(|id| diffs.get(&id)), &filter).len())
+        .flat_map(|s| pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default().iter().map(move |p| (s.id, p)))
+        .map(|(id, p)| {
+            page_files(p, p.diff_id.and_then(|d| diffs.get(&d)), results.get(&(id, p.position)), &filter).len()
+        })
         .sum();
     let total = i32::try_from(total + 1).unwrap_or(i32::MAX);
     save_progress(download.id, 0, Some(total)).await;
@@ -468,10 +487,10 @@ async fn write_archive(
                 let page_dir =
                     if several { layout.take(&format!("{dir}/page-{}", p.position + 1), true) } else { dir.clone() };
                 let diff = p.diff_id.and_then(|id| diffs.get(&id));
-                let result = diff.and_then(super::diffs::result);
-                let regions = result.as_ref().map(|r| r.regions.as_slice()).unwrap_or_default();
+                let result = results.get(&(s.id, p.position));
+                let regions = result.map(|r| r.regions.as_slice()).unwrap_or_default();
                 let mut written = Vec::new();
-                for (side, sha) in page_files(p, diff, &filter) {
+                for (side, sha) in page_files(p, diff, result, &filter) {
                     let mut bytes = store.get(sha).await.map_err(text)?;
                     if side == "regions" {
                         bytes = crate::mcp::images::crop_png(&bytes, regions).unwrap_or(bytes);
@@ -495,9 +514,9 @@ async fn write_archive(
                 listed.push(json!({
                     "position": p.position,
                     "state": p.state,
-                    "changed_fraction": result.as_ref().map(|r| r.changed_fraction),
-                    "regions": result.as_ref().map(|r| &r.regions),
-                    "masked": result.as_ref().map(|r| &r.masked),
+                    "changed_fraction": result.map(|r| r.changed_fraction),
+                    "regions": result.map(|r| &r.regions),
+                    "masked": result.map(|r| &r.masked),
                     "files": written,
                 }));
             }

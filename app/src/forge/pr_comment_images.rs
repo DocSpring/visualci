@@ -29,7 +29,9 @@ pub(super) async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::R
     let made: Option<Kept> = diff.comment_images.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
     // Those remembered by an earlier version are made again: it made fewer pages' images (a page past `MAX_PIXELS` had
     // none before sc-10986), and didn't keep the rows a tall page's image shows
-    if let Some(Kept { shas, moved, rows, whole, .. }) = made.filter(|k| k.version >= KEPT_VERSION) {
+    // A page whose size changed is made again from version 2's: its boxes now follow the size-change rule
+    let current = |k: &Kept| k.version >= KEPT_VERSION || (k.version == 2 && !diff.size_changed);
+    if let Some(Kept { shas, moved, rows, whole, .. }) = made.filter(current) {
         // None to make: its overlay doesn't decode, or is too big and won't stream (its blobs never change)
         if shas.is_empty() {
             return Ok(PageImages::default());
@@ -84,8 +86,9 @@ struct Kept {
 
 /// Raised when [`super::comment_images::render`] makes images that an earlier version's don't match, so they're made
 /// again: 1 when a page too big to decode whole got its window and the rows a window shows were kept (sc-10986), 2 when
-/// a change to the whole image showed its before and after side by side (sc-11293).
-const KEPT_VERSION: u32 = 2;
+/// a change to the whole image showed its before and after side by side (sc-11293), 3 when a page whose size changed
+/// drew its regions by the size-change rule ([`crate::domain::diffs::shown`]; only those are made again from 2's).
+const KEPT_VERSION: u32 = 3;
 
 async fn links(store: &BlobStore, shas: &[String], shown: Shown) -> laravel::Result<PageImages> {
     let boxed = embed(store, shas.first()).await?;
@@ -107,7 +110,12 @@ async fn make_images(
     page: &SnapshotPage,
     diff: &crate::models::Diff,
 ) -> laravel::Result<Option<(Vec<String>, Shown, bool)>> {
-    let Some(result) = crate::domain::diffs::result(diff) else { return Ok(None) };
+    // The regions as every surface shows them, whatever version of the diff stored them
+    let Some(result) =
+        crate::domain::diffs::shown_for(diff, page.base_image.as_deref(), page.head_image.as_deref()).await?
+    else {
+        return Ok(None);
+    };
     let fetch = |sha: Option<&String>| {
         let sha = sha.cloned();
         async move {

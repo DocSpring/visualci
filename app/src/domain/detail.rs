@@ -273,7 +273,10 @@ async fn detail_of(
             head_image: row.head_image.clone(),
             base_image: row.base_image.clone(),
             overlay_image: overlay,
-            diff: diff.as_ref().and_then(super::diffs::result),
+            diff: diff
+                .as_ref()
+                .and_then(super::diffs::result)
+                .map(|r| super::diffs::shown(r, size(&row.base_image), size(&row.head_image))),
             text_diff,
             max_changed: None,
         });

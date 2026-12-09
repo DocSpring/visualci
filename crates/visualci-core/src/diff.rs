@@ -550,6 +550,7 @@ fn has_many_siblings(img: &impl Pixels, x1: u32, y1: u32) -> bool {
 #[path = "diff_regions.rs"]
 mod regions;
 use regions::resized_regions;
+pub use regions::shown_regions;
 
 #[cfg(test)]
 #[path = "diff_tests.rs"]
