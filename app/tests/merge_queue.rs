@@ -73,6 +73,15 @@ async fn queued(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Main's build with web/a, and pull request 5's build without it (removed), not reviewed yet; Ada reviews.
+async fn removed_on_pr(app: &Application) -> laravel::Result<(World, app::models::User, Build)> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(app, "m1", "main", &["m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
+    let pr = pr_build(&w, app, 5, "a1", "feat-a", &[("web/home", RED)]).await;
+    Ok((w, ada, pr))
+}
+
 /// A removal approved on the pull request carries into its merge queue build like any other change: the same snapshot
 /// removed over the same base (#581: an approved removal came back waiting, so the queue waited on a second review).
 /// A removal over a different base doesn't carry.
@@ -82,10 +91,7 @@ async fn a_merge_queue_build_carries_an_approved_removal(app: Application) -> la
 }
 
 async fn removal_carried(app: Application) -> laravel::Result<()> {
-    let w = world().await?;
-    let ada = reviewer(&w).await?;
-    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
-    let pr = pr_build(&w, &app, 5, "a1", "feat-a", &[("web/home", RED)]).await;
+    let (w, ada, pr) = removed_on_pr(&app).await?;
     assert_eq!(snapshot(&pr, "web/a").await?.state, "removed");
     review_as(pr, Some(ada.id), "approve", &[]).await?;
 
@@ -113,10 +119,7 @@ async fn a_rejected_removal_doesnt_carry_into_the_queue(app: Application) -> lar
 }
 
 async fn removal_rejected(app: Application) -> laravel::Result<()> {
-    let w = world().await?;
-    let ada = reviewer(&w).await?;
-    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
-    let pr = pr_build(&w, &app, 5, "a1", "feat-a", &[("web/home", RED)]).await;
+    let (w, ada, pr) = removed_on_pr(&app).await?;
     let pr = review_as(pr, Some(ada.id), "approve", &[]).await?;
     review_as(pr, Some(ada.id), "reject", &["web/a"]).await?;
 
