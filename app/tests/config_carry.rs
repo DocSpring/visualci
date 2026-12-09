@@ -203,3 +203,94 @@ async fn a_merged_pull_request_s_approved_visualci_yml_carries_to_main_whatever_
     assert_eq!(config_item(&other).await?, None, "settings nobody approved wait");
     Ok(())
 }
+
+/// A merged pull request's approved settings carry only until the branch moves past the merge, and never over the
+/// branch's own rejection of them: going back to them later (main's own push, a revert of a revert) is reviewed
+/// again, and settings main rejected since aren't approved by a pull request.
+#[laravel::test]
+async fn a_merged_pull_request_s_settings_don_t_carry_past_a_newer_anchor_or_main_s_rejection(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let run = async |branch: &str, commit: &str, parents: &[&str], config: Value| {
+        let mut body = json!({ "commit": commit, "branch": branch, "name": "pdf", "config": config,
+            "parent_commits": parents });
+        if branch != "main" {
+            body["pr_number"] = json!(8);
+            body["base_branch"] = json!("main");
+        }
+        run_with(&app, &token, body, &[("a.png", RED)]).await
+    };
+    let via = app::domain::reviews::Via::default();
+    run("main", "c1", &[], Value::Null).await;
+    let pr = run("feature", "f1", &["c1"], rule("a*")).await;
+    app::domain::reviews::review(pr.clone(), None, &via, "approve", None, None).await?.expect("approved");
+    app::domain::baselines::record_merge(pr.project_id, "feature", "main", "m1", Some("f1")).await?;
+
+    // main goes back to no rule (nothing to review: its build is approved, the newer anchor), then to the rule again
+    let back = run("main", "m2", &["m1", "c1", "f1"], Value::Null).await;
+    assert_ne!(back.review_state, "pending");
+    let again = run("main", "m3", &["m2", "m1", "c1", "f1"], rule("a*")).await;
+    assert_eq!(config_item(&again).await?, None, "the merge is behind the anchor: reviewed again");
+
+    // A merge since the anchor, but main rejected those very settings after the pull request's approval
+    let pr2 = run("feature2", "g1", &["m3", "m2"], rule("a*")).await;
+    approve_config(&pr2).await?;
+    let main_id = again.id;
+    db::query!(
+        "UPDATE snapshots SET review = 'rejected', updated_at = now() + interval '1 second' \
+         WHERE build_id = {main_id} AND platform = 'visualci'"
+    )
+    .update()
+    .await?;
+    app::domain::baselines::record_merge(pr2.project_id, "feature2", "main", "m4", Some("g1")).await?;
+    let after = run("main", "m4", &["m3", "g1", "m2", "m1", "c1", "f1"], rule("a*")).await;
+    assert_eq!(config_item(&after).await?, None, "main's rejection holds");
+    Ok(())
+}
+
+/// Each merged pull request's approval carries on its own: only its builds from before it merged count (a branch name
+/// used again later approves nothing for the merge), and a visualci.yml thread left open on it blocks only its own
+/// carry, never the branch's.
+#[laravel::test]
+async fn a_merged_pull_request_carries_only_its_own_pre_merge_approval_and_threads(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let run = async |branch: &str, commit: &str, parents: &[&str], config: Value| {
+        let mut body = json!({ "commit": commit, "branch": branch, "name": "pdf", "config": config,
+            "parent_commits": parents });
+        if branch != "main" {
+            body["pr_number"] = json!(9);
+            body["base_branch"] = json!("main");
+        }
+        run_with(&app, &token, body, &[("a.png", RED)]).await
+    };
+    run("main", "c1", &[], Value::Null).await;
+    let pr = run("feature", "f1", &["c1"], rule("a*")).await;
+    approve_config(&pr).await?;
+    app::domain::baselines::record_merge(pr.project_id, "feature", "main", "m1", Some("f1")).await?;
+    // The branch name used again after the merge: its approval of other settings isn't the merged pull request's
+    let reused = run("feature", "f9", &["m1", "c1"], rule("b*")).await;
+    approve_config(&reused).await?;
+    let other = run("main", "m2", &["m1", "c1", "f1"], rule("b*")).await;
+    assert_eq!(config_item(&other).await?, None, "an approval made after the merge doesn't carry");
+
+    // A visualci.yml thread left open on the merged branch: its approval waits for the answer...
+    let project_id = pr.project_id;
+    db::query!(
+        "INSERT INTO comment_threads (pid, project_id, branch, snapshot_name, platform) \
+         VALUES (gen_random_uuid(), {project_id}, 'feature', 'visualci.yml', 'visualci')"
+    )
+    .insert()
+    .await?;
+    let merged = run("main", "m3", &["m2", "m1", "c1", "f1"], rule("a*")).await;
+    assert_eq!(config_item(&merged).await?, None, "the merged pull request's thread holds its own approval");
+    // ...but main's own approval of those settings still carries to main's next build
+    approve_config(&merged).await?;
+    let next = run("main", "m4", &["m3", "m2", "m1", "c1", "f1"], rule("a*")).await;
+    assert_eq!(config_item(&next).await?.as_deref(), Some("approved"), "main's own approval isn't held by it");
+    Ok(())
+}

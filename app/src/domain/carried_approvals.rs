@@ -48,7 +48,7 @@ use crate::models::{Build, Snapshot};
 ///
 /// # Errors
 /// On a database error.
-pub async fn apply(build: &Build) -> laravel::Result<usize> {
+pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize> {
     if build.mode != "ci" {
         return Ok(0);
     }
@@ -61,9 +61,13 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     }
     // A merge queue build carries its queued pull requests' approvals too (`merge_queue`)
     let branches = super::merge_queue::source_branches(build).await?;
-    let mut config_branches = branches.clone();
-    config_branches.extend(merged_since_anchor(build).await?);
-    let config = carry_config(build, &config_branches).await?;
+    let mut config = carry_config(build, &branches, i64::MAX).await?;
+    // Else a pull request merged since the anchor, each on its own: its builds up to the merge, its own threads
+    for (head, upto) in merged_since_anchor(build, anchor).await? {
+        if config == 0 {
+            config = carry_config(build, &[head], upto).await?;
+        }
+    }
     // A rejection on any of them blocks the carry
     let rejecting = branches.clone();
     let rows = db::query!(
@@ -149,16 +153,18 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     Ok(carried)
 }
 
-/// The pull requests merged into the build's branch since its anchor, by their head branches: merges at commits in the
-/// build's history nearer than its anchor's (all of it with no anchor). Their visualci.yml approvals carry to the
+/// The pull requests merged into the build's branch since its anchor (`anchor`, the build it's compared with: not yet
+/// `build.base_build_id`, which the conclusion writes after this), by their head branches, each with its newest build
+/// made before it merged (a branch name used again after the merge counts nothing later): merges at commits in the
+/// build's history nearer than the anchor's (all of it with no anchor). Their visualci.yml approvals carry to the
 /// build's item, as the branch's own do. A build's settings are compared with its anchor's, never through baselines, so
 /// a merge commit whose first parent has an approved build of the suite compares the pull request's settings with
 /// those from before it: DocSpring's pdf and jest suites asked for #1506's approved visualci.yml again on every main
 /// build after it merged, while browser, whose build at the first parent waited for review, anchored on the pull
 /// request's own build and didn't (9 Dec 2026).
-async fn merged_since_anchor(build: &Build) -> laravel::Result<Vec<String>> {
+async fn merged_since_anchor(build: &Build, anchor: Option<i64>) -> laravel::Result<Vec<(String, i64)>> {
     let history = super::baselines::ancestry(build);
-    let anchor = match build.base_build_id {
+    let anchor = match anchor {
         Some(id) => Build::find(id).await?,
         None => None,
     };
@@ -169,28 +175,33 @@ async fn merged_since_anchor(build: &Build) -> laravel::Result<Vec<String>> {
     }
     let (project_id, branch) = (build.project_id, build.branch.as_str());
     let rows = db::query!(
-        "SELECT DISTINCT head_branch FROM merges WHERE project_id = {project_id} AND base_branch = {branch} \
-           AND merge_commit IN ({...nearer}) AND head_branch <> {branch}"
+        "SELECT m.head_branch, MAX(b.id) AS upto FROM merges m \
+         JOIN builds b ON b.project_id = m.project_id AND b.branch = m.head_branch AND b.created_at <= m.created_at \
+         WHERE m.project_id = {project_id} AND m.base_branch = {branch} AND m.merge_commit IN ({...nearer}) \
+           AND m.head_branch <> {branch} \
+         GROUP BY m.head_branch ORDER BY upto DESC"
     )
     .select()
     .await?;
-    rows.iter().map(|r| r.try_get::<String>("head_branch")).collect()
+    rows.iter().map(|r| Ok((r.try_get::<String>("head_branch")?, r.try_get::<i64>("upto")?))).collect()
 }
 
 /// Carry an earlier approval of the build's "visualci.yml" item: one on the same branch, environment and suite, of the
 /// same settings against the same base settings (the reviewer saw this very diff), made by a review that names it.
 /// Only while every build of the branch since kept exactly those settings, unrejected (one that changed them, or went
 /// back to settings no looser than its base and so had no item, means returning to them is reviewed again), nobody
-/// rejected them on the branch since (a rejected item updated after the approval, a retry's recreated one included), no comment thread on visualci.yml is open, and the approver still may. The item
-/// keeps the review it carried (`meta.carried_review_id`), for the check. Returns 1 when it carried.
-async fn carry_config(build: &Build, branches: &[String]) -> laravel::Result<usize> {
+/// rejected them on the branch since (a rejected item updated after the approval, a retry's recreated one included), nor
+/// on the build's own branch when the approval is a merged pull request's, no comment thread on visualci.yml is open on
+/// `branches`, and the approver still may. Only builds up to `upto` count (a merged pull request's, up to its merge).
+/// The item keeps the review it carried (`meta.carried_review_id`), for the check. Returns 1 when it carried.
+async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel::Result<usize> {
     let (id, branches) = (build.id, branches.to_vec());
     let found = db::query!(
         "SELECT s.id, r.user_id, r.id AS review_id FROM snapshots s \
          JOIN snapshot_pages p ON p.snapshot_id = s.id AND p.position = 0 \
          JOIN builds b ON b.id = s.build_id \
          JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch IN ({...branches}) \
-           AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
+           AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id AND b2.id <= {upto} \
          JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = 'visualci' \
            AND s2.review = 'approved' AND s2.source_fingerprint = s.source_fingerprint \
          JOIN snapshot_pages p2 ON p2.snapshot_id = s2.id AND p2.position = 0 \
@@ -200,9 +211,9 @@ async fn carry_config(build: &Build, branches: &[String]) -> laravel::Result<usi
            AND NOT EXISTS ( \
              SELECT 1 FROM builds b3 LEFT JOIN snapshots s3 ON s3.build_id = b3.id AND s3.name = s.name \
                AND s3.platform = 'visualci' AND s3.source_fingerprint = s.source_fingerprint \
-             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b2.branch \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch IN (b2.branch, b.branch) \
                AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
-               AND ((b3.id > b2.id AND b3.id < b.id AND b3.state = 'completed' \
+               AND ((b3.branch = b2.branch AND b3.id > b2.id AND b3.id < b.id AND b3.id <= {upto} AND b3.state = 'completed' \
                      AND (s3.id IS NULL OR s3.review IS NOT DISTINCT FROM 'rejected')) \
                  OR (s3.review = 'rejected' AND s3.updated_at > r.created_at))) \
          ORDER BY b2.id DESC, r.id DESC LIMIT 1"
