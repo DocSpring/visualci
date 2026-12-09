@@ -19,6 +19,7 @@ mod oauth_client;
 mod abuse;
 mod allowance_period;
 mod api_builds;
+mod app_head;
 mod app_shell;
 mod approvers;
 mod assets;

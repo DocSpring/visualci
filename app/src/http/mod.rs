@@ -1,6 +1,7 @@
 //! HTTP handlers.
 
 pub mod api;
+pub mod app_head;
 pub mod app_shell;
 pub mod assets;
 pub mod gallery;
