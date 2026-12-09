@@ -246,8 +246,8 @@ await journey('mcp-client-connects-with-oauth', async ({ page, shot }) => {
       },
     })
 
-    // An app VisualCI knows (Claude Code, by its client metadata URL): its name first, where its details come from
-    // behind the (?). Only the page: nothing is approved.
+    // An app VisualCI knows (Claude Code, by its client metadata URL, stored by run.sh so nothing is fetched from
+    // claude.ai): its name first, where its details come from behind the (?). Only the page: nothing is approved.
     const known = new URL(server.authorization_endpoint)
     for (const [k, v] of Object.entries({
       response_type: 'code',
