@@ -196,6 +196,7 @@ mod tools_config;
 mod tools_reviews;
 mod tools_snapshots;
 mod tools_uploads;
+mod tools_whoami;
 
 impl VisualCi {
     #[must_use]
@@ -205,7 +206,8 @@ impl VisualCi {
             + Self::snapshots_tools()
             + Self::reviews_tools()
             + Self::uploads_tools()
-            + Self::config_tools();
+            + Self::config_tools()
+            + Self::whoami_tools();
         schema::normalize_router(&mut tool_router);
         Self { tool_router }
     }

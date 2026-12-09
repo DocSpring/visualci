@@ -17,6 +17,7 @@ mod check_config;
 mod credits;
 mod organizations;
 mod settings;
+mod whoami;
 
 struct Fixture {
     org: String,
