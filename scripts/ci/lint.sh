@@ -10,6 +10,12 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 
 check clippy cargo clippy --locked --workspace --all-targets -- -D warnings
 check clippy-snapshot-diff cargo clippy --locked -p snapshot-diff --no-default-features --all-targets -- -D warnings
+# cargo-shear at mise.toml's version: CI's mise installs it; a build host without it (agents-build-6 had no mise,
+# 9 Dec 2026) gets it with cargo install, once.
+if ! command -v cargo-shear >/dev/null; then
+  shear=$(sed -n 's/^"github:Boshen\/cargo-shear" = "\(.*\)"$/\1/p' mise.toml)
+  cargo install --locked --quiet cargo-shear --version "$shear" || exit 1
+fi
 check cargo-shear cargo shear
 check cargo-shear-gallery bash -c 'cd clients/gallery/rust && cargo shear'
 check cargo-shear-loco bash -c 'cd clients/gallery/rust/examples/loco && cargo shear'
