@@ -127,6 +127,8 @@ pub fn check(config: &laravel::config::Config, production: bool) -> laravel::Res
 pub async fn security_headers(request: Request, next: Next) -> Response {
     let gallery = request.path().starts_with("/g/");
     let assets = request.path().starts_with("/assets/");
+    // The service worker: checked on every navigation, so a fix or its kill switch reaches browsers at once
+    let worker = request.path() == "/sw.js";
     let mut response = next.run(request).await;
     let h = response.headers_mut();
     h.remove("x-powered-by");
@@ -147,6 +149,8 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
         // A miss during a rollout must not outlive it: Cloudflare caches a 404 on a .js or .css for minutes when the
         // origin doesn't say otherwise
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    } else if worker {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     } else if html {
         h.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-cache"));
     } else if assets {
