@@ -55,6 +55,12 @@ async fn stored_regions_are_shown_by_the_size_change_rule(_app: Application) -> 
         .await?;
         let invoice = shown(&store, "invoice_typical.pdf").await?;
         assert!(!invoice.is_empty() && invoice.iter().all(Vec::is_empty), "{invoice:?}");
+        // The build's summary line (MCP get_build, the GitHub check) counts them as shown: no "(5 regions)".
+        let snapshot = Snapshot::query().filter(Snapshot::name.eq("invoice_typical.pdf")).get().await?;
+        let changed = snapshot.iter().find(|s| s.state == "changed").expect("the resized invoice");
+        let build = app::models::Build::find_or_fail(changed.build_id).await?;
+        let line = app::domain::summary::summary_line(&build).await?.unwrap_or_default();
+        assert!(line.contains("invoice_typical.pdf") && !line.contains("region"), "{line}");
 
         // The web app's phone dashboard grew from 420 to 520 px, stored with the strip merged into a box above it:
         // the strip's own box, then the change cut where the strip starts.
