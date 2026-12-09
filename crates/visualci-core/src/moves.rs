@@ -40,27 +40,34 @@ pub(crate) struct RowPrint {
     drawn: Option<(u32, u32)>,
 }
 
-/// A row's print from its RGBA bytes.
+/// A row's print from its RGBA bytes: a word-at-a-time hash (FxHash's multiply and rotate), since every row of both
+/// images is printed and a cryptographic hash would cost more than the diff.
 pub(crate) fn print_row(row: &[u8], exact: bool) -> RowPrint {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    let first = row.get(..4).unwrap_or_default();
-    let mut drawn: Option<(u32, u32)> = None;
-    for (x, px) in row.as_chunks::<4>().0.iter().enumerate() {
-        if exact {
-            px.hash(&mut h);
-        } else {
-            // Luminance (in thousandths), blended on white as the diff does, then 16 levels
-            let [r, g, b, a] = px.map(u32::from);
-            let y = 299 * r + 587 * g + 114 * b;
-            ((255 - (255_000 - y) * a / 255 / 1000) >> 4).hash(&mut h);
-        }
-        if px.as_slice() != first {
-            let x = u32::try_from(x).unwrap_or(u32::MAX);
-            drawn = Some(drawn.map_or((x, x), |(l, _)| (l, x)));
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let mix = |h: u64, v: u64| (h.rotate_left(5) ^ v).wrapping_mul(K);
+    let (pixels, _) = row.as_chunks::<4>();
+    let first = pixels.first().copied().unwrap_or_default();
+    let mut h = 0u64;
+    if exact {
+        let (words, rest) = row.as_chunks::<8>();
+        h = words.iter().fold(h, |h, w| mix(h, u64::from_le_bytes(*w)));
+        h = rest.iter().fold(h, |h, &b| mix(h, u64::from(b)));
+    } else {
+        // Luminance (in thousandths), blended on white as the diff does, in 16 levels: 16 pixels a word
+        for chunk in pixels.chunks(16) {
+            let word = chunk.iter().fold(0u64, |w, px| {
+                let [r, g, b, a] = px.map(u64::from);
+                let y = 299 * r + 587 * g + 114 * b;
+                (w << 4) | ((255 - (255_000 - y) * a / 255 / 1000) >> 4)
+            });
+            h = mix(h, word);
         }
     }
-    RowPrint { hash: h.finish(), drawn }
+    let drawn = pixels.iter().position(|p| *p != first).map(|l| {
+        let r = pixels.iter().rposition(|p| *p != first).unwrap_or(l);
+        (u32::try_from(l).unwrap_or(u32::MAX), u32::try_from(r).unwrap_or(u32::MAX))
+    });
+    RowPrint { hash: mix(h, row.len() as u64), drawn }
 }
 
 /// Every row's print, read a row at a time.
