@@ -31,11 +31,11 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
  * state)]. */
 export function pages() {
-  const snapshot = (project, number, name) => async (api) => {
-    const data = await api(`/api/ui/orgs/acme/projects/${project}/builds/${number}`)
+  const snapshot = (project, number, name, org = 'acme') => async (api) => {
+    const data = await api(`/api/ui/orgs/${org}/projects/${project}/builds/${number}`)
     const row = data.snapshots.find((s) => s.name === name)
     if (!row) throw new Error(`no snapshot ${name} in ${project} build ${number}`)
-    return `/acme/${project}/builds/${number}/snapshots/${row.id}`
+    return `/${org}/${project}/builds/${number}/snapshots/${row.id}`
   }
   /** A snapshot in the newest build of a branch, for a build the seed adds after the numbered ones. */
   const onBranch = (project, branch, name) => async (api) => {
@@ -88,6 +88,10 @@ export function pages() {
     ['app/snapshot/size-changed', snapshot('invoices', 2, 'invoice_typical.pdf'), true, ALL],
     // A PDF with no pages, whose base had one: "No pages", a change, never a failure
     ['app/snapshot/no-pages', snapshot('invoices', 2, 'credit_note.pdf'), true, ALL],
+    // A derived picture (visualci.yml `derived`): where it draws each of its screens, outlined with the screen's name.
+    // Added: always. Changed: with the Boxes highlight, over the diff's own boxes.
+    ['app/snapshot/derived-added', snapshot('blog', 3, 'site/pricing', 'side-project'), true, ALL],
+    ['app/snapshot/derived-changed', snapshot('blog', 3, 'site/landing', 'side-project'), true, ALL],
     // An ignored page in a later build: who ignored it, when, and Remove beside it (#563)
     ['app/snapshot/ignored', onBranch('web', 'receipt-totals', 'receipt.pdf'), true, ALL],
     // The toast after a page action, with Undo: the window only. The action's request is answered in the browser, so

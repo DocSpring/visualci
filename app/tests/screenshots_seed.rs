@@ -45,6 +45,16 @@ async fn seeded() -> laravel::Result<()> {
     let builds = Build::query().order_by(Build::id.asc()).get().await?;
     assert!(builds.len() >= 7, "{} builds", builds.len());
     assert!(builds.iter().all(|b| b.state == "completed"), "every build concluded");
+    // The blog's pull request #12: its landing page changed where it shows the dashboard (waiting on it), and its new
+    // pricing page is added; both draw their sources (app/snapshot/derived-changed, -added).
+    let derived: Option<String> = db::query!(
+        "SELECT string_agg(s.name || ' ' || s.state || ' ' || jsonb_exists(s.meta, 'derived_rects'), ',' \
+           ORDER BY s.name) FROM snapshots s JOIN builds b ON b.id = s.build_id \
+         WHERE b.pr_number = 12 AND s.name LIKE 'site/%'"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(derived.as_deref(), Some("site/landing changed true,site/pricing added true"));
     // The invoices' second build has a PDF that was never uploaded.
     let failed =
         Snapshot::query().filter(Snapshot::name.eq("invoice_long.pdf")).first().await?.expect("the missing pdf");

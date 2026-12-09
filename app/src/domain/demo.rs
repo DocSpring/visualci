@@ -11,6 +11,7 @@ use laravel::db;
 use laravel::model::create;
 
 mod content;
+mod derived;
 mod newcomer;
 mod page_exceptions;
 mod queue;
@@ -208,6 +209,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
         ],
     ))
     .await?;
+    Box::pin(seeder.derived_builds(&blog, ada.id)).await?;
     fix_ids_and_times().await
 }
 
