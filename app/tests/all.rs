@@ -97,6 +97,7 @@ mod shown_regions;
 mod sign_in;
 mod staff;
 mod staff_commands;
+mod status_waits;
 mod storage;
 mod storage_blobs;
 mod summaries;
