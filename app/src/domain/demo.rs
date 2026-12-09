@@ -106,6 +106,11 @@ pub const SCREENSHOTS_EMAIL: &str = "ada@example.com";
 /// id the pages show (UUIDs, token prefixes) and every timestamp is fixed, so the same code gives the same pixels on
 /// every run.
 ///
+/// A new seeded state adds only its own shots: put it in a project of its own, or where no count or list another shot
+/// shows takes it in. One more build of acme/web changes the builds counts and lists, the landing page among them
+/// (#676's one build changed 100 other shots, 9 Dec 2026). Find its page by branch (`buildOnBranch` in
+/// `scripts/screenshots/pages.mjs`), not by number.
+///
 /// # Errors
 /// When the database isn't empty, or on a database or storage error.
 pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> laravel::Result<()> {
