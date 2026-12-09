@@ -11,16 +11,19 @@ Ask the person to open https://app.visualci.com/github/install. It signs them in
 their account), installs the VisualCI GitHub App on the account or organization that owns this repository (installing
 on an organization takes one of its owners), and lets them pick the repositories to test. Each one they pick becomes a
 project, linked to its repository, so its pull requests get a `VisualCI` check. This is the only time you ask for the
-App. Not on GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create
+App. Already installed it on that account? Ask them instead to sign in at https://app.visualci.com and pick this
+repository under **Add repositories** (GitHub's install page would ask for their GitHub password). Not on GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create
 the project in step 3.
 
 ## 2. Connect to VisualCI
 
 - **MCP:** if you don't have VisualCI's tools (`whoami`, `get_build`), add the server `https://mcp.visualci.com/mcp`
   (Streamable HTTP, OAuth). In Claude Code: `claude plugin marketplace add DocSpring/visualci` and
-  `claude plugin install visualci@visualci` (the MCP server and the skills), then ask the person to run `/mcp` and sign
-  in. Other clients: add the URL as a custom MCP server. A newly added server's tools load only in a new session: ask the
-  person to start one and paste the same prompt there, and stop here. That session carries on from step 3.
+  `claude plugin install visualci@visualci` (the MCP server and the skills). If you now have its `authenticate` tool,
+  call it and ask the person to approve the sign-in in their browser: the tools work in this session. Otherwise ask the
+  person to run `/mcp` and sign in. Other clients: add the URL as a custom MCP server. When a newly added server's tools
+  don't appear until a new session, ask the person to start one and paste the same prompt there, and stop here. That
+  session carries on from step 3.
 - **CLI:** `curl -fsSL https://visualci.com/install.sh | sh`, then `visualci login`: it prints a link and a code for the
   person to approve in their browser, and keeps a token on this machine.
 

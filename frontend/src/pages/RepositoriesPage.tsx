@@ -220,8 +220,9 @@ export function RepositoriesPage() {
       )}
 
       <p className="muted picker-foot">
-        Missing one? <a href={refresh}>Refresh the list from GitHub</a>, or{' '}
-        <a href={o.setup.install_url}>install the App on another account</a>.
+        Missing one? <a href={refresh}>Refresh the list from GitHub</a>. Still not there?{' '}
+        <a href={o.setup.install_url}>Choose the App's repositories on GitHub</a>, or install it on another account
+        there. GitHub may ask for your password first.
       </p>
 
       <div className="picker-bar" aria-live="polite">
