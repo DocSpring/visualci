@@ -18,7 +18,7 @@
   ],
   "packageRules": [
     {
-      "description": "The rust image is bumped by hand with the Rust toolchain (rust-toolchain.toml, the rust FROMs, .github/mirror.txt's rust line and ci.yml's rust container, which scripts/ci/base_images.sh checks agree).",
+      "description": "The rust image is bumped by hand with the Rust toolchain (rust-toolchain.toml, the rust FROMs, .github/mirror.txt's rust line and the workflows' rust container images, which scripts/ci/base_images.sh checks agree).",
       "matchManagers": [
         "dockerfile"
       ],
