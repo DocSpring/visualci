@@ -157,7 +157,7 @@ DEPENDENCIES
   minitest
   railties (~> 8.1)
   sprockets-rails (~> 3.5)
-  visualci-gallery (~> 0.10.0)!
+  visualci-gallery (~> 0.10.1)!
 
 BUNDLED WITH
    2.6.9

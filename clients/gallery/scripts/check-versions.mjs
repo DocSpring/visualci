@@ -32,6 +32,19 @@ for (const path of ["rust/Cargo.lock", "rust/examples/loco/Cargo.lock"]) {
   const found = read(path).match(/name = "visualci-gallery"\nversion = "([^"]+)"/)?.[1];
   if (found !== want) problems.push(`${path} has visualci-gallery ${found}, not ${want}`);
 }
+// A Ruby example's lockfile names the path gem's version and the Gemfile's requirement for it; Bundler's frozen
+// install (CI) refuses a lockfile whose either one is out of step with the gem.
+for (const path of [
+  "ruby/examples/rack/Gemfile.lock",
+  "ruby/examples/rails/Gemfile.lock",
+  "ruby/examples/rails/Gemfile.sprockets.lock",
+]) {
+  const lock = read(path);
+  const gem = lock.match(/^    visualci-gallery \(([^)]+)\)$/m)?.[1];
+  const req = lock.match(/^  visualci-gallery \(~> ([^)]+)\)!$/m)?.[1];
+  if (gem !== want) problems.push(`${path} has visualci-gallery ${gem}, not ${want}`);
+  if (req !== want) problems.push(`${path} requires visualci-gallery ~> ${req}, not ~> ${want}`);
+}
 
 if (problems.length) {
   console.error(`The gallery's packages must all be ${want}:\n${problems.map((p) => `- ${p}`).join("\n")}`);
