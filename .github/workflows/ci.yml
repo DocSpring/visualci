@@ -641,7 +641,8 @@ jobs:
           # free-port.sh asks whether a leftover Caddy's run has finished before it removes it
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: postgres://loco:loco@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_journeys
-      # The screenshots go up even when a journey failed: its last one shows where it stopped.
+      # The screenshots go up even when a journey failed. A failed journey goes up as a failed snapshot with its error
+      # (journey name and page), which fails the build; the page it stopped on is in the artifact (failed/).
       - if: ${{ !cancelled() }}
         uses: ./clients/github-action
         with:
@@ -649,7 +650,7 @@ jobs:
           cli: target/debug/visualci
           name: journeys
           upload: |
-            tmp/journeys/screenshots --prefix journeys/ --platform chrome-linux
+            --manifest tmp/journeys/manifest.jsonl
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -829,6 +830,9 @@ jobs:
           pnpm dlx knip@6.49.0 --no-progress
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      # The screenshot scripts' own tests (node --test: the journeys' report, journey-report.test.mjs)
+      - run: node --test
+        working-directory: scripts/screenshots
       # Their unused exports only go down (scripts/ci/unused_exports.txt).
       - run: scripts/ci/check_unused_exports.py frontend scripts/screenshots
         env:

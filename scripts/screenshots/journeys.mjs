@@ -9,6 +9,7 @@ import { bothWidths, connectWithOAuth, json, result, rpc, shootKnownConsent, too
 import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { paint, steadyHeight } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
+import { attempt, retryDropped } from './journey-report.mjs'
 import { standInFor } from './sample-gallery.mjs'
 import { restick, unstick } from './unstick.mjs'
 
@@ -75,13 +76,15 @@ async function journey(name, steps) {
     if (fullPage) await restick(page)
   }
   try {
-    await steps({ page, context, shot })
-    console.log(`ok   ${name}`)
-  } catch (error) {
-    failures.push(name)
-    console.log(`FAIL ${name}: ${error.message.split('\n')[0]}`)
-    console.log(`     at ${page.url()}`)
-    if (!taken.has('failed')) await shot('failed').catch(() => {})
+    // A failure goes to VisualCI as a failed snapshot (journey-report.mjs); the page it stopped on, to the artifact
+    const failed = await attempt(name, () => steps({ page, context, shot }), { url: () => page.url(), failuresFile: `${out}/../failures.jsonl` })
+    if (!failed) console.log(`ok   ${name}`)
+    else {
+      failures.push(name)
+      console.log(`FAIL ${failed.error}`)
+      await mkdir(`${out}/../failed`, { recursive: true })
+      await page.screenshot({ path: `${out}/../failed/${name}.png`, fullPage: true }).catch(() => {})
+    }
   } finally {
     await context.close()
   }
@@ -188,11 +191,13 @@ await journey('mcp-on-its-own-host', async ({ page }) => {
     params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'journeys', version: '1' } },
   }
   const post = (url) =>
-    page.request.post(url, {
-      data: initialize,
-      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
-      failOnStatusCode: false,
-    })
+    retryDropped(`POST ${url}`, () =>
+      page.request.post(url, {
+        data: initialize,
+        headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+        failOnStatusCode: false,
+      }),
+    )
   const mcp = await post(`${MCP}/mcp`)
   expect([200, 401].includes(mcp.status()), `initialize on the MCP host answered ${mcp.status()}: ${(await mcp.text()).slice(0, 200)}`)
   if (mcp.status() === 401) {
