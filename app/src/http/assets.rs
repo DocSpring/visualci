@@ -10,9 +10,14 @@ use std::time::Duration;
 
 use crate::storage::BlobStore;
 
-/// How long a booting pod spends copying its assets before it starts without the rest: the copy must never keep a pod
-/// from serving.
-pub const PUBLISH_WITHIN: Duration = Duration::from_secs(20);
+/// How long a booting pod spends copying its assets before it starts serving without the rest. The pod doesn't listen
+/// until the copy is done, so a page it serves never names an asset the store lacks (an older pod asked for it would
+/// 404, the bug this module fixes); past this, it serves anyway, as an error. With one listing and [`AT_ONCE`] writes,
+/// a new release's 15 to 25 files take a listing and three or four rounds of writes (one at a time, about 25 took over
+/// 20 s on a new pod on 9 Dec 2026).
+pub const PUBLISH_WITHIN: Duration = Duration::from_secs(60);
+/// Files written at once.
+const AT_ONCE: usize = 8;
 
 /// Requests for an asset that neither this pod nor the store had, since this process started.
 static MISSING: AtomicU64 = AtomicU64::new(0);
@@ -75,41 +80,98 @@ pub fn content_type(name: &str) -> &'static str {
     }
 }
 
-/// Copy the files in `dir` into the store, skipping any already there with the same size. Returns how many it wrote.
+/// Copy the files in `dir` into the store: one listing of what's there, then the files it lacks (or has at another
+/// size), [`AT_ONCE`] at a time. Names are content-hashed, so a name there at the same size is the same file. Returns
+/// how many it wrote.
 ///
 /// # Errors
 /// When the folder can't be read, or the store can't be reached or refuses.
 pub async fn publish_from(store: &BlobStore, dir: &std::path::Path) -> laravel::Result<usize> {
+    use futures_util::{StreamExt, TryStreamExt};
+    let stored = store.sizes_under("assets/").await?;
     let mut entries =
         tokio::fs::read_dir(dir).await.map_err(|e| laravel::Error::msg(format!("{}: {e}", dir.display())))?;
-    let mut wrote = 0;
+    let mut missing = Vec::new();
     while let Some(entry) = entries.next_entry().await.map_err(|e| laravel::Error::msg(e.to_string()))? {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(key) = key(&name) else { continue };
         let meta = entry.metadata().await.map_err(|e| laravel::Error::msg(e.to_string()))?;
-        if !meta.is_file() || store.object_size(&key).await? == Some(meta.len()) {
-            continue;
+        if meta.is_file() && stored.get(&key) != Some(&meta.len()) {
+            missing.push((name, key, entry.path()));
         }
-        let bytes = tokio::fs::read(entry.path()).await.map_err(|e| laravel::Error::msg(e.to_string()))?;
-        store.put_object(&key, bytes.into(), content_type(&name)).await?;
-        wrote += 1;
     }
+    let wrote = missing.len();
+    futures_util::stream::iter(missing)
+        .map(|(name, key, path)| async move {
+            let bytes = tokio::fs::read(&path).await.map_err(|e| laravel::Error::msg(e.to_string()))?;
+            store.put_object(&key, bytes.into(), content_type(&name)).await
+        })
+        .buffer_unordered(AT_ONCE)
+        .try_collect::<Vec<()>>()
+        .await?;
     Ok(wrote)
 }
 
-/// A booting web pod's copy of `public/assets` into the store, within [`PUBLISH_WITHIN`]. A failure is logged as an
-/// error (Sentry) and the pod starts anyway: it serves its own build's assets either way.
+/// A booting web pod's copy of `public/assets` into the store, before it listens, within [`PUBLISH_WITHIN`]; then a
+/// check that the assets its pages name (`index.html`'s) are in the store. A failure is logged as an error (Sentry) and
+/// the pod starts anyway: it serves its own build's assets either way.
 pub async fn publish() {
     let dir = laravel::config().app.public_path("assets");
     if !dir.is_dir() {
         return;
     }
-    let copied = async { publish_from(&BlobStore::current().await?, &dir).await };
+    let started = std::time::Instant::now();
+    let copied = async {
+        let store = BlobStore::current().await?;
+        let wrote = publish_from(&store, &dir).await?;
+        let index = laravel::config().app.public_path("index.html");
+        let html = tokio::fs::read_to_string(&index).await.unwrap_or_default();
+        let missing = missing_from_store(&store, &html).await?;
+        Ok::<_, laravel::Error>((wrote, missing))
+    };
     match tokio::time::timeout(PUBLISH_WITHIN, copied).await {
-        Ok(Ok(wrote)) => tracing::info!(wrote, "copied this build's assets to the store"),
+        Ok(Ok((wrote, missing))) if missing.is_empty() => {
+            tracing::info!(wrote, seconds = started.elapsed().as_secs_f64(), "copied this build's assets to the store");
+        }
+        Ok(Ok((_, missing))) => {
+            tracing::error!(?missing, "the assets this build's pages name aren't all in the store after copying them");
+        }
         Ok(Err(e)) => tracing::error!(error = %e, "couldn't copy this build's assets to the store; serving without"),
         Err(_) => tracing::error!(within = ?PUBLISH_WITHIN, "copying this build's assets to the store took too long"),
     }
+}
+
+/// The assets a page names (`/assets/<name>` in its HTML: the entry's scripts, stylesheets and preloads).
+#[must_use]
+pub fn named_in(html: &str) -> Vec<String> {
+    let mut names: Vec<String> = html
+        .split("/assets/")
+        .skip(1)
+        .filter_map(|rest| {
+            let name: String =
+                rest.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
+            key(&name).map(|_| name)
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Of the assets `html` names, those the store doesn't have.
+///
+/// # Errors
+/// When the store can't be reached or refuses.
+pub async fn missing_from_store(store: &BlobStore, html: &str) -> laravel::Result<Vec<String>> {
+    let mut missing = Vec::new();
+    for name in named_in(html) {
+        if let Some(key) = key(&name)
+            && store.object_size(&key).await?.is_none()
+        {
+            missing.push(name);
+        }
+    }
+    Ok(missing)
 }
 
 /// An asset this pod doesn't have (`/assets/<name>`), from the store: another build's file, during a rollout. Not
