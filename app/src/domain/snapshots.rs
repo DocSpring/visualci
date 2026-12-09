@@ -170,6 +170,21 @@ pub struct Registered {
     pub needs_upload: bool,
 }
 
+/// Which files of these registrations, ones the client would be asked to upload, the store has already
+/// ([`super::blobs::arrived`]).
+///
+/// # Errors
+/// On a database error.
+pub async fn arrived(
+    store: &crate::storage::BlobStore,
+    registered: &[Registered],
+    params: &[SnapshotParams],
+) -> laravel::Result<HashSet<String>> {
+    let wanted: Vec<String> =
+        registered.iter().zip(params).filter(|(r, _)| r.needs_upload).map(|(_, p)| p.sha256.clone()).collect();
+    super::blobs::arrived(store, &wanted).await
+}
+
 /// The usable renders (done, queued or rendering) among these (source fingerprint, renderer) pairs of a project, in
 /// one query, each noted as reused.
 ///

@@ -225,10 +225,13 @@ pub async fn add_snapshots(
             let registered = crate::domain::snapshots::register_all(&build, &settings, &version, &params.snapshots)
                 .await?
                 .map_err(ApiError::conflict)?;
+            let arrived = crate::domain::snapshots::arrived(&store, &registered, &params.snapshots).await?;
             let mut snapshots = Vec::with_capacity(registered.len());
             for (r, p) in registered.into_iter().zip(&params.snapshots) {
                 snapshots.push(SnapshotUpload {
-                    upload_url: if r.needs_upload { Some(store.upload_url(&p.sha256)?) } else { None },
+                    upload_url: (r.needs_upload && !arrived.contains(&p.sha256))
+                        .then(|| store.upload_url(&p.sha256))
+                        .transpose()?,
                     name: r.name,
                     platform: r.platform,
                     content_type: p.content_type.clone(),

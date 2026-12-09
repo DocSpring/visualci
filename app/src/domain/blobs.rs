@@ -162,6 +162,42 @@ pub async fn confirm_uploads(store: &BlobStore, hashes: &[String]) -> laravel::R
     Ok(missing)
 }
 
+/// The longest a registration waits on the store in [`arrived`], and the most bytes it reads there.
+const ARRIVED_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+const ARRIVED_MAX_BYTES: i64 = 64 * 1024 * 1024;
+
+/// Which of these files, registered by an earlier request (another run, shard or build) and not yet confirmed, the
+/// store has already: they're confirmed now, so a client isn't asked for a file another sent seconds before. A file is
+/// otherwise confirmed only when a build naming it is processed, and a run started just after another re-uploaded 97
+/// of its 100 files (sc-11751). Files registered in the last second (this request's new ones) aren't asked about, so a
+/// first upload is no slower, and past [`ARRIVED_MAX_BYTES`] or [`ARRIVED_BUDGET`] the rest are asked for as before.
+///
+/// # Errors
+/// On a database error.
+pub async fn arrived(store: &BlobStore, hashes: &[String]) -> laravel::Result<std::collections::HashSet<String>> {
+    let (mut candidates, mut bytes) = (Vec::new(), 0);
+    for chunk in hashes.chunks(10_000) {
+        let rows = db::query!(
+            "SELECT sha256, size FROM blobs WHERE sha256 IN ({...chunk}) AND uploaded_at IS NULL AND NOT deleting \
+               AND created_at < now() - interval '1 second' ORDER BY size"
+        )
+        .select()
+        .await?;
+        for r in rows {
+            bytes += r.try_get::<i64>("size")?;
+            if bytes > ARRIVED_MAX_BYTES {
+                break;
+            }
+            candidates.push(r.try_get::<String>("sha256")?);
+        }
+    }
+    let Ok(missing) = tokio::time::timeout(ARRIVED_BUDGET, confirm_uploads(store, &candidates)).await else {
+        return Ok(std::collections::HashSet::new());
+    };
+    let missing: std::collections::HashSet<String> = missing?.into_iter().collect();
+    Ok(candidates.into_iter().filter(|sha| !missing.contains(sha)).collect())
+}
+
 /// Store bytes the server produced itself (diff overlays) and record them.
 ///
 /// # Errors
