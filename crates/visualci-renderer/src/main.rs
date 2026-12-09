@@ -876,15 +876,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_report_is_sent_again_after_a_connection_error() {
-        // Nothing listens on the port at first: the report waits and tries again once the server is up.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        drop(listener);
-        let url = format!("http://{addr}");
+        // The first connection is dropped before any reply: the report tries again, on a new connection. The listener
+        // stays bound throughout: a test that dropped it and bound the port again could find another test holding it
+        // (run 48189944679, "Address already in use").
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
         let api = api(&url);
         let up = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(1500)).await;
-            let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+            let (first, _) = listener.accept().await.unwrap();
+            drop(first);
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut buf = vec![0u8; 65536];
             let _ = socket.read(&mut buf).await;
