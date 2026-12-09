@@ -148,14 +148,28 @@ async function openHint(page, label) {
 }
 
 /** Click the page action button so named and wait for its toast. Its request is answered here, never sent, so the seed
- * stays as it was for the shots after it; the toast stays open (`data-hold-toasts`) however long the shot takes. */
+ * stays as it was for the shots after it and for the pages other workers are taking at the same time; the toast stays
+ * open (`data-hold-toasts`) however long the shot takes. Any other POST from the page fails the shot: it would change
+ * the seed under them. */
 async function takeAction(page, name) {
-  await page.route(/\/pages\/\d+\/(variant|ignore)$/, (route) =>
-    route.request().method() === 'POST' ? route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }) : route.continue(),
-  )
+  let answered = 0
+  let sent = null
+  await page.route('**/*', (route) => {
+    const request = route.request()
+    // The context's own routes (the gallery's images) still answer the rest
+    if (request.method() !== 'POST') return route.fallback()
+    if (!/\/pages\/\d+\/(variant|ignore)$/.test(new URL(request.url()).pathname)) {
+      sent ??= request.url()
+      return route.abort()
+    }
+    answered++
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+  })
   await page.evaluate(() => document.documentElement.setAttribute('data-hold-toasts', ''))
   await page.getByRole('button', { name, exact: true }).first().click()
   await page.locator('.toast').waitFor()
+  if (sent) throw new Error(`"${name}" sent ${sent}, which capture.mjs doesn't answer`)
+  if (!answered) throw new Error(`"${name}" showed its toast without the request capture.mjs answers`)
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
 
@@ -170,9 +184,13 @@ async function main() {
   const failures = []
   // The /screenshots/ page's gallery markup, drawn once from the stand-in screens (sample-gallery.mjs).
   let own = null
-  async function context(variant, signedIn, scale = 1) {
+  // One context per variant, sign-in and scale, made once: workers asking for the same one at once share its promise.
+  function context(variant, signedIn, scale = 1) {
     const key = `${variant}/${signedIn}/${scale}`
-    if (contexts.has(key)) return contexts.get(key)
+    if (!contexts.has(key)) contexts.set(key, newContext(variant, signedIn, scale))
+    return contexts.get(key)
+  }
+  async function newContext(variant, signedIn, scale) {
     const [width, theme] = variant.split('-')
     const ctx = await browser.newContext({
       baseURL: opts.baseUrl,
@@ -233,58 +251,75 @@ async function main() {
       }
       globalThis.Date = FixedDate
     }, NOW)
+    // Every page in the snapshot view it names, or its default: the view a ?mode= link opens is remembered in the
+    // context's storage, which the pages other workers take at the same time share.
+    await ctx.addInitScript(() => localStorage.removeItem('vci-view-mode'))
     if (signedIn) {
       const res = await ctx.request.post('/auth/dev-login', { data: { email: signInEmail(signedIn) } })
       if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
     }
-    contexts.set(key, ctx)
     return ctx
   }
 
   let count = 0
-  // The app's pages first: the site's figures show this run's screenshots of them (the gallery route above).
-  const rank = (name) => (name.startsWith('app/') ? 0 : 1)
-  const ordered = pages().sort(([a], [b]) => rank(a) - rank(b))
-  for (const [name, target, signedIn, variants, shot = {}] of ordered) {
-    if (opts.only && !name.includes(opts.only)) continue
-    // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
-    // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
-    const scales = name.startsWith('app/') ? [1, 2] : [1]
-    for (const [variant, scale] of variants.flatMap((v) => scales.map((x) => [v, x]))) {
-      const ctx = await context(variant, signedIn, scale)
-      const page = await ctx.newPage()
-      const api = async (path) => {
-        const res = await ctx.request.get(path)
-        if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()}`)
-        return res.json()
-      }
-      if (name === 'checks/screenshots-page' && own === null) own = await ownGallery(opts.out)
-      const path = typeof target === 'function' ? await target(api) : target
-      // A held read is never answered, so the page stays as it is while it loads
-      if (shot.hold) {
-        await page.route(
-          (url) => url.pathname.startsWith('/api/ui/') && (shot.hold === 'all' || url.pathname !== '/api/ui/me'),
-          () => {},
-        )
-      }
-      const response = await page.goto(path, { waitUntil: 'load' })
-      if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
-      if (name === 'changelog') await changelogUntil(page, CHANGELOG_UNTIL)
-      if (shot.hold) await held(page, shot.hold)
-      else await settle(page)
-      if (shot.hold) await paint(page)
-      else if (shot.hint) await openHint(page, shot.hint)
-      else if (shot.action) await takeAction(page, shot.action)
-      else {
-        await unstick(page)
-        await paint(page)
-      }
-      const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
-      await mkdir(dirname(file), { recursive: true })
-      await page.screenshot({ path: file, fullPage: !shot.hint && !shot.action, animations: 'disabled', caret: 'hide' })
-      await page.close()
-      count++
+  let ownDrawn = null
+  // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
+  // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
+  const shots = (list) =>
+    list
+      .filter(([name]) => !opts.only || name.includes(opts.only))
+      .flatMap(([name, target, signedIn, variants, shot = {}]) => {
+        const scales = name.startsWith('app/') ? [1, 2] : [1]
+        return variants.flatMap((v) => scales.map((scale) => ({ name, target, signedIn, variant: v, scale, shot })))
+      })
+  // The app's pages first, all of them: the site's figures show this run's screenshots of them (the gallery route
+  // above). Within each group, CAPTURE_WORKERS pages at once, each in its own tab: 3 by default, which takes CI's
+  // capture from about 320 s to 125 s with every screenshot byte for byte the same as one at a time (#567).
+  const workers = Number(process.env.CAPTURE_WORKERS || 3)
+  if (!Number.isInteger(workers) || workers < 1) throw new Error(`CAPTURE_WORKERS=${process.env.CAPTURE_WORKERS}: a whole number from 1`)
+  const all = pages()
+  for (const group of [all.filter(([n]) => n.startsWith('app/')), all.filter(([n]) => !n.startsWith('app/'))]) {
+    const queue = shots(group)
+    await Promise.all(
+      Array.from({ length: workers }, async () => {
+        for (let job = queue.shift(); job; job = queue.shift()) await take(job)
+      }),
+    )
+  }
+  async function take({ name, target, signedIn, variant, scale, shot }) {
+    const ctx = await context(variant, signedIn, scale)
+    const page = await ctx.newPage()
+    const api = async (path) => {
+      const res = await ctx.request.get(path)
+      if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()}`)
+      return res.json()
     }
+    if (name === 'checks/screenshots-page') own = await (ownDrawn ??= ownGallery(opts.out))
+    const path = typeof target === 'function' ? await target(api) : target
+    // A held read is never answered, so the page stays as it is while it loads
+    if (shot.hold) {
+      await page.route(
+        (url) => url.pathname.startsWith('/api/ui/') && (shot.hold === 'all' || url.pathname !== '/api/ui/me'),
+        () => {},
+      )
+    }
+    const response = await page.goto(path, { waitUntil: 'load' })
+    if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
+    if (name === 'changelog') await changelogUntil(page, CHANGELOG_UNTIL)
+    if (shot.hold) await held(page, shot.hold)
+    else await settle(page)
+    if (shot.hold) await paint(page)
+    else if (shot.hint) await openHint(page, shot.hint)
+    else if (shot.action) await takeAction(page, shot.action)
+    else {
+      await unstick(page)
+      await paint(page)
+    }
+    const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
+    await mkdir(dirname(file), { recursive: true })
+    await page.screenshot({ path: file, fullPage: !shot.hint && !shot.action, animations: 'disabled', caret: 'hide' })
+    await page.close()
+    count++
   }
   await browser.close()
   // Only a full run takes every page the site's figures show
