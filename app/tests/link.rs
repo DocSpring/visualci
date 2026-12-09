@@ -489,7 +489,12 @@ async fn a_choice_of_the_gpl_in_rubys_shape_is_open_source(_app: Application) ->
         .iter()
         .map(|n| json!({ "name": n, "type": "file", "size": 40_000 }))
         .collect();
-    let _github = licence_file_github(include_str!("../src/forge/licences/prawn-LICENSE"), false)
+    let noassertion = json!({ "key": "other", "spdx_id": "NOASSERTION" });
+    let mut licence = file(include_str!("../src/forge/licences/prawn-LICENSE"));
+    licence["path"] = json!("LICENSE");
+    licence["license"] = noassertion.clone();
+    let _github = ada_maintains("admin")
+        .with("api.github.com/repositories/42/license", licence)
         .with("api.github.com/repositories/42/contents/GPLv2", file(gpl2))
         .with("api.github.com/repositories/42/contents/GPLv3", file(include_str!("../src/forge/licences/prawn-GPLv3")))
         .with(
@@ -500,7 +505,13 @@ async fn a_choice_of_the_gpl_in_rubys_shape_is_open_source(_app: Application) ->
             "api.github.com/repositories/42/contents/prawn.gemspec",
             file(include_str!("../src/forge/licences/prawn.gemspec")),
         )
-        .with("api.github.com/repositories/42/contents", json!(root));
+        .with("api.github.com/repositories/42/contents", json!(root))
+        // The offer names the project: "You can redistribute Prawn"
+        .with(
+            "api.github.com/repositories/42",
+            json!({ "id": 42, "name": "prawn", "full_name": "acme/web", "private": false, "license": noassertion }),
+        )
+        .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": true, "license": null }));
     let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
     assert!(linked.open_source, "{:?}", linked.open_source_note);
     let note = linked.open_source_note.unwrap_or_default();

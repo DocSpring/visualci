@@ -16,7 +16,7 @@ fn the_licence_the_manifest_names_with_bundled_codes_notices_after_it_counts() {
     assert_eq!(read(THREEDMOL), Some("BSD-3-Clause"));
     let file = LicenceFile { path: "LICENSE".into(), text: THREEDMOL.into() };
     assert_eq!(
-        super::read(&file, PROJECT, "package.json", "BSD-3-Clause"),
+        super::read(&file, PROJECT, "package.json", &["BSD-3-Clause"]),
         Some(("BSD-3-Clause", "LICENSE and package.json".into()))
     );
     // The licence alone, Windows line ends, the repository's name written otherwise.
@@ -98,9 +98,13 @@ fn a_noassertion_repository_whose_manifest_the_file_bears_out_is_open_source() {
     let file = LicenceFile { path: "LICENSE".into(), text: THREEDMOL.into() };
     let repo = serde_json::json!({ "private": false, "visibility": "public", "license": { "spdx_id": "NOASSERTION" } });
     let status = |manifest| Status::of(&repo, file.read_with(&[], Some(PROJECT), manifest).as_ref());
-    let s = status(Some(("package.json", "BSD-3-Clause")));
+    let s = status(Some(("package.json", &["BSD-3-Clause"])));
     assert!(s.open_source, "{s:?}");
     assert_eq!(s.note, "Public, BSD-3-Clause, read from LICENSE and package.json.");
     // Without a manifest naming it, the file alone isn't a licence word for word.
     assert!(!status(None).open_source);
+    // A manifest's choice: each OSI option is tried, not only the first.
+    let s = status(Some(("composer.json", &["GPL-2.0-only", "BSD-3-Clause"])));
+    assert!(s.open_source, "{s:?}");
+    assert!(!status(Some(("composer.json", &["GPL-2.0-only", "MIT"]))).open_source);
 }

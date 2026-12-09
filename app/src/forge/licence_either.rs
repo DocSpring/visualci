@@ -14,23 +14,37 @@
 
 use std::sync::LazyLock;
 
-use super::open_source::LicenceFile;
+use super::open_source::{LicenceFile, TERMS};
 
 /// Markers of struck-out or hidden text: [`super::open_source::detect`]'s.
 const HIDDEN: [&str; 5] = ["~", "<del", "<s>", "<strike", "<!--"];
 
-/// How far into the file the offer may start: Prawn's starts at its 26th word, after a line of copyright.
-const OPENING: usize = 80;
+/// The most words the file may open with before the offer: a title and a copyright line ([`opening`]).
+const OPENING: usize = 24;
+
+/// Words the opening may not have, beyond [`TERMS`]: a reservation or an exception before the offer narrows it.
+const RESERVING: [&str; 7] = ["rights", "reserved", "but", "however", "proprietary", "vendor", "excepted"];
+
+/// Whether the words before the offer only open the file: a title and a copyright line, such as Ruby's own "Ruby is
+/// copyrighted free software by Yukihiro Matsumoto" (Prawn's adds "produced by Gregory Brown along with community
+/// contributions. See git log for authorship information. Licensing terms follow:"). At most [`OPENING`] words once
+/// those last two sentences are set aside, none of them [`TERMS`] or [`RESERVING`]: "All rights reserved except
+/// vendor/foo." before the offer isn't an opening.
+fn opening(before: &str) -> bool {
+    let before = before.replace("see git log for authorship information", " ").replace("licensing terms follow", " ");
+    let words: Vec<&str> = before.split_whitespace().collect();
+    words.len() <= OPENING && !words.iter().any(|w| TERMS.contains(w) || RESERVING.contains(w))
+}
 
 /// The GNU licences (their texts' names for [`super::gnu_notice::same_terms`]) the offer names, in its order: "you can
-/// redistribute <it, or a name of a word or two> and/or modify it under either the terms of the <options> [(see
+/// redistribute <it, or the repository's name `repo`> and/or modify it under either the terms of the <options> [(see
 /// <files>)], or the conditions below", the options "GPLv2", "GPL v3", "GPL version 2" or "GPL" (any version) joined by
-/// "or". `None` when the file has no such offer in its opening, or it names anything but a GPL.
+/// "or". `None` when the offer doesn't open the file ([`opening`]), or it names anything but a GPL.
 #[must_use]
-pub fn grant(text: &str) -> Option<Vec<&'static str>> {
+pub fn grant(text: &str, repo: Option<&str>) -> Option<Vec<&'static str>> {
     static OFFER: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
-            r"you can redistribute (?:it|\w+(?: \w+)?) and or modify it under either the terms of the (?P<options>(?:\w+ ){1,8}?)(?:see (?:\w+ ){1,8}?)?or the conditions below",
+            r"you can redistribute (?P<subject>(?:\w+ ){1,3}?)and or modify it under either the terms of the (?P<options>(?:\w+ ){1,8}?)(?:see (?:\w+ ){1,8}?)?or the conditions below",
         )
         .expect("a valid pattern")
     });
@@ -38,12 +52,16 @@ pub fn grant(text: &str) -> Option<Vec<&'static str>> {
     if HIDDEN.iter().any(|m| lower.contains(m)) {
         return None;
     }
-    let words: Vec<&str> =
-        lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(OPENING + 40).collect();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(120).collect();
     let joined = words.join(" ");
     let found = OFFER.captures(&joined)?;
-    // The offer starts in the opening: one further down may quote a bundled library's.
-    if joined[..found.get(0)?.start()].split(' ').count() > OPENING {
+    if !opening(&joined[..found.get(0)?.start()]) {
+        return None;
+    }
+    // The project itself: "it", or the repository's name (`pdf-core`'s "PDF::Core").
+    let subject = found["subject"].trim();
+    let named = repo.is_some_and(|r| super::open_source::words(r).join(" ") == subject);
+    if subject != "it" && !named {
         return None;
     }
     let mut texts = Vec::new();
@@ -58,12 +76,12 @@ pub fn grant(text: &str) -> Option<Vec<&'static str>> {
     Some(texts)
 }
 
-/// Read a file as its offer ([`grant`]): the first GPL it offers whose terms are in it or `beside` it, and the note's
-/// "read from".
+/// Read repository `repo`'s licence file as its offer ([`grant`]): the first GPL it offers whose terms are in it or
+/// `beside` it, and the note's "read from".
 #[must_use]
-pub fn read(file: &LicenceFile, beside: &[LicenceFile]) -> Option<(&'static str, String)> {
-    grant(&file.text)?.into_iter().find_map(|text_of| {
-        let with = beside.iter().find(|f| super::gnu_notice::same_terms(&f.text, text_of))?;
+pub fn read(file: &LicenceFile, beside: &[LicenceFile], repo: Option<&str>) -> Option<(&'static str, String)> {
+    grant(&file.text, repo)?.into_iter().find_map(|text_of| {
+        let with = std::iter::once(file).chain(beside).find(|f| super::gnu_notice::same_terms(&f.text, text_of))?;
         let id = spdx::license_id(&format!("{text_of}-only"))?.name;
         Some((id, format!("the choice of the GPL in {}, with {id}'s text in {}", file.path, with.path)))
     })

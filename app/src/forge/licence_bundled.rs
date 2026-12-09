@@ -371,11 +371,11 @@ pub fn licence(text: &str, repo: &str, declared: &str) -> Option<&'static str> {
     Some(id.name)
 }
 
-/// Read repository `repo`'s licence file under the licence its manifest names (`manifest` the manifest's file name,
-/// `declared` its licence): the licence, and the note's "read from".
+/// Read repository `repo`'s licence file under a licence its manifest names (`manifest` the manifest's file name,
+/// `declared` its licences, each tried in turn: a choice needs one): the licence, and the note's "read from".
 #[must_use]
-pub fn read(file: &LicenceFile, repo: &str, manifest: &str, declared: &str) -> Option<(&'static str, String)> {
-    let id = licence(&file.text, repo, declared)?;
+pub fn read(file: &LicenceFile, repo: &str, manifest: &str, declared: &[&str]) -> Option<(&'static str, String)> {
+    let id = declared.iter().find_map(|d| licence(&file.text, repo, d))?;
     Some((id, format!("{} and {manifest}", file.path)))
 }
 
