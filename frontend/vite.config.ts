@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { analytics } from './analytics'
+import { setupPreload } from './setup-preload'
 import { latestCliSha256, latestCliVersion } from './scripts/cli-version.mjs'
 import { hasBlog } from './scripts/has-blog.mjs'
 import { iconWeights } from './scripts/icon-weights.mjs'
@@ -17,7 +18,7 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
   const backend = `http://127.0.0.1:${env.SERVER_PORT || '5250'}`
 
   return {
-    plugins: [react(), analytics(env.VISUALCI_ANALYTICS === '1'), iconWeights()],
+    plugins: [react(), analytics(env.VISUALCI_ANALYTICS === '1'), iconWeights(), setupPreload()],
     define: {
       __VISUALCI_BLOG__: JSON.stringify(hasBlog(env.VISUALCI_BLOG_DRAFTS === '1')),
       // The hosts the server-rendered site links to (scripts/hosts.mjs); the browser reads the meta tags instead
