@@ -18,6 +18,12 @@ describe('merge queue builds', () => {
     expect(render(<BranchName branch="fix-footer" />).container.textContent).toBe('fix-footer')
   })
 
+  it('give a plain branch its full name on hover, for a phone that cuts it short', () => {
+    const { container } = render(<BranchName branch="checkout-redesign-two-settings-cards" />)
+    expect(container.querySelector('[title]')?.getAttribute('title')).toBe('checkout-redesign-two-settings-cards')
+    expect(render(<BranchName branch="" />).container.querySelector('[title]')).toBeNull()
+  })
+
   it("say why a change didn't carry its approval, with the build its one link", () => {
     const label = "PR #41's approval didn't carry over: main changed this after build #4"
     const hint = { build: 4, pr_number: 41, reason: 'base' as const, label }

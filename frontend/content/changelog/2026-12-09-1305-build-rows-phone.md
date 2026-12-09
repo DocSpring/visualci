@@ -1,0 +1,1 @@
+On a phone, a project's builds and an organization's projects show each build as a two-line card: its number and result, then its branch and when. Nothing runs off the screen's edge, and a long branch name ends in an ellipsis, with the full name on hover.
