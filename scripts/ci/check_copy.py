@@ -6,6 +6,8 @@ he objected to got fixed where he saw it, and nothing stopped the next one. This
 
 - the app's and the site's text in frontend/src (JSX text and string literals that read as prose, not comments or
   class names);
+- text a coding agent reads (frontend/src/lib/agentPrompts.ts: the setup prompt), held to the paragraph budget, not the
+  app's, since each of its steps is one complete instruction;
 - the Markdown in frontend/content (docs, pages, blog posts and changelog entries), outside code, tables and front
   matter keys other than title and description;
 - the server's words (SERVER below): the MCP server's instructions, tool descriptions and answers, the emails, and
@@ -66,6 +68,8 @@ BANNED_RE = [(re.compile(rf"\b{p}" if p[0].isalpha() else p, re.I), p, fix) for 
 
 APP = re.compile(r"^frontend/src/.*\.tsx?$")
 APP_SKIP = re.compile(r"(^|/)__tests__/|\.test\.tsx?$|^frontend/src/bindings/|\.d\.ts$")
+# Text a coding agent reads (the setup prompt): complete instructions, held to the paragraph budget like the server's words
+AGENT_TEXT = re.compile(r"^frontend/src/lib/agentPrompts\.ts$")
 CONTENT = re.compile(r"^frontend/content/.*\.md$")
 SERVER = re.compile(r"^app/src/(mcp/[^/]+|notify/[^/]+|forge/(pr_comment[^/]*|checks|report))\.rs$")
 SERVER_SKIP = re.compile(r"_tests?\.rs$")
@@ -284,7 +288,9 @@ def load_lengths():
 
 def scan(path):
     """(problems, long passages) for one file."""
-    if APP.match(path) and not APP_SKIP.search(path):
+    if AGENT_TEXT.match(path):
+        pieces, budget = app_copy(path), PARAGRAPH_WORDS
+    elif APP.match(path) and not APP_SKIP.search(path):
         pieces, budget = app_copy(path), APP_WORDS
     elif CONTENT.match(path):
         pieces, budget = content_copy(path), PARAGRAPH_WORDS
