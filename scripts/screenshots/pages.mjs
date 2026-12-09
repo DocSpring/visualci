@@ -6,6 +6,8 @@ export const NOW = '2026-11-20T15:00:00Z'
 export const EMAIL = 'ada@example.com'
 /** Grace, a member of Acme through GitHub (not an admin): the read-only views. */
 export const MEMBER_EMAIL = 'grace@example.com'
+/** Katherine, new: her own organization has the GitHub App and no project yet (app/src/domain/demo/newcomer.rs). */
+const NEWCOMER_EMAIL = 'katherine@example.com'
 
 /** The changelog's screenshot shows only the days up to this one, so a pull request's new entry doesn't change it (each
  * one changed all four shots, and again after every rebase). CI refuses a new entry dated before yesterday, so no pull
@@ -93,6 +95,9 @@ export function pages() {
     ['app/repositories/progress', '/side-project/repositories', true, ALL],
     // A personal organization's checklist: Ada's own installation, and Acme's listed under "Your other GitHub installations"
     ['app/org/personal', '/side-project', true, ALL],
+    // A newcomer's organization: the GitHub App installed, no project yet, so "How did you hear about VisualCI?" shows
+    // below Projects (its one state: until the organization's first project)
+    ['app/org/newcomer', '/katherine', NEWCOMER_EMAIL, ALL],
     // The organization's settings, for its admin and (read-only) for a member whose access follows GitHub
     ['app/org/settings', '/acme/settings', true, ALL],
     ['app/org/settings/member', '/acme/settings', MEMBER_EMAIL, ALL],

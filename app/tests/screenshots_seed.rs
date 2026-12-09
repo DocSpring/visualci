@@ -1,5 +1,5 @@
-//! `screenshots:seed` (the CI visual job's dataset): two organizations on the two plans, three projects, builds that
-//! cover every kind of change, and ids and timestamps fixed so every run gives the same pixels.
+//! `screenshots:seed` (the CI visual job's dataset): organizations on the two plans (and a newcomer's), three projects,
+//! builds that cover every kind of change, and ids and timestamps fixed so every run gives the same pixels.
 
 use app::models::{Build, Organization, Snapshot};
 use app::testing::fixtures;
@@ -22,7 +22,19 @@ async fn seeded() -> laravel::Result<()> {
         .into_iter()
         .map(|o| (o.slug, o.plan))
         .collect();
-    assert_eq!(plans, [("acme".to_string(), "team".to_string()), ("side-project".to_string(), "free".to_string())]);
+    assert_eq!(
+        plans,
+        [
+            ("acme".to_string(), "team".to_string()),
+            ("side-project".to_string(), "free".to_string()),
+            ("katherine".to_string(), "free".to_string())
+        ]
+    );
+    // The newcomer's organization: the App installed, no project, the survey waiting (app/org/newcomer)
+    let katherine = Organization::query().filter(Organization::slug.eq("katherine")).first().await?.expect("katherine");
+    let setup = app::auth::setup::state(katherine.id, None).await?;
+    assert_eq!(setup["steps"][0]["key"], "install_github_app");
+    assert_eq!(setup["steps"][0]["done"], true, "{setup}");
     // Side project's billing page shows a credit override (an open source sponsorship).
     let side = Organization::query().filter(Organization::slug.eq("side-project")).first().await?.expect("side");
     let ov = app::domain::credit_overrides::of(side.id).await?.expect("the seeded override");
