@@ -10,6 +10,7 @@ pub mod forge;
 pub mod heartbeat;
 pub mod held_slot;
 pub mod http;
+pub mod image_work;
 pub mod jobs;
 pub mod listeners;
 pub mod live;

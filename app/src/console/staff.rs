@@ -395,12 +395,11 @@ impl ProjectGrantOpenSource {
         .insert()
         .await?;
         let p = crate::models::Project::find_or_fail(project.id).await?;
-        console.line(format!(
-            "{}: open source {}; {}",
-            self.project,
-            p.open_source && p.public && !p.open_source_withdrawn,
-            p.open_source_note.unwrap_or_default()
-        ));
+        // Open source, and whether its builds draw from the pool now: that also needs the project itself public
+        let pool =
+            if crate::domain::credits::counts_as_open_source(&p) { "yes" } else { "no (needs a public project)" };
+        let (open, note) = (p.open_source, p.open_source_note.unwrap_or_default());
+        console.line(format!("{}: open source {open}, open source pool {pool}; {note}", self.project));
         Ok(())
     }
 }

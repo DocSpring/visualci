@@ -485,7 +485,9 @@ async fn metrics_text() -> laravel::Result<String> {
     let (missing, from_store) = crate::http::assets::counts();
     out.push_str(&format!(
         "# TYPE visualci_assets_missing_total counter\nvisualci_assets_missing_total {missing}\n\
-         # TYPE visualci_assets_from_store_total counter\nvisualci_assets_from_store_total {from_store}\n"
+         # TYPE visualci_assets_from_store_total counter\nvisualci_assets_from_store_total {from_store}\n\
+         # TYPE visualci_gallery_computes_total counter\nvisualci_gallery_computes_total {}\n",
+        crate::domain::gallery::computes()
     ));
     Ok(out)
 }

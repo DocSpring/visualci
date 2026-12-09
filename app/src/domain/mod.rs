@@ -29,6 +29,7 @@ pub mod environments;
 pub mod feedback;
 pub mod flaky;
 pub mod gallery;
+pub mod gallery_cache;
 pub mod gallery_thumbs;
 pub mod gallery_versions;
 pub mod groups;

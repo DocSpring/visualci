@@ -25,6 +25,10 @@ name = "app"
 path = "tests/all.rs"
 
 [[test]]
+name = "memory"
+path = "tests/memory.rs"
+
+[[test]]
 name = "build_detail_fanout"
 path = "tests/build_detail_fanout.rs"
 
@@ -149,3 +153,7 @@ rsa = "0.10"
 # seeders module has no seeders yet (its only line is a doc comment, which cargo-shear calls empty).
 [package.metadata.cargo-shear]
 ignored-paths = ["database/migrations/*.rs", "database/seeders/mod.rs"]
+
+# The binary's allocator (src/main.rs): hands freed memory back to the system, which glibc's malloc didn't
+[target.'cfg(not(target_env = "msvc"))'.dependencies]
+tikv-jemallocator = { version = "0.6", features = ["background_threads"] }

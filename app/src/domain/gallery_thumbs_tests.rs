@@ -137,3 +137,23 @@ fn a_shot_too_tall_for_webp_gets_its_top_or_none_instead_of_panicking() {
     // A narrow one is copied whole or not at all: 390 x 17,000 is past WebP's height.
     assert!(make(&busy_png(390, 17_000)).unwrap().is_none());
 }
+
+/// A gallery thumbnail waits while MCP's image work holds the process's one permit ([`crate::image_work`]): it
+/// doesn't even download its screenshot until the permit is free, so the two never hold whole decodes at once.
+#[tokio::test]
+async fn a_thumbnail_waits_for_other_image_work() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let held = crate::image_work::permit("scale an image").await.unwrap();
+    let fetched = Arc::new(AtomicBool::new(false));
+    let f = fetched.clone();
+    let made = tokio::spawn(fetch_and_make(async move {
+        f.store(true, Ordering::SeqCst);
+        Ok(png(64, 64))
+    }));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(!fetched.load(Ordering::SeqCst), "it downloaded while other image work held the permit");
+    drop(held);
+    assert!(made.await.unwrap().unwrap().is_ok());
+    assert!(fetched.load(Ordering::SeqCst));
+}
