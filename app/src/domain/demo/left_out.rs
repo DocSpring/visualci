@@ -9,10 +9,11 @@ impl Seeder<'_> {
     /// main, and CI skips the suite but for one screen: a subset build whose history leaves the old build out. Nothing
     /// stale is compared, and it waits for a review, saying why.
     pub(super) async fn rebased_after_a_change(&self, web: &Project) -> laravel::Result<()> {
+        // Four cards: main has approved three by now (`queued_after_main_moved`), so three would be no change at all.
         let mut changed = web_items();
         changed[2] = Item::Image {
             name: "settings/1440-light",
-            png: screen(720, 480, Screen { cards: 3, ..Screen::default() }),
+            png: screen(720, 480, Screen { cards: 4, ..Screen::default() }),
         };
         let before = "0718293a4b5c6d7e8f9012345678901a2b3c4d5f";
         self.build(web, before, "pricing-copy", Some(48), &[WEB_C2, WEB_C1], changed).await?;
