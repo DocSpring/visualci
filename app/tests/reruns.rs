@@ -76,10 +76,9 @@ async fn send_with(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str
         .json(json!({ "snapshots": snapshots }))
         .await;
     registered.assert_ok();
-    let client = reqwest::Client::new();
     for (answer, bytes) in registered.json()["snapshots"].as_array().unwrap().iter().zip(files) {
         if let Some(url) = answer["upload_url"].as_str() {
-            let put = client.put(url).header("content-type", "image/png").body(bytes).send().await.expect("an upload");
+            let put = app::testing::fixtures::upload(url, "image/png", bytes).await;
             assert!(put.status().is_success(), "uploading: {}", put.status());
         }
     }

@@ -135,13 +135,7 @@ impl World {
         registered.assert_ok();
         for (s, bytes) in registered.json()["snapshots"].as_array().unwrap().iter().zip(bodies) {
             if let Some(url) = s["upload_url"].as_str() {
-                let r = reqwest::Client::new()
-                    .put(url)
-                    .header("content-type", "image/png")
-                    .body(bytes)
-                    .send()
-                    .await
-                    .unwrap();
+                let r = app::testing::fixtures::upload(url, "image/png", bytes).await;
                 assert!(r.status().is_success());
             }
         }

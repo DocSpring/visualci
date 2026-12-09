@@ -145,6 +145,34 @@ pub mod fixtures {
         Ok(store)
     }
 
+    /// PUT `bytes` to a presigned upload URL as the CLI does (client.rs): a 429 or a 5xx from the store (RustFS
+    /// answers 503 under load, as S3 does with SlowDown) is tried again with a jittered backoff, each retry printed, up
+    /// to six tries; the last answer is returned, for the test to assert on (main's run 48306593053: two reruns tests
+    /// failed on one 503 at once).
+    ///
+    /// # Panics
+    /// When the store can't be reached.
+    pub async fn upload(url: &str, content_type: &str, bytes: Vec<u8>) -> reqwest::Response {
+        const TRIES: u32 = 6;
+        let client = reqwest::Client::new();
+        let mut attempt = 1;
+        loop {
+            let put = client.put(url).header("content-type", content_type).body(bytes.clone()).send().await;
+            let put = put.expect("an upload");
+            let status = put.status();
+            let retryable = status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
+            if !retryable || attempt == TRIES {
+                return put;
+            }
+            eprintln!("PUT {url} (try {attempt}): HTTP {status}; trying again");
+            // 0.5 s doubling, plus up to half again at random so tests that failed together don't retry together.
+            let wait = 500u64 << (attempt - 1);
+            let jitter = u64::from(laravel::str::uuid7().as_bytes()[15]) * wait / 2 / 255;
+            tokio::time::sleep(std::time::Duration::from_millis(wait + jitter)).await;
+            attempt += 1;
+        }
+    }
+
     /// `role` is `admin`, `member` or `read`.
     ///
     /// # Errors
