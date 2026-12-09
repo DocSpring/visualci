@@ -1,7 +1,7 @@
-//! What a project's page actions left behind: pages also accepted (`variants`, the `variant` action, "Also accept
-//! this") and diffs always ignored (`ignored_changes`, the `ignore` action, "Always ignore this diff"). Every later
-//! comparison reads them, so removing one undoes its action from the next build on (sc-11441). Builds already compared
-//! keep the result they had.
+//! What a project's page actions left behind: also accepted versions (`variants`, the `variant` action, "Also accept
+//! this version") and ignored changes (`ignored_changes`, the `ignore` action, "Always ignore changes in these
+//! areas"). Every later comparison reads them, so removing one undoes its action from the next build on (sc-11441).
+//! Builds already compared keep the result they had.
 
 use std::collections::HashMap;
 

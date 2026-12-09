@@ -2,8 +2,8 @@
 
 use laravel::db;
 
-/// One page also accepted and one diff always ignored on acme/web, from PR #42's changed pages, so the project
-/// settings' "Also accepted and ignored" section is in the screenshots (sc-11441).
+/// One also accepted version and one ignored change on acme/web, from PR #42's changed pages, so the project
+/// settings' "Also accepted versions" and "Ignored changes" sections is in the screenshots (sc-11441).
 pub(super) async fn seed(web_id: i64, ada_id: i64) -> laravel::Result<()> {
     db::query!(
         "INSERT INTO variants (project_id, name, platform, page_index, image, created_by, created_at, updated_at)

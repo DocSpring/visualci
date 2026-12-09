@@ -18,8 +18,8 @@ describe('the page actions', () => {
   it('names each button for what it does, and sends its action', () => {
     const onAction = vi.fn()
     render(<PageActions busy={() => false} onAction={onAction} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Also accept this' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Always ignore this diff' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Also accept this version' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Always ignore changes in these areas' }))
     expect(onAction.mock.calls).toEqual([['variant'], ['ignore']])
   })
 
@@ -30,9 +30,11 @@ describe('the page actions', () => {
     fireEvent.pointerDown(help, { pointerType: 'touch' })
     fireEvent.click(help)
     expect(screen.getByRole('tooltip').textContent).toBe(
-      'Also accept this: builds that draw the page like this pass too. The baseline stays.' +
-        'Always ignore this diff: this exact difference never needs review again.' +
-        "Undo either in the project's settings.",
+      'Also accept this version: Builds that render this page exactly like this also pass. The approved baseline ' +
+        'stays.' +
+        'Always ignore changes in these areas: Later builds that change exactly these areas of this snapshot, and ' +
+        'nothing else, pass without review, even if what changed there is a real bug. Use it only for content that ' +
+        'changes on every run, such as a timestamp. Undo it in Settings → Ignored changes.',
     )
   })
 
@@ -48,7 +50,7 @@ describe('the page actions', () => {
 
   it('shows which action is working', () => {
     render(<PageActions busy={(a) => a === 'ignore'} onAction={() => {}} />)
-    expect(screen.getByRole('button', { name: /Always ignore this diff/ }).hasAttribute('disabled')).toBe(true)
-    expect(screen.getByRole('button', { name: 'Also accept this' }).hasAttribute('disabled')).toBe(false)
+    expect(screen.getByRole('button', { name: /Always ignore changes in these areas/ }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Also accept this version' }).hasAttribute('disabled')).toBe(false)
   })
 })

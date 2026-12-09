@@ -426,8 +426,8 @@ pub struct ReviewPageArgs {
     pub platform: String,
     /// The page's position, from `get_snapshot`.
     pub position: i32,
-    /// `variant` (both the old and the new page are fine: keep both as baselines) or `ignore` (ignore this exact
-    /// change in later builds too).
+    /// `variant` (also accept this version: builds that render this page exactly like this also pass) or `ignore`
+    /// (later builds that change exactly these areas of this snapshot, and nothing else, pass without review).
     pub action: String,
     /// Your own name (your session or tab), when several agents share one token: shown as "<agent> for <person>".
     pub agent: Option<String>,

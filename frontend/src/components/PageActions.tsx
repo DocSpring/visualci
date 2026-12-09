@@ -11,17 +11,18 @@ export function PageActions({ busy, onAction }: { busy: (a: PageAction) => boole
   return (
     <span className="page-actions">
       <Button size="sm" loading={busy('variant')} onClick={() => onAction('variant')}>
-        Also accept this
+        Also accept this version
       </Button>
       <Button size="sm" loading={busy('ignore')} onClick={() => onAction('ignore')}>
-        Always ignore this diff
+        Always ignore changes in these areas
       </Button>
       <Help label="What do these do?" side="bottom">
-        <strong>Also accept this:</strong> builds that draw the page like this pass too. The baseline stays.
+        <strong>Also accept this version:</strong> Builds that render this page exactly like this also pass. The
+        approved baseline stays.
         <br />
-        <strong>Always ignore this diff:</strong> this exact difference never needs review again.
-        <br />
-        Undo either in the project's settings.
+        <strong>Always ignore changes in these areas:</strong> Later builds that change exactly these areas of this
+        snapshot, and nothing else, pass without review, even if what changed there is a real bug. Use it only for
+        content that changes on every run, such as a timestamp. Undo it in Settings → Ignored changes.
       </Help>
     </span>
   )

@@ -1,4 +1,4 @@
-//! The project's also-accepted pages and always-ignored diffs, for its settings, and removing one to undo it
+//! The project's also accepted versions and ignored changes, for its settings, and removing one to undo it
 //! (sc-11441, `domain::page_exceptions`).
 
 use axum::response::Response;

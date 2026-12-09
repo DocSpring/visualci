@@ -364,9 +364,11 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   change (the same snapshot and new content) are marked
   (`domain::inherited`, `on_main_unreviewed`) and the build says "N changes are already on main and unreviewed (build
   #X)", linking there. Approval and the check still go by approved baselines (sc-8770).
-- Partial approval per snapshot. "Also accept this" (`variant`) adds the image to the name's variants without replacing the
-  baseline. "Always ignore this diff" (`ignore`) stores the diff fingerprint. Both are listed on the project's settings tab,
-  where a member removes one to undo it (`list_page_exceptions`, `remove_page_exception` over MCP; sc-11441).
+- Partial approval per snapshot. "Also accept this version" (`variant`) adds the image to the name's variants without replacing the
+  baseline. "Always ignore changes in these areas" (`ignore`) stores the diff fingerprint (the map of changed 16 px tiles), so
+  a later build that changes exactly those tiles of the snapshot, and nothing else, passes without review.
+  Both are listed on the project's settings tab, where a member removes one to undo it (`list_page_exceptions`,
+  `remove_page_exception` over MCP; sc-11441).
 - GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a
   repository with several suites (one project per repository) gets one check each (`pending` while there are unreviewed changes, `success` once approved,
   `failure` if rejected).

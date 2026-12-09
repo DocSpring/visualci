@@ -53,6 +53,15 @@ describe('a changed page that draws the same pixels', () => {
   })
 })
 
+// The two page actions' results read differently: a page drawn exactly like an accepted version, and a change in places
+// a reviewer always ignores ("Also accept this version", "Always ignore changes here").
+describe('a page a review left in place', () => {
+  it('says it matches an accepted version, or that it was ignored', () => {
+    expect(opLabel(page('variant'))).toBe('matches an accepted version')
+    expect(opLabel(page('ignored'))).toBe('ignored')
+  })
+})
+
 // A page within tolerance says how close it came to the limit (sc-10700): in pixels, or as a share of the page.
 describe('a page within tolerance', () => {
   const diff = (changed_pixels: number, changed_fraction: number) => ({
