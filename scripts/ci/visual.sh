@@ -82,6 +82,9 @@ VISUALCI_RENDERER_TOKEN=visual-renderer-token
 VISUALCI_RENDERER_VERSION=$(cat "$root/docker/renderer.version")
 VISUALCI_DEV_LOGIN=true
 VISUALCI_NOW=2026-11-20T15:00:00Z
+# Billing as on the hosted service, with payments on: a made-up key that nothing uses, since no shot clicks a payment
+# button and no seeded organization has automatic reloads
+VISUALCI_STRIPE_SECRET_KEY=screenshots-no-payments
 EOF
   set -a
   . "$run/env"
