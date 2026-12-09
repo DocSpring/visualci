@@ -141,6 +141,7 @@ pub async fn sweep() -> laravel::Result<Swept> {
     for id in &lost {
         crate::jobs::finish_render::FinishRender { render_id: *id }.dispatch().await?;
     }
+    super::forget_old_turns().await?;
     Ok(Swept {
         requeued: usize::try_from(requeued).unwrap_or(usize::MAX),
         out_of_attempts,

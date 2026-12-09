@@ -14,7 +14,7 @@ app/src/domain/demo.rs 700
 app/src/domain/downloads.rs 700
 app/src/domain/gallery.rs 800
 app/src/domain/processing.rs 1300
-app/src/domain/renders.rs 900
+app/src/domain/renders.rs 800
 app/src/domain/reruns.rs 879
 app/src/forge/deliveries.rs 800
 app/src/forge/github_app.rs 578
