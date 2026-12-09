@@ -1,7 +1,7 @@
 //! The schedule (`laravel schedule:run` every minute, in production a CronJob): the builds and renders sweep every minute;
 //! retention, the groups check, the demo reset, the credit override reminders and the deleted projects' purge daily.
 //! Each run pushes its result to a heartbeat, so a task that failed or stopped running alerts; the purge is watched
-//! through `/status` instead (`oldest_deleted_project_unpurged_seconds`).
+//! through `/status` instead (`deleted_project_purge_overdue_seconds`).
 
 use laravel::schedule::{self, Schedule};
 
@@ -24,7 +24,7 @@ fn schedule(schedule: &mut Schedule) {
 }
 
 /// [`crate::domain::project_deletion::sweep`]: deleted projects past their 7 days whose queued purge was lost.
-/// `/status` reports `oldest_deleted_project_unpurged_seconds`, which stays under 8 days while this or the jobs run.
+/// `/status` reports `deleted_project_purge_overdue_seconds`, which stays under a day while this or the jobs run.
 async fn purge_projects() -> laravel::Result<()> {
     let store = crate::storage::BlobStore::current().await?;
     let outcome = crate::domain::project_deletion::sweep(Some(&store)).await;

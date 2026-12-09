@@ -172,8 +172,9 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
 - `oldest_bundle_unpack_seconds < 600`, twice in a row: an unpack job waiting 10 minutes on the `bundles` queue with
   no worker taking it, and its build waiting with it. The `bundles` queue's worker (worker-bundles) is stuck, gone or far behind: check
   it, and restart it if it's stuck.
-- `oldest_deleted_project_unpurged_seconds < 691200`, every 5 minutes, twice in a row: a deleted project past 8 days
-  and not purged, so its data outlives the promise. The queued purge and the daily 02:00 sweep both stopped: check
+- `deleted_project_purge_overdue_seconds < 86400`, every 5 minutes, twice in a row: a deleted project a day past its
+  7-day restore window and not purged, so its data outlives the promise. (`oldest_deleted_project_unpurged_seconds`
+  is the raw age, under 7 days by design while projects wait to be purged.) The queued purge and the daily 02:00 sweep both stopped: check
   `queue:failed` and the scheduler, then purge it.
 - `forge_posts_failed == 0`: checks and pull request comments GitHub refused until their retries ran out, still in
   `failed_jobs`; a pull request then waits for a check or comment that never comes. Read the job's error with

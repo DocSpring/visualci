@@ -420,7 +420,7 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   and deleted under the row's lock as retention does). It isn't one transaction: every step can run again, so a crash
   part-way leaves less to do for the next run, and retention deletes any blobs left orphaned. Each statement deleting
   the project's rows checks it's still past its window, so a purge that finds it restored stops. `/status` reports
-  `oldest_deleted_project_unpurged_seconds`, which alerts past 8 days. Until the purge, staff restore it with the
+  `deleted_project_purge_overdue_seconds`, how far past the 7 days the oldest one is, which alerts past a day. Until the purge, staff restore it with the
   admin MCP server's `restore_project`, refused once the 7 days are over, while a live project has its slug, or when
   another organization has linked its repository; a link through a GitHub installation removed or suspended
   meanwhile is cleared. Credits it used stay counted: `credit_transactions` keep the organization and lose only the
