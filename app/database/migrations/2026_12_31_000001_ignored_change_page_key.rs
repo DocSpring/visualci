@@ -1,4 +1,4 @@
-//! One ignored change per page: the key `2026_12_30_000000_ignored_change_pages` took off, with the page added. Built
+//! One ignored change per page: the key `2026_12_31_000000_ignored_change_pages` took off, with the page added. Built
 //! with `CREATE UNIQUE INDEX CONCURRENTLY` outside a transaction, so page reviews go on meanwhile; `IF NOT EXISTS`
 //! lets a run that stopped part-way run again.
 
