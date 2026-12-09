@@ -1,0 +1,1 @@
+The CLI (0.2.61) also retries Cloudflare's 525, 526, 527 and 530 and a dropped connection, so a passing hiccup between Cloudflare and VisualCI no longer fails an upload. Its errors name Cloudflare's ray ID (`cf-ray`) to quote to support.

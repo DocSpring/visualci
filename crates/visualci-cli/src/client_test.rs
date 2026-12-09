@@ -49,7 +49,8 @@ fn store(statuses: Vec<u16>) -> (String, std::sync::Arc<std::sync::atomic::Atomi
     (url, seen)
 }
 
-/// An API server for one test: answers each request with the next status in `statuses`, then 200 with `{}`.
+/// An API server for one test: answers each request with the next status in `statuses`, then 200 with `{}`. A 0
+/// closes the connection without answering; errors come with a `cf-ray`.
 fn flaky_api(statuses: Vec<u16>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     use std::io::{BufRead, BufReader, Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -75,10 +76,15 @@ fn flaky_api(statuses: Vec<u16>) -> (String, std::sync::Arc<std::sync::atomic::A
             reader.read_exact(&mut body).unwrap();
             let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let status = statuses.get(n).copied().unwrap_or(200);
-            let body = if status == 200 { "{}" } else { "no healthy upstream" };
+            if status == 0 {
+                drop(stream);
+                continue;
+            }
+            let (body, ray) =
+                if status == 200 { ("{}", "") } else { ("no healthy upstream", "cf-ray: 8f0c1a2b3c4d5e6f-ATL\r\n") };
             write!(
                 stream,
-                "HTTP/1.1 {status} X\r\nretry-after: 0\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status} X\r\nretry-after: 0\r\n{ray}content-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
             )
             .unwrap();
@@ -198,6 +204,24 @@ fn api_calls_try_again_through_cloudflares_origin_errors() {
     let (url, seen) = flaky_api(vec![522, 520, 521, 523, 524]);
     assert_eq!(api_client(&url).post("/api/v1/builds", &json!({})).unwrap(), json!({}));
     assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 6);
+}
+
+/// Cloudflare's TLS and tunnel errors (a 525 from inside Cloudflare failed an upload, 9 Dec 2026) and a connection
+/// dropped without an answer are tried again too.
+#[test]
+fn api_calls_try_again_through_cloudflares_tls_errors_and_dropped_connections() {
+    let (url, seen) = flaky_api(vec![525, 526, 0, 527, 530]);
+    let answer = api_client(&url).post("/api/v1/builds/b1/snapshots", &json!({"snapshots": []})).unwrap();
+    assert_eq!(answer, json!({}));
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 6);
+}
+
+/// The error names Cloudflare's ray, for a support case.
+#[test]
+fn an_api_error_names_cloudflares_ray() {
+    let (url, _) = flaky_api(vec![525; 20]);
+    let error = api_client(&url).get("/api/v1/builds/b1").unwrap_err().to_string();
+    assert!(error.contains("525") && error.contains("cf-ray 8f0c1a2b3c4d5e6f-ATL"), "{error}");
 }
 
 #[test]

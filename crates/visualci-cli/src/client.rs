@@ -240,9 +240,10 @@ impl Client {
     }
 
     /// Send one API request, trying again while the server can't be reached: a 429, a gateway's 502, 503, 504 or
-    /// Cloudflare's 520 to 524 (a deploy restarting the server answers "no healthy upstream", 4 Dec 2026: an upload
-    /// stopped after six batches and the build never finished), or a connection that failed or timed out (connecting
-    /// gives up after `http::CONNECT_TIMEOUT`). Up to ten tries over about a minute of waits, longer than a deploy
+    /// Cloudflare's 520 to 527 and 530 (a deploy restarting the server answers "no healthy upstream", 4 Dec 2026: an
+    /// upload stopped after six batches and the build never finished; a 525 from inside Cloudflare failed a snapshot
+    /// upload, 9 Dec 2026), or a connection that failed, was reset or timed out (connecting gives up after
+    /// `http::CONNECT_TIMEOUT`). Each message names Cloudflare's ray ID when there is one, for a support case. Up to ten tries over about a minute of waits, longer than a deploy
     /// takes, waiting as `Retry-After` asks. Every API call is safe to repeat: builds are created with a nonce,
     /// snapshots are upserted by name, and finalizing twice answers the build.
     fn send_api(
@@ -257,14 +258,16 @@ impl Client {
                 Ok(response) if gateway_retryable(response.status()) && attempt < TRIES => {
                     let wait = jitter(retry_after(&response).unwrap_or_else(|| backoff(attempt)));
                     eprintln!(
-                        "visualci: {path}: {} (try {attempt} of {TRIES}), trying again in {:.1} s",
+                        "visualci: {path}: {}{} (try {attempt} of {TRIES}), trying again in {:.1} s",
                         response.status(),
+                        ray(&response),
                         wait.as_secs_f64()
                     );
                     wait
                 }
                 Ok(response) => return read(response, path),
-                Err(e) if (e.is_timeout() || e.is_connect()) && attempt < TRIES => {
+                // A request that failed on the way (a connection reset, a stream cut off) never got an answer
+                Err(e) if (e.is_timeout() || e.is_connect() || e.is_request()) && attempt < TRIES => {
                     let wait = jitter(backoff(attempt));
                     eprintln!(
                         "visualci: {path}: {e} (try {attempt} of {TRIES}), trying again in {:.1} s",
@@ -817,13 +820,14 @@ fn live_events(request: reqwest::blocking::RequestBuilder) -> std::sync::mpsc::R
 
 fn read(response: reqwest::blocking::Response, path: &str) -> Result<serde_json::Value> {
     let status = response.status();
+    let ray = ray(&response);
     let text = response.text()?;
     if !status.is_success() {
         let message = serde_json::from_str::<serde_json::Value>(&text)
             .ok()
             .and_then(|v| v["description"].as_str().or(v["error"].as_str()).map(str::to_string))
             .unwrap_or(text);
-        bail!("{path}: HTTP {status}: {message}");
+        bail!("{path}: HTTP {status}{ray}: {message}");
     }
     Ok(serde_json::from_str(&text)?)
 }
@@ -1160,35 +1164,9 @@ fn looks_binary(head: &[u8]) -> bool {
     head.contains(&0) || std::str::from_utf8(head).is_err_and(|e| e.error_len().is_some())
 }
 
-/// A storage write worth trying again: too many requests, or the store's own trouble.
-fn retryable(status: reqwest::StatusCode) -> bool {
-    status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
-}
-
-/// An API answer worth trying again: too many requests, or a gateway that couldn't reach the server, Cloudflare's
-/// 520 to 524 included (a 522 after 40 s failed a `build create`, 7 Dec 2026). With a 524 the request may have run:
-/// every API call is safe to repeat. A 500 is the server's own error: trying again won't help.
-fn gateway_retryable(status: reqwest::StatusCode) -> bool {
-    matches!(status.as_u16(), 429 | 502 | 503 | 504 | 520..=524)
-}
-
-/// How long `Retry-After` (in seconds) asks to wait, at most 30 s.
-fn retry_after(response: &reqwest::blocking::Response) -> Option<Duration> {
-    let seconds: u64 = response.headers().get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()?;
-    Some(Duration::from_secs(seconds.min(30)))
-}
-
-/// 0.5 s, 1 s, 2 s, 4 s, then 8 s between tries.
-fn backoff(attempt: u32) -> Duration {
-    Duration::from_millis(500 * 2u64.pow((attempt - 1).min(4)))
-}
-
-/// `wait` and up to half as long again, at random.
-fn jitter(wait: Duration) -> Duration {
-    use std::hash::{BuildHasher, Hasher};
-    let random = std::collections::hash_map::RandomState::new().build_hasher().finish();
-    wait + wait.mul_f64((random % 1000) as f64 / 2000.0)
-}
+#[path = "client_retry.rs"]
+mod retry;
+use retry::{backoff, gateway_retryable, jitter, ray, retry_after, retryable};
 
 #[cfg(test)]
 #[path = "client_test.rs"]
