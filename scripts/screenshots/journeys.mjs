@@ -689,6 +689,9 @@ await journey('waitlist-keeps-new-people-out', async ({ page, shot }) => {
 })
 
 await browser.close()
+// TEMPORARY (#638): fails on purpose, to show a failed journey as a failed snapshot; reverted in the next commit
+await journey('fails-on-purpose', async ({ page }) => { await page.goto(`${APP}/up`); expect(false, 'this journey fails on purpose (#638)') })
+
 if (failures.length) {
   console.log(`${failures.length} journeys failed: ${failures.join(', ')}`)
   process.exit(1)
