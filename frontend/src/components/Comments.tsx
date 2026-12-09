@@ -1,5 +1,7 @@
 import {
+  Suspense,
   createContext,
+  lazy,
   useContext,
   useEffect,
   useRef,
@@ -15,8 +17,10 @@ import { errorMessage } from '../api/client'
 import { useComments } from '../api/hooks'
 import type { Anchor, Thread } from '../api/types'
 import { Ago, Button } from './ui'
-import { CommentMarkdown } from './CommentMarkdown'
 import { Tooltip } from './Tooltip'
+
+// The Markdown parser (90 KB) loads with the first comment, not with every page: until then a comment shows as its text
+const CommentMarkdown = lazy(() => import('./CommentMarkdown').then((m) => ({ default: m.CommentMarkdown })))
 
 /** A thread being written: on a page (or the whole snapshot), with its pin once the reviewer clicks the image. */
 type Draft = { page: number | null; side: 'base' | 'head'; anchor: Anchor }
@@ -510,7 +514,9 @@ function ThreadView({ thread, n }: { thread: Thread; n: number }) {
             )}
           </div>
           <div className="comment-body">
-            <CommentMarkdown text={c.body} />
+            <Suspense fallback={<p className="comment-plain">{c.body}</p>}>
+              <CommentMarkdown text={c.body} />
+            </Suspense>
           </div>
         </div>
       ))}
