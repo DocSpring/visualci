@@ -146,9 +146,8 @@ await journey('open-app-stays-in-the-app', async ({ page, shot }) => {
   await shot('app')
 })
 
-// 3. Signing out lands on the site, and the app's / then sends the visitor to the site: the landing page never shows
-//    on the app's host (sign-out showed the landing page at app.visualci.com).
-await journey('sign-out-lands-on-the-site', async ({ page, shot }) => {
+// 3. Signing out lands on the site; the app's / then asks to sign in (never the site) and comes back to / (sc-11121).
+await journey('sign-out-lands-on-the-site-and-the-app-signs-in', async ({ page, shot }) => {
   await signInFromSite(page, shot)
   await page.goto(`${APP}/?all=1`)
   await page.getByRole('button', { name: 'Account' }).or(page.locator('summary[aria-label="Account"]')).first().click()
@@ -158,7 +157,12 @@ await journey('sign-out-lands-on-the-site', async ({ page, shot }) => {
   await shot('site-after-sign-out')
   await page.goto(`${APP}/`)
   await page.waitForLoadState('networkidle')
-  expect(host(page) === 'visualci.test', `signed out, the app's / stayed on ${page.url()}`)
+  expect(host(page) === 'app.visualci.test' && path(page) === '/login', `signed out, the app's / went to ${page.url()}`)
+  await shot('app-signs-in')
+  await page.getByRole('link', { name: 'Sign in with GitHub' }).first().click()
+  await page.waitForURL((url) => url.host === 'app.visualci.test' && !url.pathname.startsWith('/auth/'), { timeout: 15000 })
+  await page.waitForLoadState('networkidle')
+  expect(path(page) === '/journey-ada', `signing in from /login landed on ${page.url()}, not / (their only org)`)
 })
 
 // 4. Signed out, an app page asks to sign in and comes back to it; the page's own API call is never where sign-in
