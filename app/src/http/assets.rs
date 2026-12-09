@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use crate::storage::BlobStore;
 
-/// How long a booting pod waits for its assets' copy before it starts serving: the copy must never keep a pod from
-/// serving for long. Past it, the copy goes on in the background, up to [`PUBLISH_AT_MOST`].
-pub const PUBLISH_WITHIN: Duration = Duration::from_secs(20);
-/// The longest the copy runs, in the background past [`PUBLISH_WITHIN`], before it's given up as stuck (a cold store
-/// on a new pod took over 20 s for about 25 files one at a time on 9 Dec 2026).
-pub const PUBLISH_AT_MOST: Duration = Duration::from_secs(180);
+/// How long a booting pod spends copying its assets before it starts serving without the rest. The pod doesn't listen
+/// until the copy is done, so a page it serves never names an asset the store lacks (an older pod asked for it would
+/// 404, the bug this module fixes); past this, it serves anyway, as an error. With one listing and [`AT_ONCE`] writes,
+/// a new release's 15 to 25 files take a listing and three or four rounds of writes (one at a time, about 25 took over
+/// 20 s on a new pod on 9 Dec 2026).
+pub const PUBLISH_WITHIN: Duration = Duration::from_secs(60);
 /// Files written at once.
 const AT_ONCE: usize = 8;
 
@@ -112,34 +112,66 @@ pub async fn publish_from(store: &BlobStore, dir: &std::path::Path) -> laravel::
     Ok(wrote)
 }
 
-/// A booting web pod's copy of `public/assets` into the store. The pod waits for it up to [`PUBLISH_WITHIN`], then
-/// starts serving while the copy goes on in the background, up to [`PUBLISH_AT_MOST`]. A failure, or a copy past that,
-/// is logged as an error (Sentry); the pod serves its own build's assets either way.
+/// A booting web pod's copy of `public/assets` into the store, before it listens, within [`PUBLISH_WITHIN`]; then a
+/// check that the assets its pages name (`index.html`'s) are in the store. A failure is logged as an error (Sentry) and
+/// the pod starts anyway: it serves its own build's assets either way.
 pub async fn publish() {
     let dir = laravel::config().app.public_path("assets");
     if !dir.is_dir() {
         return;
     }
     let started = std::time::Instant::now();
-    let copy = async move {
-        let copied = async { publish_from(&BlobStore::current().await?, &dir).await };
-        let seconds = || started.elapsed().as_secs_f64();
-        match tokio::time::timeout(PUBLISH_AT_MOST, copied).await {
-            Ok(Ok(wrote)) => tracing::info!(wrote, seconds = seconds(), "copied this build's assets to the store"),
-            Ok(Err(e)) => {
-                tracing::error!(error = %e, "couldn't copy this build's assets to the store; serving without")
-            }
-            Err(_) => {
-                tracing::error!(within = ?PUBLISH_AT_MOST, "copying this build's assets to the store took too long")
-            }
-        }
+    let copied = async {
+        let store = BlobStore::current().await?;
+        let wrote = publish_from(&store, &dir).await?;
+        let index = laravel::config().app.public_path("index.html");
+        let html = tokio::fs::read_to_string(&index).await.unwrap_or_default();
+        let missing = missing_from_store(&store, &html).await?;
+        Ok::<_, laravel::Error>((wrote, missing))
     };
-    // In the app's context, so the store's settings are there after boot moves on
-    let Some(context) = laravel::context::Context::current() else { return copy.await };
-    let mut task = tokio::spawn(context.scope(copy));
-    if tokio::time::timeout(PUBLISH_WITHIN, &mut task).await.is_err() {
-        tracing::warn!(within = ?PUBLISH_WITHIN, "still copying this build's assets to the store; serving meanwhile");
+    match tokio::time::timeout(PUBLISH_WITHIN, copied).await {
+        Ok(Ok((wrote, missing))) if missing.is_empty() => {
+            tracing::info!(wrote, seconds = started.elapsed().as_secs_f64(), "copied this build's assets to the store");
+        }
+        Ok(Ok((_, missing))) => {
+            tracing::error!(?missing, "the assets this build's pages name aren't all in the store after copying them");
+        }
+        Ok(Err(e)) => tracing::error!(error = %e, "couldn't copy this build's assets to the store; serving without"),
+        Err(_) => tracing::error!(within = ?PUBLISH_WITHIN, "copying this build's assets to the store took too long"),
     }
+}
+
+/// The assets a page names (`/assets/<name>` in its HTML: the entry's scripts, stylesheets and preloads).
+#[must_use]
+pub fn named_in(html: &str) -> Vec<String> {
+    let mut names: Vec<String> = html
+        .split("/assets/")
+        .skip(1)
+        .filter_map(|rest| {
+            let name: String =
+                rest.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
+            key(&name).map(|_| name)
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Of the assets `html` names, those the store doesn't have.
+///
+/// # Errors
+/// When the store can't be reached or refuses.
+pub async fn missing_from_store(store: &BlobStore, html: &str) -> laravel::Result<Vec<String>> {
+    let mut missing = Vec::new();
+    for name in named_in(html) {
+        if let Some(key) = key(&name)
+            && store.object_size(&key).await?.is_none()
+        {
+            missing.push(name);
+        }
+    }
+    Ok(missing)
 }
 
 /// An asset this pod doesn't have (`/assets/<name>`), from the store: another build's file, during a rollout. Not
