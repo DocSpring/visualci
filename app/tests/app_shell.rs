@@ -9,8 +9,15 @@ async fn client_side_routes_get_the_app(app: Application) {
         .await
         .assert_ok()
         .assert_see("<title>VisualCI</title>")
-        .assert_header("cache-control", "no-cache");
+        .assert_header("cache-control", "no-cache")
+        // The service worker keeps a copy of a page marked as the shell, for its path's first segment (sc-11292)
+        .assert_header("x-visualci-shell", "1");
     app.get("/logo.png").await.assert_status(404);
+    // Sign-in, OAuth and the API never are the shell
+    app.get("/api/ui/me").header("accept", "application/json").await.assert_header_missing("x-visualci-shell");
+    // The service worker itself is checked on every navigation, so a fix or its kill switch reaches browsers at once,
+    // never cached for hours like the other public files
+    app.get("/sw.js").await.assert_ok().assert_header("cache-control", "no-cache");
     app.get("/api/ui/nothing-here")
         .header("accept", "application/json")
         .await

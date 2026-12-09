@@ -9,6 +9,9 @@ use axum::http::{Method, Uri};
 use super::hosts::Host;
 use crate::config::HostUrls;
 
+/// Marks the app's shell, which the service worker answers from its copy for paths that had it (sc-11292).
+pub const SHELL_HEADER: &str = "x-visualci-shell";
+
 /// Whether the path's last segment names a file (`logo.png`), other than an HTML page.
 #[must_use]
 pub fn names_a_file(path: &str) -> bool {
@@ -69,7 +72,10 @@ pub async fn app_shell(
             .map_err(|_| laravel::abort(404))?,
     };
     let html = if configured { with_hosts(&html, &hosts) } else { html };
-    Ok(laravel::http::Response::new(laravel::view::Html::raw(html)).with_header("cache-control", "no-cache"))
+    // The service worker keeps a copy of this page for the paths it marks (frontend/public/sw.js)
+    Ok(laravel::http::Response::new(laravel::view::Html::raw(html))
+        .with_header("cache-control", "no-cache")
+        .with_header(SHELL_HEADER, "1"))
 }
 
 /// Whether a visitor may be sent to a renamed organization's new slug: a member, or anyone when it has a public

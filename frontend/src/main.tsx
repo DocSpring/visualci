@@ -10,8 +10,10 @@ import { keys } from './api/hooks'
 import { makeRouter } from './router'
 import { rootErrorHandlers, startErrorReporting } from './lib/errors'
 import { TooltipProvider } from './components/Tooltip'
+import { registerShellWorker } from './lib/shellWorker'
 
 startErrorReporting()
+registerShellWorker()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('No root element found')
