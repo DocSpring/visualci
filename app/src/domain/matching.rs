@@ -31,6 +31,8 @@ pub(super) struct PageChange {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) regions: Vec<Region>,
+    pub(super) size_changed: bool,
+    pub(super) changed_pixels: u64,
     base_image: String,
     head_image: String,
 }
@@ -54,6 +56,8 @@ pub(super) async fn page_changes(snapshot_id: i64) -> laravel::Result<Vec<PageCh
             width: result.width,
             height: result.height,
             regions: result.regions,
+            size_changed: result.size_changed,
+            changed_pixels: result.changed_pixels,
             base_image,
             head_image,
         });
@@ -139,6 +143,21 @@ async fn covered(images: &mut Images<'_>, ours: &PageChange, theirs: &PageChange
 }
 
 /// Whether `ours` and `theirs` have the same old pixels and the same new pixels inside `regions`.
+/// Whether the page's base and head have the same pixels inside every one of `regions`.
+pub(super) async fn unchanged_in(images: &mut Images<'_>, page: &PageChange, regions: &[Region]) -> bool {
+    let (Some(a), Some(b)) = (images.get(&page.base_image).await, images.get(&page.head_image).await) else {
+        return false;
+    };
+    let regions = regions.to_vec();
+    let held = crate::held_slot::for_blocking();
+    tokio::task::spawn_blocking(move || {
+        let _held = held;
+        same_in_files(&a, &b, &regions)
+    })
+    .await
+    .unwrap_or(false)
+}
+
 pub(super) async fn same_pixels(
     images: &mut Images<'_>,
     ours: &PageChange,
@@ -164,6 +183,14 @@ pub(super) async fn same_pixels(
     true
 }
 
+/// A build's changed snapshots that aren't text (documents and images): the ones with pages to compare.
+pub(super) async fn changed_images(build_id: i64) -> laravel::Result<Vec<Snapshot>> {
+    Snapshot::query()
+        .filter(Snapshot::build_id.eq(build_id) & Snapshot::state.eq("changed") & Snapshot::kind.ne("text"))
+        .get()
+        .await
+}
+
 /// Mark the build's changed snapshots that are made only of changes merged pull requests approved. Returns how many.
 ///
 /// # Errors
@@ -172,10 +199,7 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     if build.mode != "ci" {
         return Ok(0);
     }
-    let changed: Vec<Snapshot> = Snapshot::query()
-        .filter(Snapshot::build_id.eq(build.id) & Snapshot::state.eq("changed") & Snapshot::kind.ne("text"))
-        .get()
-        .await?;
+    let changed = changed_images(build.id).await?;
     if changed.is_empty() {
         return Ok(0);
     }

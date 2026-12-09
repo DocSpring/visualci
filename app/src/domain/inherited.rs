@@ -286,6 +286,8 @@ pub async fn unsettle_on_rejection(build: &Build) -> laravel::Result<Vec<i64>> {
                 .update()
                 .await?;
             }
+            // A picture of a source that lost its approval waits again
+            super::derived::apply(&Build::find_or_fail(settled).await?).await?;
             db::query!(
                 "UPDATE builds SET review_state = 'pending', updated_at = now() \
                  WHERE id = {settled} AND review_state = 'approved'"

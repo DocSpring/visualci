@@ -73,6 +73,12 @@ export function SnapshotItem({
               <CheckIcon size={13} weight="bold" aria-hidden /> {s.composed.label}
             </span>
           )}
+          {s.derived?.state === 'settled' && (
+            <span className="snap-sub snap-elsewhere">
+              <CheckIcon size={13} weight="bold" aria-hidden /> {s.derived.label}
+            </span>
+          )}
+          {s.derived && s.derived.state !== 'settled' && <span className="snap-sub muted">{s.derived.label}</span>}
           {s.approved_elsewhere && (
             <span className="snap-sub snap-elsewhere">
               <CheckIcon size={13} weight="bold" aria-hidden /> {approvedElsewhereLabel(s.approved_elsewhere)}

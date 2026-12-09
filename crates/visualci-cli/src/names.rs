@@ -31,6 +31,7 @@ mod tests {
             format: None,
             content: None,
             ignore: None,
+            meta: None,
             error: None,
             kind: None,
         };

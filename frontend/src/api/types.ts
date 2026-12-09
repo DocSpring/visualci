@@ -379,6 +379,8 @@ export type SnapshotRow = {
   not_carried?: { build: number; pr_number: number | null; reason: 'base' | 'queue' | 'steps' | 'version'; label: string } | null
   /** A merge queue build's change settled as the sum of its pull requests' approved changes. */
   composed?: Composed | null
+  /** A picture of other snapshots (visualci.yml `derived`): settled with them, waiting on them, or changed outside them. */
+  derived?: { state: 'settled' | 'waiting' | 'outside'; label: string } | null
   /** This pull request build's change is the default branch's own unreviewed change: review it on main's build. */
   on_main_unreviewed?: boolean
   thumbnail_url: string | null

@@ -163,6 +163,10 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
     if let Some(composed) = crate::domain::composition::summary(build.id).await? {
         summary.push_str(&format!("\n\n{composed}"));
     }
+    // Pictures of approved snapshots that settled with them
+    if let Some(derived) = crate::domain::derived::summary(build.id).await? {
+        summary.push_str(&format!("\n\n{derived}"));
+    }
     // What changed, from the comparison
     if let Some(line) = crate::domain::summary::summary_line(build).await? {
         summary = format!("{line}\n\n{summary}");

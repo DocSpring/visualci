@@ -80,7 +80,7 @@ impl std::error::Error for ConfigInvalid {}
 /// # Errors
 /// The first problem, prefixed with the path to the field when it's not the top level.
 pub fn parse_config(value: &serde_json::Value) -> Result<Config, String> {
-    let config: Config = serde_path_to_error::deserialize(value.clone()).map_err(|e| {
+    let config: Config = serde_path_to_error::deserialize(super::config_keys::known_only(value)).map_err(|e| {
         let path = e.path().to_string();
         let inner = e.into_inner();
         if path == "." { inner.to_string() } else { format!("{path}: {inner}") }
@@ -100,14 +100,7 @@ pub fn stored_config(build: &Build) -> Result<Option<Config>, ConfigInvalid> {
     }
 }
 
-/// What the build's visualci.yml says about comparing, without where uploads come from, the gallery or the project:
-/// whether a skipped build's file changed (`reruns`, sc-10932). `None` for no file (a stored `null` too).
-#[must_use]
-pub fn comparing_config(build: &Build) -> Option<serde_json::Value> {
-    let mut config = build.config.clone().filter(|c| !c.is_null())?;
-    config.as_object_mut().map(|o| ["project", "group_depth", "uploads", "gallery"].map(|k| o.remove(k)));
-    Some(config)
-}
+pub use super::config_keys::comparing_config;
 
 /// The warning for a build whose visualci.yml asks for a gallery the project has turned off (or never turned on).
 pub const GALLERY_OFF: &str = "visualci.yml's gallery names screenshots to publish, but this project's gallery is off, \
@@ -122,6 +115,7 @@ pub const GALLERY_OFF: &str = "visualci.yml's gallery names screenshots to publi
 pub fn warnings_of(project: &Project, build: &Build) -> Vec<String> {
     let mut out: Vec<String> = serde_json::from_value(build.warnings.clone()).unwrap_or_default();
     let config = stored_config(build);
+    out.extend(super::config_keys::unknown_warning(build.config.as_ref()));
     if !project.gallery_enabled
         && let Ok(Some(c)) = &config
         && c.gallery.as_ref().is_some_and(|g| !g.groups.is_empty())
@@ -405,12 +399,15 @@ impl<'a> BuildSettings<'a> {
         if !max_changed.is_null() {
             out["max_changed"] = max_changed;
         }
+        if let Some(c) = self.config.as_ref().filter(|c| !c.derived.is_empty()) {
+            out["derived"] = serde_json::json!(c.derived);
+        }
         out
     }
 
     /// Whether these settings could hide a change the base build's settings would show: an ignore rule (glob and path,
-    /// pattern, PDF text pattern, region or rectangle) the base didn't have, or a higher threshold or wider `max_changed`
-    /// for some glob.
+    /// pattern, PDF text pattern, region or rectangle) the base didn't have, any change to `derived`, or a higher threshold
+    /// or wider `max_changed` for some glob.
     pub fn hides_more_than(&self, base: &BuildSettings<'_>) -> bool {
         let pairs = |s: &BuildSettings<'_>| -> std::collections::HashSet<(String, String)> {
             s.rules
@@ -427,8 +424,10 @@ impl<'a> BuildSettings<'a> {
                 })
                 .collect()
         };
-        let base_pairs = pairs(base);
-        if pairs(self).iter().any(|p| !base_pairs.contains(p)) {
+        let (base_pairs, base_derived) = (pairs(base), super::derived::pairs(base.config.as_ref()));
+        if pairs(self).iter().any(|p| !base_pairs.contains(p))
+            || super::derived::pairs(self.config.as_ref()) != base_derived
+        {
             return true;
         }
         let base_threshold = |glob: &str| {

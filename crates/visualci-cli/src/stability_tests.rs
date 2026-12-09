@@ -17,6 +17,7 @@ fn snapshot(name: &str, path: PathBuf) -> Snapshot {
         format: None,
         content: None,
         ignore: None,
+        meta: None,
         error: None,
         kind: None,
     }

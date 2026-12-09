@@ -46,6 +46,14 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
         "A merge queue build's change settled without a review: every changed region is one its pull requests (`prs`) \
          approved, with the same pixels before and after, and no two of them overlap.",
     ),
+    (
+        "derived",
+        "A picture of other snapshots (visualci.yml `derived`, such as a landing page showing the app's screens). \
+         `settled`: approved without a review: its sources were approved, and it changed only where it draws a \
+         source that changed (`meta.derived_rects`). `waiting`: it settles once its sources are approved. `outside`: \
+         it changed elsewhere, or where it draws a source that didn't change. `moved`: its rectangles aren't its \
+         approved version's. `outside` and `moved` need a review like any change.",
+    ),
 ];
 
 /// Fields of the build itself, and what each one means.

@@ -9,6 +9,7 @@ pub mod align;
 #[cfg(feature = "bundle")]
 pub mod bundle;
 pub mod config;
+pub mod derived;
 pub mod diff;
 pub mod image_hash;
 pub mod image_preview;

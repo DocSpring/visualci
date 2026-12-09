@@ -267,6 +267,8 @@ pub async fn review(
             .update()
             .await?;
         }
+        // Pictures of what's approved now settle (`derived`), before the approvals reach a merge's base branch.
+        super::derived::apply(&build).await?;
         // Approved after its pull request merged: the approvals reach the base branch too.
         super::baselines::reach_merges(&build).await?;
     } else {
@@ -274,6 +276,8 @@ pub async fn review(
         let was_approved: Vec<&Snapshot> =
             targets.iter().filter(|s| s.review.as_deref() == Some("approved")).copied().collect();
         super::baselines::withdraw(&build, &was_approved).await?;
+        // A picture of a snapshot rejected now waits again
+        super::derived::apply(&build).await?;
     }
 
     let snapshots = super::snapshots::of_build(build.id).await?;
