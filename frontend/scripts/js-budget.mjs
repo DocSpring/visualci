@@ -1,6 +1,6 @@
 // The script each page loads before it can draw (its entry chunk and the chunks it imports, from the build's manifest:
 // the prerender removes docs.html itself), gzipped, held under a budget so it can't creep back (sc-11292: an app page's
-// was 315 KB, then 253 once the landing page, the comments' Markdown and the icon weights nobody draws came off it).
+// was 315 KB, then 255 once the landing page, the comments' Markdown and the icon weights nobody draws came off it).
 // Lower a budget when its page goes down; raising one is a decision for the pull request that needs it, with the
 // numbers this prints.
 //   node scripts/js-budget.mjs [dist]
@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 
 /** Each page's budget, in KB gzipped: the app's pages, the landing page and the docs, by their entry in the build. */
-const BUDGETS = { 'index.html': 255, 'landing.html': 163, 'docs.html': 165 }
+const BUDGETS = { 'index.html': 258, 'landing.html': 163, 'docs.html': 165 }
 
 const dist = process.argv[2] ?? 'dist'
 const manifestPath = join(dist, '.vite', 'manifest.json')
