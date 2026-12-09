@@ -107,7 +107,7 @@ export function pages() {
     // An installation that covers only the repositories picked on GitHub: one line says a new one is chosen there, and
     // after a refresh that listed nothing new, it says so (the count kept before leaving for GitHub's sign-in)
     ['app/repositories/selected', '/katherine/repositories', NEWCOMER_EMAIL, ALL],
-    ['app/repositories/selected/refreshed', '/katherine/repositories', NEWCOMER_EMAIL, ALL, { storage: { 'vci-refreshed:katherine:': '1' } }],
+    ['app/repositories/selected/refreshed', '/katherine/repositories', NEWCOMER_EMAIL, ALL, { storage: { 'vci-refreshed:katherine:3': '1' } }],
     // A personal organization's checklist: Ada's own installation, and Acme's listed under "Your other GitHub installations"
     ['app/org/personal', '/side-project', true, ALL],
     // A newcomer's organization: the GitHub App installed, no project yet, so "How did you hear about VisualCI?" shows
