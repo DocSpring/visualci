@@ -1,0 +1,41 @@
+{
+  "arguments": {
+    "build": 2,
+    "files": [
+      {
+        "content_base64": "aGkK",
+        "filename": "greeting.txt",
+        "name": "greeting"
+      },
+      {
+        "content_base64": "Ygo=",
+        "filename": "footer.txt",
+        "name": "footer"
+      }
+    ]
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"build\":2,\"snapshots\":[{\"name\":\"greeting\",\"platform\":\"\",\"stored\":false},{\"name\":\"footer\",\"platform\":\"\",\"stored\":false}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "build": 2,
+      "snapshots": [
+        {
+          "name": "greeting",
+          "platform": "",
+          "stored": false
+        },
+        {
+          "name": "footer",
+          "platform": "",
+          "stored": false
+        }
+      ]
+    }
+  }
+}

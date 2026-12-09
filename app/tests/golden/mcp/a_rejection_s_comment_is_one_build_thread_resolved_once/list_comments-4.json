@@ -1,0 +1,69 @@
+{
+  "arguments": {
+    "build": 2,
+    "include_resolved": true
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"branch\":\"feat\",\"threads\":[{\"comments\":[{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"The footer lost its **links**.\",\"created_at\":\"<time:1>\",\"id\":\"<uuid:1>\",\"updated_at\":\"<time:1>\"}],\"id\":\"<uuid:2>\",\"resolved\":true,\"resolved_at\":\"<time:2>\",\"scope\":\"build\",\"snapshot\":null,\"started_in_build\":2},{\"anchor\":{\"kind\":\"image\"},\"comments\":[{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"Why?\",\"created_at\":\"<time:3>\",\"id\":\"<uuid:3>\",\"updated_at\":\"<time:3>\"}],\"id\":\"<uuid:4>\",\"page\":null,\"platform\":\"\",\"resolved\":true,\"resolved_at\":\"<time:4>\",\"scope\":\"snapshot\",\"side\":\"head\",\"snapshot\":\"footer\",\"started_in_build\":2,\"started_in_snapshot\":\"<uuid:5>\"}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "branch": "feat",
+      "threads": [
+        {
+          "comments": [
+            {
+              "author": {
+                "agent": "rmcp 3.12.0",
+                "kind": "agent",
+                "name": null
+              },
+              "body": "The footer lost its **links**.",
+              "created_at": "<time:1>",
+              "id": "<uuid:1>",
+              "updated_at": "<time:1>"
+            }
+          ],
+          "id": "<uuid:2>",
+          "resolved": true,
+          "resolved_at": "<time:2>",
+          "scope": "build",
+          "snapshot": null,
+          "started_in_build": 2
+        },
+        {
+          "anchor": {
+            "kind": "image"
+          },
+          "comments": [
+            {
+              "author": {
+                "agent": "rmcp 3.12.0",
+                "kind": "agent",
+                "name": null
+              },
+              "body": "Why?",
+              "created_at": "<time:3>",
+              "id": "<uuid:3>",
+              "updated_at": "<time:3>"
+            }
+          ],
+          "id": "<uuid:4>",
+          "page": null,
+          "platform": "",
+          "resolved": true,
+          "resolved_at": "<time:4>",
+          "scope": "snapshot",
+          "side": "head",
+          "snapshot": "footer",
+          "started_in_build": 2,
+          "started_in_snapshot": "<uuid:5>"
+        }
+      ]
+    }
+  }
+}

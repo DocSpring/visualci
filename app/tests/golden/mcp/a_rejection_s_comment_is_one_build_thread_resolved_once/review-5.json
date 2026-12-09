@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "action": "reject",
+    "build": 2,
+    "resolve": true
+  },
+  "result": {
+    "content": [
+      {
+        "text": "`resolve` goes with `approve`: it resolves the build's open review note first",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

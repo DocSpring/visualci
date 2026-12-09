@@ -213,7 +213,8 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
             if open.is_empty() || !open.iter().all(|s| !s.sourced && same(s) && approval_stands(s)) {
                 return Ok(false);
             }
-            // An open comment thread blocks approving its snapshot (`reviews::review`).
+            // An open comment thread blocks approving its snapshot, and an open review note on its branch every change
+            // (`reviews::review`): `open_on` returns both.
             let keys: Vec<(String, String)> = open.iter().map(|s| (s.name.clone(), s.platform.clone())).collect();
             if !super::comments::open_on(fresh.project_id, &fresh.branch, &keys).await?.is_empty() {
                 return Ok(false);

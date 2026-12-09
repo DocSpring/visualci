@@ -172,6 +172,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     setup::seed_webhook(web.id).await?;
     Box::pin(seeder.queued_composed(&web, ada.id)).await?;
     Box::pin(seeder.ignored_in_a_build(&web)).await?;
+    page_exceptions::review_note(&web, ada.id).await?;
     Box::pin(seeder.already_on_main(&web, ada.id)).await?;
     Box::pin(seeder.rebased_after_a_change(&web)).await?;
     let c1 = "e5f60718293a4b5c6d7e8f9012345678901a2b3c";
@@ -297,6 +298,11 @@ async fn fix_ids_and_times() -> laravel::Result<()> {
            WHERE s.id = p.snapshot_id;
          UPDATE reviews r SET created_at = b.completed_at + interval '20 minutes', \
            updated_at = b.completed_at + interval '20 minutes' FROM builds b WHERE b.id = r.build_id;
+         UPDATE comment_threads t SET pid = md5('comment_threads:' || t.id)::uuid, \
+           created_at = b.completed_at + interval '1 minute', updated_at = b.completed_at + interval '1 minute' \
+           FROM builds b WHERE b.id = t.build_id;
+         UPDATE comments c SET pid = md5('comments:' || c.id)::uuid, created_at = t.created_at, \
+           updated_at = t.created_at FROM comment_threads t WHERE t.id = c.thread_id;
          UPDATE credit_transactions SET created_at = timestamptz '2026-11-15 09:00:00+00' + id * interval '1 minute', \
            updated_at = timestamptz '2026-11-15 09:00:00+00' + id * interval '1 minute';
          UPDATE credit_transactions c SET created_at = b.completed_at, updated_at = b.completed_at \

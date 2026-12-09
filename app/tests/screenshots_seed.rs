@@ -175,6 +175,10 @@ async fn seeded() -> laravel::Result<()> {
         .map(|p| p.head_index)
         .collect();
     assert_eq!(ignored, [Some(1)], "page 2 is ignored");
+    // Its branch has one open review note, on the build: the build page shows it, with "Resolve and approve".
+    let notes = app::domain::comments::open_on_build(later.project_id, &later.branch).await?;
+    assert_eq!((notes.len(), notes[0].build_id), (1, Some(later.id)), "one build-level thread");
+    assert_eq!(later.review_state, "pending", "it waits for that review");
     // The web app's next queue group (#43 then #44) settles its settings page by composition: build 10's page says so.
     let composed =
         builds.iter().find(|b| b.branch.starts_with("gh-readonly-queue/main/pr-44-")).expect("#44's queue build");

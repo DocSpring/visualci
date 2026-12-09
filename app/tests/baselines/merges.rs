@@ -1,7 +1,7 @@
 //! A merged pull request's approvals that a rebase left behind, and pull request builds whose only changes the default
 //! branch's review approved (DocSpring/visualci main build #1935, 6 Dec 2026).
 
-use app::domain::{baselines, inherited};
+use app::domain::{baselines, comments, inherited};
 use laravel::testing::prelude::*;
 
 use super::{BLUE, GREEN, RED, states, world};
@@ -105,6 +105,25 @@ async fn approving_an_older_build_settles_the_same_branchs_newer_build_with_its_
     assert!(inherited::settle_on_approval(&m5).await?.is_empty(), "m6 changed the about page too");
     let m6 = app::models::Build::find_or_fail(m6.id).await?;
     assert_eq!(m6.review_state, "pending");
+    Ok(())
+}
+
+/// A review note open on the newer build's branch holds it (sc-11779): approving the older build leaves it pending, as
+/// approving it by hand would be refused, until the note is resolved.
+#[laravel::test]
+async fn a_review_note_on_the_branch_keeps_its_newer_build_pending(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    let m3 = w.build(&app, "m3", "main", &["m2", "m1", "m0"], &[("web/home", GREEN)]).await;
+    let m2 = w.approve(m2).await;
+    let author = comments::Author { user_id: None, agent: Some("reviewer".to_string()) };
+    comments::start_on_build(&m3, &author, "Hold this one: the header moved").await?.expect("the note starts");
+
+    assert!(inherited::settle_on_approval(&m2).await?.is_empty(), "the note holds m3");
+    assert_eq!(app::models::Build::find_or_fail(m3.id).await?.review_state, "pending");
+    comments::resolve_on_build(&m3, None, Some("reviewer")).await?;
+    assert_eq!(inherited::settle_on_approval(&m2).await?, vec![m3.id], "only the note held it");
     Ok(())
 }
 

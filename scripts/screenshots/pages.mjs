@@ -87,6 +87,8 @@ export function pages() {
     ['app/build/already-on-main', '/acme/web/builds/14', true, ALL],
     // A suite CI skipped after a rebase: the branch's pending build isn't in its history, so it waits for a review
     ['app/build/left-out', buildOnBranch('web', 'pricing-copy'), true, ALL],
+    // A rejection's note on the whole build (sc-11779): one thread above the snapshots, and Approve resolves it
+    ['app/build/review-note', buildOnBranch('web', 'receipt-totals'), true, ALL],
     ['app/snapshot/image', snapshot('web', 3, 'dashboard/1440-light'), true, ALL],
     ['app/snapshot/pdf', snapshot('web', 3, 'receipt.pdf'), true, ALL],
     // The receipt's masked print time with its hint open (opened by keyboard, so the page has scrolled to it): the

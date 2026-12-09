@@ -1,0 +1,40 @@
+{
+  "arguments": {
+    "build": 2
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"branch\":\"feat\",\"threads\":[{\"comments\":[{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"The footer lost its **links**.\",\"created_at\":\"<time:1>\",\"id\":\"<uuid:1>\",\"updated_at\":\"<time:1>\"}],\"id\":\"<uuid:2>\",\"resolved\":false,\"resolved_at\":null,\"scope\":\"build\",\"snapshot\":null,\"started_in_build\":2}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "branch": "feat",
+      "threads": [
+        {
+          "comments": [
+            {
+              "author": {
+                "agent": "rmcp 3.12.0",
+                "kind": "agent",
+                "name": null
+              },
+              "body": "The footer lost its **links**.",
+              "created_at": "<time:1>",
+              "id": "<uuid:1>",
+              "updated_at": "<time:1>"
+            }
+          ],
+          "id": "<uuid:2>",
+          "resolved": false,
+          "resolved_at": null,
+          "scope": "build",
+          "snapshot": null,
+          "started_in_build": 2
+        }
+      ]
+    }
+  }
+}

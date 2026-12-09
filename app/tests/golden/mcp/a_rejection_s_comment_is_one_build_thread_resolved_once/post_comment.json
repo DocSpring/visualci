@@ -1,0 +1,21 @@
+{
+  "arguments": {
+    "body": "Why?",
+    "build": 2,
+    "snapshot": "footer"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"branch\":\"feat\",\"snapshot\":\"footer\",\"thread\":\"<uuid:1>\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "branch": "feat",
+      "snapshot": "footer",
+      "thread": "<uuid:1>"
+    }
+  }
+}

@@ -296,9 +296,18 @@ export function useBuildAction<V>(org: string, project: string, n: number, fn: (
 }
 
 export function useReview(org: string, project: string, n: number) {
-  return useBuildAction(org, project, n, (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching'; note?: string }) =>
+  return useBuildAction(org, project, n, (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching'; note?: string; resolve?: boolean }) =>
     post<BuildSummary>(`${buildPath(org, project, n)}/review`, v),
   )
+}
+
+/** Resolve one of a branch's review notes from its build's page (sc-11779): the build refreshes. */
+export function useResolveNote(org: string, project: string, n: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (thread: string) => post(`${projectPath(org, project)}/threads/${enc(thread)}/resolve`, { resolved: true }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.build(org, project, n) }),
+  })
 }
 
 /** A bulk download of a build's images (sc-8869), as the API answers it. */
