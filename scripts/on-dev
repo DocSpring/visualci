@@ -11,7 +11,7 @@
 #   scripts/on-dev fix      clippy --fix and cargo fmt there, and copy the .rs files back
 #   scripts/on-dev run <command...>   any command in the checkout's copy there
 #   scripts/on-dev clean    delete this checkout's copy and target/ there
-#   scripts/on-dev host     print the machine a command would build on here (inside a lease: that lease's)
+#   scripts/on-dev host     print where a command would build (inside a lease: that lease's machine)
 #
 # The checkout is the one the current directory is in (the main one or a worktree); its name there is its directory's.
 #
@@ -54,15 +54,21 @@ db_host=$(printf '%s\n' "$db_line" | awk '{print $1}')
 # Inside a lease: the line whose slot name is the lease's kind (its light twin builds on the same host).
 kind=${FLEETLAYER_LEASE_KIND:-}
 line=
+die() { echo "scripts/on-dev: $*" >&2; exit 1; }
 [ -n "$kind" ] && line=$(printf '%s\n' "$hosts" | awk -v k="${kind%-light}" '$2 == k {print; exit}')
-if [ -z "$line" ] && [ -n "$kind" ] && [ -n "$pool" ]; then
-  # A pool member no line names builds on the box the slot is named after (its SSH name), not on the first line's.
-  line=${kind%-light}
+lease_pool=${FLEETLAYER_LEASE_POOL:-}
+if [ -z "$line" ] && [ -n "$kind" ] && [ -n "$pool" ] && [ -z "${ON_DEV_HOST:-}" ] &&
+  { [ "$lease_pool" = "$pool" ] || [ "$lease_pool" = "$pool-light" ]; }; then
+  # A member of this checkout's pool that no line names builds on the box the slot is named after, when that's an SSH
+  # host here, never on the first line's host while holding another machine's slot.
+  member=${kind%-light}
+  [ "$(ssh -G "$member" 2>/dev/null | awk '$1 == "hostname" {print $2}')" != "$member" ] ||
+    die "the $pool pool lent $member, which neither .dev-host nor ~/.ssh/config names: add a line for it to .dev-host"
+  line=$member
 fi
 [ -n "$line" ] || line=$(printf '%s\n' "$hosts" | head -n 1)
 host=${ON_DEV_HOST:-$(printf '%s\n' "$line" | awk '{print $1}')}
 
-die() { echo "scripts/on-dev: $*" >&2; exit 1; }
 usage() { awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0" >&2; exit 2; }
 [ $# -gt 0 ] || usage
 cmd=$1; shift
@@ -80,18 +86,29 @@ esac
 
 # With a pool and no lease held yet: hold a slot from the pool for the whole command, and run this script again inside
 # it, where the pool's member picks the host. sync and clean only copy or delete files.
+# Outside a lease, nothing builds on a shared machine without a slot: hold one for the whole command (the pool's, else the
+# one the host's line names) and run this script again inside it, where the slot picks the host. ON_DEV_HOST alone builds
+# with none. sync and clean only copy or delete files. ON_DEV_LEASED marks the run inside, so it never takes a second.
 case $cmd in sync | clean | host) ;; *)
-  if [ -n "$pool" ] && [ -z "$kind" ] && [ -z "${ON_DEV_HOST:-}" ]; then
-    command -v fleetlayer >/dev/null || die "building takes a slot from the $pool pool, and fleetlayer isn't here: set ON_DEV_HOST to a build machine"
-    case $cmd in fmt | check | clippy) pool_kind=$pool-light ;; *) pool_kind=$pool ;; esac
-    [ -n "$needs_db" ] && [ -z "$app_tests" ] && [ -n "$db_kind" ] && pool_kind=$db_kind
-    exec fleetlayer lease run "$pool_kind" --reason "visualci on-dev $cmd ($name)" -- "$0" "$cmd" "$@"
-  fi
-  # No pool and no lease: the slot the host's line names, so nothing builds on a shared machine without one.
-  slot=$(printf '%s\n' "$line" | awk '{print $2}')
-  if [ -z "$kind" ] && [ -z "${ON_DEV_HOST:-}" ] && [ -n "$slot" ] && command -v fleetlayer >/dev/null; then
-    case $cmd in fmt | check | clippy) slot=$slot-light ;; esac
-    exec fleetlayer lease run "$slot" --reason "visualci on-dev $cmd ($name)" -- "$0" "$cmd" "$@"
+  if [ -z "$kind" ] && [ -z "${ON_DEV_HOST:-}" ] && [ -z "${ON_DEV_LEASED:-}" ]; then
+    light=
+    case $cmd in fmt | check | clippy) light=-light ;; esac
+    exclude=()
+    if [ -n "$pool" ]; then
+      lease_kind=$pool$light
+      [ -n "$needs_db" ] && [ -z "$app_tests" ] && [ -n "$db_kind" ] && lease_kind=$db_kind
+      # The pool's laptop member builds other projects only: no VisualCI checkout or SSH host for it here.
+      exclude=(--exclude laptop-build --exclude laptop-build-light)
+      what="a slot from the $pool pool"
+    else
+      slot=$(printf '%s\n' "$line" | awk '{print $2}')
+      [ -n "$slot" ] || die "$host's line in .dev-host names no build slot, and nothing builds on it without one: \
+add its slot name (\`$host <slot> 12G 6G\`), start .dev-host with \`pool build\`, or set ON_DEV_HOST"
+      lease_kind=$slot$light
+      what="$host's $slot slot"
+    fi
+    command -v fleetlayer >/dev/null || die "building takes $what, and fleetlayer isn't here: set ON_DEV_HOST to a build machine"
+    ON_DEV_LEASED=1 exec fleetlayer lease run "$lease_kind" ${exclude[@]+"${exclude[@]}"} --reason "visualci on-dev $cmd ($name)" -- "$0" "$cmd" "$@"
   fi ;;
 esac
 
@@ -165,7 +182,8 @@ services() {
 }
 
 case $cmd in
-  host) echo "$host" ;;
+  host)
+    if [ -n "$pool" ] && [ -z "$kind" ] && [ -z "${ON_DEV_HOST:-}" ]; then echo "a member of the $pool pool"; else echo "$host"; fi ;;
   sync) sync ;;
   fmt) sync; run cargo fmt --all --check ;;
   check) sync; run cargo check -q --locked -j 24 --workspace --all-targets "$@" ;;
