@@ -52,6 +52,17 @@ jobs:
           if gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
             echo "$tag is already released"
             echo "release=false" >> "$GITHUB_OUTPUT"
+            # A CLI change that kept a version unreleased when it was checked (scripts/ci/cli_version.sh lets a queued
+            # change share the version of the change ahead of it) but merged after that version was released: it would
+            # never ship. Say so, rather than skip quietly; a version bump on main releases it.
+            if [ "$EVENT" != push ]; then
+              changed=$(gh api "repos/$REPO/compare/$tag...$(git rev-parse HEAD)" \
+                --jq '[.files[].filename | select(startswith("crates/visualci-cli/") or startswith("crates/visualci-core/"))] | length')
+              if [ "$changed" != 0 ]; then
+                echo "::error::The CLI changed since $tag ($changed files), but Cargo.toml still names $tag, which is released. Bump the workspace version on main to release it."
+                exit 1
+              fi
+            fi
           else
             echo "Releasing $tag"
             echo "release=true" >> "$GITHUB_OUTPUT"

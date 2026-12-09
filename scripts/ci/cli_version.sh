@@ -19,9 +19,9 @@ for orb in $(grep -n 'default: "[0-9]*\.[0-9]*\.[0-9]*"' clients/circleci-orb/or
   fi
 done
 [ "$stale" = 0 ] || exit 1
-# A change to the CLI since the base needs a version above the base's. The tag check below can't see two changes that
-# bump to the same unreleased version: each passed as "not released yet", and the second's changes shipped under a
-# version already released without them (#504 and #438, 8 Dec 2026). The base is CI's BASE (the pull request's base,
+# A change to the CLI since the base needs a version above the base's, or the base's own version while that isn't
+# released. The tag check below can't see two changes at one version: each passed as "not released yet", and the
+# second's changes shipped under a version already released without them (#504 and #438, 8 Dec 2026). The base is CI's BASE (the pull request's base,
 # the merge group's base or the push's previous commit; empty: none), or outside CI where this branch left origin/main.
 if [ -n "${GITHUB_ACTIONS-}" ] || [ -n "${BASE+set}" ]; then
   base=${BASE-}
@@ -37,7 +37,13 @@ fi
 # sort -V puts 0.3.0-rc.1 above 0.3.0, unlike semver; the CLI has no pre-release versions.
 if [ -n "$base" ] && ! git diff --quiet "$base" HEAD -- crates/visualci-cli crates/visualci-core; then
   was=$(git show "$base:Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
-  if [ "$was" = "$version" ] || [ "$(printf '%s\n%s\n' "$was" "$version" | sort -V | tail -1)" != "$version" ]; then
+  # The base's own version, not released yet, takes this change too: it ships in that release with the change that
+  # bumped it. Two queued pull requests changing the CLI used to race for one number (9 of the merge queue's 17
+  # failed runs on 7-8 Dec), though neither number had shipped. Once v$was is released, the change needs a new one;
+  # a release between this check and the merge turns main's own run of this check red (the tag check below).
+  if [ "$was" = "$version" ] && [ -z "$(git tag --list "v$was")" ]; then
+    echo "The CLI changed since the base ($base); it ships in v$version with the base's own change (not released yet)."
+  elif [ "$was" = "$version" ] || [ "$(printf '%s\n%s\n' "$was" "$version" | sort -V | tail -1)" != "$version" ]; then
     echo "The CLI changed since the base ($base), but Cargo.toml's workspace version $version isn't above the" >&2
     echo "base's $was. Bump it past $was (Cargo.toml, Cargo.lock's visualci-* entries, and the action's and the" >&2
     echo "orb's version defaults): another change has that version already, released or not." >&2

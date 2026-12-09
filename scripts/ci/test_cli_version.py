@@ -65,10 +65,21 @@ class AgainstTheBase(unittest.TestCase):
         status, out = self.repo.check(base)
         self.assertEqual(status, 0, out)
 
-    def test_a_cli_change_at_the_bases_unreleased_version_fails(self):
-        # #504 and #438: both bumped 0.2.46 to 0.2.47. The second, on top of the first (unreleased), kept 0.2.47.
+    def test_a_cli_change_at_the_bases_unreleased_version_passes(self):
+        # Two queued changes that bump 0.2.46 to 0.2.47: the second, on top of the first (unreleased), ships in 0.2.47
+        # with it. A release of 0.2.47 before the second merges fails release.yml's version job, never quietly.
         self.repo.commit("0.2.47", cli_change=True, message="the first change")
         base = self.repo.git("rev-parse", "HEAD")
+        self.repo.commit("0.2.47", cli_change=True, message="the second change")
+        status, out = self.repo.check(base)
+        self.assertEqual(status, 0, out)
+        self.assertIn("ships in v0.2.47 with the base's own change", out)
+
+    def test_a_cli_change_at_the_bases_released_version_fails(self):
+        # #504 and #438: the first's 0.2.47 was released, and the second kept 0.2.47: its change would never ship.
+        self.repo.commit("0.2.47", cli_change=True, message="the first change")
+        base = self.repo.git("rev-parse", "HEAD")
+        self.repo.git("tag", "v0.2.47")
         self.repo.commit("0.2.47", cli_change=True, message="the second change")
         status, out = self.repo.check(base)
         self.assertEqual(status, 1, out)
@@ -92,6 +103,7 @@ class AgainstTheBase(unittest.TestCase):
     def test_a_core_change_counts_as_a_cli_change(self):
         self.repo.commit("0.2.47", cli_change=True)
         base = self.repo.git("rev-parse", "HEAD")
+        self.repo.git("tag", "v0.2.47")
         self.repo.write("crates/visualci-core/src/lib.rs", "// changed\n")
         self.repo.commit("0.2.47")
         status, out = self.repo.check(base)
