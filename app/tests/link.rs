@@ -473,3 +473,37 @@ async fn a_gnu_notice_whose_text_is_missing_is_not_open_source(_app: Application
     assert!(linked.repository_public && !linked.open_source, "{:?}", linked.open_source_note);
     Ok(())
 }
+
+/// Prawn's LICENSE offers "either the terms of the GPLv2 or GPLv3 (see GPLv2 and GPLv3 files), or the conditions
+/// below" (Ruby's terms), and GitHub says NOASSERTION. The GPL's texts are beside it in the root: open source.
+#[laravel::test(app = forges)]
+async fn a_choice_of_the_gpl_in_rubys_shape_is_open_source(_app: Application) -> laravel::Result<()> {
+    use base64::Engine;
+    let (ada, web) = ada_and_web().await?;
+    let file = |text: &str| {
+        json!({ "encoding": "base64", "size": text.len(),
+                "content": base64::engine::general_purpose::STANDARD.encode(text) })
+    };
+    let gpl2 = include_str!("../src/forge/licences/prawn-GPLv2");
+    let root: Vec<_> = ["LICENSE", "COPYING", "GPLv2", "GPLv3", "prawn.gemspec"]
+        .iter()
+        .map(|n| json!({ "name": n, "type": "file", "size": 40_000 }))
+        .collect();
+    let _github = licence_file_github(include_str!("../src/forge/licences/prawn-LICENSE"), false)
+        .with("api.github.com/repositories/42/contents/GPLv2", file(gpl2))
+        .with("api.github.com/repositories/42/contents/GPLv3", file(include_str!("../src/forge/licences/prawn-GPLv3")))
+        .with(
+            "api.github.com/repositories/42/contents/COPYING",
+            file(include_str!("../src/forge/licences/prawn-COPYING")),
+        )
+        .with(
+            "api.github.com/repositories/42/contents/prawn.gemspec",
+            file(include_str!("../src/forge/licences/prawn.gemspec")),
+        )
+        .with("api.github.com/repositories/42/contents", json!(root));
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert!(linked.open_source, "{:?}", linked.open_source_note);
+    let note = linked.open_source_note.unwrap_or_default();
+    assert!(note.contains("GPL-2.0-only") && note.contains("GPLv2"), "{note}");
+    Ok(())
+}
