@@ -1,0 +1,1 @@
+Pull requests on GitHub compare with the right baseline when main has moved on since they branched. GitHub's CI tests a pull request merged into main's newest commit, and the CLI now sends that merge's history too, so snapshots from main's newer commits aren't shown as added. CLI 0.2.54.
