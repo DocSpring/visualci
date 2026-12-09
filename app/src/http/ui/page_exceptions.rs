@@ -12,7 +12,7 @@ use super::builds::may_review;
 use super::{UiError, member_project, need, required, respond};
 use crate::auth::Role;
 use crate::domain::page_exceptions::{self, Kind};
-use crate::models::User;
+use crate::models::{Project, User};
 use crate::storage::BlobStore;
 
 pub fn routes(route: &mut Router) {
@@ -42,11 +42,7 @@ pub async fn remove(
 ) -> Response {
     respond(
         async {
-            let user = required(&auth).await?;
-            let (_, project, role) = member_project(&user, &org, &project).await?;
-            let kind = Kind::parse(&kind).ok_or_else(UiError::not_found)?;
-            need(role, Role::Member, "review builds")?;
-            may_review(&project, &user, role, kind.action()).await?;
+            let (project, kind) = allowed(&auth, &org, &project, &kind).await?;
             let Some(undo) = page_exceptions::remove(project.id, kind, id).await? else {
                 return Err(UiError::not_found());
             };
@@ -54,6 +50,17 @@ pub async fn remove(
         }
         .await,
     )
+}
+
+/// The project and kind, when the signed-in person may take that kind's action there: removing and putting back need
+/// the same permission as adding.
+async fn allowed(auth: &Auth<User>, org: &str, project: &str, kind: &str) -> super::Result<(Project, Kind)> {
+    let user = required(auth).await?;
+    let (_, project, role) = member_project(&user, org, project).await?;
+    let kind = Kind::parse(kind).ok_or_else(UiError::not_found)?;
+    need(role, Role::Member, "review builds")?;
+    may_review(&project, &user, role, kind.action()).await?;
+    Ok((project, kind))
 }
 
 #[derive(Deserialize)]
@@ -70,11 +77,7 @@ pub async fn restore(
 ) -> Response {
     respond(
         async {
-            let user = required(&auth).await?;
-            let (_, project, role) = member_project(&user, &org, &project).await?;
-            let kind = Kind::parse(&kind).ok_or_else(UiError::not_found)?;
-            need(role, Role::Member, "review builds")?;
-            may_review(&project, &user, role, kind.action()).await?;
+            let (project, kind) = allowed(&auth, &org, &project, &kind).await?;
             match page_exceptions::restore(project.id, kind, &p.undo).await? {
                 Ok(id) => Ok(serde_json::json!({ "restored": id })),
                 Err(message) => Err(UiError::bad_request(message)),
