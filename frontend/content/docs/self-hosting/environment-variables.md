@@ -53,7 +53,7 @@ Behind a load balancer: which proxies' `X-Forwarded-For` to believe, and how the
 | --- | --- | --- | --- |
 | `VISUALCI_TRUSTED_PROXIES` | comma-separated list | `10.0.0.0/8` | The proxies in front of the app whose `X-Forwarded-For` is believed, as addresses or CIDR ranges. Behind them, a request's address is the nearest one that isn't a trusted proxy. Never include addresses untrusted code can send from, such as the renderers'. |
 | `VISUALCI_MCP_HOSTS` | comma-separated list | (empty) | More host names the MCP endpoint answers for, besides the configured hosts, the app's address and localhost (DNS rebinding protection). For a development server reached by another name. |
-| `VISUALCI_DB_ACQUIRE_TIMEOUT` | integer | `5` | How long, in seconds, a request waits for a pooled database connection before it fails with a 503 and Retry-After, rather than hanging while the queue grows. |
+| `VISUALCI_DB_ACQUIRE_TIMEOUT` | integer | `5` | How long, in seconds, a request waits for a pooled database connection before it fails with a 503 and Retry-After, rather than hanging while the queue grows (`schedule:run` waits 30). |
 | `VISUALCI_DB_APPLICATION_NAME` | string |  | The `application_name` of this process's database connections, in Postgres's metrics and `pg_stat_activity`, such as `visualci-web` or `visualci-worker`. Letters, digits, dashes and underscores, at most 63 characters; anything else is ignored. |
 
 ## Sign-ups
@@ -237,7 +237,7 @@ The framework reads these itself, under its own names.
 | `LOG_CHANNEL` | string |  | Where logs go. The image sets `stderr`. |
 | `DATABASE_URL` | string |  | Secret. The Postgres URL, with its credentials. Example: `postgres://visualci:secret@db:5432/visualci`. |
 | `DB_CONNECTION` | string | `pgsql` | `pgsql`. |
-| `DB_MAX_CONNECTIONS` | integer | `10` | The most database connections each process holds. Keep the sum across processes within Postgres's limit. Each minute's `schedule:run` raises it to 6 when lower: its dispatches run one after another, beside the builds sweep and one daily task. |
+| `DB_MAX_CONNECTIONS` | integer | `10` | The most database connections each process holds. Keep the sum across processes within Postgres's limit. Each minute's `schedule:run` raises it to 6 when lower: its dispatches run one after another, beside the builds sweep and one daily task. It also waits up to 30 seconds for a connection, not VISUALCI_DB_ACQUIRE_TIMEOUT's 5. |
 | `CACHE_STORE` | string |  | `database`: the cache in Postgres, shared by every process. |
 | `SESSION_DRIVER` | string |  | `database`: sign-in sessions in Postgres, shared by every process. |
 | `QUEUE_CONNECTION` | string |  | `database`: the job queue in Postgres, worked by `queue:work`. |
