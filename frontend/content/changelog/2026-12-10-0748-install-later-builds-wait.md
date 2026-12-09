@@ -1,0 +1,1 @@
+The coding-agent setup (`install.md`) now says that only a project's first build on the default branch becomes the baseline without a review: later builds there wait for review too, for new images as well as changed ones.
