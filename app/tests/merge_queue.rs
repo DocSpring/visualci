@@ -106,6 +106,27 @@ async fn removal_carried(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// A removal approved on the pull request and then rejected there doesn't carry: the queue build waits for review.
+#[laravel::test]
+async fn a_rejected_removal_doesnt_carry_into_the_queue(app: Application) -> laravel::Result<()> {
+    Box::pin(removal_rejected(app)).await
+}
+
+async fn removal_rejected(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
+    let pr = pr_build(&w, &app, 5, "a1", "feat-a", &[("web/home", RED)]).await;
+    let pr = review_as(pr, Some(ada.id), "approve", &[]).await?;
+    review_as(pr, Some(ada.id), "reject", &["web/a"]).await?;
+
+    let q1 = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", RED)]).await;
+    let a = snapshot(&q1, "web/a").await?;
+    assert_eq!((a.state.as_str(), a.review.as_deref()), ("removed", None));
+    assert_eq!(q1.review_state, "pending");
+    Ok(())
+}
+
 /// Another branch's build of the same content never carries: only the queued pull requests' approvals count.
 #[laravel::test]
 async fn a_merge_queue_build_ignores_pull_requests_that_arent_queued(app: Application) -> laravel::Result<()> {

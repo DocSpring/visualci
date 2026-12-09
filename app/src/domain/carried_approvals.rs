@@ -41,7 +41,7 @@ use laravel::db;
 
 use crate::models::{Build, Snapshot};
 
-/// Carry earlier approvals on the build's branch to its matching added and changed snapshots. Runs once, in the
+/// Carry earlier approvals on the build's branch to its matching added, changed and removed snapshots. Runs once, in the
 /// conclusion's transaction, before the build concludes. Returns how many snapshots it approved.
 ///
 /// # Errors
@@ -80,8 +80,7 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
          WHERE s.build_id = {id} AND s.platform <> 'visualci' AND s.review IS NULL AND NOT s.sourced \
            AND ((s.source_fingerprint <> '' AND s.state = 'added') \
              OR (s.state IN ('changed', 'removed') AND s2.state = s.state AND base.source_fingerprint <> '' \
-                 AND base.source_fingerprint = base2.source_fingerprint \
-                 AND (s.state = 'removed' OR s.source_fingerprint <> ''))) \
+                 AND base.source_fingerprint = base2.source_fingerprint)) \
            AND (bl.approval = 'review' OR (bl.review_id IS NOT NULL AND EXISTS ( \
              SELECT 1 FROM baselines o WHERE o.project_id = bl.project_id AND o.build_name = bl.build_name \
                AND o.name = bl.name AND o.platform = bl.platform AND o.environment = bl.environment \
