@@ -177,9 +177,11 @@ async fn numbers() -> laravel::Result<Json<Value>> {
            (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
              WHERE b.state = 'processing' AND p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builds w \
                WHERE w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing')))::BIGINT AS builds_processing, \
-           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(b.finalized_at)) FROM builds b JOIN projects p ON p.id = b.project_id \
-             WHERE b.state = 'processing' AND p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builds w \
-               WHERE w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing'))), 0)::BIGINT \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(GREATEST(b.finalized_at, b.waited_until, \
+               w.completed_at))) FROM builds b JOIN projects p ON p.id = b.project_id \
+             LEFT JOIN builds w ON w.id = b.waiting_for_build_id \
+             WHERE b.state = 'processing' AND p.deleted_at IS NULL \
+               AND w.state IS DISTINCT FROM 'receiving' AND w.state IS DISTINCT FROM 'processing'), 0)::BIGINT \
              AS oldest_processing_seconds, \
            (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
              JOIN builds w ON w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing') \
@@ -236,6 +238,7 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // after 6 hours: past that, the sweep has stopped.
         // Builds waiting for their base branch's build of the suite (`processing::merges::wait_for_base`) are left out
         // of both: a slow CI run on main holds its pull requests' builds for as long as it takes, which is expected.
+        // Once one stops waiting, its age counts from then (its base's finishing), not from its finalize.
         "oldest_processing_seconds": get("oldest_processing_seconds")?,
         // Pull request builds waiting for their base branch's build, and how long ago the oldest such base build started
         // receiving. A base build is failed after an hour without uploads (the sweep), and a waiting build stops waiting

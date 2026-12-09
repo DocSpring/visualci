@@ -71,15 +71,19 @@ pub(super) async fn wait_for_base(
     let base = Box::pin(base_still_processing(build, project, anchor)).await?;
     let id = build.id;
     let changed: Option<i64> = db::query!(
-        "UPDATE builds SET waiting_for_build_id = {base} WHERE id = {id} AND waiting_for_build_id IS DISTINCT FROM {base} \
-         RETURNING id"
+        "UPDATE builds SET waiting_for_build_id = {base}, \
+           waited_until = CASE WHEN waiting_for_build_id IS NOT NULL THEN now() ELSE waited_until END \
+         WHERE id = {id} AND waiting_for_build_id IS DISTINCT FROM {base} RETURNING id"
     )
     .scalar()
     .await?;
     if base.is_some() {
         tracing::info!(build_id = id, base = base, "waiting for the base branch's build of the suite");
-        if changed.is_some() {
-            Box::pin(crate::events::BuildChanged { build_id: id }.dispatch().into_future()).await?;
+        // Only the check's text depends on it: a failure to post it mustn't fail the build
+        if changed.is_some()
+            && let Err(e) = Box::pin(crate::events::BuildChanged { build_id: id }.dispatch().into_future()).await
+        {
+            tracing::warn!(build_id = id, error = %e, "couldn't post the check of a build waiting for its base");
         }
     }
     Ok(base.is_some())

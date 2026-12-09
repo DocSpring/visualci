@@ -233,10 +233,21 @@ async fn waiting_counts_apart(app: Application) -> laravel::Result<()> {
     assert_eq!(check.title, format!("Waiting for main's build #{}", main.number));
     assert!(check.summary.starts_with(&format!("main's build #{} of this suite", main.number)), "{}", check.summary);
 
+    // Main's build completes before the waiting one has run again: it counts as processing again, from main's
+    // finishing (a second ago), not its 15 minutes since finalize
+    db::query!("UPDATE builds SET state = 'completed', completed_at = now() WHERE id = {main_id}").update().await?;
+    let status = app.get("/status").await.json().clone();
+    assert_eq!((status["builds_waiting_for_base"].clone(), status["builds_processing"].clone()), (json!(0), json!(1)));
+    assert!(status["oldest_processing_seconds"].as_i64().unwrap() < 60, "from main's finishing: {status}");
+    db::query!("UPDATE builds SET state = 'receiving', completed_at = NULL WHERE id = {main_id}").update().await?;
+
     // Main's build finishes, which runs the waiting one: done, and counted nowhere
     Box::pin(w.finish(&app, &main_pid)).await;
     let pr = app::models::Build::find_or_fail(pr_id).await?;
-    assert_eq!(pr.state, "completed");
+    assert_eq!((pr.state.as_str(), pr.waiting_for_build_id), ("completed", None));
+    let waited: Option<bool> =
+        db::query!("SELECT waited_until IS NOT NULL FROM builds WHERE id = {pr_id}").scalar().await?;
+    assert_eq!(waited, Some(true), "when it stopped waiting");
     let status = app.get("/status").await.json().clone();
     assert_eq!((status["builds_waiting_for_base"].clone(), status["builds_processing"].clone()), (json!(0), json!(0)));
     assert_ne!(app::forge::checks::check_for(&pr, &w.project, &org).await?.title, check.title);

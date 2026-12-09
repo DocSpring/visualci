@@ -624,7 +624,7 @@ struct Bases {
 async fn find_bases(cx: &Steps<'_>, snapshots: &[Snapshot]) -> laravel::Result<Option<Bases>> {
     let (build, settings, id) = (cx.build, cx.settings, cx.build.id);
     let (resolved, anchor) = boxed(|| baselines::resolve(build, settings.project)).await?;
-    if wait_for_base(build, settings.project, anchor.as_ref()).await? {
+    if Box::pin(wait_for_base(build, settings.project, anchor.as_ref())).await? {
         return Ok(None);
     }
     let baseline_rows: HashMap<(String, String), i64> =
