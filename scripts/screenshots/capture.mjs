@@ -324,6 +324,14 @@ async function main() {
         () => {},
       )
     }
+    // A read answered in the browser (`shot.answer`: path → [status, body]), for a page whose answer depends on the
+    // server's clock (a code's seconds left), which the shot's fixed clock doesn't reach
+    for (const [read, [status, body]] of Object.entries(shot.answer ?? {})) {
+      await page.route(
+        (url) => url.pathname === read,
+        (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }),
+      )
+    }
     const response = await page.goto(path, { waitUntil: 'load' })
     if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
     if (name === 'changelog') await changelogUntil(page, CHANGELOG_UNTIL)
