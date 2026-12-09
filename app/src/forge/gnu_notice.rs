@@ -4,7 +4,7 @@
 //! LICENSE-LGPL-2.1.txt beside it). GitHub says NOASSERTION for such a file, and it isn't any licence word for word.
 //!
 //! It counts as that GNU licence when the notice grants it in the FSF's own words ([`grant`]) and a file in the
-//! repository's root is the licence's terms word for word ([`same_terms`]). Other sentences in the notice aren't read:
+//! repository's root, or one the notice names by its path ([`pointed`]), is the licence's terms word for word ([`same_terms`]). Other sentences in the notice aren't read:
 //! the GNU licences forbid further restrictions (GPL-2.0 section 6, LGPL-2.1 section 10, GPL-3.0 and AGPL-3.0 section 7
 //! let a recipient remove them), so a restriction written beside the grant can't take it back.
 
@@ -125,6 +125,62 @@ pub fn may_be_licence(name: &str) -> bool {
     ["license", "licence", "copying"].iter().any(|p| name.starts_with(p)) || name.contains("gpl")
 }
 
+/// The most files a notice may point to that are read ([`pointed`]).
+const MOST_POINTED: usize = 3;
+
+/// The paths a notice names for its licence's text outside the root: Redmine's "see the `COPYING` file located in the
+/// `doc` directory" (`doc/COPYING`), or a path such as `docs/LICENSE-GPL.txt`. Only names [`may_be_licence`] allows,
+/// never a link (`https://www.gnu.org/licenses/...`), `..` or an absolute path, and at most [`MOST_POINTED`]. They
+/// widen where the text is looked for, not what counts: the file must still be the licence's terms word for word.
+#[must_use]
+pub fn pointed(text: &str) -> Vec<String> {
+    static LINK: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:[a-z][a-z0-9+.-]*://|www\.)\S+").expect("a valid pattern"));
+    // "the `COPYING` file located in the `doc` directory" (Redmine's) and "the file COPYING in the doc subdirectory",
+    // names quoted, bold or bare
+    static IN_DIR: LazyLock<[regex::Regex; 2]> = LazyLock::new(|| {
+        let q = r#"[`'"*]*"#;
+        let dir = format!(
+            r"\s*,?\s+(?:located\s+|found\s+)?in\s+the\s+{q}(?P<dir>[\w./-]+?)/?{q}\s+(?:sub)?(?:directory|folder)"
+        );
+        [
+            regex::Regex::new(&format!(r"(?i){q}(?P<file>[\w.-]+){q}\s+file{dir}")).expect("a valid pattern"),
+            regex::Regex::new(&format!(r"(?i)\bfile\s+(?:named\s+|called\s+)?{q}(?P<file>[\w.-]+?){q}{dir}"))
+                .expect("a valid pattern"),
+        ]
+    });
+    static PATH: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?:^|[^\w./-])(?P<path>[\w.-]+(?:/[\w.-]+)+)").expect("a valid pattern"));
+    let text = LINK.replace_all(text, " ");
+    let in_dir = IN_DIR.iter().flat_map(|re| re.captures_iter(&text)).map(|c| format!("{}/{}", &c["dir"], &c["file"]));
+    let mut paths: Vec<String> = Vec::new();
+    for path in in_dir.chain(PATH.captures_iter(&text).map(|c| c["path"].to_string())) {
+        let path = path.trim_start_matches("./").trim_end_matches('.').to_string();
+        let name = path.rsplit('/').next().unwrap_or_default();
+        let safe = !path.starts_with('/') && !path.split('/').any(|s| s == ".." || s.is_empty());
+        if safe && path.contains('/') && may_be_licence(name) && !paths.contains(&path) {
+            paths.push(path);
+            // Enough: a notice of thousands of paths costs no more
+            if paths.len() == MOST_POINTED {
+                break;
+            }
+        }
+    }
+    paths
+}
+
+/// The files a notice points to ([`pointed`]) on the repository's default branch.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn pointed_files(token: &str, repo_api: &str, notice: &LicenceFile) -> laravel::Result<Vec<LicenceFile>> {
+    let mut files = Vec::new();
+    for path in pointed(&notice.text) {
+        files.extend(super::spdx_notice::file_at(token, repo_api, &path).await?);
+    }
+    Ok(files)
+}
+
 /// Read a notice file as its grant ([`resolve`]): the licence, and the note's "read from".
 #[must_use]
 pub fn read(notice: &LicenceFile, beside: &[LicenceFile]) -> Option<(&'static str, String)> {
@@ -171,6 +227,53 @@ mod tests {
         let both = file("COPYING", &format!("{notice}\n\n{}", spdx_text("GPL-3.0-only")));
         let (g, via) = resolve(&both, &[]).unwrap();
         assert_eq!((g.id.as_str(), via.as_str()), ("GPL-3.0-or-later", "COPYING"));
+    }
+
+    #[test]
+    fn redmines_notice_points_to_its_text_in_doc() {
+        let notice = file("LICENSE.txt", include_str!("licences/redmine-LICENSE.txt"));
+        // The paths it names, not the FSF's link (whose last segment says gpl-2.0)
+        assert_eq!(pointed(&notice.text), vec!["doc/COPYING".to_string()]);
+        let copying = file("doc/COPYING", include_str!("licences/redmine-COPYING"));
+        let (g, via) = resolve(&notice, &[copying]).unwrap();
+        assert_eq!((g.id.as_str(), via.as_str()), ("GPL-2.0-or-later", "doc/COPYING"));
+        // Without it, the notice alone doesn't count
+        assert!(resolve(&notice, &[]).is_none());
+        // Nor with another licence's text there, or another version's
+        let mit = file("doc/COPYING", spdx_text("MIT"));
+        assert!(resolve(&notice, &[mit]).is_none());
+        let gpl3 = file("doc/COPYING", spdx_text("GPL-3.0-only"));
+        assert!(resolve(&notice, &[gpl3]).is_none());
+        // Version 2 only, when the notice says so
+        let only = notice.text.replace(
+            "; either version 2\nof the License, or (at your option) any later version",
+            "; version 2 of the License",
+        );
+        assert_ne!(only, notice.text, "Redmine's wording changed");
+        let only = file("LICENSE.txt", &only);
+        let copying = file("doc/COPYING", include_str!("licences/redmine-COPYING"));
+        assert_eq!(resolve(&only, &[copying]).map(|(g, _)| g.id).as_deref(), Some("GPL-2.0-only"));
+    }
+
+    #[test]
+    fn a_notice_points_only_to_licence_files_in_the_repository() {
+        assert_eq!(
+            pointed("See docs/LICENSE-GPL.txt and ./licenses/COPYING."),
+            ["docs/LICENSE-GPL.txt", "licenses/COPYING"]
+        );
+        assert_eq!(pointed("the `COPYING` file found in the `legal/` folder"), ["legal/COPYING"]);
+        for wording in [
+            "see the file COPYING in the doc directory",
+            "the \"COPYING\" file in the 'doc' directory",
+            "the **COPYING** file, located in the doc subdirectory",
+            "the file named COPYING in the doc folder",
+        ] {
+            assert_eq!(pointed(wording), ["doc/COPYING"], "{wording}");
+        }
+        let none = "see ../../etc/COPYING, /etc/COPYING, https://example.com/x/COPYING, www.gnu.org/licenses/gpl.txt, \
+            src/main.rs and doc/README";
+        assert!(pointed(none).is_empty(), "{:?}", pointed(none));
+        assert_eq!(pointed("a/COPYING b/COPYING c/COPYING d/COPYING").len(), MOST_POINTED);
     }
 
     #[test]

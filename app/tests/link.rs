@@ -399,3 +399,41 @@ async fn a_staff_grant_counts_a_licence_written_as_prose(_app: Application) -> l
     assert!(!private.open_source && !private.repository_public, "{:?}", private.open_source_note);
     Ok(())
 }
+
+/// A GNU notice that points to its licence's text outside the root (Redmine's LICENSE.txt: "see the `COPYING` file
+/// located in the `doc` directory") counts when that file is the licence word for word.
+#[laravel::test(app = forges)]
+async fn a_gnu_notice_pointing_to_its_text_in_a_folder_is_open_source(_app: Application) -> laravel::Result<()> {
+    use base64::Engine;
+    let (ada, web) = ada_and_web().await?;
+    let copying = include_str!("../src/forge/licences/redmine-COPYING");
+    let _github = licence_file_github(include_str!("../src/forge/licences/redmine-LICENSE.txt"), false)
+        .with(
+            "api.github.com/repositories/42/contents/doc/COPYING",
+            json!({ "encoding": "base64", "size": copying.len(),
+                    "content": base64::engine::general_purpose::STANDARD.encode(copying) }),
+        )
+        // Its root has no other licence file
+        .with("api.github.com/repositories/42/contents", json!([{ "name": "LICENSE", "type": "file", "size": 1200 }]));
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert!(linked.open_source, "{:?}", linked.open_source_note);
+    let note = linked.open_source_note.unwrap_or_default();
+    assert!(note.contains("GPL-2.0-or-later") && note.contains("doc/COPYING"), "{note}");
+    Ok(())
+}
+
+/// The same notice with nothing at the path it names: a notice alone doesn't make a project open source.
+#[laravel::test(app = forges)]
+async fn a_gnu_notice_whose_text_is_missing_is_not_open_source(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let _github = licence_file_github(include_str!("../src/forge/licences/redmine-LICENSE.txt"), false)
+        .with(
+            "api.github.com/repositories/42/contents/doc/COPYING",
+            client::response().status(404).json(json!({ "message": "Not Found" })),
+        )
+        .with("api.github.com/repositories/42/contents", json!([{ "name": "LICENSE", "type": "file", "size": 1200 }]));
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    // Checked (the repository's public), and not open source
+    assert!(linked.repository_public && !linked.open_source, "{:?}", linked.open_source_note);
+    Ok(())
+}

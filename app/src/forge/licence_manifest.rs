@@ -96,7 +96,12 @@ pub async fn companions(
     file: &LicenceFile,
 ) -> laravel::Result<(Vec<LicenceFile>, Option<(String, &'static str)>)> {
     let beside = if super::gnu_notice::grant(&file.text).is_some() {
-        super::github_app::root_licence_files(token, repo_api, &file.path).await?
+        let mut files = super::github_app::root_licence_files(token, repo_api, &file.path).await?;
+        // Redmine's notice points to its text in doc/COPYING: read only when no root file is it
+        if super::gnu_notice::resolve(file, &files).is_none() {
+            files.extend(super::gnu_notice::pointed_files(token, repo_api, file).await?);
+        }
+        files
     } else {
         let mut texts = super::spdx_notice::texts_in_repo(token, repo_api, repo, &file.text).await?;
         texts.extend(super::licence_choice::texts_in_repo(token, repo_api, file).await?);

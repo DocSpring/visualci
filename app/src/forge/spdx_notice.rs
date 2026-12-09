@@ -188,6 +188,28 @@ pub(crate) fn api_path(path: &str) -> String {
         .collect()
 }
 
+/// The file at `path` on the repository's default branch, as text, when it's there and up to [`MOST_BYTES`].
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub(crate) async fn file_at(token: &str, repo_api: &str, path: &str) -> laravel::Result<Option<LicenceFile>> {
+    use base64::Engine;
+    let get = super::github_app::get;
+    let Some(answer) = get(token, &format!("{repo_api}/contents/{}", api_path(path))).await? else { return Ok(None) };
+    let Some(content) = answer["content"].as_str().filter(|_| answer["size"].as_u64().is_none_or(|s| s <= MOST_BYTES))
+    else {
+        return Ok(None);
+    };
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(content.split_whitespace().collect::<String>())
+    else {
+        return Ok(None);
+    };
+    if bytes.len() as u64 > MOST_BYTES {
+        return Ok(None);
+    }
+    Ok(Some(LicenceFile { path: path.to_string(), text: String::from_utf8_lossy(&bytes).into_owned() }))
+}
+
 /// An SPDX summary's licence texts in its repository (at [`super::github_app::repo_api`], described by `repo`): the
 /// files on its default branch named after one of the expression's licences ([`may_be_text`]), nearest the root
 /// first, at most [`MOST_FILES`] of up to [`MOST_BYTES`] each. OpenPDF's are in a module's resources
@@ -202,7 +224,6 @@ pub async fn texts_in_repo(
     repo: &serde_json::Value,
     summary: &str,
 ) -> laravel::Result<Vec<LicenceFile>> {
-    use base64::Engine;
     use serde_json::Value;
     let (Some(expr), true, Some(branch)) =
         (expression(summary), plain_summary(summary), repo["default_branch"].as_str())
@@ -225,14 +246,7 @@ pub async fn texts_in_repo(
     paths.truncate(MOST_FILES);
     let mut files = Vec::new();
     for path in paths {
-        let Some(answer) = get(token, &format!("{repo_api}/contents/{}", api_path(path))).await? else { continue };
-        let Some(content) = answer["content"].as_str() else { continue };
-        let Ok(bytes) =
-            base64::engine::general_purpose::STANDARD.decode(content.split_whitespace().collect::<String>())
-        else {
-            continue;
-        };
-        files.push(LicenceFile { path: path.to_string(), text: String::from_utf8_lossy(&bytes).into_owned() });
+        files.extend(file_at(token, repo_api, path).await?);
     }
     Ok(files)
 }
