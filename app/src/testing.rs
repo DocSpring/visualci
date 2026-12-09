@@ -145,6 +145,26 @@ pub mod fixtures {
         Ok(store)
     }
 
+    /// PUT `bytes` to a presigned upload URL, as the CLI does: a 503 from the store (RustFS answers one under load, as
+    /// S3 does with SlowDown) is tried again after a short wait, up to five times, rather than failing the test (main's
+    /// run 48306593053: two reruns tests failed on one 503 at once).
+    ///
+    /// # Panics
+    /// When the store can't be reached.
+    pub async fn upload(url: &str, content_type: &str, bytes: Vec<u8>) -> reqwest::Response {
+        let client = reqwest::Client::new();
+        let mut attempt = 0;
+        loop {
+            let put = client.put(url).header("content-type", content_type).body(bytes.clone()).send().await;
+            let put = put.expect("an upload");
+            if put.status() != reqwest::StatusCode::SERVICE_UNAVAILABLE || attempt == 4 {
+                return put;
+            }
+            attempt += 1;
+            tokio::time::sleep(std::time::Duration::from_millis(200 << attempt)).await;
+        }
+    }
+
     /// `role` is `admin`, `member` or `read`.
     ///
     /// # Errors

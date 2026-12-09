@@ -879,7 +879,9 @@ async fn a_search_finds_a_repository_past_the_cap_on_github(app: Application) ->
     ui(&app, &ada, "GET", path, None).await.assert_ok().assert_json_path("search", "local");
     assert_eq!(github.sent().len(), 1);
 
-    // At most SEARCHES_PER_MINUTE GitHub searches a minute for one person
+    // At most SEARCHES_PER_MINUTE GitHub searches a minute for one person. The limit refills one search every two
+    // seconds, so the clock stops: a slow machine taking more than that over the burst let the last search through.
+    app.freeze_time();
     for _ in 1..SEARCHES_PER_MINUTE {
         ui(&app, &ada, "GET", &format!("{path}?q=far"), None).await.assert_ok().assert_json_path("search", "github");
     }

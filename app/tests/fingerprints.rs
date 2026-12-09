@@ -50,7 +50,7 @@ fn pixel_fingerprint(bytes: &[u8]) -> String {
 }
 
 async fn put(url: &str, bytes: Vec<u8>, content_type: &str) {
-    let r = reqwest::Client::new().put(url).header("content-type", content_type).body(bytes).send().await.unwrap();
+    let r = app::testing::fixtures::upload(url, content_type, bytes).await;
     assert!(r.status().is_success(), "uploading: {}", r.status());
 }
 

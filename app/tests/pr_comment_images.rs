@@ -42,7 +42,7 @@ async fn build(app: &Application, token: &str, commit: &str, parents: &[&str], r
         .await;
     registered.assert_ok();
     if let Some(url) = registered.json()["snapshots"][0]["upload_url"].as_str() {
-        let r = reqwest::Client::new().put(url).header("content-type", "image/png").body(bytes).send().await.unwrap();
+        let r = app::testing::fixtures::upload(url, "image/png", bytes).await;
         assert!(r.status().is_success());
     }
     let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone();

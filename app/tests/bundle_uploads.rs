@@ -128,14 +128,7 @@ fn declared(files: &[Vec<u8>]) -> Vec<(String, u64)> {
 }
 
 async fn put(url: &str, bytes: Vec<u8>) -> reqwest::StatusCode {
-    reqwest::Client::new()
-        .put(url)
-        .header("content-type", "application/zstd")
-        .body(bytes)
-        .send()
-        .await
-        .unwrap()
-        .status()
+    app::testing::fixtures::upload(url, "application/zstd", bytes).await.status()
 }
 
 async fn complete(app: &Application, token: &str, id: &str, bundle: &str) -> TestResponse {

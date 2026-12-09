@@ -89,7 +89,7 @@ async fn build_inner(app: &Application, token: &str, branch: &str, rgb: [u8; 3])
         .await;
     registered.assert_ok();
     if let Some(url) = registered.json()["snapshots"][0]["upload_url"].as_str() {
-        reqwest::Client::new().put(url).header("content-type", "image/png").body(bytes).send().await.unwrap();
+        app::testing::fixtures::upload(url, "image/png", bytes).await;
     }
     let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
     assert_eq!(done.json()["state"], "completed", "{}", done.text());
