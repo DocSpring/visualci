@@ -22,11 +22,12 @@ const { Home } = await import('../pages/Home')
 
 describe('the front page, signed out', () => {
   afterEach(cleanup)
-  it('is the landing page off the app host', () => {
+  it('is the landing page off the app host', async () => {
     hosts.app = false
     hosts.left = []
-    const { queryByTestId } = render(<Home />)
-    expect(queryByTestId('landing')).not.toBeNull()
+    const { findByTestId } = render(<Home />)
+    // Loaded when it's shown, so the app's pages don't load it
+    expect(await findByTestId('landing')).not.toBeNull()
     expect(hosts.left).toEqual([])
   })
   it('never renders the landing page on the app host, and goes to the site', () => {

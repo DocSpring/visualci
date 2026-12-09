@@ -1,13 +1,14 @@
 import { Navigate, getRouteApi } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { useMe } from '../api/hooks'
 import { AppShell } from '../components/AppShell'
 import { Spinner } from '../components/ui'
 import { leaveFor, onAppHost, siteUrl } from '../lib/hosts'
-import { Landing } from './Landing'
 import { OrgsPage } from './OrgsPage'
 
 const route = getRouteApi('/')
+// Only a signed-out `/` on a single-origin server shows it (the site has its own page), so the app's pages don't load it
+const Landing = lazy(() => import('./Landing').then((m) => ({ default: m.Landing })))
 
 /**
  * `/` is the landing page when signed out, on the site's host or a single-origin server (never on the app's own host).
@@ -31,7 +32,13 @@ export function Home() {
       </div>
     )
   }
-  if (!me.data) return <Landing />
+  if (!me.data) {
+    return (
+      <Suspense fallback={<div className="splash"><Spinner /></div>}>
+        <Landing />
+      </Suspense>
+    )
+  }
   if (me.data.organizations.length === 1 && !all) {
     return <Navigate to="/$org" params={{ org: me.data.organizations[0].slug }} replace />
   }

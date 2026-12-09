@@ -38,6 +38,11 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
         input: isSsrBuild
           ? ({ 'landing-server': 'src/landing-server.tsx', 'docs-server': 'src/docs-server.tsx' } as Record<string, string>)
           : ({ main: 'index.html', landing: 'landing.html', docs: 'docs.html' } as Record<string, string>),
+        // React, the router and queries, which every page loads, in a chunk named for them: otherwise it takes the name of
+        // a module that shares it, and the app's pages seemed to load the landing page (Landing-*.js, sc-11292)
+        ...(isSsrBuild
+          ? {}
+          : { output: { codeSplitting: { groups: [{ name: 'vendor', test: /node_modules[\\/](react|react-dom|scheduler|@tanstack)[\\/]/ }] } } }),
       },
     },
     server: {
