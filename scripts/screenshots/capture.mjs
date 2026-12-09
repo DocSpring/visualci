@@ -168,8 +168,15 @@ async function clickThrough(page, names) {
 async function takeAction(page, name) {
   let answered = 0
   let sent = null
-  await page.route('**/*', (route) => {
+  // A removal's list and id, so the list read again after it leaves that row out, as the real one would
+  let gone = null
+  await page.route('**/*', async (route) => {
     const request = route.request()
+    if (request.method() === 'GET' && gone && new URL(request.url()).pathname.endsWith('/page-exceptions')) {
+      const list = await (await route.fetch()).json()
+      list[gone.list] = list[gone.list].filter((r) => r.id !== gone.id)
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(list) })
+    }
     // The context's own routes (the gallery's images) still answer the rest
     if (request.method() === 'GET') return route.fallback()
     const path = new URL(request.url()).pathname
@@ -180,6 +187,10 @@ async function takeAction(page, name) {
       return route.abort()
     }
     answered++
+    if (removal) {
+      const [kind, id] = path.split('/').slice(-2)
+      gone = { list: kind === 'variant' ? 'variants' : 'ignored', id: Number(id) }
+    }
     const body = removal ? JSON.stringify({ removed: 0, undo: 'held' }) : '{}'
     return route.fulfill({ status: 200, contentType: 'application/json', body })
   })
