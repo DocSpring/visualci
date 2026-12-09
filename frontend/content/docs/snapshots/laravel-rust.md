@@ -85,6 +85,8 @@ On GitHub Actions:
     VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
 ```
 
+Run these steps in a job pinned to an Ubuntu release (`runs-on: ubuntu-24.04`), not `ubuntu-latest`: Chromium draws with the OS's fonts, so a new release changes every screenshot, and `--with-deps` installs packages named for that release.
+
 The crate runs `visualci` from the `PATH` (or `VISUALCI_CLI`). Check out with `fetch-depth: 0` so VisualCI can find each commit's baseline (see [GitHub Actions](/docs/ci/github-actions/)).
 
 ## How snapshots appear on VisualCI

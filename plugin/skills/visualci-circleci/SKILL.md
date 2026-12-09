@@ -18,7 +18,7 @@ Add `VISUALCI_TOKEN` (a project token) to the project's environment variables or
 jobs:
   test:
     docker:
-      - image: cimg/node:lts
+      - image: cimg/node:24.23.0
     steps:
       - checkout
       - run:
@@ -78,7 +78,7 @@ orbs:
 jobs:
   test:
     docker:
-      - image: cimg/node:lts
+      - image: cimg/node:24.23.0
     steps:
       - checkout
       - run: npm test -- -u # write snapshots instead of failing; see the snapshot guides
@@ -91,6 +91,8 @@ workflows:
     jobs:
       - test
 ```
+
+Pin the image the tests run in to a fixed release (`cimg/node:24.23.0`, not `cimg/node:lts`): the fonts and system libraries a browser draws screenshots with come with the OS, so when a floating tag moves to a new release, every screenshot changes against its baseline.
 
 When several jobs or containers (`parallelism`) add to one suite's build, upload from each (with `build-name` for the suite, and `subset: true` if some can be skipped) and finish it in the orb's `visualci/finalize` job, which `requires` them:
 
