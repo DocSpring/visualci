@@ -938,7 +938,7 @@ async fn warnings_of(
     // Derived snapshots changed only where they draw their sources (`derived`): an uploader's own word dropped first,
     // whatever happens next
     super::derived::clear(build).await?;
-    if let Err(e) = super::derived::mark(store, build).await {
+    if let Err(e) = super::derived::mark(store, build, anchor.is_some()).await {
         tracing::warn!(build = id, error = %e, "checking derived snapshots");
     }
 

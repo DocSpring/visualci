@@ -74,9 +74,10 @@ pub async fn clear(build: &Build) -> laravel::Result<()> {
 ///
 /// # Errors
 /// On a database or blob store error.
-pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
+pub async fn mark(store: &BlobStore, build: &Build, anchored: bool) -> laravel::Result<usize> {
     let rules = rules(build);
-    if rules.is_empty() {
+    // With no approved build to compare the rules with, nobody has reviewed them: nothing settles by them
+    if rules.is_empty() || !anchored {
         return Ok(0);
     }
     let changed = changed_images(build.id).await?;
@@ -168,14 +169,21 @@ impl Sources<'_> {
         self.failed + self.changes.iter().filter(|s| s.review.as_deref() != Some("approved")).count()
     }
 
-    /// Whether the change settles on these sources: each changed rectangle's source is one of their changes, and
-    /// every one of them is approved.
+    /// Whether each changed rectangle's source has new pixels in the build: changed or added. An approved removal
+    /// approves no pixels, so it can't vouch for a tile.
+    fn redrawn(&self, touched: &[String]) -> bool {
+        touched.iter().all(|t| self.changes.iter().any(|c| &c.name == t && c.state != "removed"))
+    }
+
+    /// Whether the change settles on these sources: each changed rectangle's source was redrawn, and every one of
+    /// them is approved.
     fn settle(&self, touched: &[String]) -> bool {
-        self.waiting() == 0 && !touched.is_empty() && touched.iter().all(|t| self.changes.iter().any(|c| &c.name == t))
+        self.waiting() == 0 && !touched.is_empty() && self.redrawn(touched)
     }
 }
 
-/// Each changed derived snapshot of the build with its sources.
+/// Each changed derived snapshot of the build with its sources. No derived snapshot, of any rule, is a source: one
+/// settling on another that settled would have to unsettle in step with it.
 fn derived_of<'a>(rules: &[Compiled], all: &'a [Snapshot]) -> Vec<(&'a Snapshot, Sources<'a>)> {
     let mut out = Vec::new();
     for s in all.iter().filter(|s| s.state == "changed" && !s.sourced && !is_config_item(s)) {
@@ -185,7 +193,7 @@ fn derived_of<'a>(rules: &[Compiled], all: &'a [Snapshot]) -> Vec<(&'a Snapshot,
         }
         let sources: Vec<&Snapshot> = all
             .iter()
-            .filter(|o| !is_config_item(o) && !mine.iter().any(|r| r.is_derived(&o.name)))
+            .filter(|o| !is_config_item(o) && !rules.iter().any(|r| r.is_derived(&o.name)))
             .filter(|o| mine.iter().any(|r| r.is_source(&o.name)))
             .collect();
         let failed = sources.iter().filter(|o| o.state == "failed").count();
@@ -285,9 +293,7 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, Hint>> {
                 Hint { state: "moved", label: "The screens it shows moved since its approved version".to_string() }
             }
             // A tile changed whose screen didn't: the picture shows something nobody approved there
-            (None, _, Some("inside"))
-                if !names(&s.meta, TOUCHED).iter().all(|t| sources.changes.iter().any(|c| &c.name == t)) =>
-            {
+            (None, _, Some("inside")) if !sources.redrawn(&names(&s.meta, TOUCHED)) => {
                 Hint { state: "outside", label: "Changed where it shows a screen that didn't change".to_string() }
             }
             (None, _, Some("inside")) => {

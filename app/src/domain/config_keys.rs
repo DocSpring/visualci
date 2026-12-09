@@ -2,10 +2,13 @@
 //! still compares: the keys this server doesn't know are left out, and the build says so, rather than being refused.
 //! Only top-level keys: a field this server doesn't know inside one it does still fails, naming it.
 
-/// The top-level keys this server knows, from the file's JSON Schema.
-fn known() -> Vec<String> {
-    let schema = visualci_core::config::Config::json_schema();
-    schema["properties"].as_object().map(|p| p.keys().cloned().collect()).unwrap_or_default()
+/// The top-level keys this server knows, from the file's JSON Schema (built once).
+fn known() -> &'static [String] {
+    static KNOWN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        let schema = visualci_core::config::Config::json_schema();
+        schema["properties"].as_object().map(|p| p.keys().cloned().collect()).unwrap_or_default()
+    });
+    &KNOWN
 }
 
 /// The file without the top-level keys this server doesn't know.

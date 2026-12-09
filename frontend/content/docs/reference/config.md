@@ -150,9 +150,9 @@ A derived snapshot's change settles, approved by VisualCI without a review, when
 
 - Its rectangles are the ones its approved version had. A moved or resized rectangle could cover anything, so it proves nothing.
 - Every changed pixel lies inside the rectangles.
-- Every rectangle with changed pixels draws a source that changed in the same build. A tile whose screen didn't change has to stay as it was.
+- Every rectangle with changed pixels draws a source that changed or was added in the same build. A tile whose screen didn't change, or whose test was deleted, has to stay as it was.
 - Every source in the build is approved or unchanged, and none failed.
-- Nothing in the build failed, and its `visualci.yml` item, if it has one, is approved.
+- Nothing in the build failed, and its `visualci.yml` item, if it has one, is approved. A project with no approved build yet has nothing to check the rule against, so nothing settles by it until one is approved.
 
 It settles when the build finishes, or later, as soon as the last of its sources is approved. If one of them is rejected afterwards, the derived snapshot waits for a review again.
 
@@ -164,7 +164,7 @@ Anything else waits for a review like any change, and the build page says why:
 
 A snapshot sent without rectangles is an ordinary change. While its sources wait, it says "Settles when its sources are approved: 2 of 4 still waiting". Once settled, it says "Settled: made of 4 approved snapshots (screenshots/app/dashboard, …)". The build page, `get_build` and the pull request check show the same.
 
-A snapshot `snapshots` matches is never one of its own sources. When several rules name a snapshot, it has all their sources.
+A derived snapshot is never a source, of its own rule or another one. When several rules name a snapshot, it has all their sources. A tile counts as long as its source changed at all, so the rectangles are what a reviewer approves: check them when a derived snapshot is first added or its rectangles move (`get_snapshot` shows them in `meta`).
 
 ## Changes to the file are reviewed
 
