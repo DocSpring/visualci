@@ -68,6 +68,20 @@ async fn seeded() -> laravel::Result<()> {
     .scalar()
     .await?;
     assert_eq!(derived.as_deref(), Some("site/landing changed true,site/pricing added true"));
+    // Its getting-started guide gained a callout that moves the rest down 20 px, and a reworded line: one moved block,
+    // with only the reworded line boxed (app/snapshot/moved-block).
+    let guide: Option<String> = db::query!(
+        "SELECT d.result::text FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id \
+         JOIN builds b ON b.id = s.build_id JOIN diffs d ON d.id = p.diff_id \
+         WHERE b.pr_number = 12 AND s.name = 'docs/getting-started'"
+    )
+    .scalar()
+    .await?;
+    let guide: visualci_core::diff::DiffResult = serde_json::from_str(&guide.expect("the guide's diff"))?;
+    assert_eq!(guide.moved.iter().map(|m| m.dy).collect::<Vec<_>>(), [20], "{:?}", guide.moved);
+    let block = guide.moved[0];
+    let inside = |r: &visualci_core::diff::Region| r.y >= block.y && r.y + r.height <= block.y + block.height;
+    assert!(guide.regions.iter().any(inside), "the reworded line is boxed inside the block: {:?}", guide.regions);
     // The invoices' second build has a PDF that was never uploaded.
     let failed =
         Snapshot::query().filter(Snapshot::name.eq("invoice_long.pdf")).first().await?.expect("the missing pdf");

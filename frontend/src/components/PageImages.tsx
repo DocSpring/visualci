@@ -147,7 +147,7 @@ export function PageImages({
     p.base_url ? (
     <Shot size={baseSize} scale={scale} canvas={on}>
       <PresignedImg src={p.base_url} draggable={false} alt={`${name}, ${old.toLowerCase()}${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('base')} />
-      <Overlays page={p} style={highlight} size={baseSize} />
+      <Overlays page={p} style={highlight} size={baseSize} side="base" />
       <Pins page={p.position} side="base" size={p.base_size} />
     </Shot>
   ) : (

@@ -29,8 +29,9 @@ use crate::image_hash::{Rows, lock_whole_decodes};
 use serde::{Deserialize, Serialize};
 
 /// The diff's version, part of the diff cache key: a new one makes cached diffs compute again. 2: a width change has
-/// no regions, and a height change boxes its strip apart from what changed in the rows both images have.
-pub const ALGORITHM: &str = "vci-diff-2";
+/// no regions, and a height change boxes its strip apart from what changed in the rows both images have. 3: blocks that
+/// moved up or down are compared where they came from ([`crate::moves`]).
+pub const ALGORITHM: &str = "vci-diff-3";
 /// The version hashed into diff fingerprints, kept apart from [`ALGORITHM`] so a change that leaves the changed-tile
 /// map alone doesn't make every ignored change (matched by fingerprint) show again.
 const FINGERPRINT_VERSION: &str = "vci-diff-1";
@@ -88,6 +89,10 @@ pub struct DiffResult {
     /// no area came from a pattern.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masked_labels: Vec<String>,
+    /// Blocks that moved up or down, whose pixels match where they came from (`moves`): left out of the counts,
+    /// regions and boxes. Empty when nothing moved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<crate::moves::Moved>,
 }
 
 impl DiffResult {
@@ -117,7 +122,11 @@ pub fn diff_masked(
 ) -> (DiffResult, RgbaImage) {
     let (width, height) = (base.width().max(head.width()), base.height().max(head.height()));
     let mut overlay = Vec::with_capacity(width as usize * height as usize * 4);
-    let result = diff_rows(&mut Whole(base), &mut Whole(head), options, masked, |row| {
+    let exact = options.threshold <= 0.0;
+    let blocks =
+        crate::moves::blocks(&crate::moves::prints_whole(base, exact), &crate::moves::prints_whole(head, exact));
+    let moved = (&blocks[..], Some(&mut Whole(base)));
+    let result = diff_rows(&mut Whole(base), &mut Whole(head), options, masked, moved, |row| {
         overlay.extend_from_slice(row);
         Ok(())
     });
@@ -165,11 +174,12 @@ pub fn diff_files(
     }
     let streamed = |stored: bool| -> Result<Pass, image::ImageError> {
         let _whole = (!Rows::streams(base) || !Rows::streams(head)).then(lock_whole_decodes);
-        Ok(diff_streams(Rows::open(base)?, Rows::open(head)?, options, mask, stored))
+        Ok(diff_streams(&|b| Rows::open(b), (base, head), options, mask, stored))
     };
     let whole = |stored: bool| -> Result<Pass, image::ImageError> {
         let _whole = lock_whole_decodes();
-        Ok(diff_streams(Rows::decoded(base)?, Rows::decoded(head)?, options, mask, stored))
+        let open = |b| -> Result<Rows<'_>, image::ImageError> { Rows::decoded(b) };
+        Ok(diff_streams(&open, (base, head), options, mask, stored))
     };
     let (mut stored, mut decode_whole) = (false, false);
     loop {
@@ -181,6 +191,7 @@ pub fn diff_files(
             // The streaming decoder gave up part-way through a file: decode both whole, as before, for the image
             // crate's own answer (its pixels, or its error).
             Err(Failed::Rows) if !decode_whole => decode_whole = true,
+            Err(Failed::Open(e)) => return Err(e),
             Err(Failed::Encode(e)) => return Err(image::ImageError::IoError(e)),
             Err(e) => return Err(image::ImageError::IoError(std::io::Error::other(format!("{e:?}")))),
         }
@@ -188,17 +199,72 @@ pub fn diff_files(
 }
 
 #[derive(Debug)]
-enum Failed {
+pub(crate) enum Failed {
+    /// A file the decoder refused: its error, as before rows were read.
+    Open(image::ImageError),
     Rows,
     /// The overlay compresses worse than storing it ([`crate::overlay_png::TooLarge`]).
     TooLarge,
     Encode(std::io::Error),
 }
 
-/// One pass over both files: the diff, and the overlay written as it goes (stored uncompressed when `stored`).
-fn diff_streams(
-    base: Rows<'_>,
-    head: Rows<'_>,
+/// The most an image's decoded pixels may take for a diff to decode it whole, once ([`diff_streams`]): 2.5 million
+/// pixels, which takes in a 1920 x 1080 screenshot and an A4 page rendered at 150 dpi. A larger one is read a row at a
+/// time, once for its rows' prints and again for the diff. What a comparison holds is counted by the server's compare
+/// budget, which reads this.
+pub const IN_MEMORY_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Whether an image of this size is decoded whole for a diff ([`IN_MEMORY_BYTES`]).
+#[must_use]
+pub fn decodes_whole(width: u32, height: u32) -> bool {
+    u64::from(width) * u64::from(height) * 4 <= IN_MEMORY_BYTES
+}
+
+/// The files' rows, read by `open` (a row at a time, or decoded whole). Two images that both fit [`IN_MEMORY_BYTES`]
+/// are read once into memory, and their rows' prints ([`crate::moves`]), the alignment and the diff all come from
+/// there. Larger ones are read a row at a time: once for their rows' prints, then for the diff, and the baseline a
+/// third time to follow the blocks that moved, when any did. The overlay is written as it goes (stored uncompressed
+/// when `stored`).
+fn diff_streams<'b>(
+    open: &dyn Fn(&'b [u8]) -> Result<Rows<'b>, image::ImageError>,
+    (base_bytes, head_bytes): (&'b [u8], &'b [u8]),
+    options: DiffOptions,
+    mask: &crate::config::ImageMask,
+    stored: bool,
+) -> Result<(DiffResult, Option<Vec<u8>>), Failed> {
+    let reader = |bytes| open(bytes).map_err(Failed::Open);
+    let exact = options.threshold <= 0.0;
+    let (base, head) = (reader(base_bytes)?, reader(head_bytes)?);
+    if decodes_whole(base.width(), base.height()) && decodes_whole(head.width(), head.height()) && !tests::streaming() {
+        let (base, head) = (whole(base)?, whole(head)?);
+        let blocks =
+            crate::moves::blocks(&crate::moves::prints_whole(&base, exact), &crate::moves::prints_whole(&head, exact));
+        let pair = (&mut Whole(&base), &mut Whole(&head), Some(&mut Whole(&base)));
+        return overlay_pass(pair, &blocks, options, mask, stored);
+    }
+    let prints = |mut rows: Rows<'b>| crate::moves::prints(&mut rows, exact);
+    let blocks = crate::moves::blocks(&prints(base)?, &prints(head)?);
+    let (mut base, mut head) = (Window::new(reader(base_bytes)?), Window::new(reader(head_bytes)?));
+    let mut shifted = if blocks.is_empty() { None } else { Some(Window::new(reader(base_bytes)?)) };
+    overlay_pass((&mut base, &mut head, shifted.as_mut()), &blocks, options, mask, stored)
+}
+
+/// Every row of an image read into memory.
+fn whole(mut rows: Rows<'_>) -> Result<RgbaImage, Failed> {
+    let (width, height) = (rows.width(), rows.height());
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for _ in 0..height {
+        pixels.extend_from_slice(rows.next_row().map_err(|_| Failed::Rows)?);
+    }
+    rows.finish().map_err(|_| Failed::Rows)?;
+    RgbaImage::from_raw(width, height, pixels).ok_or(Failed::Rows)
+}
+
+/// The diff of the two images (`shifted`: the baseline again, for the blocks that moved), its overlay written as it
+/// goes (stored uncompressed when `stored`).
+fn overlay_pass<B: Pixels, H: Pixels>(
+    (base, head, shifted): (&mut B, &mut H, Option<&mut B>),
+    blocks: &[crate::moves::Moved],
     options: DiffOptions,
     mask: &crate::config::ImageMask,
     stored: bool,
@@ -206,17 +272,17 @@ fn diff_streams(
     use crate::overlay_png::{OverlayPng, StoredOverlay};
     let (width, height) = (base.width().max(head.width()), base.height().max(head.height()));
     let (masked, labels): (Vec<_>, Vec<_>) = mask.resolve_labelled(width, height).into_iter().unzip();
-    let (mut base, mut head) = (Window::new(base), Window::new(head));
-    let (result, png) = if stored {
+    let (mut result, png) = if stored {
         let mut png = StoredOverlay::new(width, height).map_err(Failed::Encode)?;
-        let result = diff_rows(&mut base, &mut head, options, &masked, |row| png.row(row).map_err(Failed::Encode))?;
+        let result =
+            diff_rows(base, head, options, &masked, (blocks, shifted), |row| png.row(row).map_err(Failed::Encode))?;
         (result, png.finish().map_err(Failed::Encode)?)
     } else {
         let mut png = OverlayPng::new(width, height).map_err(Failed::Encode)?;
-        let result = diff_rows(&mut base, &mut head, options, &masked, |row| png.row(row).map_err(Failed::Encode))?;
+        let result =
+            diff_rows(base, head, options, &masked, (blocks, shifted), |row| png.row(row).map_err(Failed::Encode))?;
         (result, png.finish().map_err(Failed::Encode)?.map_err(|_| Failed::TooLarge)?)
     };
-    let mut result = result;
     if labels.iter().any(|l| !l.is_empty()) {
         result.masked_labels = labels;
     }
@@ -224,94 +290,21 @@ fn diff_streams(
     Ok((result, (!identical).then_some(png)))
 }
 
-/// An image the diff reads pixels from: whole in memory, or a window of rows read from a file.
-trait Pixels {
-    fn width(&self) -> u32;
-    fn height(&self) -> u32;
-    /// The pixel at (x, y), inside the image, and within two rows of the row last [`Pixels::prepare`]d.
-    fn get(&self, x: u32, y: u32) -> Rgba<u8>;
-    /// Make the rows up to two below `y` readable (the anti-aliasing test looks two rows away).
-    fn prepare(&mut self, y: u32) -> Result<(), Failed>;
-}
-
-struct Whole<'a>(&'a RgbaImage);
-
-impl Pixels for Whole<'_> {
-    fn width(&self) -> u32 {
-        self.0.width()
-    }
-    fn height(&self) -> u32 {
-        self.0.height()
-    }
-    fn get(&self, x: u32, y: u32) -> Rgba<u8> {
-        *self.0.get_pixel(x, y)
-    }
-    fn prepare(&mut self, _: u32) -> Result<(), Failed> {
-        Ok(())
-    }
-}
-
-/// The rows a diff of row `y` reads: `y - 2` to `y + 2`, in a ring of five.
-const WINDOW: u32 = 5;
-
-struct Window<'a> {
-    rows: Rows<'a>,
-    buf: Vec<u8>,
-    /// How many rows have been read.
-    loaded: u32,
-}
-
-impl<'a> Window<'a> {
-    fn new(rows: Rows<'a>) -> Self {
-        let buf = vec![0; rows.width() as usize * 4 * WINDOW as usize];
-        Self { rows, buf, loaded: 0 }
-    }
-}
-
-impl Pixels for Window<'_> {
-    fn width(&self) -> u32 {
-        self.rows.width()
-    }
-    fn height(&self) -> u32 {
-        self.rows.height()
-    }
-    fn get(&self, x: u32, y: u32) -> Rgba<u8> {
-        debug_assert!(y < self.loaded && y + WINDOW >= self.loaded, "row {y} outside the window");
-        let line = self.rows.width() as usize * 4;
-        let at = (y % WINDOW) as usize * line + x as usize * 4;
-        Rgba([self.buf[at], self.buf[at + 1], self.buf[at + 2], self.buf[at + 3]])
-    }
-    fn prepare(&mut self, y: u32) -> Result<(), Failed> {
-        let through = y.saturating_add(3).min(self.rows.height());
-        let line = self.rows.width() as usize * 4;
-        while self.loaded < through {
-            let row = self.rows.next_row().map_err(|_| Failed::Rows)?;
-            let at = (self.loaded % WINDOW) as usize * line;
-            self.buf[at..at + line].copy_from_slice(row);
-            self.loaded += 1;
-            if self.loaded == self.rows.height() {
-                self.rows.finish().map_err(|_| Failed::Rows)?;
-            }
-        }
-        Ok(())
-    }
-}
-
 /// The diff, row by row: each row of the overlay goes to `out` as it's made, and only the changed-tile map (a bit for
 /// each 16 px tile) is kept for the regions and fingerprint.
+/// `moved`: the blocks that moved ([`crate::moves`]) and a second reader of the baseline, whose rows a block's are
+/// compared with.
 fn diff_rows<B: Pixels, H: Pixels>(
     base: &mut B,
     head: &mut H,
     options: DiffOptions,
     masked: &[Region],
+    (blocks, mut shifted): (&[crate::moves::Moved], Option<&mut B>),
     mut out: impl FnMut(&[u8]) -> Result<(), Failed>,
 ) -> Result<DiffResult, Failed> {
     let width = base.width().max(head.width());
     let height = base.height().max(head.height());
     let size_changed = (base.width(), base.height()) != (head.width(), head.height());
-    let max_delta = 35215.0 * options.threshold * options.threshold;
-    let exact = options.threshold <= 0.0;
-
     let tw = width.div_ceil(TILE);
     let mut tiles = vec![false; (tw * height.div_ceil(TILE)) as usize];
     // The changed tiles in the rows both images have, for the regions (the fingerprint takes them all).
@@ -334,31 +327,19 @@ fn diff_rows<B: Pixels, H: Pixels>(
                 mask[r.x.min(width) as usize..r.x.saturating_add(r.width).min(width) as usize].fill(true);
             }
         }
+        // A row of a moved block is compared with the baseline row it came from
+        let mut from = crate::moves::block_at(blocks, y)
+            .zip(shifted.as_deref_mut())
+            .map(|(b, inner)| crate::moves::Offset { inner, dy: b.dy });
+        if let Some(from) = from.as_mut() {
+            from.prepare(y)?;
+        }
         for x in 0..width {
-            let a = pixel(base, x, y);
-            let b = pixel(head, x, y);
-            let shown = b.or(a).unwrap_or(Rgba([255, 255, 255, 255]));
-            let (is_changed, is_aa) = match (a, b) {
-                (Some(a), Some(b)) if a == b => (false, false),
-                (Some(a), Some(b)) => {
-                    if exact {
-                        (true, false)
-                    } else {
-                        let delta = color_delta(a, b, false);
-                        if delta.abs() <= max_delta {
-                            (false, false)
-                        } else if options.ignore_anti_aliasing
-                            && (antialiased(base, x, y, head) || antialiased(head, x, y, base))
-                        {
-                            (false, true)
-                        } else {
-                            (true, false)
-                        }
-                    }
-                }
-                // Outside one of the images: the canvas grew or shrank there.
-                _ => (true, false),
+            let ((a, b), (is_changed, is_aa)) = match &from {
+                Some(from) => compare(from, head, x, y, options),
+                None => compare(base, head, x, y, options),
             };
+            let shown = b.or(a).unwrap_or(Rgba([255, 255, 255, 255]));
             let px = if mask[x as usize] {
                 if is_changed || is_aa {
                     masked_pixels += 1;
@@ -388,7 +369,7 @@ fn diff_rows<B: Pixels, H: Pixels>(
     } else {
         let regions =
             resized_regions(&shared, ((base.width(), base.height()), (head.width(), head.height())), strip_changed);
-        (regions, Some(tile_fingerprint(&tiles, width, height)))
+        (regions, Some(tile_fingerprint(&tiles, width, height, blocks)))
     };
 
     Ok(DiffResult {
@@ -404,7 +385,35 @@ fn diff_rows<B: Pixels, H: Pixels>(
         masked: masked.to_vec(),
         masked_pixels,
         masked_labels: Vec::new(),
+        moved: blocks.to_vec(),
     })
+}
+
+/// The base's and head's pixel, where each image has one.
+type Pair = (Option<Rgba<u8>>, Option<Rgba<u8>>);
+/// Whether a pixel changed, and whether it only looks anti-aliased.
+type Verdict = (bool, bool);
+
+/// One pixel of each image, and whether it changed or only looks anti-aliased (outside one of the images: the canvas
+/// grew or shrank there).
+fn compare<B: Pixels, H: Pixels>(base: &B, head: &H, x: u32, y: u32, options: DiffOptions) -> (Pair, Verdict) {
+    let (a, b) = (pixel(base, x, y), pixel(head, x, y));
+    let verdict = match (a, b) {
+        (Some(a), Some(b)) if a == b => (false, false),
+        (Some(_), Some(_)) if options.threshold <= 0.0 => (true, false),
+        (Some(pa), Some(pb)) => {
+            let max_delta = 35215.0 * options.threshold * options.threshold;
+            if color_delta(pa, pb, false).abs() <= max_delta {
+                (false, false)
+            } else if options.ignore_anti_aliasing && (antialiased(base, x, y, head) || antialiased(head, x, y, base)) {
+                (false, true)
+            } else {
+                (true, false)
+            }
+        }
+        _ => (true, false),
+    };
+    ((a, b), verdict)
 }
 
 /// A masked pixel in the overlay: diagonal grey stripes over the faded image.
@@ -422,18 +431,6 @@ fn faded(p: Rgba<u8>) -> Rgba<u8> {
         + 255.0 * (1.0 - f64::from(a) / 255.0);
     let v = (255.0 - (255.0 - luma) * 0.25) as u8;
     Rgba([v, v, v, 255])
-}
-
-fn tile_fingerprint(tiles: &[bool], width: u32, height: u32) -> String {
-    use sha2::{Digest, Sha256};
-    let mut h = Sha256::new();
-    h.update(FINGERPRINT_VERSION.as_bytes());
-    h.update(width.to_le_bytes());
-    h.update(height.to_le_bytes());
-    let bits: Vec<u8> =
-        tiles.chunks(8).map(|c| c.iter().enumerate().fold(0u8, |acc, (i, &t)| acc | (u8::from(t) << i))).collect();
-    h.update(&bits);
-    hex::encode(h.finalize())
 }
 
 /// Bounding boxes of connected groups of changed tiles (8-connected), largest first.
@@ -549,9 +546,21 @@ fn has_many_siblings(img: &impl Pixels, x1: u32, y1: u32) -> bool {
 
 #[path = "diff_regions.rs"]
 mod regions;
-use regions::resized_regions;
 pub use regions::shown_regions;
+use regions::{resized_regions, tile_fingerprint};
+#[path = "diff_pixels.rs"]
+mod pixels;
+pub(crate) use pixels::Pixels;
+use pixels::{Whole, Window};
 
 #[cfg(test)]
 #[path = "diff_tests.rs"]
-mod tests;
+pub(crate) mod tests;
+
+/// Outside tests, images that fit are always decoded whole.
+#[cfg(not(test))]
+mod tests {
+    pub(super) const fn streaming() -> bool {
+        false
+    }
+}

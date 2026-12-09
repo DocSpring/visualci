@@ -34,6 +34,10 @@ visualci upload --threshold 0.1 tmp/screenshots
 
 The threshold is the colour difference (0 to 1) below which two pixels count as the same, as in pixelmatch; 0.1 is pixelmatch's default. The project's **Settings** tab has a project-wide threshold, and a setting that skips pixels that look like anti-aliasing (with a threshold above 0).
 
+When a change pushes the rest of a page down (a line of text added, a banner shown above the content), the content below it hasn't changed, only moved. VisualCI finds blocks that moved up or down and compares them with where they came from. The snapshot page outlines each one in green with how far it moved ("↓ 20 px").
+
+Only what's left is boxed and counted, the tolerance below included: rows added, removed or changed, and anything inside a moved block that also changed. A block has to be at least 8 rows tall, and only whole rows moving up or down are found, not content moving sideways.
+
 When a few pixels still differ after the threshold, a tolerance lets those pages pass: `max_changed: 200px` (or `0.5%` of the page) in [visualci.yml](/docs/reference/config/#tolerance), or **Tolerance** in the project's settings. Pages within it show as within tolerance and their snapshots aren't changes to review. Keep the tolerance small, because a small real change can fit inside it.
 
 Screenshots that differ between runs of the same commit show up as changes. [Deterministic screenshots](/docs/screenshots/deterministic/) covers the usual causes (the clock, randomness, fonts, animations, the network) and how to pin each one.

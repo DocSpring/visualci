@@ -1,0 +1,88 @@
+/* What's drawn over a page's image besides the changed regions: a derived picture's sources, blocks that moved,
+   and masked areas. */
+
+/* A derived picture's sources (visualci.yml `derived`): a dashed outline where it draws each, labelled with the
+   source's name in its top-left corner, so whoever approves the picture sees what each part stands for.
+   Moved blocks: matched where they came from, so neither boxed nor counted; a green ring and how far each moved. */
+.source-rects,
+.moved-blocks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.source-rect {
+  position: absolute;
+  border: 2px dashed var(--color-accent);
+  border-radius: 2px;
+}
+
+.source-rect-name {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 100%;
+  padding: 1px 5px;
+  overflow: hidden;
+  border-bottom-right-radius: 4px;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moved-block {
+  position: absolute;
+  outline: 2px solid var(--color-added);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* Inside the block's top-right corner, so it never covers a changed region beside the block (the bottom-right when the
+   block starts at the image's top). */
+.moved-block-label {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--color-added);
+  color: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.moved-block-at-top .moved-block-label {
+  top: auto;
+  bottom: 4px;
+}
+
+/* Masked areas: left out of the diff by an ignore rule's region or rects, hatched so they read as "not compared". */
+.masked-areas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.masked-area {
+  position: absolute;
+  border: 1px dashed var(--color-mask-edge);
+  background: repeating-linear-gradient(135deg, var(--color-mask) 0 2px, transparent 2px 8px);
+}
+
+/* An area a pdf_text_patterns pattern made is a button over the whole area, whose hint names the pattern. */
+.masked-area-hint {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  cursor: help;
+}

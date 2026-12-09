@@ -14,6 +14,7 @@ pub mod diff;
 pub mod image_hash;
 pub mod image_preview;
 pub mod manifest;
+pub mod moves;
 mod overlay_png;
 pub mod pdf;
 pub mod pdf_text;

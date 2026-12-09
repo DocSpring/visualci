@@ -95,6 +95,8 @@ export function pages() {
     // Added: always. Changed: with the Boxes highlight, over the diff's own boxes.
     ['app/snapshot/derived-added', snapshot('site', 2, 'site/pricing'), true, ALL],
     ['app/snapshot/derived-changed', snapshot('site', 2, 'site/landing'), true, ALL],
+    // Content a callout pushed down 20 px: the block outlined in green with how far it moved, a reworded line boxed in it.
+    ['app/snapshot/moved-block', snapshot('site', 2, 'docs/getting-started'), true, ALL],
     // An ignored page in a later build: who ignored it, when, and Remove beside it (#563)
     ['app/snapshot/ignored', onBranch('web', 'receipt-totals', 'receipt.pdf'), true, ALL],
     // The toast after a page action, with Undo: the window only. The action's request is answered in the browser, so

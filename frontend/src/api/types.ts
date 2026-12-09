@@ -481,7 +481,11 @@ export type DiffResult = {
   masked: Region[]; masked_labels?: string[]
   /** Pixels inside the masked areas that differ: changes the mask hid. */
   masked_pixels: number
+  /** Blocks of the new image that match the baseline `dy` px higher (`dy` > 0: moved down), compared where they came from: not in `regions` or the counts. */
+  moved?: Moved[]
 }
+
+export type Moved = { x: number; y: number; width: number; height: number; dy: number }
 
 export type PageOp = 'unchanged' | 'changed' | 'inserted' | 'removed'
 /** `masked`: the images differ only inside masked areas, so the page counts as unchanged. */

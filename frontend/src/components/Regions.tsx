@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { PageRow, Region } from '../api/types'
 import { MaskedAreas } from './MaskedAreas'
+import { MovedBlocks } from './MovedBlocks'
 
 /** How changed regions are marked on a page's images: filled boxes, rings around them, everything else dimmed, or
  *  nothing. */
@@ -27,13 +28,14 @@ export function regionsOn(regions: Region[], [width, height]: Size): Region[] {
 /**
  * What's drawn over a page's image: the hatched masked areas, and the changed regions in the chosen style. `size` is
  * that image's size: a base or head image whose size differs from the other side's; the diff and the slider are as
- * large as the canvas, the default.
+ * large as the canvas, the default. `side` "base" for the baseline's image, where moved blocks were.
  */
-export function Overlays({ page, style, size }: { page: PageRow; style: Highlight; size?: Size }) {
+export function Overlays({ page, style, size, side }: { page: PageRow; style: Highlight; size?: Size; side?: 'base' }) {
   if (style === 'off') return null
   return (
     <>
       <MaskedAreas diff={page.diff} />
+      <MovedBlocks page={page} size={size} side={side} />
       <Regions page={page} style={style} size={size} />
     </>
   )

@@ -94,3 +94,25 @@ pub fn shown_regions(regions: &[Region], base: (u32, u32), head: (u32, u32)) -> 
     }
     out
 }
+
+/// The changed-tile map's hash (a bit per 16 px tile), for approvals and ignore rules to match a change by.
+/// With blocks that moved, they're part of it too (where each is and how far it moved): a diff with none keeps the
+/// fingerprint it always had, so approvals and ignore rules still match.
+pub(super) fn tile_fingerprint(tiles: &[bool], width: u32, height: u32, moved: &[crate::moves::Moved]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(super::FINGERPRINT_VERSION.as_bytes());
+    for m in moved {
+        h.update(b"moved");
+        for v in [m.x, m.y, m.width, m.height] {
+            h.update(v.to_le_bytes());
+        }
+        h.update(m.dy.to_le_bytes());
+    }
+    h.update(width.to_le_bytes());
+    h.update(height.to_le_bytes());
+    let bits: Vec<u8> =
+        tiles.chunks(8).map(|c| c.iter().enumerate().fold(0u8, |acc, (i, &t)| acc | (u8::from(t) << i))).collect();
+    h.update(&bits);
+    hex::encode(h.finalize())
+}
