@@ -47,6 +47,22 @@ fn rules(build: &Build) -> Vec<Compiled> {
         .unwrap_or_default()
 }
 
+/// Where a derived snapshot draws each of its sources (`meta.derived_rects`, in its image's pixels), for the snapshot
+/// page to outline with the source's name: `None` for a snapshot no `derived` rule of its build names, or one that
+/// named no rectangles. A reviewer approving a rule's first picture sees what each part of it stands for.
+#[must_use]
+pub fn shown(build: &Build, snapshot: &Snapshot) -> Option<Vec<serde_json::Value>> {
+    if !rules(build).iter().any(|r| r.is_derived(&snapshot.name)) {
+        return None;
+    }
+    let list = rects(&snapshot.meta)?;
+    let rect = |s: visualci_core::derived::Shown| {
+        let r = s.region;
+        serde_json::json!({ "x": r.x, "y": r.y, "width": r.width, "height": r.height, "source": s.source })
+    };
+    Some(list.into_iter().map(rect).collect())
+}
+
 /// Drop what an uploader's `meta` says in the check's own keys: only [`mark`] says it. Before [`mark`], and never
 /// skipped: a failure fails the run.
 ///
