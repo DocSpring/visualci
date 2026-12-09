@@ -3,6 +3,10 @@ import { del, get, post } from './client'
 import { buildPath, useBuildAction } from './hooks'
 import type { BuildSummary, Region } from './types'
 
+/** The build and snapshot a row was made on, for a link to that page (sc-11457). Null on rows from before, and once
+ * retention has removed the build. */
+type MadeOn = { build: number; snapshot: string } | null
+
 /** An also accepted version ("Also accept this version"): builds that render the page exactly like `image_url` pass. */
 type AcceptedPage = {
   id: number
@@ -10,6 +14,7 @@ type AcceptedPage = {
   platform: string
   page: number
   image_url: string | null
+  made_on: MadeOn
   added_by: string | null
   added_at: string
 }
@@ -25,6 +30,7 @@ type IgnoredDiff = {
   image_url: string | null
   image_size: [number, number] | null
   regions: Region[] | null
+  made_on: MadeOn
   added_by: string | null
   added_at: string
 }
@@ -40,11 +46,23 @@ export function usePageExceptions(org: string, project: string) {
   return useQuery({ queryKey: key(org, project), queryFn: () => get<PageExceptions>(path(org, project)) })
 }
 
-/** Remove one: later builds compare that page as if it had never been accepted or ignored. */
+/** Remove one: later builds compare that page as if it had never been accepted or ignored. `undo` is the removed row,
+ * sealed, for [`useRestorePageException`]. */
 export function useRemovePageException(org: string, project: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ kind, id }: { kind: PageExceptionKind; id: number }) => del(`${path(org, project)}/${kind}/${id}`),
+    mutationFn: ({ kind, id }: { kind: PageExceptionKind; id: number }) =>
+      del<{ removed: number; undo: string }>(`${path(org, project)}/${kind}/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key(org, project) }),
+  })
+}
+
+/** The toast's Undo after Remove: puts the row back as it was (sc-11457). */
+export function useRestorePageException(org: string, project: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ kind, undo }: { kind: PageExceptionKind; undo: string }) =>
+      post<{ restored: number }>(`${path(org, project)}/${kind}/restore`, { undo }),
     onSuccess: () => qc.invalidateQueries({ queryKey: key(org, project) }),
   })
 }

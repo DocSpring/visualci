@@ -10,8 +10,9 @@ use crate::models::Project;
 /// settings' "Also accepted versions" and "Ignored changes" sections is in the screenshots (sc-11441).
 pub(super) async fn seed(web_id: i64, ada_id: i64) -> laravel::Result<()> {
     db::query!(
-        "INSERT INTO variants (project_id, name, platform, page_index, image, created_by, created_at, updated_at)
-         SELECT {web_id}, s.name, s.platform, COALESCE(p.head_index, 0), p.head_image, {ada_id},
+        "INSERT INTO variants (project_id, name, platform, page_index, image, build_id, snapshot_id, created_by,
+           created_at, updated_at)
+         SELECT {web_id}, s.name, s.platform, COALESCE(p.head_index, 0), p.head_image, b.id, s.id, {ada_id},
            timestamptz '2026-11-20 13:00:00+00', timestamptz '2026-11-20 13:00:00+00'
          FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id JOIN builds b ON b.id = s.build_id
          WHERE b.project_id = {web_id} AND s.name = 'dashboard/1440-light' AND p.op = 'changed'
@@ -21,9 +22,9 @@ pub(super) async fn seed(web_id: i64, ada_id: i64) -> laravel::Result<()> {
     .insert()
     .await?;
     db::query!(
-        "INSERT INTO ignored_changes (project_id, name, platform, fingerprint, page_index, diff_id, created_by,
-           created_at, updated_at)
-         SELECT {web_id}, s.name, s.platform, d.fingerprint, COALESCE(p.head_index, 0), d.id, {ada_id},
+        "INSERT INTO ignored_changes (project_id, name, platform, fingerprint, page_index, diff_id, build_id,
+           snapshot_id, created_by, created_at, updated_at)
+         SELECT {web_id}, s.name, s.platform, d.fingerprint, COALESCE(p.head_index, 0), d.id, b.id, s.id, {ada_id},
            timestamptz '2026-11-20 14:00:00+00', timestamptz '2026-11-20 14:00:00+00'
          FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id JOIN builds b ON b.id = s.build_id
            JOIN diffs d ON d.id = p.diff_id

@@ -606,6 +606,10 @@ async fn page_exceptions_undo(app: Application) -> laravel::Result<()> {
     let (variant, ignored) = (kept["variants"][0]["id"].as_i64().unwrap(), kept["ignored"][0]["id"].as_i64().unwrap());
     assert_eq!((kept["variants"][0]["name"].as_str(), kept["variants"][0]["page"].as_i64()), (Some("web/a"), Some(1)));
     assert_eq!(kept["ignored"][0]["name"], "web/b");
+    // Each row links to the page it was made on (sc-11457).
+    let made_on = json!({ "build": first.number, "snapshot": a.pid.to_string() });
+    assert_eq!(kept["variants"][0]["made_on"], made_on);
+    assert_eq!(kept["ignored"][0]["made_on"]["snapshot"], b.pid.to_string());
 
     // Over the web app: a read-only member reads the list and can't remove; a member removes the variant; an id from
     // another project, or one already removed, is a 404.
@@ -623,9 +627,30 @@ async fn page_exceptions_undo(app: Application) -> laravel::Result<()> {
     del(&reader, format!("variant/{variant}")).await.assert_status(403);
     del(&member, format!("ignore/{}", ignored + 1_000_000)).await.assert_status(404);
     del(&member, format!("other/{variant}")).await.assert_status(404);
-    del(&member, format!("variant/{variant}")).await.assert_status(200);
+    let removed = del(&member, format!("variant/{variant}")).await;
+    removed.assert_status(200);
     del(&member, format!("variant/{variant}")).await.assert_status(404);
-    assert!(remove(project.id, Kind::Ignore, ignored).await?);
+
+    // The toast's Undo puts it back as it was, with the same permission as removing it (sc-11457). A sealed copy for
+    // the other kind, or one altered, is refused; putting back a row that's back already does nothing.
+    let undo = removed.json()["undo"].as_str().unwrap().to_string();
+    let restore = |user: &app::models::User, kind: &str, undo: &str| {
+        app.post(format!("{base}/{kind}/restore"))
+            .acting_as(user)
+            .header("sec-fetch-site", "same-origin")
+            .json(json!({ "undo": undo }))
+    };
+    restore(&reader, "variant", &undo).await.assert_status(403);
+    restore(&member, "ignore", &undo).await.assert_status(400);
+    restore(&member, "variant", &format!("{undo}x")).await.assert_status(400);
+    restore(&member, "variant", &undo).await.assert_status(200);
+    restore(&member, "variant", &undo).await.assert_status(200);
+    let back = list(project.id, None).await?;
+    assert_eq!(back["variants"].as_array().map(Vec::len), Some(1));
+    assert_eq!((back["variants"][0]["id"].as_i64(), &back["variants"][0]["made_on"]), (Some(variant), &made_on));
+    assert_eq!(back["variants"][0]["added_at"], kept["variants"][0]["added_at"]);
+    assert!(remove(project.id, Kind::Variant, variant).await?.is_some());
+    assert!(remove(project.id, Kind::Ignore, ignored).await?.is_some());
 
     // A build compared with main again (another branch: the feature branch's own builds now match each other).
     let third = build(&app, &token, "other", "o1", &["m1"], &files).await;

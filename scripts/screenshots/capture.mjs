@@ -161,23 +161,27 @@ async function clickThrough(page, names) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
 
-/** Click the page action button so named and wait for its toast. Its request is answered here, never sent, so the seed
- * stays as it was for the shots after it and for the pages other workers are taking at the same time; the toast stays
- * open (`data-hold-toasts`) however long the shot takes. Any other POST from the page fails the shot: it would change
- * the seed under them. */
+/** Click the button so named (a page action, or Remove in a project's settings) and wait for its toast. Its request is
+ * answered here, never sent, so the seed stays as it was for the shots after it and for the pages other workers are
+ * taking at the same time; the toast stays open (`data-hold-toasts`) however long the shot takes. Any other write from
+ * the page fails the shot: it would change the seed under them. */
 async function takeAction(page, name) {
   let answered = 0
   let sent = null
   await page.route('**/*', (route) => {
     const request = route.request()
     // The context's own routes (the gallery's images) still answer the rest
-    if (request.method() !== 'POST') return route.fallback()
-    if (!/\/pages\/\d+\/(variant|ignore)$/.test(new URL(request.url()).pathname)) {
+    if (request.method() === 'GET') return route.fallback()
+    const path = new URL(request.url()).pathname
+    const action = request.method() === 'POST' && /\/pages\/\d+\/(variant|ignore)$/.test(path)
+    const removal = request.method() === 'DELETE' && /\/page-exceptions\/(variant|ignore)\/\d+$/.test(path)
+    if (!action && !removal) {
       sent ??= request.url()
       return route.abort()
     }
     answered++
-    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+    const body = removal ? JSON.stringify({ removed: 0, undo: 'held' }) : '{}'
+    return route.fulfill({ status: 200, contentType: 'application/json', body })
   })
   await page.evaluate(() => document.documentElement.setAttribute('data-hold-toasts', ''))
   await page.getByRole('button', { name, exact: true }).first().click()

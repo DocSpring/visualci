@@ -55,6 +55,9 @@ export function pages() {
     ['app/org', '/acme', true, ALL],
     ['app/project/builds', '/acme/web', true, ALL],
     ['app/project/settings', '/acme/web?tab=settings', true, ALL],
+    // Remove in the settings' ignored changes, then the toast with Undo (sc-11457): the window only, the request
+    // answered in the browser (capture.mjs `action`)
+    ['app/project/settings-removed', '/acme/web?tab=settings', true, ALL, { action: 'Remove' }],
     ['app/project/tokens', '/acme/web?tab=tokens', true, ALL],
     // The default branch's first build: its new snapshots became the baseline, with nothing to review (sc-11290)
     ['app/build/baseline', '/acme/web/builds/1', true, ALL],
