@@ -2,8 +2,9 @@
 # CI's security job, and `mise run ci:security`: the workflows (actionlint, zizmor), spelling (typos), JS/TS (oxlint),
 # shell scripts (ShellCheck), source files' length, lint suppressions, duplicated code (jscpd, a ratchet), the copy
 # people read (banned phrases and a length budget), the Dockerfiles (hadolint), the merge script's and the PDF
-# allowlist's tests, PDFs not on .pdf-allowlist, and secrets (Betterleaks) in the commits since the base
-# (scripts/ci/checks.sh: CI's BASE, else where this branch left origin/main). mise.toml pins the tools.
+# allowlist's tests, main's required checks against ci.yml's jobs, PDFs not on .pdf-allowlist, and secrets
+# (Betterleaks) in the commits since the base (scripts/ci/checks.sh: CI's BASE, else where this branch left
+# origin/main). mise.toml pins the tools.
 #
 # zizmor's online audits (impostor commits, actions with known vulnerabilities) run only with ZIZMOR_ONLINE=1, which CI
 # sets on pull requests: a new advisory against a pinned action shouldn't turn main red, which holds back the CLI
@@ -30,6 +31,13 @@ check duplication scripts/ci/check_duplication.py
 check copy scripts/ci/check_copy.py
 check copy-tests python3 -m unittest scripts/ci/test_check_copy.py
 check duplication-tests python3 -m unittest scripts/ci/test_duplication.py
+check required-checks-tests python3 -m unittest scripts/ci/test_required_checks.py
+# Main's ruleset requires every job that runs on pull requests (it reads the rules with GH_TOKEN)
+if [ -n "$base" ]; then
+  check required-checks scripts/ci/check_required_checks.py --base "$base"
+else
+  check required-checks scripts/ci/check_required_checks.py
+fi
 # Every PDF in the repository, and every PDF any commit since the base adds (even one a later commit deletes), is on
 # .pdf-allowlist with its bytes: the repository is public (sc-10019).
 if [ -n "$base" ]; then
