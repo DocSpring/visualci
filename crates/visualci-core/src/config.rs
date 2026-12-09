@@ -519,15 +519,51 @@ impl Threshold {
     }
 }
 
+/// serde names an unknown top-level field without its line (a nested one has it): add the line of the first key by
+/// that name.
+fn with_key_line(message: String, text: &str) -> String {
+    if message.contains(" at line ") {
+        return message;
+    }
+    let Some(key) = message.strip_prefix("unknown field `").and_then(|rest| rest.split('`').next()) else {
+        return message;
+    };
+    let line = text.lines().position(|l| {
+        let l = l.trim_start().trim_start_matches("- ");
+        l.strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with(':'))
+    });
+    match (line, message.split_once(", expected")) {
+        (Some(n), Some((head, tail))) => format!("{head} at line {}, expected{tail}", n + 1),
+        (Some(n), None) => format!("{message} at line {}", n + 1),
+        (None, _) => message,
+    }
+}
+
 impl Config {
+    /// Parse visualci.yml's text and validate it: what `visualci config check` and the MCP server's `check_config`
+    /// both answer, so the two can't disagree. An empty file is the defaults.
+    ///
+    /// # Errors
+    /// A message naming the problem: serde's, with its line and column, for YAML that doesn't parse or a field it
+    /// doesn't know; [`Config::validate`]'s for a value that breaks a rule.
+    pub fn from_yaml(text: &str) -> Result<Self, String> {
+        if text.trim().is_empty() {
+            return Ok(Self::default());
+        }
+        serde_norway::from_str::<Self>(text).map_err(|e| with_key_line(e.to_string(), text))?.validated()
+    }
+
     /// Parse JSON (what the server receives) and validate it.
     ///
     /// # Errors
     /// A message naming the problem.
     pub fn from_json(value: &serde_json::Value) -> Result<Self, String> {
-        let config: Self = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
-        config.validate()?;
-        Ok(config)
+        serde_json::from_value::<Self>(value.clone()).map_err(|e| e.to_string())?.validated()
+    }
+
+    fn validated(self) -> Result<Self, String> {
+        self.validate()?;
+        Ok(self)
     }
 
     /// # Errors

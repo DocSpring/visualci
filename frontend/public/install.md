@@ -65,8 +65,7 @@ uploads:
 
 For browser screenshots, give their upload `prefix: screenshots` and add `threshold: {"screenshots/**": 0.1}`
 (snapshot names leave out the uploaded folder, so the prefix is what the glob matches), and `ignore` rules for values that change on every
-run. Check it with `visualci config check`, which needs no sign-in (install the CLI with
-`curl -fsSL https://visualci.com/install.sh | sh`).
+run. Check it with `check_config` (the file's text): it answers with the problem and its line, or what the file sets.
 
 ## 6. Add it to CI
 

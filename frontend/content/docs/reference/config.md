@@ -59,7 +59,7 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | `uploads` | What a bare `visualci upload` sends: a list of `path` (relative to the file), with optional `from` (`jest`, `vitest`, `insta`, `syrupy`, `rspec` or `auto`), `prefix` and `format`. |
 | `gallery` | Screenshots to publish at public URLs, in groups: `groups` is a list of `name`, an optional `title`, and `include` (snapshot globs); `environment` names the environment it shows (default `ci`; see [Publish from your laptop](/docs/gallery/without-ci/)). Nothing is public unless a group includes it and the project's gallery is on (a new project's starts off). See [Public gallery](/docs/gallery/). |
 
-Unknown fields are errors in `visualci config check` and inside a section, so a misspelt field doesn't pass unnoticed. A top-level field the server doesn't know yet (one from a newer VisualCI) is left out, and the build's warnings name it.
+Unknown fields are errors in `visualci config check` (and `check_config`) and inside a section, so a misspelt field doesn't pass unnoticed. A top-level field the server doesn't know yet (one from a newer VisualCI) is left out, and the build's warnings name it.
 
 ## Ignore rules
 
@@ -145,5 +145,7 @@ Removing rules or lowering a threshold or tolerance needs no review, unless remo
 visualci config check   # exits 1 and prints the problem when the file is invalid
 visualci config schema  # prints the JSON Schema
 ```
+
+A coding agent checks it over MCP with `check_config`, passing the file's text: the same parser and the same messages, with no CLI to install.
 
 The schema is also at [visualci.com/visualci.schema.json](https://visualci.com/visualci.schema.json). Editors with the YAML language server validate the file and complete its fields when it starts with the `# yaml-language-server` comment above.

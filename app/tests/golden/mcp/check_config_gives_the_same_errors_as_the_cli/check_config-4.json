@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "project: web\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"project must be organization/project, not \\\"web\\\"\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "project must be organization/project, not \"web\"",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}

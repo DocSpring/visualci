@@ -13,6 +13,7 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
+mod check_config;
 mod credits;
 mod organizations;
 mod settings;

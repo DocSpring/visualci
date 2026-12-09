@@ -1,0 +1,1 @@
+Coding agents check visualci.yml over MCP with `check_config`: the same parser and messages as `visualci config check`, so setup needs no CLI on your machine. An unknown top-level field's error now names its line, in both.

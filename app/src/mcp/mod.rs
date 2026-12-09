@@ -192,6 +192,7 @@ macro_rules! refuse {
 // The tools, by group, after the macros they use (a `macro_rules!` is in scope only below it).
 mod tools_account;
 mod tools_builds;
+mod tools_config;
 mod tools_reviews;
 mod tools_snapshots;
 mod tools_uploads;
@@ -203,7 +204,8 @@ impl VisualCi {
             + Self::builds_tools()
             + Self::snapshots_tools()
             + Self::reviews_tools()
-            + Self::uploads_tools();
+            + Self::uploads_tools()
+            + Self::config_tools();
         schema::normalize_router(&mut tool_router);
         Self { tool_router }
     }

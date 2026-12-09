@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "colour: blue\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}

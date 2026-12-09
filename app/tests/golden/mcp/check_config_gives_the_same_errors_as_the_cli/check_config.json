@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "project: acme/web\nuploads:\n  - path: screenshots\n   prefix: screenshots\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"did not find expected '-' indicator at line 4 column 4, while parsing a block collection at line 3 column 3\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "did not find expected '-' indicator at line 4 column 4, while parsing a block collection at line 3 column 3",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}
