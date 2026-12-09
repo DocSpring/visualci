@@ -129,6 +129,32 @@ async fn a_known_file_needs_no_upload_and_an_unknown_one_does(app: Application) 
     Ok(())
 }
 
+/// A file another run sent seconds ago, before any build naming it was processed, isn't asked for again (sc-11751);
+/// one an earlier request registered but never sent still is.
+#[laravel::test]
+async fn a_file_another_run_just_sent_needs_no_upload(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (sent, unsent) = (png([9, 8, 7]), png([7, 8, 9]));
+    let files = || vec![image_by_sha("sent", &sent), image_by_sha("unsent", &unsent)];
+    let first = create(&app, &token, "c1", "c0").await;
+    // `register` uploads both; the first run's build isn't finalized, so nothing has confirmed either. One never
+    // reached the store (its client stopped).
+    assert_eq!(upload_urls(&register(&app, &token, &first, files()).await), vec![true, true]);
+    let shas = [visualci_core::sha256_hex(&sent), visualci_core::sha256_hex(&unsent)];
+    store.delete(&shas[1]).await?;
+    db::query!("UPDATE blobs SET updated_at = updated_at - interval '2 seconds' WHERE sha256 IN ({...shas})")
+        .update()
+        .await?;
+    let second = create(&app, &token, "c2", "c0").await;
+    let answer = register(&app, &token, &second, files()).await;
+    assert_eq!(upload_urls(&answer), vec![false, true], "{answer}");
+    let blob = |i: usize| Blob::find(shas[i].clone());
+    assert!(blob(0).await?.expect("the blob").uploaded_at.is_some(), "confirmed at registration");
+    assert!(blob(1).await?.expect("the blob").uploaded_at.is_none());
+    Ok(())
+}
+
 #[laravel::test]
 async fn the_server_fingerprints_a_new_image_and_a_later_run_matches_it_by_hash(
     app: Application,
