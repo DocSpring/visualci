@@ -14,7 +14,9 @@ pre-commit:
     # a half-written unstaged module would be rewritten or would refuse the commit. `cat >` keeps the file's mode.
     rustfmt:
       glob: "*.rs"
-      run: for f in {staged_files}; do rustfmt --emit stdout <"$f" >"$f.fmt" && cat "$f.fmt" >"$f"; s=$?; rm -f "$f.fmt"; [ $s = 0 ] || exit 1; done
+      # A machine without Rust (the small agent VMs build on docspring-dev) skips it, saying so: format there with
+      # `scripts/on-dev fix` and copy the files back.
+      run: if ! command -v rustfmt >/dev/null; then echo "rustfmt isn't installed here, so the .rs files weren't formatted (scripts/on-dev fix formats them)"; exit 0; fi; for f in {staged_files}; do rustfmt --emit stdout <"$f" >"$f.fmt" && cat "$f.fmt" >"$f"; s=$?; rm -f "$f.fmt"; [ $s = 0 ] || exit 1; done
       stage_fixed: true
     # The gallery's JS, TS, CSS and JSON (clients/gallery/.oxfmtrc.json; it leaves out contract/, whose golden files
     # are byte for byte, and the HTML and YAML templates).
