@@ -1,5 +1,5 @@
-import type { DiffResult, PageRow } from '../api/types'
-import { MovedHint } from './MovedBlocks'
+import type { DiffResult, PageRow, Region } from '../api/types'
+import { plural } from '../lib/format'
 import { placed, regionsOn } from './Regions'
 import { Hint } from './Tooltip'
 
@@ -36,17 +36,28 @@ export function FaintAreas({ page, size }: { page: PageRow; size?: Size }) {
   )
 }
 
-/** The page's legend for the areas its diff marks beside the boxes: moved blocks, and faint changes with what they are. */
-export function AreaHints({ diff }: { diff: DiffResult }) {
-  const faint = describeFaint(diff)
+/** Whether a changed region lies inside one of the diff's faint areas: one of its boxes, drawn as the area's outline. */
+export function isFaint(r: Region, diff: DiffResult): boolean {
+  return (diff.faint ?? []).some(
+    (a) => r.x >= a.x && r.y >= a.y && r.x + r.width <= a.x + a.width && r.y + r.height <= a.y + a.height,
+  )
+}
+
+/**
+ * The page's region count, with its faint areas counted once: "2 regions", "a faint change across 960 × 112 px",
+ * "2 faint areas", or "3 regions, 2 of them faint".
+ */
+export function RegionCount({ diff }: { diff: DiffResult }) {
+  const total = diff.regions.length
+  const faint = diff.regions.filter((r) => isFaint(r, diff)).length
+  const areas = diff.faint?.length ?? 0
+  if (!total && !areas) return null
+  if (!areas) return <span>{plural(total, 'region')}</span>
+  const text =
+    faint < total ? `${plural(total, 'region')}, ${faint} of them faint` : areas === 1 ? describeFaint(diff) : `${areas} faint areas`
   return (
-    <>
-      <MovedHint diff={diff} />
-      {faint && (
-        <Hint content="Dashed outline: a solid area whose colour changed a little everywhere. Each pixel is under the threshold, but together they count.">
-          {faint}
-        </Hint>
-      )}
-    </>
+    <Hint content="Dashed outline: a solid area whose colour changed a little everywhere. Each pixel is under the threshold, but together they count.">
+      {text}
+    </Hint>
   )
 }
