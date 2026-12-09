@@ -530,6 +530,8 @@ export function SnapshotPage() {
               highlight={highlight}
               active={i === active}
               collapsedByDefault={shownOp(p) === 'unchanged' && changedPages > 0}
+              plain={!comparing}
+              manyPages={pages.length > 1}
               snapshot={q.data!}
               build={build}
               onExpired={onExpired}
@@ -620,6 +622,10 @@ type PageViewProps = {
   highlight: Highlight
   active: boolean
   collapsedByDefault: boolean
+  /** Every page unchanged: the image alone, under the snapshot's header, which already names it and says so */
+  plain: boolean
+  /** More than one page: each plain page says which it is */
+  manyPages: boolean
   snapshot: SnapshotData
   build: BuildDetail | undefined
   onExpired: () => void
@@ -628,10 +634,30 @@ type PageViewProps = {
   ref: (el: HTMLElement | null) => void
 }
 
-function PageView({ index, page: p, mode, highlight, active, collapsedByDefault, snapshot, build, onExpired, action, undo, ref }: PageViewProps) {
+function PageView(props: PageViewProps) {
+  const { index, page: p, mode, highlight, active, collapsedByDefault, plain, manyPages, snapshot, build, onExpired, action, undo, ref } = props
   const [open, setOpen] = useState(!collapsedByDefault)
   // A page that draws the same pixels shows as unchanged: one image, no diff views
   const shown = useMemo(() => ({ ...p, op: shownOp(p) }), [p])
+  const images = (
+    <PageImages page={shown} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
+  )
+
+  // Nathan, 9 Dec 2026: "just show the image". A PDF's pages say which page they are, and nothing else.
+  if (plain) {
+    return (
+      <article ref={ref} data-index={index} className="page-plain" data-op={shown.op}>
+        <header className="page-plain-head">
+          {manyPages && <strong>{pageTitle(p)}</strong>}
+          <span className="page-status">
+            <CommentHint page={p.position} />
+          </span>
+        </header>
+        {images}
+        <PageThreads page={p.position} />
+      </article>
+    )
+  }
   const d = p.diff
   const actionable = p.op === 'changed' && p.state === 'changed' && build?.mode === 'ci'
   const busy = (a: PageAction) =>
@@ -686,7 +712,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
 
       {open && (
         <>
-          <PageImages page={shown} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
+          {images}
           {p.text_diff.length > 0 && <TextDiff lines={p.text_diff} />}
         </>
       )}

@@ -289,6 +289,33 @@
   transition: border-color var(--dur) var(--ease-out);
 }
 
+/* An unchanged snapshot's page: the image alone, with "Page 2" over each of a PDF's pages, and the comment hint only
+   while a comment is being placed */
+.page-plain {
+  display: grid;
+  gap: var(--space-2);
+  scroll-margin-top: calc(var(--topbar-h) + var(--review-bar-h, 57px) + var(--space-4));
+}
+
+.page-plain-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+
+  & .comment-hint-sizer,
+  & .comment-hint:empty {
+    display: none;
+  }
+
+  &:not(:has(strong, .comment-hint:not(:empty))) {
+    display: none;
+  }
+}
+
+.page-plain-head strong {
+  font-weight: 600;
+}
+
 .page-row[data-active] {
   border-color: var(--color-rule-strong);
   box-shadow: var(--shadow-sm);
