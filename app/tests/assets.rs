@@ -56,6 +56,12 @@ async fn another_builds_asset_comes_from_the_store(app: Application) -> laravel:
     // Asked again soon after, it's still a 404 (from the pod's memory of the miss, not another store read)
     app.get(format!("/assets/gone-{id}.js")).await.assert_status(404).assert_header("cache-control", "no-store");
     app.get("/assets/.hidden").await.assert_status(404);
+    // A crawler's guesses from the scripts' text: 404s, never counted as a build's missing file
+    let (missing, _) = assets::counts();
+    for junk in ["%7Bforge.pr_url%7D", "%7BsignIn%7D", "signIn", "webhooks.js"] {
+        app.get(format!("/assets/{junk}")).await.assert_status(404);
+    }
+    assert_eq!(assets::counts().0, missing, "a crawler's guesses counted as missing assets");
     Ok(())
 }
 
@@ -66,5 +72,11 @@ fn only_a_build_files_name_is_a_key() {
         assert_eq!(assets::key(bad), None, "{bad}");
     }
     assert_eq!(assets::content_type("main-yhzVbDoR.css"), "text/css; charset=utf-8");
+    for name in ["Landing-CTUOUXBp.js", "picker-foot-Ab_d-234.css", "shared-0a1b2c3d.js"] {
+        assert!(assets::hashed(name), "{name}");
+    }
+    for name in ["{forge.pr_url}", "signIn", "webhooks.js", "-CTUOUXBp.js", "Landing-abc.js", "Landing-CTUOUXBp"] {
+        assert!(!assets::hashed(name), "{name}");
+    }
     assert_eq!(assets::content_type("font.WOFF2"), "font/woff2");
 }
