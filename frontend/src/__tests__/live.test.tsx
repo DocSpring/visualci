@@ -2,34 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REOPEN_AFTER_MS, useLive } from '../api/live'
-
-// A stand-in for the browser's EventSource that the test drives.
-class FakeSource {
-  static CONNECTING = 0
-  static OPEN = 1
-  static CLOSED = 2
-  static all: FakeSource[] = []
-  readyState = FakeSource.CONNECTING
-  closed = false
-  listeners: Record<string, (() => void)[]> = {}
-  constructor(readonly url: string) {
-    FakeSource.all.push(this)
-  }
-  static get last(): FakeSource | undefined {
-    return FakeSource.all[FakeSource.all.length - 1]
-  }
-  addEventListener(name: string, fn: () => void) {
-    ;(this.listeners[name] ??= []).push(fn)
-  }
-  close() {
-    this.closed = true
-    this.readyState = FakeSource.CLOSED
-  }
-  fire(name: string, state?: number) {
-    if (state !== undefined) this.readyState = state
-    act(() => this.listeners[name]?.forEach((fn) => fn()))
-  }
-}
+import { FakeSource } from './fake-event-source'
 
 beforeEach(() => {
   vi.stubGlobal('EventSource', FakeSource)
@@ -55,6 +28,9 @@ function Page({ path, onOpen }: { path: string | null; onOpen?: () => void }) {
 
 function setup(path: string | null, onOpen?: () => void) {
   const qc = new QueryClient()
+  // Read before the page opened its stream, so its first snapshot reads them again
+  qc.setQueryData(['project', 'acme', 'web'], {}, { updatedAt: 1 })
+  qc.setQueryData(['pull', 'acme', 'web'], {}, { updatedAt: 1 })
   const invalidate = vi.spyOn(qc, 'invalidateQueries')
   const view = render(
     <QueryClientProvider client={qc}>
@@ -134,6 +110,37 @@ describe('a page following its live stream', () => {
     source.fire('snapshot')
     expect(invalidate).toHaveBeenCalledTimes(2)
     expect(view.container.textContent).toBe('live')
+  })
+
+  it("doesn't read again on its first snapshot what the page has just read, but does after reconnecting", async () => {
+    const qc = new QueryClient()
+    qc.setQueryData(['project', 'acme', 'web'], {})
+    qc.setQueryData(['pull', 'acme', 'web'], {}, { updatedAt: 1 })
+    const invalidate = vi.spyOn(qc, 'invalidateQueries')
+    const opened = vi.fn()
+    render(
+      <QueryClientProvider client={qc}>
+        <Page path="/api/ui/live/orgs/acme/projects/web" onOpen={opened} />
+      </QueryClientProvider>,
+    )
+    const source = FakeSource.last!
+    source.fire('open', FakeSource.OPEN)
+    source.fire('snapshot')
+    // Only the pull, read long before: the project was read just now
+    expect(keysOf(invalidate)).toEqual([['pull', 'acme', 'web']])
+    expect(opened).toHaveBeenCalledTimes(1)
+    await act(async () => {})
+    qc.setQueryData(['pull', 'acme', 'web'], {})
+    invalidate.mockClear()
+    opened.mockClear()
+    source.fire('error', FakeSource.CONNECTING)
+    source.fire('open', FakeSource.OPEN)
+    source.fire('snapshot')
+    expect(keysOf(invalidate)).toEqual([
+      ['project', 'acme', 'web'],
+      ['pull', 'acme', 'web'],
+    ])
+    expect(opened).toHaveBeenCalledTimes(1)
   })
 
   it('keeps polling when the server refuses the stream, and opens it again later', () => {
