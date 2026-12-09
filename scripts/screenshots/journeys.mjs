@@ -278,10 +278,11 @@ async function signInAs(page, shot, who, step = 'site') {
 }
 
 /** "Install on GitHub" from the app: the stub installs the App and sends the browser back to the Setup URL, which
- *  sets it up and lands on the repository picker. Returns the picker's organization and installation. */
-async function install(page) {
+ *  sets it up and lands on the repository picker. Returns the picker's organization and installation. `go` opens the
+ *  install (by default `/github/install`, for someone with no installation yet). */
+async function install(page, go = () => page.goto(`${APP}/github/install`)) {
   const started = Date.now()
-  await page.goto(`${APP}/github/install`)
+  await go()
   await page.waitForURL((url) => url.host === 'app.visualci.test' && /^\/[^/]+\/repositories$/.test(url.pathname), { timeout: 20000 })
   await page.getByRole('heading', { name: 'Add repositories' }).waitFor()
   const url = new URL(page.url())
@@ -402,7 +403,8 @@ await journey('personal-and-organization-installations', async ({ page, shot }) 
   await page.getByText('1–3 of 3').waitFor()
   await shot('own-account-picker')
   await stub(page, '/_stub/target', { account: { id: 880002, login: 'journey-team', type: 'Organization' }, selection: 'selected', count: 5 })
-  const team = await install(page)
+  // Another account, from the picker's link (/github/install/another: /github/install would bring them back here)
+  const team = await install(page, () => page.getByRole('link', { name: 'install it on another account' }).click())
   expect(team.org === 'journey-team', `the organization's installation set up for ${team.org}`)
   await page.getByText('1–5 of 5').waitFor()
   // Installed on 5 selected repositories: they come ticked, so nobody picks them twice (sc-11286)
@@ -411,6 +413,10 @@ await journey('personal-and-organization-installations', async ({ page, shot }) 
   await page.goto(`${APP}/${personal.org}/repositories`)
   await page.getByText('1–3 of 3').waitFor()
   expect((await page.locator('body').innerText()).includes('journey-solo/repo-001'), `own picker: ${me.email}`)
+  // Installed on two accounts already: /github/install doesn't send them to GitHub (whose install page would show the
+  // App's settings behind a password prompt), but to their organizations
+  await page.goto(`${APP}/github/install`)
+  await page.waitForURL((url) => url.host === 'app.visualci.test' && url.pathname === '/')
 
   // Someone else, signed in, can't set up journey-solo's installation
   await stub(page, '/_stub/person', { id: 600003, login: 'journey-other', name: 'Otto Journey', email: 'other@journeys.test' })

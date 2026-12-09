@@ -81,7 +81,7 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
       <div className="setup-row">
         <a
           className={offers.length || results.length ? 'btn btn-sm' : 'btn btn-sm btn-primary'}
-          href={setup.install_url}
+          href={offers.length || results.length ? '/github/install/another' : setup.install_url}
         >
           {offers.length || results.length ? 'Install on another account' : 'Install on GitHub'}
         </a>

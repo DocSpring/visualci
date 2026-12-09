@@ -5,8 +5,8 @@ import type { RepositoryPicker } from '../api/types'
 
 // The picker says what its list leaves out: an account the last GitHub sign-in listed only in part, and a search that
 // couldn't reach GitHub.
-const acme = { installation_id: '1', account_login: 'acme', listed: 1000, total: 4210, selected: false }
-const small = { installation_id: '2', account_login: 'small', listed: 12, total: 12, selected: false }
+const acme = { installation_id: '1', account_login: 'acme', settings_url: 'https://github.com/organizations/acme/settings/installations/1', listed: 1000, total: 4210, selected: false }
+const small = { installation_id: '2', account_login: 'small', settings_url: 'https://github.com/settings/installations/2', listed: 12, total: 12, selected: false }
 const picker = (over: Partial<Pick<RepositoryPicker, 'installations' | 'query' | 'search'>> = {}) => ({
   installations: [acme, small],
   query: '',

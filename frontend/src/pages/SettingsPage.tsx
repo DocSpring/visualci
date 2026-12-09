@@ -186,7 +186,7 @@ function Github({ org, admin }: { org: Org; admin: boolean }) {
       <div className="section-head">
         <h2 id="github-title">GitHub</h2>
         {admin && (
-          <a href="/github/install" className="btn btn-sm">
+          <a href="/github/install/another" className="btn btn-sm">
             <GithubLogoIcon size={14} aria-hidden /> Add a GitHub organization
           </a>
         )}

@@ -685,8 +685,8 @@ pub async fn picker(
         })
         .collect::<laravel::Result<Vec<_>>>()?;
     let installations = db::query!(
-        "SELECT g.installation_id, g.account_login, g.repository_selection, ui.repositories_listed, \
-           ui.repositories_total \
+        "SELECT g.installation_id, g.account_login, g.account_type, g.repository_selection, \
+           ui.repositories_listed, ui.repositories_total \
          FROM github_installations g \
          JOIN user_installations ui ON ui.installation_id = g.installation_id AND ui.user_id = {user_id} \
          WHERE g.organization_id = {organization_id} AND g.deleted_at IS NULL ORDER BY lower(g.account_login)"
@@ -695,9 +695,18 @@ pub async fn picker(
     .await?
     .iter()
     .map(|r| {
+        let id = r.try_get::<String>("installation_id")?;
+        let login = r.try_get::<String>("account_login")?;
+        // Where its repositories are chosen: the App's settings on GitHub (behind GitHub's password prompt)
+        let settings_url = if r.try_get::<String>("account_type")? == "Organization" {
+            format!("https://github.com/organizations/{login}/settings/installations/{id}")
+        } else {
+            format!("https://github.com/settings/installations/{id}")
+        };
         Ok(json!({
-            "installation_id": r.try_get::<String>("installation_id")?,
-            "account_login": r.try_get::<String>("account_login")?,
+            "installation_id": id,
+            "account_login": login,
+            "settings_url": settings_url,
             "listed": r.try_get::<i32>("repositories_listed")?,
             "total": r.try_get::<Option<i32>>("repositories_total")?,
             // Only the repositories picked on GitHub's install page: the picker ticks them
