@@ -177,10 +177,20 @@ pub(crate) async fn complete(
     claim: &str,
     pages: Value,
 ) -> laravel::testing::TestResponse {
+    complete_with(app, render_id, claim, json!({ "pages": pages })).await
+}
+
+/// Report render `render_id` under `claim` with `body`, as the renderer sends it (pages, an error, `empty`).
+pub(crate) async fn complete_with(
+    app: &Application,
+    render_id: i64,
+    claim: &str,
+    body: Value,
+) -> laravel::testing::TestResponse {
     app.post(format!("/internal/renderer/renders/{render_id}/complete"))
         .header("authorization", RENDERER)
         .header("x-render-token", claim)
-        .json(json!({ "pages": pages }))
+        .json(body)
         .await
 }
 

@@ -18,7 +18,8 @@ async fn report_encrypted(app: &Application) -> i64 {
     report_encrypted_with(app, json!({ "pages": [], "encrypted": true, "warnings": [WARNING] })).await
 }
 
-async fn report_encrypted_with(app: &Application, body: Value) -> i64 {
+/// Report the next claimed render with `body`, as the renderer sends it, and check it's done.
+pub(super) async fn report_encrypted_with(app: &Application, body: Value) -> i64 {
     let (render_id, claim_token) = claim(app).await;
     let r = app
         .post(format!("/internal/renderer/renders/{render_id}/complete"))
@@ -32,7 +33,7 @@ async fn report_encrypted_with(app: &Application, body: Value) -> i64 {
 }
 
 /// The state build `n`'s one snapshot is in, as get_build shows it.
-async fn snapshot_state(app: &Application, token: &str, n: i64) -> Value {
+pub(super) async fn snapshot_state(app: &Application, token: &str, n: i64) -> Value {
     let build = mcp(app, token, "get_build", json!({ "build": n, "include_unchanged": true })).await;
     build["snapshots"].as_array().and_then(|s| s.first()).cloned().unwrap_or_default()
 }

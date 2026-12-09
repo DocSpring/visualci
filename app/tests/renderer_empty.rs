@@ -4,8 +4,9 @@
 //! snapshot as the PDF's, and counted apart from the renderer's own failures, which the alert reads.
 
 use super::renderer::{
-    RENDERER, claim, complete, mcp, metrics, page, png, project_token, put, uploads, waiting_build_of,
+    claim, complete, complete_with, mcp, metrics, page, png, project_token, put, uploads, waiting_build_of,
 };
+use super::renderer_encrypted::snapshot_state;
 use app::models::Render;
 use app::testing::fixtures;
 use laravel::testing::prelude::*;
@@ -13,15 +14,10 @@ use serde_json::{Value, json};
 
 const EMPTY: &str = "empty: this PDF has no pages.";
 
-/// Report the next claimed render: `body` as the renderer sends it.
+/// Report the next claimed render: `body` as the renderer sends it (a failure answers 200 with its state).
 async fn report(app: &Application, body: Value) -> (i64, Value) {
     let (render_id, claim_token) = claim(app).await;
-    let r = app
-        .post(format!("/internal/renderer/renders/{render_id}/complete"))
-        .header("authorization", RENDERER)
-        .header("x-render-token", &claim_token)
-        .json(body)
-        .await;
+    let r = complete_with(app, render_id, &claim_token, body).await;
     r.assert_ok();
     (render_id, r.json().clone())
 }
@@ -34,12 +30,6 @@ async fn draw_one_page(app: &Application) {
     let urls = uploads(app, render_id, &claim_token, &[&png]).await;
     put(urls[&sha].as_str().unwrap(), png.clone(), "image/png").await;
     complete(app, render_id, &claim_token, json!([page(&png, "Invoice")])).await.assert_ok();
-}
-
-/// Build `n`'s one snapshot, as get_build shows it.
-async fn snapshot(app: &Application, token: &str, n: i64) -> Value {
-    let build = mcp(app, token, "get_build", json!({ "build": n, "include_unchanged": true })).await;
-    build["snapshots"].as_array().and_then(|s| s.first()).cloned().unwrap_or_default()
 }
 
 #[laravel::test]
@@ -58,7 +48,7 @@ async fn no_pages(app: Application) -> laravel::Result<()> {
     assert_eq!(answer["state"], "done", "{answer}");
     let render = Render::find_or_fail(render_id).await?;
     assert_eq!((render.state.as_str(), render.warning.as_deref()), ("done", Some(EMPTY)));
-    let emptied = snapshot(&app, &token, 2).await;
+    let emptied = snapshot_state(&app, &token, 2).await;
     assert_eq!(emptied["state"], "changed", "its base had a page: {emptied}");
     assert_eq!(emptied["warning"], EMPTY, "{emptied}");
     let answer = mcp(&app, &token, "get_snapshot", json!({ "build": 2, "name": "invoice" })).await;
@@ -71,7 +61,7 @@ async fn no_pages(app: Application) -> laravel::Result<()> {
     report(&app, json!({ "pages": [], "empty": true, "warnings": [EMPTY] })).await;
     waiting_build_of(&app, &token, "b2", Some("empty, written at 10:05")).await;
     report(&app, json!({ "pages": [], "empty": true, "warnings": [EMPTY] })).await;
-    let same = snapshot(&app, &token, 2).await;
+    let same = snapshot_state(&app, &token, 2).await;
     assert_eq!(same["state"], "unchanged", "{same}");
 
     // Neither is a failure of anyone's.
@@ -91,7 +81,7 @@ async fn a_pdf_that_cant_be_read_is_the_inputs_fault_not_the_renderers(app: Appl
     let (render_id, answer) = report(&app, json!({ "error": error, "permanent": true })).await;
     assert_eq!(answer["state"], "failed", "{answer}");
     assert_eq!(Render::find_or_fail(render_id).await?.fault.as_deref(), Some("input"));
-    let failed = snapshot(&app, &token, 1).await;
+    let failed = snapshot_state(&app, &token, 1).await;
     assert_eq!(failed["state"], "failed", "{failed}");
     let said = failed["error"].as_str().unwrap_or_default();
     assert!(said.starts_with("this PDF can't be read or drawn") && said.contains("End-of-File"), "{failed}");
