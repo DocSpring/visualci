@@ -132,3 +132,15 @@ fn the_summary_clause_says_how_far_when_the_blocks_agree() {
     assert_eq!(describe(&[at(-8), at(-8)]).as_deref(), Some("2 blocks moved up 8 px"));
     assert_eq!(describe(&[at(4), at(-4)]).as_deref(), Some("2 blocks moved"));
 }
+
+#[test]
+fn images_with_the_same_pixels_skip_the_alignment_and_others_get_it() {
+    let (base, head) = inserted();
+    for exact in [true, false] {
+        let all =
+            crate::moves::blocks(&crate::moves::prints_whole(&base, exact), &crate::moves::prints_whole(&head, exact));
+        assert_eq!(crate::moves::blocks_whole(&base, &head, exact), all);
+        assert_eq!(all.len(), 1);
+        assert!(crate::moves::blocks_whole(&base, &base.clone(), exact).is_empty());
+    }
+}

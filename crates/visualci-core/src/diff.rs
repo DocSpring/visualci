@@ -123,8 +123,7 @@ pub fn diff_masked(
     let (width, height) = (base.width().max(head.width()), base.height().max(head.height()));
     let mut overlay = Vec::with_capacity(width as usize * height as usize * 4);
     let exact = options.threshold <= 0.0;
-    let blocks =
-        crate::moves::blocks(&crate::moves::prints_whole(base, exact), &crate::moves::prints_whole(head, exact));
+    let blocks = crate::moves::blocks_whole(base, head, exact);
     let moved = (&blocks[..], Some(&mut Whole(base)));
     let result = diff_rows(&mut Whole(base), &mut Whole(head), options, masked, moved, |row| {
         overlay.extend_from_slice(row);
@@ -237,8 +236,7 @@ fn diff_streams<'b>(
     let (base, head) = (reader(base_bytes)?, reader(head_bytes)?);
     if decodes_whole(base.width(), base.height()) && decodes_whole(head.width(), head.height()) && !tests::streaming() {
         let (base, head) = (whole(base)?, whole(head)?);
-        let blocks =
-            crate::moves::blocks(&crate::moves::prints_whole(&base, exact), &crate::moves::prints_whole(&head, exact));
+        let blocks = crate::moves::blocks_whole(&base, &head, exact);
         let pair = (&mut Whole(&base), &mut Whole(&head), Some(&mut Whole(&base)));
         return overlay_pass(pair, &blocks, options, mask, stored);
     }

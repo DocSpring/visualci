@@ -89,6 +89,15 @@ pub(crate) fn prints_whole(image: &image::RgbaImage, exact: bool) -> Vec<RowPrin
     image.as_raw().chunks_exact(line).map(|row| print_row(row, exact)).collect()
 }
 
+/// The moved blocks between two images in memory ([`blocks`] of their [`prints_whole`]). None, without printing a row,
+/// when their pixels are the same: most pages of a build haven't changed, and nothing can have moved on one of them.
+pub(crate) fn blocks_whole(base: &image::RgbaImage, head: &image::RgbaImage, exact: bool) -> Vec<Moved> {
+    if base.dimensions() == head.dimensions() && base.as_raw() == head.as_raw() {
+        return Vec::new();
+    }
+    blocks(&prints_whole(base, exact), &prints_whole(head, exact))
+}
+
 /// The moved blocks between two images' rows, top to bottom. None when the rows line up as they are, or the alignment
 /// finds no run that moved.
 pub(crate) fn blocks(base: &[RowPrint], head: &[RowPrint]) -> Vec<Moved> {
