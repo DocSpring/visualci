@@ -275,6 +275,17 @@ impl Suite {
     }
 }
 
+/// A build that finished without anything to compare: CI finalized it with no snapshots (`builds::EMPTY_BUILD`: its
+/// base's snapshots are all recorded removed) or it failed as a whole. Not a build whose test crashed: its failed
+/// snapshots are what it received. The same test as the check's "failed as a whole".
+#[must_use]
+pub fn received_nothing(build: &Build) -> bool {
+    build.state == "failed"
+        || (build.conclusion.as_deref() == Some("failed")
+            && build.error.is_some()
+            && super::builds::stats(build).failed == 0)
+}
+
 /// The changeset of a pull request or branch, one entry per suite (build name), suites by name. Empty when it has
 /// no CI builds.
 ///
@@ -315,7 +326,7 @@ pub async fn changeset(project: &Project, target: &Target) -> laravel::Result<Ve
         // and one that received nothing failed as a whole. Either would show every base snapshot as removed (a
         // Fleetlayer job that sent nothing read "16 removed", sc-9177). With none finished, the suite has no entries.
         let (Some(first), Some(newest)) = (list.first(), list.last()) else { continue };
-        let Some(head) = list.iter().rev().find(|b| b.state == "completed") else {
+        let Some(head) = list.iter().rev().find(|b| b.state == "completed" && !received_nothing(b)) else {
             out.push(Suite {
                 name,
                 base_build: None,

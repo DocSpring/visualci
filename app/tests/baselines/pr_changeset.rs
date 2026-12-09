@@ -120,5 +120,15 @@ async fn nothing_received(app: Application) -> laravel::Result<()> {
     let suites = changeset(&w.project, &Target::Pr(1)).await?;
     assert_eq!(entries(&suites), ["web/about changed pending"]);
     assert_eq!((suites[0].head_build, suites[0].finished), (f2.number, true));
+    // CI finalizes it with nothing (an empty build: its base's snapshots recorded removed): still as of f2
+    let auth = format!("Bearer {}", w.token);
+    let f3: app::models::Build =
+        app::models::Build::query().filter(app::models::Build::commit_sha.eq("f3")).first().await?.expect("f3");
+    app.post(format!("/api/v1/builds/{}/finalize", f3.pid)).header("authorization", &auth).await;
+    let f3 = app::models::Build::find_or_fail(f3.id).await?;
+    assert!(app::domain::changeset::received_nothing(&f3), "{:?} {:?}", f3.conclusion, f3.error);
+    let suites = changeset(&w.project, &Target::Pr(1)).await?;
+    assert_eq!(entries(&suites), ["web/about changed pending"]);
+    assert_eq!(suites[0].head_build, f2.number);
     Ok(())
 }

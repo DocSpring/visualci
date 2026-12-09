@@ -85,6 +85,8 @@ pub struct Suite {
     pub more_unstable: usize,
     pub removed: Vec<String>,
     pub more_removed: usize,
+    /// It finished with nothing to compare (`changeset::received_nothing`): its base's snapshots aren't "removed".
+    pub received_nothing: bool,
     /// "This PR vs base", across all the pull request's builds of the suite.
     pub pr_vs_base: Option<String>,
     /// The latest review: who made it ("Claude Code for Ada") and their note.
@@ -111,7 +113,7 @@ fn status_line(s: &Suite) -> String {
 fn counts_of(s: &Suite) -> String {
     match s.state.as_str() {
         "receiving" | "processing" if s.stats.total == 0 => "nothing received yet".to_string(),
-        "failed" if s.stats.total == 0 => "nothing received".to_string(),
+        _ if s.received_nothing => "nothing received".to_string(),
         _ => counts(&s.stats),
     }
 }
@@ -322,7 +324,12 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                 unstable: s.unstable.is_some(),
             });
         }
-        let removed: Vec<String> = list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect();
+        let received_nothing = changeset::received_nothing(&build);
+        let removed: Vec<String> = if received_nothing {
+            Vec::new()
+        } else {
+            list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect()
+        };
         out.push(Suite {
             project: format!("{}/{}", org.slug, project.slug),
             name: build.name.clone(),
@@ -337,6 +344,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
             changes: shown,
             more_removed: removed.len().saturating_sub(MAX_REMOVED),
             removed: removed.into_iter().take(MAX_REMOVED).collect(),
+            received_nothing,
             pr_vs_base: changes.iter().find(|c| c.name == build.name).map(|c| c.line(build.number)),
             review: reviews::shown(build.id, 1).await?.into_iter().next(),
         });

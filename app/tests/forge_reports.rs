@@ -128,13 +128,18 @@ fn the_comment_says_a_text_only_page_changed_its_text() {
 /// A build that hasn't received anything says so, never "16 removed" (a Fleetlayer job sent nothing, sc-9177).
 #[test]
 fn the_comment_says_when_nothing_was_received() {
-    let line = |state: &str| {
+    let line = |state: &str, received_nothing: bool| {
+        let stats = Stats { removed: 16, total: 16, ..Default::default() };
+        let stats = if state == "receiving" { Stats::default() } else { stats };
+        let error = Some("No snapshots".into());
         let suite =
-            Suite { name: "ios".into(), state: state.into(), error: Some("No snapshots".into()), ..Default::default() };
+            Suite { name: "ios".into(), state: state.into(), stats, error, received_nothing, ..Default::default() };
         render(&[suite], "PR")
     };
-    assert!(line("receiving").contains("nothing received yet · comparing…"), "{}", line("receiving"));
-    assert!(line("failed").contains("nothing received · failed: No snapshots"), "{}", line("failed"));
+    assert!(line("receiving", false).contains("nothing received yet · comparing…"), "{}", line("receiving", false));
+    // Finalized with nothing: completed, its base's 16 snapshots recorded removed
+    let finalized = line("completed", true);
+    assert!(finalized.contains("· nothing received ·") && !finalized.contains("16 removed"), "{finalized}");
 }
 
 /// An agent's approval says it was the agent, for its person, never the person alone (Nathan, 2 Dec 2026).
