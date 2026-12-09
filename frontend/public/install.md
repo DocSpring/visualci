@@ -12,7 +12,8 @@ their account), installs the VisualCI GitHub App on the account or organization 
 on an organization takes one of its owners), and lets them pick the repositories to test. Each one they pick becomes a
 project, linked to its repository, so its pull requests get a `VisualCI` check. This is the only time you ask for the
 App. Already installed it on that account? Ask them instead to sign in at https://app.visualci.com and pick this
-repository under **Add repositories** (GitHub's install page would ask for their GitHub password). Not on GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create
+repository under **Add repositories**. If the App covers only the repositories they chose on GitHub and this one isn't
+listed, the page links to GitHub's settings for the App, where they add it: GitHub asks for their password there. Not on GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create
 the project in step 3.
 
 ## 2. Connect to VisualCI
@@ -45,8 +46,6 @@ Look at the repository and list what it already produces:
   rspec-snapshot `.snap`;
 - screenshots: Playwright, Cypress, Capybara or other browser tests that save images;
 - PDFs a test suite generates.
-- a Laravel Rust app: its tests can take screenshots and snapshots with the snapshot-testing-laravel crate
-  (https://visualci.com/docs/snapshots/laravel-rust.md).
 
 Prefer what exists. If there's nothing, propose a handful of screenshots of the main screens, and ask the person before
 adding tests.

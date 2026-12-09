@@ -1,0 +1,1 @@
+When the GitHub App covers only the repositories you chose on GitHub, Add repositories now says so in one line, with a link to choose more there, and "Refresh the list" tells you when it found no new repositories. The agent setup page (install.md) now says the same.

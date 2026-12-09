@@ -347,8 +347,20 @@ async function main() {
         (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }),
       )
     }
-    const response = await page.goto(path, { waitUntil: 'load' })
-    if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
+    // Session storage as the page finds it (`shot.storage`): what a page kept before leaving, such as the picker's count
+    // before a refresh from GitHub, whose round trip through GitHub's sign-in a shot can't take
+    if (shot.storage) await page.addInitScript((items) => Object.entries(items).forEach(([k, v]) => sessionStorage.setItem(k, v)), shot.storage)
+    // A text file (`shot.text`): drawn as Chrome shows a plain-text file (it would download a .md), in the variant's theme
+    if (shot.text) {
+      const res = await ctx.request.get(path)
+      if (!res.ok()) throw new Error(`${name}: ${path} gave HTTP ${res.status()}`)
+      const esc = (await res.text()).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      await page.setContent(
+        `<!DOCTYPE html><meta name="color-scheme" content="light dark"><pre style="white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px; font: 13px monospace">${esc}</pre>`,
+      )
+    }
+    const response = shot.text ? null : await page.goto(path, { waitUntil: 'load' })
+    if (!shot.text && (!response || response.status() >= 400)) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
     if (name === 'changelog') await changelogUntil(page, CHANGELOG_UNTIL)
     if (shot.hold) await held(page, shot.hold)
     else await settle(page)
