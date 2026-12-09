@@ -348,8 +348,8 @@ mod tests {
         // Too large to decode whole: both files twice
         assert_eq!(cost_of("image", file(3 * MIB, 2880, 4000), file(MIB, 2880, 4000)), 8 * 1024);
         // Decoded whole: their pixels too (1000 x 1000 is 3.8 MiB of RGBA)
-        let px = 1000 * 1000 * 4 / 1024;
-        assert_eq!(cost_of("image", file(3 * MIB, 1000, 1000), file(MIB, 1000, 1000)), 8 * 1024 + 2 * px);
+        let held = (8 * 1024 * 1024 + 2 * 1000 * 1000 * 4_u32).div_ceil(1024);
+        assert_eq!(cost_of("image", file(3 * MIB, 1000, 1000), file(MIB, 1000, 1000)), held);
         let unknown = 2 * u32::try_from(visualci_core::diff::IN_MEMORY_BYTES / 1024).unwrap();
         assert_eq!(cost_of("image", File::default(), File::default()), unknown, "unknown sizes count as decoded whole");
         assert_eq!(
