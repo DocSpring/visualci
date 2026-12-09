@@ -80,7 +80,9 @@ function SuiteChanges({
         )}
         ){suite.pending > 0 && <>. {suite.pending} not approved yet.</>}
       </p>
-      {suite.entries.length === 0 ? (
+      {!suite.finished ? (
+        <Empty title="No build of this suite has finished comparing yet" />
+      ) : suite.entries.length === 0 ? (
         <Empty title="No changes against the base" />
       ) : (
         <div className="table-wrap">

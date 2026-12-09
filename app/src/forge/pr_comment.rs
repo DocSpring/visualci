@@ -85,6 +85,8 @@ pub struct Suite {
     pub more_unstable: usize,
     pub removed: Vec<String>,
     pub more_removed: usize,
+    /// It finished with nothing to compare (`changeset::received_nothing`): its base's snapshots aren't "removed".
+    pub received_nothing: bool,
     /// "This PR vs base", across all the pull request's builds of the suite.
     pub pr_vs_base: Option<String>,
     /// The latest review: who made it ("Claude Code for Ada") and their note.
@@ -108,6 +110,14 @@ fn status_line(s: &Suite) -> String {
     }
 }
 
+fn counts_of(s: &Suite) -> String {
+    match s.state.as_str() {
+        "receiving" | "processing" if s.stats.total == 0 => "nothing received yet".to_string(),
+        _ if s.received_nothing => "nothing received".to_string(),
+        _ => counts(&s.stats),
+    }
+}
+
 fn counts(stats: &Stats) -> String {
     let parts: Vec<String> = [
         (stats.changed, "changed"),
@@ -123,10 +133,6 @@ fn counts(stats: &Stats) -> String {
     if parts.is_empty() { "nothing sent".to_string() } else { parts.join(", ") }
 }
 
-fn builds_word(n: usize) -> String {
-    if n == 1 { "1 build".to_string() } else { format!("{n} builds") }
-}
-
 /// The comment's Markdown. `request` is the forge's short name for a pull request: `PR` (GitHub), `MR` (GitLab).
 #[must_use]
 pub fn render(suites: &[Suite], request: &str) -> String {
@@ -138,7 +144,7 @@ pub fn render(suites: &[Suite], request: &str) -> String {
             s.project,
             s.number,
             s.url,
-            counts(&s.stats),
+            counts_of(s),
             status_line(s)
         ));
         if let Some(note) = s.review.as_ref().and_then(|r| r.note.as_deref()) {
@@ -259,25 +265,6 @@ pub fn all_unchanged(suites: &[Suite]) -> bool {
     })
 }
 
-/// "This PR vs base" for one suite of the pull request's changeset.
-fn pr_vs_base(changes: &[changeset::Suite], name: &str) -> Option<String> {
-    let c = changes.iter().find(|c| c.name == name)?;
-    let parts: Vec<String> = ["changed", "added", "removed"]
-        .into_iter()
-        .map(|k| (c.count(k), k))
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, k)| format!("{n} {k}"))
-        .collect();
-    let since = c.base_build.map_or_else(String::new, |n| format!(" since #{n}"));
-    let pending = c.entries.iter().filter(|e| e.review == "pending").count();
-    Some(if parts.is_empty() {
-        format!("nothing{since}, across {}", builds_word(c.builds))
-    } else {
-        let waiting = if pending > 0 { format!(" · {pending} not approved yet") } else { String::new() };
-        format!("{}{since}, across {}{waiting}", parts.join(", "), builds_word(c.builds))
-    })
-}
-
 /// Each suite's newest CI build for this pull request (or the build it follows: [`crate::domain::changeset::covering`]), ready to render,
 /// suites by name.
 ///
@@ -337,7 +324,12 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                 unstable: s.unstable.is_some(),
             });
         }
-        let removed: Vec<String> = list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect();
+        let received_nothing = changeset::received_nothing(&build);
+        let removed: Vec<String> = if received_nothing {
+            Vec::new()
+        } else {
+            list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect()
+        };
         out.push(Suite {
             project: format!("{}/{}", org.slug, project.slug),
             name: build.name.clone(),
@@ -352,7 +344,8 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
             changes: shown,
             more_removed: removed.len().saturating_sub(MAX_REMOVED),
             removed: removed.into_iter().take(MAX_REMOVED).collect(),
-            pr_vs_base: pr_vs_base(&changes, &build.name),
+            received_nothing,
+            pr_vs_base: changes.iter().find(|c| c.name == build.name).map(|c| c.line(build.number)),
             review: reviews::shown(build.id, 1).await?.into_iter().next(),
         });
     }

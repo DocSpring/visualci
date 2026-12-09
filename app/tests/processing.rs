@@ -658,7 +658,9 @@ async fn a_test_that_crashed_shows_its_snapshot_failed_in_place_and_keeps_the_ba
     run(&app, &token, "c1", "c0", &[("invoices/acme.png", red), ("invoices/globex.png", green)]).await;
 
     // #2: the test that draws acme crashed. Its snapshot is sent as a failure, with no file, under its own name.
-    let id = send(&app, &token, "c2", "c1", &[("invoices/globex.png", green)]).await;
+    // Globex changes too, so there's something to approve beside the crash
+    let blue = [0, 0, 255];
+    let id = send(&app, &token, "c2", "c1", &[("invoices/globex.png", blue)]).await;
     let snapshots = |entry: Value| {
         app.post(format!("/api/v1/builds/{id}/snapshots"))
             .header("authorization", &auth)
@@ -699,8 +701,25 @@ async fn a_test_that_crashed_shows_its_snapshot_failed_in_place_and_keeps_the_ba
     let (_, conclusion, title) = app::forge::checks::check_state(&two, &project, None);
     assert_eq!((conclusion.as_deref(), title.as_str()), (Some("failure"), "1 snapshot failed"));
 
+    // Approving the crash by name is refused: there's nothing to approve, and it would pass CI over the crash
+    let via = app::domain::reviews::Via::default();
+    let named = app::domain::reviews::review(two.clone(), None, &via, "approve", Some(vec![acme.id]), None).await?;
+    assert_eq!(named.err().as_deref(), Some("invoices/acme.png failed to generate: fix the test, then push"));
+    // Approving all approves globex and skips the crash; the build isn't approved, and its check stays red
+    let all = app::domain::reviews::review(two, None, &via, "approve", None, None).await?.expect("approved the rest");
+    assert_eq!(all.review_state, "none", "never approved while a test crashed");
+    assert_eq!(app::domain::reviews::failed_skipped(&all).await?, 1);
+    let globex = Snapshot::query()
+        .filter(Snapshot::build_id.eq(all.id) & Snapshot::name.eq("invoices/globex.png"))
+        .first()
+        .await?
+        .expect("#2's globex");
+    assert_eq!(globex.review.as_deref(), Some("approved"));
+    let (_, conclusion, _) = app::forge::checks::check_state(&all, &project, None);
+    assert_eq!(conclusion.as_deref(), Some("failure"), "red while a snapshot failed, whatever the reviews");
+
     // #3: the test is fixed and draws acme as before: it compares with #1's, which the failure never replaced.
-    let third = run(&app, &token, "c3", "c2", &[("invoices/acme.png", red), ("invoices/globex.png", green)]).await;
+    let third = run(&app, &token, "c3", "c2", &[("invoices/acme.png", red), ("invoices/globex.png", blue)]).await;
     assert_eq!(third["conclusion"], "unchanged", "{third}");
     Ok(())
 }

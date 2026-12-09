@@ -13,6 +13,7 @@ export type ChangesetSuite = {
   base_build: number | null
   first_build: number
   head_build: number
+  finished: boolean
   builds: number
   counts: { added: number; changed: number; removed: number }
   pending: number

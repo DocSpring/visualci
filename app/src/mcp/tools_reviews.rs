@@ -66,7 +66,18 @@ impl VisualCi {
                 }
             }
         }
-        Self::reviewed(&project, &build).await
+        let mut answer = Self::reviewed(&project, &build).await?;
+        // "Approve all" leaves a snapshot whose test crashed failed (sc-9177): it says how many
+        if args.action == "approve" && ids.is_none() {
+            let skipped = domain::reviews::failed_skipped(&build).await.map_err(internal)?;
+            if let (true, Some(out)) = (skipped > 0, answer.structured_content.as_mut()) {
+                out["skipped_failed"] = json!(skipped);
+                out["skipped_why"] = json!(format!(
+                    "{skipped} failed to generate and can't be approved: fix the tests, then push. The check stays red until then."
+                ));
+            }
+        }
+        Ok(answer)
     }
 
     #[tool(

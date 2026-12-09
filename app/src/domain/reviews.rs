@@ -200,6 +200,14 @@ pub async fn review(
         _ => return Ok(Err("action must be approve or reject".into())),
     };
     let snapshots = super::snapshots::of_build(build.id).await?;
+    // A snapshot whose test crashed (sc-9177) has nothing to approve: approving it would pass CI over the crash. Named,
+    // it's refused; "approve all" approves the rest and leaves it failed (`failed_skipped` says how many).
+    if verdict == "approved"
+        && let Some(ids) = &snapshot_ids
+        && let Some(failed) = snapshots.iter().find(|s| s.state == "failed" && ids.contains(&s.id))
+    {
+        return Ok(Err(format!("{} failed to generate: fix the test, then push", failed.name)));
+    }
     let targets: Vec<&Snapshot> = snapshots
         .iter()
         .filter(|s| is_change(s) && !s.sourced)
@@ -284,6 +292,9 @@ pub async fn review(
     let changes: Vec<&Snapshot> = snapshots.iter().filter(|s| is_change(s)).collect();
     let review_state = if changes.iter().any(|s| s.review.as_deref() == Some("rejected")) {
         "rejected"
+    } else if snapshots.iter().any(|s| s.state == "failed") {
+        // Never approved while a test crashed: the build stays failed whatever its other changes' reviews
+        "none"
     } else if changes.iter().all(|s| s.review.as_deref() == Some("approved")) {
         "approved"
     } else {
@@ -297,6 +308,14 @@ pub async fn review(
     let review_state = review_state.to_string();
     update!(build { review_state, warnings }).await?;
     Ok(Ok(build))
+}
+
+/// How many of a build's snapshots failed to generate: an approval of the whole build skips them (`review`).
+///
+/// # Errors
+/// On a database error.
+pub async fn failed_skipped(build: &Build) -> laravel::Result<usize> {
+    Ok(super::snapshots::of_build(build.id).await?.iter().filter(|s| s.state == "failed").count())
 }
 
 /// Once this build is approved or rejected, the older pending builds it covers are superseded: the same project, build

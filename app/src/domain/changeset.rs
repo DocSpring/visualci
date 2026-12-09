@@ -31,9 +31,12 @@ pub struct Suite {
     pub name: String,
     /// The base branch's build the changeset compares with (as at the newest build's commit), if it had one.
     pub base_build: Option<i32>,
-    /// The PR's first and newest builds of the suite.
+    /// The PR's first build of the suite, and its newest that finished comparing (the newest of all when none has).
     pub first_build: i32,
     pub head_build: i32,
+    /// Whether any of the PR's builds of the suite has finished comparing: until one has, there are no entries, and
+    /// none of the base's snapshots counts as removed.
+    pub finished: bool,
     pub builds: usize,
     pub entries: Vec<Entry>,
 }
@@ -244,6 +247,45 @@ pub async fn covering(build: Build) -> laravel::Result<Build> {
     Ok(build)
 }
 
+impl Suite {
+    /// "This PR vs base": "3 changed, 1 removed since #10, across 2 builds · 1 not approved yet". `newest` is the
+    /// pull request's newest build of the suite: while it's still receiving or comparing, or after it received
+    /// nothing, the line stands as of the last build that finished, never counting what one hasn't received as removed.
+    #[must_use]
+    pub fn line(&self, newest: i32) -> String {
+        let builds = if self.builds == 1 { "1 build".to_string() } else { format!("{} builds", self.builds) };
+        if !self.finished {
+            return format!("nothing yet, until a build finishes comparing, across {builds}");
+        }
+        let as_of =
+            if self.head_build == newest { String::new() } else { format!(" (as of build #{})", self.head_build) };
+        let parts: Vec<String> = ["changed", "added", "removed"]
+            .into_iter()
+            .map(|k| (self.count(k), k))
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, k)| format!("{n} {k}"))
+            .collect();
+        let since = self.base_build.map_or_else(String::new, |n| format!(" since #{n}"));
+        let pending = self.entries.iter().filter(|e| e.review == "pending").count();
+        if parts.is_empty() {
+            return format!("nothing{since}, across {builds}{as_of}");
+        }
+        let waiting = if pending > 0 { format!(" · {pending} not approved yet") } else { String::new() };
+        format!("{}{since}, across {builds}{as_of}{waiting}", parts.join(", "))
+    }
+}
+
+/// A build that finished without anything to compare: CI finalized it with no snapshots (`builds::EMPTY_BUILD`: its
+/// base's snapshots are all recorded removed) or it failed as a whole. Not a build whose test crashed: its failed
+/// snapshots are what it received. The same test as the check's "failed as a whole".
+#[must_use]
+pub fn received_nothing(build: &Build) -> bool {
+    build.state == "failed"
+        || (build.conclusion.as_deref() == Some("failed")
+            && build.error.is_some()
+            && super::builds::stats(build).failed == 0)
+}
+
 /// The changeset of a pull request or branch, one entry per suite (build name), suites by name. Empty when it has
 /// no CI builds.
 ///
@@ -280,7 +322,22 @@ pub async fn changeset(project: &Project, target: &Target) -> laravel::Result<Ve
     }
     let mut out = Vec::new();
     for (name, list) in by_suite {
-        let (Some(first), Some(head)) = (list.first(), list.last()) else { continue };
+        // The head is the newest build that finished comparing: one still receiving or comparing has no snapshots yet,
+        // and one that received nothing failed as a whole. Either would show every base snapshot as removed (a
+        // Fleetlayer job that sent nothing read "16 removed", sc-9177). With none finished, the suite has no entries.
+        let (Some(first), Some(newest)) = (list.first(), list.last()) else { continue };
+        let Some(head) = list.iter().rev().find(|b| b.state == "completed" && !received_nothing(b)) else {
+            out.push(Suite {
+                name,
+                base_build: None,
+                first_build: first.number,
+                head_build: newest.number,
+                finished: false,
+                builds: list.len(),
+                entries: Vec::new(),
+            });
+            continue;
+        };
         // The base: the base branch as at the newest build's commit (sc-10572), where the pull request forked, last
         // merged the base branch in or rebased onto it, so the base branch's own changes it took in aren't its own.
         // Without an approved base-branch build in its history, what the first build compared with.
@@ -350,6 +407,7 @@ pub async fn changeset(project: &Project, target: &Target) -> laravel::Result<Ve
             base_build: anchor.map(|a| a.number),
             first_build: first.number,
             head_build: head.number,
+            finished: true,
             builds: list.len(),
             entries,
         });
@@ -362,7 +420,7 @@ pub async fn changeset(project: &Project, target: &Target) -> laravel::Result<Ve
 pub fn json(suites: &[Suite]) -> serde_json::Value {
     serde_json::json!({
         "suites": suites.iter().map(|s| serde_json::json!({
-            "name": s.name, "base_build": s.base_build, "first_build": s.first_build, "head_build": s.head_build,
+            "name": s.name, "base_build": s.base_build, "first_build": s.first_build, "head_build": s.head_build, "finished": s.finished,
             "builds": s.builds,
             "counts": { "added": s.count("added"), "changed": s.count("changed"), "removed": s.count("removed") },
             "pending": s.entries.iter().filter(|e| e.review == "pending").count(),
