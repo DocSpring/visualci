@@ -2,6 +2,8 @@
 //! on changed ([`published`]), and one computation per project at a time (a burst of requests on a cold cache waits
 //! for the first). See [`super::gallery`].
 
+use std::collections::HashMap;
+
 use laravel::db;
 
 use super::gallery::{Published, compute};
@@ -13,8 +15,31 @@ const CACHE_FOR: std::time::Duration = std::time::Duration::from_secs(600);
 /// The galleries computed lately, by project pid: what they were computed from, when, and the result.
 type Cache = std::collections::HashMap<laravel::str::Uuid, (Vec<i64>, String, std::time::Instant, Published)>;
 
-/// Gallery computations under way, striped by project: [`published`] holds its project's while it computes.
-static COMPUTING: [tokio::sync::Mutex<()>; 16] = [const { tokio::sync::Mutex::const_new(()) }; 16];
+/// The longest a request waits for another's computation of the same gallery before computing it itself.
+const WAIT_AT_MOST: std::time::Duration = std::time::Duration::from_secs(20);
+
+type Lock = std::sync::Arc<tokio::sync::Mutex<()>>;
+
+/// Gallery computations under way, one lock per project: [`published`] holds its project's while it computes.
+static COMPUTING: std::sync::OnceLock<std::sync::Mutex<HashMap<laravel::str::Uuid, Lock>>> = std::sync::OnceLock::new();
+
+/// The project's computation lock, made when none is held.
+fn computing(pid: laravel::str::Uuid) -> Lock {
+    let map = COMPUTING.get_or_init(Default::default);
+    let mut map = map.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    map.entry(pid).or_default().clone()
+}
+
+/// Release the project's lock, and forget it when nobody else holds or waits for it.
+fn done(pid: laravel::str::Uuid, lock: &Lock, held: Option<tokio::sync::OwnedMutexGuard<()>>) {
+    drop(held);
+    let map = COMPUTING.get_or_init(Default::default);
+    let mut map = map.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Ours and the map's: nobody else has it.
+    if std::sync::Arc::strong_count(lock) <= 2 {
+        map.remove(&pid);
+    }
+}
 static COMPUTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// How many galleries this process has computed since it started ([`published`]'s cache misses), for the metrics.
@@ -68,12 +93,17 @@ pub async fn published_computing(project: &Project) -> laravel::Result<(Publishe
     }
     // One computation per project at a time: a burst on a cold cache (a page's dozen thumbnails) waits for the first
     // and reads its result, instead of each resolving every baseline at once (the web pod's OOM of 9 Dec 2026).
-    let _computing = COMPUTING[usize::from(project.pid.as_bytes()[15]) % COMPUTING.len()].lock().await;
+    // A wait past WAIT_AT_MOST computes on its own, so a stuck computation never holds the others' requests.
+    let lock = computing(project.pid);
+    let held = tokio::time::timeout(WAIT_AT_MOST, lock.clone().lock_owned()).await.ok();
     if let Some(p) = hit() {
+        done(project.pid, &lock, held);
         return Ok((p, false));
     }
     COMPUTES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let computed = compute(project, None).await?;
+    let computed = compute(project, None).await;
+    done(project.pid, &lock, held);
+    let computed = computed?;
     if let Ok(mut c) = cache.lock() {
         if c.len() > 10_000 {
             c.retain(|_, (_, _, at, _)| at.elapsed() < CACHE_FOR);
