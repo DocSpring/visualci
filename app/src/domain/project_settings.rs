@@ -55,10 +55,12 @@ pub struct Settings {
     pub ci_mode: String,
     pub renderer: String,
     pub dpi: i32,
-    pub threshold: f64,
+    /// `None`: the default for each snapshot's kind (0.05 for a screenshot, exact for a PDF).
+    pub threshold: Option<f64>,
     /// How much of a page may change and still count as within tolerance (`200px`, `0.5%`); `None` is off.
     pub max_changed: Option<String>,
-    pub ignore_anti_aliasing: bool,
+    /// `None`: the default for each snapshot's kind (ignored for a screenshot, counted for a PDF).
+    pub ignore_anti_aliasing: Option<bool>,
     pub ignore_rules: Vec<ScopedIgnoreRule>,
     /// The project's webhook (`project_webhooks::settings`), for its members; `null` with none.
     pub webhook: serde_json::Value,

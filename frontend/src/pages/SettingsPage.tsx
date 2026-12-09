@@ -9,6 +9,7 @@ import { QueryState } from '../components/QueryState'
 import { Button, CopyButton, Field, Help } from '../components/ui'
 import { BillingEmail } from './BillingPage'
 import { githubManageUrl, leaveRefusal, parseThreshold } from '../lib/orgSettings'
+import { ComparisonCards } from '../components/ComparisonCards'
 import { n } from '../lib/format'
 
 const route = getRouteApi('/_app/$org/settings')
@@ -233,9 +234,11 @@ function Github({ org, admin }: { org: Org; admin: boolean }) {
 function ProjectDefaults({ org, admin }: { org: Org; admin: boolean }) {
   const update = useUpdateOrg(org.slug)
   const d = org.project_defaults
-  const [threshold, setThreshold] = useState(String(d.threshold))
+  const [custom, setCustom] = useState(d.threshold !== null)
+  const [threshold, setThreshold] = useState(String(d.threshold ?? 0.05))
   const [comment, setComment] = useState(d.comment_when_unchanged)
-  const parsed = parseThreshold(threshold)
+  const parsed = custom ? parseThreshold(threshold) : null
+  const invalid = custom && parsed === null
   const dirty = parsed !== d.threshold || comment !== d.comment_when_unchanged
   return (
     <section aria-labelledby="project-defaults">
@@ -248,29 +251,33 @@ function ProjectDefaults({ org, admin }: { org: Org; admin: boolean }) {
         className="settings-fields"
         onSubmit={(e) => {
           e.preventDefault()
-          if (parsed === null) return
-          update.mutate({ project_threshold: parsed, project_comment_when_unchanged: comment })
+          if (invalid) return
+          const comparison = parsed === null ? { project_default_diff_options: true } : { project_threshold: parsed }
+          update.mutate({ ...comparison, project_comment_when_unchanged: comment })
         }}
       >
         <fieldset className="settings-plain" disabled={!admin}>
-          <Field
-            label="Threshold"
-            htmlFor="default-threshold"
-            hint="0 compares exactly; above 0 is a colour threshold, for screenshots."
-            error={threshold !== '' && parsed === null ? 'From 0 to 1.' : null}
-          >
-            <input
-              id="default-threshold"
-              className="input mono input-short"
-              type="number"
-              min={0}
-              max={1}
-              step="any"
-              required
-              value={threshold}
-              onChange={(e) => setThreshold(e.target.value)}
-            />
-          </Field>
+          <ComparisonCards name="default-comparison" custom={custom} onChange={setCustom} />
+          {custom && (
+            <Field
+              label="Threshold"
+              htmlFor="default-threshold"
+              hint="0 compares exactly; above 0 is a colour threshold."
+              error={threshold !== '' && parsed === null ? 'From 0 to 1.' : null}
+            >
+              <input
+                id="default-threshold"
+                className="input mono input-short"
+                type="number"
+                min={0}
+                max={1}
+                step="any"
+                required
+                value={threshold}
+                onChange={(e) => setThreshold(e.target.value)}
+              />
+            </Field>
+          )}
           <label className="check">
             <input type="checkbox" checked={comment} onChange={(e) => setComment(e.target.checked)} />
             <span>
@@ -280,7 +287,7 @@ function ProjectDefaults({ org, admin }: { org: Org; admin: boolean }) {
         </fieldset>
         {admin && (
           <div className="form-actions">
-            <Button type="submit" disabled={!dirty || parsed === null} loading={update.isPending}>
+            <Button type="submit" disabled={!dirty || invalid} loading={update.isPending}>
               Save
             </Button>
             {update.isError && <span className="field-error">{errorMessage(update.error)}</span>}

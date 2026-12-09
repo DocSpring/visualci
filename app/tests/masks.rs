@@ -22,6 +22,10 @@ fn sized(height: u32, black: &[(u32, u32)]) -> Vec<u8> {
     for &(x, y) in black {
         image.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
     }
+    encode(&image)
+}
+
+fn encode(image: &image::RgbaImage) -> Vec<u8> {
     let mut bytes = Vec::new();
     image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
     bytes
@@ -76,11 +80,16 @@ async fn page_states(snapshot: &Snapshot) -> laravel::Result<Vec<String>> {
 }
 
 async fn get_snapshot(app: &Application, token: &str, build: i32, name: &str) -> Value {
+    tool(app, token, "get_snapshot", json!({ "build": build, "name": name, "images": "none" })).await
+}
+
+/// An MCP tool's answer, as JSON.
+async fn tool(app: &Application, token: &str, name: &str, arguments: Value) -> Value {
     let response = app
         .post("/mcp")
         .header("authorization", format!("Bearer {token}"))
         .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": { "name": "get_snapshot", "arguments": { "build": build, "name": name, "images": "none" } } }))
+            "params": { "name": name, "arguments": arguments } }))
         .header("accept", "application/json, text/event-stream")
         .await;
     response.assert_ok();
@@ -208,4 +217,5 @@ async fn masked_areas(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+mod defaults;
 mod tolerance;

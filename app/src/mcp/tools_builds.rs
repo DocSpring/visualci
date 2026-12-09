@@ -177,6 +177,18 @@ impl VisualCi {
         let render_ids: Vec<i64> = listed.iter().skip(offset).take(limit).filter_map(|s| s.render_id).collect();
         let render_warnings = domain::renders::warnings(&render_ids).await.map_err(internal)?;
         let mut items = Vec::new();
+        // The threshold and anti-aliasing settings the listed images and documents (by default, the changes) were
+        // compared with, and how many of each kind used each
+        let settings = BuildSettings::shown(&project, &build);
+        let mut options: Vec<(serde_json::Value, usize)> = Vec::new();
+        for s in listed.iter().skip(offset).take(limit).filter(|s| s.kind != "text") {
+            let mut o = settings.effective(s).to_json();
+            o["kind"] = json!(s.kind);
+            match options.iter_mut().find(|(seen, _)| *seen == o) {
+                Some((_, n)) => *n += 1,
+                None => options.push((o, 1)),
+            }
+        }
         for s in listed.into_iter().skip(offset).take(limit) {
             let attention = snaps::is_change(&s) || s.state == "failed";
             let review_detail = if attention {
@@ -263,7 +275,16 @@ impl VisualCi {
             out["already_on_main"] = json!(line);
         }
         out["warnings"] = json!(domain::build_settings::warnings_of(&project, &build));
-        out["ci_mode"] = json!(BuildSettings::shown(&project, &build).ci_mode());
+        out["ci_mode"] = json!(settings.ci_mode());
+        out["diff_options"] = json!(
+            options
+                .into_iter()
+                .map(|(mut o, n)| {
+                    o["snapshots"] = json!(n);
+                    o
+                })
+                .collect::<Vec<_>>()
+        );
         if paged {
             out["groups"] = json!(
                 groups

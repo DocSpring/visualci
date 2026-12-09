@@ -1,5 +1,34 @@
 {
   "$defs": {
+    "AntiAliasing": {
+      "oneOf": [
+        {
+          "const": "ignore",
+          "description": "Anti-aliased pixels don't count as changes.",
+          "type": "string"
+        },
+        {
+          "const": "count",
+          "description": "Anti-aliased pixels count like any other.",
+          "type": "string"
+        }
+      ]
+    },
+    "AntiAliasingRule": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AntiAliasing",
+          "description": "One setting for every snapshot."
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/AntiAliasing"
+          },
+          "description": "Settings by snapshot glob: `{ \"screenshots/**\": \"ignore\", \"charts/**\": \"count\" }`.",
+          "type": "object"
+        }
+      ]
+    },
     "CiMode": {
       "enum": [
         "review",
@@ -337,6 +366,17 @@
   "additionalProperties": false,
   "description": "VisualCI settings for a repository. See https://visualci.com/docs/reference/config/",
   "properties": {
+    "anti_aliasing": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AntiAliasingRule"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Whether pixels that look like anti-aliasing count as changes: `ignore` or `count`. One value for every snapshot,\nor a map of snapshot globs to values, where the longest matching glob wins."
+    },
     "ci_mode": {
       "anyOf": [
         {

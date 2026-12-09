@@ -1,10 +1,11 @@
 {
+  "anti-aliasing-value": "anti_aliasing is ignore or count, not true",
   "bad-indent": "did not find expected '-' indicator at line 4 column 4, while parsing a block collection at line 3 column 3",
   "nested-unknown-field": "uploads[0]: unknown field `prefx`, expected one of `path`, `from`, `prefix`, `format`, `keep_extension` at line 4 column 5",
   "pdf-dpi": "pdf.dpi must be 36 to 600",
   "project-without-org": "project must be organization/project, not \"web\"",
   "threshold-out-of-range": "threshold for \"screenshots/**\" must be between 0 and 1",
-  "unknown-field": "unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`",
+  "unknown-field": "unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `anti_aliasing`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`",
   "upload-outside-repo": "uploads[0]: path \"../outside\" must be relative and stay inside the repository",
   "wrong-type": "uploads: invalid type: string \"screenshots\", expected a sequence at line 1 column 10"
 }

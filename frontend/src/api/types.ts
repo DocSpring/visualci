@@ -279,7 +279,8 @@ export type Org = Omit<OrgSummary, 'plan'> & {
   /** Where the person's own access comes from. */
   source: MemberSource
   /** The settings a new project starts with. */
-  project_defaults: { threshold: number; comment_when_unchanged: boolean }
+  /** `threshold` null: new projects start with the default for each snapshot's kind. */
+  project_defaults: { threshold: number | null; comment_when_unchanged: boolean }
   /** The GitHub App's installations set up for it. */
   github_installations: GithubInstallation[]
 }

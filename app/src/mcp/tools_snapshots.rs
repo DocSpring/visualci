@@ -186,6 +186,9 @@ impl VisualCi {
             "head_pages": head_pages,
             "pages": summary,
             "moved_lines": moved.iter().map(|m| json!({ "text": m.text, "from_page": m.from_page + 1, "to_page": m.to_page + 1 })).collect::<Vec<_>>(),
+            // The threshold and anti-aliasing setting its pages were compared with, each with where it came from
+            // (snapshot, visualci.yml, project or default)
+            "diff_options": settings.effective(&snapshot).to_json(),
         });
         domain::flaky::show(&hints, &snapshot, &mut header);
         // Drawn, but not quite as the PDF is written (sc-10019), or encrypted, with what changed (sc-10569).

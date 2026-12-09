@@ -107,6 +107,8 @@ fn the_row_by_row_diff_matches_the_whole_image_diff_exactly() {
         DiffOptions::BROWSER,
         DiffOptions { threshold: 0.05, ignore_anti_aliasing: false },
         DiffOptions { threshold: 0.3, ignore_anti_aliasing: true },
+        DiffOptions { threshold: 0.0, ignore_anti_aliasing: true },
+        DiffOptions::SCREENSHOT,
     ];
     let masks = [
         ImageMask::default(),
@@ -162,7 +164,7 @@ fn the_row_by_row_diff_matches_the_whole_image_diff_exactly() {
             }
         }
     }
-    assert_eq!(cases, 5 * 2 * 4 * 3);
+    assert_eq!(cases, 5 * 2 * 6 * 3);
     assert!(seen_aa && seen_masked && seen_changed, "the cases cover anti-aliasing, masks and changes");
 }
 
@@ -438,4 +440,27 @@ fn a_very_wide_pair_is_compared_and_its_change_found() {
     assert!(r.x <= 23_000 && r.x + r.width >= 23_040 && r.y <= 200 && r.y + r.height >= 260, "{r:?}");
     let overlay = image::load_from_memory(&overlay.unwrap()).unwrap();
     assert_eq!((overlay.width(), overlay.height()), (24_000, 500));
+}
+
+#[test]
+fn anti_aliasing_is_skipped_at_threshold_zero_with_colours_otherwise_exact() {
+    // A dark bar on white whose left edge pixel is a grey between them in one image: an anti-aliased edge
+    let mut base = RgbaImage::from_pixel(20, 20, Rgba([255, 255, 255, 255]));
+    for y in 0..20 {
+        for x in 8..14 {
+            base.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+        }
+    }
+    let mut head = base.clone();
+    head.put_pixel(8, 10, Rgba([128, 128, 128, 255]));
+    let exact_aa = DiffOptions { threshold: 0.0, ignore_anti_aliasing: true };
+    let (r, _) = diff(&base, &head, exact_aa);
+    assert_eq!((r.changed_pixels, r.anti_aliased_pixels), (0, 1), "the grey edge pixel is anti-aliasing");
+    let (r, _) = diff(&base, &head, DiffOptions::EXACT);
+    assert_eq!((r.changed_pixels, r.anti_aliased_pixels), (1, 0), "exact without the check counts it");
+    // A colour change inside the flat white is never anti-aliasing, however small
+    let mut tinted = base.clone();
+    tinted.put_pixel(2, 2, Rgba([254, 255, 255, 255]));
+    let (r, _) = diff(&base, &tinted, exact_aa);
+    assert_eq!(r.changed_pixels, 1);
 }

@@ -253,6 +253,22 @@ textarea.input {
   background: var(--color-accent-soft);
 }
 
+/* A card a non-admin sees: muted like a disabled input, with no hover */
+.radio-card:has(input:disabled) {
+  cursor: default;
+  background: var(--color-sunken);
+  border-color: var(--color-rule-strong);
+}
+
+.radio-card:has(input:disabled) strong {
+  color: var(--color-muted);
+}
+
+.radio-card[data-checked]:has(input:disabled) {
+  border-color: var(--color-muted);
+  box-shadow: inset 0 0 0 1px var(--color-muted);
+}
+
 .radio-card:has(input:focus-visible) {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;

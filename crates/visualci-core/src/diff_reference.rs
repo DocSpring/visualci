@@ -37,11 +37,11 @@ pub fn diff_masked(
             let (is_changed, is_aa) = match (a, b) {
                 (Some(a), Some(b)) if a == b => (false, false),
                 (Some(a), Some(b)) => {
-                    if exact {
+                    if exact && !options.ignore_anti_aliasing {
                         (true, false)
                     } else {
                         let delta = color_delta(a, b, false);
-                        if delta.abs() <= max_delta {
+                        if !exact && delta.abs() <= max_delta {
                             (false, false)
                         } else if options.ignore_anti_aliasing
                             && (antialiased(base, x, y, head) || antialiased(head, x, y, base))

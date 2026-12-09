@@ -111,19 +111,10 @@ pub enum Tolerance {
 /// Read through `serde_json::Value`, like [`super::config::Threshold`]: a string, or a map of glob to string.
 impl<'de> Deserialize<'de> for Tolerance {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        use serde::de::Error;
-        fn one<E: Error>(v: &serde_json::Value) -> Result<MaxChanged, E> {
-            v.as_str()
-                .ok_or_else(|| E::custom(format!("max_changed is a string like 200px or 0.5%, not {v}")))?
-                .parse()
-                .map_err(E::custom)
-        }
-        match serde_json::Value::deserialize(d)? {
-            serde_json::Value::Object(map) => {
-                map.iter().map(|(glob, v)| Ok((glob.clone(), one(v)?))).collect::<Result<_, _>>().map(Self::ByGlob)
-            }
-            v => one(&v).map(Self::All),
-        }
+        let read = super::config::one_or_by_glob(d, |v| {
+            v.as_str().ok_or_else(|| format!("max_changed is a string like 200px or 0.5%, not {v}"))?.parse()
+        })?;
+        Ok(read.map_or_else(Self::ByGlob, Self::All))
     }
 }
 
@@ -133,11 +124,7 @@ impl Tolerance {
     pub fn for_snapshot(&self, name: &str) -> Option<MaxChanged> {
         match self {
             Self::All(t) => Some(*t),
-            Self::ByGlob(map) => map
-                .iter()
-                .filter(|(g, _)| super::config::glob(g).is_ok_and(|m| m.is_match(name)))
-                .max_by_key(|(g, _)| g.len())
-                .map(|(_, t)| *t),
+            Self::ByGlob(map) => super::config::longest_match(map, name).copied(),
         }
     }
 

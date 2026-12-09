@@ -451,6 +451,8 @@ export type OrgChange = {
   name?: string
   slug?: string
   project_threshold?: number
+  /** New projects start with the default for each snapshot's kind, in place of a threshold. */
+  project_default_diff_options?: boolean
   project_comment_when_unchanged?: boolean
 }
 

@@ -74,10 +74,10 @@ async fn admins_change_the_settings_and_new_projects_start_with_them(app: Applic
 
     // A project made now starts with the defaults; the one made before keeps its own
     let Ok(new) = app::domain::projects::create(org_id, "new", "New").await? else { panic!("not created") };
-    assert!((new.threshold - 0.1).abs() < f64::EPSILON, "{}", new.threshold);
+    assert_eq!((new.threshold, new.ignore_anti_aliasing), (Some(0.1), Some(false)));
     assert!(!new.comment_when_unchanged);
     let old = app::models::Project::find_or_fail(before.id).await?;
-    assert!(old.threshold.abs() < f64::EPSILON, "{}", old.threshold);
+    assert_eq!(old.threshold, Some(0.0));
     // The organization's own pages aren't project slugs
     for slug in ["settings", "repositories", "billing"] {
         assert!(app::domain::projects::create(org_id, slug, slug).await?.is_err(), "{slug}");
