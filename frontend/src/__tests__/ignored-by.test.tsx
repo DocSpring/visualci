@@ -24,7 +24,7 @@ describe('an ignored page', () => {
   it('names who ignored it, and Remove undoes it for later builds', async () => {
     mockDel.mockResolvedValue({ removed: 7 })
     const { container } = view(true)
-    expect(container.textContent).toMatch(/^\(added by Ada, .+\)Remove$/)
+    expect(container.textContent).toMatch(/^Added by Ada, \S.*\SRemove$/)
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(mockDel).toHaveBeenCalledWith('/api/ui/orgs/acme/projects/web/page-exceptions/ignore/7'))
     expect(await screen.findByText('Removed: later builds review changes here again.')).toBeTruthy()
@@ -32,7 +32,7 @@ describe('an ignored page', () => {
 
   it('names the agent for its person, and has no Remove for someone who can\'t review', () => {
     const { container } = view(false, { ...by, added_agent: 'visualci ci' })
-    expect(container.textContent).toMatch(/^\(added by visualci ci for Ada, .+\)$/)
+    expect(container.textContent).toMatch(/^Added by visualci ci for Ada, \S.*\S$/)
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
   })
 })

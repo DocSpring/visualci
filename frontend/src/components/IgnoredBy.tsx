@@ -19,8 +19,10 @@ export function IgnoredBy({ by, canRemove }: { by: By; canRemove: boolean }) {
   const who = by.added_agent && by.added_by ? `${by.added_agent} for ${by.added_by}` : (by.added_by ?? by.added_agent)
   return (
     <span className="muted ignored-by">
-      ({who ? `added by ${who}, ` : 'added '}
-      <Ago at={by.added_at} />)
+      <span>
+        {who ? `Added by ${who}, ` : 'Added '}
+        <Ago at={by.added_at} />
+      </span>
       {canRemove && (
         <Button
           size="sm"
