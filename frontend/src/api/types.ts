@@ -512,6 +512,8 @@ export type PageRow = {
   diff: DiffResult | null
   text_diff: TextLine[]
   max_changed?: string // a page within tolerance: the limit it was within
+  /** An ignored page: the ignored change it matched, with the id that removes it. */
+  ignored_by?: import('./pageExceptions').IgnoredBy
 }
 
 export type MovedLine = { text: string; from_page: number; to_page: number }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { Toaster, toast, toastError } from '../components/Toast'
 
@@ -20,5 +20,14 @@ describe('the toast', () => {
     act(() => toast('Deleted pdfs'))
     expect(container.querySelector('.toast')?.getAttribute('data-tone')).toBe('success')
     expect(container.querySelector('.toast-region')?.getAttribute('aria-live')).toBe('polite')
+  })
+  it('runs its action, such as Undo after a page review, and closes', () => {
+    const run = vi.fn()
+    const { container, getByRole } = render(<Toaster />)
+    act(() => toast('Ignored.', 'success', { label: 'Undo', run }))
+    expect(container.querySelector('.toast')?.textContent).toBe('Ignored.Undo')
+    fireEvent.click(getByRole('button', { name: 'Undo' }))
+    expect(run).toHaveBeenCalledOnce()
+    expect(container.querySelector('.toast')).toBeNull()
   })
 })

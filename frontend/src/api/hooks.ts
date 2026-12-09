@@ -278,7 +278,8 @@ export function useDeleteToken(org: string, project: string) {
 }
 
 /** Every review action answers with the build's new summary; refresh what shows it. */
-function useBuildAction<V>(org: string, project: string, n: number, fn: (v: V) => Promise<BuildSummary>) {
+/** A mutation on a build that rereads the build, its snapshots, the project and the organization. */
+export function useBuildAction<V>(org: string, project: string, n: number, fn: (v: V) => Promise<BuildSummary>) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: fn,
@@ -351,12 +352,6 @@ export function useComments(org: string, project: string, n: number, snapshotId:
     onSuccess: refresh,
   })
   return { send, resolve, remove }
-}
-
-export function usePageAction(org: string, project: string, n: number) {
-  return useBuildAction(org, project, n, (v: { snapshotId: string; position: number; action: 'variant' | 'ignore' }) =>
-    post<BuildSummary>(`${buildPath(org, project, n)}/snapshots/${enc(v.snapshotId)}/pages/${v.position}/${v.action}`),
-  )
 }
 
 /** Stripe Checkout for a plan: the browser goes to Stripe and comes back to the billing page. */

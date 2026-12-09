@@ -383,6 +383,8 @@ pub async fn page_action(
                 name: snapshot.name.as_str(),
                 platform: snapshot.platform.as_str(),
                 fingerprint: fingerprint,
+                page_index: page.head_index.unwrap_or(0),
+                diff_id: Some(diff_id),
                 created_by: user_id,
                 created_agent: agent,
             })

@@ -138,6 +138,18 @@ async function openHint(page, label) {
   throw new Error(`no control labelled "${label}" within 200 tabs`)
 }
 
+/** Click the page action button so named and wait for its toast. Its request is answered here, never sent, so the seed
+ * stays as it was for the shots after it; the toast stays open (`data-hold-toasts`) however long the shot takes. */
+async function takeAction(page, name) {
+  await page.route(/\/pages\/\d+\/(variant|ignore)$/, (route) =>
+    route.request().method() === 'POST' ? route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }) : route.continue(),
+  )
+  await page.evaluate(() => document.documentElement.setAttribute('data-hold-toasts', ''))
+  await page.getByRole('button', { name, exact: true }).first().click()
+  await page.locator('.toast').waitFor()
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+}
+
 async function main() {
   const opts = args()
   const browser = await chromium.launch({
@@ -244,13 +256,14 @@ async function main() {
       if (name === 'changelog') await changelogUntil(page, CHANGELOG_UNTIL)
       await settle(page)
       if (shot.hint) await openHint(page, shot.hint)
+      else if (shot.action) await takeAction(page, shot.action)
       else {
         await unstick(page)
         await paint(page)
       }
       const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
       await mkdir(dirname(file), { recursive: true })
-      await page.screenshot({ path: file, fullPage: !shot.hint, animations: 'disabled', caret: 'hide' })
+      await page.screenshot({ path: file, fullPage: !shot.hint && !shot.action, animations: 'disabled', caret: 'hide' })
       await page.close()
       count++
     }

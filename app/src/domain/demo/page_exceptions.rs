@@ -2,6 +2,10 @@
 
 use laravel::db;
 
+use super::content::printed;
+use super::{Item, Seeder, WEB_C2};
+use crate::models::Project;
+
 /// One also accepted version and one ignored change on acme/web, from PR #42's changed pages, so the project
 /// settings' "Also accepted versions" and "Ignored changes" sections is in the screenshots (sc-11441).
 pub(super) async fn seed(web_id: i64, ada_id: i64) -> laravel::Result<()> {
@@ -17,8 +21,9 @@ pub(super) async fn seed(web_id: i64, ada_id: i64) -> laravel::Result<()> {
     .insert()
     .await?;
     db::query!(
-        "INSERT INTO ignored_changes (project_id, name, platform, fingerprint, created_by, created_at, updated_at)
-         SELECT {web_id}, s.name, s.platform, d.fingerprint, {ada_id},
+        "INSERT INTO ignored_changes (project_id, name, platform, fingerprint, page_index, diff_id, created_by,
+           created_at, updated_at)
+         SELECT {web_id}, s.name, s.platform, d.fingerprint, COALESCE(p.head_index, 0), d.id, {ada_id},
            timestamptz '2026-11-20 14:00:00+00', timestamptz '2026-11-20 14:00:00+00'
          FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id JOIN builds b ON b.id = s.build_id
            JOIN diffs d ON d.id = p.diff_id
@@ -28,4 +33,16 @@ pub(super) async fn seed(web_id: i64, ada_id: i64) -> laravel::Result<()> {
     .insert()
     .await?;
     Ok(())
+}
+
+impl Seeder<'_> {
+    /// For the screenshots: a later pull request's build whose receipt totals change the same way #42's did, so its
+    /// page 2 matches the seeded ignored change and comes out ignored, naming who ignored it with Remove. Its third
+    /// page is new, so the receipt still waits for review. After the other web builds, so their numbers stay.
+    pub(super) async fn ignored_in_a_build(&self, web: &Project) -> laravel::Result<()> {
+        let c = "f7a8b9c0d1e2f30415263748596a7b8c9d0e1f20";
+        let items = vec![Item::Pdf { name: "receipt.pdf", pages: printed("Printed 3:40 PM", true) }];
+        self.build(web, c, "receipt-totals", Some(45), &[WEB_C2], items).await?;
+        Ok(())
+    }
 }

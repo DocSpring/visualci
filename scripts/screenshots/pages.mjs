@@ -20,13 +20,21 @@ export const signInEmail = (signedIn) => (signedIn === true ? EMAIL : signedIn)
 const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
 
 /** The pages: [name, path or async (api) => path, signed in? (true for Ada, or another seeded person's email),
- * variants, and optionally `{ hint }`: the shot is of the window with the hint on the control so labelled open]. */
+ * variants, and optionally `{ hint }`: the shot is of the window with the hint on the control so labelled open, or
+ * `{ action }`: of the window after clicking the button so named, with its toast]. */
 export function pages() {
   const snapshot = (project, number, name) => async (api) => {
     const data = await api(`/api/ui/orgs/acme/projects/${project}/builds/${number}`)
     const row = data.snapshots.find((s) => s.name === name)
     if (!row) throw new Error(`no snapshot ${name} in ${project} build ${number}`)
     return `/acme/${project}/builds/${number}/snapshots/${row.id}`
+  }
+  /** A snapshot in the newest build of a branch, for a build the seed adds after the numbered ones. */
+  const onBranch = (project, branch, name) => async (api) => {
+    const { builds } = await api(`/api/ui/orgs/acme/projects/${project}`)
+    const build = builds.find((b) => b.branch === branch)
+    if (!build) throw new Error(`no build of ${branch} in ${project}`)
+    return snapshot(project, build.number, name)(api)
   }
   return bothThemes([
     // The screenshots page's layout, drawn from stand-in screens (sample-gallery.mjs), at desktop only. Outside
@@ -63,6 +71,11 @@ export function pages() {
     ['app/snapshot/within-tolerance', snapshot('web', 3, 'pricing/1440-light'), true, ALL],
     // A page that moved from Letter to A4: its size is the change, named as paper sizes, with no boxes
     ['app/snapshot/size-changed', snapshot('invoices', 2, 'invoice_typical.pdf'), true, ALL],
+    // An ignored page in a later build: who ignored it, when, and Remove beside it (#563)
+    ['app/snapshot/ignored', onBranch('web', 'receipt-totals', 'receipt.pdf'), true, ALL],
+    // The toast after a page action, with Undo: the window only. The action's request is answered in the browser, so
+    // the seed doesn't change (capture.mjs `action`)
+    ['app/snapshot/ignore-toast', snapshot('web', 3, 'dashboard/1440-light'), true, ALL, { action: 'Always ignore changes in these areas' }],
     ['app/snapshot/json', snapshot('web', 3, 'api/orders.json'), true, ALL],
     ['app/snapshot/html', snapshot('web', 3, 'emails/welcome.html'), true, ALL],
     ['app/snapshot/text', snapshot('web', 3, 'cli/help.txt'), true, ALL],

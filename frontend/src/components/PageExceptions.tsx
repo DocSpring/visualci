@@ -1,8 +1,10 @@
 import { FileTextIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import type { Region } from '../api/types'
 import { usePageExceptions, useRemovePageException, type PageExceptionKind } from '../api/pageExceptions'
 import { Ago, Button, Help } from './ui'
 import { toastFailed } from './Toast'
+import { PagePreview } from './PagePreview'
 import './page-exceptions.css'
 
 type Row = {
@@ -11,6 +13,8 @@ type Row = {
   platform: string
   page: number | null
   image: string | null
+  /** An ignored change's areas on its image, boxed in the thumbnail. */
+  areas?: { size: [number, number]; regions: Region[] }
   by: string | null
   at: string
 }
@@ -24,8 +28,9 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
   if (!q.data) return null
   const variants: Row[] = q.data.variants.map((v) => ({ id: v.id, name: v.name, platform: v.platform, page: v.page,
     image: v.image_url, by: v.added_by, at: v.added_at }))
-  const ignored: Row[] = q.data.ignored.map((i) => ({ id: i.id, name: i.name, platform: i.platform, page: null,
-    image: null, by: i.added_by, at: i.added_at }))
+  const ignored: Row[] = q.data.ignored.map((i) => ({ id: i.id, name: i.name, platform: i.platform, page: i.page,
+    image: i.image_url, by: i.added_by, at: i.added_at,
+    areas: i.image_size && i.regions?.length ? { size: i.image_size, regions: i.regions } : undefined }))
   const props = { org, project, canRemove }
   return (
     <>
@@ -46,6 +51,9 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
     </>
   )
 }
+
+/** "receipt.pdf, page 2": the row's snapshot, for its preview. */
+const label = (r: Row) => (r.page !== null && r.page > 1 ? `${r.name}, page ${r.page}` : r.name)
 
 function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
   org: string
@@ -89,15 +97,17 @@ function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
                   <span className="page-exception-name">
                     {withImages &&
                       (r.image ? (
-                        <img className="page-exception-thumb" src={r.image} alt="" loading="lazy" />
+                        <PagePreview url={r.image} label={label(r)} areas={r.areas} />
                       ) : (
                         <span className="page-exception-thumb" aria-hidden>
-                          <FileTextIcon size={16} />
+                          <FileTextIcon size={20} />
                         </span>
                       ))}
-                    <span className="mono">{r.name}</span>
-                    {r.page !== null && r.page > 1 && <span className="muted">page {r.page}</span>}
-                    {r.platform && <span className="muted">{r.platform}</span>}
+                    <span className="page-exception-label">
+                      <span className="mono">{r.name}</span>
+                      {r.page !== null && r.page > 1 && <span className="muted">page {r.page}</span>}
+                      {r.platform && <span className="muted">{r.platform}</span>}
+                    </span>
                   </span>
                 </td>
                 <td className="hide-sm muted">

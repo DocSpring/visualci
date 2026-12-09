@@ -90,6 +90,21 @@ async fn seeded() -> laravel::Result<()> {
         db::query!("SELECT name FROM ignored_changes").scalar().await?,
     );
     assert_eq!(exceptions, (Some("dashboard/1440-light".into()), Some("receipt.pdf".into())));
+    // A later build's receipt changes its totals the same way, so its page 2 matches that ignored change (#563).
+    let later = builds.iter().find(|b| b.branch == "receipt-totals").expect("the receipt-totals build");
+    let receipt = Snapshot::query()
+        .filter(Snapshot::build_id.eq(later.id) & Snapshot::name.eq("receipt.pdf"))
+        .first()
+        .await?
+        .expect("its receipt");
+    let ignored: Vec<Option<i32>> = app::models::SnapshotPage::query()
+        .filter(app::models::SnapshotPage::snapshot_id.eq(receipt.id) & app::models::SnapshotPage::state.eq("ignored"))
+        .get()
+        .await?
+        .into_iter()
+        .map(|p| p.head_index)
+        .collect();
+    assert_eq!(ignored, [Some(1)], "page 2 is ignored");
     // The web app's next queue group (#43 then #44) settles its settings page by composition: build 10's page says so.
     let composed =
         builds.iter().find(|b| b.branch.starts_with("gh-readonly-queue/main/pr-44-")).expect("#44's queue build");

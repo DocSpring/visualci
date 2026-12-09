@@ -163,6 +163,10 @@ impl VisualCi {
                 if let Some(limit) = &p.max_changed {
                     page["max_changed"] = json!(limit);
                 }
+                // An ignored page: the ignored change it matched, whose `id` `remove_page_exception` takes.
+                if let Some(by) = &p.ignored_by {
+                    page["ignored_by"] = by.clone();
+                }
                 page
             })
             .collect();

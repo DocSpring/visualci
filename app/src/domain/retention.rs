@@ -146,6 +146,7 @@ async fn keep_sets(days: i32) -> laravel::Result<()> {
         "INSERT INTO keep_blobs \
          SELECT sha256 FROM blobs WHERE created_at > now() - make_interval(days => {days}) \
          UNION SELECT image FROM variants \
+         UNION SELECT d.head_image FROM ignored_changes ic JOIN diffs d ON d.id = ic.diff_id \
          UNION SELECT thumb_sha256 FROM gallery_thumbnails WHERE thumb_sha256 IS NOT NULL \
          UNION SELECT sha256 FROM gallery_version_items \
          UNION SELECT thumb_sha256 FROM gallery_version_items WHERE thumb_sha256 IS NOT NULL \
@@ -391,6 +392,8 @@ pub(crate) async fn delete_marked(store: Option<&BlobStore>, sha256: &str) -> la
                OR EXISTS (SELECT 1 FROM renders WHERE source_blob = {sha256}) \
                OR EXISTS (SELECT 1 FROM diffs WHERE overlay_blob = {sha256}) \
                OR EXISTS (SELECT 1 FROM variants WHERE image = {sha256}) \
+               OR EXISTS (SELECT 1 FROM ignored_changes ic JOIN diffs d ON d.id = ic.diff_id \
+                 WHERE d.head_image = {sha256}) \
                OR EXISTS (SELECT 1 FROM gallery_thumbnails WHERE thumb_sha256 = {sha256}) \
                OR EXISTS (SELECT 1 FROM gallery_version_items WHERE sha256 = {sha256} OR thumb_sha256 = {sha256}) \
                OR EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \

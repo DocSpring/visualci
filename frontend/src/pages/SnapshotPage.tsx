@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ArrowLeftIcon, CaretDownIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, KeyboardIcon, XIcon } from '@phosphor-icons/react'
 import { useBuild } from '../api/build'
-import { usePageAction, useReview, useSnapshot } from '../api/hooks'
+import { useReview, useSnapshot } from '../api/hooks'
+import { usePageAction, useUndoPageAction } from '../api/pageExceptions'
 import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
 import { errorMessage } from '../api/client'
 import { CommentButton, CommentHint, CommentsProvider, PageThreads } from '../components/Comments'
@@ -12,6 +13,8 @@ import { BaselinePill, Button, Kbd, Pill, ReviewPill, SnapshotHints, StatePill }
 import { Hint, Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { PageActions, type PageAction } from '../components/PageActions'
+import { IgnoredBy } from '../components/IgnoredBy'
+import { toast, toastFailed } from '../components/Toast'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
@@ -114,6 +117,7 @@ export function SnapshotPage() {
   const buildQ = useBuild(org, project, number)
   const review = useReview(org, project, number)
   const pageAction = usePageAction(org, project, number)
+  const undoPageAction = useUndoPageAction(org, project, number)
   const onExpired = useExpiredRefetch(q.refetch)
 
   const [mode, setMode] = usePersistentState<Mode>('vci-view-mode', 'side', MODES)
@@ -534,6 +538,7 @@ export function SnapshotPage() {
               build={build}
               onExpired={onExpired}
               action={pageAction}
+              undo={undoPageAction}
             />
           ))}
         </div>
@@ -623,10 +628,11 @@ type PageViewProps = {
   build: BuildDetail | undefined
   onExpired: () => void
   action: ReturnType<typeof usePageAction>
+  undo: ReturnType<typeof useUndoPageAction>
   ref: (el: HTMLElement | null) => void
 }
 
-function PageView({ index, page: p, mode, highlight, active, collapsedByDefault, snapshot, build, onExpired, action, ref }: PageViewProps) {
+function PageView({ index, page: p, mode, highlight, active, collapsedByDefault, snapshot, build, onExpired, action, undo, ref }: PageViewProps) {
   const [open, setOpen] = useState(!collapsedByDefault)
   // A page that draws the same pixels shows as unchanged: one image, no diff views
   const shown = useMemo(() => ({ ...p, op: shownOp(p) }), [p])
@@ -643,6 +649,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
           <strong>{snapshot.snapshot.kind === 'image' ? snapshot.snapshot.name : pageTitle(p)}</strong>
         </button>
         <Pill tone={pageTone(p)}>{pillLabel(p)}</Pill>
+        {p.state === 'ignored' && p.ignored_by && <IgnoredBy by={p.ignored_by} canRemove={snapshot.can_review !== false} />}
         {d && (
           <span className="diff-stats mono muted">
             {d.size_changed ? (
@@ -668,7 +675,12 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
         {actionable && (
           <PageActions
             busy={busy}
-            onAction={(a) => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: a })}
+            onAction={(a) => {
+              // Undo sits in the toast: the action's effect on later builds is easy to miss, so taking it back is one click.
+              const v = { snapshotId: snapshot.snapshot.id, position: p.position, action: a }
+              const undoIt = { label: 'Undo', run: () => undo.mutate(v, { onError: toastFailed }) }
+              action.mutate(v, { onSuccess: () => toast(a === 'ignore' ? 'Ignored.' : 'Also accepted.', 'success', undoIt) })
+            }}
           />
         )}
       </header>

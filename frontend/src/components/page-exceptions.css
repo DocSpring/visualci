@@ -1,4 +1,4 @@
-/* The project's also-accepted pages and always-ignored diffs, on its settings tab (sc-11441). */
+/* The project's also accepted versions and ignored changes, on its settings tab (sc-11441). */
 .page-exceptions {
   max-width: 760px;
   margin-top: var(--space-10);
@@ -8,53 +8,119 @@
   margin: 0 0 var(--space-3);
 }
 
+/* The page's preview, then its name: side by side, and on a phone the preview on its own line above. */
 .page-exception-name {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
 }
 
-.page-exception-name .mono {
-  overflow-wrap: break-word;
+.page-exception-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
   min-width: 0;
 }
 
-.page-exception-thumb {
-  display: block;
-  width: 40px;
-  height: 30px;
-  object-fit: cover;
-  object-position: top;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-sm);
-  background: var(--color-sunken);
+.page-exception-label .mono {
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .page-exceptions td:nth-child(2) {
   white-space: nowrap;
 }
 
+/* The preview: large enough to see what it accepts or ignores (Nathan, 9 Dec 2026), and a button that opens the
+   whole page. A row whose page isn't kept shows a file icon in the same box. */
+.page-preview,
 .page-exception-thumb {
   flex: none;
+  width: 160px;
+  height: 120px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-sunken);
+  overflow: hidden;
 }
 
-/* An ignored diff has no image: a file icon in the same box keeps the names in line. */
+.page-preview {
+  display: block;
+  padding: 0;
+  cursor: zoom-in;
+}
+
+.page-preview:hover {
+  border-color: var(--color-rule-strong);
+}
+
+.page-preview:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.page-preview img,
+.page-preview svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
 span.page-exception-thumb {
   display: grid;
   place-items: center;
   color: var(--color-muted);
 }
 
-/* A phone has room for the name and Remove: no thumbnail. */
 @media (max-width: 720px) {
-  .page-exception-thumb {
-    display: none;
-  }
-
   .page-exception-name {
-    flex-wrap: wrap;
-    column-gap: var(--space-2);
-    row-gap: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
   }
+}
+
+/* An ignored change's areas, boxed on its page in the region colour, in the preview and the whole page. */
+.boxed-page rect {
+  fill: var(--color-region-fill);
+  stroke: var(--color-region);
+  stroke-width: 1.5px;
+}
+
+/* The whole page, opened from its preview. */
+.page-preview-dialog {
+  width: min(960px, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100vh - 2 * var(--space-6));
+  padding: var(--space-4);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  box-shadow: var(--shadow-pop);
+}
+
+.page-preview-dialog::backdrop {
+  background: var(--color-scrim);
+}
+
+.page-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.page-preview-dialog > img,
+.page-preview-dialog > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
 }
