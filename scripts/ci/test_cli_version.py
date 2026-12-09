@@ -2,6 +2,7 @@
 python3 -m unittest scripts/ci/test_cli_version.py"""
 
 import os
+import tomllib
 import subprocess
 import tempfile
 import unittest
@@ -65,10 +66,21 @@ class AgainstTheBase(unittest.TestCase):
         status, out = self.repo.check(base)
         self.assertEqual(status, 0, out)
 
-    def test_a_cli_change_at_the_bases_unreleased_version_fails(self):
-        # #504 and #438: both bumped 0.2.46 to 0.2.47. The second, on top of the first (unreleased), kept 0.2.47.
+    def test_a_cli_change_at_the_bases_unreleased_version_passes(self):
+        # Two queued changes that bump 0.2.46 to 0.2.47: the second, on top of the first (unreleased), ships in 0.2.47
+        # with it. A release of 0.2.47 before the second merges fails release.yml's version job, never quietly.
         self.repo.commit("0.2.47", cli_change=True, message="the first change")
         base = self.repo.git("rev-parse", "HEAD")
+        self.repo.commit("0.2.47", cli_change=True, message="the second change")
+        status, out = self.repo.check(base)
+        self.assertEqual(status, 0, out)
+        self.assertIn("ships in v0.2.47 with the base's own change", out)
+
+    def test_a_cli_change_at_the_bases_released_version_fails(self):
+        # #504 and #438: the first's 0.2.47 was released, and the second kept 0.2.47: its change would never ship.
+        self.repo.commit("0.2.47", cli_change=True, message="the first change")
+        base = self.repo.git("rev-parse", "HEAD")
+        self.repo.git("tag", "v0.2.47")
         self.repo.commit("0.2.47", cli_change=True, message="the second change")
         status, out = self.repo.check(base)
         self.assertEqual(status, 1, out)
@@ -92,6 +104,7 @@ class AgainstTheBase(unittest.TestCase):
     def test_a_core_change_counts_as_a_cli_change(self):
         self.repo.commit("0.2.47", cli_change=True)
         base = self.repo.git("rev-parse", "HEAD")
+        self.repo.git("tag", "v0.2.47")
         self.repo.write("crates/visualci-core/src/lib.rs", "// changed\n")
         self.repo.commit("0.2.47")
         status, out = self.repo.check(base)
@@ -155,3 +168,74 @@ class AgainstTheTags(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheReleaseBump(unittest.TestCase):
+    """scripts/release/bump.sh, which release.yml's bump job runs for a CLI change under a released version."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(self.tmp.name)
+        bump = os.path.join(os.path.dirname(SCRIPT), "..", "release", "bump.sh")
+        os.makedirs(os.path.join(self.tmp.name, "scripts", "release"))
+        with open(bump) as f, open(os.path.join(self.tmp.name, "scripts", "release", "bump.sh"), "w") as g:
+            g.write(f.read())
+        self.repo.write("Cargo.lock", 'name = "visualci-cli"\nversion = "0.2.47"\n\nname = "other"\nversion = "0.2.47"\n')
+        self.repo.commit("0.2.47", cli_change=True)
+        self.repo.git("tag", "v0.2.47")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_change_under_the_released_version_passes_once_bumped(self):
+        base = self.repo.git("rev-parse", "HEAD")
+        self.repo.commit("0.2.47", cli_change=True, message="the change that missed v0.2.47")
+        self.assertEqual(self.repo.check(base)[0], 1)
+        r = subprocess.run(["bash", "scripts/release/bump.sh", "0.2.48"], cwd=self.tmp.name, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(self.tmp.name, "Cargo.lock")) as f:
+            self.assertEqual(f.read(), 'name = "visualci-cli"\nversion = "0.2.48"\n\nname = "other"\nversion = "0.2.47"\n')
+        self.repo.git("commit", "-q", "-am", "bump")
+        status, out = self.repo.check(base)
+        self.assertEqual(status, 0, out)
+
+
+class TheCliCrates(unittest.TestCase):
+    """cli_paths.txt names visualci-cli and every crate it's built from, through path dependencies."""
+
+    def test_the_list_is_the_cli_and_its_path_dependencies(self):
+        root = os.path.normpath(os.path.join(os.path.dirname(SCRIPT), "..", ".."))
+        with open(os.path.join(root, "Cargo.toml"), "rb") as f:
+            workspace = tomllib.load(f)["workspace"].get("dependencies", {})
+        found, todo = set(), ["crates/visualci-cli"]
+        while todo:
+            crate = todo.pop()
+            if crate in found:
+                continue
+            found.add(crate)
+            with open(os.path.join(root, crate, "Cargo.toml"), "rb") as f:
+                manifest = tomllib.load(f)
+            tables = [manifest.get("dependencies", {}), manifest.get("build-dependencies", {})]
+            tables += [t.get(k, {}) for t in manifest.get("target", {}).values() for k in ("dependencies", "build-dependencies")]
+            for deps in tables:
+                for name, spec in deps.items():
+                    if isinstance(spec, dict) and spec.get("workspace"):
+                        spec = workspace.get(name, {})
+                    if isinstance(spec, dict) and "path" in spec:
+                        base = root if spec is workspace.get(name) else os.path.join(root, crate)
+                        todo.append(os.path.relpath(os.path.normpath(os.path.join(base, spec["path"])), root))
+        with open(os.path.join(os.path.dirname(SCRIPT), "cli_paths.txt")) as f:
+            listed = {line.strip() for line in f if line.strip() and not line.startswith("#")}
+        self.assertEqual(listed, found)
+
+    def test_a_snapshot_diff_change_counts_as_a_cli_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(tmp)
+            repo.commit("0.2.47", cli_change=True)
+            base = repo.git("rev-parse", "HEAD")
+            repo.git("tag", "v0.2.47")
+            repo.write("crates/snapshot-diff/src/lib.rs", "// changed\n")
+            repo.commit("0.2.47")
+            status, out = repo.check(base)
+            self.assertEqual(status, 1, out)
+            self.assertIn("crates/snapshot-diff/src/lib.rs", out)

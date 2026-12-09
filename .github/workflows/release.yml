@@ -31,11 +31,14 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       sha: ${{ steps.v.outputs.sha }}
       release: ${{ steps.v.outputs.release }}
+      unshipped: ${{ steps.v.outputs.unshipped }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # The tags and history, for the CLI's diff since its release below
+          fetch-depth: 0
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,10 +55,76 @@ jobs:
           if gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
             echo "$tag is already released"
             echo "release=false" >> "$GITHUB_OUTPUT"
+            # A CLI change that kept a version unreleased when it was checked (scripts/ci/cli_version.sh lets a queued
+            # change share the version of the change ahead of it) but merged after that version was released: it would
+            # never ship. The bump job below opens the pull request that releases it.
+            if [ "$EVENT" != push ]; then
+              # Without the list, the diff would take the whole repository
+              test -s scripts/ci/cli_paths.txt
+              changed=$(grep -v '^#' scripts/ci/cli_paths.txt | xargs git diff --name-only "$tag" HEAD -- | wc -l)
+              if [ "$changed" != 0 ]; then
+                echo "The CLI changed since $tag ($changed files) under that released version: the bump job opens its release"
+                echo "unshipped=true" >> "$GITHUB_OUTPUT"
+              fi
+            fi
           else
             echo "Releasing $tag"
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
+
+  # A CLI change on main under a released version (the version job's `unshipped`): one pull request that bumps the
+  # version to the next patch (scripts/release/bump.sh), with auto-merge on, so its CI, review and merge release it.
+  # Repeated runs update the same branch and pull request. Then the job fails, so the run says what happened. It takes
+  # the Renovate app's token: a pull request opened with GITHUB_TOKEN would start no CI and never merge.
+  bump:
+    needs: version
+    if: needs.version.outputs.unshipped == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: App token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          owner: DocSpring
+          repositories: visualci
+          permission-contents: write
+          permission-pull-requests: write
+      # main's tip, not the commit CI ran on: a bump there may have landed since
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          released=${TAG#v}
+          current=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$current" != "$released" ]; then
+            echo "main's version is $current already, not the released $released: its own release ships the change."
+            exit 0
+          fi
+          next="${released%.*}.$(( ${released##*.} + 1 ))"
+          branch="cli-bump/v$next"
+          scripts/release/bump.sh "$next"
+          git config user.name "visualci release"
+          git config user.email "release@visualci.invalid"
+          git switch -c "$branch"
+          git commit -q -am "CLI $next: release the CLI changes that reached main after $TAG was released"
+          git push -f "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" "$branch"
+          pr=$(gh pr list -R "$REPO" --head "$branch" --state open --json number --jq '.[0].number')
+          if [ -z "$pr" ]; then
+            body="The CLI changed on main after $TAG was released, under that same version, so the change hasn't shipped. This bumps the workspace version and the action's and orb's defaults to $next (scripts/release/bump.sh); once it merges, the release workflow publishes $next. Opened by release.yml's bump job."
+            gh pr create -R "$REPO" --base main --head "$branch" --title "CLI $next: release the CLI changes after $TAG" --body "$body"
+            pr=$(gh pr list -R "$REPO" --head "$branch" --state open --json number --jq '.[0].number')
+          fi
+          gh pr merge "$pr" -R "$REPO" --auto
+          echo "::error::The CLI changed on main after $TAG was released, under that version. Pull request #$pr bumps it to $next, with auto-merge on."
+          exit 1
 
   build:
     needs: version
