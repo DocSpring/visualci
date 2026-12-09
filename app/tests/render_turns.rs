@@ -78,12 +78,12 @@ async fn organizations_take_turns_however_many_projects_they_have(app: Applicati
         orgs.push(fixtures::project(&fixtures::organization(name).await?, "docs").await?);
     }
     let mut queued = Vec::new();
-    for (i, p) in orgs.iter().enumerate() {
+    for p in &orgs {
         queued.push(queue(p.id, build(p.id).await?, 20).await?);
     }
     let a_org = app::models::Project::find_or_fail(orgs[0].id).await?.organization_id;
     let mut a_more = Vec::new();
-    for (i, slug) in ["web", "api"].iter().enumerate() {
+    for slug in ["web", "api"] {
         let org = app::models::Organization::find_or_fail(a_org).await?;
         let p = fixtures::project(&org, slug).await?;
         a_more.push(queue(p.id, build(p.id).await?, 20).await?);
