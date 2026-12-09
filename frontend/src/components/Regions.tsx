@@ -58,6 +58,16 @@ function shownRegions(page: PageRow): Region[] {
   return [{ x: 0, y: shared, width: d.width, height: Math.max(base[1], head[1]) - shared }, ...inside]
 }
 
+/** A box in an image's pixels, placed over that image as percentages of its `size`. */
+export function placed(r: Region, [width, height]: Size) {
+  return {
+    left: `${(r.x / width) * 100}%`,
+    top: `${(r.y / height) * 100}%`,
+    width: `${(r.width / width) * 100}%`,
+    height: `${(r.height / height) * 100}%`,
+  }
+}
+
 export function Regions({ page, style, size }: { page: PageRow; style: Highlight; size?: Size }) {
   const maskId = `dim${useId().replace(/[^A-Za-z0-9_-]/g, '')}`
   const d = page.diff
@@ -95,12 +105,7 @@ export function Regions({ page, style, size }: { page: PageRow; style: Highlight
         <span
           key={i}
           className="region"
-          style={{
-            left: `${(r.x / width) * 100}%`,
-            top: `${(r.y / height) * 100}%`,
-            width: `${(r.width / width) * 100}%`,
-            height: `${(r.height / height) * 100}%`,
-          }}
+          style={placed(r, [width, height])}
         />
       ))}
     </span>

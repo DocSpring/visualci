@@ -3,7 +3,7 @@
 // it stands for.
 import { createContext, useContext } from 'react'
 import type { DerivedRect } from '../api/types'
-import type { Highlight } from './Regions'
+import { placed, type Highlight } from './Regions'
 
 /** The snapshot's rectangles and when they show: `always` on an added picture or one whose rectangles moved, `boxes`
  * on a changed one, with the Boxes highlight. */
@@ -24,20 +24,10 @@ export function SourceRects({ size, highlight }: { size?: [number, number]; high
   const shown = useContext(SourceRectsContext)
   if (!shown || !size || !size[0] || !size[1]) return null
   if (shown.when === 'boxes' && highlight !== 'boxes') return null
-  const [width, height] = size
   return (
     <span className="source-rects">
       {shown.rects.map((r, i) => (
-        <span
-          key={i}
-          className="source-rect"
-          style={{
-            left: `${(r.x / width) * 100}%`,
-            top: `${(r.y / height) * 100}%`,
-            width: `${(r.width / width) * 100}%`,
-            height: `${(r.height / height) * 100}%`,
-          }}
-        >
+        <span key={i} className="source-rect" style={placed(r, size)}>
           <span className="source-rect-name">{r.source}</span>
         </span>
       ))}
