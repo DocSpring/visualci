@@ -78,7 +78,7 @@ mod tests {
                 text.lines().find(|l| l.starts_with(&format!("visualci_render_claim_seconds_bucket{{le=\"{le}\"}}")));
             line.and_then(|l| l.rsplit(' ').next()).and_then(|n| n.parse().ok()).unwrap()
         };
-        assert!(at("0.005") >= 1 && at("0.5") >= at("0.005") + 1 && at("+Inf") >= at("5") + 1, "{text}");
+        assert!(at("0.005") >= 1 && at("0.5") > at("0.005") && at("+Inf") > at("5"), "{text}");
         assert!(text.contains("visualci_render_claims_total{organization=\"7\"}"), "{text}");
         assert!(text.contains("# TYPE visualci_render_claim_seconds histogram"), "{text}");
     }
