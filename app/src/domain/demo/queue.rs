@@ -1,8 +1,8 @@
 //! The screenshots' merge queue builds: one whose pull request's approval didn't carry, and a group that settles by
 //! composition.
 
-use super::content::{Screen, help_text, screen, web_items};
-use super::{At, Item, Seeder, WEB_C1, WEB_C2, error};
+use super::content::{Screen, WEB_C1, WEB_C2, help_text, screen, web_items};
+use super::{At, Item, Seeder, error};
 use crate::models::Project;
 
 impl Seeder<'_> {

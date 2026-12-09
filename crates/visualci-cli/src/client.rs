@@ -1047,10 +1047,16 @@ pub fn git_context(environment: Option<&str>) -> serde_json::Value {
         json!({ "user": env("USER").or_else(|| env("USERNAME")), "machine": machine, "dirty": dirty })
     };
     let parents = crate::ancestors::of_build(&commit, git);
-    json!({
+    let mut context = json!({
         "commit": commit, "branch": branch, "pr_number": pr_number, "base_branch": base_branch, "parent_commits": parents,
         "environment": environment, "environment_info": environment_info,
-    })
+    });
+    // A shallow clone's history stops at its edge: the server then can't tell a rebase from a build past it. Sent only
+    // when true, so a server from before the field still takes a full clone's build.
+    if crate::ancestors::shallow(git) {
+        context["shallow"] = json!(true);
+    }
+    context
 }
 
 /// Files to send, as (snapshot name, path), and files left out, as (path, why).

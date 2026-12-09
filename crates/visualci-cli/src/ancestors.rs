@@ -41,6 +41,13 @@ pub fn of_build(commit: &str, git: impl Fn(&[&str]) -> Option<String>) -> Vec<St
     found
 }
 
+/// Whether the checkout is a shallow clone (`actions/checkout`'s default depth, GitLab's `GIT_DEPTH`): its history stops
+/// at the clone's edge, so a commit missing from what [`of_build`] finds may only be past it, and the server must not
+/// read the history as complete.
+pub fn shallow(git: impl Fn(&[&str]) -> Option<String>) -> bool {
+    git(&["rev-parse", "--is-shallow-repository"]).as_deref() == Some("true")
+}
+
 /// The newest 400 commits of a commit's history with their parents (`git rev-list --parents`): enough for the nearest
 /// 100 on most histories.
 fn history(commit: &str, git: &impl Fn(&[&str]) -> Option<String>) -> Option<String> {
@@ -120,6 +127,24 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// A clone with `--depth 1` says it's shallow; the repository it was cloned from doesn't.
+    #[test]
+    fn a_shallow_clone_says_so() {
+        let full = Repo::new("shallow-source");
+        full.commit("one");
+        full.commit("two");
+        assert!(!super::shallow(|a| full.git(a)));
+        let clone = Repo(std::env::temp_dir().join(format!("visualci-shallow-clone-{}", std::process::id())));
+        let source = format!("file://{}", full.0.display());
+        let cloned = std::process::Command::new("git")
+            .args(["clone", "-q", "--depth", "1", &source])
+            .arg(&clone.0)
+            .status()
+            .unwrap();
+        assert!(cloned.success());
+        assert!(super::shallow(|a| clone.git(a)));
     }
 
     /// A pull request's run on GitHub's merge commit, main unchanged since it branched: the head's history, and main's

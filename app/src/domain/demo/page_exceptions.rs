@@ -2,8 +2,9 @@
 
 use laravel::db;
 
+use super::content::WEB_C2;
 use super::content::printed;
-use super::{Item, Seeder, WEB_C2};
+use super::{Item, Seeder};
 use crate::models::Project;
 
 /// One also accepted version and one ignored change on acme/web, from PR #42's changed pages, so the project

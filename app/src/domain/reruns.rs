@@ -360,6 +360,21 @@ pub struct UnreviewedCarry {
     pub unfinished: Option<i32>,
     /// Its visualci.yml differs from the previous build's: `rows` are every snapshot of that build, unchanged ones too.
     pub config_changed: bool,
+    /// The branch's newest completed build, when it isn't in this build's history (a rebase, a force-push or a shallow
+    /// clone), and how many unreviewed changes it has: they aren't carried, but the build waits for a review
+    /// ([`left_out_warning`]) rather than passing.
+    pub left_out: Option<(i32, usize)>,
+}
+
+/// The warning on a build held because the branch's newest build isn't in its history ([`UnreviewedCarry::left_out`]).
+#[must_use]
+pub fn left_out_warning(number: i32, changes: usize) -> String {
+    let changes =
+        if changes == 1 { "1 unreviewed change".to_string() } else { format!("{changes} unreviewed changes") };
+    format!(
+        "Build #{number} isn't in this commit's history (a rebase, or a shallow clone): its {changes} aren't shown here. \
+         Re-run the suite, or approve."
+    )
 }
 
 impl UnreviewedCarry {
@@ -393,22 +408,45 @@ pub async fn unreviewed_carry(
         return Ok(None);
     }
     let unfinished = unfinished_previous(build).await?.map(|p| p.number);
-    let none = |number, config_changed| {
-        Ok(unfinished.map(|_| UnreviewedCarry { number, rows: HashMap::new(), unfinished, config_changed }))
+    let previous = previous_on_branch(build, &["completed"], false).await?;
+    let left_out = match previous::left_out(build, previous.as_ref()).await? {
+        Some(newest) => {
+            let n = unreviewed_rows(&newest, seen, carry, false).await?.len();
+            (n > 0).then_some((newest.number, n))
+        }
+        None => None,
     };
-    let Some(previous) = previous_on_branch(build, &["completed"]).await? else { return none(0, false) };
-    let config_changed = comparing_config(build) != comparing_config(&previous);
+    let (number, rows, config_changed) = match &previous {
+        Some(p) => {
+            let config_changed = comparing_config(build) != comparing_config(p);
+            (p.number, unreviewed_rows(p, seen, carry, config_changed).await?, config_changed)
+        }
+        None => (0, HashMap::new(), false),
+    };
+    let carried = !rows.is_empty() || unfinished.is_some() || left_out.is_some();
+    Ok(carried.then_some(UnreviewedCarry { number, rows, unfinished, config_changed, left_out }))
+}
+
+/// The rows of the branch's previous build `previous` that a subset build carries ([`unreviewed_carry`]): its changes,
+/// additions and removals without an approval (every row not approved when the visualci.yml changed), less what the
+/// build sent or carries as a matched group. None from a build approved as it was, or superseded by an approval.
+async fn unreviewed_rows(
+    previous: &Build,
+    seen: &HashSet<(String, String)>,
+    carry: &Carry,
+    config_changed: bool,
+) -> laravel::Result<HashMap<(String, String), Snapshot>> {
     // Approved as it was (the default branch's first build, or nothing to review): its snapshots carry no review of
     // their own, and none of them is unreviewed.
     if previous.review_state == "auto_approved" && !config_changed {
-        return none(previous.number, false);
+        return Ok(HashMap::new());
     }
     // Superseded by an approval: a later review covered its changes, and the baseline stands.
     let settled = superseder(previous.clone()).await?;
     if settled.id != previous.id && matches!(settled.review_state.as_str(), "approved" | "auto_approved") {
-        return none(previous.number, config_changed);
+        return Ok(HashMap::new());
     }
-    let rows: HashMap<(String, String), Snapshot> = super::snapshots::of_build(previous.id)
+    Ok(super::snapshots::of_build(previous.id)
         .await?
         .into_iter()
         .filter(|s| matches!(s.state.as_str(), "changed" | "added" | "removed" | "unchanged") && !is_config_item(s))
@@ -417,9 +455,7 @@ pub async fn unreviewed_carry(
         .filter(|s| !carry.covers(&s.name))
         .map(|s| ((s.name.clone(), s.platform.clone()), s))
         .filter(|(key, _)| !seen.contains(key))
-        .collect();
-    let carried = !rows.is_empty() || unfinished.is_some();
-    Ok(carried.then_some(UnreviewedCarry { number: previous.number, rows, unfinished, config_changed }))
+        .collect())
 }
 
 /// The carried rows whose previous version was rejected stay rejected while they're still a change.

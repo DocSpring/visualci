@@ -248,6 +248,11 @@ waiting up to 30 minutes for that build to finish comparing. A last build supers
 that review: only an approval lets the skipped build pass. A last build that was sent its snapshots but never
 finalized is finalized by the skipped build (once it's been quiet for 5 minutes), which then stands on its review.
 
+Only a build in the commit's history counts: after a rebase or a force-push, the branch's builds from before it aren't
+followed or carried, since their versions may be the old branch's. If the newest of them still has a change nobody
+approved, the skipped build waits for a review instead, with a warning naming that build: approve it, or run the suite
+again. A shallow clone (`actions/checkout`'s default `fetch-depth: 1`) still follows the branch's last build.
+
 ## Blacksmith, Depot and other runners
 
 Blacksmith, Depot and other GitHub Actions runner providers run the same workflow with a different `runs-on`. Nothing else changes on x86_64 runners. On an arm64 runner, the action installs the arm64 CLI itself; the snippets that download the CLI directly need `visualci-aarch64-unknown-linux-musl.tar.gz` and that file's checksum from the [release](https://github.com/DocSpring/visualci/releases/tag/vx.y.z).

@@ -483,8 +483,9 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     let warnings = boxed(|| warnings_of(cx, &mut bases, unreviewed.as_ref())).await?;
     let base_build_id = bases.anchor.as_ref().map(|a| a.id);
     let has_base = !bases.base_snapshots.is_empty();
-    // It carried a change from the branch's previous build, which never finished: it waits for a review.
-    let hold = unreviewed.as_ref().is_some_and(|u| u.unfinished.is_some()) || bases.merge.hold;
+    // It carried a change from the branch's previous build, which never finished, or that build isn't in its history:
+    // it waits for a review.
+    let hold = unreviewed.as_ref().is_some_and(|u| u.unfinished.is_some() || u.left_out.is_some()) || bases.merge.hold;
     let concluded = boxed(|| settle(build.id, &project.default_branch, base_build_id, has_base, hold, warnings)).await;
     super::unstable::mark_reruns(&build).await;
     // Where a slow run's time went: uploads and fingerprints, comparing, and the rest up to the conclusion.
@@ -881,6 +882,9 @@ async fn warnings_of(
     }
     if let Some(number) = unreviewed.and_then(|u| u.unfinished) {
         warnings.push(super::reruns::unfinished_previous_warning(number));
+    }
+    if let Some((number, changes)) = unreviewed.and_then(|u| u.left_out) {
+        warnings.push(super::reruns::left_out_warning(number, changes));
     }
     let rows = super::snapshots::of_build(id).await?;
     // What the merged pull requests brought that comes out as a change here, by the build it came from.

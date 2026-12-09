@@ -41,6 +41,9 @@ pub struct CreateParams {
     /// Ancestor commits, nearest first, for finding the baseline.
     #[serde(default)]
     pub parent_commits: Vec<String>,
+    /// The checkout was shallow: `parent_commits` stop where the clone does (`builds.history_shallow`).
+    #[serde(default)]
+    pub shallow: bool,
     #[serde(default = "default_mode")]
     pub mode: String,
     #[serde(default = "default_name")]
@@ -283,6 +286,12 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
     };
     if !new {
         return Ok(build);
+    }
+    if params.shallow {
+        let id = build.id;
+        if let Err(e) = db::query!("UPDATE builds SET history_shallow = true WHERE id = {id}").update().await {
+            return server(e);
+        }
     }
     // Warnings the CLI prints when the build is created: a ci_mode the file can't loosen, a build from another
     // repository than the project's.

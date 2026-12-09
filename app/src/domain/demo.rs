@@ -12,6 +12,7 @@ use laravel::model::create;
 
 mod content;
 mod derived;
+mod left_out;
 mod newcomer;
 mod page_exceptions;
 mod queue;
@@ -172,6 +173,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     Box::pin(seeder.queued_composed(&web, ada.id)).await?;
     Box::pin(seeder.ignored_in_a_build(&web)).await?;
     Box::pin(seeder.already_on_main(&web, ada.id)).await?;
+    Box::pin(seeder.rebased_after_a_change(&web)).await?;
     let c1 = "e5f60718293a4b5c6d7e8f9012345678901a2b3c";
     Box::pin(seeder.build(
         &invoices,
@@ -311,10 +313,6 @@ async fn fix_ids_and_times() -> laravel::Result<()> {
     Ok(())
 }
 
-/// The web app's first two commits on main.
-const WEB_C1: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
-const WEB_C2: &str = "b2c3d4e5f60718293a4b5c6d7e8f901234567890";
-
 struct Seeder<'a> {
     store: &'a BlobStore,
     renderer_version: &'a str,
@@ -368,7 +366,7 @@ impl Seeder<'_> {
     /// `reviewer` approves.
     async fn web_builds(&self, web: &Project, reviewer: i64) -> laravel::Result<()> {
         let base = web_items;
-        let (c1, c2) = (WEB_C1, WEB_C2);
+        let (c1, c2) = (content::WEB_C1, content::WEB_C2);
         self.build(web, c1, "main", None, &[], base()).await?;
         self.build(web, c2, "main", None, &[c1], base()).await?;
 
@@ -444,6 +442,7 @@ impl Seeder<'_> {
             pr_number,
             base_branch: None,
             parent_commits: parents.iter().map(ToString::to_string).collect(),
+            shallow: false,
             mode: "ci".to_string(),
             name: "default".to_string(),
             shard_total: 1,
