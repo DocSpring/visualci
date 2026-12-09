@@ -166,6 +166,7 @@ pub async fn status() -> axum::response::Response {
 }
 
 async fn numbers() -> laravel::Result<Json<Value>> {
+    let purge_after = crate::domain::project_deletion::PURGE_AFTER_DAYS;
     let row = db::query!(
         "SELECT \
            (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS renders_queued, \
@@ -208,7 +209,9 @@ async fn numbers() -> laravel::Result<Json<Value>> {
              WHERE queue = 'bundles' AND ((reserved_at IS NULL AND available_at <= now()) \
                OR reserved_at <= now() - interval '60 seconds')), 0)::BIGINT AS oldest_bundle_unpack_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(deleted_at)) FROM projects \
-             WHERE deleted_at IS NOT NULL), 0)::BIGINT AS oldest_deleted_project_unpurged_seconds"
+             WHERE deleted_at IS NOT NULL), 0)::BIGINT AS oldest_deleted_project_unpurged_seconds, \
+           COALESCE((SELECT GREATEST(EXTRACT(EPOCH FROM now() - MIN(deleted_at) - make_interval(days => {purge_after})), 0) \
+             FROM projects WHERE deleted_at IS NOT NULL), 0)::BIGINT AS deleted_project_purge_overdue_seconds"
     )
     .select_one()
     .await?
@@ -267,9 +270,13 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // bundle every 10 minutes and would hide a dead worker (each redispatch is one more job on the same queue). A
         // job whose worker died mid-run counts from when its 60-second lease lapsed, as the queue then hands it out.
         "oldest_bundle_unpack_seconds": get("oldest_bundle_unpack_seconds")?,
-        // How long ago the oldest project still not purged was deleted: purged at 7 days by its queued job, or by the
-        // daily sweep behind it, so past 8 days (691,200) both have stopped and its data outlives the promise.
+        // How long ago the oldest project still not purged was deleted. It waits 7 days on purpose (staff may restore
+        // it until then), so this alone isn't a fault: kept for Gatus until it reads the overdue number below.
         "oldest_deleted_project_unpurged_seconds": get("oldest_deleted_project_unpurged_seconds")?,
+        // How far past its 7-day restore window the oldest deleted project still not purged is: 0 while every one is
+        // inside it. Its queued job purges it at 7 days and the daily sweep behind it within a day, so past a day
+        // (86,400) both have stopped and its data outlives the promise.
+        "deleted_project_purge_overdue_seconds": get("deleted_project_purge_overdue_seconds")?,
     })))
 }
 

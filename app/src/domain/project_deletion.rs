@@ -13,7 +13,8 @@
 //!   its builds, snapshots, pages, baselines, variants, tokens and threads with it, then the renders and diffs only it
 //!   used, its bulk downloads' archives, and the blobs nothing else names (blobs are shared by hash across every
 //!   project, so a blob another project uses stays). Page texts nothing names go with the next `retention:prune`.
-//!   `/status` reports `oldest_deleted_project_unpurged_seconds`: past 8 days, the job and the sweep have both stopped.
+//!   `/status` reports `deleted_project_purge_overdue_seconds`, how far past the 7 days the oldest one is: past a day,
+//!   the job and the sweep have both stopped.
 //! - Credits it used stay counted: `credit_transactions` rows keep their organization and lose only the project.
 
 use laravel::db;

@@ -169,10 +169,12 @@ async fn a_deleted_project_is_hidden_everywhere_and_its_token_and_uploads_are_re
     named.assert_status(404);
     assert_eq!(Build::query().filter(Build::project_id.eq(w.project.id)).count().await?, 1, "no new build");
 
-    // The purge hasn't run: its rows stay for a restore, and /status says how long it has waited.
+    // The purge hasn't run: its rows stay for a restore, and /status says how long it has waited, which isn't overdue
+    // inside the 7 days (9 Dec 2026: 4.9 days read as a stuck purge).
     let status = app.get("/status").await;
     status.assert_ok();
     assert!(status.json()["oldest_deleted_project_unpurged_seconds"].as_i64().is_some(), "{}", status.text());
+    assert_eq!(status.json()["deleted_project_purge_overdue_seconds"], 0, "{}", status.text());
     Ok(())
 }
 
@@ -254,6 +256,9 @@ async fn the_purge_removes_its_rows_and_objects_keeps_shared_blobs_and_usage(app
     assert!(store.exists(&own_sha).await?);
 
     past_the_window(w.project.id).await?;
+    // A day past its window and not purged: overdue by that day.
+    let overdue = app.get("/status").await.json()["deleted_project_purge_overdue_seconds"].as_i64().unwrap_or(-1);
+    assert!((86_390..86_500).contains(&overdue), "a day past the 7 days: {overdue}");
     let swept = project_deletion::sweep(Some(&store)).await?;
     assert_eq!(swept, 1);
     assert!(Project::find(w.project.id).await?.is_none(), "the row is gone");
@@ -274,6 +279,7 @@ async fn the_purge_removes_its_rows_and_objects_keeps_shared_blobs_and_usage(app
     assert_eq!(credits::used_this_month(w.org.id).await?, used, "the purge doesn't take back credits used");
     let status = app.get("/status").await.json().clone();
     assert_eq!(status["oldest_deleted_project_unpurged_seconds"], 0, "{status}");
+    assert_eq!(status["deleted_project_purge_overdue_seconds"], 0, "{status}");
     Ok(())
 }
 
