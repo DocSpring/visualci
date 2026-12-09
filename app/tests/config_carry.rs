@@ -54,6 +54,9 @@ async fn a_branchs_approved_visualci_yml_carries_to_its_next_build_with_the_same
     // Loosened settings on the branch: reviewed once
     let one = run_on(&app, &token, feature, "f1", rule("a*"), &[("a.png", RED)]).await;
     assert_eq!(config_item(&one).await?, None, "the loosened settings wait for review");
+    // An agent scanning list_builds reads why it waits, not "unchanged" (docspring/fleetlayer #2212, 9 Dec 2026).
+    let listed = crate::renderer::mcp(&app, &token, "list_builds", json!({ "branch": "feature" })).await;
+    assert_eq!(listed["builds"][0]["changes"], "visualci.yml changed", "{listed}");
     approve_config(&one).await?;
 
     // Rebuilt (a rebase, a re-run) with the same file: the approval carries

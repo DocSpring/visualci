@@ -561,7 +561,12 @@ impl VisualCi {
             (stats.failed, "failed"),
             (stats.pending, "pending"),
         ];
-        let parts: Vec<String> = counts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+        let mut parts: Vec<String> =
+            counts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+        // A build that waits only on its settings says so, never "unchanged" (docspring/fleetlayer #2212, 9 Dec 2026).
+        if stats.config > 0 {
+            parts.push("visualci.yml changed".to_string());
+        }
         // "unchanged" only for a build that finished comparing: one still receiving (or failed) compared nothing yet.
         let changes = match (parts.is_empty(), b.state.as_str()) {
             (false, _) => parts.join(", "),
