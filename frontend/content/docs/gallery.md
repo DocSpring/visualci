@@ -110,7 +110,7 @@ Once the project [reports versions](/docs/gallery/versions/), the manifest also 
 
 The manifest changes only when an image does, so a site can build its own gallery from it. Light and dark, or phone and desktop, are separate screenshots with their own URLs; pairing them is up to your page.
 
-Every gallery URL works from any site (`Access-Control-Allow-Origin: *`), including one that turns on cross-origin isolation (`Cross-Origin-Resource-Policy: cross-origin`). They take no query parameters: anything else is a 404.
+Every gallery URL works from any site (`Access-Control-Allow-Origin: *`), including one that turns on cross-origin isolation (`Cross-Origin-Resource-Policy: cross-origin`). A URL with a query string (`?v=2`, a tracking parameter) redirects to the same URL without it; any other URL is a 404.
 
 ## Caching and cost
 

@@ -6,8 +6,9 @@
 //! Cloudflare caches both for a day (`s-maxage`) and VisualCI purges a URL when an approval changes it
 //! (`jobs::purge_gallery`), so the origin sees only misses. Each image the origin serves costs its organization one
 //! credit, added to the project's row for the day and recorded even when it's out of credits: a customer's page must
-//! keep working. Nothing else is served: no query parameters, no other variants, and a per-address rate limit, so the
-//! URLs can't be used to bill a customer for junk or as free image hosting. Every answer may be read from any origin.
+//! keep working. Nothing else is served: no other variants, a URL with a query string is redirected to the same URL
+//! without it (a cache-buster or a tracking parameter works, and computes and costs nothing), and a per-address rate
+//! limit, so the URLs can't be used to bill a customer for junk or as free image hosting. Every answer may be read from any origin.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -73,9 +74,6 @@ fn server(e: &laravel::Error) -> Response {
 }
 
 fn guard(request: &Request) -> Option<Response> {
-    if request.uri().query().is_some() {
-        return Some(status(StatusCode::NOT_FOUND, "not found"));
-    }
     // The caller: the request's address resolved through the trusted proxies (`VISUALCI_TRUSTED_PROXIES`). Behind Cloudflare's
     // tunnel and Envoy, that's the client Cloudflare names (no hop comes from Cloudflare's own ranges), and a client
     // can't choose it by sending headers of its own.
@@ -83,6 +81,15 @@ fn guard(request: &Request) -> Option<Response> {
         let mut r = status(StatusCode::TOO_MANY_REQUESTS, "slow down");
         r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
         return Some(r);
+    }
+    // `?v=2`, `?utm_source=…`: the same URL without its query, cached like a gallery answer, so each query string
+    // costs the origin one redirect a day and never a computation or a credit
+    if request.uri().query().is_some() {
+        let mut r = StatusCode::MOVED_PERMANENTLY.into_response();
+        let h = r.headers_mut();
+        h.insert(header::LOCATION, HeaderValue::from_str(request.uri().path()).ok()?);
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
+        return Some(public(r));
     }
     None
 }
