@@ -8,7 +8,9 @@
 # From a worktree on your own machine: builds the app and CLI with scripts/on-dev, builds the frontend here, copies it
 # to the on-dev checkout, then runs the rest there. Prints the sign-in link, http://docspring-dev.hs:<port>/preview.html?to=…,
 # which signs in as ada and opens the page the setup chose. Run it again to start over (the database and bucket are
-# made anew); stop it with `scripts/agents/preview.sh <name> stop`.
+# made anew); stop it with `scripts/agents/preview.sh <name> stop`. Before the link it prints four screenshots of the page
+# it opens (390 and 1440 wide, light and dark, in $TMPDIR/visualci-preview-<name>/): read them before you hand the link
+# to anyone, and look again after each change.
 #
 # It comes back by itself after docspring-dev restarts or its OOM killer strikes (6 Dec 2026): the app, the worker and
 # nginx are containers that Docker restarts when they exit (`--restart unless-stopped`); their healthchecks only report
@@ -44,7 +46,22 @@ if [ "${PREVIEW_ON_DEV:-}" != 1 ]; then
   rsync -a --delete "$root/frontend/dist/" "$host:$checkout/frontend/dist/"
   rsync -a "$root/scripts/agents/" "$host:$checkout/scripts/agents/"
   # The link at the end is what says it worked; a failure there is this script's.
-  exec ssh "$host" "cd $checkout && PREVIEW_ON_DEV=1 bash scripts/agents/preview.sh $name $port $setup"
+  out=$(ssh "$host" "cd $checkout && PREVIEW_ON_DEV=1 bash scripts/agents/preview.sh $name $port $setup")
+  printf '%s\n' "$out" | sed '$d'
+  link=$(printf '%s\n' "$out" | tail -1)
+  # Look before anyone else does: the page the link opens, at both widths in both themes (preview-shots.mjs). Read
+  # every one; the link comes last.
+  shots=${TMPDIR:-/tmp}/visualci-preview-$name
+  rm -rf "$shots"
+  (cd "$root/scripts/screenshots" && [ -d node_modules ] || pnpm install --frozen-lockfile >/dev/null 2>&1) || true
+  if (cd "$root/scripts/screenshots" && node preview-shots.mjs "$link" "$shots" >/dev/null); then
+    echo "Look at these before you hand over the link:"
+    ls "$shots"/*.png
+  else
+    echo "preview.sh: the preview's screenshots failed (above): open the link yourself and look first" >&2
+  fi
+  echo "$link"
+  exit 0
 fi
 
 # On docspring-dev, in the on-dev checkout.
