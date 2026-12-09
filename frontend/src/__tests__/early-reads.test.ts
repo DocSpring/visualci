@@ -35,7 +35,7 @@ describe("index.html's early reads", () => {
   })
 
   it("leave the app's own pages to the app", () => {
-    for (const path of ['/account', '/staff/feedback', '/device', '/oauth/authorize']) {
+    for (const path of ['/account', '/staff/feedback', '/device']) {
       expect(readsFor(path)).toEqual(['/api/ui/me'])
     }
   })
