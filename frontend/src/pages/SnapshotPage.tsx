@@ -491,7 +491,7 @@ export function SnapshotPage() {
                   onClick={() => goTo(i)}
                 >
                   <span className="mono">{pageLabel(p)}</span>
-                  <span className="rail-op">{opLabel(p)}</span>
+                  {comparing && <span className="rail-op">{opLabel(p)}</span>}
                 </button>
               </li>
             ))}
