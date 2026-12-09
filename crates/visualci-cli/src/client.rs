@@ -494,12 +494,13 @@ impl Client {
                     .with_context(|| format!("uploading {count} files as a bundle"))?;
                 continue;
             }
+            let next = std::sync::atomic::AtomicUsize::new(0);
             timed(
                 || format!("uploaded {count} files, {} KB", upload_bytes / 1024),
                 || {
                     std::thread::scope(|scope| -> Result<()> {
                         // Each thread takes the next file when it's done with one, so a large PDF holds up no others.
-                        let (next, uploads) = (&std::sync::atomic::AtomicUsize::new(0), &uploads);
+                        let (next, uploads) = (&next, &uploads);
                         let handles: Vec<_> = (0..UPLOADS.min(uploads.len()))
                             .map(|_| {
                                 scope.spawn(move || -> Result<()> {
