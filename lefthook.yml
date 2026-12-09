@@ -47,6 +47,10 @@ pre-commit:
       run: scripts/ci/check_file_length.py {staged_files}
     suppressions:
       run: scripts/ci/check_suppressions.py
+    # The Markdown agents read as it is (frontend/public/*.md) stays wrapped at 120.
+    md-width:
+      glob: "frontend/public/*.md"
+      run: scripts/ci/check_md_width.py {staged_files}
     # Squawk on staged migrations' SQL (.squawk.toml).
     squawk:
       glob: "app/database/migrations/*.rs"

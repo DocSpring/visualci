@@ -48,5 +48,6 @@ scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs o
 scripts/agents/previews/config-only.sh shellcheck disable=SC2154 -- url and project_token are set by preview.sh, which sources this setup script
 scripts/ci/test_migration_safety.py noqa: E402 -- the import has to follow the sys.path change that finds the module
 scripts/ci/test_pdf_allowlist.py noqa: E402 -- the import has to follow the sys.path change that finds the module
+scripts/ci/test_check_md_width.py noqa: E402 -- the import has to follow the sys.path change that finds the module
 scripts/agents/previews/pdf-text-masks.sh shellcheck disable=SC2154 -- a setup script preview.sh sources: url, project_token and VISUALCI_RENDERER_VERSION are preview.sh's
 crates/visualci-core/src/derived.rs #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss) -- a browser box's fractional pixels, rounded to whole ones after checking each is between 0 and MAX_MASK_PIXELS
