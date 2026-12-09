@@ -493,10 +493,34 @@ async fn mcp(app: &Application, token: &str, tool: &str, args: Value) -> Value {
 /// A stored visualci.yml that no longer validates is never dropped quietly: processing fails the build with the field
 /// and the problem, early comparisons and uploads refuse with the same message, every view of the build shows it, and
 /// a build compared before its file stopped validating says so in its warnings.
-#[laravel::test]
-async fn a_stored_config_that_no_longer_validates_fails_the_build_and_names_the_field(
-    app: Application,
-) -> laravel::Result<()> {
+///
+/// It runs on a thread with 1.75 MiB of stack, a quarter MiB less than tests get: it's the deepest test here (an early
+/// comparison under the build's lock, processing, the check and the MCP), and in a debug build every async layer's
+/// poll frame is tens of KB. It overflowed the default 2 MiB once Project gained two fields (8 Dec 2026), which killed
+/// the whole test binary. On this smaller stack it overflows first, by name, while the others still have room: box
+/// the future that grew (`cargo rustc -- -Zemit-stack-sizes` with RUSTC_BOOTSTRAP=1, then `llvm-readobj
+/// --stack-sizes`, lists every function's frame), as processing::lock::exclusive_with boxes the work it holds.
+#[test]
+fn a_stored_config_that_no_longer_validates_fails_the_build_and_names_the_field() {
+    const NAME: &str = "a_stored_config_that_no_longer_validates_fails_the_build_and_names_the_field";
+    std::thread::Builder::new()
+        .name(format!("processing::{NAME} (on 1.75 MiB of stack: a frame on its path grew, see its doc comment)"))
+        .stack_size(1792 * 1024)
+        .spawn(|| {
+            // What #[laravel::test] does, on this thread
+            laravel::testing::__run(async {
+                let app = app::testing::create();
+                laravel::testing::__seed_test(&app, &format!("{}::{NAME}", module_path!()));
+                app.scope(async || stored_config_fails_the_build(app.clone()).await).await
+            })
+        })
+        .expect("the test's thread starts")
+        .join()
+        .expect("the test's thread finishes")
+        .expect("the test passes");
+}
+
+async fn stored_config_fails_the_build(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;
     let token = project_token().await?;
     let auth = format!("Bearer {token}");
