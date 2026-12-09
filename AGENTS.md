@@ -165,6 +165,11 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   a component or change a rule. Nathan's own words about a screen stand over it: point out the conflict.
 - Any UI design (the landing page, the review UI, emails): load the `hallmark` skill and the frontend design skills
   before writing markup or CSS.
+- **Look before you hand anything over.** Before you give anyone a preview link or screenshots (in a message, a PR or a
+  page), read every shot yourself at full size. scripts/agents/preview.sh shoots the page its link opens, and a
+  `shoot <path>` line in the setup script adds each other page the change touches. Say in your message which pages and
+  widths you looked at. (Nathan, 7 Dec 2026: "can't you visually see it", after a second wrong try at a change nobody
+  had looked at.)
 - **No native `<select>`** anywhere in `frontend/` (Nathan, 8 Dec 2026): use `Select`
   (`frontend/src/components/Select.tsx`, on Radix Select), which is as tall as the inputs and buttons beside it and
   draws its own chevron and list. oxlint's `react/forbid-elements` (`.oxlintrc.json`) fails a bare one.
