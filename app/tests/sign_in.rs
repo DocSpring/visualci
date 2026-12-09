@@ -200,8 +200,7 @@ async fn an_unconfirmed_gitlab_address_matches_no_account(app: Application) -> l
 /// Dec 2026: the return address it sent was dropped, and linking ended on the app's front page).
 #[laravel::test]
 async fn linking_gitlab_adds_it_to_the_account_and_comes_back_to_the_page(app: Application) -> laravel::Result<()> {
-    let _github = github();
-    let _gitlab = client::fake().with("gitlab.com/api/v4/projects*", json!([]));
+    let _forges = github().with("gitlab.com/api/v4/projects*", json!([]));
     let _social = social::fake().with(Provider::GITHUB, ada()).with(
         "gitlab",
         social::User::fake("gl-10").name("Ada").raw(json!({
