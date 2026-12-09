@@ -3,6 +3,8 @@
 #
 # Formatters fix what they find and stage the result (stage_fixed). CI has no format gate: formatting is never a
 # reason for a red build (Nathan, 5 Dec 2026, sc-9611).
+# Commands that need a tool mise.toml pins run through scripts/ci/with_tools.sh, which puts mise's tools on PATH: a
+# plain `git commit` works in any shell, so nobody needs --no-verify (which skips the secret scan too).
 pre-commit:
   # One at a time: the formatters rewrite staged files in place (and stage them), and a checker reading a file
   # mid-rewrite would check a truncated copy. The whole hook takes a few seconds.
@@ -12,31 +14,33 @@ pre-commit:
     # a half-written unstaged module would be rewritten or would refuse the commit. `cat >` keeps the file's mode.
     rustfmt:
       glob: "*.rs"
-      run: for f in {staged_files}; do rustfmt --emit stdout <"$f" >"$f.fmt" && cat "$f.fmt" >"$f"; s=$?; rm -f "$f.fmt"; [ $s = 0 ] || exit 1; done
+      # A machine without Rust (the small agent VMs build on docspring-dev) skips it, saying so: format there with
+      # `scripts/on-dev fix` and copy the files back.
+      run: if ! command -v rustfmt >/dev/null; then echo "rustfmt isn't installed here, so the .rs files weren't formatted (scripts/on-dev fix formats them)"; exit 0; fi; for f in {staged_files}; do rustfmt --emit stdout <"$f" >"$f.fmt" && cat "$f.fmt" >"$f"; s=$?; rm -f "$f.fmt"; [ $s = 0 ] || exit 1; done
       stage_fixed: true
     # The gallery's JS, TS, CSS and JSON (clients/gallery/.oxfmtrc.json; it leaves out contract/, whose golden files
     # are byte for byte, and the HTML and YAML templates).
     oxfmt-gallery:
       glob: "clients/gallery/**/*.{ts,tsx,js,mjs,cjs,css,json,vue}"
-      run: oxfmt -c clients/gallery/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}
+      run: scripts/ci/with_tools.sh oxfmt -c clients/gallery/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
     # plugin/skills/ and the plugin files, generated from the docs pages: when a staged file is one the generator reads or
     # writes, they're generated from the index and staged (scripts/ci/plugin_skills.sh, which picks the files itself:
     # a glob here missed top-level pages and dotfiles). CI checks them too (`skills.mjs --check`).
     plugin-skills:
-      run: scripts/ci/plugin_skills.sh
+      run: scripts/ci/with_tools.sh scripts/ci/plugin_skills.sh
     # Spelling: checks only, never rewrites. A fix at commit time changed what was committed from what was tested
     # (#338: a test's misspelled-on-purpose key became a real one, and CI failed on code that passed locally). It fails
     # naming each typo and its line: fix it (`mise run fix-typos` writes typos' own fixes), or keep it on purpose as
     # AGENTS.md says. --force-exclude: typos checks every file it's given by name, images included, unless excluded.
     typos:
-      run: typos --force-exclude {staged_files}
+      run: scripts/ci/with_tools.sh typos --force-exclude {staged_files}
     oxlint:
       glob: "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,astro,vue,svelte}"
-      run: oxlint --deny-warnings {staged_files}
+      run: scripts/ci/with_tools.sh oxlint --deny-warnings {staged_files}
     shellcheck:
       glob: "{*.sh,scripts/*,scripts/**/*,**/bin/*}"
-      run: scripts/ci/shellcheck.sh {staged_files}
+      run: scripts/ci/with_tools.sh scripts/ci/shellcheck.sh {staged_files}
     # Source files stay under 500 lines (1,000 for tests and migrations; scripts/ci/file_lengths.txt caps the older long
     # ones), and every lint suppression is listed with its reason (scripts/ci/suppressions.txt).
     file-length:
@@ -46,18 +50,18 @@ pre-commit:
     # Squawk on staged migrations' SQL (.squawk.toml).
     squawk:
       glob: "app/database/migrations/*.rs"
-      run: scripts/ci/squawk_migrations.sh --files {staged_files}
+      run: scripts/ci/with_tools.sh scripts/ci/squawk_migrations.sh --files {staged_files}
     # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml).
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
-      run: actionlint {staged_files}
+      run: scripts/ci/with_tools.sh actionlint {staged_files}
     zizmor:
       glob: "{.github/workflows/*,.github/actions/**/*,.github/zizmor.yml,clients/github-action/action.yml}"
-      run: zizmor --offline --no-progress .
+      run: scripts/ci/with_tools.sh zizmor --offline --no-progress .
     # The Dockerfiles (.hadolint.yaml).
     hadolint:
       glob: "docker/*Dockerfile"
-      run: hadolint docker/app.Dockerfile docker/renderer.Dockerfile
+      run: scripts/ci/with_tools.sh hadolint docker/app.Dockerfile docker/renderer.Dockerfile
     # PDFs not on .pdf-allowlist (path, SHA-256, provenance): the repository is public, so a PDF is committed only once
     # someone has checked it's synthetic or a free blank template (sc-10019). It checks the whole index, so a PDF
     # under any name is caught.
@@ -65,4 +69,4 @@ pre-commit:
       run: python3 scripts/ci/pdf_allowlist.py
     # Secrets in the staged changes (.betterleaks.toml allows the made-up ones).
     betterleaks:
-      run: betterleaks git --pre-commit --staged --no-banner --config .betterleaks.toml .
+      run: scripts/ci/with_tools.sh betterleaks git --pre-commit --staged --no-banner --config .betterleaks.toml .

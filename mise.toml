@@ -25,19 +25,24 @@ description = "Fix the spelling typos is sure of, in place (the pre-commit hook 
 run = "typos -w"
 
 # CI's checks, run the way CI runs them: each task calls the script its CI job calls, against where the branch left
-# origin/main (`git fetch` first). `mise run ci:quick` runs the four jobs that build no Rust, here, in seconds.
+# origin/main (`git fetch` first). `mise run ci:quick` runs the checks that build no Rust, here, in a minute or two.
 # `mise run ci` adds lint and test, which compile the Rust workspace: those two go to the build machine through
 # scripts/on-dev and hold a build slot while they build (scripts/ci/build_machine.sh), so sessions on a shared box never
 # all compile there at once. On the build host itself, VISUALCI_BUILD_HERE=1 builds where you are. The jobs with
 # services or long builds aren't here: app/'s tests (Postgres and a blob store: `scripts/on-dev run` with
 # VISUALCI_APP_TEST_DATABASE_URL, AGENTS.md), the clients, the site, the images and the visual builds.
 [tasks.ci]
-description = "CI's jobs that need no services: security, migrations, orb, cli-version, lint and test"
-depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:lint", "ci:test"]
+description = "CI's jobs that need no services: security, migrations, orb, cli-version, the frontend, lint and test"
+depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:frontend", "ci:lint", "ci:test"]
 
 [tasks."ci:quick"]
-description = "CI's jobs that build no Rust: security, migrations, orb and cli-version"
-depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version"]
+description = "CI's jobs that build no Rust: security, migrations, orb, cli-version, and the frontend's types and tests"
+depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:frontend"]
+
+[tasks."ci:frontend"]
+description = "The frontend's types (pnpm build's tsc -b) and its tests: a type error fails CI's build, and with it every visual job"
+dir = "frontend"
+run = "pnpm install --frozen-lockfile --silent && pnpm typecheck && pnpm test"
 
 [tasks."ci:security"]
 description = "CI's security job: workflows, spelling, JS/TS, shell, file length, suppressions, Dockerfiles, PDFs, secrets"

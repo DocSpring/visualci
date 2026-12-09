@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -160,3 +161,18 @@ class Rules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Listing(unittest.TestCase):
+    def test_an_uncommitted_file_is_checked_and_an_ignored_one_isnt(self):
+        repo = tempfile.mkdtemp()
+        run = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)
+        run("init", "-q")
+        for name, text in [("committed.md", "a"), (".gitignore", "ignored.md\n"), ("new.md", "b"), ("ignored.md", "c")]:
+            with open(os.path.join(repo, name), "w") as f:
+                f.write(text)
+        run("add", "committed.md", ".gitignore")
+        here = os.getcwd()
+        os.chdir(repo)
+        self.addCleanup(os.chdir, here)
+        self.assertEqual(sorted(check_copy.listed()), [".gitignore", "committed.md", "new.md"])

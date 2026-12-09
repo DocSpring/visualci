@@ -19,7 +19,9 @@
       // Type declarations for the .mjs scripts, which TypeScript reads beside each script.
       "ignore": ["scripts/*.d.mts"],
       // scripts/og.mjs loads its fonts with require.resolve on a computed path, which Knip can't follow.
-      "ignoreDependencies": ["@fontsource/geist"]
+      "ignoreDependencies": ["@fontsource/geist"],
+      // `pnpm lint` runs oxlint, which mise.toml installs (CI's lint job runs the same binary), not npm.
+      "ignoreBinaries": ["oxlint"]
     },
     "scripts/screenshots": {
       // Scripts run by name from elsewhere: scripts/ci/visual.sh (checks, gallery, gallery-touch, gallery-frameworks)
