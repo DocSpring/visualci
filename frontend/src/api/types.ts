@@ -484,6 +484,8 @@ export type DiffResult = {
   masked_pixels: number
   /** Blocks of the new image that match the baseline `dy` px higher (`dy` > 0: moved down), compared where they came from: not in `regions` or the counts. */
   moved?: Moved[]
+  /** Solid areas whose colour changed a little everywhere, each pixel under the threshold: counted as changed. */
+  faint?: Region[]
 }
 
 export type Moved = { x: number; y: number; width: number; height: number; dy: number }

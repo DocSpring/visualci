@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { PageRow, Region } from '../api/types'
 import { MaskedAreas } from './MaskedAreas'
+import { FaintAreas, isFaint } from './FaintAreas'
 import { MovedBlocks } from './MovedBlocks'
 
 /** How changed regions are marked on a page's images: filled boxes, rings around them, everything else dimmed, or
@@ -36,6 +37,7 @@ export function Overlays({ page, style, size, side }: { page: PageRow; style: Hi
     <>
       <MaskedAreas diff={page.diff} />
       <MovedBlocks page={page} size={size} side={side} />
+      <FaintAreas page={page} size={size} />
       <Regions page={page} style={style} size={size} />
     </>
   )
@@ -75,7 +77,8 @@ export function Regions({ page, style, size }: { page: PageRow; style: Highlight
   const d = page.diff
   if (style === 'off' || !d || !d.width || !d.height) return null
   const [width, height]: Size = size && size[0] > 0 && size[1] > 0 ? size : [d.width, d.height]
-  const regions = regionsOn(shownRegions(page), [width, height])
+  // A faint area's boxes are left to its dashed outline: a fill would cover the faint change it marks
+  const regions = regionsOn(shownRegions(page).filter((r) => !isFaint(r, d)), [width, height])
   if (!regions.length) return null
   if (style === 'dim') {
     // A veil over the whole image with a hole for each region, a little larger than the region so its edges show.

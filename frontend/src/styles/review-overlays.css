@@ -5,7 +5,8 @@
    source's name in its top-left corner, so whoever approves the picture sees what each part stands for.
    Moved blocks: matched where they came from, so neither boxed nor counted; a green ring and how far each moved. */
 .source-rects,
-.moved-blocks {
+.moved-blocks,
+.faint-areas {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -43,7 +44,8 @@
 
 /* Inside the block's top-right corner, so it never covers a changed region beside the block (the bottom-right when the
    block starts at the image's top). */
-.moved-block-label {
+.moved-block-label,
+.faint-area-label {
   position: absolute;
   top: 4px;
   right: 4px;
@@ -61,6 +63,20 @@
 .moved-block-at-top .moved-block-label {
   top: auto;
   bottom: 4px;
+}
+
+/* Faint areas (sc-11840): an area that changed a little everywhere, dashed around the boxes of its pixels. */
+.faint-area {
+  position: absolute;
+  outline: 2px dashed var(--color-region);
+  outline-offset: 5px;
+  border-radius: 2px;
+}
+
+.faint-area .faint-area-label {
+  right: auto;
+  left: 4px;
+  background: var(--color-region);
 }
 
 /* Masked areas: left out of the diff by an ignore rule's region or rects, hatched so they read as "not compared". */

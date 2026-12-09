@@ -136,6 +136,7 @@ async fn describe(s: &Snapshot) -> laravel::Result<String> {
     let mut changed_pages = Vec::new();
     let mut regions = 0usize;
     let mut moved = Vec::new();
+    let mut faint = Vec::new();
     let (mut inserted, mut deleted) = (0usize, 0usize);
     for p in &pages {
         match (p.op.as_str(), p.state.as_str()) {
@@ -149,7 +150,10 @@ async fn describe(s: &Snapshot) -> laravel::Result<String> {
                     // Counted as shown, so "(N regions)" agrees with the snapshot page
                     let shown = super::diffs::shown_for(&d, p.base_image.as_deref(), p.head_image.as_deref()).await?;
                     regions += shown.as_ref().map_or(0, |r| r.regions.len());
-                    moved.extend(shown.map(|r| r.moved).unwrap_or_default());
+                    if let Some(r) = shown {
+                        moved.extend(r.moved);
+                        faint.extend(r.faint);
+                    }
                 }
             }
             _ => {}
@@ -184,6 +188,8 @@ async fn describe(s: &Snapshot) -> laravel::Result<String> {
     }
     // Blocks that moved and match where they came from: one short clause, never a crop (sc-9079)
     out.extend(visualci_core::moves::describe(&moved));
+    // A solid area that changed under the threshold at every pixel ("a faint change across 960 × 112 px")
+    out.extend(visualci_core::faint::describe(&faint));
     if inserted > 0 && !recounted {
         out.push(format!("{inserted} {} added", plural(inserted, "page", "pages")));
     }

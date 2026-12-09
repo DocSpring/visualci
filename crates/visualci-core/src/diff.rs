@@ -31,11 +31,11 @@ use serde::{Deserialize, Serialize};
 /// The diff's version, part of the diff cache key: a new one makes cached diffs compute again. 2: a width change has
 /// no regions, and a height change boxes its strip apart from what changed in the rows both images have. 3: blocks that
 /// moved up or down are compared where they came from ([`crate::moves`]).
-pub const ALGORITHM: &str = "vci-diff-3";
+pub const ALGORITHM: &str = "vci-diff-4";
 /// The version hashed into diff fingerprints, kept apart from [`ALGORITHM`] so a change that leaves the changed-tile
 /// map alone doesn't make every ignored change (matched by fingerprint) show again.
 const FINGERPRINT_VERSION: &str = "vci-diff-1";
-const TILE: u32 = 16;
+pub(crate) const TILE: u32 = 16;
 const MAX_REGIONS: usize = 200;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -98,6 +98,10 @@ pub struct DiffResult {
     /// regions and boxes. Empty when nothing moved.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<crate::moves::Moved>,
+    /// Solid areas that changed faintly, each pixel under the threshold ([`crate::faint`]): their pixels count as
+    /// changed, and each box is shown with a note.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faint: Vec<Region>,
 }
 
 impl DiffResult {
@@ -130,8 +134,11 @@ pub fn diff_masked(
     let exact = options.threshold <= 0.0;
     let blocks =
         crate::moves::blocks(&crate::moves::prints_whole(base, exact), &crate::moves::prints_whole(head, exact));
+    let faint =
+        crate::faint::find(&mut Whole(base), &mut Whole(head), options, (&blocks, Some(&mut Whole(base))), masked);
+    let Ok(faint) = faint else { unreachable!("an image in memory has every row") };
     let moved = (&blocks[..], Some(&mut Whole(base)));
-    let result = diff_rows(&mut Whole(base), &mut Whole(head), options, masked, moved, |row| {
+    let result = diff_rows(&mut Whole(base), &mut Whole(head), options, masked, (moved, &faint), |row| {
         overlay.extend_from_slice(row);
         Ok(())
     });
@@ -244,14 +251,32 @@ fn diff_streams<'b>(
         let (base, head) = (whole(base)?, whole(head)?);
         let blocks =
             crate::moves::blocks(&crate::moves::prints_whole(&base, exact), &crate::moves::prints_whole(&head, exact));
+        let faint = |masked: &[Region]| {
+            crate::faint::find(
+                &mut Whole(&base),
+                &mut Whole(&head),
+                options,
+                (&blocks, Some(&mut Whole(&base))),
+                masked,
+            )
+        };
         let pair = (&mut Whole(&base), &mut Whole(&head), Some(&mut Whole(&base)));
-        return overlay_pass(pair, &blocks, options, mask, stored);
+        return overlay_pass(pair, (&blocks, faint), options, mask, stored);
     }
     let prints = |mut rows: Rows<'b>| crate::moves::prints(&mut rows, exact);
     let blocks = crate::moves::blocks(&prints(base)?, &prints(head)?);
     let (mut base, mut head) = (Window::new(reader(base_bytes)?), Window::new(reader(head_bytes)?));
     let mut shifted = if blocks.is_empty() { None } else { Some(Window::new(reader(base_bytes)?)) };
-    overlay_pass((&mut base, &mut head, shifted.as_mut()), &blocks, options, mask, stored)
+    // Faint areas need a pass of their own before the overlay's: the images are read again, only past the threshold 0
+    let faint = |masked: &[Region]| {
+        if options.threshold <= 0.0 {
+            return Ok(crate::faint::Faint::none());
+        }
+        let (mut base, mut head) = (Window::new(reader(base_bytes)?), Window::new(reader(head_bytes)?));
+        let mut again = if blocks.is_empty() { None } else { Some(Window::new(reader(base_bytes)?)) };
+        crate::faint::find(&mut base, &mut head, options, (&blocks, again.as_mut()), masked)
+    };
+    overlay_pass((&mut base, &mut head, shifted.as_mut()), (&blocks, faint), options, mask, stored)
 }
 
 /// Every row of an image read into memory.
@@ -269,7 +294,7 @@ fn whole(mut rows: Rows<'_>) -> Result<RgbaImage, Failed> {
 /// goes (stored uncompressed when `stored`).
 fn overlay_pass<B: Pixels, H: Pixels>(
     (base, head, shifted): (&mut B, &mut H, Option<&mut B>),
-    blocks: &[crate::moves::Moved],
+    (blocks, faint): (&[crate::moves::Moved], impl FnOnce(&[Region]) -> Result<crate::faint::Faint, Failed>),
     options: DiffOptions,
     mask: &crate::config::ImageMask,
     stored: bool,
@@ -277,15 +302,18 @@ fn overlay_pass<B: Pixels, H: Pixels>(
     use crate::overlay_png::{OverlayPng, StoredOverlay};
     let (width, height) = (base.width().max(head.width()), base.height().max(head.height()));
     let (masked, labels): (Vec<_>, Vec<_>) = mask.resolve_labelled(width, height).into_iter().unzip();
+    let faint = faint(&masked)?;
     let (mut result, png) = if stored {
         let mut png = StoredOverlay::new(width, height).map_err(Failed::Encode)?;
-        let result =
-            diff_rows(base, head, options, &masked, (blocks, shifted), |row| png.row(row).map_err(Failed::Encode))?;
+        let result = diff_rows(base, head, options, &masked, ((blocks, shifted), &faint), |row| {
+            png.row(row).map_err(Failed::Encode)
+        })?;
         (result, png.finish().map_err(Failed::Encode)?)
     } else {
         let mut png = OverlayPng::new(width, height).map_err(Failed::Encode)?;
-        let result =
-            diff_rows(base, head, options, &masked, (blocks, shifted), |row| png.row(row).map_err(Failed::Encode))?;
+        let result = diff_rows(base, head, options, &masked, ((blocks, shifted), &faint), |row| {
+            png.row(row).map_err(Failed::Encode)
+        })?;
         (result, png.finish().map_err(Failed::Encode)?.map_err(|_| Failed::TooLarge)?)
     };
     if labels.iter().any(|l| !l.is_empty()) {
@@ -304,7 +332,7 @@ fn diff_rows<B: Pixels, H: Pixels>(
     head: &mut H,
     options: DiffOptions,
     masked: &[Region],
-    (blocks, mut shifted): (&[crate::moves::Moved], Option<&mut B>),
+    ((blocks, mut shifted), faint): ((&[crate::moves::Moved], Option<&mut B>), &crate::faint::Faint),
     mut out: impl FnMut(&[u8]) -> Result<(), Failed>,
 ) -> Result<DiffResult, Failed> {
     let width = base.width().max(head.width());
@@ -326,24 +354,24 @@ fn diff_rows<B: Pixels, H: Pixels>(
     for y in 0..height {
         base.prepare(y)?;
         head.prepare(y)?;
-        mask.fill(false);
-        for r in masked {
-            if y >= r.y && y < r.y.saturating_add(r.height) {
-                mask[r.x.min(width) as usize..r.x.saturating_add(r.width).min(width) as usize].fill(true);
-            }
-        }
+        fill_mask(&mut mask, masked, y);
         // A row of a moved block is compared with the baseline row it came from
-        let mut from = crate::moves::block_at(blocks, y)
-            .zip(shifted.as_deref_mut())
-            .map(|(b, inner)| crate::moves::Offset { inner, dy: b.dy });
-        if let Some(from) = from.as_mut() {
-            from.prepare(y)?;
-        }
+        let from = crate::moves::view_at(blocks, y, shifted.as_deref_mut())?;
         for x in 0..width {
-            let ((a, b), (is_changed, is_aa)) = match &from {
+            let ((a, b), (mut is_changed, is_aa)) = match &from {
                 Some(from) => compare(from, head, x, y, options),
                 None => compare(base, head, x, y, options),
             };
+            // Under the threshold, but in a solid area that changed faintly
+            if !is_changed
+                && !is_aa
+                && faint.at(x, y)
+                && let (Some(pa), Some(pb)) = (a, b)
+                && pa != pb
+                && crate::faint::faint(pa, pb, options)
+            {
+                is_changed = true;
+            }
             let shown = b.or(a).unwrap_or(Rgba([255, 255, 255, 255]));
             let px = if mask[x as usize] {
                 if is_changed || is_aa {
@@ -391,7 +419,17 @@ fn diff_rows<B: Pixels, H: Pixels>(
         masked_pixels,
         masked_labels: Vec::new(),
         moved: blocks.to_vec(),
+        faint: faint.areas.clone(),
     })
+}
+
+/// Which pixels of row `y` the `masked` areas cover, one flag a pixel.
+pub(crate) fn fill_mask(mask: &mut [bool], masked: &[Region], y: u32) {
+    mask.fill(false);
+    let width = u32::try_from(mask.len()).unwrap_or(u32::MAX);
+    for r in masked.iter().filter(|r| y >= r.y && y < r.y.saturating_add(r.height)) {
+        mask[r.x.min(width) as usize..r.x.saturating_add(r.width).min(width) as usize].fill(true);
+    }
 }
 
 /// The base's and head's pixel, where each image has one.
@@ -427,7 +465,7 @@ fn hatched(p: Rgba<u8>, x: u32, y: u32) -> Rgba<u8> {
     if (x + y) % 12 < 3 { Rgba([112, 120, 136, 255]) } else { faded(p) }
 }
 
-fn pixel(img: &impl Pixels, x: u32, y: u32) -> Option<Rgba<u8>> {
+pub(crate) fn pixel(img: &impl Pixels, x: u32, y: u32) -> Option<Rgba<u8>> {
     (x < img.width() && y < img.height()).then(|| img.get(x, y))
 }
 
@@ -437,53 +475,6 @@ fn faded(p: Rgba<u8>) -> Rgba<u8> {
         + 255.0 * (1.0 - f64::from(a) / 255.0);
     let v = (255.0 - (255.0 - luma) * 0.25) as u8;
     Rgba([v, v, v, 255])
-}
-
-/// Bounding boxes of connected groups of changed tiles (8-connected), largest first.
-fn blend(c: f64, a: f64) -> f64 {
-    255.0 + (c - 255.0) * a
-}
-
-fn rgb2y(r: f64, g: f64, b: f64) -> f64 {
-    r * 0.298_895_31 + g * 0.586_622_47 + b * 0.114_482_23
-}
-fn rgb2i(r: f64, g: f64, b: f64) -> f64 {
-    r * 0.595_977_99 - g * 0.274_176_10 - b * 0.321_801_89
-}
-fn rgb2q(r: f64, g: f64, b: f64) -> f64 {
-    r * 0.211_470_17 - g * 0.522_617_11 + b * 0.311_146_94
-}
-
-/// pixelmatch's colour delta: squared YIQ distance, negative when the first pixel is brighter. With `y_only`, just
-/// the brightness difference.
-fn color_delta(p1: Rgba<u8>, p2: Rgba<u8>, y_only: bool) -> f64 {
-    if p1 == p2 {
-        return 0.0;
-    }
-    let [r1, g1, b1, a1] = p1.0.map(f64::from);
-    let [r2, g2, b2, a2] = p2.0.map(f64::from);
-    let (r1, g1, b1) = if a1 < 255.0 {
-        let a = a1 / 255.0;
-        (blend(r1, a), blend(g1, a), blend(b1, a))
-    } else {
-        (r1, g1, b1)
-    };
-    let (r2, g2, b2) = if a2 < 255.0 {
-        let a = a2 / 255.0;
-        (blend(r2, a), blend(g2, a), blend(b2, a))
-    } else {
-        (r2, g2, b2)
-    };
-    let y1 = rgb2y(r1, g1, b1);
-    let y2 = rgb2y(r2, g2, b2);
-    let y = y1 - y2;
-    if y_only {
-        return y;
-    }
-    let i = rgb2i(r1, g1, b1) - rgb2i(r2, g2, b2);
-    let q = rgb2q(r1, g1, b1) - rgb2q(r2, g2, b2);
-    let delta = 0.5053 * y * y + 0.299 * i * i + 0.1957 * q * q;
-    if y1 > y2 { -delta } else { delta }
 }
 
 fn neighbours(img: &impl Pixels, x: u32, y: u32) -> (u32, u32, u32, u32) {
@@ -554,6 +545,9 @@ fn has_many_siblings(img: &impl Pixels, x1: u32, y1: u32) -> bool {
 mod regions;
 pub use regions::shown_regions;
 use regions::{resized_regions, tile_fingerprint};
+#[path = "diff_colour.rs"]
+mod colour;
+pub(crate) use colour::color_delta;
 #[path = "diff_pixels.rs"]
 mod pixels;
 pub(crate) use pixels::Pixels;

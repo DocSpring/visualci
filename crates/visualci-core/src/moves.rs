@@ -160,6 +160,19 @@ pub(crate) fn block_at(blocks: &[Moved], y: u32) -> Option<&Moved> {
     blocks.iter().find(|b| y >= b.y && y < b.y + b.height)
 }
 
+/// The baseline as row `y` is compared with it: through `shifted` (a second reader of it) `dy` rows down when `y` is in a
+/// moved block, prepared for row `y`; `None` outside every block (the baseline as it is).
+pub(crate) fn view_at<'a, P: Pixels>(
+    blocks: &[Moved],
+    y: u32,
+    shifted: Option<&'a mut P>,
+) -> Result<Option<Offset<'a, P>>, Failed> {
+    let Some((b, inner)) = block_at(blocks, y).zip(shifted) else { return Ok(None) };
+    let mut view = Offset { inner, dy: b.dy };
+    view.prepare(y)?;
+    Ok(Some(view))
+}
+
 /// The baseline seen `dy` rows down: row `y` of this view is the baseline's `y - dy` (clamped to its rows, for the
 /// anti-aliasing test's neighbours at a block's edge), so a moved block's rows are compared where they came from.
 pub(crate) struct Offset<'a, P> {

@@ -21,6 +21,7 @@ import { ShortcutHelp } from '../components/ShortcutHelp'
 import { approvedElsewhereLabel, becameBaseline, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from '../lib/review'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { HIGHLIGHTS, type Highlight } from '../components/Regions'
+import { RegionCount } from '../components/FaintAreas'
 import { MovedHint } from '../components/MovedBlocks'
 import { OneSide, RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
@@ -695,7 +696,7 @@ function PageView(props: PageViewProps) {
                   <span>
                     {n(d.changed_pixels)} px ({percent(d.changed_fraction)})
                   </span>
-                  {d.regions.length > 0 && <span>{plural(d.regions.length, 'region')}</span>}
+                  <RegionCount diff={d} />
                   {d.anti_aliased_pixels > 0 && <span>{n(d.anti_aliased_pixels)} anti-aliased</span>}
                   {d.masked.length > 0 && (
                     <Hint content="Ignore rules in visualci.yml or the project's settings leave the hatched areas out of the comparison.">
