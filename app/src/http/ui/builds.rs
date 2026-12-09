@@ -28,6 +28,10 @@ pub fn routes(route: &mut Router) {
         "/api/ui/orgs/{org}/projects/{project}/builds/{number}/snapshots/{pid}/pages/{position}/{action}",
         page_action,
     );
+    route.delete(
+        "/api/ui/orgs/{org}/projects/{project}/builds/{number}/snapshots/{pid}/pages/{position}/{action}",
+        undo_page_action,
+    );
 }
 
 pub(super) async fn build_by_number(project: &Project, number: i32) -> Result<Build> {
@@ -276,24 +280,39 @@ pub async fn review(
     )
 }
 
+type PageParams = Params<(String, String, i32, Uuid, i32, String)>;
+
+/// A page action's user, project, build and snapshot, for someone who may take `action` there.
+async fn page_target(
+    auth: &Auth<User>,
+    org: &str,
+    project: &str,
+    number: i32,
+    pid: Uuid,
+    action: &str,
+) -> Result<(User, Project, Build, Snapshot)> {
+    let user = required(auth).await?;
+    let (_, project, role) = member_project(&user, org, project).await?;
+    need(role, Role::Member, "review builds")?;
+    may_review(&project, &user, role, action).await?;
+    let build = build_by_number(&project, number).await?;
+    let snapshot = Snapshot::query()
+        .filter(Snapshot::pid.eq(pid) & Snapshot::build_id.eq(build.id))
+        .first()
+        .await?
+        .ok_or_else(UiError::not_found)?;
+    Ok((user, project, build, snapshot))
+}
+
 /// `POST …/snapshots/{pid}/pages/{position}/{action}` (members): accept a changed page as a variant, or ignore its
 /// change.
 pub async fn page_action(
     auth: Auth<User>,
-    Params((org, project, number, pid, position, action)): Params<(String, String, i32, Uuid, i32, String)>,
+    Params((org, project, number, pid, position, action)): PageParams,
 ) -> Response {
     respond(
         async {
-            let user = required(&auth).await?;
-            let (_, project, role) = member_project(&user, &org, &project).await?;
-            need(role, Role::Member, "review builds")?;
-            may_review(&project, &user, role, &action).await?;
-            let build = build_by_number(&project, number).await?;
-            let snapshot = Snapshot::query()
-                .filter(Snapshot::pid.eq(pid) & Snapshot::build_id.eq(build.id))
-                .first()
-                .await?
-                .ok_or_else(UiError::not_found)?;
+            let (user, project, build, snapshot) = page_target(&auth, &org, &project, number, pid, &action).await?;
             // A position the snapshot doesn't have is a 404, as today; an existing page that can't take the action
             // is the action's own 400.
             let pages = domain::pages::of_many_without_text(&[&snapshot]).await?;
@@ -304,6 +323,25 @@ pub async fn page_action(
                 domain::reviews::page_action(snapshot, build, project.id, position, &action, Some(user.id), None)
                     .await?
                     .map_err(UiError::bad_request)?;
+            crate::events::BuildChanged { build_id: build.id }.dispatch().await?;
+            Ok(build_summary(&build, true))
+        }
+        .await,
+    )
+}
+
+/// `DELETE …/snapshots/{pid}/pages/{position}/{variant|ignore}` (whoever may take that action): the toast's Undo.
+/// Removes what the action added and puts the page back to changed (`domain::page_undo`).
+pub async fn undo_page_action(
+    auth: Auth<User>,
+    Params((org, project, number, pid, position, action)): PageParams,
+) -> Response {
+    respond(
+        async {
+            let (_, project, build, snapshot) = page_target(&auth, &org, &project, number, pid, &action).await?;
+            let build = domain::page_undo::undo(snapshot, build, project.id, position, &action)
+                .await?
+                .map_err(UiError::bad_request)?;
             crate::events::BuildChanged { build_id: build.id }.dispatch().await?;
             Ok(build_summary(&build, true))
         }
