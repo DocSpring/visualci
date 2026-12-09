@@ -7,6 +7,7 @@
 // - double tap: in WebKit with touch, two quick taps on › keep the page at scale 1 and step twice.
 // - no flash: with the full-size images slow to arrive, stepping never shows a frame without a loaded picture in the
 //   view, with each transition (none, slide, crossfade).
+// - webp: thumbnails a browser can't decode fall back to their originals (gallery-webp.mjs).
 // - swipe: in Chromium with real touch events, the picture follows the finger, its neighbour comes in beside it, a
 //   drag past a third goes on and a short one springs back.
 //
@@ -17,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium, webkit } from 'playwright'
 
 import { picture } from './gallery-pictures.mjs'
+import { checkWebpFallback } from './gallery-webp.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -37,8 +39,9 @@ async function fixture(name) {
   return { markup, sizes }
 }
 
-/** A page with a fixture's gallery, hydrated. `attrs` go on the section; `slow` delays the full-size images. */
-async function open(ctx, name, { attrs = '', slow = 0 } = {}) {
+/** A page with a fixture's gallery, hydrated. `attrs` go on the section; `slow` delays the full-size images; `fails`
+ * (a URL pattern) answers those requests with a network error, after `failAfter` ms; `before` runs ahead of hydrate. */
+async function open(ctx, name, { attrs = '', slow = 0, fails = null, failAfter = 0, before = null } = {}) {
   let { markup, sizes } = await fixture(name)
   // The fixture's cards show the originals themselves, which the grid would have loaded: here the view gets its own
   // URL for each (data-src-full), and those arrive late, the way a slow connection brings a large original.
@@ -46,6 +49,7 @@ async function open(ctx, name, { attrs = '', slow = 0 } = {}) {
   await ctx.route('https://app.visualci.com/g/**', async (route) => {
     const url = route.request().url()
     if (slow && url.endsWith('?full')) await new Promise((r) => setTimeout(r, slow))
+    if (fails?.test(url)) return void (await new Promise((r) => setTimeout(r, failAfter)), await route.abort().catch(() => {}))
     await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: picture(url, sizes) }).catch(() => {})
   })
   const page = await ctx.newPage()
@@ -55,6 +59,7 @@ async function open(ctx, name, { attrs = '', slow = 0 } = {}) {
       `<body><main>${markup.replace('<section class="vg" data-vg ', `<section class="vg" data-vg ${attrs} `)}</main></body></html>`,
   )
   await page.addScriptTag({ path: iife })
+  if (before) await before(page)
   await page.evaluate(() => window.VisualCIGallery.hydrate(document.querySelector('main')))
   return page
 }
@@ -290,5 +295,7 @@ for (const t of ['none', 'slide', 'crossfade']) flash.push(await checkNoFlash(t)
 for (const f of flash) console.log(`no flash (${f.transition}): ${f.frames} frames, ${f.empty} without a picture`)
 const swipe = await checkSwipe()
 console.log(`swipe (Chromium touch): mid-drag ${swipe.mid}; went ${JSON.stringify(swipe.went)}`)
-if (report) await writeFile(report, JSON.stringify({ icons, tap, flash, swipe }, null, 2))
+const webp = [...(await checkWebpFallback(chromium, { args: STEADY_RASTER }, open)), ...(await checkWebpFallback(webkit, {}, open))]
+for (const w of webp) console.log(`webp fallback (${w.browser}, ${w.when}): ${w.thumbs} thumbnails showed their originals`)
+if (report) await writeFile(report, JSON.stringify({ icons, tap, flash, swipe, webp }, null, 2))
 if (off.length) throw new Error(`icons off centre by more than ${TOLERANCE} px: ${JSON.stringify(off)}`)

@@ -180,6 +180,17 @@ describe("hydrate", () => {
     expect(missing.hasAttribute("data-vg-shown")).toBe(true);
   });
 
+  it("tries a thumbnail that can't load once more as its original, then shows its description", () => {
+    page("thumbs");
+    const sel = '[data-vg-screen="screenshots/app/billing"] img[data-vg-for="light.desktop"]';
+    const img = q<HTMLImageElement>(sel);
+    img.dispatchEvent(new Event("error"));
+    expect(q<HTMLImageElement>(sel).getAttribute("src")).toMatch(/\/1440-light\.png$/);
+    expect(document.querySelector(".vg-missing")).toBeNull();
+    img.dispatchEvent(new Event("error"));
+    expect(q('[data-vg-screen="screenshots/app/billing"] .vg-missing').textContent).toBe("Billing, Light, Desktop");
+  });
+
   it("destroy removes its listeners", () => {
     const g = page("fleetlayer");
     g.destroy();

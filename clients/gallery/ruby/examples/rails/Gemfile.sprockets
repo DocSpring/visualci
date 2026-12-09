@@ -9,7 +9,7 @@ gem 'railties', '~> 8.1'
 gem 'sprockets-rails', '~> 3.5'
 
 path '../..' do
-  gem 'visualci-gallery', '~> 0.10.0'
+  gem 'visualci-gallery', '~> 0.10.1'
 end
 
 gem 'minitest', group: :test
