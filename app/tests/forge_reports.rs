@@ -216,11 +216,21 @@ async fn linked_build(stats: serde_json::Value) -> laravel::Result<Build> {
     )
     .update()
     .await?;
+    pull_request_build(id, 1, "abc123", stats).await
+}
+
+/// A completed CI build of pull request 5 on the `feature` branch, waiting for review.
+async fn pull_request_build(
+    project_id: i64,
+    number: i32,
+    commit_sha: &str,
+    stats: serde_json::Value,
+) -> laravel::Result<Build> {
     let build = create!(Build {
         pid: laravel::str::uuid7(),
-        project_id: id,
-        number: 1,
-        commit_sha: "abc123",
+        project_id: project_id,
+        number: number,
+        commit_sha: commit_sha,
         branch: "feature",
         pr_number: Some(5),
         mode: "ci",
@@ -335,20 +345,7 @@ async fn another_builds_check_run_on_the_commit_isnt_taken_over(_app: Applicatio
     let first = linked_build(counts(1, 2)).await?;
     let (project_id, first_id) = (first.project_id, first.id);
     db::query!("UPDATE builds SET forge_check_id = '811' WHERE id = {first_id}").update().await?;
-    let rerun = create!(Build {
-        pid: laravel::str::uuid7(),
-        project_id: project_id,
-        number: 2,
-        commit_sha: "abc123",
-        branch: "feature",
-        pr_number: Some(5),
-        mode: "ci",
-        state: "completed",
-        review_state: "pending",
-        stats: counts(1, 2),
-        base_build_id: None,
-    })
-    .await?;
+    let rerun = pull_request_build(project_id, 2, "abc123", counts(1, 2)).await?;
     let runs = json!({ "total_count": 1, "check_runs": [{ "id": 811, "name": "VisualCI", "head_sha": "abc123" }] });
 
     let limited = client::fake()
@@ -665,20 +662,7 @@ async fn deleting_a_project_clears_its_pull_requests_check_and_edits_its_comment
     drop(first);
     let project_id = older.project_id;
     db::query!("UPDATE projects SET ci_mode = 'strict' WHERE id = {project_id}").update().await?;
-    let newest = create!(Build {
-        pid: laravel::str::uuid7(),
-        project_id: project_id,
-        number: 2,
-        commit_sha: "def456",
-        branch: "feature",
-        pr_number: Some(5),
-        mode: "ci",
-        state: "completed",
-        review_state: "pending",
-        stats: counts(1, 2),
-        base_build_id: None,
-    })
-    .await?;
+    let newest = pull_request_build(project_id, 2, "def456", counts(1, 2)).await?;
     let newest_id = newest.id;
     db::query!("UPDATE builds SET forge_check_id = '901' WHERE id = {newest_id}").update().await?;
     let project = app::models::Project::find_or_fail(project_id).await?;
@@ -775,20 +759,7 @@ async fn a_pull_request_build_that_follows_the_push_build_gets_its_comment(_app:
     let push = linked_build(counts(1, 2)).await?;
     let (push_id, project_id) = (push.id, push.project_id);
     db::query!("UPDATE builds SET pr_number = NULL, branch = 'feature' WHERE id = {push_id}").update().await?;
-    let follower = create!(Build {
-        pid: laravel::str::uuid7(),
-        project_id: project_id,
-        number: 2,
-        commit_sha: "abc123",
-        branch: "feature",
-        pr_number: Some(5),
-        mode: "ci",
-        state: "completed",
-        review_state: "pending",
-        stats: counts(0, 0),
-        base_build_id: None,
-    })
-    .await?;
+    let follower = pull_request_build(project_id, 2, "abc123", counts(0, 0)).await?;
     let follower_id = follower.id;
     db::query!("UPDATE builds SET covered_by_build_id = {push_id} WHERE id = {follower_id}").update().await?;
     let github = github();
