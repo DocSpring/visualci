@@ -956,6 +956,15 @@ pub struct FrameworkSnapshot {
     pub file: PathBuf,
 }
 
+/// A prefix as the folder its snapshot names go in: `screenshots` names `home.png` `screenshots/home`. A prefix that
+/// already ends in a separator (`/`, `-`, `_` or `.`) is kept as written (`v2-` names it `v2-home`), and one written
+/// with Windows's separator (`app\\`) is a folder too.
+#[must_use]
+pub fn folder_prefix(prefix: &str) -> String {
+    let prefix = prefix.replace('\\', "/");
+    if prefix.is_empty() || prefix.ends_with(['/', '-', '_', '.']) { prefix } else { format!("{prefix}/") }
+}
+
 /// Snapshots from test frameworks' snapshot files under the given paths (`.snap`, `.ambr`), one per test. With
 /// `framework`, every file is read as that framework's; otherwise each file's own is detected.
 pub fn collect_framework_snapshots(
@@ -978,7 +987,7 @@ pub fn collect_framework_snapshots(
         }
         Ok(())
     }
-    let prefix = &prefix.replace('\\', "/");
+    let prefix = &folder_prefix(prefix);
     let mut out = Vec::new();
     for root in paths {
         let files = if root.is_dir() {
@@ -1100,8 +1109,7 @@ pub fn collect(paths: &[PathBuf], prefix: &str, keep_extension: bool) -> Result<
         }
         Ok(())
     }
-    // A prefix written with Windows's separator (`--prefix app\`) is a folder too
-    let prefix = &prefix.replace('\\', "/");
+    let prefix = &folder_prefix(prefix);
     let (mut out, mut skipped) = (Vec::new(), Vec::new());
     for path in paths {
         if path.is_dir() {

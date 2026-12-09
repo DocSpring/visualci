@@ -368,7 +368,8 @@ pub struct Upload {
     /// Read a test framework's snapshot files: `jest`, `vitest`, `insta`, `syrupy`, `rspec` or `auto`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
-    /// Added before every snapshot name from this path.
+    /// The folder this path's snapshot names go in (`screenshots` names `home.png` `screenshots/home`); a prefix that
+    /// ends in `/`, `-`, `_` or `.` is kept as written (`v2-` names it `v2-home`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix: Option<String>,
     /// How text files are compared: `text`, `json` or `html`.

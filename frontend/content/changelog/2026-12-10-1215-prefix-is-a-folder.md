@@ -1,0 +1,1 @@
+An upload's `prefix` (`--prefix`, or `prefix:` in visualci.yml) is now the folder its snapshots go in: `prefix: screenshots` names `home.png` `screenshots/home`, so a `screenshots/**` threshold or ignore rule matches it. Before, it named it `screenshotshome`. A prefix that ends in `/`, `-`, `_` or `.` is kept as written. CLI 0.2.63.

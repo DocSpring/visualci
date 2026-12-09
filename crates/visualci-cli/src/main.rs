@@ -74,7 +74,8 @@ struct BuildOptions {
 
 #[derive(Args, Clone)]
 struct SnapshotOptions {
-    /// Added before every snapshot name.
+    /// The folder every snapshot name goes in (`screenshots` names `home.png` `screenshots/home`); a prefix that ends
+    /// in `/`, `-`, `_` or `.` is kept as written (`v2-` names it `v2-home`).
     #[arg(long, default_value = "")]
     prefix: String,
     /// Keep each file's extension in its snapshot name (`welcome.html`), so files that differ only by their
@@ -888,7 +889,7 @@ fn run() -> Result<()> {
         Command::Snapshot { name, file, build, snapshot, connection } => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let s = Snapshot {
-                name: format!("{}{name}", snapshot.prefix),
+                name: format!("{}{name}", client::folder_prefix(&snapshot.prefix)),
                 platform: snapshot.platform,
                 path: file,
                 threshold: snapshot.threshold,
@@ -1443,7 +1444,11 @@ fn uploads_of(found: &config_file::Found, options: &SnapshotOptions) -> Result<V
     for upload in &found.config.uploads {
         let path = found.dir().join(&upload.path);
         let options = SnapshotOptions {
-            prefix: format!("{}{}", options.prefix, upload.prefix.as_deref().unwrap_or("")),
+            prefix: format!(
+                "{}{}",
+                client::folder_prefix(&options.prefix),
+                client::folder_prefix(upload.prefix.as_deref().unwrap_or(""))
+            ),
             from: upload.from.clone().or_else(|| options.from.clone()),
             format: upload.format.clone().or_else(|| options.format.clone()),
             keep_extension: upload.keep_extension || options.keep_extension,

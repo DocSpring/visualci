@@ -15,6 +15,29 @@ fn a_file_in_a_folder_is_named_with_slashes() {
     assert_eq!(names, ["crate/snapshots/charts/dark/bar"]);
 }
 
+/// A prefix is the folder its names go in, so `prefix: screenshots` with a `screenshots/**` threshold matches (10 Dec
+/// 2026, stranger run 6: it named `home.png` `screenshotshome`); one that ends in a separator is kept as written.
+#[test]
+fn a_prefix_is_a_folder_unless_it_ends_in_a_separator() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("home.png"), b"\x89PNG").unwrap();
+    for (prefix, name) in [
+        ("screenshots", "screenshots/home"),
+        ("screenshots/", "screenshots/home"),
+        ("app\\shots", "app/shots/home"),
+        ("v2-", "v2-home"),
+        ("v2_", "v2_home"),
+        ("v2.", "v2.home"),
+        ("", "home"),
+    ] {
+        let (found, _) = super::collect(&[dir.path().to_path_buf()], prefix, false).unwrap();
+        let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, [name], "prefix {prefix:?}");
+    }
+    // Twice is the same as once: visualci.yml's upload prefix goes after the command line's
+    assert_eq!(super::folder_prefix(&super::folder_prefix("shots")), "shots/");
+}
+
 /// A storage server for one test: answers each PUT with the next status in `statuses` (then 200), and counts
 /// them.
 fn store(statuses: Vec<u16>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
