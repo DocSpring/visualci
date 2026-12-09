@@ -269,6 +269,26 @@ async fn an_open_comment_thread_keeps_a_snapshot_from_carrying(app: Application)
     Ok(())
 }
 
+/// A build-level review note (a rejection's comment on a whole build, sc-11779) holds every change on its branch, so
+/// none carries while it's open (`merge_queue`'s tests: a pull request's note doesn't hold its queue build).
+#[laravel::test]
+async fn a_branch_s_review_note_keeps_its_changes_from_carrying(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let p1 = approved_then_rebased(&w, &app).await?;
+    let (project_id, build_id) = (w.project.id, p1.id);
+    db::query!(
+        "INSERT INTO comment_threads (pid, project_id, branch, snapshot_name, build_id) \
+         VALUES (gen_random_uuid(), {project_id}, 'feature', '', {build_id})"
+    )
+    .insert()
+    .await?;
+    let shots = [("web/home", RED), ("web/new", GREEN)];
+    let p2 = w.build_into(&app, "p2", "feature", "main", &["m2", "m1", "m0"], &shots).await;
+    assert_eq!(snapshot(&p2, "web/new").await?.review, None, "the branch's note holds it");
+    assert_eq!(p2.review_state, "pending");
+    Ok(())
+}
+
 /// Review of #289: a carried approval stands only while the approval it came from does. p1 approves, p2 carries it,
 /// p1's approval is withdrawn: p3 doesn't carry it from p2.
 #[laravel::test]

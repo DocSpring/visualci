@@ -26,6 +26,7 @@ export function SnapshotItem({
   review,
   send,
   canReview,
+  held,
 }: {
   org: string
   project: string
@@ -35,6 +36,8 @@ export function SnapshotItem({
   review: ReturnType<typeof useReview>
   send: (v: { action: 'approve' | 'reject'; snapshot_ids?: string[] }) => void
   canReview: boolean
+  /** Why approving is held (an open review note on the branch): the ✓ is disabled and says so. */
+  held?: string
 }) {
   const KindIcon = kindIcon[s.kind] ?? FileTextIcon
   const busy = review.isPending && review.variables?.snapshot_ids?.[0] === s.id
@@ -136,13 +139,13 @@ export function SnapshotItem({
         <ReviewPill review={s.review} />
         {canReview && reviewable(build, s) && (
           <span className="snap-review">
-            <Tooltip content="Approve: this change is intended, and its new image becomes the baseline.">
+            <Tooltip content={held ?? 'Approve: this change is intended, and its new image becomes the baseline.'}>
             <button
               type="button"
               className="icon-btn icon-btn-approve"
               aria-pressed={s.review === 'approved'}
               aria-label={`Approve ${s.name}`}
-              disabled={busy}
+              disabled={busy || !!held}
               onClick={() => send({ action: 'approve', snapshot_ids: [s.id] })}
             >
               <CheckIcon size={16} weight="bold" />

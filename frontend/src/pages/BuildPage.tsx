@@ -91,7 +91,7 @@ export function BuildPage() {
   const snapList = (items: SnapshotRow[]) => (
     <ul className="snap-list">
       {items.map((s) => (
-        <SnapshotItem key={s.id} org={org} project={project} build={build} s={s} onExpired={onExpired} review={review} send={send} canReview={canReviewSnapshots} />
+        <SnapshotItem key={s.id} org={org} project={project} build={build} s={s} onExpired={onExpired} review={review} send={send} canReview={canReviewSnapshots} held={noted ? HELD : undefined} />
       ))}
     </ul>
   )
@@ -131,7 +131,7 @@ export function BuildPage() {
           </div>
         )}
         {canReviewBuild && <ReviewNoteField note={note} />}
-        {noted && <Later show={(m) => <m.ReviewNotes org={org} project={project} build={build.number} notes={build.review_notes!} />} />}
+        {noted && <Later show={(m) => <m.ReviewNotes org={org} project={project} build={build.number} notes={build.review_notes!} canResolve={q.data.can_review !== false} />} />}
         {build.review_state === 'pending' && q.data.review_refused && <p className="muted review-refused">{q.data.review_refused}</p>}
       </div>
 
@@ -234,7 +234,7 @@ export function BuildPage() {
               </h2>
               {/* One cluster at the row's end, Download last: the approve buttons come and go without moving it. */}
               <div className="group-actions">
-                {canReviewBuild && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
+                {canReviewBuild && !noted && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -244,7 +244,7 @@ export function BuildPage() {
                     <CheckIcon size={14} weight="bold" /> Approve all {g.state}
                   </Button>
                 )}
-                {canReviewBuild && g.state === 'changed' && list.filter((s) => s.matches && !s.review).length > 1 && (
+                {canReviewBuild && !noted && g.state === 'changed' && list.filter((s) => s.matches && !s.review).length > 1 && (
                   <Tooltip content="Approve every snapshot whose change is made only of changes already approved in pull requests that have merged.">
                     <Button
                       size="sm"
@@ -335,6 +335,9 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
     </Tooltip>
   )
 }
+
+/** A row's ✓ while a review note is open on the branch (sc-11779). */
+const HELD = 'The review note above holds approvals: resolve it first, or use Resolve and approve.'
 
 const actionLabel: Record<string, string> = { approve: 'Approved', reject: 'Rejected', variant: 'Also accepted this version', ignore: 'Ignored changes in these areas' }
 

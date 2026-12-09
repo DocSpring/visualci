@@ -196,6 +196,14 @@ pub fn is_build_level(t: &CommentThread) -> bool {
     t.snapshot_name == BUILD_LEVEL
 }
 
+/// Whether an open thread holds approvals on a build of `branch`: a snapshot's thread wherever it's open (a merge queue
+/// build checks its pull requests' branches too), a build-level note only on its own branch. A pull request's note
+/// never holds its merge queue build.
+#[must_use]
+pub fn holds(t: &CommentThread, branch: &str) -> bool {
+    !is_build_level(t) || t.branch == branch
+}
+
 /// Start a build-level thread: a note on the whole build, for its branch.
 ///
 /// # Errors

@@ -396,3 +396,25 @@ async fn into_release(app: Application) -> laravel::Result<()> {
     assert_eq!(snapshot(&q, "web/home").await?.state, "changed");
     Ok(())
 }
+
+/// A review note left open on a queued pull request's branch (sc-11779) holds that branch's builds, never its merge
+/// queue build: the queue carries the pull request's approvals as before.
+#[laravel::test]
+async fn a_pull_request_s_review_note_doesnt_hold_its_merge_queue_build(app: Application) -> laravel::Result<()> {
+    Box::pin(noted_in_queue(app)).await
+}
+
+async fn noted_in_queue(app: Application) -> laravel::Result<()> {
+    let w = two_approved_prs(&app).await?;
+    let project_id = w.project.id;
+    laravel::db::query!(
+        "INSERT INTO comment_threads (pid, project_id, branch, snapshot_name) \
+         VALUES (gen_random_uuid(), {project_id}, 'feat-a', '')"
+    )
+    .insert()
+    .await?;
+    let q1 = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
+    assert_eq!(snapshot(&q1, "web/a").await?.review.as_deref(), Some("approved"));
+    assert_eq!(q1.review_state, "approved");
+    Ok(())
+}

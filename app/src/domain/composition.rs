@@ -331,7 +331,8 @@ async fn standing(
         branches.push(r.try_get("branch")?);
     }
     for branch in &branches {
-        if !super::comments::open_on(build.project_id, branch, &key).await?.is_empty() {
+        let open = super::comments::open_on(build.project_id, branch, &key).await?;
+        if open.iter().any(|t| super::comments::holds(t, &build.branch)) {
             return Ok(None);
         }
     }

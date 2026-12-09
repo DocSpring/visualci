@@ -126,7 +126,9 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
     for branch in &branches {
         open.extend(super::comments::open_on(build.project_id, branch, &keys).await?);
     }
-    let blocked = |k: &(String, String)| open.iter().any(|t| t.snapshot_name == k.0 && t.platform == k.1);
+    // A build-level note on the build's own branch holds every change (`comments::holds`).
+    let noted = open.iter().any(|t| super::comments::is_build_level(t) && t.branch == build.branch);
+    let blocked = |k: &(String, String)| noted || open.iter().any(|t| t.snapshot_name == k.0 && t.platform == k.1);
     // Grouped by the approval they carry: its approver and review.
     let mut by_approval: BTreeMap<(Option<i64>, Option<i64>), Vec<i64>> = BTreeMap::new();
     for (key, approval, snapshot_id) in found {
@@ -226,7 +228,8 @@ async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel:
     // An open thread on visualci.yml needs an answer before its settings are approved, as with any snapshot
     let config = [(super::snapshots::CONFIG_NAME.to_string(), super::snapshots::CONFIG_PLATFORM.to_string())];
     for branch in &branches {
-        if !super::comments::open_on(build.project_id, branch, &config).await?.is_empty() {
+        let open = super::comments::open_on(build.project_id, branch, &config).await?;
+        if open.iter().any(|t| super::comments::holds(t, &build.branch)) {
             return Ok(0);
         }
     }
