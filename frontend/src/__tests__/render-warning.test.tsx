@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { RenderWarning, byStructure, isEncrypted } from '../components/RenderWarning'
+import { RenderWarning, byStructure, isEmpty, isEncrypted } from '../components/RenderWarning'
 
 // A render's warning: a PDF drawn with a fallback, or one the renderer couldn't open without its password (sc-10424).
 describe('the render warning', () => {
@@ -23,6 +23,14 @@ describe('the render warning', () => {
     )
     expect(container.textContent).toBe(
       "Encrypted: VisualCI can't open this PDF without its password, so it has no pages to show.",
+    )
+  })
+  it('says a PDF with no pages has none, and how it compares', () => {
+    const { container } = render(<RenderWarning warning="empty: this PDF has no pages." />)
+    expect(isEmpty('empty: this PDF has no pages.')).toBe(true)
+    expect(isEncrypted('empty: this PDF has no pages.')).toBe(false)
+    expect(container.textContent).toBe(
+      'No pages: this PDF has none. It matches another PDF with none, and a base with pages shows as a change.',
     )
   })
   it('says what a structure comparison misses, in a tooltip', () => {

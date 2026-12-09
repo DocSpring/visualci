@@ -19,13 +19,15 @@
 //!
 //! A failure is permanent when another attempt would meet it again: the PDF itself can't be read or drawn (PDFBox's
 //! parse errors, MuPDF's errors, no page that draws, a PDF over the size limit or the pixel budget). The server doesn't
-//! draw such a render again, so one malformed PDF isn't three failures. Timeouts, running out of memory or disk, an
-//! engine that exits cleanly with no pages, an unknown engine, a killed engine and storage or API errors are
+//! draw such a render again, so one malformed PDF isn't three failures. A PDF whose page tree has no pages isn't a
+//! failure at all: it's reported with none and a warning. Timeouts, running out of memory or disk, an engine that
+//! exits cleanly with no pages for a PDF that has some, an unknown engine, a killed engine and storage or API errors are
 //! transient, and the next build that needs the PDF draws it again (sc-10019).
 
 mod budget;
 mod encrypted;
 mod layout;
+mod local;
 mod text;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -130,6 +132,8 @@ struct Drawn {
     document_fingerprint: String,
     warnings: Vec<String>,
     encrypted: bool,
+    /// The PDF has no pages at all: drawn with none and a warning, not failed.
+    empty: bool,
     /// An encrypted PDF's structure, when its fingerprint is made of it.
     structure: Option<visualci_core::pdf::Structure>,
 }
@@ -351,6 +355,9 @@ async fn process(api: &Api, job: &Job) {
                     body["encrypted"] = json!(true);
                     body["structure"] = json!(drawn.structure);
                 }
+                if drawn.empty {
+                    body["empty"] = json!(true);
+                }
                 body
             }
             Ok(Err(e)) => {
@@ -377,7 +384,7 @@ async fn process(api: &Api, job: &Job) {
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("draw") {
-        return draw_local(&args[1..]).await;
+        return local::draw_local(&args[1..]).await;
     }
     let config = Config::from_env()?;
     let api = Api::new(config.clone())?;
@@ -490,6 +497,22 @@ async fn draw(config: &Config, engine: &str, dpi: u32, text_layout: bool, bytes:
                 warnings: vec![warning],
                 encrypted: true,
                 structure,
+                empty: false,
+            });
+        }
+        // A PDF whose page tree has no pages (a test suite can make one, as FOP's do): a result, not a fault. Drawn
+        // with no pages and a warning, and compared as one; any other clean exit with no pages may be this pod's disk,
+        // so it stays a failure another attempt may get past.
+        Err(e) if e.chain().any(|c| c.is::<encrypted::NoPages>()) && encrypted::has_no_pages(bytes) => {
+            eprintln!("{e:#}");
+            return Ok(Drawn {
+                pages: vec![],
+                files: vec![],
+                document_fingerprint: fingerprint.document,
+                warnings: vec![encrypted::EMPTY_WARNING.to_string()],
+                encrypted: false,
+                structure: None,
+                empty: true,
             });
         }
         Err(e) => return Err(e),
@@ -518,7 +541,15 @@ async fn draw(config: &Config, engine: &str, dpi: u32, text_layout: bool, bytes:
         });
         files.push((sha256, png));
     }
-    Ok(Drawn { pages, files, document_fingerprint: fingerprint.document, warnings, encrypted: false, structure: None })
+    Ok(Drawn {
+        pages,
+        files,
+        document_fingerprint: fingerprint.document,
+        warnings,
+        encrypted: false,
+        structure: None,
+        empty: false,
+    })
 }
 
 /// Upload a render's page images to the URLs the API gives.
@@ -543,68 +574,6 @@ async fn upload(api: &Api, job: &Job, files: &[(String, Vec<u8>)], deadline: tok
         if let Some(url) = uploads.upload_urls.get(sha) {
             api.put_page(sha, url, png, deadline).await?;
         }
-    }
-    Ok(())
-}
-
-/// `visualci-renderer draw <pdf> [--engine E] [--dpi N] [--layout]`: draw a local PDF as a render would and print the outcome as
-/// JSON: `{"pages": [{"width", "height"}...], "warnings": [...]}` (with `"encrypted": true` and no pages for an encrypted
-/// PDF it can't open), or `{"error", "permanent"}` (and exit 1).
-async fn draw_local(args: &[String]) -> Result<()> {
-    let (mut pdf, mut engine, mut dpi, mut text_layout) = (None, "pdfbox".to_string(), 72u32, false);
-    let mut it = args.iter();
-    while let Some(arg) = it.next() {
-        match arg.as_str() {
-            "--engine" => engine = it.next().context("--engine needs a value")?.clone(),
-            "--dpi" => dpi = it.next().context("--dpi needs a value")?.parse()?,
-            "--layout" => text_layout = true,
-            other => pdf = Some(PathBuf::from(other)),
-        }
-    }
-    let pdf = pdf.context("usage: visualci-renderer draw <pdf> [--engine pdfbox|mutool] [--dpi N] [--layout]")?;
-    let config = Config {
-        api_url: String::new(),
-        token: String::new(),
-        version: String::new(),
-        pdfbox_cmd: std::env::var("PDFBOX_CMD")
-            .unwrap_or_else(|_| "pdfbox-render".to_string())
-            .split_whitespace()
-            .map(str::to_string)
-            .collect(),
-        heartbeat_file: None,
-        once: true,
-    };
-    let bytes = tokio::fs::read(&pdf).await.with_context(|| format!("reading {}", pdf.display()))?;
-    let dir = tempfile::tempdir()?;
-    let started = std::time::Instant::now();
-    let result =
-        tokio::time::timeout(RENDER_TIMEOUT, draw(&config, &engine, dpi, text_layout, &bytes, dir.path())).await;
-    let seconds = started.elapsed().as_secs_f64();
-    let (body, ok) = match result {
-        Ok(Ok(drawn)) => {
-            let pages: Vec<_> = drawn
-                .pages
-                .iter()
-                .map(|p| json!({ "width": p.width, "height": p.height, "layout": p.layout }))
-                .collect();
-            let mut body = json!({ "pages": pages, "warnings": drawn.warnings, "seconds": seconds });
-            if drawn.encrypted {
-                body["encrypted"] = json!(true);
-                body["structure"] = json!(drawn.structure);
-            }
-            (body, true)
-        }
-        Ok(Err(e)) => {
-            let mut body = failure_body(&e);
-            body["permanent"] = json!(is_permanent(&e));
-            body["seconds"] = json!(seconds);
-            (body, false)
-        }
-        Err(_) => (json!({ "error": "timed out", "permanent": false, "seconds": seconds }), false),
-    };
-    println!("{}", serde_json::to_string(&body)?);
-    if !ok {
-        std::process::exit(1);
     }
     Ok(())
 }
@@ -727,7 +696,11 @@ async fn rasterize(
             .take(8)
             .collect::<Vec<_>>()
             .join("\n");
-        bail!("{program} produced no pages{}", if detail.is_empty() { String::new() } else { format!(": {detail}") });
+        let message = format!(
+            "{program} produced no pages{}",
+            if detail.is_empty() { String::new() } else { format!(": {detail}") }
+        );
+        return Err(anyhow::Error::new(encrypted::NoPages(message)));
     }
     Ok((pages.into_iter().map(|(_, p)| p).collect(), warnings))
 }
@@ -976,6 +949,27 @@ mod tests {
         let e = rasterize(&config_running(&["true"]), "pdfbox", 72, &pdf, dir.path()).await.unwrap_err();
         assert!(format!("{e:#}").contains("produced no pages"), "{e:#}");
         assert!(!is_permanent(&e), "transient: {e:#}");
+    }
+
+    /// A PDF whose page tree has no pages, as FOP's test suite writes some (`fox_external-document_1`).
+    const EMPTY_PDF: &[u8] = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+        2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n\
+        trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n";
+
+    #[tokio::test]
+    async fn a_pdf_with_no_pages_is_drawn_with_none_and_a_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        // The engine exits cleanly and writes nothing, as PDFBox does for it.
+        let drawn = draw(&config_running(&["true"]), "pdfbox", 72, false, EMPTY_PDF, dir.path()).await.unwrap();
+        assert!(drawn.empty && drawn.pages.is_empty() && !drawn.encrypted);
+        assert_eq!(drawn.warnings, [encrypted::EMPTY_WARNING]);
+        // A PDF with a page that came out with none is still a failure another attempt may get past.
+        let one_page = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+            2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+            3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n\
+            trailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n";
+        let e = draw(&config_running(&["true"]), "pdfbox", 72, false, one_page, dir.path()).await.err().unwrap();
+        assert!(format!("{e:#}").contains("produced no pages") && !is_permanent(&e), "{e:#}");
     }
 
     #[tokio::test]

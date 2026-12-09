@@ -199,9 +199,14 @@ pub async fn compare(
         };
         rows.push(row);
     }
-    // Neither side has pages: PDFs the renderer couldn't open (encrypted, sc-10424). Their source fingerprints tell them
-    // apart: by structure where it can be read (sc-10569), else by bytes.
-    if head_pages.is_empty() && base_pages.is_empty() && snapshot.source_fingerprint != base.source_fingerprint {
+    // Neither side has pages: PDFs the renderer couldn't open (encrypted, sc-10424), whose source fingerprints tell them
+    // apart (by structure where it can be read, sc-10569, else by bytes); or PDFs with no pages at all, the same
+    // whatever their bytes (a producer's dates and IDs) unless only one of them is empty.
+    if head_pages.is_empty()
+        && base_pages.is_empty()
+        && snapshot.source_fingerprint != base.source_fingerprint
+        && !(no_pages_at_all(snapshot.render_id).await? && no_pages_at_all(base.render_id).await?)
+    {
         changed = true;
     }
     if pages::plain_unchanged(&rows) {
@@ -222,6 +227,17 @@ pub async fn compare(
         update!(snapshot { matched_environment }).await?;
     }
     set_state(snapshot, state, Some(base.id)).await
+}
+
+/// Whether a render drew a PDF with no pages at all (the renderer's `empty` report, its warning
+/// [`super::renders::EMPTY_WARNING`]'s), not one it couldn't open.
+///
+/// # Errors
+/// On a database error.
+async fn no_pages_at_all(render_id: Option<i64>) -> laravel::Result<bool> {
+    let Some(id) = render_id else { return Ok(false) };
+    let render = crate::models::Render::find(id).await?;
+    Ok(render.and_then(|r| r.warning).is_some_and(|w| w.starts_with(super::renders::EMPTY_WARNING)))
 }
 
 /// A document snapshot's pages from its render (their layouts' hashes, no text), for `pdf_text_patterns`: none when

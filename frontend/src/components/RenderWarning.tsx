@@ -5,6 +5,12 @@ import { Help } from './ui'
 const ENCRYPTED = 'encrypted:'
 const STRUCTURE = 'compared by its structure'
 
+// The warning a PDF with no pages at all has: a result, not a failure (9 Dec 2026).
+const EMPTY = 'empty:'
+
+/** Whether a render warning says the PDF has no pages at all: shown as "No pages", compared as a PDF with none. */
+export const isEmpty = (warning: string | null | undefined) => !!warning?.startsWith(EMPTY)
+
 /** Whether a render warning says the PDF is encrypted: it has no pages, and is compared by its structure or its file. */
 export const isEncrypted = (warning: string | null | undefined) => !!warning?.startsWith(ENCRYPTED)
 
@@ -19,6 +25,16 @@ export const byStructure = (warning: string | null | undefined) => isEncrypted(w
  */
 export function RenderWarning({ warning, changes }: { warning: string; changes?: string[] }) {
   const encrypted = isEncrypted(warning)
+  if (isEmpty(warning)) {
+    return (
+      <div className="notice render-notice">
+        <span className="render-warning">
+          <strong>No pages:</strong> this PDF has none. It matches another PDF with none, and a base with pages shows
+          as a change.
+        </span>
+      </div>
+    )
+  }
   return (
     <div className="notice render-notice">
       <span className="render-warning">

@@ -1,6 +1,6 @@
-//! Encrypted PDFs an engine can't open without a password it doesn't have (a user password, or certificate
-//! encryption): not a failure, but a render with no pages and a warning, which the server compares by the file
-//! (sc-10424).
+//! PDFs drawn with no pages, which are results rather than failures: encrypted PDFs an engine can't open without a
+//! password it doesn't have (a user password, or certificate encryption), compared by the file (sc-10424), and PDFs
+//! whose page tree has no pages at all (FOP's tests make them), compared as having none.
 
 /// The warning an encrypted PDF the engine can't open is reported with, when its fingerprint is its bytes (its
 /// structure couldn't be read either). The server recognizes such a PDF by `"encrypted": true` in the report, never by
@@ -22,6 +22,28 @@ pub fn reported(method: visualci_core::pdf::Method, bytes: &[u8]) -> (String, Op
         }
         _ => (ENCRYPTED_WARNING.to_string(), None),
     }
+}
+
+/// The warning a PDF with no pages is reported with. The server recognizes it by `"empty": true` in the report, and
+/// the app by this text's start.
+pub const EMPTY_WARNING: &str = "empty: this PDF has no pages.";
+
+/// The engine exited cleanly and drew no pages: a failure, unless the PDF has none ([`has_no_pages`]).
+#[derive(Debug)]
+pub struct NoPages(pub String);
+
+impl std::fmt::Display for NoPages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NoPages {}
+
+/// Whether a PDF reads and its page tree has no pages: its own answer, not an engine's, so a pod that couldn't write
+/// the pages it drew still fails and is tried again.
+pub fn has_no_pages(bytes: &[u8]) -> bool {
+    lopdf::Document::load_mem(bytes).is_ok_and(|doc| doc.get_pages().is_empty())
 }
 
 /// The engine refused the PDF as encrypted with a password it doesn't have, or a certificate.

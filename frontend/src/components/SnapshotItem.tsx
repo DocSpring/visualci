@@ -5,8 +5,8 @@ import type { BuildDetail, SnapshotRow } from '../api/types'
 import { Pill, ReviewPill, SnapshotHints, StatePill } from './ui'
 import { plural } from '../lib/format'
 import { approvedElsewhereLabel, environmentLabel, reviewable } from '../lib/review'
-import { byStructure, isEncrypted } from './RenderWarning'
-import { EncryptedThumb, ImageThumb, TextThumb } from './Thumbs'
+import { byStructure, isEmpty, isEncrypted } from './RenderWarning'
+import { EmptyThumb, EncryptedThumb, ImageThumb, TextThumb } from './Thumbs'
 import { Tooltip } from './Tooltip'
 
 const kindIcon = { document: FileTextIcon, image: ImageIcon, text: TextAaIcon }
@@ -53,6 +53,8 @@ export function SnapshotItem({
           <TextThumb s={s} large />
         ) : isEncrypted(s.warning) ? (
           <EncryptedThumb large />
+        ) : isEmpty(s.warning) ? (
+          <EmptyThumb large />
         ) : (
           <ImageThumb s={s} large onExpired={onExpired} />
         )}
@@ -101,6 +103,10 @@ export function SnapshotItem({
                 {' '}
                 {isEncrypted(s.warning)
                   ? `encrypted, compared by its ${byStructure(s.warning) ? 'structure' : 'file'}`
+                  : isEmpty(s.warning)
+                  ? s.state === 'changed' && s.base_pages
+                    ? `${s.base_pages} → no pages`
+                    : 'no pages'
                   : s.state === 'changed' && s.base_pages && s.base_pages !== s.pages
                   ? `${s.base_pages} → ${plural(s.pages, 'page')}, ${s.changed_pages} changed`
                   : s.state === 'changed'
@@ -122,7 +128,7 @@ export function SnapshotItem({
       <span className="snap-side">
         {s.warning && (
           <Pill tone="neutral" hint={s.warning}>
-            {isEncrypted(s.warning) ? 'encrypted' : 'drawn with a warning'}
+            {isEncrypted(s.warning) ? 'encrypted' : isEmpty(s.warning) ? 'no pages' : 'drawn with a warning'}
           </Pill>
         )}
         <SnapshotHints s={s} />

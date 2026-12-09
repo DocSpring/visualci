@@ -1,5 +1,5 @@
 //! PDFs the renderer can't open without a password (sc-10424), and renders a build dropped when it ran out of credits:
-//! neither is a renderer failure, so neither counts in `visualci_renders_finished_24h{state="failed"}`.
+//! neither is a renderer failure, so neither counts in `visualci_renders_finished_24h{state="failed",fault="renderer"}`.
 
 use super::renderer::{RENDERER, claim, mcp, metrics, project_token, send_build, waiting_build_of};
 use app::models::{Build, Render};
@@ -79,7 +79,10 @@ async fn encrypted(app: Application) -> laravel::Result<()> {
     let snapshot = mcp(&app, &token, "get_snapshot", json!({ "build": 3, "name": "invoice" })).await;
     assert_eq!(snapshot["warning"], WARNING, "{snapshot}");
     let text = metrics(&app).await;
-    assert!(text.contains("visualci_renders_finished_24h{state=\"failed\"} 0"), "not a renderer failure: {text}");
+    assert!(
+        text.contains("visualci_renders_finished_24h{state=\"failed\",fault=\"renderer\"} 0"),
+        "not a renderer failure: {text}"
+    );
     Ok(())
 }
 
@@ -154,6 +157,9 @@ async fn renders_dropped_for_credits_arent_counted_as_renderer_failures(app: App
     .unwrap_or(0);
     assert_eq!(failed, 1, "the render was dropped");
     let text = metrics(&app).await;
-    assert!(text.contains("visualci_renders_finished_24h{state=\"failed\"} 0"), "not a renderer failure: {text}");
+    assert!(
+        text.contains("visualci_renders_finished_24h{state=\"failed\",fault=\"renderer\"} 0"),
+        "not a renderer failure: {text}"
+    );
     Ok(())
 }

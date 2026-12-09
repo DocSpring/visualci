@@ -236,8 +236,10 @@ Fields with no alert, and why:
     organizations whose credit override ends within a week, once per end date.
 - Render metrics: `/internal/renderer/metrics` (cluster-internal host, `VISUALCI_METRICS_TOKEN`; the renderer token is refused), Prometheus text, scraped by
   the PodMonitor visualci-renders. Each web pod reports the same database's numbers: aggregate those with `max`, not `sum`. The exceptions are `visualci_mcp_tool_timeouts_total{tool}` and `visualci_mcp_tool_busy_total{tool}` (calls answered busy because every MCP slot was taken), per-process counters: aggregate them with `sum` (`increase()` handles the resets on each deploy); talira infra's VisualCIMcpToolTimeouts alerts when one tool's count rises by more than 3 in an hour.
-- VisualCIRendersFailing (talira infra's alert on `visualci_renders_finished_24h{state="failed"}`): read the failed
-  renders' `error` and `made_by_build_id` first. Failures spread over many builds and PDFs after a renderer release
+- VisualCIRendersFailing (talira infra's alert on `visualci_renders_finished_24h{state="failed",fault="renderer"}`,
+  the renderer's own failures: timeouts, crashes, out of memory): read the failed renders' `error` and
+  `made_by_build_id` first. A PDF that can't be read or drawn is the input's fault (`fault="input"`, `renders.fault`):
+  its snapshot tells the person, and it doesn't page anyone. A PDF with no pages isn't a failure at all. Failures spread over many builds and PDFs after a renderer release
   point at the renderer: roll it back. 404s fetching a source PDF on base redraws (a render no snapshot of its build
   holds as its head) after a renderer version bump are not the renderer: a PDF whose fingerprint was already drawn is
   never uploaded, and before 6 Dec 2026 its redraw used that missing file instead of the stored copy an earlier render

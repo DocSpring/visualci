@@ -17,3 +17,4 @@ crates/visualci-renderer/tests/fixtures/page_2_fails.pdf	86a317231d69ef2eeff768f
 crates/visualci-renderer/tests/fixtures/public_key.pdf	4fab102d7676bf4c9fe89ab3f8bc635bf10f5241b0e32304be2cbac1ce08decb	synthetic: written by tests/fixtures/generate.py
 crates/visualci-renderer/tests/fixtures/user_password.pdf	b96172a49af519e82be630ae416f58ce8a4a9e6f4123a4b5671d759ef774a1ef	synthetic: written by tests/fixtures/generate.py
 crates/visualci-renderer/tests/fixtures/text_lines.pdf	4c31e36e3be9358f2808654287e891d5f7533849fff7cf6e5e6f9a229084179d	synthetic: written by tests/fixtures/generate.py
+crates/visualci-renderer/tests/fixtures/empty.pdf	375c75084e670596af448c3c48c0c048c0197baf97ab4256624929021483fbe4	synthetic: written by tests/fixtures/generate.py

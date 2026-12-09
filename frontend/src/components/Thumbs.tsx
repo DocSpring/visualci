@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { LockSimpleIcon } from '@phosphor-icons/react'
+import { FileDashedIcon, LockSimpleIcon } from '@phosphor-icons/react'
 import type { SnapshotRow } from '../api/types'
 import { n } from '../lib/format'
-import { isEncrypted } from './RenderWarning'
+import { isEmpty, isEncrypted } from './RenderWarning'
 import { PresignedImg } from './PresignedImg'
 import { Help, Pill, toleranceHint } from './ui'
 
@@ -90,6 +90,8 @@ export function ThumbGrid({
               <TextThumb s={s} />
             ) : isEncrypted(s.warning) ? (
               <EncryptedThumb />
+            ) : isEmpty(s.warning) ? (
+              <EmptyThumb />
             ) : (
               <ImageThumb s={s} onExpired={onExpired} />
             )}
@@ -128,6 +130,15 @@ export function TextThumb({ s, large }: { s: SnapshotRow; large?: boolean }) {
   return (
     <span className={`thumb thumb-text${large ? ' thumb-lg' : ''}`} data-format={format} aria-hidden>
       <span className="mono">{formatGlyph[format]}</span>
+    </span>
+  )
+}
+
+/** A PDF with no pages at all: a dashed page in place of an image. */
+export function EmptyThumb({ large }: { large?: boolean }) {
+  return (
+    <span className={`thumb thumb-text${large ? ' thumb-lg' : ''}`} aria-hidden>
+      <FileDashedIcon size={large ? 22 : 18} />
     </span>
   )
 }
