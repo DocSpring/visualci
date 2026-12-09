@@ -1010,15 +1010,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # setup-buildx pulls its BuildKit image once, with no retry, so one EOF from ghcr.io failed the job (run
       # 48408055345, which dropped a pull request from the merge queue). Pull it here with retries: buildx still
-      # tries its own pull, but from v0.36 its docker-container driver runs the local copy when that fails (the
-      # runners have v0.39).
-      - run: |
-          for attempt in 1 2 3 4; do
-            docker pull --quiet "$BUILDKIT_IMAGE" && exit 0
-            [ "$attempt" = 4 ] || sleep $((attempt * 10))
-          done
-          echo "::error::couldn't pull $BUILDKIT_IMAGE after 4 tries"
-          exit 1
+      # tries its own pull, but its docker-container driver runs the local copy when that fails.
+      - run: scripts/ci/pull.sh "$BUILDKIT_IMAGE"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
