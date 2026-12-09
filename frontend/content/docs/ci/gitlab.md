@@ -9,7 +9,7 @@ The CLI reads the commit from `CI_COMMIT_SHA`, the branch from `CI_COMMIT_REF_NA
 
 ```yaml
 visual:
-  image: node:lts
+  image: node:26-trixie
   variables:
     GIT_DEPTH: 0 # VisualCI finds the baseline through the commit's ancestors
   script:
@@ -21,6 +21,8 @@ visual:
     - visualci upload --from auto src tests
     - visualci build finalize --wait
 ```
+
+Pin the image the tests run in to a fixed release (`node:26-trixie`, what `node:lts` is today): the fonts and system libraries a browser draws screenshots with come with the OS, so when a floating tag moves to a new release, every screenshot changes against its baseline.
 
 Add `VISUALCI_TOKEN` (a project token) as a masked CI/CD variable.
 

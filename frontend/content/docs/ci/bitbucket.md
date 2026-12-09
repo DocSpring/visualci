@@ -12,7 +12,7 @@ pipelines:
   default:
     - step:
         name: Test
-        image: node:24
+        image: node:24-bookworm
         script:
           - curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/v{{cli_version}}/visualci-x86_64-unknown-linux-musl.tar.gz
           - echo "{{cli_sha256}}  visualci.tar.gz" | sha256sum -c
@@ -22,6 +22,8 @@ pipelines:
           - visualci upload --from auto src tests
           - visualci build finalize
 ```
+
+Pin the image the tests run in to a fixed release (`node:24-bookworm`, what `node:24` is today): the fonts and system libraries a browser draws screenshots with come with the OS, so when a floating tag moves to a new release, every screenshot changes against its baseline.
 
 Bitbucket clones 50 commits deep by default. That's enough history for VisualCI to find the base build; set `clone: depth: full` if branches live longer.
 

@@ -18,7 +18,7 @@ Add `VISUALCI_TOKEN` (a project token) to the project's environment variables or
 jobs:
   test:
     docker:
-      - image: cimg/node:lts
+      - image: cimg/node:24.23.0
     steps:
       - checkout
       - run:
@@ -38,6 +38,8 @@ jobs:
             $HOME/bin/visualci upload --from auto src tests
             $HOME/bin/visualci build finalize
 ```
+
+Pin the image the tests run in to a fixed release (`cimg/node:24.23.0`, not `cimg/node:lts`): the fonts and system libraries a browser draws screenshots with come with the OS, so when a floating tag moves to a new release, every screenshot changes against its baseline. Moving to a newer one later is a deliberate change: approve its screenshots once.
 
 `$HOME/bin` must exist and be on the `PATH` in your image; adjust `VISUALCI_INSTALL_DIR` if not.
 
@@ -78,7 +80,7 @@ orbs:
 jobs:
   test:
     docker:
-      - image: cimg/node:lts
+      - image: cimg/node:24.23.0
     steps:
       - checkout
       - run: npm test -- -u # write snapshots instead of failing; see the snapshot guides
