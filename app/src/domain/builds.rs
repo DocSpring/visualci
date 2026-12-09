@@ -326,6 +326,27 @@ fn repository_warning(project: &Project, build: &Build) -> Option<String> {
     })
 }
 
+/// Where a build stands, in one word, as the web app's badge and the check read it: `receiving`, `processing`,
+/// `failed`, `timed_out`, `unchanged`, `baseline` (a suite's first build on the default branch), `approved` (its
+/// changes, once reviewed or approved for it), `rejected`, `superseded`, `closed` or `needs_review`. `conclusion` keeps
+/// what the comparison found ("changes" stays "changes" once approved).
+#[must_use]
+pub fn result(build: &Build) -> &'static str {
+    match (build.state.as_str(), build.conclusion.as_deref(), build.review_state.as_str()) {
+        ("failed", ..) if shown_state(build) == "timed_out" => "timed_out",
+        ("failed", ..) | ("completed", Some("failed"), _) => "failed",
+        ("completed", Some("unchanged") | None, _) => "unchanged",
+        ("completed", _, "auto_approved") if build.base_build_id.is_none() => "baseline",
+        ("completed", _, "approved" | "auto_approved") => "approved",
+        ("completed", _, "rejected") => "rejected",
+        ("completed", _, "superseded") => "superseded",
+        ("completed", _, "closed") => "closed",
+        ("completed", ..) => "needs_review",
+        ("receiving", ..) => "receiving",
+        _ => "processing",
+    }
+}
+
 /// Whether CI should treat the build as passing under the project's CI mode. `None` while it's still running or (in
 /// `wait` mode) waiting for review.
 #[must_use]

@@ -91,6 +91,14 @@ describe('BuildResult', () => {
   ])('%s', (_, b) => {
     expect(renderStatic(<BuildResult build={b} />)).toMatchSnapshot()
   })
+
+  // Stranger run 5 (sc-11121): an approved build read "changes · approved", so "done" wasn't clear
+  it.each(['approved', 'auto_approved'] as const)('reads only as approved once %s, not as changes', (review_state) => {
+    const div = document.createElement('div')
+    div.append(renderStatic(<BuildResult build={build({ conclusion: 'changes', review_state, stats: changed })} />))
+    expect(div.textContent).toMatch(/approved/)
+    expect(div.textContent).not.toMatch(/changes/)
+  })
 })
 
 describe('StatCounts', () => {

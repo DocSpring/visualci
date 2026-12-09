@@ -216,7 +216,7 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
       await forgeLinksDrawn(page)
       await shot('build-approved')
       const after = await tool(api, token, 'get_build', { build: change.number })
-      expect(after.review_state === 'approved', `after "Approve all", the build is ${after.review_state}`)
+      expect(after.review_state === 'approved' && after.result === 'approved', `after "Approve all", the build is ${after.result}`)
       const orgNow = await page.evaluate((o) => fetch(`/api/ui/orgs/${o}`, { headers: { accept: 'application/json' } }).then((r) => r.json()), org)
       expect(orgNow.setup?.complete, `setup isn't complete after a reviewed build: ${JSON.stringify(orgNow.setup?.steps)}`)
     } finally {
@@ -275,7 +275,7 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
       const change = await twoBuilds({ api, token: ciToken, defaultBranch: settings.settings?.default_branch })
       await call('review', { project, build: change.number, action: 'approve', note: 'The square moved, as the pull request meant.' })
       const reviewed = await call('get_build', { project, build: change.number })
-      expect(reviewed.review_state === 'approved', `after review, the build is ${reviewed.review_state}`)
+      expect(reviewed.review_state === 'approved' && reviewed.result === 'approved', `after review, the build is ${reviewed.result}`)
       const done = await call('whoami')
       const setup = done.organizations?.find((o) => o.slug === own.slug)?.setup
       // Every step done: nothing next, and no claim beyond that (whoami doesn't say the setup is complete)

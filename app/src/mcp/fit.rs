@@ -136,7 +136,8 @@ pub fn organization(answer: &mut Value) {
         return;
     }
     let Some(mut projects) = answer["projects"].as_array().cloned() else { return };
-    let keep = ["number", "name", "branch", "commit", "state", "conclusion", "review_state", "url", "created_at"];
+    let keep =
+        ["number", "name", "branch", "commit", "state", "result", "conclusion", "review_state", "url", "created_at"];
     for p in &mut projects {
         if let Some(b) = p["last_build"].as_object_mut() {
             b.retain(|k, _| keep.contains(&k.as_str()));

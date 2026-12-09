@@ -585,6 +585,7 @@ impl VisualCi {
             "commit": b.commit_sha,
             "pr_number": b.pr_number,
             "state": b.state,
+            "result": domain::builds::result(b),
             "conclusion": b.conclusion,
             "review_state": b.review_state,
             "waiting_for_review": waits,
@@ -663,6 +664,8 @@ impl VisualCi {
             .await
             .map_err(internal)?;
         let mut v = serde_json::to_value(response).map_err(internal)?;
+        // Where it stands in one word: `approved` once approved, while `conclusion` keeps what the comparison found
+        v["result"] = json!(domain::builds::result(build));
         v["name"] = json!(build.name);
         v["branch"] = json!(build.branch);
         v["commit"] = json!(build.commit_sha);
