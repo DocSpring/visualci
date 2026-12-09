@@ -35,6 +35,8 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
       ...(isSsrBuild ? {} : { outDir: 'dist' }),
       // Source maps next to the bundles, for Sentry to read a browser error's stack from (the repository is public)
       sourcemap: !isSsrBuild,
+      // Which chunks each page loads first (.vite/manifest.json), for their budget (scripts/js-budget.mjs)
+      manifest: !isSsrBuild,
       rollupOptions: {
         input: isSsrBuild
           ? ({ 'landing-server': 'src/landing-server.tsx', 'docs-server': 'src/docs-server.tsx' } as Record<string, string>)
