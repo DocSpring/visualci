@@ -51,8 +51,8 @@ export function Members({
         <h2>
           Members{' '}
           <Help>
-            People with access to a linked repository on GitHub get it here too: admin or maintain makes an admin, write a
-            member, read a read-only member. Invite anyone else by email or GitHub login.
+            Access to a linked GitHub repository carries over: admin or maintain makes an admin, write a member, read a
+            read-only member.
           </Help>
         </h2>
       </div>

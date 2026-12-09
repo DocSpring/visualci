@@ -4,6 +4,7 @@ import { CheckIcon } from '@phosphor-icons/react'
 import { useCreateToken, useProject, useSetUpInstallation, useUpdateSetup } from '../api/hooks'
 import type { InstallationSetUp, Org, SetupStepKey } from '../api/types'
 import { apiUrl, mcpUrl } from '../lib/hosts'
+import { claudeConnect, setupPrompt } from '../lib/agentPrompts'
 import { Button, CodeBlock, CopyButton, Help } from './ui'
 import { RequestBox } from './RequestBox'
 import { Select } from './Select'
@@ -86,9 +87,8 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
           {offers.length || results.length ? 'Install on another account' : 'Install on GitHub'}
         </a>
         <Help>
-          Install it on your GitHub account or organization, then pick the repositories to test. Each one you pick becomes
-          a project here, with checks on its pull requests and access that follows people’s permission on it. It opens a
-          repository’s files only to find its licence, so open-source projects get free credits.
+          Each repository you pick becomes a project with pull request checks. VisualCI opens its files only to read the
+          licence, for open-source credits.
         </Help>
       </div>
       {setup.github.length > 0 && (
@@ -148,13 +148,6 @@ function Tabs<T extends string>({ label, tabs, value, onChange }: { label: strin
       ))}
     </div>
   )
-}
-
-/** How Claude Code connects to VisualCI: the plugin in production, the MCP server alone on another host (a dev server). */
-function claudeConnect(url: string): string[] {
-  return url === 'https://mcp.visualci.com/mcp'
-    ? ['claude plugin marketplace add DocSpring/visualci', 'claude plugin install visualci@visualci']
-    : [`claude mcp add --transport http visualci ${url}`]
 }
 
 const AGENTS = ['Claude Code', 'Codex', 'Cursor', 'VS Code', 'ChatGPT', 'Other'] as const
@@ -243,22 +236,6 @@ function CiSnippet({ provider, setProvider }: { provider: Provider; setProvider:
 export function ProjectCiSnippet({ forge }: { forge: string | null | undefined }) {
   const [provider, setProvider] = useState<Provider>(forgeProvider(forge))
   return <CiSnippet provider={provider} setProvider={setProvider} />
-}
-
-/** What to paste into the coding agent connected in the step before: it sets VisualCI up in the repository over MCP. */
-export function setupPrompt(project: string, api: string, mcp: string): string {
-  return [
-    `Set up VisualCI for the project ${project} in this repository, using VisualCI's MCP tools.`,
-    `If the VisualCI MCP tools aren't available, stop and ask me to connect VisualCI first. In Claude Code: ${claudeConnect(mcp).join(', then ')}, then /mcp to sign in.`,
-    '',
-    '1. Read the setup guide with get_skill (name "visualci"), then the skill for this repository\'s CI provider.',
-    '2. Find the screenshots, PDFs and snapshot files the tests already produce. If there are none, propose a few screenshots of the main screens and ask me before adding tests.',
-    `3. Create a CI token with create_project_token for ${project}, and save it as the CI secret VISUALCI_TOKEN (on GitHub Actions: gh secret set VISUALCI_TOKEN). Never commit it.`,
-    `4. Add visualci.yml, and a VisualCI step in CI after the tests that produce those files.${
-      api === 'https://api.visualci.com' ? '' : ` Set VISUALCI_API_URL=${api} in CI too.`
-    }`,
-    '5. Open a pull request. When its VisualCI build is in, review it with get_build and get_snapshot, and tell me what you found.',
-  ].join('\n')
 }
 
 function AddToCi({ org, projects, byHand = false }: { org: string; projects: Org['projects']; byHand?: boolean }) {

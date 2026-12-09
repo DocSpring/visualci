@@ -19,8 +19,8 @@ export function GitlabInstances({ org, instances, isAdmin }: { org: string; inst
         <h2>
           Your GitLab{' '}
           <Help label="About self-managed GitLab">
-            For a GitLab you run yourself. People sign in with their account there, and their access to this
-            organization follows their role on its projects. Projects there link with an access token.
+            A GitLab you run yourself. People sign in with their account there, and their role on its projects sets
+            their access here.
           </Help>
         </h2>
         {isAdmin && !adding && (

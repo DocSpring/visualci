@@ -510,7 +510,7 @@ function Settings({
             onGitlab(draft)
               ? settings.forge_app_installed && settings.forge === 'gitlab'
                 ? 'VisualCI’s bot is a member: merge requests get a VisualCI status and comment, and people’s access to this organization follows their role on the project.'
-                : 'Linking needs @visualci invited to the project as a Developer (a Maintainer also lets VisualCI add its webhook), and you to be its Maintainer or Owner on GitLab.'
+                : 'Linking needs @visualci invited to the project as a Developer (Maintainer adds its webhook), and you as its Maintainer or Owner.'
               : settings.forge_app_installed
                 ? 'The VisualCI GitHub App is installed: pull requests get a check, and people’s access to this organization follows their permission on the repository.'
                 : 'Linking needs the VisualCI GitHub App installed on the repository, and you to be its admin or maintainer on GitHub.'
@@ -539,7 +539,7 @@ function Settings({
             hint={
               settings.forge_app_installed && settings.repository_url === draft.repository_url
                 ? 'Linked with a token. Paste a new one to replace it; VisualCI never shows it again.'
-                : 'For a project on your own GitLab (added under the organization’s settings): a project or group access token with the api scope and the Developer role, or Maintainer so VisualCI adds its webhook. Stored encrypted.'
+                : 'A project or group access token from your GitLab, with the api scope and Developer role (Maintainer lets VisualCI add its webhook). Stored encrypted.'
             }
           >
             <input
@@ -716,10 +716,8 @@ function Settings({
             <p className="hint">
               {openSourceLine(settings, draft.public)}{' '}
               <Help label="About open source credits">
-                Your repository is public with an OSI-approved licence ({settings.open_source_note?.replace(/^Public, |\.$/g, '')}).
-                While the project is public here too, its builds use the organization’s free open source credits
-                (1,000,000 a month) before the plan’s. VisualCI checks the repository when it’s linked, when GitHub says it
-                changed, and once a day.
+                Public with an OSI-approved licence ({settings.open_source_note?.replace(/^Public, |\.$/g, '')}). While
+                it’s public here too, builds use 1,000,000 free open source credits a month first.
               </Help>
             </p>
           )}

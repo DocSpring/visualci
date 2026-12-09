@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { setupPrompt } from '../components/SetupChecklist'
+import { setupPrompt } from '../lib/agentPrompts'
 
 describe('setupPrompt', () => {
   it('names the project, and leaves VISUALCI_API_URL out for the production API', () => {
