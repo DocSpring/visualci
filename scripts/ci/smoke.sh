@@ -51,15 +51,15 @@ case ${1:?usage: smoke.sh wait|pages|image|verdict} in
     jq -e 'type == "object"' >/dev/null <<<"$manifest" ||
       { echo "::error::$APP/g/$GALLERY/gallery.json isn't a JSON object"; exit 1; }
     echo "gallery manifest for $GALLERY is JSON"
-    # Any HTTP client can read a public gallery: Python's urllib too, which Cloudflare's Browser Integrity Check banned by
-    # its User-Agent (error 1010, 9 Dec 2026) until a rule in talira-ai/infra (visualci-galleries.tf) let /g/* GETs skip
-    # it. Its User-Agent is what BIC judges, so curl sends the same one. Both manifest URLs, once each, no retries.
-    for manifest_url in "$APP/g/$GALLERY.json" "$APP/g/$GALLERY/gallery.json"; do
-      code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -A 'Python-urllib/3.14' "$manifest_url")
+    # Any HTTP client reaches the API and the public galleries: Python's urllib too, which Cloudflare's Browser Integrity
+    # Check banned by its User-Agent (error 1010, 9 Dec 2026) until rules in talira-ai/infra (visualci-galleries.tf) let
+    # api, mcp and /g/* GETs skip it. Its User-Agent is what BIC judges, so curl sends the same one. Once each, no retries.
+    for url in "$API/status" "$APP/g/$GALLERY.json" "$APP/g/$GALLERY/gallery.json"; do
+      code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -A 'Python-urllib/3.14' "$url")
       [ "$code" = 200 ] ||
-        { echo "::error::$manifest_url answers $code to Python's urllib (User-Agent Python-urllib/3.14), not 200: check Cloudflare's rules for /g/* (talira-ai/infra, visualci-galleries.tf)"; exit 1; }
+        { echo "::error::$url answers $code to Python's urllib (User-Agent Python-urllib/3.14), not 200: check Cloudflare's Browser Integrity Check rules (talira-ai/infra, visualci-galleries.tf)"; exit 1; }
     done
-    echo "gallery manifests answer Python's urllib"
+    echo "the API and gallery manifests answer Python's urllib"
     # The service worker as browsers get it, through Cloudflare: no-cache, or its kill switch and each new app shell
     # wait out whatever the edge says. The origin's own header is app/tests/app_shell.rs's; on 9 Dec 2026 the zone's
     # four-hour Browser Cache TTL replaced it with max-age=14400 (fixed by a cache rule in talira-ai/infra,
