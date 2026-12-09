@@ -39,7 +39,7 @@ pub use lifecycle::{
 use lock::{AGAIN_MINUTES, again_key};
 pub use lock::{GaveUp, HOLD_SECONDS, Hold, JOB_WAIT_SECONDS, RUNS, exclusive, exclusive_with, give_up, lock};
 pub use merges::MERGE_WAIT_MINUTES;
-use merges::{FromMerges, approve_merged, from_merges, wake_merge_builds};
+use merges::{FromMerges, approve_merged, base_still_processing, from_merges, wake_merge_builds, wake_waiting_on_base};
 
 /// A local run the expiry finished keeps saying so.
 pub const LOCAL_FINISHED: &str = "Local run, finished without `visualci build finalize`: nothing new arrived for an \
@@ -262,6 +262,10 @@ async fn finished(build_id: i64, project_id: i64) -> laravel::Result<()> {
     // Boxed, like the event below: a sync queue (tests) processes the woken builds inside this call.
     if let Err(e) = Box::pin(wake_merge_builds(build_id)).await {
         tracing::warn!(build_id, error = %e, "waking merge commit builds waiting on this one");
+    }
+    // And the other branches' builds waiting for this base branch build of a commit in their history
+    if let Err(e) = Box::pin(wake_waiting_on_base(build_id)).await {
+        tracing::warn!(build_id, error = %e, "waking builds waiting on this base branch build");
     }
     // The build's check and live pages first: billing's listeners (an automatic pack, the low-credit emails) call
     // Stripe and the outbox, and mustn't hold them up. Billing still hears when they fail (a forge that's down), and
@@ -619,6 +623,9 @@ struct Bases {
 async fn find_bases(cx: &Steps<'_>, snapshots: &[Snapshot]) -> laravel::Result<Option<Bases>> {
     let (build, settings, id) = (cx.build, cx.settings, cx.build.id);
     let (resolved, anchor) = boxed(|| baselines::resolve(build, settings.project)).await?;
+    if base_still_processing(build, settings.project, anchor.as_ref()).await? {
+        return Ok(None);
+    }
     let baseline_rows: HashMap<(String, String), i64> =
         resolved.iter().filter_map(|(k, r)| r.row.as_ref().map(|row| (k.clone(), row.id))).collect();
     let originals: HashMap<(String, String), Snapshot> =

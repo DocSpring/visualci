@@ -53,6 +53,63 @@ pub(super) async fn wake_merge_builds(build_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Whether a pull request's (or another branch's) build should wait before it's compared: its base branch's CI build
+/// of a commit in its history nearer than the anchor's is still processing, or still coming in (main's CI
+/// often uploads after a pull request's). Comparing now would take an older anchor
+/// and show the base branch's newer changes as the branch's own: build #3757 was compared with main's #3736 while
+/// main's build of the commit it was based on, with #563's changes, was still processing (9 Dec 2026). It waits at
+/// most [`MERGE_WAIT_MINUTES`] after the build came in, then compares with the anchor it has (its page names it);
+/// the base build's finishing runs it again at once ([`wake_waiting_on_base`]).
+pub(super) async fn base_still_processing(
+    build: &Build,
+    project: &crate::models::Project,
+    anchor: Option<&Build>,
+) -> laravel::Result<bool> {
+    let base = baselines::base_branch(build, project);
+    if build.mode != "ci" || build.branch == base || build.branch == project.default_branch {
+        return Ok(false);
+    }
+    let commits = baselines::ancestry(build);
+    // Only commits nearer than the anchor's: an older one's build couldn't change what it's compared with
+    let nearer = anchor.and_then(|a| commits.iter().position(|c| *c == a.commit_sha)).unwrap_or(commits.len());
+    let commits = &commits[..nearer];
+    if commits.is_empty() {
+        return Ok(false);
+    }
+    let (project_id, name, environment) = (build.project_id, build.name.as_str(), build.environment.as_str());
+    let (id, minutes, default) = (build.id, MERGE_WAIT_MINUTES, project.default_branch.as_str());
+    let waiting: Option<bool> = db::query!(
+        "SELECT COALESCE(w.finalized_at, w.created_at) > now() - make_interval(mins => {minutes}) FROM builds w \
+         WHERE w.id = {id} AND EXISTS ( \
+           SELECT 1 FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
+             AND b.environment = {environment} AND b.mode = 'ci' AND b.id <> {id} \
+             AND (b.state = 'processing' OR (b.state = 'receiving' AND b.created_at > now() - make_interval(mins => {minutes}))) \
+             AND b.branch IN ({base}, {default}) AND b.commit_sha IN ({...commits}))"
+    )
+    .scalar()
+    .await?;
+    Ok(waiting.unwrap_or(false))
+}
+
+/// The CI builds on other branches waiting for this one, a base branch's build of a commit in their history
+/// ([`base_still_processing`]): run them again now it has finished.
+pub(super) async fn wake_waiting_on_base(build_id: i64) -> laravel::Result<()> {
+    let waiting: Vec<i64> = db::query!(
+        "SELECT w.id FROM builds b \
+         JOIN projects p ON p.id = b.project_id \
+         JOIN builds w ON w.project_id = b.project_id AND w.name = b.name AND w.environment = b.environment \
+           AND w.mode = 'ci' AND w.state = 'processing' AND w.branch <> b.branch AND w.id <> b.id \
+           AND (w.commit_sha = b.commit_sha OR w.parent_commits @> jsonb_build_array(b.commit_sha)) \
+         WHERE b.id = {build_id} AND b.mode = 'ci' AND (b.branch = p.default_branch OR b.branch = w.base_branch)"
+    )
+    .select_as()
+    .await?;
+    for id in waiting {
+        Box::pin(crate::jobs::process_build::ProcessBuild { build_id: id }.dispatch().into_future()).await?;
+    }
+    Ok(())
+}
+
 /// A version a merged pull request approved after its merge was recorded (so `record_merge` didn't copy it), carried
 /// as a change at the merge commit, is approved here too: its pull request approved that exact content, so it needs no
 /// second review. The approval is recorded under the pull request's review (who approved it, and when).

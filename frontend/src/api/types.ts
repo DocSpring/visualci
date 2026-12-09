@@ -2,6 +2,8 @@
 import type { CreditOverride } from '../lib/credits'
 import type { ApprovedElsewhere, Composed } from './hint-types'
 export type { ApprovedElsewhere } from './hint-types'
+import type { Thread } from './thread-types'
+export type { Anchor, Thread } from './thread-types'
 import type { ProjectSettings } from './project-settings-types'
 
 export type Providers = { forges: string[]; dev_login: boolean }
@@ -384,6 +386,8 @@ export type SnapshotRow = {
   derived?: { state: 'settled' | 'waiting' | 'outside'; label: string } | null
   /** This pull request build's change is the default branch's own unreviewed change: review it on main's build. */
   on_main_unreviewed?: boolean
+  /** The base branch's newest approved build already has this change: the branch predates it, and a rebase drops it. */
+  already_on_main?: { branch: string; build: number; label: string } | null
   thumbnail_url: string | null
   /** The thumbnail's average colour (`#rrggbb`), what its tile shows until it loads; null when not known yet. */
   thumbnail_color?: string | null
@@ -400,6 +404,8 @@ export type BuildDetail = BuildSummary & {
   notes: string | null
   /** A pull request build's changes that are the default branch's own unreviewed ones ("3 changes are already on main and unreviewed (build #77)"). */
   inherited?: { build: number; branch: string; count: number; note: string } | null
+  /** "12 of these changes are already on main (build #3768): rebase to drop them." The rows say which. */
+  already_on_main?: string | null
   /** The build whose results and reviews this one shows (review actions go to it), and why: `twin` (the same snapshots
    * as a push run beside it), `covered` (a rerun that sent nothing) or `behind` (sent nothing, behind it unapproved). */
   follows?: { build: number; kind: 'twin' | 'covered' | 'behind' | null } | null
@@ -571,30 +577,4 @@ export type PublicGallery = {
   items: { group: string; name: string; platform: string; url: string }[]
   /** Versions reported with `visualci release`, newest first: each kept as it was, with its own manifest. */
   versions: { key: string; label: string; commit: string; released_at: string; manifest: string }[]
-}
-
-/** Where a thread is pinned, as fractions of the image. */
-export type Anchor = { kind: 'image' } | { kind: 'point'; x: number; y: number } | { kind: 'box'; x: number; y: number; w: number; h: number }
-
-export type ThreadComment = {
-  id: string
-  author: { kind: 'person' | 'agent'; name: string | null; agent: string | null }
-  body: string
-  created_at: string
-  updated_at: string
-}
-
-export type Thread = {
-  id: string
-  snapshot: string
-  platform: string
-  page: number | null
-  side: 'base' | 'head'
-  anchor: Anchor
-  started_in_build: number | null
-  /** The snapshot's id in the build the thread was drawn on, to link there. */
-  started_in_snapshot: string | null
-  resolved: boolean
-  resolved_at: string | null
-  comments: ThreadComment[]
 }

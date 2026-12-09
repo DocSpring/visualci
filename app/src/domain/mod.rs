@@ -38,6 +38,7 @@ pub mod lenient;
 pub mod matching;
 pub mod merge_queue;
 pub mod not_carried;
+pub mod on_main;
 pub mod outage;
 pub mod page_exceptions;
 pub mod page_undo;

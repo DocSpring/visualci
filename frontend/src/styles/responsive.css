@@ -167,6 +167,11 @@
     padding: var(--space-2) var(--space-3);
   }
 
+  /* Four cells two by two, never three and one left alone on a row (the gap is the 1px line between them) */
+  .stat-strip:has(> .stat-cell:nth-child(4):last-child) > .stat-cell {
+    flex-basis: calc(50% - 1px);
+  }
+
   .stat-strip {
     width: auto;
   }

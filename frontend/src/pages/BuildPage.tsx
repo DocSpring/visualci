@@ -55,7 +55,8 @@ export function BuildPage() {
   const byState = useMemo(() => {
     const m = new Map<SnapshotState, SnapshotRow[]>()
     for (const s of q.data?.snapshots ?? []) {
-      if (isConfigItem(s)) continue
+      // The base branch's changes the branch predates: their own group, below the build's own
+      if (isConfigItem(s) || s.already_on_main) continue
       const list = m.get(s.state) ?? []
       list.push(s)
       m.set(s.state, list)
@@ -72,6 +73,7 @@ export function BuildPage() {
   // Each snapshot's own buttons: hidden for someone the project's approver lists leave out (review_refused says why)
   const canReviewSnapshots = q.data.can_review !== false && !q.data.review_refused
   const configItems = q.data.snapshots.filter(isConfigItem)
+  const onMain = q.data.snapshots.filter((s) => s.already_on_main && !isConfigItem(s))
   const snapList = (items: SnapshotRow[]) => (
     <ul className="snap-list">
       {items.map((s) => (
@@ -152,6 +154,12 @@ export function BuildPage() {
             </a>
           )
         })}
+        {onMain.length > 0 && (
+          <a href="#group-on-main" className="stat-cell" data-tone="neutral">
+            <b className="mono">{n(onMain.length)}</b>
+            <span>already on {onMain[0].already_on_main?.branch}</span>
+          </a>
+        )}
         {kept.groups.map((g) => (
           <a key={g.id} href={`#${g.id}`} className="stat-cell" data-tone={g.tone}>
             <b className="mono">{n(g.list.length)}</b>
@@ -235,6 +243,18 @@ export function BuildPage() {
           </section>
         )
       })}
+
+      {onMain.length > 0 && (
+        <section id="group-on-main" className="snap-group">
+          <h2 className="group-title">
+            Already on {onMain[0].already_on_main?.branch} <span className="muted mono">{onMain.length}</span>
+            <Help>
+              {build.already_on_main} The branch is compared with {onMain[0].already_on_main?.branch} as it was when it left it.
+            </Help>
+          </h2>
+          {snapList(onMain)}
+        </section>
+      )}
 
       {kept.groups.map((g) => (
         <KeptGroup key={g.id} group={g} org={org} project={project} number={shown} onExpired={onExpired} />

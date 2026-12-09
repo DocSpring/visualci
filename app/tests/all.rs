@@ -62,6 +62,7 @@ mod memberships;
 mod merge_queue;
 mod not_carried;
 mod oauth;
+mod on_main;
 mod onboarding;
 mod org_settings;
 mod organizations;

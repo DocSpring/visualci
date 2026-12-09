@@ -146,6 +146,7 @@ impl VisualCi {
         let elsewhere = domain::baselines::approved_elsewhere(build.id).await.map_err(internal)?;
         let matching = domain::matching::of_build(build.id).await.map_err(internal)?;
         let not_carried = domain::not_carried::of_build(&build).await.map_err(internal)?;
+        let on_main = domain::on_main::of_build(&build).await.map_err(internal)?;
         let derived = domain::derived::of_build(&build).await.map_err(internal)?;
         let inherited = domain::inherited::of_build(&build, &project).await.map_err(internal)?;
         let snapshot_url = |e: &domain::baselines::ApprovedElsewhere| {
@@ -210,6 +211,10 @@ impl VisualCi {
                 // `only: "matching"` approves these. A hint: it approves nothing by itself.
                 item["matches"] = json!(m);
             }
+            if let Some(o) = on_main.get(&s.id) {
+                // A pull request build's change its base branch's newest approved build already has: a rebase drops it
+                item["already_on_main"] = json!({ "branch": o.branch, "build": o.build });
+            }
             if let Some(n) = not_carried.get(&s.id) {
                 // A merge queue build's change its pull request approved in another version: why it waits
                 item["not_carried"] = json!(n);
@@ -245,6 +250,10 @@ impl VisualCi {
         out["config"] = json!(build.config);
         // What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added").
         out["summary"] = json!(domain::summary::summary_line(&build).await.map_err(internal)?);
+        // How many of its changes the base branch already has (each listed one says `already_on_main`)
+        if let Some(line) = domain::on_main::line(&build, &on_main).await.map_err(internal)? {
+            out["already_on_main"] = json!(line);
+        }
         out["warnings"] = json!(domain::build_settings::warnings_of(&project, &build));
         out["ci_mode"] = json!(BuildSettings::shown(&project, &build).ci_mode());
         if paged {
