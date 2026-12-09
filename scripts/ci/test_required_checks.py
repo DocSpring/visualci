@@ -78,8 +78,58 @@ class RequiredChecks(unittest.TestCase):
         )
         self.assertIn("deploy runs on pull requests", check.problems(workflow, rules("lint", "matrices", "visual"))[0])
 
+    def test_reads_any_valid_way_of_writing_a_job(self):
+        # Folded conditions, a scalar `needs`, a list at another indent (as generators write them), and a strategy
+        # with no matrix: the text parser misread each of these.
+        workflow = """jobs:
+    lint:
+        runs-on: ubuntu-latest
+    visual:
+        needs:
+            - lint
+        if: >-
+            !cancelled()
+    deploy:
+        needs: lint
+        if: >-
+            github.ref == 'refs/heads/main' &&
+            github.event_name != 'pull_request'
+    pinned:
+        strategy:
+            fail-fast: false
+"""
+        jobs = check.jobs(workflow)
+        self.assertEqual(jobs["visual"]["needs"], ["lint"])
+        self.assertEqual(jobs["deploy"]["needs"], ["lint"])
+        self.assertTrue(check.main_only(jobs["deploy"]["if"]))
+        self.assertFalse(jobs["pinned"]["matrix"])
+        self.assertEqual(
+            check.problems(workflow, rules("lint", "visual")),
+            [
+                "no `matrices` job: the matrix jobs' checks can't be required by name",
+                "pinned runs on pull requests but main's ruleset doesn't require it: add it to the ruleset",
+            ],
+        )
+
+    def test_a_broken_workflow_fails_naming_the_parse_error(self):
+        found = check.problems("jobs:\n  lint: [unclosed\n", rules("lint"))
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith(f"couldn't read the jobs of {check.WORKFLOW}: it isn't valid YAML: "), found)
+        self.assertIn("line", found[0])
+
+    def test_a_needs_that_isnt_names_fails_readably(self):
+        found = check.problems("jobs:\n  lint:\n    needs: 123\n", rules("lint"))
+        self.assertEqual(found, [f"couldn't read the jobs of {check.WORKFLOW}: job lint's needs isn't a job name or a list of them: 123"])
+
+    def test_a_broken_base_workflow_fails_too(self):
+        found = check.problems(WORKFLOW, rules("lint", "matrices", "visual"), "jobs: [unclosed\n")
+        self.assertEqual(len(found), 1)
+        self.assertIn("base commit's", found[0])
+
     def test_nothing_read_fails(self):
-        self.assertEqual(len(check.problems("name: CI\n", rules("lint"))), 1)
+        self.assertEqual(
+            check.problems("name: CI\n", rules("lint")), [f"couldn't read the jobs of {check.WORKFLOW}: it has no `jobs:` map"]
+        )
 
 
 if __name__ == "__main__":
