@@ -11,6 +11,7 @@ import { makeRouter } from './router'
 import { rootErrorHandlers, startErrorReporting } from './lib/errors'
 import { TooltipProvider } from './components/Tooltip'
 import { registerShellWorker } from './lib/shellWorker'
+import { guardTranslatedDom } from './lib/translatedDom'
 
 startErrorReporting()
 registerShellWorker()
@@ -38,6 +39,7 @@ const queryClient: QueryClient = new QueryClient({
 
 const router = makeRouter(queryClient)
 
+guardTranslatedDom()
 ReactDOM.createRoot(root, rootErrorHandlers).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
