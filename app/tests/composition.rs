@@ -7,7 +7,7 @@ use app::models::Build;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
-use crate::baselines::{World, below_a_line, boxes, review_as, reviewer, snapshot, world};
+use crate::baselines::{World, below_a_line, boxes, repeated, review_as, reviewer, snapshot, world};
 
 /// A merge queue entry's branch for pull request `pr`.
 fn queue(pr: i32) -> String {
@@ -187,5 +187,44 @@ async fn other_queue(app: Application) -> laravel::Result<()> {
     let check = app::forge::checks::check_for(&again, &w.project, &org).await?;
     let line = format!("1 change approved on merge queue build #{}", first.number);
     assert!(check.summary.contains(&line), "{}", check.summary);
+    Ok(())
+}
+
+/// PR 5's approved change of `web/home` (`repeated(bits)`), then the group's queue build for PR 6 showing `shown`.
+async fn repeated_group(app: &Application, bits: u8, shown: u8) -> laravel::Result<Build> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(app, "m1", "main", &["m0"], &[("web/home", repeated(0))]).await;
+    let id = Box::pin(w.start(
+        app,
+        "a1",
+        "feat-a",
+        Some(("main", Some(5))),
+        &["m1", "m0"],
+        &[("web/home", repeated(bits))],
+        json!({}),
+    ))
+    .await;
+    let b = Box::pin(w.finish(app, &id)).await;
+    review_as(b, Some(ada.id), "approve", &[]).await?;
+    Box::pin(w.start(app, "q1", &queue(5), None, &["m1", "m0"], &[("web/home", repeated(bits))], json!({}))).await;
+    Ok(w.build(app, "q2", &queue(6), &["q1", "m1", "m0"], &[("web/home", repeated(shown))]).await)
+}
+
+/// Review of #667: PR 5 approved the top blue box; the queue build shows the same blue box 32 px lower instead, and
+/// main moved nothing. Nobody approved that change there: it waits.
+#[laravel::test]
+async fn the_same_change_somewhere_else_on_the_page_waits(app: Application) -> laravel::Result<()> {
+    let q = Box::pin(repeated_group(&app, 1, 2)).await?;
+    assert_eq!(q.review_state, "pending", "{:?}", crate::baselines::states(&q).await?);
+    Ok(())
+}
+
+/// Review of #667: PR 5 approved two identical boxes; the queue build has only the top one (half applied). Both of
+/// the part's regions mustn't be found in the one region: it waits.
+#[laravel::test]
+async fn a_half_applied_change_of_two_identical_regions_waits(app: Application) -> laravel::Result<()> {
+    let q = Box::pin(repeated_group(&app, 1 | 2, 1)).await?;
+    assert_eq!(q.review_state, "pending", "{:?}", crate::baselines::states(&q).await?);
     Ok(())
 }

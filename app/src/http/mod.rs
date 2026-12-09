@@ -55,6 +55,6 @@ mod tests {
 
 /// How long a client should wait before retrying a 503, in seconds.
 pub const RETRY_AFTER_SECONDS: u32 = 5;
-pub mod security;
 pub mod body_deadline;
+pub mod security;
 pub mod server_timing;
