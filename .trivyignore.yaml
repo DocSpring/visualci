@@ -1,3 +1,11 @@
 # Trivy ignores, for CI's audit job (dependency lockfiles) and the image scan. Each entry says why it doesn't apply
 # and expires within six months (expired_at), when it fails again and gets another look.
-vulnerabilities: []
+vulnerabilities:
+  # glibc 2.41-12+deb13u5 in the renderer image (fixed in deb13u6, in snapshot.debian.org's debian-security from
+  # 20261208T173612Z). The flaw is OUTPUT_CHARSET passed on unsanitized; the renderer runs both engines with a cleared
+  # environment (PATH, HOME, LANG, TMPDIR, JAVA_HOME, JAVA_TOOL_OPTIONS only: crates/visualci-renderer `engine()`), so
+  # no PDF or job can set it. Moving DEBIAN_SNAPSHOT means a renderer.version bump and every base drawn again
+  # (docker/renderer.Dockerfile), done on purpose before this expires, not to unblock CI.
+  - id: CVE-2026-136270
+    statement: "OUTPUT_CHARSET is never set from input: the renderer's engines run with a cleared environment"
+    expired_at: 2026-12-23
