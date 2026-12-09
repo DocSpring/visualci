@@ -19,7 +19,7 @@
 use std::sync::LazyLock;
 
 use super::open_source::{LicenceFile, TERMS, detect, osi, words};
-use super::spdx_notice::{RESTRICTING, api_path};
+use super::spdx_notice::RESTRICTING;
 
 /// Markers of struck-out, hidden or footnoted text: [`super::open_source::detect`]'s, and a footnote's `[^`.
 const HIDDEN: [&str; 6] = ["~~", "<del", "<s>", "<strike", "<!--", "[^"];
@@ -74,9 +74,8 @@ const NARROWING: [&str; 16] = [
     "other",
 ];
 
-/// The most options read, and the largest linked file.
+/// The most options read (each linked file up to [`super::spdx_notice::file_at`]'s size).
 const MOST_OPTIONS: usize = 6;
-const MOST_BYTES: u64 = 200_000;
 
 /// One option: its list item's text and the path its link names, from the repository's root.
 #[derive(Debug, Clone, PartialEq)]
@@ -283,23 +282,10 @@ fn same_gnu_text(file: &[String], licence: &[String]) -> bool {
 /// # Errors
 /// When GitHub can't be asked.
 pub async fn texts_in_repo(token: &str, repo_api: &str, file: &LicenceFile) -> laravel::Result<Vec<LicenceFile>> {
-    use base64::Engine;
     let Some(choices) = options(&file.path, &file.text) else { return Ok(Vec::new()) };
     let mut files = Vec::new();
     for c in choices {
-        let get = super::github_app::get;
-        let Some(answer) = get(token, &format!("{repo_api}/contents/{}", api_path(&c.path))).await? else { continue };
-        let (Some(content), true) =
-            (answer["content"].as_str(), answer["size"].as_u64().is_some_and(|s| s <= MOST_BYTES))
-        else {
-            continue;
-        };
-        let Ok(bytes) =
-            base64::engine::general_purpose::STANDARD.decode(content.split_whitespace().collect::<String>())
-        else {
-            continue;
-        };
-        files.push(LicenceFile { path: c.path, text: String::from_utf8_lossy(&bytes).into_owned() });
+        files.extend(super::spdx_notice::file_at(token, repo_api, &c.path).await?);
     }
     Ok(files)
 }

@@ -1,0 +1,1 @@
+Open source detection now accepts a GNU licence notice whose full text is in another folder, when the notice names it ("see the `COPYING` file located in the `doc` directory", as Redmine's does). The named file still has to be the licence word for word. Such projects now get open-source credits without asking support.
