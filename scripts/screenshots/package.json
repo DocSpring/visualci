@@ -2,7 +2,7 @@
   "name": "visualci-screenshots",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@10.12.4",
+  "packageManager": "pnpm@10.34.5",
   "scripts": {
     "capture": "node capture.mjs",
     "stable": "node stable.mjs"
