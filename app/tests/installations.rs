@@ -316,19 +316,28 @@ async fn the_setup_url_signs_in_refreshes_once_and_lands_on_the_organization(app
     r.assert_status(302).assert_header("location", &format!("/{}?setup=install_github_app", org.slug));
     assert!(projects(org.id).await?.is_empty());
 
-    // The install this browser started: set up, landing on the next step
+    // Installing on another account always goes to GitHub, with the state this browser's install sends
+    let another = app.get("/github/install/another").acting_as(&ada).await;
+    another.assert_status(302);
+    let to = another.header("location").expect("to GitHub").to_string();
+    assert!(to.starts_with("https://github.com/apps/visualci-com/installations/new?state="), "{to}");
+
+    // Ada's account already has the App, not set up yet: /github/install sets it up instead of sending her to GitHub,
+    // whose install page would only show its settings behind a password prompt
     let install = app.get("/github/install").acting_as(&ada).await;
     install.assert_status(302);
-    let to = install.header("location").expect("to GitHub").to_string();
-    assert!(to.starts_with("https://github.com/apps/visualci-com/installations/new?state="), "{to}");
-    let state = to.rsplit('=').next().unwrap().to_string();
-    let r = app
-        .get(format!("/github/setup?installation_id=7&state={state}"))
-        .acting_as(&ada)
-        .with_cookies_from(&install)
-        .await;
+    let to = install.header("location").expect("to the set-up").to_string();
+    assert!(to.starts_with("/github/setup?installation_id=7&state="), "{to}");
+    let r = app.get(&to).acting_as(&ada).with_cookies_from(&install).await;
     r.assert_status(302).assert_header("location", &format!("/{}/repositories?installation=7", org.slug));
     assert!(projects(org.id).await?.is_empty(), "the picker comes next: no projects made");
+    // Set up: straight to its picker
+    let again = app.get("/github/install").acting_as(&ada).await;
+    again.assert_status(302).assert_header("location", &format!("/{}/repositories", org.slug));
+    // Signed out, nobody is known: GitHub's install page
+    let out = app.get("/github/install").await;
+    out.assert_status(302);
+    assert!(out.header("location").unwrap_or_default().starts_with("https://github.com/apps/"), "signed out");
     // No installation ID: an owner still has to approve it
     app.get("/github/setup?setup_action=request").acting_as(&ada).await.assert_ok().assert_see("Waiting for GitHub");
     Ok(())
@@ -413,6 +422,12 @@ async fn the_picker_knows_an_installation_covers_a_selection(app: Application) -
         picker["installations"][0]["selected"].clone()
     };
     assert_eq!(selected().await, json!(true));
+    // Where its repositories are chosen on GitHub: an organization's App settings
+    let picker = ui(&app, &ada, "GET", "/api/ui/orgs/acme/repositories?installation=7", None).await.json().clone();
+    assert_eq!(
+        picker["installations"][0]["settings_url"],
+        "https://github.com/organizations/acme/settings/installations/7"
+    );
 
     acme.repository_selection = None;
     remember(ada.id, std::slice::from_ref(&acme), &three_hundred()).await?;

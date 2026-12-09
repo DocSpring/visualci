@@ -28,7 +28,7 @@ export function OrgsPage() {
               <PlusIcon size={15} weight="bold" /> New organization
             </Button>
             {/* The usual way in: install the GitHub App on an organization, which sets one up named after it */}
-            <a className="btn btn-primary" href="/github/install">
+            <a className="btn btn-primary" href="/github/install/another">
               <GithubLogoIcon size={15} weight="bold" aria-hidden /> Add a GitHub organization
             </a>
           </div>

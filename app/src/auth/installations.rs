@@ -1,6 +1,9 @@
 //! Setting up the GitHub App from the app (sc-9027, onboarding).
 //!
-//! - `GET /github/install` sends someone to install the App, with a `state` kept in their session.
+//! - `GET /github/install` sends someone to install the App, with a `state` kept in their session. Someone signed in
+//!   whose GitHub accounts already have it goes to their repository picker instead: GitHub's install page would only
+//!   send them to the App's settings, behind a password prompt. `GET /github/install/another` always goes to GitHub
+//!   (the app's "Install on another account" and "Add a GitHub organization").
 //! - `GET /github/setup?installation_id=…&state=…` is the App's Setup URL: GitHub sends people there after they
 //!   install it, with that `state`. Someone signed out signs in first and comes back; an installation their account
 //!   can't reach yet sends them through GitHub's sign-in once more, which refreshes the list. With the session's
@@ -30,6 +33,7 @@ use crate::models::User;
 
 pub fn routes(route: &mut Router) {
     route.get("/github/install", install);
+    route.get("/github/install/another", install_another);
     route.get("/github/setup", setup_page);
     route.post("/api/ui/installations/{id}/setup", setup);
     route.get("/api/ui/orgs/{org}/repositories", picker);
@@ -57,11 +61,44 @@ pub fn landing(outcome: &SetUp) -> String {
 }
 
 /// `GET /github/install`: off to GitHub to install the App, with a `state` that brings the set-up back to this
-/// browser's session.
-pub async fn install(session: Session) -> Redirect {
+/// browser's session; or, for someone signed in whose accounts already have it, to their repository picker
+/// ([`already_installed`]).
+pub async fn install(auth: Auth<User>, session: Session) -> laravel::Result<Redirect> {
+    if let Some(user) = auth.user().await?
+        && let Some(to) = already_installed(user.id, &session).await?
+    {
+        return Ok(Redirect::to(to));
+    }
+    Ok(install_another(session).await)
+}
+
+/// `GET /github/install/another`: always off to GitHub's install page, to install the App on another account.
+pub async fn install_another(session: Session) -> Redirect {
     let state = laravel::str::random(32);
     session.put(STATE, state.clone());
     Redirect::to(format!("{}?state={state}", github_app::install_url()))
+}
+
+/// Where someone whose GitHub accounts already have the App goes instead of GitHub: the picker of the one organization
+/// its installations are set up for; one installation not set up yet, through [`setup_page`] (which sets it up and
+/// lands on its picker); several organizations, the list of them. `None` when they have none.
+async fn already_installed(user_id: i64, session: &Session) -> laravel::Result<Option<String>> {
+    let offers = installations::offers(user_id).await?;
+    let mut orgs: Vec<&str> = offers.iter().filter_map(|o| o["organization"].as_str()).collect();
+    orgs.sort_unstable();
+    orgs.dedup();
+    let unset: Vec<&str> =
+        offers.iter().filter(|o| o["organization"].is_null()).filter_map(|o| o["installation_id"].as_str()).collect();
+    Ok(match (orgs.as_slice(), unset.as_slice()) {
+        ([], []) => None,
+        ([org], []) => Some(format!("/{org}/repositories")),
+        ([], [id]) => {
+            let state = laravel::str::random(32);
+            session.put(STATE, state.clone());
+            Some(format!("/github/setup?installation_id={id}&state={state}"))
+        }
+        _ => Some("/".to_string()),
+    })
 }
 
 /// Back to this page after signing in with GitHub. The ID is digits and the state letters and digits, so both are

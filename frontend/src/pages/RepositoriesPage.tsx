@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon, LockSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { useImportRepositories, useOrg, useRepositoryImport, useRepositoryPicker } from '../api/hooks'
-import type { PickerRepository, RepositoryImport, SetupStepKey } from '../api/types'
+import type { PickerRepository, RepositoryImport, RepositoryPicker, SetupStepKey } from '../api/types'
 import { QueryState } from '../components/QueryState'
 import { Button, Empty, Help } from '../components/ui'
 import { GithubSyncNotice } from '../components/GithubSyncNotice'
@@ -220,8 +220,9 @@ export function RepositoriesPage() {
       )}
 
       <p className="muted picker-foot">
-        Missing one? <a href={refresh}>Refresh the list from GitHub</a>, or{' '}
-        <a href={o.setup.install_url}>install the App on another account</a>.
+        Missing one? <a href={refresh}>Refresh the list from GitHub</a>. Not listed?{' '}
+        <ChooseOnGithub installations={account ? [account] : p.installations} />
+        <a href="/github/install/another">install it on another account</a>. GitHub may ask for your password.
       </p>
 
       <div className="picker-bar" aria-live="polite">
@@ -353,3 +354,26 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
   )
 }
 
+
+/** The App's settings on GitHub, where its repositories are chosen: one link, or one per account. */
+function ChooseOnGithub({ installations }: { installations: RepositoryPicker['installations'] }) {
+  if (installations.length === 0) return null
+  if (installations.length === 1)
+    return (
+      <>
+        <a href={installations[0].settings_url}>Choose the App's repositories</a> or{' '}
+      </>
+    )
+  return (
+    <>
+      choose the App's repositories on{' '}
+      {installations.map((i, n) => (
+        <span key={i.installation_id}>
+          {n > 0 && ', '}
+          <a href={i.settings_url}>{i.account_login}</a>
+        </span>
+      ))}{' '}
+      or{' '}
+    </>
+  )
+}

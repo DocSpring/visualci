@@ -181,7 +181,8 @@ export type RepositoryPicker = {
   per_page: number
   query: string
   /** Each installation: the last sign-in's count of its repositories (`total` null: uncounted); `selected`: picked on GitHub. */
-  installations: { installation_id: string; account_login: string; listed: number; total: number | null; selected: boolean }[]
+  /** `settings_url`: the App's settings on GitHub, where its repositories are chosen. */
+  installations: { installation_id: string; account_login: string; settings_url: string; listed: number; total: number | null; selected: boolean }[]
   running: RepositoryImport | null
   sync: GithubSync
   /** How a search reached the repositories the sign-in didn't list: see `PickerSearch`. */

@@ -81,7 +81,7 @@ export function UserMenu() {
             </Link>
           </div>
         )}
-        <a href="/github/install" className="menu-item">
+        <a href="/github/install/another" className="menu-item">
           <GithubLogoIcon size={15} aria-hidden /> Add a GitHub organization
         </a>
         <Link to="/account" className="menu-item">
