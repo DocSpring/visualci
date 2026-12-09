@@ -1,0 +1,1 @@
+The review page's buttons stay where they are. Add note, Comment and Download images keep their places and widths while they're open or working, a loading button keeps its width, the comment hint shows where the page's numbers were, and errors from reviewing, page actions and comments appear in a toast instead of pushing the page down.

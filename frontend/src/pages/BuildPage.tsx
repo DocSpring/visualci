@@ -16,7 +16,7 @@ import type { BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../ap
 import { QueryState } from '../components/QueryState'
 import { BuildSkeleton } from '../components/PageSkeletons'
 import { useExpiredRefetch } from '../components/PresignedImg'
-import { Ago, BuildResult, Button, CodeBlock, Help, Pill, type Tone } from '../components/ui'
+import { Ago, BuildResult, Button, CodeBlock, Help, Pill, Spinner, SteadyLabel, type Tone } from '../components/ui'
 import { toastFailed } from '../components/Toast'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, plural, shortSha } from '../lib/format'
@@ -213,31 +213,34 @@ export function BuildPage() {
                   </span>
                 )}
               </h2>
-              {g.state === 'changed' && projectQ.data?.member !== false && (
-                <DownloadChanged org={org} project={project} number={shown} count={list.length} />
-              )}
-              {canReviewBuild && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  loading={review.isPending && review.variables?.only === g.state}
-                  onClick={() => send({ action: 'approve', only: g.state as 'changed' | 'added' })}
-                >
-                  <CheckIcon size={14} weight="bold" /> Approve all {g.state}
-                </Button>
-              )}
-              {canReviewBuild && g.state === 'changed' && list.filter((s) => s.matches && !s.review).length > 1 && (
-                <Tooltip content="Approve every snapshot whose change is made only of changes already approved in pull requests that have merged.">
+              {/* One cluster at the row's end, Download last: the approve buttons come and go without moving it. */}
+              <div className="group-actions">
+                {canReviewBuild && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
                   <Button
                     size="sm"
                     variant="ghost"
-                    loading={review.isPending && review.variables?.only === 'matching'}
-                    onClick={() => send({ action: 'approve', only: 'matching' })}
+                    loading={review.isPending && review.variables?.only === g.state}
+                    onClick={() => send({ action: 'approve', only: g.state as 'changed' | 'added' })}
                   >
-                    <CheckIcon size={14} weight="bold" /> Approve all matching
+                    <CheckIcon size={14} weight="bold" /> Approve all {g.state}
                   </Button>
-                </Tooltip>
-              )}
+                )}
+                {canReviewBuild && g.state === 'changed' && list.filter((s) => s.matches && !s.review).length > 1 && (
+                  <Tooltip content="Approve every snapshot whose change is made only of changes already approved in pull requests that have merged.">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={review.isPending && review.variables?.only === 'matching'}
+                      onClick={() => send({ action: 'approve', only: 'matching' })}
+                    >
+                      <CheckIcon size={14} weight="bold" /> Approve all matching
+                    </Button>
+                  </Tooltip>
+                )}
+                {g.state === 'changed' && projectQ.data?.member !== false && (
+                  <DownloadChanged org={org} project={project} number={shown} count={list.length} />
+                )}
+              </div>
             </div>
             {snapList(list)}
           </section>
@@ -285,7 +288,8 @@ export function BuildPage() {
 function DownloadChanged({ org, project, number, count }: { org: string; project: string; number: number; count: number }) {
   const [progress, setProgress] = useState<Download['progress']>(null)
   const download = useDownload(org, project, number, (d) => setProgress(d.progress ?? null))
-  const preparing = progress?.total ? `Preparing… ${n(progress.files)} of ${n(progress.total)}` : 'Preparing…'
+  // A share of the files, in a label as wide as its widest, so the button never changes size (sc-11140).
+  const preparing = progress?.total ? `Preparing… ${Math.floor((100 * progress.files) / progress.total)}%` : 'Preparing…'
   return (
     <Tooltip
       content={`Download the baseline, new and diff images of the ${plural(count, 'changed snapshot')}, with a manifest.json, as one .tar.zst file.`}
@@ -293,7 +297,8 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
       <Button
         size="sm"
         variant="ghost"
-        loading={download.isPending}
+        disabled={download.isPending}
+        aria-busy={download.isPending}
         onClick={() => {
           setProgress(null)
           download.mutate(undefined, {
@@ -305,7 +310,8 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
           })
         }}
       >
-        <DownloadSimpleIcon size={14} weight="bold" /> {download.isPending ? preparing : 'Download images'}
+        <span className="icon-slot">{download.isPending ? <Spinner small /> : <DownloadSimpleIcon size={14} weight="bold" />}</span>
+        <SteadyLabel text={download.isPending ? preparing : 'Download images'} reserve={['Download images', 'Preparing… 100%']} />
       </Button>
     </Tooltip>
   )

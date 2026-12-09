@@ -13,11 +13,11 @@ import {
 } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChatCircleIcon, CheckIcon, RobotIcon, TrashIcon } from '@phosphor-icons/react'
-import { errorMessage } from '../api/client'
 import { useComments } from '../api/hooks'
 import type { Anchor, Thread } from '../api/types'
 import { Ago, Button, Skeleton } from './ui'
 import { loadCommentMarkdown } from './commentMarkdownLoad'
+import { toastFailed } from './Toast'
 import { Tooltip } from './Tooltip'
 
 // The Markdown parser loads when a snapshot has comments (withCommentMarkdown), not with every page. Should it still be
@@ -322,22 +322,31 @@ export function CommentButton({ page }: { page: number | null }) {
         aria-pressed={open}
         onClick={() => ctx.setDraft(open ? null : { page, side: 'head', anchor: { kind: 'image' } })}
       >
-        <ChatCircleIcon size={14} /> {open ? 'Cancel' : 'Comment'}
+        {/* One label either way, so nothing beside it moves: pressed says it's on (sc-11140). */}
+        <ChatCircleIcon size={14} /> Comment
       </Button>
     </Tooltip>
     </span>
   )
 }
 
-/** What a press on the image does while a comment is being placed on this page, shown in its header. `extra` says
- *  where it goes in views that show more than one image. */
+/** What a press on the image does while a comment is being placed on this page, shown in its header in the place of
+ *  the page's numbers (`.page-status`). Its space is there all along, unseen, so the header never moves when it shows
+ *  (sc-11140). `extra` says where it goes in views that show more than one image. */
 export function CommentHint({ page, extra }: { page: number | null; extra?: string }) {
   const ctx = useCtx()
-  if (!ctx || ctx.draft === null || ctx.draft.page !== page) return null
+  if (!ctx?.canComment) return null
+  const text = `Click for a point, drag for an area.${extra ? ` ${extra}` : ''}`
+  const placing = ctx.draft !== null && ctx.draft.page === page
   return (
-    <span className="comment-hint" role="status">
-      Click for a point, drag for an area.{extra ? ` ${extra}` : ''}
-    </span>
+    <>
+      <span className="comment-hint-sizer" aria-hidden>
+        {text}
+      </span>
+      <span className="comment-hint" role="status">
+        {placing ? text : ''}
+      </span>
+    </>
   )
 }
 
@@ -413,6 +422,10 @@ function Elsewhere({ threads }: { threads: Thread[] }) {
   )
 }
 
+/** The composer's field takes the keys without scrolling to it: it opens under the page, and the person is about to
+ *  click the image above (sc-11140). */
+const focusInPlace = (el: HTMLTextAreaElement | null) => el?.focus({ preventScroll: true })
+
 function Composer() {
   const ctx = useCtx()!
   const [body, setBody] = useState('')
@@ -432,15 +445,15 @@ function Composer() {
         if (!body.trim()) return
         ctx.api.send.mutate(
           { page: draft.page, side: draft.side, anchor: draft.anchor, body },
-          { onSuccess: () => ctx.setDraft(null) },
+          { onSuccess: () => ctx.setDraft(null), onError: toastFailed },
         )
       }}
     >
       <p className="hint">{where}</p>
       <textarea
+        ref={focusInPlace}
         className="input"
         rows={3}
-        autoFocus
         aria-label="Comment"
         placeholder="Ask about this change, or say what's wrong. Markdown works."
         value={body}
@@ -455,7 +468,6 @@ function Composer() {
         </Button>
         <span className="hint">An open thread stops this snapshot being approved until it&rsquo;s resolved.</span>
       </div>
-      {ctx.api.send.isError && <p className="field-error">{errorMessage(ctx.api.send.error)}</p>}
     </form>
   )
 }
@@ -509,7 +521,7 @@ function ThreadView({ thread, n }: { thread: Thread; n: number }) {
             </span>
             {ctx.canComment && (
               <Tooltip content="Delete this comment. You can delete your own; admins can delete anyone's.">
-                <button type="button" className="comment-delete" aria-label="Delete this comment" onClick={() => ctx.api.remove.mutate(c.id)}>
+                <button type="button" className="comment-delete" aria-label="Delete this comment" onClick={() => ctx.api.remove.mutate(c.id, { onError: toastFailed })}>
                   <TrashIcon size={13} />
                 </button>
               </Tooltip>
@@ -543,7 +555,6 @@ function ThreadView({ thread, n }: { thread: Thread; n: number }) {
           </Button>
         </form>
       )}
-      {ctx.api.remove.isError && <p className="field-error">{errorMessage(ctx.api.remove.error)}</p>}
     </article>
   )
 }

@@ -114,7 +114,7 @@ here.
 | Pill (`Pill`, `StatePill`, `ReviewPill`) | A state: changed, added, removed, approved, waiting | Sans, soft fill, `--text-xs`. A pill and its row's text never say the same thing |
 | Card and table (`.table-wrap`) | Lists of builds, snapshots, members, tokens | Rule border, `--radius`, no shadow. A table scrolls sideways in its own box on a phone |
 | Code block (`CodeBlock`, `CopyButton`) | A command or a config to copy | Mono, with a copy button. The only place mono sits on a first-run screen |
-| Toast (`toast()`) | One short confirmation that outlives a navigation ("Deleted web") | Never for errors: an error stays on the screen where it happened |
+| Toast (`toast()`, `toastFailed`) | One short confirmation that outlives a navigation ("Deleted web"), or why a click's action failed | A failed action's reason goes here, never into the row it came from. A form's errors stay at their fields |
 | Empty (`Empty`), Skeleton, ErrorBox | The states of a list | Below |
 
 ## Limits
@@ -124,8 +124,9 @@ here.
 - **One primary action per screen**, and on the review screen one keyboard path through it (the shortcut help, `?`).
 - **The review screen** fits a snapshot's base, head and diff at 1440x900 without scrolling past the review bar.
 - **`visualci --help`** fits one 80x24 screen.
-- **Controls keep their place** when a state changes (a button that becomes another, a count that grows), so a second
-  click never lands on something else. **(goal: sc-11140, the review page)**
+- **Controls keep their place** when a state changes, so a second click never lands on something else. A button
+  stays while it's on (pressed), a changing label holds the width of its longest (`SteadyLabel`), a loading button
+  keeps its width under the spinner, and a hint shows in a place held for it.
 
 ## First-run and empty states
 

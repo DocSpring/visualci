@@ -147,6 +147,20 @@ async function openHint(page, label) {
   throw new Error(`no control labelled "${label}" within 200 tabs`)
 }
 
+/** Click the buttons so named, in order, for a state that sends nothing (a note's field open, a comment being placed),
+ * and fail the shot if any of them does send something: it would change the seed under the other workers' pages. */
+async function clickThrough(page, names) {
+  let sent = null
+  await page.route('**/*', (route) => {
+    if (route.request().method() === 'GET') return route.fallback()
+    sent ??= route.request().url()
+    return route.abort()
+  })
+  for (const name of names) await page.getByRole('button', { name, exact: true }).first().click()
+  if (sent) throw new Error(`clicking ${names.join(', ')} sent ${sent}`)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+}
+
 /** Click the page action button so named and wait for its toast. Its request is answered here, never sent, so the seed
  * stays as it was for the shots after it and for the pages other workers are taking at the same time; the toast stays
  * open (`data-hold-toasts`) however long the shot takes. Any other POST from the page fails the shot: it would change
@@ -311,13 +325,14 @@ async function main() {
     if (shot.hold) await paint(page)
     else if (shot.hint) await openHint(page, shot.hint)
     else if (shot.action) await takeAction(page, shot.action)
+    else if (shot.clicks) await clickThrough(page, shot.clicks)
     else {
       await unstick(page)
       await paint(page)
     }
     const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
     await mkdir(dirname(file), { recursive: true })
-    await page.screenshot({ path: file, fullPage: !shot.hint && !shot.action, animations: 'disabled', caret: 'hide' })
+    await page.screenshot({ path: file, fullPage: !shot.hint && !shot.action && !shot.clicks, animations: 'disabled', caret: 'hide' })
     await page.close()
     count++
   }

@@ -100,13 +100,54 @@
   pointer-events: none;
 }
 
-/* What a press on the image does while commenting, centred in the page's header. */
-.comment-hint {
+/* A page header's numbers, and in their place while a comment is placed on the page, what a press does. Both sit in
+   one cell, sized for the larger all along, so showing the hint moves nothing (sc-11140). */
+.page-status {
+  display: inline-grid;
   flex: 1 1 16rem;
-  order: 2;
-  text-align: center;
+  align-items: center;
+  min-width: 0;
+}
+
+.page-status > * {
+  grid-area: 1 / 1;
+}
+
+.comment-hint,
+.comment-hint-sizer {
   font-size: var(--text-xs);
+}
+
+.comment-hint {
   color: var(--color-accent-text);
+}
+
+.comment-hint-sizer,
+.page-status:has(.comment-hint:not(:empty)) > .diff-stats {
+  visibility: hidden;
+}
+
+/* On a phone the header wraps, and a held place would be an empty line under every page's title. There the hint takes
+   a line of its own only while Comment is on, and what's below it moves down then, after the person's own click. The
+   review bar's controls still never move. */
+@media (max-width: 720px) {
+  /* The numbers and the hint are the header's own items again, as if the cell weren't there. */
+  .page-status {
+    display: contents;
+  }
+
+  .comment-hint-sizer,
+  .comment-hint:empty {
+    display: none;
+  }
+
+  .comment-hint {
+    flex-basis: 100%;
+  }
+
+  .page-status:has(.comment-hint:not(:empty)) > .diff-stats {
+    visibility: visible;
+  }
 }
 
 .missing {

@@ -21,7 +21,8 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
 
 /** The pages: [name, path or async (api) => path, signed in? (true for Ada, or another seeded person's email),
  * variants, and optionally `{ hint }`: the shot is of the window with the hint on the control so labelled open, or
- * `{ action }`: of the window after clicking the button so named, with its toast, or `{ hold }`: the page while its
+ * `{ action }`: of the window after clicking the button so named, with its toast, or `{ clicks }`: of the window after
+ * clicking the buttons so named, in order, none of which sends anything, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
  * state)]. */
 export function pages() {
@@ -80,6 +81,9 @@ export function pages() {
     // The toast after a page action, with Undo: the window only. The action's request is answered in the browser, so
     // the seed doesn't change (capture.mjs `action`)
     ['app/snapshot/ignore-toast', snapshot('web', 3, 'dashboard/1440-light'), true, ALL, { action: 'Always ignore changes in these areas' }],
+    // A comment being placed: Comment pressed, each review button where it was, and the hint in the page's header where
+    // its numbers were (on a phone, on a line of its own) (sc-11140). The window only; nothing is sent (capture.mjs `clicks`)
+    ['app/snapshot/placing-comment', snapshot('web', 3, 'dashboard/1440-light'), true, ALL, { clicks: ['Comment'] }],
     ['app/snapshot/json', snapshot('web', 3, 'api/orders.json'), true, ALL],
     ['app/snapshot/html', snapshot('web', 3, 'emails/welcome.html'), true, ALL],
     ['app/snapshot/text', snapshot('web', 3, 'cli/help.txt'), true, ALL],

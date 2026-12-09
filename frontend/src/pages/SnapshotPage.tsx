@@ -5,11 +5,10 @@ import { useBuild } from '../api/build'
 import { useReview, useSnapshot } from '../api/hooks'
 import { usePageAction, useUndoPageAction } from '../api/pageExceptions'
 import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
-import { errorMessage } from '../api/client'
 import { CommentButton, CommentHint, CommentsProvider, PageThreads } from '../components/Comments'
 import { QueryState } from '../components/QueryState'
 import { useExpiredRefetch } from '../components/PresignedImg'
-import { BaselinePill, Button, Kbd, Pill, ReviewPill, SnapshotHints, StatePill } from '../components/ui'
+import { BaselinePill, Button, Kbd, Pill, ReviewPill, SnapshotHints, StatePill, SteadyLabel } from '../components/ui'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { PageActions, type PageAction } from '../components/PageActions'
@@ -189,6 +188,7 @@ export function SnapshotPage() {
               })
             }
           },
+          onError: toastFailed,
         },
       )
     },
@@ -416,7 +416,7 @@ export function SnapshotPage() {
                   loading={review.isPending && review.variables?.action === 'approve'}
                   onClick={() => doReview('approve')}
                 >
-                  <CheckIcon size={14} weight="bold" /> {snapshot.review === 'approved' ? 'Approved' : 'Approve'}
+                  <CheckIcon size={14} weight="bold" /> <SteadyLabel text={snapshot.review === 'approved' ? 'Approved' : 'Approve'} reserve={['Approved']} />
                 </Button>
               </Tooltip>
             </>
@@ -448,12 +448,6 @@ export function SnapshotPage() {
       {current?.not_carried && (
         <p className="notice review-notice">
           <NotCarriedLabel org={org} project={project} hint={current.not_carried} />
-        </p>
-      )}
-
-      {(review.isError || pageAction.isError) && (
-        <p className="notice review-notice" data-tone="removed">
-          {errorMessage(review.error ?? pageAction.error)}
         </p>
       )}
 
@@ -650,28 +644,31 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
         </button>
         <Pill tone={pageTone(p)}>{pillLabel(p)}</Pill>
         {p.state === 'ignored' && p.ignored_by && <IgnoredBy by={p.ignored_by} canRemove={snapshot.can_review !== false} />}
-        {d && (
-          <span className="diff-stats mono muted">
-            {d.size_changed ? (
-              // The size is the change: a page laid out again has no pixel count worth reading.
-              <span>{p.base_size && p.head_size ? sizeChange(p.base_size, p.head_size) : 'size changed'}</span>
-            ) : (
-              <>
-                <span>
-                  {n(d.changed_pixels)} px ({percent(d.changed_fraction)})
-                </span>
-                {d.regions.length > 0 && <span>{plural(d.regions.length, 'region')}</span>}
-                {d.anti_aliased_pixels > 0 && <span>{n(d.anti_aliased_pixels)} anti-aliased</span>}
-                {d.masked.length > 0 && (
-                  <Hint content="Ignore rules in visualci.yml or the project's settings leave the hatched areas out of the comparison.">
-                    {d.masked_pixels > 0 ? `${n(d.masked_pixels)} px masked` : plural(d.masked.length, 'masked area')}
-                  </Hint>
-                )}
-              </>
-            )}
-          </span>
-        )}
-        {snapshot.snapshot.kind !== 'text' && <CommentHint page={p.position} extra={hintFor(mode, shown)} />}
+        {/* The page's numbers, and in their place while a comment is placed here, what a press does. */}
+        <span className="page-status">
+          {d && (
+            <span className="diff-stats mono muted">
+              {d.size_changed ? (
+                // The size is the change: a page laid out again has no pixel count worth reading.
+                <span>{p.base_size && p.head_size ? sizeChange(p.base_size, p.head_size) : 'size changed'}</span>
+              ) : (
+                <>
+                  <span>
+                    {n(d.changed_pixels)} px ({percent(d.changed_fraction)})
+                  </span>
+                  {d.regions.length > 0 && <span>{plural(d.regions.length, 'region')}</span>}
+                  {d.anti_aliased_pixels > 0 && <span>{n(d.anti_aliased_pixels)} anti-aliased</span>}
+                  {d.masked.length > 0 && (
+                    <Hint content="Ignore rules in visualci.yml or the project's settings leave the hatched areas out of the comparison.">
+                      {d.masked_pixels > 0 ? `${n(d.masked_pixels)} px masked` : plural(d.masked.length, 'masked area')}
+                    </Hint>
+                  )}
+                </>
+              )}
+            </span>
+          )}
+          {snapshot.snapshot.kind !== 'text' && <CommentHint page={p.position} extra={hintFor(mode, shown)} />}
+        </span>
         {actionable && (
           <PageActions
             busy={busy}
@@ -679,7 +676,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
               // Undo sits in the toast: the action's effect on later builds is easy to miss, so taking it back is one click.
               const v = { snapshotId: snapshot.snapshot.id, position: p.position, action: a }
               const undoIt = { label: 'Undo', run: () => undo.mutate(v, { onError: toastFailed }) }
-              action.mutate(v, { onSuccess: () => toast(a === 'ignore' ? 'Ignored.' : 'Also accepted.', 'success', undoIt) })
+              action.mutate(v, { onSuccess: () => toast(a === 'ignore' ? 'Ignored.' : 'Also accepted.', 'success', undoIt), onError: toastFailed })
             }}
           />
         )}

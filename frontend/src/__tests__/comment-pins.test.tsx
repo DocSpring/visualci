@@ -142,10 +142,17 @@ describe('comment pins in each view mode', () => {
     expect([at.left, at.top]).toEqual(['25%', '25%'])
   })
 
-  it('shows the hint while commenting', () => {
-    const { getByRole, queryByRole } = view('side')
-    expect(queryByRole('status')).toBeNull()
-    fireEvent.click(getByRole('button', { name: /comment/i }))
-    expect(getByRole('status').textContent).toBe('Click for a point, drag for an area. It goes on the image where you press.')
+  it('shows the hint while commenting, in a place held for it all along (sc-11140)', () => {
+    const { container, getByRole } = view('side')
+    const hint = 'Click for a point, drag for an area. It goes on the image where you press.'
+    // Before: the live region is empty, and an unseen copy of the hint holds its space.
+    expect(getByRole('status').textContent).toBe('')
+    expect(container.querySelector('.comment-hint-sizer')?.textContent).toBe(hint)
+    const button = getByRole('button', { name: /comment/i })
+    fireEvent.click(button)
+    expect(getByRole('status').textContent).toBe(hint)
+    // The button keeps its words; pressed says it's on.
+    expect(button.textContent).toBe(' Comment')
+    expect(button.getAttribute('aria-pressed')).toBe('true')
   })
 })

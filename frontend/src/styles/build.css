@@ -160,13 +160,35 @@ a.stat-cell:hover {
   font-weight: 400;
 }
 
-/* A group's title, with its "Approve all added" or "Approve all changed" at the end. */
+/* A group's title, with its buttons ("Approve all changed", "Download images") at the end. */
 .group-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
+}
+
+/* The group's buttons, one cluster at the row's end, so one coming or going never moves the rest to the middle. */
+.group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* An icon's place, the same size whatever is in it (the download icon, then a spinner). */
+.icon-slot {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+
+.icon-slot > .spinner {
+  margin: 0;
 }
 
 .snap-list {

@@ -249,9 +249,25 @@ export function Button({ variant = 'secondary', size = 'md', loading, children, 
       data-loading={loading || undefined}
       className={['btn', `btn-${variant}`, size === 'sm' ? 'btn-sm' : '', className ?? ''].join(' ')}
     >
+      {/* The label stays (unseen) while loading, under the spinner, so the button keeps its width (sc-11140). */}
+      <span className="btn-label">{children}</span>
       {loading && <Spinner small />}
-      {children}
     </button>
+  )
+}
+
+/** A label that changes ("Approve", then "Approved") in a slot as wide as the widest it can be, so what's beside it
+ *  never moves (sc-11140). `reserve` holds the longest texts it can show, `text` the one it shows. */
+export function SteadyLabel({ text, reserve }: { text: string; reserve: string[] }) {
+  return (
+    <span className="steady-label">
+      {reserve.map((r) => (
+        <span key={r} className="steady-sizer" aria-hidden>
+          {r}
+        </span>
+      ))}
+      <span>{text}</span>
+    </span>
   )
 }
 
