@@ -14,6 +14,12 @@
 # (JPEG 2000), Java 21, Noto and Liberation fonts.
 
 ARG DEBIAN_SNAPSHOT=20261204T051600Z
+# glibc alone from a later snapshot, for CVE-2026-136270 (9 Dec 2026): the rest stays at DEBIAN_SNAPSHOT, so only libc6
+# and libc-bin move. libm is in libc6, so the pixels were checked: 145 pages of 31 PDFs (pdf.js's test PDFs and this
+# repository's fixtures), drawn by PDFBox and MuPDF at 144 dpi, came out byte for byte the same as with deb13u5, so the
+# renderer version stayed (a bump would draw every customer's PDFs again for nothing).
+ARG LIBC_SNAPSHOT=20261208T173612Z
+ARG LIBC_VERSION=2.41-12+deb13u6
 
 FROM rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
 WORKDIR /src
@@ -82,6 +88,8 @@ RUN javac --release 21 -Xlint:all -Werror -cp pdfbox-app.jar -d /tmp/render/clas
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG DEBIAN_SNAPSHOT
+ARG LIBC_SNAPSHOT
+ARG LIBC_VERSION
 RUN printf '%s\n' \
       'Types: deb' "URIs: http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}" 'Suites: trixie trixie-updates' \
       'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' '' \
@@ -94,6 +102,14 @@ RUN printf '%s\n' \
       ca-certificates curl openjdk-21-jre-headless mupdf-tools \
       fonts-noto-core fonts-noto-extra fonts-noto-cjk fonts-noto-color-emoji fonts-liberation fonts-dejavu-core \
       fontconfig \
+ && printf '%s\n' \
+      'Types: deb' "URIs: http://snapshot.debian.org/archive/debian-security/${LIBC_SNAPSHOT}" 'Suites: trixie-security' \
+      'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
+      > /etc/apt/sources.list.d/libc.sources \
+ && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends --only-upgrade \
+      "libc6=${LIBC_VERSION}" "libc-bin=${LIBC_VERSION}" \
+ && rm /etc/apt/sources.list.d/libc.sources \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=pdfbox /opt/pdfbox /opt/pdfbox
 
