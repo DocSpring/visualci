@@ -11,7 +11,7 @@
 #
 # Fails when a FROM line names an image without a digest (stage names and `scratch` aside), and when the Rust toolchain
 # disagrees: the rust FROMs, the rust line in .github/mirror.txt (the workflows' container) and rust-toolchain.toml's
-# channel must name the same version, and mirror.txt's digest and ci.yml's rust container must be the FROMs'
+# channel must name the same version, and mirror.txt's digest and every workflow's rust container must be the FROMs'
 # linux/amd64 image. Log in to ghcr.io first.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -91,11 +91,19 @@ while read -r ref; do
       echo "::error::.github/mirror.txt's rust line ($listed) isn't the Dockerfiles' $name at $amd64 (linux/amd64): bump both" >&2
       exit 1
     fi
-    container=$(grep -m1 -o "$mirror/rust:[^ ]*" "$root/.github/workflows/ci.yml")
-    if [ "$container" != "$mirror/$name@$amd64" ]; then
-      echo "::error::ci.yml's rust container ($container) isn't $mirror/$name@$amd64: bump it with the toolchain" >&2
+    # Every rust container in the workflows, not just the first: a second job's stale image would pass unseen, and
+    # the jobs' order in the file isn't fixed.
+    containers=$(sed -n "s|^ *image: \($mirror/rust:[^ ]*\)\$|\1|p" "$root"/.github/workflows/*.yml | sort -u)
+    if [ -z "$containers" ]; then
+      echo "::error::no workflow has a $mirror/rust container: the toolchain check has nothing to compare" >&2
       exit 1
     fi
+    while read -r container; do
+      if [ "$container" != "$mirror/$name@$amd64" ]; then
+        echo "::error::a workflow's rust container ($container) isn't $mirror/$name@$amd64: bump it with the toolchain" >&2
+        exit 1
+      fi
+    done <<<"$containers"
   fi
 done <<<"$unique"
 printf '%s' "$contexts"
