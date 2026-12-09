@@ -82,7 +82,16 @@ export function ProjectPage() {
             <Link to="/$org/$project" params={{ org, project }} search={{ tab: 'settings' }} data-active={tab === 'settings' || undefined}>
               Settings
             </Link>
-            <Link to="/$org/$project" params={{ org, project }} search={{ tab: 'tokens' }} data-active={tab === 'tokens' || undefined}>
+            {/* The tab's "Set up CI" snippet starts loading as the pointer or focus arrives, usually done by the click */}
+            <Link
+              to="/$org/$project"
+              params={{ org, project }}
+              search={{ tab: 'tokens' }}
+              data-active={tab === 'tokens' || undefined}
+              onPointerEnter={() => void setup()}
+              onFocus={() => void setup()}
+              onTouchStart={() => void setup()}
+            >
               Tokens <span className="tab-count">{q.data.tokens.length}</span>
             </Link>
           </>
