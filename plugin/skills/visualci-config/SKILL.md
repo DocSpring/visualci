@@ -63,7 +63,6 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | `group_depth` | Large suites: how many leading path segments of a snapshot's name make its group, for runs checked by group (500 or more snapshots). By default, all but the last two. See [Large suites](https://visualci.com/docs/reference/credits.md#large-suites). |
 | `uploads` | What a bare `visualci upload` sends: a list of `path` (relative to the file), with optional `from` (`jest`, `vitest`, `insta`, `syrupy`, `rspec` or `auto`), `prefix` and `format`. |
 | `gallery` | Screenshots to publish at public URLs, in groups: `groups` is a list of `name`, an optional `title`, and `include` (snapshot globs); `environment` names the environment it shows (default `ci`; see [Publish from your laptop](https://visualci.com/docs/gallery/without-ci.md)). Nothing is public unless a group includes it and the project's gallery is on (a new project's starts off). See [Public gallery](https://visualci.com/docs/gallery.md). |
-| `derived` | Snapshots that are pictures of other snapshots, such as a landing page that shows your app's screens: a list of `snapshots` (a glob) and `from` (one glob or a list, the snapshots they show). See [Derived snapshots](#derived-snapshots). |
 
 Unknown fields are errors in `visualci config check` and inside a section, so a misspelt field doesn't pass unnoticed. A top-level field the server doesn't know yet (one from a newer VisualCI) is left out, and the build's warnings name it.
 
@@ -139,41 +138,9 @@ max_changed:
 
 A tolerance can let a real change through: a small change, such as a digit in a total, may change fewer pixels than the limit. Keep it as small as works, and scope it to the snapshots that need it.
 
-## Derived snapshots
-
-A page that shows screenshots of your own app changes whenever those screens do. Once a screen's change is approved, there's nothing left to review in the picture of it. `derived` says which snapshots are such pictures and what they show:
-
-```yaml
-derived:
-  - snapshots: "screenshots/landing/**"
-    from: ["screenshots/app/dashboard/**", "screenshots/app/settings/**"]
-```
-
-Your test sends, with each such snapshot, where it draws each source: `meta.derived_rects`, a list of `[x, y, width, height, "source name"]` in the screenshot's own pixels. The [Playwright page](https://visualci.com/docs/screenshots/playwright.md#pictures-of-other-screens) shows how to read them from the page.
-
-A derived snapshot's change settles, approved by VisualCI without a review, when all of these hold:
-
-- Its rectangles are the ones its approved version had. A moved or resized rectangle could cover anything, so it proves nothing.
-- Every changed pixel lies inside the rectangles.
-- Every rectangle with changed pixels draws a source that changed or was added in the same build. A tile whose screen didn't change, or whose test was deleted, has to stay as it was.
-- Every source in the build is approved or unchanged, and none failed.
-- Nothing in the build failed, and its `visualci.yml` item, if it has one, is approved. A project with no approved build yet has nothing to check the rule against, so nothing settles by it until one is approved.
-
-It settles when the build finishes, or later, as soon as the last of its sources is approved. If one of them is rejected afterwards, the derived snapshot waits for a review again.
-
-Anything else waits for a review like any change, and the build page says why:
-
-- "Changed outside the screens it shows": the page's own text or layout changed.
-- "Changed where it shows a screen that didn't change".
-- "The screens it shows moved since its approved version".
-
-A snapshot sent without rectangles is an ordinary change. While its sources wait, it says "Settles when its sources are approved: 2 of 4 still waiting". Once settled, it says "Settled: made of 4 approved snapshots (screenshots/app/dashboard, …)". The build page, `get_build` and the pull request check show the same.
-
-A derived snapshot is never a source, of its own rule or another one. When several rules name a snapshot, it has all their sources. A tile counts as long as its source changed at all, so the rectangles are what a reviewer approves: check them when a derived snapshot is first added or its rectangles move (`get_snapshot` shows them in `meta`).
-
 ## Changes to the file are reviewed
 
-The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold, a new or larger `max_changed`, any change to `derived`), the build gets a `visualci.yml` item next to its snapshots. It shows the rules, thresholds and tolerances before and after, and it has to be approved like any other change.
+The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold, a new or larger `max_changed`), the build gets a `visualci.yml` item next to its snapshots. It shows the rules, thresholds and tolerances before and after, and it has to be approved like any other change.
 
 Removing rules or lowering a threshold or tolerance needs no review, unless removing a tolerance leaves its snapshots with a larger one (a broader glob's, or the project's).
 
