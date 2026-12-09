@@ -8,9 +8,9 @@
 # From a worktree on your own machine: builds the app and CLI with scripts/on-dev, builds the frontend here, copies it
 # to the on-dev checkout, then runs the rest there. Prints the sign-in link, http://docspring-dev.hs:<port>/preview.html?to=…,
 # which signs in as ada and opens the page the setup chose. Run it again to start over (the database and bucket are
-# made anew); stop it with `scripts/agents/preview.sh <name> stop`. Before the link it prints four screenshots of the page
-# it opens (390 and 1440 wide, light and dark, in $TMPDIR/visualci-preview-<name>/): read them before you hand the link
-# to anyone, and look again after each change.
+# made anew); stop it with `scripts/agents/preview.sh <name> stop`. Before the link it prints screenshots of the page it
+# opens and of each page the setup names with `shoot` (390 and 1440 wide, light and dark, in
+# $TMPDIR/visualci-preview-<name>/): read every one before you hand the link to anyone, and look again after each change.
 #
 # It comes back by itself after docspring-dev restarts or its OOM killer strikes (6 Dec 2026): the app, the worker and
 # nginx are containers that Docker restarts when they exit (`--restart unless-stopped`); their healthchecks only report
@@ -23,6 +23,7 @@
 #   send <branch> <commit> <dir> [pr]    send a build of the images under <dir>; prints the build's number
 #   approve <build number>               approve every change in a build (as ada, through the MCP server)
 #   open_at <path>                       where the sign-in link sends you (default /)
+#   shoot <path>                         screenshot this page too: every page the change touches
 # and a scratch directory for its files as $1. Ports 5188-5193 are other previews'; pick another.
 set -euo pipefail
 
@@ -47,14 +48,15 @@ if [ "${PREVIEW_ON_DEV:-}" != 1 ]; then
   rsync -a "$root/scripts/agents/" "$host:$checkout/scripts/agents/"
   # The link at the end is what says it worked; a failure there is this script's.
   out=$(ssh "$host" "cd $checkout && PREVIEW_ON_DEV=1 bash scripts/agents/preview.sh $name $port $setup")
-  printf '%s\n' "$out" | sed '$d'
+  printf '%s\n' "$out" | sed '$d' | { grep -v '^shoot: ' || true; }
   link=$(printf '%s\n' "$out" | tail -1)
-  # Look before anyone else does: the page the link opens, at both widths in both themes (preview-shots.mjs). Read
-  # every one; the link comes last.
+  mapfile -t pages < <(printf '%s\n' "$out" | sed -n 's/^shoot: //p')
+  # Look before anyone else does: the page the link opens and the setup's `shoot` pages, at both widths in both themes
+  # (preview-shots.mjs). Read every one; the link comes last.
   shots=${TMPDIR:-/tmp}/visualci-preview-$name
   rm -rf "$shots"
   (cd "$root/scripts/screenshots" && [ -d node_modules ] || pnpm install --frozen-lockfile >/dev/null 2>&1) || true
-  if (cd "$root/scripts/screenshots" && node preview-shots.mjs "$link" "$shots" >/dev/null); then
+  if (cd "$root/scripts/screenshots" && node preview-shots.mjs "$link" "$shots" ${pages[@]+"${pages[@]}"} >/dev/null); then
     echo "Look at these before you hand over the link:"
     ls "$shots"/*.png
   else
@@ -268,8 +270,12 @@ approve() {
 
 open_path=/
 open_at() { open_path=$1; }
+shoot_paths=()
+shoot() { shoot_paths+=("$1"); }
 
 # shellcheck source=/dev/null
 . "$setup" "$run/work"
+
+for path in ${shoot_paths[@]+"${shoot_paths[@]}"}; do echo "shoot: $path"; done
 
 echo "http://$(hostname -s).hs:$port/preview.html?to=$open_path"
