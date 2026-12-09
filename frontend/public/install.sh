@@ -33,14 +33,27 @@ esac
 check() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum -c "$1" >/dev/null; else shasum -a 256 -c "$1" >/dev/null; fi
 }
+# GitHub's release downloads fail now and then (a 403 that worked a moment later, 9 Dec 2026), so each one gets four
+# tries, 2 s apart. A loop, because curl's --retry skips HTTP errors and --retry-all-errors needs curl 7.71.
+fetch() {
+  for try in 1 2 3 4; do
+    curl -fsSL -o "$2" "$1" && return 0
+    [ "$try" = 4 ] && return 1
+    echo "visualci: downloading $1 failed (try $try of 4); trying again" >&2
+    sleep 2
+  done
+}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-curl -fsSL --retry 3 -o "$archive" "$releases/$archive" || {
+fetch "$releases/$archive" "$archive" || {
   echo "visualci: couldn't download $releases/$archive; build it with cargo install --git https://github.com/DocSpring/visualci visualci-cli" >&2
   exit 1
 }
-curl -fsSL --retry 3 -o "$archive.sha256" "$releases/$archive.sha256"
+fetch "$releases/$archive.sha256" "$archive.sha256" || {
+  echo "visualci: couldn't download $releases/$archive.sha256; build it with cargo install --git https://github.com/DocSpring/visualci visualci-cli" >&2
+  exit 1
+}
 check "$archive.sha256"
 if [ -n "${VISUALCI_SHA256:-}" ]; then
   echo "$VISUALCI_SHA256  $archive" > pinned.sha256

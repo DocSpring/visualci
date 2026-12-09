@@ -45,6 +45,15 @@ sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
+# Each download gets four tries, 2 s apart, as in install.sh (which says why)
+fetch() {
+  n=1
+  until curl -fsSL -o "$2" "$1"; do
+    [ $n -lt 4 ] || return 1
+    echo "visualci: downloading $1 failed (try $n of 4); trying again" >&2
+    n=$((n + 1)) && sleep 2
+  done
+}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # The GitHub CLI release pinned above, for a Linux runner whose gh is missing or too old to check attestations.
@@ -55,7 +64,7 @@ pinned_gh() {
     *) return 1 ;;
   esac
   name=gh_${gh_version}_linux_$arch
-  curl -fsSL --retry 3 -o "$tmp/$name.tar.gz" "https://github.com/cli/cli/releases/download/v$gh_version/$name.tar.gz" ||
+  fetch "https://github.com/cli/cli/releases/download/v$gh_version/$name.tar.gz" "$tmp/$name.tar.gz" ||
     fail "downloading the GitHub CLI ($gh_version) to check the visualci CLI with failed"
   [ "$(sha256 "$tmp/$name.tar.gz")" = "$want" ] || fail "the GitHub CLI download ($name.tar.gz) doesn't match its pinned SHA-256: not using it"
   tar xzf "$tmp/$name.tar.gz" -C "$tmp"
@@ -66,7 +75,7 @@ if ! command -v gh >/dev/null 2>&1; then
   pinned_gh || fail "the visualci CLI is checked with the GitHub CLI (gh attestation verify), which this runner doesn't have: install gh, or pass a visualci binary as the action's cli input"
 fi
 
-curl -fsSL --retry 3 -o "$tmp/$archive" "$releases/$archive" ||
+fetch "$releases/$archive" "$tmp/$archive" ||
   fail "couldn't download $releases/$archive: is $version a visualci release (https://github.com/$repo/releases)? Windows has releases from 0.2.35."
 # Signed by release.yml run from main or a release tag, on GitHub's own runners.
 identity="^https://github\\.com/$repo/\\.github/workflows/release\\.yml@refs/(heads/main|tags/v[0-9]+\\.[0-9]+\\.[0-9]+)\$"

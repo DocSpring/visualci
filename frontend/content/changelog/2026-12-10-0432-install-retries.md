@@ -1,0 +1,1 @@
+Installing the CLI (install.sh, the GitHub Action and the CircleCI orb) tries a failed download up to four times, 2 seconds apart, so one refused request from GitHub's release downloads no longer fails a CI run.
