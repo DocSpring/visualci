@@ -28,6 +28,7 @@ check test-services-tests python3 -m unittest scripts/dev/test_test_services.py
 check on-dev-tests python3 -m unittest scripts/dev/test_on_dev.py
 check unused-exports-tests python3 -m unittest scripts/ci/test_unused_exports.py
 check cli-version-tests python3 -m unittest scripts/ci/test_cli_version.py
+check orb-bump-tests python3 -m unittest scripts/release/test_orb_bump.py
 check duplication scripts/ci/check_duplication.py
 check copy scripts/ci/check_copy.py
 check copy-tests python3 -m unittest scripts/ci/test_check_copy.py
