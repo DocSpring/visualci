@@ -32,9 +32,21 @@ pub(crate) const fn boxes(bits: u8) -> [u8; 3] {
     [bits, 0, 254]
 }
 
+/// The same boxes under a grey line added at the top, which moves them 16 px down on a page 16 px taller.
+pub(crate) const fn below_a_line(bits: u8) -> [u8; 3] {
+    [bits, 1, 254]
+}
+
 fn picture(rgb: [u8; 3]) -> Option<image::RgbImage> {
-    let [bits, 0, 254] = rgb else { return None };
-    let mut img = image::RgbImage::from_pixel(128, 64, image::Rgb([255, 255, 255]));
+    let (bits, top) = match rgb {
+        [bits, 0, 254] => (bits, 0),
+        [bits, 1, 254] => (bits, 16),
+        _ => return None,
+    };
+    let mut img = image::RgbImage::from_pixel(128, 64 + top, image::Rgb([255, 255, 255]));
+    for (px, py) in (0..128).flat_map(|px| (0..top).map(move |py| (px, py))) {
+        img.put_pixel(px, py, image::Rgb([200, 200, 200]));
+    }
     let boxes: [(u8, u32, u32, [u8; 3]); 6] = [
         (1, 0, 0, [0, 0, 255]),
         (2, 96, 0, [0, 160, 0]),
@@ -45,7 +57,7 @@ fn picture(rgb: [u8; 3]) -> Option<image::RgbImage> {
     ];
     for (bit, x, y, colour) in boxes {
         if bits & bit != 0 {
-            for (px, py) in (x..x + 16).flat_map(|px| (y..y + 16).map(move |py| (px, py))) {
+            for (px, py) in (x..x + 16).flat_map(|px| (y + top..y + top + 16).map(move |py| (px, py))) {
                 img.put_pixel(px, py, image::Rgb(colour));
             }
         }
@@ -452,7 +464,7 @@ impl World {
 }
 
 /// Each snapshot's state in a build, by name.
-async fn states(build: &Build) -> laravel::Result<Vec<(String, String)>> {
+pub(crate) async fn states(build: &Build) -> laravel::Result<Vec<(String, String)>> {
     let mut out: Vec<(String, String)> =
         app::domain::snapshots::of_build(build.id).await?.into_iter().map(|s| (s.name, s.state)).collect();
     out.sort();

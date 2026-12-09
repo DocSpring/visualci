@@ -10,8 +10,9 @@
 //! - a removed snapshot, when the same snapshot's removal was approved over an identical base: the reviewer saw this
 //!   very version go (an approved removal's baseline row has no snapshot, and a later version on the branch blocks it).
 //!
-//! Only within one suite of one project, on one branch and environment, in CI mode, and only an approval that still
-//! stands:
+//! Only within one suite of one project, on one branch and environment (a merge queue build: also its queued pull
+//! requests' branches, and the same diff on any other queue build for its base branch), in CI mode, and only an
+//! approval that still stands:
 //!
 //! - it's still the branch's newest approved version of that snapshot: once the branch approved something else for it
 //!   (a fix of a change approved by mistake), going back is a regression, and waits for review;
@@ -70,11 +71,19 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
     }
     // A rejection on any of them blocks the carry
     let rejecting = branches.clone();
+    // A merge queue build also carries the same diff approved on another queue build for its base branch: a group
+    // rebuilt after the queue dropped it shows what the first build's reviewer saw (queue build #4452 over #4444's
+    // approved install-md shots, 9 Dec 2026)
+    let queue_prefix =
+        super::merge_queue::queue_base(&build.branch).map(|base| format!("gh-readonly-queue/{base}/pr-"));
+    let other_queues = queue_prefix.is_some();
+    let queue_prefix = queue_prefix.unwrap_or_default();
     let rows = db::query!(
         "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, s.name, s.platform, bl.approved_by, bl.review_id \
          FROM snapshots s \
          JOIN builds b ON b.id = s.build_id \
-         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch IN ({...branches}) \
+         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND (b2.branch IN ({...branches}) \
+             OR ({other_queues} AND left(b2.branch, length({queue_prefix}::TEXT)) = {queue_prefix}::TEXT)) \
            AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
          JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = s.platform \
            AND s2.environment = s.environment AND s2.review = 'approved' \
@@ -104,7 +113,8 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
              SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
                JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
                  AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
-             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch IN ({...rejecting}) \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND (b3.branch IN ({...rejecting}) \
+               OR ({other_queues} AND left(b3.branch, length({queue_prefix}::TEXT)) = {queue_prefix}::TEXT)) \
                AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
                AND s3.name = s.name AND s3.platform = s.platform \
                AND (CASE WHEN s.state = 'removed' THEN s3.state = 'removed' \
@@ -250,7 +260,7 @@ async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel:
 /// On a database error.
 pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     let rows = db::query!(
-        "SELECT DISTINCT ON (o.number, r.id) o.number, COUNT(*) OVER (PARTITION BY o.number, r.id) AS n, \
+        "SELECT DISTINCT ON (o.number, r.id) o.number, o.branch, COUNT(*) OVER (PARTITION BY o.number, r.id) AS n, \
            u.name AS approver, r.source, r.client_name, r.agent, r.token_name, r.agent_named \
          FROM baselines bl \
          LEFT JOIN reviews r ON r.id = bl.review_id \
@@ -271,6 +281,14 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     for r in &rows {
         let n: i64 = r.try_get("n")?;
         let changes = if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
+        // Another queue build's approval of the same diff
+        let other = r
+            .try_get::<Option<String>>("branch")?
+            .filter(|b| queued && *b != own && b.starts_with("gh-readonly-queue/"));
+        let place = match (other, r.try_get::<Option<i32>>("number")?) {
+            (Some(_), Some(n)) => format!("on merge queue build #{n}"),
+            _ => place.to_string(),
+        };
         lines.push(format!("{changes} approved {place} by {}.", approved_by(r)?));
     }
     let config = db::query!(
