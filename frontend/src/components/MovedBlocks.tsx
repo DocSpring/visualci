@@ -5,7 +5,7 @@ import { Hint } from './Tooltip'
 type Size = [number, number]
 
 /** "↓ 20 px" or "↑ 8 px": how far a block moved, all its label says (the legend says what a moved block is). */
-export function movedLabel(m: Moved): string {
+function movedLabel(m: Moved): string {
   return `${m.dy > 0 ? '↓' : '↑'} ${Math.abs(m.dy)} px`
 }
 

@@ -125,7 +125,7 @@ pub fn diff_masked(
     let exact = options.threshold <= 0.0;
     let blocks =
         crate::moves::blocks(&crate::moves::prints_whole(base, exact), &crate::moves::prints_whole(head, exact));
-    let moved = (&blocks[..], &mut Whole(base));
+    let moved = (&blocks[..], Some(&mut Whole(base)));
     let result = diff_rows(&mut Whole(base), &mut Whole(head), options, masked, moved, |row| {
         overlay.extend_from_slice(row);
         Ok(())
@@ -208,9 +208,23 @@ pub(crate) enum Failed {
     Encode(std::io::Error),
 }
 
-/// The files' rows, read by `open` (a row at a time, or decoded whole): each file once for its rows' prints
-/// ([`crate::moves`]), then the diff, and the overlay written as it goes (stored uncompressed when `stored`). A third
-/// reader of the baseline follows the blocks that moved, when any did.
+/// The most an image's decoded pixels may take for a diff to decode it whole, once ([`diff_streams`]): 2.5 million
+/// pixels, which takes in a 1920 x 1080 screenshot and an A4 page rendered at 150 dpi. A larger one is read a row at a
+/// time, once for its rows' prints and again for the diff. What a comparison holds is counted by the server's compare
+/// budget, which reads this.
+pub const IN_MEMORY_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Whether an image of this size is decoded whole for a diff ([`IN_MEMORY_BYTES`]).
+#[must_use]
+pub fn decodes_whole(width: u32, height: u32) -> bool {
+    u64::from(width) * u64::from(height) * 4 <= IN_MEMORY_BYTES
+}
+
+/// The files' rows, read by `open` (a row at a time, or decoded whole). Two images that both fit [`IN_MEMORY_BYTES`]
+/// are read once into memory, and their rows' prints ([`crate::moves`]), the alignment and the diff all come from
+/// there. Larger ones are read a row at a time: once for their rows' prints, then for the diff, and the baseline a
+/// third time to follow the blocks that moved, when any did. The overlay is written as it goes (stored uncompressed
+/// when `stored`).
 fn diff_streams<'b>(
     open: &dyn Fn(&'b [u8]) -> Result<Rows<'b>, image::ImageError>,
     (base_bytes, head_bytes): (&'b [u8], &'b [u8]),
@@ -218,108 +232,62 @@ fn diff_streams<'b>(
     mask: &crate::config::ImageMask,
     stored: bool,
 ) -> Result<(DiffResult, Option<Vec<u8>>), Failed> {
-    use crate::overlay_png::{OverlayPng, StoredOverlay};
     let reader = |bytes| open(bytes).map_err(Failed::Open);
     let exact = options.threshold <= 0.0;
-    let prints = |bytes| reader(bytes).and_then(|mut rows| crate::moves::prints(&mut rows, exact));
-    let blocks = crate::moves::blocks(&prints(base_bytes)?, &prints(head_bytes)?);
     let (base, head) = (reader(base_bytes)?, reader(head_bytes)?);
+    if decodes_whole(base.width(), base.height()) && decodes_whole(head.width(), head.height()) && !tests::streaming() {
+        let (base, head) = (whole(base)?, whole(head)?);
+        let blocks =
+            crate::moves::blocks(&crate::moves::prints_whole(&base, exact), &crate::moves::prints_whole(&head, exact));
+        let pair = (&mut Whole(&base), &mut Whole(&head), Some(&mut Whole(&base)));
+        return overlay_pass(pair, &blocks, options, mask, stored);
+    }
+    let prints = |mut rows: Rows<'b>| crate::moves::prints(&mut rows, exact);
+    let blocks = crate::moves::blocks(&prints(base)?, &prints(head)?);
+    let (mut base, mut head) = (Window::new(reader(base_bytes)?), Window::new(reader(head_bytes)?));
+    let mut shifted = if blocks.is_empty() { None } else { Some(Window::new(reader(base_bytes)?)) };
+    overlay_pass((&mut base, &mut head, shifted.as_mut()), &blocks, options, mask, stored)
+}
+
+/// Every row of an image read into memory.
+fn whole(mut rows: Rows<'_>) -> Result<RgbaImage, Failed> {
+    let (width, height) = (rows.width(), rows.height());
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for _ in 0..height {
+        pixels.extend_from_slice(rows.next_row().map_err(|_| Failed::Rows)?);
+    }
+    rows.finish().map_err(|_| Failed::Rows)?;
+    RgbaImage::from_raw(width, height, pixels).ok_or(Failed::Rows)
+}
+
+/// The diff of the two images (`shifted`: the baseline again, for the blocks that moved), its overlay written as it
+/// goes (stored uncompressed when `stored`).
+fn overlay_pass<B: Pixels, H: Pixels>(
+    (base, head, shifted): (&mut B, &mut H, Option<&mut B>),
+    blocks: &[crate::moves::Moved],
+    options: DiffOptions,
+    mask: &crate::config::ImageMask,
+    stored: bool,
+) -> Result<(DiffResult, Option<Vec<u8>>), Failed> {
+    use crate::overlay_png::{OverlayPng, StoredOverlay};
     let (width, height) = (base.width().max(head.width()), base.height().max(head.height()));
     let (masked, labels): (Vec<_>, Vec<_>) = mask.resolve_labelled(width, height).into_iter().unzip();
-    let (mut base, mut head) = (Window::new(base), Window::new(head));
-    let mut shifted = Window::new(reader(base_bytes)?);
-    let (result, png) = if stored {
+    let (mut result, png) = if stored {
         let mut png = StoredOverlay::new(width, height).map_err(Failed::Encode)?;
-        let moved = (&blocks[..], &mut shifted);
         let result =
-            diff_rows(&mut base, &mut head, options, &masked, moved, |row| png.row(row).map_err(Failed::Encode))?;
+            diff_rows(base, head, options, &masked, (blocks, shifted), |row| png.row(row).map_err(Failed::Encode))?;
         (result, png.finish().map_err(Failed::Encode)?)
     } else {
         let mut png = OverlayPng::new(width, height).map_err(Failed::Encode)?;
-        let moved = (&blocks[..], &mut shifted);
         let result =
-            diff_rows(&mut base, &mut head, options, &masked, moved, |row| png.row(row).map_err(Failed::Encode))?;
+            diff_rows(base, head, options, &masked, (blocks, shifted), |row| png.row(row).map_err(Failed::Encode))?;
         (result, png.finish().map_err(Failed::Encode)?.map_err(|_| Failed::TooLarge)?)
     };
-    let mut result = result;
     if labels.iter().any(|l| !l.is_empty()) {
         result.masked_labels = labels;
     }
     let identical = result.is_identical();
     Ok((result, (!identical).then_some(png)))
-}
-
-/// An image the diff reads pixels from: whole in memory, or a window of rows read from a file.
-pub(crate) trait Pixels {
-    fn width(&self) -> u32;
-    fn height(&self) -> u32;
-    /// The pixel at (x, y), inside the image, and within two rows of the row last [`Pixels::prepare`]d.
-    fn get(&self, x: u32, y: u32) -> Rgba<u8>;
-    /// Make the rows up to two below `y` readable (the anti-aliasing test looks two rows away).
-    fn prepare(&mut self, y: u32) -> Result<(), Failed>;
-}
-
-struct Whole<'a>(&'a RgbaImage);
-
-impl Pixels for Whole<'_> {
-    fn width(&self) -> u32 {
-        self.0.width()
-    }
-    fn height(&self) -> u32 {
-        self.0.height()
-    }
-    fn get(&self, x: u32, y: u32) -> Rgba<u8> {
-        *self.0.get_pixel(x, y)
-    }
-    fn prepare(&mut self, _: u32) -> Result<(), Failed> {
-        Ok(())
-    }
-}
-
-/// The rows a diff of row `y` reads: `y - 2` to `y + 2`, in a ring of five.
-const WINDOW: u32 = 5;
-
-struct Window<'a> {
-    rows: Rows<'a>,
-    buf: Vec<u8>,
-    /// How many rows have been read.
-    loaded: u32,
-}
-
-impl<'a> Window<'a> {
-    fn new(rows: Rows<'a>) -> Self {
-        let buf = vec![0; rows.width() as usize * 4 * WINDOW as usize];
-        Self { rows, buf, loaded: 0 }
-    }
-}
-
-impl Pixels for Window<'_> {
-    fn width(&self) -> u32 {
-        self.rows.width()
-    }
-    fn height(&self) -> u32 {
-        self.rows.height()
-    }
-    fn get(&self, x: u32, y: u32) -> Rgba<u8> {
-        debug_assert!(y < self.loaded && y + WINDOW >= self.loaded, "row {y} outside the window");
-        let line = self.rows.width() as usize * 4;
-        let at = (y % WINDOW) as usize * line + x as usize * 4;
-        Rgba([self.buf[at], self.buf[at + 1], self.buf[at + 2], self.buf[at + 3]])
-    }
-    fn prepare(&mut self, y: u32) -> Result<(), Failed> {
-        let through = y.saturating_add(3).min(self.rows.height());
-        let line = self.rows.width() as usize * 4;
-        while self.loaded < through {
-            let row = self.rows.next_row().map_err(|_| Failed::Rows)?;
-            let at = (self.loaded % WINDOW) as usize * line;
-            self.buf[at..at + line].copy_from_slice(row);
-            self.loaded += 1;
-            if self.loaded == self.rows.height() {
-                self.rows.finish().map_err(|_| Failed::Rows)?;
-            }
-        }
-        Ok(())
-    }
 }
 
 /// The diff, row by row: each row of the overlay goes to `out` as it's made, and only the changed-tile map (a bit for
@@ -331,7 +299,7 @@ fn diff_rows<B: Pixels, H: Pixels>(
     head: &mut H,
     options: DiffOptions,
     masked: &[Region],
-    (blocks, shifted): (&[crate::moves::Moved], &mut B),
+    (blocks, mut shifted): (&[crate::moves::Moved], Option<&mut B>),
     mut out: impl FnMut(&[u8]) -> Result<(), Failed>,
 ) -> Result<DiffResult, Failed> {
     let width = base.width().max(head.width());
@@ -360,8 +328,9 @@ fn diff_rows<B: Pixels, H: Pixels>(
             }
         }
         // A row of a moved block is compared with the baseline row it came from
-        let mut from =
-            crate::moves::block_at(blocks, y).map(|b| crate::moves::Offset { inner: &mut *shifted, dy: b.dy });
+        let mut from = crate::moves::block_at(blocks, y)
+            .zip(shifted.as_deref_mut())
+            .map(|(b, inner)| crate::moves::Offset { inner, dy: b.dy });
         if let Some(from) = from.as_mut() {
             from.prepare(y)?;
         }
@@ -579,7 +548,19 @@ fn has_many_siblings(img: &impl Pixels, x1: u32, y1: u32) -> bool {
 mod regions;
 pub use regions::shown_regions;
 use regions::{resized_regions, tile_fingerprint};
+#[path = "diff_pixels.rs"]
+mod pixels;
+pub(crate) use pixels::Pixels;
+use pixels::{Whole, Window};
 
 #[cfg(test)]
 #[path = "diff_tests.rs"]
 pub(crate) mod tests;
+
+/// Outside tests, images that fit are always decoded whole.
+#[cfg(not(test))]
+mod tests {
+    pub(super) const fn streaming() -> bool {
+        false
+    }
+}

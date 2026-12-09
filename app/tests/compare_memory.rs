@@ -1,14 +1,15 @@
 //! Comparing a build's snapshots several at once (`domain::compare_images`) holds what its budget counts for each: a
-//! diff of two screenshots streams their rows, so what it holds is near its two files and its overlay, not their
-//! decoded pixels. This measures one diff's peak against what the budget counts for it (`cost_of`), for a tall page
-//! and for noise (whose overlay is stored uncompressed, the worst case).
+//! diff of two large screenshots streams their rows, so what it holds is near its two files and its overlay, not
+//! their decoded pixels; two small enough are decoded whole, and counted with their pixels. This measures one diff's
+//! peak against what the budget counts for it (`cost_of`), for a tall page (streamed) and for noise (decoded whole,
+//! its overlay stored uncompressed: the worst case).
 //!
 //! Its own test binary: the allocator below counts every allocation in the process, and this is its only test.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use app::domain::compare_images::cost_of;
+use app::domain::compare_images::{File, cost_of};
 use image::{Rgba, RgbaImage};
 
 struct Counting;
@@ -98,7 +99,15 @@ fn a_diff_holds_no_more_than_the_budget_counts_for_it() {
             * image::load_from_memory(&head).unwrap().width() as usize
             * image::load_from_memory(&head).unwrap().height() as usize;
         let peak = peak_of_diff(&base, &head);
-        let counted = cost_of("image", head.len() as i64, base.len() as i64) as usize * 1024;
+        let size = |b: &[u8]| {
+            let i = image::load_from_memory(b).unwrap();
+            Some((i.width() as i32, i.height() as i32))
+        };
+        let (head_file, base_file) = (
+            File { bytes: head.len() as i64, size: size(&head) },
+            File { bytes: base.len() as i64, size: size(&base) },
+        );
+        let counted = cost_of("image", head_file, base_file) as usize * 1024;
         eprintln!(
             "{what}: files {} + {} KiB, decoded {} MiB, diff peak {} MiB, counted {} MiB",
             base.len() / 1024,

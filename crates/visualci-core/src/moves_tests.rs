@@ -112,8 +112,11 @@ fn files_read_a_row_at_a_time_find_the_same_blocks() {
         out.into_inner()
     };
     let (whole, overlay) = diff(&base, &head, DiffOptions::BROWSER);
-    let (streamed, png) =
-        diff_files(&encode(&base), &encode(&head), DiffOptions::BROWSER, &crate::config::ImageMask::default()).unwrap();
+    let files =
+        || diff_files(&encode(&base), &encode(&head), DiffOptions::BROWSER, &crate::config::ImageMask::default());
+    let (streamed, png) = crate::diff::tests::stream_only(files).unwrap();
+    let json = |r: &crate::diff::DiffResult| serde_json::to_string(r).unwrap();
+    assert_eq!(json(&files().unwrap().0), json(&streamed), "decoded whole, the same result");
     assert_eq!(streamed.moved, whole.moved);
     assert_eq!((streamed.changed_pixels, &streamed.regions), (whole.changed_pixels, &whole.regions));
     let decoded = image::load_from_memory(&png.unwrap()).unwrap().to_rgba8();

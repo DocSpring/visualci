@@ -7,6 +7,23 @@ use super::*;
 #[path = "diff_reference.rs"]
 pub(crate) mod reference;
 
+thread_local! {
+    static STREAMING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether this thread's diffs read their files a row at a time even when they'd fit in memory ([`stream_only`]).
+pub(super) fn streaming() -> bool {
+    STREAMING.get()
+}
+
+/// `f`, with its diffs read a row at a time whatever their size: the path images too large for memory take.
+pub(crate) fn stream_only<T>(f: impl FnOnce() -> T) -> T {
+    STREAMING.set(true);
+    let out = f();
+    STREAMING.set(false);
+    out
+}
+
 fn white(w: u32, h: u32) -> RgbaImage {
     RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]))
 }
@@ -121,7 +138,10 @@ fn the_row_by_row_diff_matches_the_whole_image_diff_exactly() {
                     assert_eq!(serde_json::to_string(&got).unwrap(), want_json);
                     assert_eq!(overlay.as_raw(), want_overlay.as_raw());
 
-                    let (mut got, png) = diff_files(&base_png, &head_png, o, mask).unwrap();
+                    let (whole, whole_png) = diff_files(&base_png, &head_png, o, mask).unwrap();
+                    let (mut got, png) = stream_only(|| diff_files(&base_png, &head_png, o, mask)).unwrap();
+                    assert_eq!(serde_json::to_string(&whole).unwrap(), serde_json::to_string(&got).unwrap());
+                    assert_eq!(whole_png, png, "decoded whole or a row at a time, the same overlay");
                     let labels = std::mem::take(&mut got.masked_labels);
                     let want_labels: Vec<String> =
                         mask.resolve_labelled(bw.max(hw), bh.max(hh)).into_iter().map(|(_, l)| l).collect();

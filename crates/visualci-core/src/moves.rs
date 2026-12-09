@@ -75,7 +75,11 @@ pub(crate) fn prints(rows: &mut crate::image_hash::Rows<'_>, exact: bool) -> Res
 
 /// Every row's print of an image in memory.
 pub(crate) fn prints_whole(image: &image::RgbaImage, exact: bool) -> Vec<RowPrint> {
-    image.rows().map(|r| print_row(&r.flat_map(|p| p.0).collect::<Vec<u8>>(), exact)).collect()
+    let line = image.width() as usize * 4;
+    if line == 0 {
+        return vec![print_row(&[], exact); image.height() as usize];
+    }
+    image.as_raw().chunks_exact(line).map(|row| print_row(row, exact)).collect()
 }
 
 /// The moved blocks between two images' rows, top to bottom. None when the rows line up as they are, or the alignment

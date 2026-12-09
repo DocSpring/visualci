@@ -131,24 +131,43 @@ pub(super) async fn fill_image_fingerprints(
 /// and its overlay's upload (mantine #7, 6 Dec 2026: 36 minutes, at a fifteenth of a CPU). Each holds a database
 /// connection at times: with the run's own queries and its lock's renewal, this leaves room in a pool of 10.
 pub const COMPARES_AT_ONCE: usize = 6;
-/// The most of the compared files' bytes held at once: a comparison holds both files and its overlay (both counted
-/// twice, for the overlay), and a file larger than this is compared alone. A diff streams its files' rows rather than
-/// decoding them whole (`tests/compare_memory.rs`: a 1280 x 12000 page, 58 MiB decoded, peaks near 1 MiB beside its
-/// files), so this counts files, not pixels.
+/// The most a run's comparisons hold at once: each holds both files and its overlay (both counted twice, for the
+/// overlay), and the two images' decoded pixels when they're small enough to decode whole
+/// ([`visualci_core::diff::decodes_whole`]); one larger than this is compared alone. Larger images stream their rows
+/// (`tests/compare_memory.rs`: a 1280 x 12000 page, 58 MiB decoded, peaks near 1 MiB beside its files).
 pub const COMPARE_BUDGET_BYTES: u64 = 96 * 1024 * 1024;
 /// The budget is counted in KiB, a semaphore's permits being a `u32`.
 const BUDGET_KIB: u32 = (COMPARE_BUDGET_BYTES / 1024) as u32;
-/// What a document's comparison is counted as: its pages are compared one after another, each a rendered page.
-const DOCUMENT_KIB: u32 = 8 * 1024;
+/// What a document's comparison is counted as: its pages are compared one after another, each a rendered page, which
+/// is decoded whole when it's small enough.
+const DOCUMENT_KIB: u32 = 8 * 1024 + (2 * visualci_core::diff::IN_MEMORY_BYTES / 1024) as u32;
 
 type Key = (String, String);
 
-/// What comparing a snapshot of this kind holds, in KiB of the budget, its file and its base's this many bytes.
-pub fn cost_of(kind: &str, head: i64, base: i64) -> u32 {
+/// An image file: its bytes, and its width and height in pixels when known.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct File {
+    pub bytes: i64,
+    pub size: Option<(i32, i32)>,
+}
+
+/// What comparing a snapshot of this kind holds, in KiB of the budget: its file and its base's, and their decoded
+/// pixels when the diff decodes them whole (assumed, for an image of unknown size).
+pub fn cost_of(kind: &str, head: File, base: File) -> u32 {
     if kind == "document" {
         return DOCUMENT_KIB;
     }
-    let bytes = u64::try_from(head.saturating_add(base)).unwrap_or(0).saturating_mul(2);
+    let pixels = |f: File| -> Option<(u32, u32)> {
+        f.size.and_then(|(w, h)| Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?)))
+    };
+    let whole = |p: Option<(u32, u32)>| p.is_none_or(|(w, h)| visualci_core::diff::decodes_whole(w, h));
+    let decoded = |p: Option<(u32, u32)>| {
+        p.map_or(visualci_core::diff::IN_MEMORY_BYTES, |(w, h)| u64::from(w) * u64::from(h) * 4)
+    };
+    let (hp, bp) = (pixels(head), pixels(base));
+    let held = if whole(hp) && whole(bp) { decoded(hp) + decoded(bp) } else { 0 };
+    let bytes =
+        u64::try_from(head.bytes.saturating_add(base.bytes)).unwrap_or(0).saturating_mul(2).saturating_add(held);
     u32::try_from(bytes.div_ceil(1024)).unwrap_or(u32::MAX).clamp(1, BUDGET_KIB)
 }
 
@@ -156,7 +175,7 @@ pub fn cost_of(kind: &str, head: i64, base: i64) -> u32 {
 pub(super) struct Running<'a> {
     budget: std::sync::Arc<tokio::sync::Semaphore>,
     running: futures_util::stream::FuturesUnordered<futures_util::future::BoxFuture<'a, laravel::Result<()>>>,
-    sizes: HashMap<String, i64>,
+    sizes: HashMap<String, File>,
 }
 
 impl<'a> Running<'a> {
@@ -177,12 +196,15 @@ impl<'a> Running<'a> {
         for chunk in shas.chunks(10_000) {
             let chunk = serde_json::to_value(chunk).unwrap_or_default();
             let rows = db::query!(
-                "SELECT sha256, size FROM blobs WHERE sha256 IN (SELECT jsonb_array_elements_text({chunk}::jsonb))"
+                "SELECT sha256, size, width, height FROM blobs \
+                 WHERE sha256 IN (SELECT jsonb_array_elements_text({chunk}::jsonb))"
             )
             .select()
             .await?;
             for row in rows {
-                sizes.insert(row.try_get("sha256")?, row.try_get("size")?);
+                let (width, height): (Option<i32>, Option<i32>) = (row.try_get("width")?, row.try_get("height")?);
+                let file = File { bytes: row.try_get("size")?, size: width.zip(height) };
+                sizes.insert(row.try_get("sha256")?, file);
             }
         }
         Ok(Self {
@@ -194,8 +216,9 @@ impl<'a> Running<'a> {
 
     /// What comparing `snapshot` with `base` holds, in KiB of the budget.
     pub fn cost(&self, snapshot: &Snapshot, base: Option<&Snapshot>) -> u32 {
-        let size = |s: &Snapshot| s.source_blob.as_ref().and_then(|sha| self.sizes.get(sha)).copied().unwrap_or(0);
-        cost_of(&snapshot.kind, size(snapshot), base.map_or(0, size))
+        let file =
+            |s: &Snapshot| s.source_blob.as_ref().and_then(|sha| self.sizes.get(sha)).copied().unwrap_or_default();
+        cost_of(&snapshot.kind, file(snapshot), base.map_or_else(File::default, file))
     }
 
     /// Start a comparison (`work`) that holds `cost` ([`Self::cost`]), once there's room: the comparisons running
@@ -319,10 +342,21 @@ mod tests {
     }
 
     #[test]
-    fn a_comparison_costs_both_files_twice_and_a_document_a_fixed_share() {
-        assert_eq!(cost_of("image", 3 * 1024 * 1024, 1024 * 1024), 8 * 1024);
-        assert_eq!(cost_of("image", 0, 0), 1, "a file of no known size still counts");
-        assert_eq!(cost_of("image", 200 * 1024 * 1024, 0), BUDGET_KIB, "a file over the budget holds all of it");
-        assert_eq!(cost_of("document", 0, 0), DOCUMENT_KIB);
+    fn a_comparison_costs_both_files_twice_its_decoded_pixels_and_a_document_a_fixed_share() {
+        const MIB: i64 = 1024 * 1024;
+        let file = |bytes, w, h| File { bytes, size: Some((w, h)) };
+        // Too large to decode whole: both files twice
+        assert_eq!(cost_of("image", file(3 * MIB, 2880, 4000), file(MIB, 2880, 4000)), 8 * 1024);
+        // Decoded whole: their pixels too (1000 x 1000 is 3.8 MiB of RGBA)
+        let px = 1000 * 1000 * 4 / 1024;
+        assert_eq!(cost_of("image", file(3 * MIB, 1000, 1000), file(MIB, 1000, 1000)), 8 * 1024 + 2 * px);
+        let unknown = 2 * u32::try_from(visualci_core::diff::IN_MEMORY_BYTES / 1024).unwrap();
+        assert_eq!(cost_of("image", File::default(), File::default()), unknown, "unknown sizes count as decoded whole");
+        assert_eq!(
+            cost_of("image", file(200 * MIB, 9000, 9000), File::default()),
+            BUDGET_KIB,
+            "a file over the budget holds all of it"
+        );
+        assert_eq!(cost_of("document", File::default(), File::default()), DOCUMENT_KIB);
     }
 }
