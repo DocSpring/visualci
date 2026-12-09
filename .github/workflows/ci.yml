@@ -915,8 +915,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # Not after `app` (11 minutes of tests under coverage): the images need only the release binaries, so they build beside
+  # the tests and every run (pull requests and the merge queue too) ends about 2.5 minutes sooner. deploy needs `app`.
   images:
-    needs: [lint, test, app, clients, release-bins]
+    needs: [lint, test, clients, release-bins]
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     # main pushes the images and writes BuildKit's layer cache (in the kache bucket, under buildkit/) with the read-write
     # key of the kache-write environment; pull requests build them with the read-only key and push nothing.
@@ -1075,7 +1077,7 @@ jobs:
         run: trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml "$IMAGE"
 
   deploy:
-    needs: [images, site]
+    needs: [app, images, site]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 5
