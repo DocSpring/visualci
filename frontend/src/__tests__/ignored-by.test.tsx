@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { del } from '../api/client'
-import type { IgnoredBy as IgnoredByData } from '../api/types'
+import type { IgnoredBy as IgnoredByData } from '../api/pageExceptions'
 
 vi.mock('../api/client', async (actual) => ({ ...(await actual<object>()), del: vi.fn() }))
 vi.mock('@tanstack/react-router', () => ({ useParams: () => ({ org: 'acme', project: 'web' }) }))

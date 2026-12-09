@@ -49,6 +49,9 @@ export function useRemovePageException(org: string, project: string) {
   })
 }
 
+/** Who ignored a page's change ("Always ignore changes in these areas"), and when: `PageRow.ignored_by`. */
+export type IgnoredBy = { id: number; added_by: string | null; added_agent: string | null; added_at: string }
+
 type PageActionVars = { snapshotId: string; position: number; action: PageExceptionKind }
 const pageActionPath = (org: string, project: string, n: number, v: PageActionVars) =>
   `${buildPath(org, project, n)}/snapshots/${encodeURIComponent(v.snapshotId)}/pages/${v.position}/${v.action}`

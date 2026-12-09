@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams } from '@tanstack/react-router'
-import type { IgnoredBy as By } from '../api/types'
+import type { IgnoredBy as By } from '../api/pageExceptions'
 import { useRemovePageException } from '../api/pageExceptions'
 import { Ago, Button } from './ui'
 import { toastFailed } from './Toast'
