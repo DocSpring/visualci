@@ -3,7 +3,7 @@ import type { CreditOverride } from '../lib/credits'
 import type { ApprovedElsewhere, Composed } from './hint-types'
 export type { ApprovedElsewhere } from './hint-types'
 import type { Thread } from './thread-types'
-export type { Anchor, Thread, ThreadComment } from './thread-types'
+export type { Anchor, Thread } from './thread-types'
 import type { ProjectSettings } from './project-settings-types'
 
 export type Providers = { forges: string[]; dev_login: boolean }

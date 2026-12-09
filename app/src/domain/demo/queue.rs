@@ -1,7 +1,7 @@
 //! The screenshots' merge queue builds: one whose pull request's approval didn't carry, and a group that settles by
 //! composition.
 
-use super::content::{Screen, screen, web_items};
+use super::content::{Screen, help_text, screen, web_items};
 use super::{At, Item, Seeder, WEB_C1, WEB_C2, error};
 use crate::models::Project;
 
@@ -76,16 +76,15 @@ impl Seeder<'_> {
 
     /// For the screenshots, after the other web builds (so their numbers stay): #46 adds a signup card and a pricing
     /// card, approved, and merges; main's build of the merge has them. #47's build, of a branch that left main before
-    /// that merge but built on main's tip (as a pull request's CI does), shows them as changes beside its own green
-    /// phone dashboard button: its build page counts them apart, "2 of these changes are already on main" (`on_main`).
+    /// that merge but built on main's tip (as a pull request's CI does), shows them as changes beside its own change to
+    /// the CLI's help: its build page counts them apart, "2 of these changes are already on main" (`on_main`).
     pub(super) async fn already_on_main(&self, web: &Project, reviewer: i64) -> laravel::Result<()> {
         let (c1, c2, base) = (WEB_C1, WEB_C2, web_items);
         let c5 = "e5f60718293a4b5c6d7e8f9012345678901a2b3d";
-        let merged = |button: bool| {
+        let merged = |own: bool| {
             let mut items = base();
-            if button {
-                let page = Screen { button: [22, 163, 74], ..Screen::default() };
-                items[1] = Item::Image { name: "dashboard/390-light", png: screen(195, 420, page) };
+            if own {
+                items[8] = Item::Text { name: "cli/help.txt", content_type: "text/plain", text: help_text(true) };
             }
             items[2] = Item::Image {
                 name: "settings/1440-light",
@@ -111,7 +110,7 @@ impl Seeder<'_> {
         crate::domain::baselines::record_merge(web.id, "more-cards", "main", merge, Some(head)).await?;
         self.build(web, merge, "main", None, &[head, c5, c2, c1], merged(false)).await?;
         let c = "03142536475869708a9b0c1d2e3f405162738495";
-        self.build(web, c, "green-dashboard", Some(47), &[c5, c2, c1], merged(true)).await?;
+        self.build(web, c, "cli-help", Some(47), &[c5, c2, c1], merged(true)).await?;
         Ok(())
     }
 }

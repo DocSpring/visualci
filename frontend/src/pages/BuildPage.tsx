@@ -140,11 +140,6 @@ export function BuildPage() {
           </Link>
         </p>
       )}
-      {build.already_on_main && onMain.length > 0 && (
-        <p className="notice">
-          {build.already_on_main} <a href="#group-on-main">See them</a>
-        </p>
-      )}
       {build.groups && build.groups.unchanged_groups > 0 && <GroupsNotice org={org} project={project} groups={build.groups} />}
       {build.notes && <p className="build-summary">{build.notes}</p>}
 
@@ -254,8 +249,7 @@ export function BuildPage() {
           <h2 className="group-title">
             Already on {onMain[0].already_on_main?.branch} <span className="muted mono">{onMain.length}</span>
             <Help>
-              {onMain[0].already_on_main?.branch} approved these same versions after this branch left it, so they show here only
-              because the branch is compared with {onMain[0].already_on_main?.branch} as it was then. Rebase to drop them.
+              {build.already_on_main} The branch is compared with {onMain[0].already_on_main?.branch} as it was when it left it.
             </Help>
           </h2>
           {snapList(onMain)}

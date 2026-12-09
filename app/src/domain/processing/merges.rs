@@ -54,7 +54,8 @@ pub(super) async fn wake_merge_builds(build_id: i64) -> laravel::Result<()> {
 }
 
 /// Whether a pull request's (or another branch's) build should wait before it's compared: its base branch's CI build
-/// of a commit in its history nearer than the anchor's is still processing. Comparing now would take an older anchor
+/// of a commit in its history nearer than the anchor's is still processing, or still coming in (main's CI
+/// often uploads after a pull request's). Comparing now would take an older anchor
 /// and show the base branch's newer changes as the branch's own: build #3757 was compared with main's #3736 while
 /// main's build of the commit it was based on, with #563's changes, was still processing (9 Dec 2026). It waits at
 /// most [`MERGE_WAIT_MINUTES`] after the build came in, then compares with the anchor it has (its page names it);
@@ -81,7 +82,8 @@ pub(super) async fn base_still_processing(
         "SELECT COALESCE(w.finalized_at, w.created_at) > now() - make_interval(mins => {minutes}) FROM builds w \
          WHERE w.id = {id} AND EXISTS ( \
            SELECT 1 FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
-             AND b.environment = {environment} AND b.mode = 'ci' AND b.state = 'processing' AND b.id <> {id} \
+             AND b.environment = {environment} AND b.mode = 'ci' AND b.id <> {id} \
+             AND (b.state = 'processing' OR (b.state = 'receiving' AND b.created_at > now() - make_interval(mins => {minutes}))) \
              AND b.branch IN ({base}, {default}) AND b.commit_sha IN ({...commits}))"
     )
     .scalar()
@@ -94,10 +96,11 @@ pub(super) async fn base_still_processing(
 pub(super) async fn wake_waiting_on_base(build_id: i64) -> laravel::Result<()> {
     let waiting: Vec<i64> = db::query!(
         "SELECT w.id FROM builds b \
+         JOIN projects p ON p.id = b.project_id \
          JOIN builds w ON w.project_id = b.project_id AND w.name = b.name AND w.environment = b.environment \
            AND w.mode = 'ci' AND w.state = 'processing' AND w.branch <> b.branch AND w.id <> b.id \
            AND (w.commit_sha = b.commit_sha OR w.parent_commits @> jsonb_build_array(b.commit_sha)) \
-         WHERE b.id = {build_id} AND b.mode = 'ci'"
+         WHERE b.id = {build_id} AND b.mode = 'ci' AND (b.branch = p.default_branch OR b.branch = w.base_branch)"
     )
     .select_as()
     .await?;

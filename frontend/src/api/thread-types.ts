@@ -3,7 +3,7 @@
 /** Where a thread is pinned, as fractions of the image. */
 export type Anchor = { kind: 'image' } | { kind: 'point'; x: number; y: number } | { kind: 'box'; x: number; y: number; w: number; h: number }
 
-export type ThreadComment = {
+type ThreadComment = {
   id: string
   author: { kind: 'person' | 'agent'; name: string | null; agent: string | null }
   body: string

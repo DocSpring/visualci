@@ -18,10 +18,10 @@ pub struct OnMain {
 }
 
 impl OnMain {
-    /// "Already on main (build #3768): rebase to drop it", the words on the snapshot's row and in `get_build`.
+    /// "Already on main (build #3768)", the snapshot's row label on the build page (its group's (?) says what to do).
     #[must_use]
     pub fn label(&self) -> String {
-        format!("Already on {} (build #{}): rebase to drop it", self.branch, self.build)
+        format!("Already on {} (build #{})", self.branch, self.build)
     }
 
     /// The build's line, for its page and check: "12 of these changes are already on main (build #3768): rebase to
@@ -47,14 +47,17 @@ impl OnMain {
     }
 }
 
-/// The build's changes (changed, added or removed snapshots) that the base branch's newest approved build already has
-/// (the same content, by fingerprint, or the same removal), by snapshot id. Empty for a build on its base branch, one
-/// that isn't a completed CI build, or when the base branch's newest approved build is the one it was compared with.
+/// The build's changes (changed, added or removed snapshots) that the base branch already had when the build came in:
+/// its newest approved CI build then, older than this one and not built on this build's commit (a merged pull
+/// request's own builds aren't measured against its merge), has the same content (by fingerprint) or the same removal,
+/// and what the change was compared with is the base branch's older version (from a base or default branch build, with
+/// other content): a change over the pull request's own earlier approved version, a revert, is its own. Empty for a
+/// build on its base branch, a merge queue build (it can't be rebased), and one that isn't a completed CI build.
 ///
 /// # Errors
 /// On a database error.
 pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, OnMain>> {
-    if build.mode != "ci" || build.state != "completed" {
+    if build.mode != "ci" || build.state != "completed" || super::merge_queue::queue_base(&build.branch).is_some() {
         return Ok(HashMap::new());
     }
     let Some(project) = Project::find(build.project_id).await? else { return Ok(HashMap::new()) };
@@ -63,20 +66,26 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, OnMain>> {
         return Ok(HashMap::new());
     }
     let (project_id, name, environment) = (build.project_id, build.name.as_str(), build.environment.as_str());
+    let (id, commit) = (build.id, build.commit_sha.as_str());
     let newest: Option<Build> = db::query!(
         "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
            AND mode = 'ci' AND state = 'completed' AND branch = {branch} AND covered_by_build_id IS NULL \
-           AND review_state IN ('approved', 'auto_approved') ORDER BY id DESC LIMIT 1"
+           AND review_state IN ('approved', 'auto_approved') AND id < {id} AND commit_sha <> {commit} \
+           AND NOT parent_commits @> jsonb_build_array({commit}::text) ORDER BY id DESC LIMIT 1"
     )
     .select_one_as()
     .await?;
     let Some(newest) = newest.filter(|n| Some(n.id) != build.base_build_id) else { return Ok(HashMap::new()) };
-    let (id, main_id) = (build.id, newest.id);
+    let (main_id, default, config) = (newest.id, project.default_branch.as_str(), super::snapshots::CONFIG_PLATFORM);
+    // What each change was compared with: a base or default branch build's version that main has since replaced
     let ids: Vec<i64> = db::query!(
         "SELECT s.id FROM effective_snapshots s \
+         LEFT JOIN snapshots bs ON bs.id = s.base_snapshot_id \
+         LEFT JOIN builds bb ON bb.id = bs.build_id \
          LEFT JOIN effective_snapshots m ON m.build_id = {main_id} AND m.name = s.name AND m.platform = s.platform \
            AND m.state <> 'removed' \
-         WHERE s.build_id = {id} \
+         WHERE s.build_id = {id} AND s.platform <> {config} \
+           AND (bb.branch IN ({branch}, {default}) OR (s.state = 'added' AND bs.id IS NULL)) \
            AND ((s.state IN ('changed', 'added') AND s.source_fingerprint <> '' \
                  AND m.source_fingerprint = s.source_fingerprint) \
              OR (s.state = 'removed' AND m.id IS NULL))"
@@ -92,7 +101,14 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, OnMain>> {
 /// # Errors
 /// On a database error.
 pub async fn summary(build: &Build) -> laravel::Result<Option<String>> {
-    let found = of_build(build).await?;
+    line(build, &of_build(build).await?).await
+}
+
+/// [`summary`] from what [`of_build`] found, for a caller that has it already.
+///
+/// # Errors
+/// On a database error.
+pub async fn line(build: &Build, found: &HashMap<i64, OnMain>) -> laravel::Result<Option<String>> {
     let Some(on) = found.values().next() else { return Ok(None) };
     let changes = super::snapshots::of_build(build.id)
         .await?

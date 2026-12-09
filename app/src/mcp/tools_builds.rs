@@ -251,7 +251,7 @@ impl VisualCi {
         // What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added").
         out["summary"] = json!(domain::summary::summary_line(&build).await.map_err(internal)?);
         // How many of its changes the base branch already has (each listed one says `already_on_main`)
-        if let Some(line) = domain::on_main::summary(&build).await.map_err(internal)? {
+        if let Some(line) = domain::on_main::line(&build, &on_main).await.map_err(internal)? {
             out["already_on_main"] = json!(line);
         }
         out["warnings"] = json!(domain::build_settings::warnings_of(&project, &build));

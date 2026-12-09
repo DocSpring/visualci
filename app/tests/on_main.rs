@@ -15,7 +15,7 @@ const BLUE: [u8; 3] = [0, 0, 255];
 async fn main_moved_on(
     app: &Application,
     changed: &[&str],
-) -> laravel::Result<(crate::baselines::World, app::models::Build)> {
+) -> laravel::Result<(crate::baselines::World, app::models::Build, i64)> {
     let w = world().await?;
     let ada = reviewer(&w).await?;
     let names = ["web/home", "web/about"];
@@ -30,7 +30,7 @@ async fn main_moved_on(
     app::domain::baselines::record_merge(w.project.id, "feat-b", "main", "m2", Some("b1")).await?;
     let m2 = w.build(app, "m2", "main", &["b1", "m1", "m0"], &at(changed)).await;
     assert_eq!(m2.review_state, "auto_approved", "main's build of the merge");
-    Ok((w, m2))
+    Ok((w, m2, ada.id))
 }
 
 #[laravel::test]
@@ -39,7 +39,7 @@ async fn changes_main_already_has_are_counted_apart(app: Application) -> laravel
 }
 
 async fn counted_apart(app: Application) -> laravel::Result<()> {
-    let (w, m2) = main_moved_on(&app, &["web/home"]).await?;
+    let (w, m2, _) = main_moved_on(&app, &["web/home"]).await?;
     // Pull request 7, merged with main's change but based on m1, turns the about page blue
     let pr = w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", BLUE)]).await;
     let (home, about) = (snapshot(&pr, "web/home").await?, snapshot(&pr, "web/about").await?);
@@ -48,7 +48,7 @@ async fn counted_apart(app: Application) -> laravel::Result<()> {
     assert_eq!(found.len(), 1, "{found:?}");
     let on = &found[&home.id];
     assert_eq!((on.branch.as_str(), on.build), ("main", m2.number));
-    assert_eq!(on.label(), format!("Already on main (build #{}): rebase to drop it", m2.number));
+    assert_eq!(on.label(), format!("Already on main (build #{})", m2.number));
     let line = format!("1 of these changes is already on main (build #{}): rebase to drop it.", m2.number);
     assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line.clone()));
     // The check says so
@@ -70,7 +70,7 @@ async fn counted_apart(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn every_change_already_on_main_says_these(app: Application) -> laravel::Result<()> {
-    let (w, m2) = main_moved_on(&app, &["web/home", "web/about"]).await?;
+    let (w, m2, _) = main_moved_on(&app, &["web/home", "web/about"]).await?;
     let pr =
         Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", GREEN)]))
             .await;
@@ -94,28 +94,11 @@ async fn waits(app: Application) -> laravel::Result<()> {
     let main_id = m2.id;
     db::query!("UPDATE builds SET state = 'processing' WHERE id = {main_id}").update().await?;
     // The pull request based on m2 doesn't compare with m1's build meanwhile
-    let id = Box::pin(w.start(
-        &app,
-        "p1",
-        "feat",
-        Some(("main", Some(7))),
-        &["m2", "m1", "m0"],
-        &[("web/home", GREEN)],
-        json!({}),
-    ))
-    .await;
-    let auth = format!("Bearer {}", w.token);
-    let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
-    assert_eq!(done.json()["state"], "processing", "{}", done.text());
+    let pr_id = waiting_pr(&app, &w).await?;
     // Main's build finishes: the pull request's is compared with it, and its home page didn't change
     db::query!("UPDATE builds SET state = 'completed' WHERE id = {main_id}").update().await?;
-    let pr = app::models::Build::query()
-        .filter(app::models::Build::pid.eq(id.parse::<laravel::str::Uuid>()?))
-        .first()
-        .await?
-        .expect("the build");
-    app::jobs::process_build::ProcessBuild { build_id: pr.id }.dispatch().await?;
-    let pr = app::models::Build::find_or_fail(pr.id).await?;
+    app::jobs::process_build::ProcessBuild { build_id: pr_id }.dispatch().await?;
+    let pr = app::models::Build::find_or_fail(pr_id).await?;
     assert_eq!(pr.state, "completed");
     assert_eq!(pr.base_build_id, Some(m2.id));
     assert_eq!(snapshot(&pr, "web/home").await?.state, "unchanged");
@@ -133,26 +116,8 @@ async fn stops_waiting(app: Application) -> laravel::Result<()> {
     let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
     let main_id = m2.id;
     db::query!("UPDATE builds SET state = 'processing' WHERE id = {main_id}").update().await?;
-    let id = Box::pin(w.start(
-        &app,
-        "p1",
-        "feat",
-        Some(("main", Some(7))),
-        &["m2", "m1", "m0"],
-        &[("web/home", GREEN)],
-        json!({}),
-    ))
-    .await;
-    let auth = format!("Bearer {}", w.token);
-    let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
-    assert_eq!(done.json()["state"], "processing", "{}", done.text());
+    let pr_id = waiting_pr(&app, &w).await?;
     // An hour on, main's build still processing: it compares with the approved build it has, and names it
-    let pr = app::models::Build::query()
-        .filter(app::models::Build::pid.eq(id.parse::<laravel::str::Uuid>()?))
-        .first()
-        .await?
-        .expect("the build");
-    let pr_id = pr.id;
     db::query!("UPDATE builds SET finalized_at = now() - interval '61 minutes' WHERE id = {pr_id}").update().await?;
     app::jobs::process_build::ProcessBuild { build_id: pr_id }.dispatch().await?;
     let pr = app::models::Build::find_or_fail(pr_id).await?;
@@ -160,4 +125,83 @@ async fn stops_waiting(app: Application) -> laravel::Result<()> {
     assert_eq!(pr.base_build_id, Some(m1.id));
     assert_eq!(snapshot(&pr, "web/home").await?.state, "changed");
     Ok(())
+}
+
+/// What the review of #575 found: none of these is a change main already had.
+#[laravel::test]
+async fn a_merged_pull_requests_own_build_a_revert_and_a_queue_build_arent_counted(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(not_counted(app)).await
+}
+
+async fn not_counted(app: Application) -> laravel::Result<()> {
+    let (w, m2, ada) = main_moved_on(&app, &["web/home"]).await?;
+    // #6's own build, which merged as m2: main's build of its merge is newer and has its versions, but isn't older
+    let theirs =
+        app::models::Build::query().filter(app::models::Build::branch.eq("feat-b")).first().await?.expect("#6's build");
+    assert!(app::domain::on_main::of_build(&theirs).await?.is_empty());
+
+    // A pull request based on m2 turns the about page blue (approved), then back to red: the revert is its own
+    let blue = w
+        .build_into(
+            &app,
+            "r1",
+            "revert",
+            "main",
+            &["m2", "b1", "m1", "m0"],
+            &[("web/home", GREEN), ("web/about", BLUE)],
+        )
+        .await;
+    review_as(blue, Some(ada), "approve", &[]).await?;
+    let back = w
+        .build_into(
+            &app,
+            "r2",
+            "revert",
+            "main",
+            &["r1", "m2", "b1", "m1", "m0"],
+            &[("web/home", GREEN), ("web/about", RED)],
+        )
+        .await;
+    // Back to main's own version: nothing to count, whatever the comparison made of it
+    assert!(app::domain::on_main::of_build(&back).await?.is_empty());
+
+    // A merge queue build over m1 showing main's change can't be rebased: no line
+    let queue = format!("gh-readonly-queue/main/pr-9-{}", "c".repeat(40));
+    let q = w.build(&app, "q1", &queue, &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!(snapshot(&q, "web/home").await?.state, "changed");
+    assert!(app::domain::on_main::of_build(&q).await?.is_empty());
+    assert_eq!(m2.branch, "main");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_pull_request_build_waits_for_main_s_build_still_coming_in(app: Application) -> laravel::Result<()> {
+    Box::pin(waits_for_upload(app)).await
+}
+
+async fn waits_for_upload(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    // Main's build of m2 created, still uploading (unchanged, so it's approved on its own and becomes the anchor)
+    let main_id = Box::pin(w.start(&app, "m2", "main", None, &["m1", "m0"], &[("web/home", RED)], json!({}))).await;
+    let pr_id = waiting_pr(&app, &w).await?;
+    // Main's build finishes, which runs the waiting one again: compared with m2's
+    let m2 = Box::pin(w.finish(&app, &main_id)).await;
+    let pr = app::models::Build::find_or_fail(pr_id).await?;
+    assert_eq!(pr.state, "completed");
+    assert_eq!(pr.base_build_id, Some(m2.id));
+    Ok(())
+}
+
+/// Pull request 7's build at `p1`, over main's `m2`, finalized while main's build of `m2` hasn't finished: it waits.
+async fn waiting_pr(app: &Application, w: &crate::baselines::World) -> laravel::Result<i64> {
+    let at = Some(("main", Some(7)));
+    let id = Box::pin(w.start(app, "p1", "feat", at, &["m2", "m1", "m0"], &[("web/home", GREEN)], json!({}))).await;
+    let auth = format!("Bearer {}", w.token);
+    let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
+    assert_eq!(done.json()["state"], "processing", "{}", done.text());
+    let pid: laravel::str::Uuid = id.parse()?;
+    Ok(app::models::Build::query().filter(app::models::Build::pid.eq(pid)).first().await?.expect("the build").id)
 }
