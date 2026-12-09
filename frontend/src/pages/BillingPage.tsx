@@ -341,6 +341,8 @@ function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPa
   const valid = Number.isInteger(parsed) && parsed >= 0 && parsed <= plans.max_auto_reload_packs
   const onTeam = u.plan.credit_packs
   const enabled = onTeam && plans.stripe_enabled && canPay
+  // Buying is the page's next step only when credits are used up or nearly gone (under the reload threshold)
+  const low = u.out_of_credits || Math.max(u.included_credits - u.credits_this_month, 0) + u.pack_credits < pack.reload_below
   // The out-of-credits email's "Buy a credit pack" (?buy=pack): straight on to Stripe's checkout, once, for someone
   // who can pay. Anyone else sees the page as it is.
   const started = useRef(false)
@@ -365,7 +367,7 @@ function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPa
       </p>
       <div className="pack-row">
         <Button
-          variant="primary"
+          variant={low ? 'primary' : 'secondary'}
           size="sm"
           disabled={!enabled}
           loading={buy.isPending}
