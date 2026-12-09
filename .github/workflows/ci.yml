@@ -408,7 +408,9 @@ jobs:
   # snapshots, app/'s JSON golden files and the emails from `app`, sent as one build to the docspring/visualci project.
   # visual-capture takes them while `app` runs its tests, and `visual` sends them with app's emails once both are done.
   visual-capture:
-    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    # Pinned, not ubuntu-latest or CI_RUNNER: the screenshots' fonts and Playwright's system packages come with the OS,
+    # so another release changes every baseline (and ubuntu-26.04 lacks packages Playwright asks for, Dec 2026).
+    runs-on: ubuntu-24.04
     environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     timeout-minutes: 30
     services:
@@ -519,7 +521,8 @@ jobs:
   visual:
     needs: [app, visual-capture]
     if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    # visual-capture's runner: it runs the CLI that job built (a host build, not the static release binary)
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - env:
@@ -564,7 +567,9 @@ jobs:
   # TLS and a GitHub stub, clicked through in a browser. Each step's screenshot goes to VisualCI as the `journeys`
   # build (its own check, "VisualCI: journeys").
   journeys:
-    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    # Pinned, not ubuntu-latest or CI_RUNNER: the screenshots' fonts and Playwright's system packages come with the OS,
+    # so another release changes every baseline (and ubuntu-26.04 lacks packages Playwright asks for, Dec 2026).
+    runs-on: ubuntu-24.04
     environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     timeout-minutes: 30
     # The workflow's two, plus actions: read for free-port.sh to ask whether a leftover Caddy's run has finished
