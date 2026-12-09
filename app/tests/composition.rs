@@ -229,3 +229,21 @@ async fn a_half_applied_change_of_two_identical_regions_waits(app: Application) 
     assert_eq!(q.review_state, "pending", "{:?}", crate::baselines::states(&q).await?);
     Ok(())
 }
+
+/// Aligning two pages' rows past its time limit matches fewer rows, never a wrong one (review of #667): rows the diff
+/// would have found by searching stay unmatched, and a region on them makes the composition wait.
+#[test]
+fn rows_aligned_past_the_time_limit_stay_unmatched() {
+    use app::domain::matching::align_rows;
+    // The new page: one row changed at the top, one added in the middle; nothing in common at either end
+    let old = [1, 2, 3, 4, 5, 6];
+    let new = [9, 2, 3, 7, 4, 5, 8];
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    assert_eq!(align_rows(&old, &new, later), vec![None, Some(1), Some(2), Some(4), Some(5), None]);
+    let expired = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(1)).expect("a second ago");
+    let rough = align_rows(&old, &new, expired);
+    assert!(rough[3..5].iter().all(Option::is_none), "the moved rows aren't matched without a search: {rough:?}");
+    for (row, at) in rough.iter().enumerate() {
+        assert!(at.is_none_or(|at| at == align_rows(&old, &new, later)[row].unwrap()), "never a wrong row: {rough:?}");
+    }
+}

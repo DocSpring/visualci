@@ -196,31 +196,37 @@ fn row_hashes(file: &[u8]) -> Option<Vec<u64>> {
 }
 
 /// How long aligning two pages' rows may take before the diff settles for a rougher answer (fewer rows matched).
-const ALIGN_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+pub(super) const ALIGN_FOR: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Where each row of `theirs`'s base is on `ours`'s base, aligning their rows as a line diff aligns lines: rows the base
-/// branch kept, moved by what it added or removed above them. `None` for a row it changed or removed; `None` overall
-/// when either isn't an image.
+/// Where each of the `old` rows (by hash) is among the `new` ones, aligned as a line diff aligns lines (Myers): `None`
+/// for a row changed or removed. Past `deadline` the diff stops searching and answers with fewer rows matched, never
+/// with a wrong one: a region with a row left unmatched waits for review.
+#[must_use]
+pub fn align_rows(old: &[u64], new: &[u64], deadline: std::time::Instant) -> Vec<Option<u32>> {
+    let mut at = vec![None; old.len()];
+    for op in similar::capture_diff_slices_deadline(similar::Algorithm::Myers, old, new, Some(deadline)) {
+        if let similar::DiffOp::Equal { old_index, new_index, len } = op {
+            for i in 0..len {
+                at[old_index + i] = u32::try_from(new_index + i).ok();
+            }
+        }
+    }
+    at
+}
+
+/// Where each row of `theirs`'s base is on `ours`'s base ([`align_rows`]): rows the base branch kept, moved by what it
+/// added or removed above them. `None` overall when either isn't an image.
 pub(super) async fn moved_rows(
     images: &mut Images<'_>,
     theirs: &PageChange,
     ours: &PageChange,
+    deadline: std::time::Instant,
 ) -> Option<Vec<Option<u32>>> {
     let (a, b) = (images.get(&theirs.base_image).await?, images.get(&ours.base_image).await?);
     let held = crate::held_slot::for_blocking();
     tokio::task::spawn_blocking(move || {
         let _held = held;
-        let (a, b) = (row_hashes(&a)?, row_hashes(&b)?);
-        let deadline = std::time::Instant::now() + ALIGN_FOR;
-        let mut at = vec![None; a.len()];
-        for op in similar::capture_diff_slices_deadline(similar::Algorithm::Myers, &a, &b, Some(deadline)) {
-            if let similar::DiffOp::Equal { old_index, new_index, len } = op {
-                for i in 0..len {
-                    at[old_index + i] = u32::try_from(new_index + i).ok();
-                }
-            }
-        }
-        Some(at)
+        Some(align_rows(&row_hashes(&a)?, &row_hashes(&b)?, deadline))
     })
     .await
     .ok()

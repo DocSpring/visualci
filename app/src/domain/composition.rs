@@ -23,7 +23,7 @@
 use laravel::db;
 use visualci_core::diff::Region;
 
-use super::matching::{Images, PageChange, moved_rows, page_changes, same_moved, same_pixels};
+use super::matching::{ALIGN_FOR, Images, PageChange, moved_rows, page_changes, same_moved, same_pixels};
 use super::merge_queue::queued_pr;
 use crate::models::{Build, Snapshot};
 use crate::storage::BlobStore;
@@ -69,8 +69,10 @@ const MAX_REGIONS: usize = 200;
 /// or moved down or up by what the base branch added or removed above it since the part's build (PR #659's added line
 /// moved PR #660's changed step 15 px down, and queue build #4444 waited, 9 Dec 2026). A region's offset is where the
 /// two bases' rows align ([`moved_rows`]): identical pixels elsewhere on the page (a list's repeated rows) never stand
-/// in for it, and an unmoved base allows no offset. Each of the queue build's regions holds one region of the part at
-/// most: a change applied in half never counts whole. The same size and the same left edge; only the height of the
+/// in for it, and an unmoved base allows no offset. Rows are compared whole, so a moved region whose rows the base also
+/// changed beside it (an earlier entry's change on the same rows) waits for review, on purpose: nobody saw the two
+/// together. Each of the queue build's regions holds one region of the part at most: a change applied in half never
+/// counts whole. The same size and the same left edge; only the height of the
 /// page may differ. `None` when one isn't found.
 async fn held_on(images: &mut Images<'_>, page: &PageChange, theirs: &PageChange) -> Option<Vec<Region>> {
     if page.width != theirs.width || theirs.regions.is_empty() || theirs.regions.len() >= MAX_REGIONS {
@@ -82,7 +84,7 @@ async fn held_on(images: &mut Images<'_>, page: &PageChange, theirs: &PageChange
     {
         return Some(theirs.regions.clone());
     }
-    let rows = moved_rows(images, theirs, page).await?;
+    let rows = moved_rows(images, theirs, page, std::time::Instant::now() + ALIGN_FOR).await?;
     let mut pairs = Vec::new();
     for r in &theirs.regions {
         // Every row of the region kept by the base branch, all moved by the same offset
