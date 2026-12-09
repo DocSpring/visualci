@@ -205,3 +205,41 @@ async fn waiting_pr(app: &Application, w: &crate::baselines::World) -> laravel::
     let pid: laravel::str::Uuid = id.parse()?;
     Ok(app::models::Build::query().filter(app::models::Build::pid.eq(pid)).first().await?.expect("the build").id)
 }
+
+/// Main's version of a snapshot a merged pull request changed is its merge queue build's (`record_merge`), so a pull
+/// request based there compares with the queue build: a change and a removal main has made since are counted all the
+/// same. Build #3903's 8 settings changes were compared with #575's queue build, and only its 8 added snapshots were
+/// counted (9 Dec 2026).
+#[laravel::test]
+async fn changes_and_removals_over_a_queue_build_s_version_are_counted(app: Application) -> laravel::Result<()> {
+    Box::pin(over_queue_build(app)).await
+}
+
+async fn over_queue_build(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    // Pull request 6 turns both pages green in the queue, approved there, and merges as m2
+    let queue = format!("gh-readonly-queue/main/pr-6-{}", "a".repeat(40));
+    let q1 = w.build(&app, "q1", &queue, &["m1", "m0"], &[("web/home", GREEN), ("web/about", GREEN)]).await;
+    review_as(q1, Some(ada.id), "approve", &[]).await?;
+    app::domain::baselines::record_merge(w.project.id, &queue, "main", "m2", Some("q1")).await?;
+    w.build(&app, "m2", "main", &["q1", "m1", "m0"], &[("web/home", GREEN), ("web/about", GREEN)]).await;
+    // Pull request 8 then turns home blue and removes about, through the queue too, and merges as m3
+    let queue8 = format!("gh-readonly-queue/main/pr-8-{}", "b".repeat(40));
+    let q2 = w.build(&app, "q2", &queue8, &["m2", "q1", "m1", "m0"], &[("web/home", BLUE)]).await;
+    review_as(q2, Some(ada.id), "approve", &[]).await?;
+    app::domain::baselines::record_merge(w.project.id, &queue8, "main", "m3", Some("q2")).await?;
+    let m3 = w.build(&app, "m3", "main", &["q2", "m2", "q1", "m1", "m0"], &[("web/home", BLUE)]).await;
+    assert_eq!(m3.review_state, "auto_approved", "main's build of the merge");
+
+    // Pull request 7, based on m2, has main's both changes: compared with the queue build's versions
+    let pr = w.build_into(&app, "p1", "feat", "main", &["m2", "q1", "m1", "m0"], &[("web/home", BLUE)]).await;
+    let (home, about) = (snapshot(&pr, "web/home").await?, snapshot(&pr, "web/about").await?);
+    assert_eq!((home.state.as_str(), about.state.as_str()), ("changed", "removed"));
+    let found = app::domain::on_main::of_build(&pr).await?;
+    assert_eq!((found.contains_key(&home.id), found.contains_key(&about.id)), (true, true), "{found:?}");
+    let line = format!("These 2 changes are already on main (build #{}): rebase to drop them.", m3.number);
+    assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line));
+    Ok(())
+}
