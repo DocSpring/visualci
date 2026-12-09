@@ -143,7 +143,7 @@ async fn a_file_another_run_just_sent_needs_no_upload(app: Application) -> larav
     assert_eq!(upload_urls(&register(&app, &token, &first, files()).await), vec![true, true]);
     let shas = [visualci_core::sha256_hex(&sent), visualci_core::sha256_hex(&unsent)];
     store.delete(&shas[1]).await?;
-    db::query!("UPDATE blobs SET created_at = created_at - interval '2 seconds' WHERE sha256 IN ({...shas})")
+    db::query!("UPDATE blobs SET updated_at = updated_at - interval '2 seconds' WHERE sha256 IN ({...shas})")
         .update()
         .await?;
     let second = create(&app, &token, "c2", "c0").await;

@@ -16,8 +16,9 @@ const MAX_BYTES: i64 = 64 * 1024 * 1024;
 
 /// The files of these registrations the client would be asked for ([`Registered::needs_upload`]) that an earlier
 /// request (another run, shard or build) registered and the store now holds with matching bytes: they're confirmed
-/// now ([`super::blobs::confirm_uploads`]), and the client isn't asked for them. Files registered in the last second
-/// (this request's new ones) aren't looked up, so a first upload costs the store nothing. Smallest first, up to
+/// now ([`super::blobs::confirm_uploads`]), and the client isn't asked for them. Rows written in the last second aren't
+/// looked up: this request's new files (so a first upload costs the store nothing), and every row its registration just
+/// unmarked from retention's deletion (`blobs::register_many` stamps them), which are uploaded again as before. Smallest first, up to
 /// [`MAX_BYTES`] (by their declared sizes) in [`BUDGET`]; the rest, or all of them when the store is slow or
 /// fails, are asked for as before.
 ///
@@ -34,7 +35,7 @@ pub async fn of(
     for chunk in wanted.chunks(10_000) {
         let rows = db::query!(
             "SELECT sha256, size FROM blobs WHERE sha256 IN ({...chunk}) AND uploaded_at IS NULL AND NOT deleting \
-               AND created_at < now() - interval '1 second' ORDER BY size"
+               AND updated_at < now() - interval '1 second' ORDER BY size"
         )
         .select()
         .await?;
