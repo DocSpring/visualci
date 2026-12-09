@@ -167,9 +167,14 @@ async fn backfill_ids(app: &GithubApp) -> laravel::Result<Vec<i64>> {
         let token = github_app::installation_token(app, &installation).await?;
         match github_app::repository_id(&token, &repository.path).await? {
             Some(repository_id) => {
-                db::query!("UPDATE projects SET repository_id = {repository_id}, updated_at = now() WHERE id = {id}")
-                    .update()
-                    .await?;
+                // Not an ID another live project has: a repository has one project (`projects_repository_id_live`)
+                db::query!(
+                    "UPDATE projects SET repository_id = {repository_id}, updated_at = now() WHERE id = {id} \
+                       AND NOT EXISTS (SELECT 1 FROM projects o WHERE o.forge = 'github' \
+                         AND o.repository_id = {repository_id} AND o.deleted_at IS NULL)"
+                )
+                .update()
+                .await?;
             }
             None => unseen.push(id),
         }

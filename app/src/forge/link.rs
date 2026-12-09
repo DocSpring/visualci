@@ -2,8 +2,8 @@
 //!
 //! A link is what lets VisualCI post a project's checks and pull request comments, and what its open source status is
 //! checked against, so only an admin or maintainer of the repository on the forge may make one: someone else's
-//! repository can't be given checks or access. A repository belongs to one organization (several of its projects may
-//! link it); a maintainer can move it from another organization, whose admins are told.
+//! repository can't be given checks or access. A repository has one project, its suites named builds in it; a
+//! maintainer can move it from another organization's project, whose admins are told.
 //!
 //! GitHub needs the VisualCI GitHub App installed on the repository; GitLab (gitlab.com, or the instance
 //! `VISUALCI_GITLAB_URL` names) needs VisualCI's bot as a Developer on the project. Self-managed instances that
@@ -126,6 +126,10 @@ pub async fn link_repository(
         )));
     }
     let repository = repository.with_id(reached.repository_id.clone());
+    // Before a move, so another organization isn't told its link moved here when this one refuses
+    if let Some(other) = linked_to(&repository, id, Some(project.organization_id)).await? {
+        return Err(already_linked(&other));
+    }
     let elsewhere = linked_elsewhere(&repository, project.organization_id).await?;
     if !elsewhere.is_empty() {
         if !move_link {
@@ -133,15 +137,27 @@ pub async fn link_repository(
         }
         move_links_here(&github, &elsewhere, &repository, project.organization_id, by).await?;
     }
+    if let Some(other) = linked_to(&repository, id, None).await? {
+        return Err(already_linked(&other));
+    }
     let (forge, repo_url, repo_id, installation, user_id) =
         (repository.forge.as_str(), repository.url.clone(), reached.repository_id, reached.installation, by.id);
-    db::query!(
+    let linked = db::query!(
         "UPDATE projects SET forge = {forge}, repository_url = {repo_url}, repository_id = {repo_id}, \
            forge_installation = {installation}, forge_token_enc = NULL, forge_webhook_at = NULL, \
            linked_by = {user_id}, updated_at = now() WHERE id = {id}"
     )
     .update()
-    .await?;
+    .await;
+    match linked {
+        Ok(_) => {}
+        // Another request linked it between the check and the update (`projects_repository_id_live`)
+        Err(e) if crate::domain::projects::is_unique_violation(&e) => {
+            let other = linked_to(&repository, id, None).await?.unwrap_or_else(|| "another project".to_string());
+            return Err(already_linked(&other));
+        }
+        Err(e) => return Err(e),
+    }
     tracing::info!(project_id = id, repo = repository.path, by = by.id, "repository linked");
     // Linking checks the repository at once: public or not, and whether it's open source
     super::open_source::refresh(&github, id).await?;
@@ -165,6 +181,35 @@ async fn identity_of(user_id: i64, forge: ForgeKind, site: String) -> laravel::R
     )
     .scalar()
     .await
+}
+
+/// The live project (`org/project`) other than `project_id` linking the repository, in `organization_id` when given: a repository has one project, its
+/// suites named builds in it (two projects would post the same check names on one commit). By the forge's ID when it's
+/// known, and by URL for links whose ID isn't known yet, as [`linked_elsewhere`].
+async fn linked_to(
+    repository: &Repository,
+    project_id: i64,
+    organization_id: Option<i64>,
+) -> laravel::Result<Option<String>> {
+    let (forge, url, repo_id) = (repository.forge.as_str(), repository.url.to_lowercase(), repository.id.clone());
+    db::query!(
+        "SELECT o.slug || '/' || p.slug FROM projects p JOIN organizations o ON o.id = p.organization_id \
+         WHERE p.forge = {forge} AND p.id <> {project_id} AND p.deleted_at IS NULL \
+           AND ({organization_id}::bigint IS NULL OR p.organization_id = {organization_id}) \
+           AND ((p.repository_id IS NOT NULL AND p.repository_id = {repo_id}) \
+             OR ((p.repository_id IS NULL OR {repo_id}::text IS NULL) AND lower(p.repository_url) = {url})) \
+         ORDER BY p.id LIMIT 1"
+    )
+    .scalar()
+    .await
+}
+
+/// The repository is on screen where it was typed, so the message names only the project that has it.
+fn already_linked(other: &str) -> laravel::Error {
+    bad(format!(
+        "This repository is already linked to the project {other}. Unlink it there first, or send these snapshots to \
+         that project as a named build."
+    ))
 }
 
 /// A project of another organization that links the repository.

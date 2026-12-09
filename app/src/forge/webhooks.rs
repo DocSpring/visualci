@@ -275,32 +275,7 @@ struct Linked {
 /// is still the same one, and a new repository that took the old name isn't), and links whose ID isn't known yet by
 /// URL, which get the ID now.
 async fn linked(repository: &Repository) -> laravel::Result<Vec<Linked>> {
-    let (id, url) = (repository.id.clone(), repository.url.to_lowercase());
-    if id.is_some() {
-        db::query!(
-            "UPDATE projects SET repository_id = {id}, updated_at = now() \
-             WHERE forge = 'github' AND repository_id IS NULL AND lower(repository_url) = {url} AND deleted_at IS NULL"
-        )
-        .update()
-        .await?;
-    }
-    let rows = db::query!(
-        "SELECT id, organization_id, forge_installation FROM projects \
-         WHERE forge = 'github' AND deleted_at IS NULL AND ( \
-           ({id}::text IS NOT NULL AND repository_id = {id}) \
-           OR (({id}::text IS NULL OR repository_id IS NULL) AND lower(repository_url) = {url}))"
-    )
-    .select()
-    .await?;
-    rows.iter()
-        .map(|r| {
-            Ok(Linked {
-                id: r.try_get("id")?,
-                organization_id: r.try_get("organization_id")?,
-                installation: r.try_get("forge_installation")?,
-            })
-        })
-        .collect()
+    linked_any(std::slice::from_ref(repository)).await
 }
 
 /// The GitHub projects linked to any of these repositories, as [`linked`] finds them, in two queries however many
@@ -315,7 +290,10 @@ async fn linked_any(repositories: &[Repository]) -> laravel::Result<Vec<Linked>>
         "WITH r AS (SELECT * FROM jsonb_to_recordset({list}::jsonb) AS x(id text, url text) WHERE id IS NOT NULL) \
          UPDATE projects p SET repository_id = r.id, updated_at = now() FROM r \
          WHERE p.forge = 'github' AND p.repository_id IS NULL AND lower(p.repository_url) = r.url \
-           AND p.deleted_at IS NULL"
+           AND p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM projects o WHERE o.forge = 'github' \
+             AND o.repository_id = r.id AND o.deleted_at IS NULL) \
+           AND p.id = (SELECT min(q.id) FROM projects q WHERE q.forge = 'github' AND q.repository_id IS NULL \
+             AND lower(q.repository_url) = r.url AND q.deleted_at IS NULL)"
     )
     .update()
     .await?;

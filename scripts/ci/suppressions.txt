@@ -15,6 +15,8 @@ app/database/migrations/2026_12_26_000000_max_changed.rs squawk-ignore ban-drop-
 app/database/migrations/2026_12_26_000001_max_changed_validate.rs squawk-ignore require-lock-timeout, prefer-robust-stmts -- outside a transaction (AGENTS.md): VALIDATE CONSTRAINT takes only SHARE UPDATE EXCLUSIVE, and running it again on a valid constraint does nothing
 app/database/migrations/2026_12_31_000000_ignored_change_pages.rs squawk-ignore ban-drop-constraint -- the one-per-fingerprint key goes so a change can be ignored on two pages; the next migration adds the key with the page
 app/database/migrations/2026_12_31_000001_ignored_change_page_key.rs squawk-ignore require-lock-timeout -- outside a transaction (AGENTS.md): CREATE INDEX CONCURRENTLY takes only SHARE UPDATE EXCLUSIVE, and IF NOT EXISTS lets it run again
+app/database/migrations/2027_01_01_000000_repository_one_project.rs squawk-ignore require-lock-timeout -- outside a transaction (AGENTS.md): DROP INDEX CONCURRENTLY takes only SHARE UPDATE EXCLUSIVE, and clears a part-built index from a run that failed
+app/database/migrations/2027_01_01_000000_repository_one_project.rs squawk-ignore require-lock-timeout -- outside a transaction (AGENTS.md): CREATE UNIQUE INDEX CONCURRENTLY takes only SHARE UPDATE EXCLUSIVE
 clients/github-action/action.yml zizmor: ignore[github-env] -- GITHUB_PATH gets a directory under RUNNER_TEMP named from the workflow author's own inputs
 
 

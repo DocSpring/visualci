@@ -241,24 +241,13 @@ async fn a_listing_that_fails_changes_nobody(_app: Application) -> laravel::Resu
 async fn a_renamed_repository_moves_its_links_and_edits_say_whether_it_is_private(
     app: Application,
 ) -> laravel::Result<()> {
-    let (org, by_id, by_url) = linked().await?;
-    // The same repository ID linked through another installation: that installation didn't send the rename, and may
-    // not cover the new owner, so its link waits for its own delivery or the hourly sync
-    let elsewhere: i64 = db::query!(
-        "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, repository_id, \
-           forge_installation, created_at, updated_at) \
-         VALUES (gen_random_uuid(), {org}, 'web2', 'Web2', 'github', 'https://github.com/acme/web', '42', '9', now(), \
-           now()) RETURNING id"
-    )
-    .scalar()
-    .await?
-    .unwrap();
+    let (_, by_id, by_url) = linked().await?;
     let events = laravel::event::fake();
     let renamed = json!({
         "action": "renamed", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/website" },
     });
     deliver(&app, "repository", renamed).await.assert_ok().assert_json_path("moved", 1);
-    assert_eq!(urls(&[by_id, elsewhere]).await?, ["https://github.com/acme/website", "https://github.com/acme/web"]);
+    assert_eq!(urls(&[by_id]).await?, ["https://github.com/acme/website"]);
     // A delivery naming the ID backfills a link that only had the URL
     let edited = json!({ "action": "edited", "repository": { "id": 77, "full_name": "acme/web", "private": true } });
     deliver(&app, "repository", edited).await.assert_ok();
@@ -270,6 +259,38 @@ async fn a_renamed_repository_moves_its_links_and_edits_say_whether_it_is_privat
         .await?
         .flatten();
     assert_eq!(id.as_deref(), Some("77"));
+    Ok(())
+}
+
+/// Two live links by URL only to one repository (a race the index can't see, since neither has its ID yet): a delivery
+/// naming its ID gives it to the first of them, and the delivery goes through rather than failing on the index.
+#[laravel::test(app = github)]
+async fn a_delivery_gives_a_repository_s_id_to_one_link_by_url(app: Application) -> laravel::Result<()> {
+    let (org, _, _) = linked().await?;
+    let mut ids = Vec::new();
+    for slug in ["site", "site2"] {
+        let id: i64 = db::query!(
+            "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, forge_installation, \
+               created_at, updated_at) \
+             VALUES (gen_random_uuid(), {org}, {slug}, {slug}, 'github', 'https://github.com/acme/site', '7', now(), \
+               now()) RETURNING id"
+        )
+        .scalar()
+        .await?
+        .unwrap();
+        ids.push(id);
+    }
+    let edited = json!({ "action": "edited", "repository": { "id": 88, "full_name": "acme/site", "private": true } });
+    deliver(&app, "repository", edited).await.assert_ok();
+    let (first, second) = (ids[0], ids[1]);
+    let held: Vec<Option<String>> =
+        db::query!("SELECT repository_id FROM projects WHERE id IN ({first}, {second}) ORDER BY id")
+            .select()
+            .await?
+            .iter()
+            .map(|r| r.try_get("repository_id"))
+            .collect::<Result<_, _>>()?;
+    assert_eq!(held, [Some("88".to_string()), None]);
     Ok(())
 }
 
@@ -321,11 +342,15 @@ async fn an_edit_checks_the_licence_again_in_a_queued_job(app: Application) -> l
     });
     // Under test a request over its budget answers 500 (`forge::calls`); the queued jobs' calls aren't its own.
     deliver(&app, "repository", edited).await.assert_ok();
-    for id in [by_id, by_url] {
-        let open_source: bool =
-            db::query!("SELECT open_source FROM projects WHERE id = {id}").scalar().await?.unwrap_or_default();
-        assert!(open_source, "project {id}");
-    }
+    let open_source: bool =
+        db::query!("SELECT open_source FROM projects WHERE id = {by_id}").scalar().await?.unwrap_or_default();
+    assert!(open_source);
+    // A link by URL only doesn't take an ID another live project has: a repository has one project
+    let id: Option<String> = db::query!("SELECT repository_id FROM projects WHERE id = {by_url}")
+        .scalar::<Option<String>>()
+        .await?
+        .flatten();
+    assert_eq!(id, None);
     Ok(())
 }
 
