@@ -17,7 +17,13 @@ import { test } from '@playwright/test'
 
 test('signup form', async ({ page }, testInfo) => {
   await page.goto('/signup')
-  await page.screenshot({ path: `screenshots/${testInfo.project.name}/signup_form.png`, fullPage: true })
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({
+    path: `screenshots/${testInfo.project.name}/signup_form.png`,
+    fullPage: true,
+    animations: 'disabled',
+    caret: 'hide',
+  })
 })
 ```
 
@@ -31,7 +37,7 @@ visualci upload --platform webkit-linux --threshold 0.1 screenshots/webkit
 visualci build finalize
 ```
 
-Use this instead of `toHaveScreenshot`: the baselines live on VisualCI, a change waits for review instead of failing the test, and no PNGs are committed. Hide content that changes on every run (times, avatars) with Playwright's `mask` option, or wait for animations to finish, before the screenshot. [Deterministic screenshots](https://visualci.com/docs/screenshots/deterministic.md#playwright) has a fixture that pins the clock, randomness and network. Launch Chromium with the [steady rasterising flags](https://visualci.com/docs/screenshots/deterministic.md#steady-rasterising) too, or rounded corners and icons can differ by a shade between runs.
+Use this instead of `toHaveScreenshot`: the baselines live on VisualCI, a change waits for review instead of failing the test, and no PNGs are committed. `caret: 'hide'` keeps a blinking text cursor out of a focused field, `animations: 'disabled'` finishes animations and transitions, and waiting for `document.fonts.ready` keeps a late font out: each otherwise shows up as a change in one run and not the next. Hide content that changes on every run (times, avatars) with Playwright's `mask` option, or wait for animations to finish, before the screenshot. [Deterministic screenshots](https://visualci.com/docs/screenshots/deterministic.md#playwright) has a fixture that pins the clock, randomness and network. Launch Chromium with the [steady rasterising flags](https://visualci.com/docs/screenshots/deterministic.md#steady-rasterising) too, or rounded corners and icons can differ by a shade between runs.
 
 ## Pictures of other screens
 
@@ -52,7 +58,7 @@ test('landing page', async ({ page }) => {
     }),
   )
   const path = 'screenshots/chromium/landing.png'
-  await page.screenshot({ path, fullPage: true })
+  await page.screenshot({ path, fullPage: true, animations: 'disabled', caret: 'hide' })
   const entry = { name: 'landing', path, platform: 'chromium-linux', threshold: 0.1, meta: { derived_rects: boxes } }
   fs.appendFileSync('derived.jsonl', JSON.stringify(entry) + '\n')
 })
