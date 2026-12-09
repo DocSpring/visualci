@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """The version bump a new CircleCI orb needs over the published one, from their interfaces: the commands, jobs and
 executors by name, and each one's parameters (type, default, enum). Descriptions and steps don't count, nor the CLI
-version a `version` parameter defaults to (each release moves it).
+version a `version` parameter defaults to (each release moves it). Where a job runs is part of it too: its executor,
+and each executor's machine (image, resource class), so a job moved to another machine is a person's call.
 
 - patch: the same interface (a fix inside a command's steps, a reworded description).
 - minor: it only grew (a new command, job or executor, a new parameter with a default, more enum values).
-- anything else (something removed or renamed, a type or default changed, a new parameter without a default) would
-  break someone's config: it prints why and exits 1, and a person publishes a major version by hand
+- anything else (something removed or renamed, a type or default changed, a new parameter without a default, a job on
+  another machine) would break someone's config or bill: it prints why and exits 1, and a person publishes a major version by hand
   (clients/circleci-orb/README.md).
 
     scripts/release/orb_bump.py <published orb.yml> <new orb.yml>   # prints patch or minor
@@ -19,11 +20,15 @@ import yaml
 
 SECTIONS = ("commands", "jobs", "executors")
 RELEASE = re.compile(r"^\d+\.\d+\.\d+$")
+# Where a job runs: an executor's machine, and a job's executor or its own machine
+MACHINE = ("executor", "docker", "machine", "macos", "resource_class", "shell")
 
 
 def interface(path):
     """{(section, name): {parameter: (type, default or None, enum or None, whether it has a default)}}."""
     orb = yaml.safe_load(open(path)) or {}
+    if not any(orb.get(s) for s in SECTIONS):
+        raise ValueError(f"{path} has no commands, jobs or executors")
     out = {}
     for section in SECTIONS:
         for name, item in (orb.get(section) or {}).items():
@@ -34,6 +39,9 @@ def interface(path):
                 if p == "version" and isinstance(default, str) and RELEASE.match(default):
                     default = "<release>"
                 params[p] = (spec.get("type"), default, tuple(spec.get("enum") or ()), "default" in spec)
+            machine = {k: (item or {})[k] for k in MACHINE if k in (item or {})}
+            if machine:
+                params[" runs on"] = ("machine", repr(sorted(machine.items())), (), True)
             out[(section, name)] = params
     return out
 
@@ -76,7 +84,11 @@ def main(argv):
     if len(argv) != 3:
         sys.exit(__doc__)
     try:
-        level, grew = bump(interface(argv[1]), interface(argv[2]))
+        old, new = interface(argv[1]), interface(argv[2])
+    except ValueError as e:
+        sys.exit(f"Can't compare the orbs ({e})")
+    try:
+        level, grew = bump(old, new)
     except ValueError as e:
         sys.exit(f"The orb's interface changed in a way that breaks configs ({e}): publish a major version by hand")
     for line in grew:

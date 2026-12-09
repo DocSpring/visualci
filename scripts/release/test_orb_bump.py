@@ -20,7 +20,14 @@ ORB = {
             "steps": [{"run": {"command": "curl -fsSL https://example.test | sh"}}],
         }
     },
-    "jobs": {"finalize": {"parameters": {"strict": {"type": "boolean", "default": False}}, "steps": ["install"]}},
+    "executors": {"default": {"docker": [{"image": "cimg/base:current"}], "resource_class": "small"}},
+    "jobs": {
+        "finalize": {
+            "executor": "default",
+            "parameters": {"strict": {"type": "boolean", "default": False}},
+            "steps": ["install"],
+        }
+    },
 }
 
 
@@ -71,12 +78,20 @@ class OrbBump(unittest.TestCase):
             "a new required parameter": lambda o: o["jobs"]["finalize"]["parameters"].update(
                 {"token": {"type": "string"}}
             ),
+            "an executor on another machine": lambda o: o["executors"]["default"].update({"macos": {"xcode": "16.0"}}),
+            "a job on another executor": lambda o: o["jobs"]["finalize"].update({"executor": "big"}),
         }
         for what, edit in cases.items():
             with self.subTest(what):
                 status, out, err = run(ORB, changed(edit))
                 self.assertEqual((status, out), (1, ""))
                 self.assertIn("publish a major version by hand", err)
+
+
+    def test_an_empty_published_orb_is_refused(self):
+        status, out, err = run({}, ORB)
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("no commands, jobs or executors", err)
 
 
 if __name__ == "__main__":

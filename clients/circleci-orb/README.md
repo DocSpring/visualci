@@ -15,7 +15,7 @@ the steps below with the `CIRCLECI_ORB_TOKEN` repository secret. `scripts/releas
 orb's interface (its commands, jobs, executors and their parameters): a patch when that's unchanged (a fix inside a
 command's steps), a minor when it only grew (a new command or job, a new parameter with a default). Publish by hand
 only for a major version: a change that would break someone's config (anything removed or renamed, a type or default
-changed, a new parameter without a default), which the job refuses.
+changed, a new parameter without a default, a job moved to another machine), which the job refuses.
 
 By hand, it needs a CircleCI token of a DocSpring organization admin (1Password `circleci-orb-publish-token`, agents
 vault). The orb is in DocSpring's namespace, `docspring` (CircleCI allows one per organization):
