@@ -33,7 +33,9 @@
 //! when an earlier build on the branch approved exactly these settings against exactly the same base settings, and
 //! every build since kept them (`carry_config`, sc-10997). It's stricter than a snapshot's: a build in between that
 //! rejected them blocks it whenever that review was made, and so does a rejection made after the approval in any build of
-//! the branch. The check names who approved it, until someone reviews the item in this build by hand.
+//! the branch. A pull request merged into the branch since the build's anchor counts as the branch here
+//! (`merged_since_anchor`): its approved settings are the branch's now. The check names who approved it, until someone
+//! reviews the item in this build by hand.
 
 use std::collections::BTreeMap;
 
@@ -59,7 +61,9 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     }
     // A merge queue build carries its queued pull requests' approvals too (`merge_queue`)
     let branches = super::merge_queue::source_branches(build).await?;
-    let config = carry_config(build, &branches).await?;
+    let mut config_branches = branches.clone();
+    config_branches.extend(merged_since_anchor(build).await?);
+    let config = carry_config(build, &config_branches).await?;
     // A rejection on any of them blocks the carry
     let rejecting = branches.clone();
     let rows = db::query!(
@@ -145,6 +149,34 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
     Ok(carried)
 }
 
+/// The pull requests merged into the build's branch since its anchor, by their head branches: merges at commits in the
+/// build's history nearer than its anchor's (all of it with no anchor). Their visualci.yml approvals carry to the
+/// build's item, as the branch's own do. A build's settings are compared with its anchor's, never through baselines, so
+/// a merge commit whose first parent has an approved build of the suite compares the pull request's settings with
+/// those from before it: DocSpring's pdf and jest suites asked for #1506's approved visualci.yml again on every main
+/// build after it merged, while browser, whose build at the first parent waited for review, anchored on the pull
+/// request's own build and didn't (9 Dec 2026).
+async fn merged_since_anchor(build: &Build) -> laravel::Result<Vec<String>> {
+    let history = super::baselines::ancestry(build);
+    let anchor = match build.base_build_id {
+        Some(id) => Build::find(id).await?,
+        None => None,
+    };
+    let at = anchor.and_then(|a| history.iter().position(|c| *c == a.commit_sha)).unwrap_or(history.len());
+    let nearer = &history[..at];
+    if nearer.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (project_id, branch) = (build.project_id, build.branch.as_str());
+    let rows = db::query!(
+        "SELECT DISTINCT head_branch FROM merges WHERE project_id = {project_id} AND base_branch = {branch} \
+           AND merge_commit IN ({...nearer}) AND head_branch <> {branch}"
+    )
+    .select()
+    .await?;
+    rows.iter().map(|r| r.try_get::<String>("head_branch")).collect()
+}
+
 /// Carry an earlier approval of the build's "visualci.yml" item: one on the same branch, environment and suite, of the
 /// same settings against the same base settings (the reviewer saw this very diff), made by a review that names it.
 /// Only while every build of the branch since kept exactly those settings, unrejected (one that changed them, or went
@@ -221,7 +253,8 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     .select()
     .await?;
     // A merge queue build's came from its queued pull requests
-    let queued = Build::find(build_id).await?.is_some_and(|b| super::merge_queue::queued_pr(&b.branch).is_some());
+    let own = Build::find(build_id).await?.map(|b| b.branch).unwrap_or_default();
+    let queued = super::merge_queue::queued_pr(&own).is_some();
     let place = if queued { "on its pull request" } else { "earlier on this branch" };
     let mut lines = Vec::new();
     for r in &rows {
@@ -230,7 +263,7 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
         lines.push(format!("{changes} approved {place} by {}.", approved_by(r)?));
     }
     let config = db::query!(
-        "SELECT o.number, u.name AS approver, r.source, r.client_name, r.agent, r.token_name, r.agent_named \
+        "SELECT o.number, o.branch, o.pr_number, u.name AS approver, r.source, r.client_name, r.agent, r.token_name, r.agent_named \
          FROM snapshots s JOIN reviews r ON r.id = (s.meta->>'carried_review_id')::bigint \
          LEFT JOIN builds o ON o.id = r.build_id LEFT JOIN users u ON u.id = r.user_id \
          WHERE s.build_id = {build_id} AND s.platform = 'visualci' AND s.review = 'approved' \
@@ -240,6 +273,13 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     .select()
     .await?;
     for r in &config {
+        // From a pull request merged into the branch (`merged_since_anchor`)
+        let merged = !queued && r.try_get::<String>("branch")? != own;
+        let place = match r.try_get::<Option<i32>>("pr_number")? {
+            Some(n) if merged => format!("in pull request #{n}"),
+            _ if merged => "in a merged pull request".to_string(),
+            _ => place.to_string(),
+        };
         lines.push(format!("visualci.yml approved {place} by {}.", approved_by(r)?));
     }
     Ok((!lines.is_empty()).then(|| lines.join(" ")))

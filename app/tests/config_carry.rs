@@ -8,7 +8,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-use crate::retries::{project_token, run_on};
+use crate::retries::{project_token, run_on, run_with};
 
 const RED: [u8; 3] = [255, 0, 0];
 
@@ -142,5 +142,64 @@ async fn a_shared_visualci_ymls_rule_for_another_suites_snapshots_does_not_warn(
         warnings.contains("\\\"nowhere*\\\" in visualci.yml matched no snapshot in this build or any other suite"),
         "a rule that matches nothing anywhere still warns: {warnings}"
     );
+    Ok(())
+}
+
+/// A pull request's approved visualci.yml carries to its base branch's build at the merge commit, whichever build that
+/// build compares with. DocSpring #1506 (9 Dec 2026): browser's main build at the merge compared with the pull
+/// request's own build (main's browser build at the first parent waited for review) and was fine; pdf's compared with
+/// main's approved build at the first parent, from before the change, and asked for the approved settings again on
+/// every main build after it.
+#[laravel::test]
+async fn a_merged_pull_request_s_approved_visualci_yml_carries_to_main_whatever_its_build_compares_with(
+    app: Application,
+) -> laravel::Result<()> {
+    const GREEN: [u8; 3] = [0, 255, 0];
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let run = async |suite: &str, branch: &str, commit: &str, parents: &[&str], config: Value, rgb: [u8; 3]| {
+        let mut body = json!({ "commit": commit, "branch": branch, "name": suite, "config": config,
+            "parent_commits": parents });
+        if branch != "main" {
+            body["pr_number"] = json!(7);
+            body["base_branch"] = json!("main");
+        }
+        run_with(&app, &token, body, &[("a.png", rgb)]).await
+    };
+    // main: pdf unchanged at c2 (approved); browser changed there, still waiting for review
+    for suite in ["pdf", "browser"] {
+        run(suite, "main", "c1", &[], Value::Null, RED).await;
+    }
+    run("pdf", "main", "c2", &["c1"], Value::Null, RED).await;
+    let waiting = run("browser", "main", "c2", &["c1"], Value::Null, GREEN).await;
+    assert_eq!(waiting.review_state, "pending");
+
+    // The pull request loosens the settings: pdf's build compares with main's c2, browser's with c1. Both approved.
+    let via = app::domain::reviews::Via::default();
+    let mut pr = Vec::new();
+    for (suite, rgb) in [("pdf", RED), ("browser", GREEN)] {
+        let b = run(suite, "feature", "f1", &["c2", "c1"], rule("a*"), rgb).await;
+        let b = app::domain::reviews::review(b, None, &via, "approve", None, None).await?.expect("approved");
+        assert_eq!(config_item(&b).await?.as_deref(), Some("approved"));
+        pr.push(b);
+    }
+    assert_ne!(pr[0].base_build_id, pr[1].base_build_id, "the two suites' builds had different bases");
+    app::domain::baselines::record_merge(pr[0].project_id, "feature", "main", "m1", Some("f1")).await?;
+
+    // main at the merge commit: neither suite asks for the settings again
+    for (suite, rgb) in [("pdf", RED), ("browser", GREEN)] {
+        let b = run(suite, "main", "m1", &["c2", "f1", "c1"], rule("a*"), rgb).await;
+        assert_ne!(b.review_state, "pending", "{suite} carries the pull request's approval");
+        let item =
+            Snapshot::query().filter(Snapshot::build_id.eq(b.id) & Snapshot::platform.eq("visualci")).first().await?;
+        assert!(item.as_ref().is_none_or(|i| i.review.as_deref() == Some("approved")), "{suite}: {item:?}");
+    }
+    let pdf = Build::query().filter(Build::name.eq("pdf") & Build::commit_sha.eq("m1")).first().await?.unwrap();
+    let check = app::domain::carried_approvals::summary(pdf.id).await?.unwrap_or_default();
+    assert!(check.contains("visualci.yml approved in pull request #7 by"), "the check names it: {check}");
+
+    // Other settings at a later merge wait for review: only what the pull request approved carries
+    let other = run("pdf", "main", "m2", &["m1", "c2", "f1", "c1"], rule("b*"), RED).await;
+    assert_eq!(config_item(&other).await?, None, "settings nobody approved wait");
     Ok(())
 }
