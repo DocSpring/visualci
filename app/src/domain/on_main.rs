@@ -110,9 +110,12 @@ async fn found(build: &Build) -> laravel::Result<Option<(OnMain, i64, Vec<i64>)>
     Ok(Some((OnMain { branch: branch.to_string(), build: newest.number }, main_id, ids)))
 }
 
+/// Who approved main's version, with which review, in which build.
+type Approval = (Option<i64>, Option<i64>, i64);
+
 /// Approve the build's changes main already has ([`of_build`]), as main's: each with the approval of main's version (its
-/// newest baseline row there, up to main's build that has it), recorded as `inherited` from main's build, so a later
-/// rejection of that build withdraws them (`inherited::unsettle_on_rejection`). Runs once, in the conclusion's
+/// newest baseline row there, up to main's build that has it), recorded as `inherited` from that row's build, so a
+/// later rejection of that build withdraws them (`inherited::unsettle_on_rejection`). A change with no such row waits. Runs once, in the conclusion's
 /// transaction, after the branch's own carried approvals and before the build concludes; a build whose every change is
 /// main's concludes approved. As with carried approvals, a build with a failed snapshot settles nothing, and a change
 /// under an open comment thread (or any, under a note on the build's branch) or whose approver may no longer approve
@@ -139,29 +142,37 @@ pub async fn settle(build: &Build) -> laravel::Result<usize> {
     let open = super::comments::open_on(build.project_id, &build.branch, &keys).await?;
     let noted = open.iter().any(|t| super::comments::is_build_level(t) && t.branch == build.branch);
     let blocked = |s: &Snapshot| noted || open.iter().any(|t| t.snapshot_name == s.name && t.platform == s.platform);
-    // Main's approval of each: its newest baseline row there, up to main's build that has it
-    let (project_id, suite, names) =
-        (build.project_id, build.name.as_str(), keys.iter().map(|k| k.0.clone()).collect::<Vec<_>>());
+    // Main's approval of each: its newest baseline row there, up to main's build that has it. A change with none (no
+    // approval to name) waits for review.
+    let (project_id, suite) = (build.project_id, build.name.as_str());
+    let names: Vec<String> = keys.iter().map(|k| k.0.clone()).collect();
     let branch = on.branch.as_str();
     let rows = db::query!(
-        "SELECT DISTINCT ON (name, platform, environment) name, platform, environment, approved_by, review_id          FROM baselines WHERE project_id = {project_id} AND build_name = {suite} AND branch = {branch}            AND build_id <= {main_id} AND approval <> 'inherited' AND name IN ({...names})          ORDER BY name, platform, environment, id DESC"
+        "SELECT DISTINCT ON (name, platform, environment) name, platform, environment, approved_by, review_id, build_id \
+         FROM baselines WHERE project_id = {project_id} AND build_name = {suite} AND branch = {branch} \
+           AND build_id <= {main_id} AND approval <> 'inherited' AND name IN ({...names}) \
+         ORDER BY name, platform, environment, id DESC"
     )
     .select()
     .await?;
     let mut approval_of = HashMap::new();
     for r in rows {
         let key: (String, String, String) = (r.try_get("name")?, r.try_get("platform")?, r.try_get("environment")?);
-        approval_of.insert(key, (r.try_get::<Option<i64>>("approved_by")?, r.try_get::<Option<i64>>("review_id")?));
+        let approval: Approval = (r.try_get("approved_by")?, r.try_get("review_id")?, r.try_get("build_id")?);
+        approval_of.insert(key, approval);
     }
-    let mut by_approval: std::collections::BTreeMap<(Option<i64>, Option<i64>), Vec<&Snapshot>> =
-        std::collections::BTreeMap::new();
+    // Grouped by the approval they take, and the build it's from: rejecting that build withdraws them
+    // (`inherited::unsettle_on_rejection`)
+    let mut by_approval: std::collections::BTreeMap<Approval, Vec<&Snapshot>> = std::collections::BTreeMap::new();
     for s in snapshots.iter().filter(|s| !blocked(s)) {
         let key = (s.name.clone(), s.platform.clone(), s.environment.clone());
-        by_approval.entry(approval_of.get(&key).copied().unwrap_or((None, None))).or_default().push(s);
+        if let Some(approval) = approval_of.get(&key) {
+            by_approval.entry(*approval).or_default().push(s);
+        }
     }
     let project = Project::find_or_fail(build.project_id).await?;
     let mut settled = 0;
-    for ((approved_by, review_id), group) in by_approval {
+    for ((approved_by, review_id, from), group) in by_approval {
         // An approver who may no longer approve here: the change waits for review
         if !super::approvers::still_approves(&project, approved_by, review_id).await? {
             continue;
@@ -171,13 +182,14 @@ pub async fn settle(build: &Build) -> laravel::Result<usize> {
             .update()
             .await?;
         super::baselines::record(build, &group, approved_by, review_id, "inherited").await?;
+        db::query!(
+            "UPDATE baselines SET inherited_from_build_id = {from} \
+             WHERE build_id = {id} AND approval = 'inherited' AND inherited_from_build_id IS NULL"
+        )
+        .update()
+        .await?;
         settled += group.len();
     }
-    db::query!(
-        "UPDATE baselines SET inherited_from_build_id = {main_id}          WHERE build_id = {id} AND approval = 'inherited' AND inherited_from_build_id IS NULL"
-    )
-    .update()
-    .await?;
     Ok(settled)
 }
 

@@ -375,3 +375,52 @@ async fn reapplying_main_s_change_after_an_approved_revert_waits_for_review(app:
     assert_eq!(p2.review_state, "pending");
     Ok(())
 }
+
+/// Main's change is approved with the approval of the baseline row it copies, from that row's build: rejecting that
+/// build withdraws it, and the pull request's build waits again (review of #675).
+#[laravel::test]
+async fn rejecting_the_build_main_s_approval_came_from_withdraws_it(app: Application) -> laravel::Result<()> {
+    let (w, _m2, _) = main_moved_on(&app, &["web/home"]).await?;
+    let pr =
+        Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]))
+            .await;
+    assert_eq!(pr.review_state, "approved");
+    let (pr_id, project_id) = (pr.id, w.project.id);
+    let from: Option<i64> = db::query!(
+        "SELECT inherited_from_build_id FROM baselines WHERE build_id = {pr_id} AND name = 'web/home' \
+           AND approval = 'inherited'"
+    )
+    .scalar()
+    .await?;
+    let copied: Option<i64> = db::query!(
+        "SELECT build_id FROM baselines WHERE project_id = {project_id} AND branch = 'main' AND name = 'web/home' \
+           AND approval <> 'inherited' ORDER BY id DESC LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(from, copied, "keyed to the build of the row it copied");
+    let from = from.expect("an inherited row");
+    db::query!("UPDATE builds SET review_state = 'rejected' WHERE id = {from}").update().await?;
+    let rejected = app::models::Build::find_or_fail(from).await?;
+    assert_eq!(app::domain::inherited::unsettle_on_rejection(&rejected).await?, vec![pr_id]);
+    let pr = app::models::Build::find_or_fail(pr_id).await?;
+    assert_eq!((pr.review_state.as_str(), snapshot(&pr, "web/home").await?.review), ("pending", None));
+    Ok(())
+}
+
+/// A change main has with no approval row behind it on main has nobody's approval to take: it waits (review of #675).
+#[laravel::test]
+async fn a_change_main_has_with_no_approval_row_waits(app: Application) -> laravel::Result<()> {
+    let (w, _m2, _) = main_moved_on(&app, &["web/home"]).await?;
+    let project_id = w.project.id;
+    db::query!("DELETE FROM baselines WHERE project_id = {project_id} AND branch = 'main' AND name = 'web/home'")
+        .delete()
+        .await?;
+    let pr =
+        Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]))
+            .await;
+    let home = snapshot(&pr, "web/home").await?;
+    assert!(app::domain::on_main::of_build(&pr).await?.contains_key(&home.id), "still counted as main's");
+    assert_eq!((home.review, pr.review_state.as_str()), (None, "pending"));
+    Ok(())
+}
