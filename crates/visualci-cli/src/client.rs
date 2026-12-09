@@ -498,11 +498,13 @@ impl Client {
                 || format!("uploaded {count} files, {} KB", upload_bytes / 1024),
                 || {
                     std::thread::scope(|scope| -> Result<()> {
-                        let handles: Vec<_> = uploads
-                            .chunks(uploads.len().div_ceil(UPLOADS).max(1))
-                            .map(|part| {
+                        // Each thread takes the next file when it's done with one, so a large PDF holds up no others.
+                        let (next, uploads) = (&std::sync::atomic::AtomicUsize::new(0), &uploads);
+                        let handles: Vec<_> = (0..UPLOADS.min(uploads.len()))
+                            .map(|_| {
                                 scope.spawn(move || -> Result<()> {
-                                    for (url, content_type, bytes, file) in part {
+                                    let take = || next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    while let Some((url, content_type, bytes, file)) = uploads.get(take()) {
                                         self.put_blob(url, content_type, bytes)
                                             .with_context(|| format!("uploading {file}"))?;
                                     }
