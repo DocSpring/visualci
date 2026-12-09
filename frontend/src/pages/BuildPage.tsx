@@ -26,6 +26,7 @@ import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
 import { baselineBuild, environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
 import { BranchName } from '../components/BranchName'
+import { BuildWarning } from '../components/BuildWarning'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -128,7 +129,7 @@ export function BuildPage() {
         </p>
       )}
       {build.follows && <FollowsNotice org={org} project={project} build={build} follows={build.follows} />}
-      {build.warnings?.map((w) => <p className="notice" key={w}>{w}</p>)}
+      {build.warnings?.map((w) => <BuildWarning key={w} org={org} project={project} text={w} />)}
       {build.inherited && (
         <p className="notice">
           <strong>Not this pull request&rsquo;s:</strong> {build.inherited.note}.{' '}

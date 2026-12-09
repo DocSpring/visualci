@@ -20,24 +20,25 @@ pub enum Held {
 }
 
 impl Held {
-    /// The build's warning: one line, saying why and what to do.
+    /// The build's warning: one line, saying why and what to do. The build page links "Build #N", and explains beside a
+    /// left-out one what leaves a build out of the history (`HeldNotice`).
     #[must_use]
     pub fn warning(&self) -> String {
         match *self {
-            Self::LeftOut { number, changes: Some(changes) } => {
-                let changes =
-                    if changes == 1 { "1 unreviewed change".into() } else { format!("{changes} unreviewed changes") };
-                format!(
-                    "Build #{number} isn't in this commit's history (a rebase, or a shallow clone): its {changes} \
-                     aren't shown here. Re-run the suite, or approve."
-                )
-            }
+            Self::LeftOut { number, changes: Some(1) } => format!(
+                "Build #{number} isn't in this commit's history: its unreviewed change isn't shown. Re-run the suite or \
+                 approve."
+            ),
+            Self::LeftOut { number, changes: Some(changes) } => format!(
+                "Build #{number} isn't in this commit's history: its {changes} unreviewed changes aren't shown. Re-run the \
+                 suite or approve."
+            ),
             Self::LeftOut { number, changes: None } => format!(
-                "Build #{number} isn't in this commit's history (a rebase, or a shallow clone), and it hasn't passed: \
-                 its result isn't shown here. Re-run the suite, or approve."
+                "Build #{number} isn't in this commit's history and hasn't passed: its result isn't shown. Re-run the \
+                 suite or approve."
             ),
             Self::Waiting { number } => format!(
-                "Build #{number} is still waiting for a review that this run doesn't show. Re-run the suite, or approve."
+                "Build #{number} is still waiting for a review that this run doesn't show. Re-run the suite or approve."
             ),
         }
     }
@@ -83,4 +84,24 @@ async fn waiting_without_changes(build: &Build) -> laravel::Result<bool> {
     }
     let rows = crate::domain::snapshots::of_build(build.id).await?;
     Ok(!rows.iter().any(|s| matches!(s.state.as_str(), "changed" | "added" | "removed") && !is_config_item(s)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Held;
+
+    #[test]
+    fn the_warning_counts_one_change_or_several() {
+        let one = Held::LeftOut { number: 15, changes: Some(1) }.warning();
+        assert_eq!(
+            one,
+            "Build #15 isn't in this commit's history: its unreviewed change isn't shown. Re-run the suite or approve."
+        );
+        let two = Held::LeftOut { number: 15, changes: Some(2) }.warning();
+        assert_eq!(
+            two,
+            "Build #15 isn't in this commit's history: its 2 unreviewed changes aren't shown. Re-run the suite or \
+             approve."
+        );
+    }
 }
