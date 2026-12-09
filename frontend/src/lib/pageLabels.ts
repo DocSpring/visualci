@@ -1,6 +1,6 @@
 import type { PageRow } from '../api/types'
 import type { Tone } from '../components/ui'
-import { n } from './format'
+import { n, plural } from './format'
 
 const textDiffers = (p: PageRow) => p.text_diff.some((l) => l.tag !== ' ')
 
@@ -45,6 +45,24 @@ export function shownOp(p: PageRow): PageRow['op'] {
 export function pageTone(p: PageRow): Tone {
   if (p.state === 'within_tolerance') return 'info'
   return opTone[shownOp(p)]
+}
+
+// States of a page that differs but needs no review: its change was masked, ignored, within the threshold or the
+// tolerance, or matched an approved variant.
+const passed: PageRow['state'][] = ['ignored', 'variant', 'within_threshold', 'masked', 'within_tolerance']
+
+/** The snapshot header's page count: "1 page differs", "2 of 3 pages differ", "1 page within tolerance", "1 of 3 pages
+ * differs, 1 within tolerance". Only a page that needs review differs. */
+export function pageCount(pages: PageRow[]): string {
+  const total = pages.length
+  const differ = pages.filter((p) => shownOp(p) !== 'unchanged' && !passed.includes(p.state)).length
+  const tolerated = pages.filter((p) => p.state === 'within_tolerance').length
+  const of = (count: number) => (total === 1 ? plural(count, 'page') : `${n(count)} of ${plural(total, 'page')}`)
+  if (differ) {
+    const line = `${of(differ)} ${differ === 1 ? 'differs' : 'differ'}`
+    return tolerated ? `${line}, ${n(tolerated)} within tolerance` : line
+  }
+  return tolerated ? `${of(tolerated)} within tolerance` : plural(total, 'page')
 }
 
 /** The pixels changed on the pages `max_changed` let through, or undefined when it let none through. */
