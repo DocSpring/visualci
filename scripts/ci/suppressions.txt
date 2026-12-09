@@ -19,6 +19,8 @@ app/database/migrations/2027_01_01_000000_repository_one_project.rs squawk-ignor
 app/database/migrations/2027_01_01_000000_repository_one_project.rs squawk-ignore require-lock-timeout -- outside a transaction (AGENTS.md): CREATE UNIQUE INDEX CONCURRENTLY takes only SHARE UPDATE EXCLUSIVE
 app/database/migrations/2027_01_01_000002_renders_waiting_by_project.rs squawk-ignore require-lock-timeout -- outside a transaction (AGENTS.md): DROP INDEX CONCURRENTLY takes only SHARE UPDATE EXCLUSIVE, and clears a part-built index from a run that failed
 app/database/migrations/2027_01_01_000002_renders_waiting_by_project.rs squawk-ignore require-lock-timeout -- outside a transaction (AGENTS.md): CREATE INDEX CONCURRENTLY takes only SHARE UPDATE EXCLUSIVE, so claims go on while it builds
+app/database/migrations/2027_01_01_000002_renders_waiting_by_project.rs squawk-ignore require-lock-timeout -- outside a transaction (AGENTS.md): DROP INDEX CONCURRENTLY of renders_waiting_by_build takes only SHARE UPDATE EXCLUSIVE, and clears a part-built index from a run that failed
+app/database/migrations/2027_01_01_000002_renders_waiting_by_project.rs squawk-ignore require-lock-timeout -- outside a transaction (AGENTS.md): CREATE INDEX CONCURRENTLY of renders_waiting_by_build takes only SHARE UPDATE EXCLUSIVE, so claims go on while it builds
 clients/github-action/action.yml zizmor: ignore[github-env] -- GITHUB_PATH gets a directory under RUNNER_TEMP named from the workflow author's own inputs
 
 

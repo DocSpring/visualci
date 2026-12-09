@@ -25,8 +25,10 @@ const REMEMBERED_HOURS: i64 = 24;
 /// [`super::fail_deleted_projects`]). The version must match the render's exactly (the last part of
 /// `engine/dpi/version`), and a render keyed `+text` goes only to a renderer that reads layouts (`text_layout`).
 ///
-/// Two renderers asking at once may pick the same render: the one that finds it taken asks again, and if that's taken
-/// too, takes the oldest render waiting.
+/// One claim at a time ([`CLAIM_LOCK`], held to the end of its transaction): picking the render, taking it and
+/// recording the turn commit together, so renderers asking at once are served in turn (the second sees the first's
+/// turn), and a claim that fails anywhere leaves the render as it was, its attempt unspent. A claim takes about 10 ms;
+/// one that waits on a lock longer than [`CLAIM_LOCK_TIMEOUT`] fails, and the renderer asks again.
 ///
 /// # Errors
 /// On a database error.
@@ -34,30 +36,48 @@ pub async fn claim(renderer_version: &str, text_layout: bool) -> laravel::Result
     fail_exhausted_claims().await?;
     let token = laravel::str::random(40);
     let hash = visualci_core::sha256_hex(token.as_bytes());
-    let mut render = None;
-    for _ in 0..2 {
-        // None: no project's turn, though a render of a purged project (no project) may still wait.
-        let Some(id) = next(renderer_version, text_layout).await? else { break };
-        render = take(Some(id), renderer_version, text_layout, &hash).await?;
-        if render.is_some() {
-            break;
+    let render = db::transaction(async |tx| {
+        let (lock, wait) = (CLAIM_LOCK, CLAIM_LOCK_TIMEOUT);
+        db::query!(tx, "SELECT set_config('lock_timeout', {wait}, true)").update().await?;
+        db::query!(tx, "SELECT pg_advisory_xact_lock({lock})").update().await?;
+        // Taken by anything but a claim (a build dropping it) since it was picked: pick again.
+        for _ in 0..3 {
+            let Some(id) = next(tx, renderer_version, text_layout).await? else {
+                // No project's turn: only a render whose project was purged (none to take turns) may wait.
+                return take(tx, None, renderer_version, text_layout, &hash).await;
+            };
+            if let Some(render) = take(tx, Some(id), renderer_version, text_layout, &hash).await? {
+                served(tx, render.id).await?;
+                return Ok(Some(render));
+            }
         }
-    }
-    if render.is_none() {
-        render = take(None, renderer_version, text_layout, &hash).await?;
-    }
-    let Some(render) = render else { return Ok(None) };
-    served(render.id).await?;
-    Ok(Some((render, token)))
+        Ok(None)
+    })
+    .await?;
+    Ok(render.map(|r| (r, token)))
 }
 
+/// The advisory lock every claim holds to the end of its transaction ([`claim`]).
+const CLAIM_LOCK: i64 = 0x7669_7375_616c_6369; // "visualci"
+
+/// How long a claim waits on a lock (the claim lock, a render's row, a turn) before it fails.
+const CLAIM_LOCK_TIMEOUT: &str = "5s";
+
 /// The render whose turn it is: of the projects with claimable renders, the organization served longest ago, then its
-/// project, then the build waiting on one of that project's renders served longest ago, and that build's oldest.
-/// `None` when none waits. The projects waiting are found one index entry each (`renders_waiting_by_project`), not by
-/// reading every waiting render: 5 ms with 40,000 waiting across 50 organizations.
-async fn next(renderer_version: &str, text_layout: bool) -> laravel::Result<Option<i64>> {
+/// project, then of that project's builds waiting (`receiving` or `processing`) the one served longest ago, and that
+/// build's oldest render (one it made, else one it shares through a snapshot or a group). The project's oldest render
+/// is a candidate too, under the build that made it, so a render no waiting build claims still gets its turn. `None`
+/// when none waits. Each project and build is found one index entry at a time (`renders_waiting_by_project`,
+/// `renders_waiting_by_build`), never by reading every waiting render: 4 ms with 40,000 waiting in one project, or
+/// across 50 organizations.
+async fn next(
+    tx: &mut db::AnyTransaction<'_>,
+    renderer_version: &str,
+    text_layout: bool,
+) -> laravel::Result<Option<i64>> {
     let (timeout, attempts) = (CLAIM_TIMEOUT_SECONDS, MAX_ATTEMPTS);
     let id: Option<Option<i64>> = db::query!(
+        tx,
         "WITH RECURSIVE projects_waiting AS ( \
            SELECT MIN(project_id) AS id FROM renders WHERE state IN ('queued', 'rendering') \
            UNION ALL \
@@ -72,27 +92,38 @@ async fn next(renderer_version: &str, text_layout: bool) -> laravel::Result<Opti
                AND (r.state = 'queued' OR r.claimed_at < now() - make_interval(secs => {timeout})) \
                AND substring(r.renderer from '^[^/]*/[^/]*/(.*)$') = {renderer_version} \
                AND r.attempts < {attempts} AND ({text_layout} OR r.renderer NOT LIKE '%+text/%') \
-             ORDER BY r.id LIMIT 1) f), \
+             ORDER BY r.project_id, r.id LIMIT 1) f), \
          org AS (SELECT w.org FROM waiting w \
            LEFT JOIN render_turns t ON t.kind = 'organization' AND t.id = w.org \
            GROUP BY w.org, t.served_at ORDER BY t.served_at NULLS FIRST, MIN(w.first) LIMIT 1), \
          project AS (SELECT w.project_id FROM waiting w JOIN org USING (org) \
            LEFT JOIN render_turns t ON t.kind = 'project' AND t.id = w.project_id \
            ORDER BY t.served_at NULLS FIRST, w.first LIMIT 1), \
-         claimable AS (SELECT r.id, r.made_by_build_id FROM renders r JOIN project USING (project_id) \
-           WHERE r.state IN ('queued', 'rendering') \
-             AND (r.state = 'queued' OR r.claimed_at < now() - make_interval(secs => {timeout})) \
-             AND substring(r.renderer from '^[^/]*/[^/]*/(.*)$') = {renderer_version} \
-             AND r.attempts < {attempts} AND ({text_layout} OR r.renderer NOT LIKE '%+text/%')), \
-         waits AS (SELECT c.id, w.build_id FROM claimable c, LATERAL ( \
-           SELECT COALESCE(c.made_by_build_id, 0) AS build_id \
-           UNION SELECT s.build_id FROM snapshots s WHERE s.render_id = c.id \
-           UNION SELECT g.build_id FROM snapshots s \
-             JOIN build_groups g ON g.source_build_id = s.build_id AND g.key = s.group_key WHERE s.render_id = c.id) w), \
-         build AS (SELECT w.build_id FROM waits w \
-           LEFT JOIN render_turns t ON t.kind = 'build' AND t.id = w.build_id \
-           GROUP BY w.build_id, t.served_at ORDER BY t.served_at NULLS FIRST, MIN(w.id) LIMIT 1) \
-         SELECT MIN(w.id) AS id FROM waits w JOIN build USING (build_id)"
+         candidates AS ( \
+           SELECT COALESCE(r.made_by_build_id, 0) AS build_id, r.id FROM project JOIN waiting w USING (project_id) \
+             JOIN renders r ON r.id = w.first \
+           UNION ALL \
+           SELECT b.id, f.id FROM builds b JOIN project USING (project_id), LATERAL ( \
+             (SELECT r.id FROM renders r WHERE r.made_by_build_id = b.id AND r.state IN ('queued', 'rendering') \
+               AND (r.state = 'queued' OR r.claimed_at < now() - make_interval(secs => {timeout})) \
+               AND substring(r.renderer from '^[^/]*/[^/]*/(.*)$') = {renderer_version} \
+               AND r.attempts < {attempts} AND ({text_layout} OR r.renderer NOT LIKE '%+text/%') \
+               ORDER BY r.id LIMIT 1) \
+             UNION ALL \
+             (SELECT r.id FROM (SELECT s.render_id FROM snapshots s WHERE s.build_id = b.id AND s.render_id IS NOT NULL \
+               UNION ALL SELECT s.render_id FROM build_groups g JOIN snapshots s \
+                 ON s.build_id = g.source_build_id AND s.group_key = g.key \
+               WHERE g.build_id = b.id AND s.render_id IS NOT NULL OFFSET 0) s, \
+               LATERAL (SELECT r.id FROM renders r WHERE r.id = s.render_id AND r.state IN ('queued', 'rendering') \
+               AND (r.state = 'queued' OR r.claimed_at < now() - make_interval(secs => {timeout})) \
+               AND substring(r.renderer from '^[^/]*/[^/]*/(.*)$') = {renderer_version} \
+               AND r.attempts < {attempts} AND ({text_layout} OR r.renderer NOT LIKE '%+text/%') LIMIT 1) r LIMIT 1) \
+             LIMIT 1) f \
+           WHERE b.state IN ('receiving', 'processing')), \
+         build AS (SELECT c.id FROM candidates c \
+           LEFT JOIN render_turns t ON t.kind = 'build' AND t.id = c.build_id \
+           ORDER BY t.served_at NULLS FIRST, c.id LIMIT 1) \
+         SELECT id FROM build"
     )
     .scalar()
     .await?;
@@ -101,6 +132,7 @@ async fn next(renderer_version: &str, text_layout: bool) -> laravel::Result<Opti
 
 /// Claim render `id` if it's still claimable and no one else holds it, or with `None` the oldest claimable render.
 async fn take(
+    tx: &mut db::AnyTransaction<'_>,
     id: Option<i64>,
     renderer_version: &str,
     text_layout: bool,
@@ -108,6 +140,7 @@ async fn take(
 ) -> laravel::Result<Option<Render>> {
     let (timeout, attempts) = (CLAIM_TIMEOUT_SECONDS, MAX_ATTEMPTS);
     db::query!(
+        tx,
         "UPDATE renders SET state = 'rendering', claimed_at = now(), attempts = attempts + 1, updated_at = now(), \
            claim_token_hash = {hash}, \
            wait_ms = COALESCE(wait_ms, (EXTRACT(EPOCH FROM (now() - created_at)) * 1000)::BIGINT) \
@@ -123,9 +156,10 @@ async fn take(
     .await
 }
 
-/// Record that render `id`'s organization, project and every build waiting on it were served now.
-async fn served(id: i64) -> laravel::Result<()> {
+/// Record that render `id`'s organization, project and every build waiting on it were served now, in key order.
+async fn served(tx: &mut db::AnyTransaction<'_>, id: i64) -> laravel::Result<()> {
     db::query!(
+        tx,
         "INSERT INTO render_turns (kind, id, served_at) \
          SELECT kind, key, clock_timestamp() FROM (SELECT DISTINCT kind, key FROM renders r, LATERAL ( \
            SELECT 'organization' AS kind, \
@@ -135,7 +169,7 @@ async fn served(id: i64) -> laravel::Result<()> {
            UNION ALL SELECT 'build', s.build_id FROM snapshots s WHERE s.render_id = r.id \
            UNION ALL SELECT 'build', g.build_id FROM snapshots s \
              JOIN build_groups g ON g.source_build_id = s.build_id AND g.key = s.group_key WHERE s.render_id = r.id) k \
-         WHERE r.id = {id} AND key IS NOT NULL) served \
+         WHERE r.id = {id} AND key IS NOT NULL) served ORDER BY kind, key \
          ON CONFLICT (kind, id) DO UPDATE SET served_at = EXCLUDED.served_at"
     )
     .insert()

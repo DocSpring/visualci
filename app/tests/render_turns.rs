@@ -8,6 +8,18 @@ use laravel::testing::prelude::*;
 
 use crate::renderer::{claim, project_token, waiting_build_of};
 
+/// A build of a project, waiting on its renders (`processing`), as a claim finds builds to take turns.
+async fn build(project_id: i64) -> laravel::Result<i64> {
+    let id: Option<i64> = db::query!(
+        "INSERT INTO builds (pid, project_id, number, commit_sha, branch, state) \
+         SELECT gen_random_uuid(), {project_id}, COALESCE(MAX(number), 0) + 1, 'abc', 'main', 'processing' \
+         FROM builds WHERE project_id = {project_id} RETURNING id"
+    )
+    .scalar()
+    .await?;
+    Ok(id.expect("a build"))
+}
+
 /// `n` renders queued for build `build_id` of a project.
 async fn queue(project_id: i64, build_id: i64, n: usize) -> laravel::Result<Vec<i64>> {
     let mut ids = Vec::new();
@@ -40,14 +52,18 @@ async fn claims(app: &Application, n: usize) -> Vec<i64> {
 async fn a_one_page_build_behind_three_big_ones_is_drawn_next(app: Application) -> laravel::Result<()> {
     let docs = fixtures::project(&fixtures::organization("acme").await?, "docs").await?;
     // The replay: three big builds of one project, queued one after another.
-    let big = [queue(docs.id, 1, 300).await?, queue(docs.id, 2, 300).await?, queue(docs.id, 3, 300).await?];
+    let big = [
+        queue(docs.id, build(docs.id).await?, 300).await?,
+        queue(docs.id, build(docs.id).await?, 300).await?,
+        queue(docs.id, build(docs.id).await?, 300).await?,
+    ];
     // The builds take turns, not the oldest first.
     let started = std::time::Instant::now();
     let first = claims(&app, 6).await;
     eprintln!("6 claims with 900 queued: {:?}", started.elapsed());
     assert_eq!(first, [big[0][0], big[1][0], big[2][0], big[0][1], big[1][1], big[2][1]]);
     // A one-page build queued after all of them: drawn next.
-    let small = queue(docs.id, 4, 1).await?;
+    let small = queue(docs.id, build(docs.id).await?, 1).await?;
     assert_eq!(claims(&app, 1).await, small);
     // Then the big builds go on in turn.
     assert_eq!(claims(&app, 3).await, [big[0][2], big[1][2], big[2][2]]);
@@ -63,14 +79,14 @@ async fn organizations_take_turns_however_many_projects_they_have(app: Applicati
     }
     let mut queued = Vec::new();
     for (i, p) in orgs.iter().enumerate() {
-        queued.push(queue(p.id, 10 + i64::try_from(i).unwrap(), 20).await?);
+        queued.push(queue(p.id, build(p.id).await?, 20).await?);
     }
     let a_org = app::models::Project::find_or_fail(orgs[0].id).await?.organization_id;
     let mut a_more = Vec::new();
     for (i, slug) in ["web", "api"].iter().enumerate() {
         let org = app::models::Organization::find_or_fail(a_org).await?;
         let p = fixtures::project(&org, slug).await?;
-        a_more.push(queue(p.id, 20 + i64::try_from(i).unwrap(), 20).await?);
+        a_more.push(queue(p.id, build(p.id).await?, 20).await?);
     }
     // Every organization once before any twice, in order of their oldest render.
     let round: Vec<i64> = queued.iter().map(|q| q[0]).collect();
@@ -82,7 +98,7 @@ async fn organizations_take_turns_however_many_projects_they_have(app: Applicati
     assert_eq!(claims(&app, 1).await, [a_more[1][0]]);
     // An organization that arrives now goes next.
     let late = fixtures::project(&fixtures::organization("late").await?, "docs").await?;
-    let late = queue(late.id, 30, 3).await?;
+    let late = queue(late.id, build(late.id).await?, 3).await?;
     assert_eq!(claims(&app, 1).await, [late[0]]);
     Ok(())
 }
@@ -119,5 +135,47 @@ async fn a_render_a_small_build_shares_with_a_big_one_takes_the_small_ones_turn(
     let shares: Option<i64> = db::query!("SELECT COUNT(*) FROM snapshots WHERE render_id = {shared}").scalar().await?;
     assert_eq!(shares, Some(1), "the small build waits on the big build's render");
     assert_eq!(claims(&app, 1).await, [shared.unwrap()]);
+    Ok(())
+}
+
+/// Three renderers asking at once, two organizations waiting: each claim sees the turns of the ones before it, so both
+/// organizations are served in the first three claims, never one organization three times.
+#[laravel::test]
+async fn renderers_asking_at_once_are_served_in_turn(_app: Application) -> laravel::Result<()> {
+    let a = fixtures::project(&fixtures::organization("a").await?, "docs").await?;
+    let b = fixtures::project(&fixtures::organization("b").await?, "docs").await?;
+    let (from_a, from_b) = (queue(a.id, build(a.id).await?, 10).await?, queue(b.id, build(b.id).await?, 10).await?);
+    let claim = || app::domain::renders::claim("1", false);
+    let (x, y, z) = tokio::join!(claim(), claim(), claim());
+    let ids: Vec<i64> = [x?, y?, z?].into_iter().map(|c| c.expect("a render").0.id).collect();
+    assert!(ids.iter().any(|id| from_a.contains(id)) && ids.iter().any(|id| from_b.contains(id)), "{ids:?}");
+    let distinct: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(distinct.len(), 3, "each render claimed once: {ids:?}");
+    Ok(())
+}
+
+/// A claim that fails while recording its turn takes nothing: the render stays queued with its attempt unspent, so no
+/// renderer waits out a claim it never got a token for.
+#[laravel::test]
+async fn a_claim_that_cant_record_its_turn_takes_nothing(_app: Application) -> laravel::Result<()> {
+    let docs = fixtures::project(&fixtures::organization("acme").await?, "docs").await?;
+    let queued = queue(docs.id, build(docs.id).await?, 1).await?;
+    db::query!(
+        "CREATE FUNCTION refuse_turn() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'turns refused'; END $$; \
+         CREATE TRIGGER refuse_turn BEFORE INSERT ON render_turns FOR EACH ROW EXECUTE FUNCTION refuse_turn()"
+    )
+    .unprepared()
+    .await?;
+    assert!(app::domain::renders::claim("1", false).await.is_err(), "the claim fails");
+    let id = queued[0];
+    let (state, attempts): (String, i32) = {
+        let r = app::models::Render::find_or_fail(id).await?;
+        (r.state, r.attempts)
+    };
+    assert_eq!((state.as_str(), attempts), ("queued", 0), "the render is as it was");
+    db::query!("DROP TRIGGER refuse_turn ON render_turns").unprepared().await?;
+    let (render, _) = app::domain::renders::claim("1", false).await?.expect("claimed now");
+    assert_eq!((render.id, render.attempts), (id, 1));
     Ok(())
 }
