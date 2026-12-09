@@ -90,6 +90,15 @@ async function settle(page) {
   )
 }
 
+/** A page whose reads are held (`shot.hold`): wait for its loading state, with the app's frame drawn and, unless
+ * who's signed in is held too, the page's own skeleton under it. */
+async function held(page, hold) {
+  await page.waitForSelector('.topbar')
+  await page.waitForSelector(hold === 'all' ? '.page[aria-busy="true"] .skeleton' : '.app-main .skeleton, .app-main .spinner')
+  await page.evaluate(() => document.fonts.ready)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+}
+
 /** A loaded image below the first screen (lazy, decoding="async") isn't painted in a full-page shot until it has been
  * on screen: the landing page's gallery figure came out an empty frame. Each image is brought on screen, given a
  * moment and decoded, then the page goes back to the top. Run last, after `unstick`. */
@@ -251,11 +260,20 @@ async function main() {
       }
       if (name === 'checks/screenshots-page' && own === null) own = await ownGallery(opts.out)
       const path = typeof target === 'function' ? await target(api) : target
+      // A held read is never answered, so the page stays as it is while it loads
+      if (shot.hold) {
+        await page.route(
+          (url) => url.pathname.startsWith('/api/ui/') && (shot.hold === 'all' || url.pathname !== '/api/ui/me'),
+          () => {},
+        )
+      }
       const response = await page.goto(path, { waitUntil: 'load' })
       if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
       if (name === 'changelog') await changelogUntil(page, CHANGELOG_UNTIL)
-      await settle(page)
-      if (shot.hint) await openHint(page, shot.hint)
+      if (shot.hold) await held(page, shot.hold)
+      else await settle(page)
+      if (shot.hold) await paint(page)
+      else if (shot.hint) await openHint(page, shot.hint)
       else if (shot.action) await takeAction(page, shot.action)
       else {
         await unstick(page)
