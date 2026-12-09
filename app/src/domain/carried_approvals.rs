@@ -6,7 +6,9 @@
 //! - an added snapshot, when its content (the fingerprint: a PDF's, or an image's pixels) is identical to a snapshot
 //!   approved in an earlier build;
 //! - a changed snapshot, only when both its content and its base's are identical to an approved changed snapshot's: the
-//!   reviewer saw this very diff.
+//!   reviewer saw this very diff;
+//! - a removed snapshot, when the same snapshot's removal was approved over an identical base: the reviewer saw this
+//!   very version go (an approved removal's baseline row has no snapshot, and a later version on the branch blocks it).
 //!
 //! Only within one suite of one project, on one branch and environment, in CI mode, and only an approval that still
 //! stands:
@@ -39,7 +41,7 @@ use laravel::db;
 
 use crate::models::{Build, Snapshot};
 
-/// Carry earlier approvals on the build's branch to its matching added and changed snapshots. Runs once, in the
+/// Carry earlier approvals on the build's branch to its matching added, changed and removed snapshots. Runs once, in the
 /// conclusion's transaction, before the build concludes. Returns how many snapshots it approved.
 ///
 /// # Errors
@@ -67,15 +69,17 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
          JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch IN ({...branches}) \
            AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
          JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = s.platform \
-           AND s2.environment = s.environment AND s2.source_fingerprint = s.source_fingerprint \
-           AND s2.state IN ('added', 'changed') AND s2.review = 'approved' \
-         JOIN baselines bl ON bl.build_id = b2.id AND bl.snapshot_id = s2.id AND bl.approval IN ('review', 'carried') \
+           AND s2.environment = s.environment AND s2.review = 'approved' \
+           AND ((s2.state IN ('added', 'changed') AND s2.source_fingerprint = s.source_fingerprint) \
+             OR (s.state = 'removed' AND s2.state = 'removed')) \
+         JOIN baselines bl ON bl.build_id = b2.id AND bl.approval IN ('review', 'carried') \
+           AND (bl.snapshot_id = s2.id OR (s2.state = 'removed' AND bl.snapshot_id IS NULL AND bl.name = s2.name \
+             AND bl.platform = s2.platform AND bl.environment = s2.environment)) \
          LEFT JOIN snapshots base ON base.id = s.base_snapshot_id \
          LEFT JOIN snapshots base2 ON base2.id = s2.base_snapshot_id \
          WHERE s.build_id = {id} AND s.platform <> 'visualci' AND s.review IS NULL AND NOT s.sourced \
-           AND s.source_fingerprint <> '' \
-           AND (s.state = 'added' \
-             OR (s.state = 'changed' AND s2.state = 'changed' AND base.source_fingerprint <> '' \
+           AND ((s.source_fingerprint <> '' AND s.state = 'added') \
+             OR (s.state IN ('changed', 'removed') AND s2.state = s.state AND base.source_fingerprint <> '' \
                  AND base.source_fingerprint = base2.source_fingerprint)) \
            AND (bl.approval = 'review' OR (bl.review_id IS NOT NULL AND EXISTS ( \
              SELECT 1 FROM baselines o WHERE o.project_id = bl.project_id AND o.build_name = bl.build_name \
@@ -86,14 +90,17 @@ pub async fn apply(build: &Build) -> laravel::Result<usize> {
              WHERE later.project_id = b.project_id AND later.build_name = b.name AND later.branch = b2.branch \
                AND later.name = bl.name AND later.platform = bl.platform AND later.environment = bl.environment \
                AND later.id > bl.id AND later.build_id <> b.id \
-               AND (ls.id IS NULL OR ls.source_fingerprint <> s.source_fingerprint)) \
+               AND (CASE WHEN s.state = 'removed' THEN ls.id IS NOT NULL \
+                 ELSE ls.id IS NULL OR ls.source_fingerprint <> s.source_fingerprint END)) \
            AND NOT EXISTS ( \
              SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
                JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
                  AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
              WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch IN ({...rejecting}) \
                AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
-               AND s3.name = s.name AND s3.platform = s.platform AND s3.source_fingerprint = s.source_fingerprint \
+               AND s3.name = s.name AND s3.platform = s.platform \
+               AND (CASE WHEN s.state = 'removed' THEN s3.state = 'removed' \
+                 ELSE s3.source_fingerprint = s.source_fingerprint END) \
                AND s3.review = 'rejected' AND r3.created_at > bl.created_at) \
          ORDER BY s.id, b2.id DESC, bl.id DESC"
     )
