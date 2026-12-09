@@ -29,6 +29,7 @@ mod baselines;
 mod billing;
 mod billing_branches;
 mod branches;
+mod build_forge_links;
 mod bundle_uploads;
 mod composition;
 mod config_carry;
