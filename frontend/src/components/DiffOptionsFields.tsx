@@ -1,5 +1,6 @@
-import { DEFAULT_LABEL, type DiffOptions, SCREENSHOT_DEFAULT } from '../lib/diffOptions'
-import { Field, Help } from './ui'
+import { type DiffOptions, SCREENSHOT_DEFAULT } from '../lib/diffOptions'
+import { ComparisonCards } from './ComparisonCards'
+import { Field } from './ui'
 
 /** A project's comparison: the default for each snapshot's kind, or its own threshold and anti-aliasing setting. */
 export function DiffOptionsFields({
@@ -14,27 +15,11 @@ export function DiffOptionsFields({
   const custom = value.threshold !== null
   return (
     <>
-      <div className="radio-cards" role="radiogroup" aria-label="Comparison">
-        <label className="radio-card" data-checked={!custom || undefined}>
-          <input
-            type="radio"
-            name={`${id}-comparison`}
-            checked={!custom}
-            onChange={() => onChange({ threshold: null, ignore_anti_aliasing: null })}
-          />
-          <strong>
-            {DEFAULT_LABEL}{' '}
-            <Help label="About the default">
-              Screenshots ignore anti-aliasing and colour differences under 0.05, which browsers vary between runs.
-              PDFs are compared exactly.
-            </Help>
-          </strong>
-        </label>
-        <label className="radio-card" data-checked={custom || undefined}>
-          <input type="radio" name={`${id}-comparison`} checked={custom} onChange={() => onChange(SCREENSHOT_DEFAULT)} />
-          <strong>A threshold for every snapshot</strong>
-        </label>
-      </div>
+      <ComparisonCards
+        name={`${id}-comparison`}
+        custom={custom}
+        onChange={(c) => onChange(c ? SCREENSHOT_DEFAULT : { threshold: null, ignore_anti_aliasing: null })}
+      />
       {custom && (
         <>
           <Field label="Threshold" htmlFor={`${id}-threshold`} hint="0 compares exactly; above 0 is a colour threshold.">

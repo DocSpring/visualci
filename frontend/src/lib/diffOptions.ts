@@ -1,8 +1,11 @@
 /** A project's threshold and anti-aliasing setting: `null` for both is the default for each snapshot's kind. */
 export type DiffOptions = { threshold: number | null; ignore_anti_aliasing: boolean | null }
 
-/** What a project with no threshold of its own compares with, by kind. */
-export const DEFAULT_LABEL = 'Default (0.05 for screenshots, exact for PDFs)'
+/** The two choices' labels, with what each does in its tooltip. */
+export const COMPARISON_CHOICES = {
+  default: { title: 'Default', body: '0.05 for screenshots, with anti-aliasing ignored; exact for PDFs.' },
+  custom: { title: 'Custom', body: 'One threshold for every snapshot.' },
+} as const
 
 /** The screenshot default, which a project switching to its own threshold starts from. */
 export const SCREENSHOT_DEFAULT: DiffOptions = { threshold: 0.05, ignore_anti_aliasing: true }
@@ -17,10 +20,10 @@ export function diffOptionsChange(
   return { threshold: draft.threshold, ignore_anti_aliasing: draft.ignore_anti_aliasing ?? false }
 }
 
-/** The project page's one-line summary: "default comparison", "exact match", "threshold 0.1", with ", anti-aliasing
- * ignored" when it is. */
+/** The project page's one-line summary of what it compares with: "0.05 screenshots · exact PDFs" by default, else
+ * "exact match" or "threshold 0.1", with ", anti-aliasing ignored" when it is. */
 export function describeDiffOptions(o: DiffOptions): string {
-  if (o.threshold === null) return 'default comparison'
+  if (o.threshold === null) return '0.05 screenshots · exact PDFs'
   const base = o.threshold === 0 ? 'exact match' : `threshold ${o.threshold}`
   return o.ignore_anti_aliasing ? `${base}, anti-aliasing ignored` : base
 }

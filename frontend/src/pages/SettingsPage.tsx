@@ -9,7 +9,7 @@ import { QueryState } from '../components/QueryState'
 import { Button, CopyButton, Field, Help } from '../components/ui'
 import { BillingEmail } from './BillingPage'
 import { githubManageUrl, leaveRefusal, parseThreshold } from '../lib/orgSettings'
-import { DEFAULT_LABEL } from '../lib/diffOptions'
+import { ComparisonCards } from '../components/ComparisonCards'
 import { n } from '../lib/format'
 
 const route = getRouteApi('/_app/$org/settings')
@@ -257,16 +257,7 @@ function ProjectDefaults({ org, admin }: { org: Org; admin: boolean }) {
         }}
       >
         <fieldset className="settings-plain" disabled={!admin}>
-          <div className="radio-cards" role="radiogroup" aria-label="Comparison for new projects">
-            <label className="radio-card" data-checked={!custom || undefined}>
-              <input type="radio" name="default-comparison" checked={!custom} onChange={() => setCustom(false)} />
-              <strong>{DEFAULT_LABEL}</strong>
-            </label>
-            <label className="radio-card" data-checked={custom || undefined}>
-              <input type="radio" name="default-comparison" checked={custom} onChange={() => setCustom(true)} />
-              <strong>A threshold for every snapshot</strong>
-            </label>
-          </div>
+          <ComparisonCards name="default-comparison" custom={custom} onChange={setCustom} />
           {custom && (
             <Field
               label="Threshold"

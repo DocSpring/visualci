@@ -20,7 +20,7 @@ describe('a project’s comparison', () => {
   })
 
   it('is summed up in a few words', () => {
-    expect(describeDiffOptions(unset)).toBe('default comparison')
+    expect(describeDiffOptions(unset)).toBe('0.05 screenshots · exact PDFs')
     expect(describeDiffOptions(exact)).toBe('exact match')
     expect(describeDiffOptions({ threshold: 0, ignore_anti_aliasing: true })).toBe('exact match, anti-aliasing ignored')
     expect(describeDiffOptions({ threshold: 0.1, ignore_anti_aliasing: false })).toBe('threshold 0.1')
