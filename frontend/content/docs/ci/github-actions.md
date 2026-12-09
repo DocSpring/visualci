@@ -18,7 +18,7 @@ on:
     branches: [main] # and one per merge to main: the baselines
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,6 +33,8 @@ jobs:
             src --from auto
             screenshots --platform chromium-linux --threshold 0.1
 ```
+
+Pin the runner that takes the screenshots to an Ubuntu release (`ubuntu-24.04`), not `ubuntu-latest`: the fonts and system libraries a browser draws with come with the OS, so when GitHub moves `ubuntu-latest` to a new release, every screenshot changes against its baseline. Jobs that only send or finalize a build can stay on `ubuntu-latest`.
 
 The action is [on the GitHub Marketplace](https://github.com/marketplace/actions/visualci-visual-review). `@v1` follows each new release of the action and its CLI. To keep a new release from changing a build, pin one of [its release tags](https://github.com/DocSpring/visualci-action/tags) (`@v1.0.0`) in its place, as you would `VISUALCI_VERSION` in other CIs.
 
@@ -56,7 +58,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
 
 ```yaml
   shots:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         browser: [chromium, webkit]
@@ -91,7 +93,7 @@ has the secrets, sends them.
 on: pull_request
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: npm test -- -u
@@ -187,7 +189,7 @@ carries the baseline forward:
 ```yaml
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
     steps:
@@ -259,7 +261,7 @@ The same steps without the action, for a workflow that needs them spelled out:
 ```yaml
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
     steps:
