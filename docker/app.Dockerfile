@@ -61,6 +61,8 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
 WORKDIR /app
 COPY --from=bin /visualci-app /usr/local/bin/visualci-app
 COPY --from=frontend /src/frontend/dist ./public
+# Views that replace a package's (the OAuth consent page: resources/views/vendor/oauth)
+COPY app/resources ./resources
 # Laravel's storage directory (framework files). The pods' root filesystem is read-only, so the deployment mounts an
 # emptyDir here; caches, sessions and the queue are in Postgres (CACHE_STORE, SESSION_DRIVER, QUEUE_CONNECTION).
 RUN mkdir -p storage/app storage/framework storage/logs && chown -R visualci:visualci storage

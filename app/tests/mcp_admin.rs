@@ -146,6 +146,9 @@ async fn the_admin_consent_page_warns_and_names_the_redirect_host(app: Applicati
     page.assert_ok();
     let html = page.text();
     assert!(html.contains("Admin access.") && html.contains("read every"), "{html}");
+    // VisualCI's own consent view (resources/views/vendor/oauth): the app's name first, access in words
+    assert!(html.contains("wants to use your VisualCI account"), "{html}");
+    assert!(html.contains("Admin access to all organizations") && !html.contains("<code>admin</code>"), "{html}");
     assert!(html.contains("sent to 127.0.0.1:9999."), "the redirect host: {html}");
     let public = app.get(format!("/oauth/authorize?{}", query(&mcp_resource()))).acting_as(&grace).await;
     public.assert_ok();

@@ -1,0 +1,1 @@
+The consent page a coding agent opens to connect to VisualCI now leads with the app's name ("Claude Code wants to use your VisualCI account") and lists what it gets in plain words. For an app VisualCI knows, where its details come from is behind a (?).
