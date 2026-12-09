@@ -21,11 +21,11 @@ import { ShortcutHelp } from '../components/ShortcutHelp'
 import { approvedElsewhereLabel, becameBaseline, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from '../lib/review'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { HIGHLIGHTS, type Highlight } from '../components/Regions'
-import { RenderWarning } from '../components/RenderWarning'
+import { OneSide, RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
 import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
 import { OldSide, PageImages } from '../components/PageImages'
-import { SNAPSHOT_MODES, type SnapshotMode, showsComparison, showsViewer } from '../lib/snapshotModes'
+import { SNAPSHOT_MODES, type SnapshotMode, oneSided, showsComparison, showsViewer } from '../lib/snapshotModes'
 import { useModeHighlight } from '../lib/highlightPrefs'
 import { ZOOMS, ZoomContext, zoomLabel, type Zoom } from '../lib/zoom'
 import { NotCarriedLabel } from '../components/NotCarriedLabel'
@@ -164,8 +164,11 @@ export function SnapshotPage() {
   )
   const stops = text ? text.hunks.length : pages.length
   const viewer = showsViewer(isText, pages.length)
-  // Every page unchanged: no views of a change and no highlight, only the images
-  const comparing = viewer && showsComparison(pages.map(shownOp))
+  // Every page unchanged, or only one side with pages (a PDF that went to none or came from none): no views of a
+  // change and no highlight, only the images
+  const ops = pages.map(shownOp)
+  const onlyOneSide = viewer && oneSided(ops)
+  const comparing = viewer && showsComparison(ops) && !onlyOneSide
 
   const goTo = useCallback((i: number) => {
     const el = pageRefs.current[i]
@@ -510,7 +513,8 @@ export function SnapshotPage() {
               <strong>Couldn’t process this snapshot:</strong> {snapshot.error}
             </p>
           )}
-          {snapshot.warning && <RenderWarning warning={snapshot.warning} changes={snapshot.structure_changes} />}
+          {onlyOneSide && <OneSide removed={ops[0] === 'removed'} />}
+          {!onlyOneSide && snapshot.warning && <RenderWarning warning={snapshot.warning} changes={snapshot.structure_changes} />}
           {moved_lines.length > 0 && <MovedLines lines={moved_lines} />}
           <PageThreads page={null} />
           {pages.length === 0 && !snapshot.error && !snapshot.warning && (
@@ -531,6 +535,7 @@ export function SnapshotPage() {
               active={i === active}
               collapsedByDefault={shownOp(p) === 'unchanged' && changedPages > 0}
               plain={!comparing}
+              alone={onlyOneSide}
               manyPages={pages.length > 1}
               snapshot={q.data!}
               build={build}
@@ -624,6 +629,8 @@ type PageViewProps = {
   collapsedByDefault: boolean
   /** Every page unchanged: the image alone, under the snapshot's header, which already names it and says so */
   plain: boolean
+  /** Only one side has pages (a PDF that went to none, or came from none): the page shows the side it has */
+  alone: boolean
   /** More than one page: each plain page says which it is */
   manyPages: boolean
   snapshot: SnapshotData
@@ -635,12 +642,12 @@ type PageViewProps = {
 }
 
 function PageView(props: PageViewProps) {
-  const { index, page: p, mode, highlight, active, collapsedByDefault, plain, manyPages, snapshot, build, onExpired, action, undo, ref } = props
+  const { index, page: p, mode, highlight, active, collapsedByDefault, plain, alone, manyPages, snapshot, build, onExpired, action, undo, ref } = props
   const [open, setOpen] = useState(!collapsedByDefault)
   // A page that draws the same pixels shows as unchanged: one image, no diff views
   const shown = useMemo(() => ({ ...p, op: shownOp(p) }), [p])
   const images = (
-    <PageImages page={shown} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
+    <PageImages page={shown} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} alone={alone} />
   )
 
   // Nathan, 9 Dec 2026: "just show the image". A PDF's pages say which page they are, and nothing else.

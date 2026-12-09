@@ -27,12 +27,12 @@ export function RenderWarning({ warning, changes }: { warning: string; changes?:
   const encrypted = isEncrypted(warning)
   if (isEmpty(warning)) {
     return (
-      <div className="notice render-notice">
-        <span className="render-warning">
-          <strong>No pages:</strong> this PDF has none. It matches another PDF with none, and a base with pages shows
-          as a change.
-        </span>
-      </div>
+      <p className="no-pages">
+        No pages{' '}
+        <Help label="Why no pages?">
+          This PDF has none. It matches another PDF with none, and a baseline with pages shows as a change.
+        </Help>
+      </p>
     )
   }
   return (
@@ -61,5 +61,22 @@ export function RenderWarning({ warning, changes }: { warning: string; changes?:
         </div>
       )}
     </div>
+  )
+}
+
+/** The line over a snapshot whose pages are on one side only: a PDF that went to no pages, or came from none. */
+export function OneSide({ removed }: { removed: boolean }) {
+  return (
+    <p className="one-side">
+      {removed ? (
+        <>
+          <strong>This build:</strong> no pages. The baseline’s are below.
+        </>
+      ) : (
+        <>
+          <strong>Added:</strong> the baseline had no pages.
+        </>
+      )}
+    </p>
   )
 }

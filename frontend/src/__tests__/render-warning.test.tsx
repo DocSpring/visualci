@@ -29,9 +29,8 @@ describe('the render warning', () => {
     const { container } = render(<RenderWarning warning="empty: this PDF has no pages." />)
     expect(isEmpty('empty: this PDF has no pages.')).toBe(true)
     expect(isEncrypted('empty: this PDF has no pages.')).toBe(false)
-    expect(container.textContent).toBe(
-      'No pages: this PDF has none. It matches another PDF with none, and a base with pages shows as a change.',
-    )
+    expect(container.textContent).toBe('No pages ')
+    expect(screen.getByRole('button', { name: 'Why no pages?' })).toBeTruthy()
   })
   it('says what a structure comparison misses, in a tooltip', () => {
     const warning =

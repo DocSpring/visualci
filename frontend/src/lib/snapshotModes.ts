@@ -16,3 +16,10 @@ export const showsViewer = (isText: boolean, pageCount: number) => !isText && pa
  * highlight"). The ops are the ones shown, so comparing with the previous build brings them back when it differs.
  */
 export const showsComparison = (shownOps: readonly string[]) => shownOps.some((op) => op !== 'unchanged')
+
+/**
+ * Whether only one side has pages: every page removed (a PDF now with none) or every page inserted (one that had
+ * none). Nothing to compare, so the page shows the side it has, once, as an unchanged one does (9 Dec 2026).
+ */
+export const oneSided = (shownOps: readonly string[]) =>
+  shownOps.length > 0 && (shownOps.every((op) => op === 'removed') || shownOps.every((op) => op === 'inserted'))
