@@ -40,7 +40,8 @@ const subscribe = (l: () => void) => {
 export function Toaster() {
   const t = useSyncExternalStore(subscribe, () => current)
   useEffect(() => {
-    if (!t) return
+    // The screenshots hold a toast open to take it (scripts/screenshots/capture.mjs `takeAction`).
+    if (!t || document.documentElement.hasAttribute('data-hold-toasts')) return
     const timer = window.setTimeout(() => dismiss(t.id), t.tone === 'error' ? 10000 : 6000)
     return () => window.clearTimeout(timer)
   }, [t])

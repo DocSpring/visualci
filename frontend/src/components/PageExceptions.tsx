@@ -4,7 +4,7 @@ import type { Region } from '../api/types'
 import { usePageExceptions, useRemovePageException, type PageExceptionKind } from '../api/pageExceptions'
 import { Ago, Button, Help } from './ui'
 import { toastFailed } from './Toast'
-import { AreaThumb } from './AreaThumb'
+import { PagePreview } from './PagePreview'
 import './page-exceptions.css'
 
 type Row = {
@@ -52,6 +52,9 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
   )
 }
 
+/** "receipt.pdf, page 2": the row's snapshot, for its preview. */
+const label = (r: Row) => (r.page !== null && r.page > 1 ? `${r.name}, page ${r.page}` : r.name)
+
 function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
   org: string
   project: string
@@ -93,18 +96,18 @@ function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
                 <td>
                   <span className="page-exception-name">
                     {withImages &&
-                      (r.image && r.areas ? (
-                        <AreaThumb url={r.image} size={r.areas.size} regions={r.areas.regions} />
-                      ) : r.image ? (
-                        <img className="page-exception-thumb" src={r.image} alt="" loading="lazy" />
+                      (r.image ? (
+                        <PagePreview url={r.image} label={label(r)} areas={r.areas} />
                       ) : (
                         <span className="page-exception-thumb" aria-hidden>
-                          <FileTextIcon size={16} />
+                          <FileTextIcon size={20} />
                         </span>
                       ))}
-                    <span className="mono">{r.name}</span>
-                    {r.page !== null && r.page > 1 && <span className="muted">page {r.page}</span>}
-                    {r.platform && <span className="muted">{r.platform}</span>}
+                    <span className="page-exception-label">
+                      <span className="mono">{r.name}</span>
+                      {r.page !== null && r.page > 1 && <span className="muted">page {r.page}</span>}
+                      {r.platform && <span className="muted">{r.platform}</span>}
+                    </span>
                   </span>
                 </td>
                 <td className="hide-sm muted">

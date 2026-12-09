@@ -34,7 +34,11 @@ function view(canRemove = true) {
 // The project's settings list what the snapshot page's "Also accept this version" and "Always ignore changes in these
 // areas" left in place, in two lists, newest first, each with Remove: the undo (sc-11441).
 describe('the page exceptions list', () => {
+  // jsdom has no modal dialogs.
+  const showModal = vi.fn()
   beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = showModal
+    showModal.mockReset()
     mockGet.mockReset()
     mockDel.mockReset()
   })
@@ -46,13 +50,21 @@ describe('the page exceptions list', () => {
     view()
     const accepted = (await screen.findByRole('heading', { name: /Also accepted versions/ })).closest('section')!
     const ignored = screen.getByRole('heading', { name: /Ignored changes/ }).closest('section')!
-    const firstCells = (s: Element) => Array.from(s.querySelectorAll('tbody tr')).map((r) => r.querySelector('td')?.textContent)
+    const firstCells = (s: Element) => Array.from(s.querySelectorAll('tbody tr')).map((r) => r.querySelector('.page-exception-label')?.textContent)
     expect(firstCells(accepted)).toEqual(['web/homechrome-linux'])
     expect(firstCells(ignored)).toEqual(['receipt.pdfpage 2'])
-    // An ignored change's thumbnail is its page cropped to its areas, each boxed.
-    const thumb = ignored.querySelector('svg.area-thumb')!
-    expect(thumb.querySelectorAll('rect')).toHaveLength(1)
-    expect(thumb.getAttribute('viewBox')).toBe('540 0 240 180')
+    // An ignored change's preview is its page cropped to its areas, each boxed; it opens the whole page, boxed too.
+    const preview = within(ignored as HTMLElement).getByRole('button', { name: 'Show receipt.pdf, page 2' })
+    const crop = preview.querySelector('svg.boxed-page')!
+    expect(crop.querySelectorAll('rect')).toHaveLength(1)
+    expect(crop.getAttribute('viewBox')).toBe('540 0 240 180')
+    fireEvent.click(preview)
+    expect(showModal).toHaveBeenCalledOnce()
+    const whole = ignored.querySelector('dialog[aria-label="receipt.pdf, page 2"] svg.boxed-page')!
+    expect(whole.getAttribute('viewBox')).toBe('0 0 800 1000')
+    expect(whole.querySelectorAll('rect')).toHaveLength(1)
+    // An also accepted version's preview is its page, and opens it.
+    expect(within(accepted as HTMLElement).getByRole('button', { name: 'Show web/home' }).querySelector('img')).not.toBeNull()
     // Each list explains itself in its heading's (?), not a paragraph under it.
     expect(screen.getByRole('button', { name: 'About also accepted versions' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'About ignored changes' })).toBeTruthy()
