@@ -328,3 +328,50 @@ async fn over_queue_build(app: Application) -> laravel::Result<()> {
     assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line));
     Ok(())
 }
+
+/// Main's change was approved (on its pull request) by someone who has since left the organization: the copy waits
+/// for review rather than settle on an approval that couldn't be given now (review of #675).
+#[laravel::test]
+async fn a_change_main_got_from_someone_who_left_waits(app: Application) -> laravel::Result<()> {
+    let (w, _m2, ada) = main_moved_on(&app, &["web/home"]).await?;
+    let org = w.project.organization_id;
+    db::query!("DELETE FROM memberships WHERE organization_id = {org} AND user_id = {ada}").delete().await?;
+    let pr =
+        Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]))
+            .await;
+    assert!(app::domain::on_main::of_build(&pr).await?.contains_key(&snapshot(&pr, "web/home").await?.id));
+    assert_eq!(snapshot(&pr, "web/home").await?.review, None, "ada may no longer approve here");
+    assert_eq!(pr.review_state, "pending");
+    Ok(())
+}
+
+/// A pull request that reverts a change main approved (its revert approved on the branch) and then applies it again:
+/// the change is over the branch's own version, so it's the pull request's to review (review of #675).
+#[laravel::test]
+async fn reapplying_main_s_change_after_an_approved_revert_waits_for_review(app: Application) -> laravel::Result<()> {
+    let (w, _m2, ada) = main_moved_on(&app, &["web/home"]).await?;
+    // p1 is based on m2 (home green) and turns it red again; ada approves the revert on the branch
+    let p1 = Box::pin(w.build_into(
+        &app,
+        "p1",
+        "feat",
+        "main",
+        &["m2", "b1", "m1", "m0"],
+        &[("web/home", RED), ("web/about", RED)],
+    ))
+    .await;
+    review_as(p1, Some(ada), "approve", &[]).await?;
+    let p2 = Box::pin(w.build_into(
+        &app,
+        "p2",
+        "feat",
+        "main",
+        &["p1", "m2", "b1", "m1", "m0"],
+        &[("web/home", GREEN), ("web/about", RED)],
+    ))
+    .await;
+    assert_eq!(snapshot(&p2, "web/home").await?.state, "changed");
+    assert_eq!(snapshot(&p2, "web/home").await?.review, None, "the branch's own change back");
+    assert_eq!(p2.review_state, "pending");
+    Ok(())
+}
