@@ -23,6 +23,8 @@ import re
 import subprocess
 import sys
 
+import yaml
+
 WORKFLOW = ".github/workflows/ci.yml"
 GATE = "matrices"
 MAIN_ONLY = re.compile(r"github\.ref == 'refs/heads/main'")
@@ -34,40 +36,29 @@ def main_only(condition):
 
 
 def jobs(text):
-    """Each job of a workflow: {name: {"if": str, "matrix": bool, "needs": [str]}}, read without a YAML library."""
-    out, current, in_jobs, needs_list = {}, None, False, False
-    for line in text.splitlines():
-        if line.lstrip().startswith("#") or not line.strip():
-            continue
-        line = re.sub(r"\s+#.*$", "", line)
-        if re.match(r"^\S", line):
-            in_jobs, current = line.rstrip() == "jobs:", None
-            continue
-        if not in_jobs:
-            continue
-        head = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
-        if head:
-            current = out.setdefault(head.group(1), {"if": "", "matrix": False, "needs": []})
-            needs_list = False
-            continue
-        if current is None:
-            continue
-        key = re.match(r"^    ([a-z-]+):\s*(.*)$", line)
-        if key:
-            name, value = key.groups()
-            needs_list = name == "needs" and value == ""
-            if name == "if":
-                current["if"] = value
-            elif name == "strategy":
-                current["matrix"] = True
-            elif name == "needs" and value:
-                current["needs"] = [n.strip() for n in value.strip("[]").split(",") if n.strip()]
-            continue
-        item = re.match(r"^      - ([A-Za-z0-9_-]+)\s*$", line)
-        if needs_list and item:
-            current["needs"].append(item.group(1))
-        elif re.match(r"^    \S", line):
-            needs_list = False
+    """Each job of a workflow: {name: {"if": str, "matrix": bool, "needs": [str]}}, or {} when it has none.
+
+    Parsed as YAML, so any valid way of writing a job reads the same: a folded `if: >-`, `needs: lint` or a list at
+    any indent, comments anywhere. A `strategy` without a `matrix` isn't a matrix job.
+    """
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return {}
+    found = doc.get("jobs") if isinstance(doc, dict) else None
+    if not isinstance(found, dict):
+        return {}
+    out = {}
+    for name, job in found.items():
+        job = job if isinstance(job, dict) else {}
+        needs = job.get("needs") or []
+        condition = job.get("if")
+        strategy = job.get("strategy")
+        out[str(name)] = {
+            "if": "" if condition is None else str(condition).strip(),
+            "matrix": isinstance(strategy, dict) and "matrix" in strategy,
+            "needs": [needs] if isinstance(needs, str) else [str(n) for n in needs],
+        }
     return out
 
 

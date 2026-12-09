@@ -78,6 +78,42 @@ class RequiredChecks(unittest.TestCase):
         )
         self.assertIn("deploy runs on pull requests", check.problems(workflow, rules("lint", "matrices", "visual"))[0])
 
+    def test_reads_any_valid_way_of_writing_a_job(self):
+        # Folded conditions, a scalar `needs`, a list at another indent (as generators write them), and a strategy
+        # with no matrix: the text parser misread each of these.
+        workflow = """jobs:
+    lint:
+        runs-on: ubuntu-latest
+    visual:
+        needs:
+            - lint
+        if: >-
+            !cancelled()
+    deploy:
+        needs: lint
+        if: >-
+            github.ref == 'refs/heads/main' &&
+            github.event_name != 'pull_request'
+    pinned:
+        strategy:
+            fail-fast: false
+"""
+        jobs = check.jobs(workflow)
+        self.assertEqual(jobs["visual"]["needs"], ["lint"])
+        self.assertEqual(jobs["deploy"]["needs"], ["lint"])
+        self.assertTrue(check.main_only(jobs["deploy"]["if"]))
+        self.assertFalse(jobs["pinned"]["matrix"])
+        self.assertEqual(
+            check.problems(workflow, rules("lint", "visual")),
+            [
+                "no `matrices` job: the matrix jobs' checks can't be required by name",
+                "pinned runs on pull requests but main's ruleset doesn't require it: add it to the ruleset",
+            ],
+        )
+
+    def test_a_workflow_that_isnt_yaml_reads_no_jobs(self):
+        self.assertEqual(check.jobs("jobs: [unclosed\n"), {})
+
     def test_nothing_read_fails(self):
         self.assertEqual(len(check.problems("name: CI\n", rules("lint"))), 1)
 
