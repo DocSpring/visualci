@@ -169,47 +169,49 @@ async fn numbers() -> laravel::Result<Json<Value>> {
     let purge_after = crate::domain::project_deletion::PURGE_AFTER_DAYS;
     // A subset build waits for the branch's previous build only this long (`reruns::waits_for_previous`).
     let wait_previous = crate::domain::reruns::WAIT_FOR_PREVIOUS_MINUTES;
+    // Each processing build of a live project: what it waits for, if anything, and since when it has been processing
+    // on its own (the latest of its finalize, its last restart, its base's finishing, its renders' finishing and its
+    // wait for the previous build ending), so a build that waited counts from the end of its wait.
     let row = db::query!(
-        "SELECT \
+        "WITH processing AS (SELECT \
+           COALESCE(w.state IN ('receiving', 'processing'), false) AS for_base, \
+           COALESCE(rw.pending, false) AS for_renders, \
+           COALESCE(pq.active, false) AND COALESCE(b.finalized_at, b.created_at) \
+             > now() - make_interval(mins => {wait_previous}) AS for_previous, \
+           COALESCE(w.state IN ('receiving', 'processing'), false) OR COALESCE(rw.pending, false) \
+             OR (COALESCE(pq.active, false) AND COALESCE(b.finalized_at, b.created_at) \
+               > now() - make_interval(mins => {wait_previous})) AS waits, \
+           GREATEST(b.finalized_at, b.waited_until, w.completed_at, rw.done_at, \
+             CASE WHEN pq.active THEN COALESCE(b.finalized_at, b.created_at) + make_interval(mins => {wait_previous}) \
+               WHEN pq.done_at IS NOT NULL \
+                 THEN LEAST(pq.done_at, COALESCE(b.finalized_at, b.created_at) + make_interval(mins => {wait_previous})) \
+             END) AS since \
+         FROM builds b JOIN projects p ON p.id = b.project_id \
+         LEFT JOIN builds w ON w.id = b.waiting_for_build_id \
+         LEFT JOIN LATERAL (SELECT bool_or(r.state IN ('queued', 'rendering', 'verifying')) AS pending, \
+             MAX(COALESCE(r.completed_at, r.updated_at)) FILTER (WHERE r.state IN ('done', 'failed')) AS done_at \
+           FROM snapshots s JOIN renders r ON r.id = s.render_id WHERE s.build_id = b.id) rw ON true \
+         LEFT JOIN LATERAL (SELECT bool_or(q.state IN ('receiving', 'processing')) AS active, \
+             MAX(q.completed_at) AS done_at \
+           FROM builds q WHERE b.subset AND b.mode = 'ci' AND q.project_id = b.project_id AND q.name = b.name \
+             AND q.environment = b.environment AND q.branch = b.branch AND q.mode = 'ci' AND q.id < b.id) pq ON true \
+         WHERE b.state = 'processing' AND p.deleted_at IS NULL) \
+         SELECT \
            (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS renders_queued, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(r.created_at)) FROM renders r \
              WHERE r.state IN ('queued', 'rendering', 'verifying') \
                AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL)), 0)::BIGINT \
              AS oldest_render_seconds, \
-           (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
-             WHERE b.state = 'processing' AND p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builds w \
-               WHERE w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing')) \
-               AND NOT EXISTS (SELECT 1 FROM snapshots s JOIN renders r ON r.id = s.render_id WHERE s.build_id = b.id \
-                 AND r.state IN ('queued', 'rendering', 'verifying')) \
-               AND NOT (b.subset AND b.mode = 'ci' \
-                 AND COALESCE(b.finalized_at, b.created_at) > now() - make_interval(mins => {wait_previous}) AND EXISTS (SELECT 1 FROM builds q WHERE q.project_id = b.project_id \
-                 AND q.name = b.name AND q.environment = b.environment AND q.branch = b.branch AND q.mode = 'ci' \
-                 AND q.id < b.id AND q.state IN ('receiving', 'processing'))))::BIGINT AS builds_processing, \
-           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(GREATEST(b.finalized_at, b.waited_until, \
-               w.completed_at))) FROM builds b JOIN projects p ON p.id = b.project_id \
-             LEFT JOIN builds w ON w.id = b.waiting_for_build_id \
-             WHERE b.state = 'processing' AND p.deleted_at IS NULL \
-               AND w.state IS DISTINCT FROM 'receiving' AND w.state IS DISTINCT FROM 'processing' \
-               AND NOT EXISTS (SELECT 1 FROM snapshots s JOIN renders r ON r.id = s.render_id WHERE s.build_id = b.id \
-                 AND r.state IN ('queued', 'rendering', 'verifying')) \
-               AND NOT (b.subset AND b.mode = 'ci' \
-                 AND COALESCE(b.finalized_at, b.created_at) > now() - make_interval(mins => {wait_previous}) AND EXISTS (SELECT 1 FROM builds q WHERE q.project_id = b.project_id \
-                 AND q.name = b.name AND q.environment = b.environment AND q.branch = b.branch AND q.mode = 'ci' \
-                 AND q.id < b.id AND q.state IN ('receiving', 'processing')))), 0)::BIGINT \
+           (SELECT COUNT(*) FROM processing WHERE NOT waits)::BIGINT AS builds_processing, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(since)) FROM processing WHERE NOT waits), 0)::BIGINT \
              AS oldest_processing_seconds, \
-           (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
-             WHERE b.state = 'processing' AND p.deleted_at IS NULL \
-               AND EXISTS (SELECT 1 FROM snapshots s JOIN renders r ON r.id = s.render_id WHERE s.build_id = b.id \
-                 AND r.state IN ('queued', 'rendering', 'verifying')))::BIGINT AS builds_waiting_for_renders, \
-           (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
-             WHERE b.state = 'processing' AND p.deleted_at IS NULL \
-               AND (b.subset AND b.mode = 'ci' \
-                 AND COALESCE(b.finalized_at, b.created_at) > now() - make_interval(mins => {wait_previous}) AND EXISTS (SELECT 1 FROM builds q WHERE q.project_id = b.project_id \
-                 AND q.name = b.name AND q.environment = b.environment AND q.branch = b.branch AND q.mode = 'ci' \
-                 AND q.id < b.id AND q.state IN ('receiving', 'processing'))))::BIGINT AS builds_waiting_for_previous, \
+           (SELECT COUNT(*) FROM processing WHERE for_renders)::BIGINT AS builds_waiting_for_renders, \
+           (SELECT COUNT(*) FROM processing WHERE for_previous)::BIGINT AS builds_waiting_for_previous, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - GREATEST(MIN(q.created_at), \
                (SELECT MAX(d.completed_at) FROM renders d WHERE d.state IN ('done', 'failed')))) \
-             FROM renders q WHERE q.state = 'queued'), 0)::BIGINT AS render_stall_seconds, \
+             FROM renders q WHERE q.state = 'queued' \
+               AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = q.project_id AND p.deleted_at IS NOT NULL) \
+             HAVING COUNT(*) > 0), 0)::BIGINT AS render_stall_seconds, \
            (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
              JOIN builds w ON w.id = b.waiting_for_build_id AND w.state IN ('receiving', 'processing') \
              WHERE b.state = 'processing' AND p.deleted_at IS NULL)::BIGINT AS builds_waiting_for_base, \
@@ -261,10 +263,11 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         "commit": COMMIT,
         "renders_queued": get("renders_queued")?,
         "oldest_render_seconds": get("oldest_render_seconds")?,
-        // How long renders have waited with none finishing: since the later of the last render finished (done or
-        // failed) and the oldest one queued; 0 with none queued. A backlog the renderers are working through keeps it
-        // near a render's few seconds, so it pages only when they've stopped (oldest_render_seconds pages on a backlog
-        // too, so its alert's threshold is higher).
+        // How long a live project's queued renders have waited with none finishing: since the later of the last
+        // render finished (done or failed) and the oldest one queued; 0 with none queued. A backlog the renderers are
+        // working through keeps it near a render's few seconds, so it pages when renders stop finishing (the renderers
+        // or their verify jobs). A render never claimed while others finish shows only in oldest_render_seconds, whose
+        // alert's threshold is higher since a backlog raises it too.
         "render_stall_seconds": get("render_stall_seconds")?,
         "builds_processing": get("builds_processing")?,
         // The builds sweep (every minute) runs a build again 3 minutes after its last progress once nothing holds it, and fails it
@@ -282,7 +285,10 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // previous build of the suite: left out of builds_processing and oldest_processing_seconds, like those waiting
         // for their base. A burst of renders holds its builds for as long as the renderers take (9 Dec 2026: an
         // outreach replay's 757 renders held three builds 27 minutes and paged); a stuck render shows in
-        // render_stall_seconds, and a stuck previous build in its own processing or receiving age.
+        // render_stall_seconds and oldest_render_seconds, and a stuck previous build in its own processing or receiving
+        // age. Once a build stops waiting, its age counts from then: its renders' finishing, or the previous build's
+        // finishing or the wait's 30 minutes running out. The previous build is approximated as any earlier
+        // unfinished CI build of the suite on the branch, so a wrong guess hides a build 30 minutes at most.
         "builds_waiting_for_renders": get("builds_waiting_for_renders")?,
         "builds_waiting_for_previous": get("builds_waiting_for_previous")?,
         "last_render_seconds_ago": get("last_render_seconds_ago")?,
