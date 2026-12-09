@@ -229,6 +229,20 @@ mod tests {
         assert_eq!((g.id.as_str(), via.as_str()), ("GPL-2.0-or-later", "doc/COPYING"));
         // Without it, the notice alone doesn't count
         assert!(resolve(&notice, &[]).is_none());
+        // Nor with another licence's text there, or another version's
+        let mit = file("doc/COPYING", spdx_text("MIT"));
+        assert!(resolve(&notice, &[mit]).is_none());
+        let gpl3 = file("doc/COPYING", spdx_text("GPL-3.0-only"));
+        assert!(resolve(&notice, &[gpl3]).is_none());
+        // Version 2 only, when the notice says so
+        let only = notice.text.replace(
+            "; either version 2\nof the License, or (at your option) any later version",
+            "; version 2 of the License",
+        );
+        assert_ne!(only, notice.text, "Redmine's wording changed");
+        let only = file("LICENSE.txt", &only);
+        let copying = file("doc/COPYING", include_str!("licences/redmine-COPYING"));
+        assert_eq!(resolve(&only, &[copying]).map(|(g, _)| g.id).as_deref(), Some("GPL-2.0-only"));
     }
 
     #[test]

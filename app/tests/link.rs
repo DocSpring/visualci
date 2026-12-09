@@ -421,3 +421,18 @@ async fn a_gnu_notice_pointing_to_its_text_in_a_folder_is_open_source(_app: Appl
     assert!(note.contains("GPL-2.0-or-later") && note.contains("doc/COPYING"), "{note}");
     Ok(())
 }
+
+/// The same notice with nothing at the path it names: a notice alone doesn't make a project open source.
+#[laravel::test(app = forges)]
+async fn a_gnu_notice_whose_text_is_missing_is_not_open_source(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let _github = licence_file_github(include_str!("../src/forge/licences/redmine-LICENSE.txt"), false)
+        .with(
+            "api.github.com/repositories/42/contents/doc/COPYING",
+            client::response().status(404).json(json!({ "message": "Not Found" })),
+        )
+        .with("api.github.com/repositories/42/contents", json!([{ "name": "LICENSE", "type": "file", "size": 1200 }]));
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert!(!linked.open_source, "{:?}", linked.open_source_note);
+    Ok(())
+}
