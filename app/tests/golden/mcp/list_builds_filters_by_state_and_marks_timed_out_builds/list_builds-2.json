@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"builds\":[{\"blocked\":{\"message\":\"Org has VisualCI credits again. Run CI again to compare this commit.\",\"reason\":\"out_of_credits\",\"resolved\":true},\"branch\":\"main\",\"changes\":\"not compared\",\"commit\":\"b2c3d4\",\"conclusion\":\"failed\",\"created_at\":\"<time:1>\",\"error_code\":\"out_of_credits\",\"number\":2,\"pr_number\":null,\"review_state\":\"none\",\"state\":\"failed\",\"stats\":{\"added\":0,\"changed\":0,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"waiting_for_review\":false}]}",
+        "text": "{\"builds\":[{\"blocked\":{\"message\":\"Org has VisualCI credits again. Run CI again to compare this commit.\",\"reason\":\"out_of_credits\",\"resolved\":true},\"branch\":\"main\",\"changes\":\"not compared\",\"commit\":\"b2c3d4\",\"conclusion\":\"failed\",\"created_at\":\"<time:1>\",\"error_code\":\"out_of_credits\",\"number\":2,\"pr_number\":null,\"result\":\"failed\",\"review_state\":\"none\",\"state\":\"failed\",\"stats\":{\"added\":0,\"changed\":0,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"waiting_for_review\":false}]}",
         "type": "text"
       }
     ],
@@ -26,6 +26,7 @@
           "error_code": "out_of_credits",
           "number": 2,
           "pr_number": null,
+          "result": "failed",
           "review_state": "none",
           "state": "failed",
           "stats": {

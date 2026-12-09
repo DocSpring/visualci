@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"strict\",\"commit\":\"abc\",\"conclusion\":null,\"config\":{\"ci_mode\":\"strict\",\"ignore\":[{\"json_paths\":[\"$.generated_at\"],\"snapshots\":\"api/**\"}],\"pdf\":{\"dpi\":200,\"engine\":\"mutool\"},\"threshold\":{\"screenshots/**\":0.2}},\"created_at\":\"<time:1>\",\"diff_options\":[],\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"legend\":{\"config\":\"The visualci.yml the build was sent. Null when it had none: the project's settings applied.\"},\"mode\":\"ci\",\"name\":\"default\",\"number\":1,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"snapshots\":[],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"summary\":null,\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
+        "text": "{\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"strict\",\"commit\":\"abc\",\"conclusion\":null,\"config\":{\"ci_mode\":\"strict\",\"ignore\":[{\"json_paths\":[\"$.generated_at\"],\"snapshots\":\"api/**\"}],\"pdf\":{\"dpi\":200,\"engine\":\"mutool\"},\"threshold\":{\"screenshots/**\":0.2}},\"created_at\":\"<time:1>\",\"diff_options\":[],\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"legend\":{\"config\":\"The visualci.yml the build was sent. Null when it had none: the project's settings applied.\"},\"mode\":\"ci\",\"name\":\"default\",\"number\":1,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"result\":\"receiving\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"snapshots\":[],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"summary\":null,\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
         "type": "text"
       }
     ],
@@ -50,6 +50,7 @@
       "passed": null,
       "pr_number": null,
       "project": "<org:1>/pdfs",
+      "result": "receiving",
       "review_state": "none",
       "reviewable": false,
       "reviews": [],

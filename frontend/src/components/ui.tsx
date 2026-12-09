@@ -157,13 +157,15 @@ export function BuildResult({ build }: { build: BuildSummary }) {
     )
   }
   // Held for a review with no change of its own (an earlier build's unreviewed changes it can't see, or a merge it
-  // took without waiting): only the review pill says so.
+  // took without waiting): only the review pill says so. Once its changes are approved, "approved" is where it stands
+  // and the counts beside it say what changed (the API's `result`).
   const { changed, added, removed, config } = build.stats
   const held = changed + added + removed + config === 0
+  const settled = build.review_state === 'approved' || build.review_state === 'auto_approved'
   return (
     <span className="result">
       {build.conclusion === 'unchanged' && <Pill>no changes</Pill>}
-      {build.conclusion === 'changes' && !held && <Pill tone="changed">changes</Pill>}
+      {build.conclusion === 'changes' && !held && !settled && <Pill tone="changed">changes</Pill>}
       {build.conclusion === 'failed' && <Pill tone="removed">failures</Pill>}
       {build.review_state !== 'none' && <ReviewPill review={build.review_state} />}
     </span>

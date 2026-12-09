@@ -1,0 +1,60 @@
+{
+  "arguments": {},
+  "result": {
+    "content": [
+      {
+        "text": "{\"builds\":[{\"blocked\":null,\"branch\":\"main\",\"changes\":\"1 changed\",\"commit\":\"c2\",\"conclusion\":\"changes\",\"created_at\":\"<time:1>\",\"number\":2,\"pr_number\":null,\"result\":\"approved\",\"review_state\":\"approved\",\"state\":\"completed\",\"stats\":{\"added\":0,\"changed\":1,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"waiting_for_review\":false},{\"blocked\":null,\"branch\":\"main\",\"changes\":\"1 added\",\"commit\":\"c1\",\"conclusion\":\"changes\",\"created_at\":\"<time:2>\",\"number\":1,\"pr_number\":null,\"result\":\"baseline\",\"review_state\":\"auto_approved\",\"state\":\"completed\",\"stats\":{\"added\":1,\"changed\":0,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"waiting_for_review\":false}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "builds": [
+        {
+          "blocked": null,
+          "branch": "main",
+          "changes": "1 changed",
+          "commit": "c2",
+          "conclusion": "changes",
+          "created_at": "<time:1>",
+          "number": 2,
+          "pr_number": null,
+          "result": "approved",
+          "review_state": "approved",
+          "state": "completed",
+          "stats": {
+            "added": 0,
+            "changed": 1,
+            "failed": 0,
+            "removed": 0,
+            "unchanged": 0
+          },
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/2",
+          "waiting_for_review": false
+        },
+        {
+          "blocked": null,
+          "branch": "main",
+          "changes": "1 added",
+          "commit": "c1",
+          "conclusion": "changes",
+          "created_at": "<time:2>",
+          "number": 1,
+          "pr_number": null,
+          "result": "baseline",
+          "review_state": "auto_approved",
+          "state": "completed",
+          "stats": {
+            "added": 1,
+            "changed": 0,
+            "failed": 0,
+            "removed": 0,
+            "unchanged": 0
+          },
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+          "waiting_for_review": false
+        }
+      ]
+    }
+  }
+}

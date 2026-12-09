@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"blocked\":null,\"branch\":\"gh-readonly-queue/main/pr-7-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"ci_mode\":\"review\",\"commit\":\"c4dd26739d08\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":3,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/3\",\"warnings\":[]}",
+        "text": "{\"blocked\":null,\"branch\":\"gh-readonly-queue/main/pr-7-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"ci_mode\":\"review\",\"commit\":\"c4dd26739d08\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":3,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"result\":\"receiving\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/3\",\"warnings\":[]}",
         "type": "text"
       }
     ],
@@ -29,6 +29,7 @@
       "passed": null,
       "pr_number": null,
       "project": "<org:1>/pdfs",
+      "result": "receiving",
       "review_state": "none",
       "reviewable": false,
       "reviews": [],

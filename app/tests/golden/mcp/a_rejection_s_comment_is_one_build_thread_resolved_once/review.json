@@ -7,7 +7,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"blocked\":null,\"branch\":\"feat\",\"ci_mode\":\"review\",\"commit\":\"9b5caa85b1e5\",\"conclusion\":\"changes\",\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":2,\"passed\":false,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"rejected\",\"reviewable\":true,\"reviews\":[{\"action\":\"reject\",\"by\":\"a project token (ci)\",\"created_at\":\"<time:2>\",\"note\":null,\"snapshots\":2}],\"state\":\"completed\",\"stats\":{\"added\":0,\"changed\":2,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":2,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
+        "text": "{\"blocked\":null,\"branch\":\"feat\",\"ci_mode\":\"review\",\"commit\":\"9b5caa85b1e5\",\"conclusion\":\"changes\",\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":2,\"passed\":false,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"result\":\"rejected\",\"review_state\":\"rejected\",\"reviewable\":true,\"reviews\":[{\"action\":\"reject\",\"by\":\"a project token (ci)\",\"created_at\":\"<time:2>\",\"note\":null,\"snapshots\":2}],\"state\":\"completed\",\"stats\":{\"added\":0,\"changed\":2,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":2,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
         "type": "text"
       }
     ],
@@ -30,6 +30,7 @@
       "passed": false,
       "pr_number": null,
       "project": "<org:1>/pdfs",
+      "result": "rejected",
       "review_state": "rejected",
       "reviewable": true,
       "reviews": [

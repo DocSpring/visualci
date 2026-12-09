@@ -1,0 +1,1 @@
+An approved build now reads "approved" in the web app, with its counts beside it, not "changes · approved". VisualCI's MCP tools give each build's `result` (`approved`, `needs_review`, `baseline` and so on), and `conclusion` still says what the comparison found.

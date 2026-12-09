@@ -896,3 +896,38 @@ async fn only_a_person_sets_the_project_webhook(app: Application) -> laravel::Re
     assert!(!err, "{set}");
     Ok(())
 }
+
+/// A build says where it stands in one word, `result` (stranger run 5, sc-11121: an approved build read "changes", so
+/// the agent couldn't tell it was done): a suite's first build is the `baseline`, a later one with a change
+/// `needs_review`, and `approved` once it's approved, while `conclusion` still says what the comparison found.
+#[laravel::test]
+async fn a_build_says_where_it_stands_and_reads_approved_once_approved(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "a_build_says_where_it_stands_and_reads_approved_once_approved";
+    let f = fixture().await?;
+    let t = &f.project_token;
+    for (number, text) in [(1, "hello\n"), (2, "hello\nworld\n")] {
+        let (err, build) =
+            call(&app, TEST, t, "create_build", json!({ "commit": format!("c{number}"), "branch": "main" })).await;
+        assert!(!err, "{build}");
+        stored(text).await?;
+        let content = base64::engine::general_purpose::STANDARD.encode(text);
+        let file = json!({ "name": "greeting", "content_base64": content, "filename": "greeting.txt" });
+        let (err, up) = call(&app, TEST, t, "upload_snapshots", json!({ "build": number, "files": [file] })).await;
+        assert!(!err, "{up}");
+        let (err, done) = call(&app, TEST, t, "finalize_build", json!({ "build": number })).await;
+        assert!(!err, "{done}");
+    }
+    let (_, first) = call(&app, TEST, t, "get_build", json!({ "build": 1 })).await;
+    assert_eq!(first["result"], "baseline", "{first}");
+    let (_, second) = call(&app, TEST, t, "get_build", json!({ "build": 2 })).await;
+    assert_eq!((&second["result"], &second["conclusion"]), (&json!("needs_review"), &json!("changes")), "{second}");
+
+    let (err, reviewed) = call(&app, TEST, t, "review", json!({ "build": 2, "action": "approve" })).await;
+    assert!(!err, "{reviewed}");
+    let (_, second) = call(&app, TEST, t, "get_build", json!({ "build": 2 })).await;
+    assert_eq!((&second["result"], &second["conclusion"]), (&json!("approved"), &json!("changes")), "{second}");
+    let (_, list) = call(&app, TEST, t, "list_builds", json!({})).await;
+    assert_eq!(list["builds"][0]["result"], "approved", "{list}");
+    assert_eq!(list["builds"][1]["result"], "baseline", "{list}");
+    Ok(())
+}

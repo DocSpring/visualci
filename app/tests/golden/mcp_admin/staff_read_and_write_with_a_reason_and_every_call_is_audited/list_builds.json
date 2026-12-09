@@ -9,7 +9,7 @@
         "type": "text"
       },
       {
-        "text": "{\"builds\":[{\"blocked\":null,\"branch\":\"fix\",\"changes\":\"not compared\",\"commit\":\"def\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"number\":2,\"pr_number\":null,\"review_state\":\"none\",\"state\":\"failed\",\"stats\":{\"added\":0,\"changed\":0,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/acme/invoices/builds/2\",\"waiting_for_review\":false},{\"blocked\":null,\"branch\":\"main\",\"changes\":\"not compared\",\"commit\":\"abc\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"number\":1,\"pr_number\":null,\"review_state\":\"none\",\"state\":\"processing\",\"stats\":{\"added\":0,\"changed\":0,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/acme/invoices/builds/1\",\"waiting_for_review\":false}]}",
+        "text": "{\"builds\":[{\"blocked\":null,\"branch\":\"fix\",\"changes\":\"not compared\",\"commit\":\"def\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"number\":2,\"pr_number\":null,\"result\":\"failed\",\"review_state\":\"none\",\"state\":\"failed\",\"stats\":{\"added\":0,\"changed\":0,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/acme/invoices/builds/2\",\"waiting_for_review\":false},{\"blocked\":null,\"branch\":\"main\",\"changes\":\"not compared\",\"commit\":\"abc\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"number\":1,\"pr_number\":null,\"result\":\"processing\",\"review_state\":\"none\",\"state\":\"processing\",\"stats\":{\"added\":0,\"changed\":0,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/acme/invoices/builds/1\",\"waiting_for_review\":false}]}",
         "type": "text"
       }
     ],
@@ -25,6 +25,7 @@
           "created_at": "<time:1>",
           "number": 2,
           "pr_number": null,
+          "result": "failed",
           "review_state": "none",
           "state": "failed",
           "stats": {
@@ -46,6 +47,7 @@
           "created_at": "<time:1>",
           "number": 1,
           "pr_number": null,
+          "result": "processing",
           "review_state": "none",
           "state": "processing",
           "stats": {
