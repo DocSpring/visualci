@@ -60,8 +60,7 @@
   white-space: nowrap;
 }
 
-.moved-block-at-top .moved-block-label,
-.faint-area-at-top .faint-area-label {
+.moved-block-at-top .moved-block-label {
   top: auto;
   bottom: 4px;
 }

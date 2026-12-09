@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
 import { Overlays } from '../components/Regions'
-import { RegionCount, describeFaint } from '../components/FaintAreas'
+import { RegionCount } from '../components/FaintAreas'
 import type { DiffResult, PageRow } from '../api/types'
 
 // docspring/fleetlayer build 2798 (sc-11840): a text box's fill changed under the threshold at every pixel, found as one
@@ -32,12 +32,6 @@ describe('faint areas', () => {
     const mixed = { ...page, diff: { ...diff, regions: [...diff.regions, { x: 0, y: 0, width: 32, height: 16 }] } } as PageRow
     expect(render(<Overlays page={mixed} style="boxes" />).container.querySelectorAll('.region')).toHaveLength(1)
     expect(render(<Overlays page={page} style="off" />).container.querySelector('.faint-area')).toBeNull()
-  })
-
-  it('are described as the build summary says', () => {
-    expect(describeFaint(diff)).toBe('a faint change across 960 × 112 px')
-    expect(describeFaint({ ...diff, faint: [diff.faint![0], diff.faint![0]] })).toBe('faint changes across 2 areas')
-    expect(describeFaint({ ...diff, faint: undefined })).toBeNull()
   })
 
   it('are counted once in the counts line', () => {
