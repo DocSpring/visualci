@@ -1,0 +1,1 @@
+On a phone, code snippets (the CI setup on a project's tokens tab, the MCP command on your account page) wrap instead of scrolling sideways inside their box, and a wrapped line stays indented under its own text, so YAML still reads.
