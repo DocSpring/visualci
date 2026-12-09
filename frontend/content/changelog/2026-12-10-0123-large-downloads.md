@@ -1,0 +1,1 @@
+Downloading a build's images as one archive works for large builds again. An archive over 16 MB failed as it finished, and asking again started a new one. A download that fails now says why when you ask again.

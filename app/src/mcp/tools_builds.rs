@@ -53,6 +53,14 @@ impl VisualCi {
                 domain::downloads::progress_words(&download)
             ));
         }
+        if download.state == "failed" {
+            answer["message"] = json!(format!(
+                "Building the archive failed: {}. The same arguments return this failure for {} minutes; after that \
+                 they start a new archive.",
+                download.error.as_deref().unwrap_or("no reason recorded"),
+                domain::downloads::FAILED_MINUTES
+            ));
+        }
         if let Some(note) = clamped {
             answer["note"] = json!(note);
         }

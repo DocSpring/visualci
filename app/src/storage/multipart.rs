@@ -32,7 +32,8 @@ impl BlobStore {
     }
 }
 
-/// An upload in parts ([`BlobStore::start_multipart`]): every part but the last at least 5 MiB.
+/// An upload in parts ([`BlobStore::start_multipart`]): every part but the last the same size, and at least 5 MiB
+/// (R2 refuses to complete an upload whose parts differ in size).
 pub struct Multipart {
     store: BlobStore,
     key: String,
@@ -57,10 +58,9 @@ impl Multipart {
             .await
             .map_err(|e| unavailable(e.to_string()))?;
         if !response.status().is_success() {
-            return Err(refused(
-                response.status(),
-                format!("uploading part {number} of {}: HTTP {}", self.key, response.status()),
-            ));
+            let status = response.status();
+            let code = s3_code(&response.text().await.unwrap_or_default());
+            return Err(refused(status, format!("uploading part {number} of {}: HTTP {status}{code}", self.key)));
         }
         let etag = response
             .headers()
@@ -90,10 +90,9 @@ impl Multipart {
         // A retried completion whose first try finished the upload (its answer lost) finds no upload: the object's there.
         let done = response.status().as_u16() == 404 && self.store.object_size(&self.key).await?.is_some();
         if !(response.status().is_success() || done) {
-            return Err(refused(
-                response.status(),
-                format!("finishing upload of {}: HTTP {}", self.key, response.status()),
-            ));
+            let status = response.status();
+            let code = s3_code(&response.text().await.unwrap_or_default());
+            return Err(refused(status, format!("finishing upload of {}: HTTP {status}{code}", self.key)));
         }
         Ok(())
     }
@@ -108,5 +107,32 @@ impl Multipart {
         if let Err(e) = super::retry::send(|| self.store.http.delete(url.clone())).await {
             tracing::warn!(key = %self.key, error = %e, "aborting a multipart upload failed");
         }
+    }
+}
+
+/// The error code and message in an S3 error's XML body (", InvalidPart: One or more of the specified parts could not
+/// be found"), for the refusal to say why: a bare status left sc-11797's cause unrecorded. Empty when there's none.
+fn s3_code(body: &str) -> String {
+    let tag = |name: &str| {
+        let start = body.find(&format!("<{name}>"))? + name.len() + 2;
+        let end = body[start..].find(&format!("</{name}>"))? + start;
+        Some(body[start..end].trim().to_string())
+    };
+    match (tag("Code"), tag("Message")) {
+        (Some(code), Some(message)) => format!(", {code}: {message}"),
+        (Some(code), None) => format!(", {code}"),
+        _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_s3_error_says_its_code_and_message() {
+        let body = "<?xml version=\"1.0\"?><Error><Code>InvalidPart</Code><Message>All non-trailing parts must have \
+                    the same length.</Message></Error>";
+        assert_eq!(super::s3_code(body), ", InvalidPart: All non-trailing parts must have the same length.");
+        assert_eq!(super::s3_code("<Error><Code>EntityTooSmall</Code></Error>"), ", EntityTooSmall");
+        assert_eq!(super::s3_code("bad gateway"), "");
     }
 }

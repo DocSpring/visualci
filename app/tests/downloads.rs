@@ -219,6 +219,36 @@ async fn limited_and_once(app: Application) -> laravel::Result<()> {
     let again = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap();
     assert_eq!((again.state.as_str(), again.files), ("ready", first.json()["files"].as_i64().unwrap() as i32));
 
+    // A failed download is the answer for a while, with its error, rather than a new one at each request (sc-11797);
+    // once it's older than that, a request starts another.
+    let failed_filter = json!({ "state": "changed" });
+    let r = app
+        .post(format!("/api/v1/builds/{number}/downloads"))
+        .header("authorization", &auth)
+        .json(failed_filter.clone())
+        .await;
+    let failed_pid = r.json()["id"].as_str().unwrap().to_string();
+    let failed_id: laravel::str::Uuid = failed_pid.parse().unwrap();
+    db::query!("UPDATE downloads SET state = 'failed', error = 'the store went away' WHERE pid = {failed_id}")
+        .update()
+        .await?;
+    let again = app
+        .post(format!("/api/v1/builds/{number}/downloads"))
+        .header("authorization", &auth)
+        .json(failed_filter.clone())
+        .await;
+    assert_eq!(
+        (again.json()["id"].as_str(), again.json()["state"].as_str()),
+        (Some(failed_pid.as_str()), Some("failed"))
+    );
+    assert_eq!(again.json()["error"], "the store went away");
+    db::query!("UPDATE downloads SET updated_at = now() - interval '6 minutes' WHERE pid = {failed_id}")
+        .update()
+        .await?;
+    let retried =
+        app.post(format!("/api/v1/builds/{number}/downloads")).header("authorization", &auth).json(failed_filter).await;
+    assert_ne!(retried.json()["id"].as_str(), Some(failed_pid.as_str()), "a failure older than that is retried");
+
     // Three still building: a fourth waits.
     let build_id = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap().build_id;
     for i in 0..3 {
