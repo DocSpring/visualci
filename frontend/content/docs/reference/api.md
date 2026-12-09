@@ -7,6 +7,8 @@ The CLI uses this API. Most integrations should use the CLI, which hashes files 
 
 All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer <project token>` (`vci_...`), or a personal access token (`vcu_...`) where it says so. Bodies and responses are JSON. A body with a field the endpoint doesn't take is refused (422, naming the field and the ones it takes), so a misspelt field never passes unnoticed. The MCP server's tools do the same. Numbers may be sent as JSON numbers or as strings holding them (`"2"`).
 
+Over MCP, a few names agents often send in place of the real ones are read as the real one: `number` for `build`, `organization` for `org`, and `snapshot` for a snapshot's `name`. The answer starts with a line naming the real argument. A project you can't see is answered with up to five you can.
+
 ## Create a build
 
 `POST /api/v1/builds`

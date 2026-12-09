@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "build": 1,
+    "number": 1,
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "get_build doesn't take `number`.\n\nget_build takes:\n- build (required; integer or string): The build number (as in the build's URL) or its id.\n- include_unchanged (boolean): Also list unchanged snapshots (by default they're only counted).\n- limit (integer): List at most this many snapshots, 1 to 200. Default 30. Longer lists also come grouped by state and name prefix, so a build with hundreds of new snapshots reads in one answer.\n- offset (integer): Skip this many listed snapshots (for the next page). Default 0.\n- order (string): `change` (the default): changed snapshots with the largest change first, then added, removed, failed and the rest. `name`: by name. The order snapshots are listed in for review. `change`: Changed snapshots, the largest change first; then added, removed, failed and the rest. The default; `name`: By name.\n- project (string): `org/project`. Optional with a project token.\nExample: {\"build\":8}",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
