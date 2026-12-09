@@ -13,6 +13,7 @@
 @import './styles/build.css';
 @import './styles/review.css';
 @import './styles/review-images.css';
+@import './styles/review-overlays.css';
 @import './styles/text-snapshots.css';
 @import './styles/landing.css';
 @import './styles/landing-screenshots.css';

@@ -55,7 +55,8 @@ fn a_block_that_moved_and_changed_still_shows_its_change() {
     let (base, mut head) = inserted();
     head.put_pixel(100, 150, Rgba([255, 0, 0, 255]));
     let (r, _) = diff(&base, &head, DiffOptions::EXACT);
-    assert!(!r.moved.is_empty());
+    assert_eq!(r.moved.len(), 1, "one block, the changed row inside it: {:?}", r.moved);
+    assert!(r.moved[0].y < 150 && r.moved[0].y + r.moved[0].height > 150, "{:?}", r.moved);
     assert!(r.regions.iter().any(|g| g.y <= 150 && g.y + g.height > 150), "the red pixel is boxed: {:?}", r.regions);
 }
 

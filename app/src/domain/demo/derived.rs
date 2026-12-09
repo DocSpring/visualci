@@ -3,6 +3,8 @@
 //! Main approves the screens and the landing page; then #12 turns the dashboard's button green, which changes the
 //! landing page where it shows the dashboard, and adds a pricing page showing the settings screen. The snapshot page
 //! outlines where each picture draws its sources (`app/snapshot/derived-changed`, `app/snapshot/derived-added`).
+//! #12 also adds a callout near the top of the getting-started guide, which moves the rest down 20 px, and rewords a
+//! line further down: one moved block, with the reworded line boxed inside it (`app/snapshot/moved-block`, sc-9079).
 
 use image::RgbaImage;
 use laravel::db;
@@ -30,6 +32,36 @@ fn page(w: u32, h: u32, tiles: &[(u32, u32, &[u8])]) -> laravel::Result<Vec<u8>>
     Ok(png(&image))
 }
 
+/// A docs page: a title, then paragraphs of grey lines. `callout` adds a 20 px note under the title, moving the rest
+/// down; `reworded` makes one line of the third paragraph shorter.
+fn guide(callout: bool, reworded: bool) -> Vec<u8> {
+    let mut image = RgbaImage::from_pixel(720, 450, image::Rgba([255, 255, 255, 255]));
+    rect(&mut image, 32, 28, 260, 20, [15, 23, 42]);
+    let mut y = 72;
+    if callout {
+        rect(&mut image, 32, y - 6, 656, 14, [220, 252, 231]);
+        rect(&mut image, 40, y - 2, 300, 6, [22, 163, 74]);
+        y += 20;
+    }
+    for (p, lines) in [5u32, 4, 6, 3].into_iter().enumerate() {
+        for i in 0..lines {
+            let last = i + 1 == lines;
+            let mut w = if last {
+                220 + 60 * u32::try_from(p).unwrap_or(0)
+            } else {
+                640 - (i * 37 + 53 * u32::try_from(p).unwrap_or(0)) % 90
+            };
+            if reworded && p == 2 && i == 1 {
+                w = 410;
+            }
+            rect(&mut image, 32, y, w, 8, [100, 116, 139]);
+            y += 16;
+        }
+        y += 14;
+    }
+    png(&image)
+}
+
 /// Where a picture draws each source, as the uploader sends it (`meta.derived_rects`): screens are 480 by 300.
 fn rects(tiles: &[(u32, u32, &str)]) -> serde_json::Value {
     let list: Vec<_> = tiles.iter().map(|&(x, y, source)| serde_json::json!([x, y, 480, 300, source])).collect();
@@ -49,6 +81,7 @@ impl Seeder<'_> {
             Item::Image { name: "app/dashboard", png: blue.clone() },
             Item::Image { name: "app/settings", png: settings.clone() },
             Item::Image { name: "site/landing", png: landing(&blue)? },
+            Item::Image { name: "docs/getting-started", png: guide(false, false) },
         ];
         let at = At { commit: c1, branch: "main", pr_number: None, parents: &[] };
         let main = self.derived_build(site, &at, items, &[("site/landing", &landing_at)]).await?;
@@ -62,6 +95,7 @@ impl Seeder<'_> {
             Item::Image { name: "app/settings", png: settings.clone() },
             Item::Image { name: "site/landing", png: landing(&green)? },
             Item::Image { name: "site/pricing", png: page(560, 480, &[(40, 160, &settings)])? },
+            Item::Image { name: "docs/getting-started", png: guide(true, true) },
         ];
         let pricing_at = rects(&[(40, 160, "app/settings")]);
         let at = At {

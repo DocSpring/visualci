@@ -26,6 +26,8 @@ pub struct Moved {
 const MIN_ROWS: u32 = 8;
 /// At most this many blocks a page; past it the page isn't a few moved blocks.
 const MAX_BLOCKS: usize = 50;
+/// Rows that changed between two runs at the same height, at most, for them to make one block.
+const MAX_GAP: usize = 64;
 /// How long the alignment may take before it settles for what it has.
 const DEADLINE: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -86,24 +88,40 @@ pub(crate) fn blocks(base: &[RowPrint], head: &[RowPrint]) -> Vec<Moved> {
         return Vec::new();
     }
     let deadline = std::time::Instant::now() + DEADLINE;
-    let mut out = Vec::new();
+    // Runs of rows that match at another height, as (first row in the new image, rows, dy). Two at the same height
+    // with a few rows between them are one block whose rows between changed (a reworded line): those are compared
+    // where they came from too, and show as changed.
+    let mut runs: Vec<(usize, usize, i64)> = Vec::new();
     for op in capture_diff_slices_deadline(Algorithm::Myers, &old, &new, Some(deadline)) {
         let DiffOp::Equal { old_index, new_index, len } = op else { continue };
-        if old_index == new_index {
+        let dy = i64::try_from(new_index).unwrap_or(i64::MAX) - i64::try_from(old_index).unwrap_or(i64::MAX);
+        // Blank rows match anywhere, so they neither make a block nor break one; rows that stayed put (dy 0) end one
+        if head[new_index..new_index + len].iter().all(|r| r.drawn.is_none()) {
             continue;
         }
+        match runs.last_mut() {
+            Some((start, rows, d)) if *d == dy && new_index - (*start + *rows) <= MAX_GAP => {
+                *rows = new_index + len - *start
+            }
+            _ => runs.push((new_index, len, dy)),
+        }
+    }
+    let mut out = Vec::new();
+    for (start, len, dy) in runs.into_iter().filter(|r| r.2 != 0) {
         // Blank rows at either end match anywhere: the block is what's drawn
-        let rows = &head[new_index..new_index + len];
+        let rows = &head[start..start + len];
         let Some(first) = rows.iter().position(|r| r.drawn.is_some()) else { continue };
         let last = rows.iter().rposition(|r| r.drawn.is_some()).unwrap_or(first);
-        let (start, height) = (new_index + first, last - first + 1);
-        let (Ok(y), Ok(height)) = (u32::try_from(start), u32::try_from(height)) else { continue };
+        let (Ok(y), Ok(height), Ok(dy)) =
+            (u32::try_from(start + first), u32::try_from(last - first + 1), i32::try_from(dy))
+        else {
+            continue;
+        };
         if height < MIN_ROWS {
             continue;
         }
         let drawn = rows[first..=last].iter().filter_map(|r| r.drawn);
         let (left, right) = drawn.fold((u32::MAX, 0), |(l, r), (a, b)| (l.min(a), r.max(b)));
-        let dy = i32::try_from(new_index).unwrap_or(i32::MAX) - i32::try_from(old_index).unwrap_or(i32::MAX);
         out.push(Moved { x: left, y, width: right - left + 1, height, dy });
         if out.len() > MAX_BLOCKS {
             return Vec::new();
