@@ -10,6 +10,7 @@ import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { paint, steadyHeight } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { standInFor } from './sample-gallery.mjs'
+import { restick, unstick } from './unstick.mjs'
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -64,12 +65,14 @@ async function journey(name, steps) {
     if (!syncing) await page.locator('.github-sync[aria-live]').first().waitFor({ state: 'detached', timeout: 30000 })
     await page.addStyleTag({ content: NO_MOTION }).catch(() => {})
     await page.evaluate(() => document.fonts.ready).catch(() => {})
-    // The landing page's lazy figures below the fold came out as empty frames until brought on screen (8 Dec 2026)
-    if (fullPage) await paint(page)
+    // Sticky and fixed bars out of the way first (a full-page shot drew the Save bar mid-page, over the danger zone,
+    // 9 Dec 2026), then the lazy figures below the fold brought on screen, or they come out as empty frames (as capture)
+    if (fullPage) await unstick(page).then(() => paint(page))
     // Two frames, so a re-render the last request caused (a refetch after a finished import) has painted
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {})
     await mkdir(`${out}/${name}`, { recursive: true })
     await page.screenshot({ path: `${out}/${name}/${step}.png`, fullPage, mask })
+    if (fullPage) await restick(page)
   }
   try {
     await steps({ page, context, shot })
