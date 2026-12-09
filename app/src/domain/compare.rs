@@ -123,14 +123,14 @@ pub async fn compare(
     Ok(())
 }
 
-/// Why a comparison failed, as its snapshot says it. A database error is VisualCI's, never the test's, and says so.
+/// Why a comparison failed, as its snapshot says it. A database error is VisualCI's, never the test's, and says so. The
+/// ones a retry gets past (an outage, a deadlock: `outage::out_of_reach`) never fail a snapshot, so this one would
+/// fail again: no advice to retry.
 #[must_use]
 pub fn failure_message(e: &laravel::Error) -> String {
     let ours = e.chain().any(|c| c.is::<laravel::db::sqlx::Error>());
     if ours {
-        format!(
-            "VisualCI's server failed to compare this snapshot, not your test: {e}. Retry the build's failed snapshots."
-        )
+        format!("VisualCI's server failed to compare this snapshot, not your test: {e}")
     } else {
         format!("comparison failed: {e}")
     }

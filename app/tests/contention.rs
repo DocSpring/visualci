@@ -131,11 +131,10 @@ async fn a_deadlock_runs_the_work_again_and_never_fails_the_snapshot() {
     assert!(outage::contended(&cancelled.clone().context("comparing a snapshot")), "under context");
     assert!(outage::out_of_reach(&cancelled), "left for the build's retry, not recorded as the snapshot's failure");
     assert!(!outage::contended(&laravel::Error::msg("deadlock detected")), "not its words");
-    assert!(
-        compare::failure_message(&cancelled).starts_with("VisualCI's server failed"),
-        "a database error is ours: {}",
-        compare::failure_message(&cancelled)
-    );
+    // What does fail a snapshot: a database error a retry wouldn't get past is ours, not the test's.
+    let broken = sqlx::query("SELECT 1 / 0").execute(&pool(1).await).await.expect_err("division by zero");
+    let message = compare::failure_message(&laravel::Error::from(broken).context("storing pages"));
+    assert!(message.starts_with("VisualCI's server failed to compare this snapshot, not your test: "), "{message}");
     assert!(compare::failure_message(&laravel::Error::msg("no such file")).starts_with("comparison failed: "));
 
     // Cancelled once, then it succeeds.

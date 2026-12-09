@@ -66,6 +66,32 @@ pub async fn register_many(files: &[NewBlob]) -> laravel::Result<std::collection
     Ok(out)
 }
 
+/// Mark the files a bundle stored as uploaded, a thousand to a statement, in hash order (as every multi-row write of
+/// `blobs`): two bundles holding the same files lock them alike.
+///
+/// # Errors
+/// On a database error.
+pub async fn mark_stored(stored: &mut [(String, u64)]) -> laravel::Result<()> {
+    stored.sort_unstable();
+    for chunk in stored.chunks(1000) {
+        let rows = serde_json::Value::Array(
+            chunk
+                .iter()
+                .map(|(sha256, size)| serde_json::json!({ "sha256": sha256, "size": i64::try_from(*size).unwrap_or(i64::MAX) }))
+                .collect(),
+        )
+        .to_string();
+        db::query!(
+            "UPDATE blobs SET uploaded_at = now(), size = s.size, updated_at = now() \
+             FROM jsonb_to_recordset({rows}::jsonb) AS s(sha256 text, size bigint) \
+             WHERE blobs.sha256 = s.sha256 AND (blobs.uploaded_at IS NULL OR blobs.deleting)"
+        )
+        .update()
+        .await?;
+    }
+    Ok(())
+}
+
 /// The source fingerprint a snapshot of this kind gets from its blob, when the server knows it: an image's pixel
 /// fingerprint, a PDF's fingerprint (the renderer's), and a text's SHA-256 (always known).
 #[must_use]
@@ -416,6 +442,9 @@ async fn read_files(
         }
         out.insert(sha, read);
     }
+    // In hash order (`computed` is a map): builds fingerprinting the same new images at once lock them alike.
+    rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    unreadable.sort_unstable();
     for chunk in rows.chunks(5_000) {
         db::query!(
             "UPDATE blobs b SET pixel_fingerprint = COALESCE(b.pixel_fingerprint, v.fingerprint), width = v.width, \
