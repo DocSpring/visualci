@@ -4,7 +4,7 @@ import { Help } from './ui'
 
 /** What leaves a branch's earlier build out of a commit's history: the (?) beside that warning. */
 export const HISTORY_NOTE =
-  "A rebase or a force-push rewrote the branch, or a shallow clone sent too little of its history. What that build changed may be the old branch's, so it isn't compared here."
+  "A rebase, a force-push or a shallow clone left it out. Its changes may be the old branch's, so they aren't compared here."
 
 /** A build's warning, as the server words it for every place it shows (the build page, get_build, the GitHub check):
  * each "Build #N" in it links to that build, and the one for a build left out of the commit's history
