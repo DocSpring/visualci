@@ -1,5 +1,5 @@
-//! A pull request build's changes its base branch already has (`domain::on_main`): counted apart, with a line on the
-//! build page and the check, and gone after a rebase. And a pull request build waits while its base branch's build of
+//! A pull request build's changes its base branch already has (`domain::on_main`): counted apart, approved as main's,
+//! with a line on the build page and the check, and gone after a rebase. And a pull request build waits while its base branch's build of
 //! a commit in its history is still processing, so it isn't compared with an older one (build #3757, 9 Dec 2026).
 
 use laravel::db;
@@ -49,7 +49,11 @@ async fn counted_apart(app: Application) -> laravel::Result<()> {
     let on = &found[&home.id];
     assert_eq!((on.branch.as_str(), on.build), ("main", m2.number));
     assert_eq!(on.label(), format!("Already on main (build #{})", m2.number));
-    let line = format!("1 of these changes is already on main (build #{}): rebase to drop it.", m2.number);
+    // Main's change is approved as main's; the pull request's own waits for review
+    assert_eq!(snapshot(&pr, "web/home").await?.review.as_deref(), Some("approved"));
+    assert_eq!(snapshot(&pr, "web/about").await?.review, None);
+    assert_eq!(pr.review_state, "pending");
+    let line = format!("1 of these changes is already on main (build #{}), approved there.", m2.number);
     assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line.clone()));
     // The check says so
     let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
@@ -74,7 +78,31 @@ async fn every_change_already_on_main_says_these(app: Application) -> laravel::R
     let pr =
         Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", GREEN)]))
             .await;
-    let line = format!("These 2 changes are already on main (build #{}): rebase to drop them.", m2.number);
+    let line = format!("These 2 changes are already on main (build #{}), approved there.", m2.number);
+    assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line));
+    // Nothing of its own: it concludes approved, with nobody's review (#667's builds 4477 and 4492, 9 Dec 2026)
+    assert_eq!(pr.review_state, "approved");
+    Ok(())
+}
+
+/// A change main already has waits for review under an open comment thread on the branch (a review couldn't approve it
+/// either), and the line still says to rebase.
+#[laravel::test]
+async fn a_change_already_on_main_under_an_open_thread_waits(app: Application) -> laravel::Result<()> {
+    let (w, m2, _) = main_moved_on(&app, &["web/home"]).await?;
+    let first = w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let (project_id, pid, build_id) = (w.project.id, laravel::str::uuid7(), first.id);
+    db::query!(
+        "INSERT INTO comment_threads (pid, project_id, branch, snapshot_name, build_id) \
+         VALUES ({pid}, {project_id}, 'feat', 'web/home', {build_id})"
+    )
+    .insert()
+    .await?;
+    let pr =
+        w.build_into(&app, "p2", "feat", "main", &["p1", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!(snapshot(&pr, "web/home").await?.review, None, "the thread needs an answer first");
+    assert_eq!(pr.review_state, "pending");
+    let line = format!("This change is already on main (build #{}): rebase to drop it.", m2.number);
     assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line));
     Ok(())
 }
@@ -296,7 +324,7 @@ async fn over_queue_build(app: Application) -> laravel::Result<()> {
     assert_eq!((home.state.as_str(), about.state.as_str()), ("changed", "removed"));
     let found = app::domain::on_main::of_build(&pr).await?;
     assert_eq!((found.contains_key(&home.id), found.contains_key(&about.id)), (true, true), "{found:?}");
-    let line = format!("These 2 changes are already on main (build #{}): rebase to drop them.", m3.number);
+    let line = format!("These 2 changes are already on main (build #{}), approved there.", m3.number);
     assert_eq!(app::domain::on_main::summary(&pr).await?, Some(line));
     Ok(())
 }
