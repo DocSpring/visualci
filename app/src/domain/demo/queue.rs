@@ -77,7 +77,9 @@ impl Seeder<'_> {
     /// For the screenshots, after the other web builds (so their numbers stay): #46 adds a signup card and a pricing
     /// card, approved, and merges; main's build of the merge has them. #47's build, of a branch that left main before
     /// that merge but built on main's tip (as a pull request's CI does), shows them as changes beside its own change to
-    /// the CLI's help: its build page counts them apart, "2 of these changes are already on main" (`on_main`).
+    /// the CLI's help: its build page counts them apart, "2 of these changes are already on main" (`on_main`), approved
+    /// as main's while its own waits. #48's, of another branch that left main then and changed nothing itself, has only
+    /// main's changes: it concludes approved, "These 2 changes are already on main …, approved there".
     pub(super) async fn already_on_main(&self, web: &Project, reviewer: i64) -> laravel::Result<()> {
         let (c1, c2, base) = (WEB_C1, WEB_C2, web_items);
         let c5 = "e5f60718293a4b5c6d7e8f9012345678901a2b3d";
@@ -111,6 +113,8 @@ impl Seeder<'_> {
         self.build(web, merge, "main", None, &[head, c5, c2, c1], merged(false)).await?;
         let c = "03142536475869708a9b0c1d2e3f405162738495";
         self.build(web, c, "cli-help", Some(47), &[c5, c2, c1], merged(true)).await?;
+        let behind = "1425364758697a8b9c0d1e2f3041526374859607";
+        self.build(web, behind, "footer-links", Some(48), &[c5, c2, c1], merged(false)).await?;
         Ok(())
     }
 }

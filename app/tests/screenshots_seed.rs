@@ -197,6 +197,11 @@ async fn seeded() -> laravel::Result<()> {
     let main = builds.iter().filter(|b| b.branch == "main").map(|b| b.number).max().expect("main's builds");
     let want = format!("2 of these changes are already on main (build #{main}), approved there.");
     assert_eq!((behind.number, line), (14, Some(want)));
+    // #48's, with no change of its own, concludes approved: every change is main's
+    let all = builds.iter().find(|b| b.branch == "footer-links").expect("#48's build");
+    let line = app::domain::on_main::summary(all).await?;
+    let want = format!("These 2 changes are already on main (build #{main}), approved there.");
+    assert_eq!((all.review_state.as_str(), line), ("approved", Some(want)));
     // Fixed ids and prefixes.
     // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
     // its own row's id.
