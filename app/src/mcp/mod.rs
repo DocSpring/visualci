@@ -12,6 +12,7 @@ mod client_name;
 pub mod context;
 mod counters;
 mod deadline;
+mod fit;
 mod guesses;
 pub mod images;
 mod instructions;
@@ -433,11 +434,13 @@ impl VisualCi {
         };
         let pending =
             if admin { crate::auth::invitations::pending(org.id).await.map_err(internal)? } else { Vec::new() };
-        Ok(json!({
+        let mut answer = json!({
             "slug": org.slug, "name": org.name, "role": role, "usage": usage, "members": members,
             "invitations": pending, "billing_url": format!("{}/{}/billing", app_url(), org.slug), "projects": list,
             "usage_history": history, "setup": setup,
-        }))
+        });
+        fit::organization(&mut answer);
+        Ok(answer)
     }
 
     /// An organization the caller may see, with the caller's role as text: `admin`, `member` or `read`, or `project`

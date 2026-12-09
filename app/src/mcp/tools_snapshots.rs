@@ -5,7 +5,7 @@ use super::*;
 #[tool_router(router = snapshots_tools, vis = "pub(super)")]
 impl VisualCi {
     #[tool(
-        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed) and state, the diff's changed pixels and regions, the areas ignore rules masked (`masked`, left out of the diff; a page that differs only there is `masked`), and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
+        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed) and state, the diff's changed pixels and regions, the areas ignore rules masked (`masked`, left out of the diff; a page that differs only there is `masked`), and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. A long document's answer fits your context: its unchanged pages are counted in `unchanged_pages`, and pages past the rest are named in `pages_left_out`, for `pages` to get. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
         annotations(title = "Get snapshot", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_snapshot(
@@ -213,6 +213,7 @@ impl VisualCi {
                 ));
             }
         }
+        super::fit::snapshot_pages(&mut header, &wanted, MAX_IMAGE_PAGES);
         let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
         if which != "none" {
             let b64 = base64::engine::general_purpose::STANDARD;

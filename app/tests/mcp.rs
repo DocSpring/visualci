@@ -381,6 +381,50 @@ async fn get_build_pages_long_lists_and_get_snapshot_finds_a_unique_name_without
 }
 
 #[laravel::test]
+async fn get_build_lists_fewer_than_asked_when_that_many_would_not_fit_an_agents_context(
+    app: Application,
+) -> laravel::Result<()> {
+    const TEST: &str = "get_build_lists_fewer_than_asked_when_that_many_would_not_fit_an_agents_context";
+    use app::domain::{build_settings::BuildSettings, snapshots};
+    let f = fixture().await?;
+    let t = &f.project_token;
+    let (err, created) = call(&app, TEST, t, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    assert!(!err, "{created}");
+    let project = app::models::Project::find_or_fail(f.project_id).await?;
+    let build = app::domain::builds::find_by_ref(project.id, "1").await?.expect("build 1");
+    let settings = BuildSettings::new(&project, &build).expect("the stored config validates");
+    for i in 0..200 {
+        let p = serde_json::from_value::<snapshots::SnapshotParams>(json!({
+            "name": format!("screenshots/checkout/{}/{i:03}", "a-long-story-name-".repeat(6)), "platform": "chrome",
+            "kind": "text", "fingerprint": "c".repeat(64), "sha256": "d".repeat(64), "size": 2,
+            "content_type": "text/plain",
+        }))
+        .unwrap();
+        snapshots::register(&build, &settings, "test", &p).await?.expect("registered");
+    }
+    // Not through `call`: these answers are too long to keep as golden files
+    let ask = |offset: usize| {
+        let args = json!({ "build": 1, "include_unchanged": true, "limit": 200, "offset": offset });
+        app.post("/mcp")
+            .header("authorization", format!("Bearer {t}"))
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": "get_build", "arguments": args } }))
+            .header("accept", "application/json, text/event-stream")
+    };
+    let answer = |r: laravel::testing::TestResponse| r.json()["result"]["structuredContent"].clone();
+    let got = answer(ask(0).await);
+    assert!(got.to_string().len() <= 40_000, "{} characters", got.to_string().len());
+    let shown = got["snapshots"].as_array().unwrap().len();
+    assert!((1..200).contains(&shown), "{shown}");
+    assert_eq!(got["listed"], format!("1 to {shown} of 200"));
+    assert_eq!(got["next_offset"], shown);
+    assert!(got["listed_note"].as_str().unwrap().contains(&format!("offset: {shown}")), "{}", got["listed_note"]);
+    let next = answer(ask(shown).await);
+    assert_eq!(next["listed"].as_str().unwrap().split(' ').next(), Some((shown + 1).to_string().as_str()));
+    Ok(())
+}
+
+#[laravel::test]
 async fn takes_feedback_and_says_what_a_bad_report_is_missing(app: Application) -> laravel::Result<()> {
     const TEST: &str = "takes_feedback_and_says_what_a_bad_report_is_missing";
     let f = fixture().await?;

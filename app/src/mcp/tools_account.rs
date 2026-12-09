@@ -237,7 +237,7 @@ impl VisualCi {
         } else {
             Vec::new()
         };
-        Ok(structured(json!({
+        let mut answer = json!({
             "project": format!("{org}/{}", project.slug),
             "url": format!("{}/{org}/{}", app_url(), project.slug),
             "settings": domain::projects::Settings::shown_to(&project, member).await.map_err(internal)?,
@@ -247,7 +247,9 @@ impl VisualCi {
             // What's public: the gallery's manifest and each published screenshot's URL (visualci.yml's `gallery`).
             "gallery": domain::gallery::public_list(&app_url(), &org, &project).await.map_err(internal)?,
             "tokens": tokens,
-        })))
+        });
+        super::fit::gallery(&mut answer);
+        Ok(structured(answer))
     }
 
     #[tool(

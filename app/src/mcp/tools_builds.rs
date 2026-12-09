@@ -127,7 +127,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and the snapshots that need attention (changed, added, removed, failed), largest change first (`order: name` sorts by name), 30 at a time (`offset` and `limit`; longer lists also come grouped by state and name prefix in `groups`). Each has how many pages changed. Unchanged snapshots are only counted unless `include_unchanged` is set. `legend` says what each flag in the answer means (`flaky`, `same_as_build`, `matches` and the rest): read it before approving. A build that failed as a whole has `error` and `error_code`.",
+        description = "A build's status and the snapshots that need attention (changed, added, removed, failed), largest change first (`order: name` sorts by name), 30 at a time (`offset` and `limit`; long lists are also grouped in `groups`; fewer come when that many wouldn't fit your context: `listed_note`). Each says how many pages changed. Unchanged snapshots are only counted unless `include_unchanged` is set. `legend` explains each flag (`flaky`, `matches` and the rest): read it before approving. A build that failed as a whole has `error` and `error_code`.",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -167,11 +167,9 @@ impl VisualCi {
         let limit = args.limit.unwrap_or(30).clamp(1, 200) as usize;
         let paged = total > limit || offset > 0;
         let mut groups: std::collections::BTreeMap<(String, String), usize> = std::collections::BTreeMap::new();
-        if paged {
-            for s in &listed {
-                let prefix = s.name.rfind('/').map_or_else(String::new, |i| s.name[..=i].to_string());
-                *groups.entry((s.state.clone(), prefix)).or_default() += 1;
-            }
+        for s in &listed {
+            let prefix = s.name.rfind('/').map_or_else(String::new, |i| s.name[..=i].to_string());
+            *groups.entry((s.state.clone(), prefix)).or_default() += 1;
         }
         let hints = domain::flaky::hints(&build).await.map_err(internal)?;
         let render_ids: Vec<i64> = listed.iter().skip(offset).take(limit).filter_map(|s| s.render_id).collect();
@@ -294,17 +292,13 @@ impl VisualCi {
                 })
                 .collect::<Vec<_>>()
         );
-        if paged {
-            out["groups"] = json!(
-                groups
-                    .into_iter()
-                    .map(|((state, prefix), count)| json!({ "state": state, "prefix": prefix, "count": count }))
-                    .collect::<Vec<_>>()
-            );
-            out["listed"] = json!(format!("{} to {} of {total}", (offset + 1).min(total), (offset + limit).min(total)));
-            out["next_offset"] = json!((offset + limit < total).then_some(offset + limit));
-        }
-        out["snapshots"] = json!(items);
+        let groups = json!(
+            groups
+                .into_iter()
+                .map(|((state, prefix), count)| json!({ "state": state, "prefix": prefix, "count": count }))
+                .collect::<Vec<_>>()
+        );
+        out["snapshots"] = json!([]);
         if let Some(i) = &inherited {
             // "3 changes are already on main and unreviewed (build #77)": they're main's, not this pull request's.
             out["inherited"] = i.json();
@@ -315,6 +309,27 @@ impl VisualCi {
             out["open_comment_threads"] = json!(threads);
         }
         super::legend::add(&mut out);
+        // A page that wouldn't fit an agent's context (fit) stops early, and says where the next one starts
+        // (with room for the paging fields, which say where it stopped)
+        out["groups"] = groups;
+        let shown = super::fit::fitting(&items, super::fit::room(&out).saturating_sub(400)).min(items.len());
+        let fits = shown == items.len();
+        items.truncate(shown);
+        if !paged && fits {
+            out.as_object_mut().map(|o| o.remove("groups"));
+        } else {
+            let end = offset + shown;
+            out["listed"] = json!(format!("{} to {} of {total}", (offset + 1).min(total), end.min(total)));
+            out["next_offset"] = json!((end < total).then_some(end));
+            if !fits {
+                out["listed_note"] = json!(format!(
+                    "So this answer fits your context, it lists {shown} of the {} asked for: call get_build again with \
+                     offset: {end} for the next ones.",
+                    limit.min(total.saturating_sub(offset))
+                ));
+            }
+        }
+        out["snapshots"] = json!(items);
         Ok(structured(out))
     }
 
