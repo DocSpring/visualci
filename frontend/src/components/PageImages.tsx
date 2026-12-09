@@ -103,7 +103,6 @@ export function PageImages({
   onExpired,
   name,
   kind,
-  pdfChanged = false,
 }: {
   page: PageRow
   mode: Mode
@@ -111,7 +110,6 @@ export function PageImages({
   onExpired: () => void
   name: string
   kind: string
-  pdfChanged?: boolean
 }) {
   const old = useContext(OldSide)
   const { zoom } = useContext(ZoomContext)
@@ -167,8 +165,9 @@ export function PageImages({
     </div>
   )
 
-  // A page whose PDF changed but draws the same pixels: its pill says so ("text changed", "same pixels")
-  if (p.op === 'unchanged') return one(headSize, <Frame label={pdfChanged ? '' : 'No changes'}>{head()}</Frame>)
+  // The image as it is: the snapshot's and the page's pills already say nothing changed (or, for a PDF that changed
+  // but draws the same pixels, what did)
+  if (p.op === 'unchanged') return one(headSize, <Frame label="">{head()}</Frame>)
 
   // One version: the baseline as it was for this build, or this build's. An added page has no baseline and a removed
   // one no new version, so they show the side they have.

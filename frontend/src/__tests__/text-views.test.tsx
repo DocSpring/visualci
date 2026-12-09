@@ -14,10 +14,13 @@ const view = (d: SnapshotData) =>
   render(<TextSnapshot data={d} hunks={[]} trailing={0} full={false} loadingFull={false} onToggleFull={() => {}} active={0} hunkRef={() => {}} />)
 
 describe('text snapshot views', () => {
-  it('shows an unchanged snapshot as it is, with a No changes badge', () => {
+  it('shows an unchanged snapshot as it is, with no diff chrome', () => {
     const json = '{\n  "total": 65\n}'
-    const { container, getByText } = view(data('unchanged', [], json, json))
-    expect(getByText('No changes')).toBeTruthy()
+    const { container, queryByText, queryByRole } = view(data('unchanged', [], json, json))
+    // The snapshot's pill above says it's unchanged; there's one version, so no views to pick
+    expect(queryByText('No changes')).toBeNull()
+    expect(queryByRole('radiogroup')).toBeNull()
+    expect(container.querySelector('.tdiff-banner')).toBeNull()
     expect(container.textContent).toContain('"total": 65')
     expect(container.textContent).not.toContain('No differences')
   })

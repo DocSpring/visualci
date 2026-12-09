@@ -84,7 +84,6 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
             {removed > 0 && <span className="td-del">−{removed}</span>}
           </span>
         )}
-        {noChanges && <Pill tone="neutral">No changes</Pill>}
         {views.length > 1 && (
           <span className="seg seg-sm text-snap-views" role="radiogroup" aria-label="View">
             {views.map((v) => (
@@ -121,7 +120,7 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
                 ? 'Baseline: removed in this build'
                 : 'Baseline at that time'
               : noChanges
-                ? 'This build, the same as the baseline (compared after normalizing and the ignore rules)'
+                ? undefined
                 : 'This build'
           }
         />
@@ -227,15 +226,16 @@ function JsonChanges({ changes, truncated }: { changes: PathChange[]; truncated:
 }
 
 /** One whole version of a text snapshot, normalized as it was compared, with line numbers. */
-function WholeText({ text, label }: { text: string; label: string }) {
+/** One version's whole text; `label` names the version, and an unchanged snapshot's (one version) needs none. */
+function WholeText({ text, label }: { text: string; label?: string }) {
   const lines = text.split('\n')
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop()
   return (
     <div className="tdiff tdiff-whole">
-      <p className="tdiff-banner muted">{label}</p>
+      {label && <p className="tdiff-banner muted">{label}</p>}
       {lines.map((l, i) => (
+        // One version, so one line number (a diff's two columns would leave one empty)
         <div key={i} className="td-line" data-tag="ctx">
-          <span className="td-num" aria-hidden />
           <span className="td-num" aria-hidden>
             {i + 1}
           </span>

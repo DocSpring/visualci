@@ -8,3 +8,11 @@ export type SnapshotMode = (typeof SNAPSHOT_MODES)[number]
  * has nothing to view, so its page keeps only what reviews it.
  */
 export const showsViewer = (isText: boolean, pageCount: number) => !isText && pageCount > 0
+
+/**
+ * Whether the views of a change (side by side, diff, slider, each version) and the highlight mean anything: only when a
+ * page differs from what it's compared with. Every page unchanged is one image each, with nothing to mark (Nathan,
+ * 9 Dec 2026: "hide the whole toggle for the 5 options since it's meaningless on an unchanged image. and hide
+ * highlight"). The ops are the ones shown, so comparing with the previous build brings them back when it differs.
+ */
+export const showsComparison = (shownOps: readonly string[]) => shownOps.some((op) => op !== 'unchanged')

@@ -4,7 +4,9 @@ import { Kbd } from './ui'
 
 /** The snapshot page's keyboard shortcuts (`?`), for a text snapshot or an image one, with the review keys when the
  * person can review. */
-export function ShortcutHelp({ onClose, canReview, isText }: { onClose: () => void; canReview: boolean; isText: boolean }) {
+/** `comparing`: whether the views of a change and the highlight are shown (not for a snapshot whose pages are all
+ *  unchanged), so their keys are listed only when they do something. */
+export function ShortcutHelp({ onClose, canReview, isText, comparing }: { onClose: () => void; canReview: boolean; isText: boolean; comparing: boolean }) {
   const rows: { keys: ReactNode; label: string }[] = isText
     ? [
         { keys: <><Kbd>j</Kbd> <Kbd>k</Kbd></>, label: 'Next and previous change' },
@@ -12,8 +14,12 @@ export function ShortcutHelp({ onClose, canReview, isText }: { onClose: () => vo
       ]
     : [
         { keys: <><Kbd>j</Kbd> <Kbd>k</Kbd></>, label: 'Next and previous page' },
-        { keys: <><Kbd>1</Kbd> to <Kbd>5</Kbd></>, label: 'Side by side, diff, slider, baseline, this build' },
-        { keys: <Kbd>h</Kbd>, label: 'Turn the highlight of changed regions off or on' },
+        ...(comparing
+          ? [
+              { keys: <><Kbd>1</Kbd> to <Kbd>5</Kbd></>, label: 'Side by side, diff, slider, baseline, this build' },
+              { keys: <Kbd>h</Kbd>, label: 'Turn the highlight of changed regions off or on' },
+            ]
+          : []),
         { keys: <Kbd>z</Kbd>, label: 'Zoom: fit, 100%, 200% (or click an image)' },
         { keys: <><Kbd>[</Kbd> <Kbd>]</Kbd></>, label: 'Previous and next snapshot' },
       ]
