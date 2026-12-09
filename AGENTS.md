@@ -239,7 +239,7 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   automerges: merge a Renovate PR like any other (CI, the VisualCI review, the merge queue). The app's base
   images update through their `FROM` digests (a rolling tag's new digest has no release date, so it skips the 7-day
   wait). The renderer's are bumped by hand with `DEBIAN_SNAPSHOT` (above), and so is the Rust toolchain:
-  rust-toolchain.toml, the rust `FROM`s, the rust line in .github/mirror.txt and ci.yml's rust container, which
+  rust-toolchain.toml, the rust `FROM`s, the rust line in .github/mirror.txt and the workflows' rust container images, which
   `scripts/ci/base_images.sh` checks agree. The workflows' other images are bumped by hand in .github/mirror.txt. Rust
   dependency updates wait for a tick on the dependency dashboard, because any change to the root Cargo.toml or
   Cargo.lock rebuilds the renderer.

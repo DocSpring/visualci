@@ -11,7 +11,7 @@
 #
 # Fails when a FROM line names an image without a digest (stage names and `scratch` aside), and when the Rust toolchain
 # disagrees: the rust FROMs, the rust line in .github/mirror.txt (the workflows' container) and rust-toolchain.toml's
-# channel must name the same version, and mirror.txt's digest and every workflow's rust container must be the FROMs'
+# channel must name the same version, and mirror.txt's digest and every workflow's rust image must be the FROMs'
 # linux/amd64 image. Log in to ghcr.io first.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -91,16 +91,17 @@ while read -r ref; do
       echo "::error::.github/mirror.txt's rust line ($listed) isn't the Dockerfiles' $name at $amd64 (linux/amd64): bump both" >&2
       exit 1
     fi
-    # Every rust container in the workflows, not just the first: a second job's stale image would pass unseen, and
-    # the jobs' order in the file isn't fixed.
-    containers=$(sed -n "s|^ *image: \($mirror/rust:[^ ]*\)\$|\1|p" "$root"/.github/workflows/*.yml | sort -u)
+    # Every reference to the mirror's rust image in the workflows, in whatever form it's written (an `image:` line,
+    # quoted, with a comment, a matrix list, the `container:` shorthand): a stale one anywhere fails. A reference
+    # starts with the version, so the images job's grep for the prefix in its own text doesn't count.
+    containers=$(cat "$root"/.github/workflows/*.yml | tr -d '\r' | grep -o "$mirror/rust:[0-9][^ \"'#]*" | sort -u || true)
     if [ -z "$containers" ]; then
-      echo "::error::no workflow has a $mirror/rust container: the toolchain check has nothing to compare" >&2
+      echo "::error::no workflow names a $mirror/rust image: the toolchain check has nothing to compare" >&2
       exit 1
     fi
     while read -r container; do
       if [ "$container" != "$mirror/$name@$amd64" ]; then
-        echo "::error::a workflow's rust container ($container) isn't $mirror/$name@$amd64: bump it with the toolchain" >&2
+        echo "::error::a workflow's rust image ($container) isn't $mirror/$name@$amd64: bump it with the toolchain" >&2
         exit 1
       fi
     done <<<"$containers"
