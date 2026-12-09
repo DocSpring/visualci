@@ -34,7 +34,7 @@ Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, a
 | --- | --- |
 | `--build <id>` | Default `$VISUALCI_BUILD_ID`. |
 | `--from <framework>` | Read test frameworks' snapshot files and send one snapshot per test: `jest`, `vitest`, `insta`, `syrupy`, `rspec` (rspec-snapshot), or `auto` to detect each file's. Directories are searched for `.snap` and `.ambr` files. |
-| `--prefix <text>` | Added before every snapshot name. |
+| `--prefix <folder>` | The folder every snapshot name goes in: `--prefix screenshots` names `home.png` `screenshots/home`. A prefix that ends in `/`, `-`, `_` or `.` is kept as written (`--prefix v2-` names it `v2-home`). |
 | `--platform <tag>` | A platform tag, part of the baseline's key, such as `ios-26.1/iphone-16`. |
 | `--threshold <0..1>` | 0 is exact; above 0, the colour difference below which two pixels count as the same. |
 | `--engine pdfbox\|mutool` | The renderer for these PDFs. Default: the project's. |
