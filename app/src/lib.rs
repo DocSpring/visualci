@@ -57,8 +57,12 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<models::Users>();
         })
-        // Every VisualCI setting, from the environment (config.rs)
-        .with_config(config::install)
+        // Every VisualCI setting, from the environment (config.rs). Expired sessions are swept daily
+        // (auth::device::sweep_sessions), never on a request's way out: the session lottery is off (sc-11292).
+        .with_config(|config, env| {
+            config::install(config, env);
+            config.session.lottery = laravel::lottery::Lottery::odds(0, 100);
+        })
         .with_services(|app| {
             // Started in a boot hook, after Laravel loads .env; the container keeps the guard, which flushes on exit
             app.singleton(|_| async { Ok(sentry::init(sentry_options())) });

@@ -127,3 +127,21 @@ async fn ended(app: &Application, ada: &User, user_code: &str, state: &str) {
         .assert_status(409)
         .assert_json_path("error", state);
 }
+
+/// Sessions idle longer than their lifetime are swept by the daily job, never by a request (sc-11292): the session
+/// lottery, which ran that delete on about 2% of requests, is off.
+#[laravel::test]
+async fn idle_sessions_are_swept_daily_not_on_requests(app: Application) -> laravel::Result<()> {
+    assert_eq!(app.config().session.lottery, laravel::lottery::Lottery::odds(0, 100));
+    let lifetime = laravel::time::SignedDuration::try_from(*app.config().session.lifetime).unwrap();
+    let now = laravel::now().timestamp();
+    let idle = now.checked_sub(lifetime + laravel::time::SignedDuration::from_secs(60)).unwrap();
+    let active = now.checked_sub(laravel::time::SignedDuration::from_secs(60)).unwrap();
+    for (id, at) in [("idle", idle), ("active", active)] {
+        db::query!("INSERT INTO sessions (id, payload, last_activity) VALUES ({id}, '', {at})").insert().await?;
+    }
+    assert_eq!(app::auth::device::sweep_sessions().await?, 1);
+    let left: Option<String> = db::query!("SELECT string_agg(id, ',' ORDER BY id) FROM sessions").scalar().await?;
+    assert_eq!(left.as_deref(), Some("active"));
+    Ok(())
+}

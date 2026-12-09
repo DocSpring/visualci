@@ -123,6 +123,9 @@ fn queries(timing: &str) -> u32 {
 
 #[laravel::test]
 async fn me_reads_the_same_whatever_the_number_of_organizations(app: Application) -> laravel::Result<()> {
+    // The session lottery is off (app::configure), and stays off here even if it comes back: a winning draw deletes
+    // expired sessions as the session saves, one more query on a random request.
+    laravel::lottery::Lottery::always_lose();
     let ada = person("Ada", "ada@example.com").await?;
     org_with(&ada, "acme", "admin").await?;
     let count = |r: &laravel::testing::TestResponse| queries(r.header("server-timing").unwrap_or_default());
