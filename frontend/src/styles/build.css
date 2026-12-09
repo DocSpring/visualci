@@ -23,6 +23,18 @@
   gap: var(--space-2);
 }
 
+/* With a review note open the approve button reads "Resolve and approve": on a phone its (?) would wrap onto a row of
+   its own, and the note card's own (?) says what holds the approval. */
+@media (max-width: 480px) {
+  .page-head > .build-actions.noted {
+    flex-wrap: nowrap;
+  }
+
+  .page-head > .build-actions.noted > .help {
+    display: none;
+  }
+}
+
 /* The review's optional note (sc-8799): opened by "Add note", a full-width row of its own at the end of the header (the
    build page's head, the snapshot page's review bar), right-aligned, so nothing above it moves. */
 /* `.page-head > .review-why`: `.page-head > div` (a grid) would otherwise win. */

@@ -111,7 +111,7 @@ export function BuildPage() {
           <BuildResult build={build} />
         </div>
         {canReviewBuild && (
-          <div className="build-actions">
+          <div className={noted ? 'build-actions noted' : 'build-actions'}>
             <ReviewNoteButton note={note} />
             <Button
               variant="danger"
