@@ -75,6 +75,39 @@ async fn approving_main_settles_pull_request_builds_that_only_inherited_its_chan
     Ok(())
 }
 
+/// An older build of a branch approved after a newer one of the same branch was made: the newer build, whose only
+/// change is that same new version, is approved with it (docspring/fleetlayer main #2863 after #2848, 9 Dec 2026). A
+/// newer build with a change of its own still waits.
+#[laravel::test]
+async fn approving_an_older_build_settles_the_same_branchs_newer_build_with_its_change(
+    app: Application,
+) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    let m3 = w.build(&app, "m3", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!((m2.review_state.as_str(), m3.review_state.as_str()), ("pending", "pending"));
+
+    let m2 = w.approve(m2).await;
+    assert_eq!(inherited::settle_on_approval(&m2).await?, vec![m3.id]);
+    let m3 = app::models::Build::find_or_fail(m3.id).await?;
+    assert_eq!(m3.review_state, "approved");
+    let m4 = w.build(&app, "m4", "main", &["m3", "m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!(m4.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&m4).await?);
+
+    // A newer build with its own change too waits for it.
+    let m5 =
+        w.build(&app, "m5", "main", &["m4", "m3", "m2", "m1", "m0"], &[("web/home", BLUE), ("web/about", RED)]).await;
+    let m6 = w
+        .build(&app, "m6", "main", &["m5", "m4", "m3", "m2", "m1", "m0"], &[("web/home", BLUE), ("web/about", GREEN)])
+        .await;
+    let m5 = w.approve(m5).await;
+    assert!(inherited::settle_on_approval(&m5).await?.is_empty(), "m6 changed the about page too");
+    let m6 = app::models::Build::find_or_fail(m6.id).await?;
+    assert_eq!(m6.review_state, "pending");
+    Ok(())
+}
+
 /// A pull request build settled by main's approval holds `inherited` approvals of main's own change. When the pull
 /// request merges after main changed that snapshot again, they aren't copied back: main's next build keeps main's newer
 /// version.
