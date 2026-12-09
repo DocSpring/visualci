@@ -6,7 +6,7 @@ use app::testing::fixtures;
 use laravel::db;
 use laravel::testing::prelude::*;
 
-use crate::renderer::{claim, project_token, waiting_build_of};
+use crate::renderer::{claim, metrics, project_token, waiting_build_of};
 
 /// A build of a project, waiting on its renders (`processing`), as a claim finds builds to take turns.
 async fn build(project_id: i64) -> laravel::Result<i64> {
@@ -177,5 +177,24 @@ async fn a_claim_that_cant_record_its_turn_takes_nothing(_app: Application) -> l
     db::query!("DROP TRIGGER refuse_turn ON render_turns").unprepared().await?;
     let (render, _) = app::domain::renders::claim("1", false).await?.expect("claimed now");
     assert_eq!((render.id, render.attempts), (id, 1));
+    Ok(())
+}
+
+/// Each claim is timed and its organization counted, on the renderers' metrics: the alert on slow claims reads the
+/// histogram, and the counts by organization show them taking turns.
+#[laravel::test]
+async fn claims_are_timed_and_counted_by_organization(app: Application) -> laravel::Result<()> {
+    let a = fixtures::project(&fixtures::organization("a").await?, "docs").await?;
+    let b = fixtures::project(&fixtures::organization("b").await?, "docs").await?;
+    queue(a.id, build(a.id).await?, 2).await?;
+    queue(b.id, build(b.id).await?, 2).await?;
+    claims(&app, 2).await;
+    let text = metrics(&app).await;
+    for project in [&a, &b] {
+        let org = project.organization_id;
+        assert!(text.contains(&format!("visualci_render_claims_total{{organization=\"{org}\"}}")), "{text}");
+    }
+    assert!(text.contains("# TYPE visualci_render_claim_seconds histogram"), "{text}");
+    assert!(text.contains("visualci_render_claim_seconds_bucket{le=\"+Inf\"}"), "{text}");
     Ok(())
 }

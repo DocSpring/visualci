@@ -245,6 +245,12 @@ Fields with no alert, and why:
   holds as its head) after a renderer version bump are not the renderer: a PDF whose fingerprint was already drawn is
   never uploaded, and before 6 Dec 2026 its redraw used that missing file instead of the stored copy an earlier render
   used (`renders::stored_copy`). A build needing the render again redraws it from the stored copy.
+- Render claims: `visualci_render_claim_seconds` (a histogram of how long each claim took, handed out or not) and
+  `visualci_render_claims_total{organization}` (renders handed out, by organization id) are per-process too: aggregate
+  with `sum`. talira infra's VisualCIRenderClaimsSlow alerts when
+  `histogram_quantile(0.95, sum by (le) (rate(visualci_render_claim_seconds_bucket[10m]))) > 1` for 10 minutes: claims
+  take about 4 ms and run one at a time (`renders::claim`), so a slow one holds up every renderer. When two
+  organizations queue at once, `increase(visualci_render_claims_total[10m])` shows them taking turns.
 - What's deployed: `curl -s https://api.visualci.com/status` gives the app's `commit`,
   and `curl -s https://visualci.com/version.txt` the static site's.
 - Renderer liveness restarts a renderer that stopped polling.
