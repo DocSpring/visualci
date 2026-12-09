@@ -1,0 +1,1 @@
+The coding-agent setup (`install.md`) now tells the person to run `/reload-plugins` before `/mcp` in Claude Code: after installing the plugin, its server isn't listed until then. The tools then work in the same session, with no restart.

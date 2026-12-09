@@ -23,7 +23,8 @@ If you don't have VisualCI's tools (`whoami`, `get_build`), add its MCP server, 
 (Streamable HTTP, OAuth). In Claude Code: `claude plugin marketplace add DocSpring/visualci` and
 `claude plugin install visualci@visualci` (the MCP server and the skills). If you now have its `authenticate` tool,
 call it and ask the person to approve the sign-in in their browser: the tools work in this session. Otherwise ask the
-person to run `/mcp` and sign in. Other clients: add the URL as a custom MCP server. When a newly added server's tools
+person to run `/reload-plugins`, then `/mcp`, pick visualci and sign in: the tools then work in this session, with no
+restart. Other clients: add the URL as a custom MCP server. When a newly added server's tools
 don't appear until a new session, ask the person to start one and paste the same prompt there, and stop here. That
 session carries on from step 3.
 
