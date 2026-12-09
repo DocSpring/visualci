@@ -29,6 +29,10 @@ pub(super) fn on_paper(pages: Vec<PdfPage>, size: [u32; 2]) -> Vec<PdfPage> {
     pages.into_iter().map(|p| PdfPage { size, ..p }).collect()
 }
 
+/// The web app's first two commits on main.
+pub(super) const WEB_C1: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+pub(super) const WEB_C2: &str = "b2c3d4e5f60718293a4b5c6d7e8f901234567890";
+
 /// The web app's snapshots on main before anything changed.
 pub(super) fn web_items() -> Vec<Item> {
     vec![

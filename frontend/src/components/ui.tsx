@@ -156,10 +156,14 @@ export function BuildResult({ build }: { build: BuildSummary }) {
       </span>
     )
   }
+  // Held for a review with no change of its own (an earlier build's unreviewed changes it can't see, or a merge it
+  // took without waiting): only the review pill says so.
+  const { changed, added, removed, config } = build.stats
+  const held = changed + added + removed + config === 0
   return (
     <span className="result">
       {build.conclusion === 'unchanged' && <Pill>no changes</Pill>}
-      {build.conclusion === 'changes' && <Pill tone="changed">changes</Pill>}
+      {build.conclusion === 'changes' && !held && <Pill tone="changed">changes</Pill>}
       {build.conclusion === 'failed' && <Pill tone="removed">failures</Pill>}
       {build.review_state !== 'none' && <ReviewPill review={build.review_state} />}
     </span>

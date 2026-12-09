@@ -58,6 +58,14 @@ async fn seeded() -> laravel::Result<()> {
     let builds = Build::query().order_by(Build::id.asc()).get().await?;
     assert!(builds.len() >= 7, "{} builds", builds.len());
     assert!(builds.iter().all(|b| b.state == "completed"), "every build concluded");
+    // A suite skipped after a rebase (app/build/left-out): the branch's build before it has an unreviewed change, so
+    // this one waits for a review and says why.
+    let mut rebased = builds.iter().filter(|b| b.branch == "pricing-copy");
+    let (before, after) = (rebased.next().expect("pricing-copy's first build"), rebased.next().expect("its second"));
+    assert_eq!(before.review_state, "pending", "the build before the rebase has a change to review");
+    assert_eq!((after.review_state.as_str(), after.conclusion.as_deref()), ("pending", Some("changes")));
+    let held = app::domain::reruns::Held::LeftOut { number: before.number, changes: Some(1) };
+    assert!(after.warnings.to_string().contains(&held.warning()), "{}", after.warnings);
     // The marketing site's pull request #12: its landing page changed where it shows the dashboard (waiting on it), and its new
     // pricing page is added; both draw their sources (app/snapshot/derived-changed, -added).
     let derived: Option<String> = db::query!(

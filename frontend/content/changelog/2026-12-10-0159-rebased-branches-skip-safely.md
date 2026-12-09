@@ -1,0 +1,1 @@
+A suite CI skips after a rebase no longer shows changes from the branch's builds before it. When one of those builds still has a change nobody approved, the skipped build waits for a review and says which build, so a rebase can't let it pass. CLI 0.2.59 tells VisualCI when the checkout is a shallow clone, whose history stops short.

@@ -425,7 +425,8 @@ async fn partly_skipped(app: Application) -> laravel::Result<()> {
     w.jest(&app, "g1", "revert", Some("main"), &["m1", "m0"], &[("A", "a2"), ("B", "b")]).await;
     w.jest(&app, "g2", "revert", Some("main"), &["g1", "m1", "m0"], &[("A", "a")]).await;
     baselines::record_merge(w.project.id, "revert", "main", "s2", Some("g2")).await?;
-    let reverted = w.skipped_suite(&app, "jest", "s2", "main", &["m1", "m0"]).await;
+    // s1, main's previous merge, is s2's first parent.
+    let reverted = w.skipped_suite(&app, "jest", "s2", "main", &["s1", "m1", "m0"]).await;
     assert_eq!(reverted.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&reverted).await?);
     Ok(())
 }

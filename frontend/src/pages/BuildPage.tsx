@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Link, getRouteApi } from '@tanstack/react-router'
 import {
   ArrowBendDownRightIcon,
@@ -21,11 +21,26 @@ import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/
 import { n, plural, shortSha } from '../lib/format'
 import { KeptGroup, ThumbGrid, keptGroups } from '../components/Thumbs'
 import { Hint, Tooltip } from '../components/Tooltip'
-import { GroupsNotice } from '../components/GroupsNotice'
 import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
 import { baselineBuild, environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
 import { BranchName } from '../components/BranchName'
+
+// Notices only some builds show (a build's warnings, with their links and (?), and its unchanged groups) are kept out
+// of every page's script (js-budget). Their module starts loading with this one, long before a build's data arrives,
+// so they draw with the page rather than pushing it down after.
+type Notices = typeof import('../components/BuildWarning')
+let notices: Notices | undefined
+const loadingNotices = import('../components/BuildWarning').then((m) => (notices = m))
+
+/** What `show` draws from the notices' module: at once once it has loaded, else when it has. */
+function Later({ show }: { show: (m: Notices) => ReactNode }) {
+  const [m, setM] = useState(notices)
+  useEffect(() => {
+    if (!m) loadingNotices.then(setM)
+  }, [m])
+  return m ? show(m) : null
+}
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -128,7 +143,9 @@ export function BuildPage() {
         </p>
       )}
       {build.follows && <FollowsNotice org={org} project={project} build={build} follows={build.follows} />}
-      {build.warnings?.map((w) => <p className="notice" key={w}>{w}</p>)}
+      {build.warnings?.length ? (
+        <Later show={(m) => <m.BuildWarnings org={org} project={project} warnings={build.warnings} />} />
+      ) : null}
       {build.inherited && (
         <p className="notice">
           <strong>Not this pull request&rsquo;s:</strong> {build.inherited.note}.{' '}
@@ -137,7 +154,9 @@ export function BuildPage() {
           </Link>
         </p>
       )}
-      {build.groups && build.groups.unchanged_groups > 0 && <GroupsNotice org={org} project={project} groups={build.groups} />}
+      {build.groups && build.groups.unchanged_groups > 0 && (
+        <Later show={(m) => build.groups && <m.GroupsNotice org={org} project={project} groups={build.groups} />} />
+      )}
       {build.notes && <p className="build-summary">{build.notes}</p>}
 
       <nav className="stat-strip" aria-label="Snapshots by state">

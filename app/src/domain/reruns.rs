@@ -51,7 +51,11 @@ use super::processing;
 use super::snapshots::is_config_item;
 use crate::models::{Build, Snapshot};
 
+mod held;
+mod previous;
+pub use held::Held;
 mod warnings;
+use previous::{branch_previous, previous_on_branch};
 pub use warnings::{behind_warning, covered_warning, follow_kind, followed_in, twin_warning};
 
 /// The warning on a subset build that carries the branch's previous build's unapproved changes for the snapshots it
@@ -188,49 +192,6 @@ fn run_ended_pattern() -> String {
     format!("{start} %")
 }
 
-/// The branch's newest earlier CI build of the build's project, suite and environment that was finalized (processing,
-/// completed or failed), whatever its commit; the build it follows, when it follows one.
-async fn previous_on_branch(build: &Build, states: &[&str]) -> laravel::Result<Option<Build>> {
-    let (id, project_id, name, environment, branch) =
-        (build.id, build.project_id, build.name.as_str(), build.environment.as_str(), build.branch.as_str());
-    let states: Vec<String> = states.iter().map(ToString::to_string).collect();
-    let found: Option<Build> = db::query!(
-        "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
-           AND branch = {branch} AND mode = 'ci' AND id < {id} AND state IN ({...states}) \
-         ORDER BY id DESC LIMIT 1"
-    )
-    .select_one_as()
-    .await?;
-    match found {
-        Some(Build { covered_by_build_id: Some(root), .. }) => Build::find(root).await,
-        other => Ok(other),
-    }
-}
-
-/// The branch's previous build of the build's suite: its newest earlier CI build of the same project, suite,
-/// environment and branch, whatever its commit, that was finalized (processing, completed or failed) or, still
-/// receiving or failed before it was finalized, was sent snapshots (one sent nothing has nothing to review); the build
-/// it follows, when it follows one.
-async fn branch_previous(build: &Build) -> laravel::Result<Option<Build>> {
-    let (id, project_id, name, environment, branch) =
-        (build.id, build.project_id, build.name.as_str(), build.environment.as_str(), build.branch.as_str());
-    let found: Option<Build> = db::query!(
-        "SELECT b.* FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
-           AND b.environment = {environment} AND b.branch = {branch} AND b.mode = 'ci' AND b.id < {id} \
-           AND (b.state IN ('processing', 'completed') OR (b.state = 'failed' AND b.finalized_at IS NOT NULL) \
-             OR (b.state IN ('receiving', 'failed') \
-               AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND NOT s.carried_forward \
-                 AND s.state <> 'removed' AND s.platform <> 'visualci'))) \
-         ORDER BY b.id DESC LIMIT 1"
-    )
-    .select_one_as()
-    .await?;
-    match found {
-        Some(Build { covered_by_build_id: Some(root), .. }) => Build::find(root).await,
-        other => Ok(other),
-    }
-}
-
 /// The earlier build a CI build finished empty on purpose follows, when no build of its commit covers it: a subset
 /// build with `allow_empty` (or an `empty_reason`) that was sent no snapshots and matched no groups (a matched group's
 /// contents are its baseline's, so carrying the baseline is right). It follows the branch's newest earlier finalized
@@ -250,7 +211,7 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     if !matches!(super::groups::carry(build).await?, Carry::Nothing) || sent(build.id).await? > 0 {
         return Ok(None);
     }
-    let Some(earlier) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
+    let Some(earlier) = Box::pin(branch_previous(build, false)).await? else { return Ok(None) };
     let earlier = Box::pin(superseder(earlier)).await?;
     let unsettled = match earlier.state.as_str() {
         "completed" => {
@@ -348,7 +309,7 @@ async fn unfinished_previous(build: &Build) -> laravel::Result<Option<Build>> {
     if build.mode != "ci" || !build.subset {
         return Ok(None);
     }
-    let Some(previous) = branch_previous(build).await? else { return Ok(None) };
+    let Some(previous) = branch_previous(build, false).await? else { return Ok(None) };
     let unfinished = match previous.state.as_str() {
         "processing" | "receiving" => true,
         "failed" => previous.finalized_at.is_none(),
@@ -401,6 +362,8 @@ pub struct UnreviewedCarry {
     pub unfinished: Option<i32>,
     /// Its visualci.yml differs from the previous build's: `rows` are every snapshot of that build, unchanged ones too.
     pub config_changed: bool,
+    /// Why it waits for a review although it carries nothing ([`Held`]), if it does.
+    pub held: Option<Held>,
 }
 
 impl UnreviewedCarry {
@@ -434,22 +397,39 @@ pub async fn unreviewed_carry(
         return Ok(None);
     }
     let unfinished = unfinished_previous(build).await?.map(|p| p.number);
-    let none = |number, config_changed| {
-        Ok(unfinished.map(|_| UnreviewedCarry { number, rows: HashMap::new(), unfinished, config_changed }))
+    let previous = previous_on_branch(build, &["completed"], false).await?;
+    let held = held::of(build, previous.as_ref(), seen, carry).await?;
+    let (number, rows, config_changed) = match &previous {
+        Some(p) => {
+            let config_changed = comparing_config(build) != comparing_config(p);
+            (p.number, unreviewed_rows(p, seen, carry, config_changed).await?, config_changed)
+        }
+        None => (0, HashMap::new(), false),
     };
-    let Some(previous) = previous_on_branch(build, &["completed"]).await? else { return none(0, false) };
-    let config_changed = comparing_config(build) != comparing_config(&previous);
+    let carried = !rows.is_empty() || unfinished.is_some() || held.is_some();
+    Ok(carried.then_some(UnreviewedCarry { number, rows, unfinished, config_changed, held }))
+}
+
+/// The rows of the branch's previous build `previous` that a subset build carries ([`unreviewed_carry`]): its changes,
+/// additions and removals without an approval (every row not approved when the visualci.yml changed), less what the
+/// build sent or carries as a matched group. None from a build approved as it was, or superseded by an approval.
+async fn unreviewed_rows(
+    previous: &Build,
+    seen: &HashSet<(String, String)>,
+    carry: &Carry,
+    config_changed: bool,
+) -> laravel::Result<HashMap<(String, String), Snapshot>> {
     // Approved as it was (the default branch's first build, or nothing to review): its snapshots carry no review of
     // their own, and none of them is unreviewed.
     if previous.review_state == "auto_approved" && !config_changed {
-        return none(previous.number, false);
+        return Ok(HashMap::new());
     }
     // Superseded by an approval: a later review covered its changes, and the baseline stands.
     let settled = superseder(previous.clone()).await?;
     if settled.id != previous.id && matches!(settled.review_state.as_str(), "approved" | "auto_approved") {
-        return none(previous.number, config_changed);
+        return Ok(HashMap::new());
     }
-    let rows: HashMap<(String, String), Snapshot> = super::snapshots::of_build(previous.id)
+    Ok(super::snapshots::of_build(previous.id)
         .await?
         .into_iter()
         .filter(|s| matches!(s.state.as_str(), "changed" | "added" | "removed" | "unchanged") && !is_config_item(s))
@@ -458,9 +438,7 @@ pub async fn unreviewed_carry(
         .filter(|s| !carry.covers(&s.name))
         .map(|s| ((s.name.clone(), s.platform.clone()), s))
         .filter(|(key, _)| !seen.contains(key))
-        .collect();
-    let carried = !rows.is_empty() || unfinished.is_some();
-    Ok(carried.then_some(UnreviewedCarry { number: previous.number, rows, unfinished, config_changed }))
+        .collect())
 }
 
 /// The carried rows whose previous version was rejected stay rejected while they're still a change.
@@ -625,7 +603,7 @@ pub async fn adopt_on_branch(build: &Build) -> laravel::Result<Option<i64>> {
     if build.mode != "ci" || !build.subset || build.state != "processing" {
         return Ok(None);
     }
-    let Some(previous) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
+    let Some(previous) = Box::pin(branch_previous(build, false)).await? else { return Ok(None) };
     if build.covered_by_build_id.is_some_and(|id| id != previous.id) {
         return Ok(None);
     }

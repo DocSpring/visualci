@@ -37,6 +37,13 @@ export function pages() {
     if (!row) throw new Error(`no snapshot ${name} in ${project} build ${number}`)
     return `/${org}/${project}/builds/${number}/snapshots/${row.id}`
   }
+  /** The newest build of a branch, for a build the seed adds after the numbered ones. */
+  const buildOnBranch = (project, branch) => async (api) => {
+    const { builds } = await api(`/api/ui/orgs/acme/projects/${project}`)
+    const build = builds.find((b) => b.branch === branch)
+    if (!build) throw new Error(`no build of ${branch} in ${project}`)
+    return `/acme/${project}/builds/${build.number}`
+  }
   /** A snapshot in the newest build of a branch, for a build the seed adds after the numbered ones. */
   const onBranch = (project, branch, name) => async (api) => {
     const { builds } = await api(`/api/ui/orgs/acme/projects/${project}`)
@@ -78,6 +85,8 @@ export function pages() {
     ['app/build/composed', '/acme/web/builds/10', true, ALL],
     // A pull request's build of a branch that left main before #46 merged: #46's changes counted apart, already on main
     ['app/build/already-on-main', '/acme/web/builds/14', true, ALL],
+    // A suite CI skipped after a rebase: the branch's pending build isn't in its history, so it waits for a review
+    ['app/build/left-out', buildOnBranch('web', 'pricing-copy'), true, ALL],
     ['app/snapshot/image', snapshot('web', 3, 'dashboard/1440-light'), true, ALL],
     ['app/snapshot/pdf', snapshot('web', 3, 'receipt.pdf'), true, ALL],
     // The receipt's masked print time with its hint open (opened by keyboard, so the page has scrolled to it): the

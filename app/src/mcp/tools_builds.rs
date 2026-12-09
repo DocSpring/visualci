@@ -275,6 +275,15 @@ impl VisualCi {
             out["already_on_main"] = json!(line);
         }
         out["warnings"] = json!(domain::build_settings::warnings_of(&project, &build));
+        // The CLI found its checkout shallow: the history it sent stops at the clone's edge.
+        let id = build.id;
+        let shallow: Option<bool> = laravel::db::query!("SELECT history_shallow FROM builds WHERE id = {id}")
+            .scalar()
+            .await
+            .map_err(internal)?;
+        if shallow == Some(true) {
+            out["shallow_history"] = json!(true);
+        }
         out["ci_mode"] = json!(settings.ci_mode());
         out["diff_options"] = json!(
             options

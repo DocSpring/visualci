@@ -64,7 +64,8 @@ async fn config_only(app: Application) -> laravel::Result<()> {
     assert_eq!((&skipped["conclusion"], &skipped["review_state"]), (&json!("changes"), &json!("pending")), "{skipped}");
     // One short line says what happened; the invoice's page says the threshold hid its difference (the build page lists
     // it as hidden by visualci.yml).
-    let notice = UnreviewedCarry { number: 2, rows: Default::default(), unfinished: None, config_changed: true };
+    let notice =
+        UnreviewedCarry { number: 2, rows: Default::default(), unfinished: None, config_changed: true, held: None };
     assert!(warnings(&skipped).contains(&notice.warning()), "{skipped}");
     assert_eq!(page_states(3, "invoice.png").await?, ["within_threshold"]);
 
