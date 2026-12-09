@@ -9,7 +9,7 @@ import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
 import { ProjectSkeleton } from '../components/PageSkeletons'
-import { ProjectCiSetup, ProjectCiSnippet } from '../components/SetupChecklist'
+import { eager } from '../lib/eager'
 import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
@@ -22,6 +22,12 @@ import '../components/build-rows.css'
 import { ProjectWebhook } from '../components/ProjectWebhook'
 import { DiffOptionsFields } from '../components/DiffOptionsFields'
 import { describeDiffOptions, diffOptionsChange } from '../lib/diffOptions'
+
+// A project's CI setup (with the CI docs it quotes) shows only until its first build: out of every page's script,
+// its module loading from here on (lib/eager)
+const setup = import('../components/SetupChecklist')
+const ProjectCiSetup = eager(setup, (m) => m.ProjectCiSetup)
+const ProjectCiSnippet = eager(setup, (m) => m.ProjectCiSnippet)
 
 export type ProjectTab = 'settings' | 'tokens'
 

@@ -6,7 +6,7 @@ import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
 import { roleLabel } from '../components/roles'
 import { GitlabInstances } from '../components/GitlabInstances'
-import { SetupChecklist } from '../components/SetupChecklist'
+import { eager } from '../lib/eager'
 import { QueryState } from '../components/QueryState'
 import { OrgSkeleton } from '../components/PageSkeletons'
 import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
@@ -14,6 +14,10 @@ import { n } from '../lib/format'
 import { Tooltip } from '../components/Tooltip'
 import { BranchName } from '../components/BranchName'
 import '../components/build-rows.css'
+
+// The setup checklist (with the CI docs it quotes) shows only until an organization is set up: out of every page's
+// script, its module loading from here on (lib/eager)
+const SetupChecklist = eager(import('../components/SetupChecklist'), (m) => m.SetupChecklist)
 
 const route = getRouteApi('/_app/$org')
 
