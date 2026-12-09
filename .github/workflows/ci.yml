@@ -972,6 +972,8 @@ jobs:
       contents: read
       packages: write
     env:
+      # BuildKit, from the mirror (.github/mirror.txt): pulled with retries below, then run by setup-buildx.
+      BUILDKIT_IMAGE: ghcr.io/docspring/visualci/mirror/buildkit:buildx-stable-1@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12
       PUSH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
       S3_CACHE: type=s3,region=auto,bucket=${{ vars.KACHE_BUCKET }},endpoint_url=${{ vars.KACHE_ENDPOINT }},use_path_style=true,prefix=buildkit/,access_key_id=${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }},secret_access_key=${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
     outputs:
@@ -1006,9 +1008,13 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # setup-buildx pulls its BuildKit image once, with no retry, so one EOF from ghcr.io failed the job (run
+      # 48408055345, which dropped a pull request from the merge queue). Pull it here with retries: buildx still
+      # tries its own pull, but its docker-container driver runs the local copy when that fails.
+      - run: scripts/ci/pull.sh "$BUILDKIT_IMAGE"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
-          driver-opts: image=ghcr.io/docspring/visualci/mirror/buildkit:buildx-stable-1@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
       # The Dockerfiles' base images (FROM <image>:<tag>@<digest>) from their linux/amd64 copies in the mirror
       - id: base_images
         run: scripts/ci/base_images.sh
