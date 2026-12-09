@@ -54,6 +54,26 @@ test('a run with no failures sends only its screenshots', async () => {
   }
 })
 
+test('a run that stopped outside any journey fails as stopped; one with a journey failure names only that', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'journeys-'))
+  try {
+    const none = join(dir, 'none.jsonl')
+    assert.deepEqual(await manifest(dir, none, 1), [
+      {
+        name: 'journeys/stopped/failed',
+        error: 'The journeys stopped before they finished (exit 1): the job log says where',
+        kind: 'image',
+        platform: 'chrome-linux',
+      },
+    ])
+    const failuresFile = join(dir, 'failures.jsonl')
+    await attempt('breaks', async () => Promise.reject(new Error('no')), { url: () => 'about:blank', failuresFile })
+    assert.deepEqual((await manifest(dir, failuresFile, 1)).map((e) => e.name), ['journeys/breaks/failed'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('a dropped connection is tried once more; a wrong answer is not', async () => {
   let calls = 0
   const answer = await retryDropped('initialize', async () => {

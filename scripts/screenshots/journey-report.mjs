@@ -2,7 +2,8 @@
 // failed snapshot, the entry `visualci fail` sends. A failed journey then fails the build, with its error, instead of
 // adding a screenshot of wherever it stopped (a blank page, 9 Dec 2026, journeys build 4256) that could be approved
 // as a baseline. That last page goes to the job's artifact.
-//   node journey-report.mjs --screenshots <dir> --failures <file>   (prints the manifest, JSON Lines)
+//   node journey-report.mjs --screenshots <dir> --failures <file> --status <run.sh's exit status so far>
+//   (prints the manifest, JSON Lines)
 import { appendFile, readdir, readFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -43,8 +44,10 @@ export async function retryDropped(what, request) {
   }
 }
 
-/** The upload's manifest: each screenshot under `dir` as `journeys/<journey>/<step>`, then the failures. */
-export async function manifest(dir, failuresFile) {
+/** The upload's manifest: each screenshot under `dir` as `journeys/<journey>/<step>`, then the failures. A run that
+ *  failed (`status` not 0) with no journey's failure recorded stopped outside one (a crash between journeys, as on
+ *  #638's first try): that is `journeys/stopped/failed`, so the build fails with the CI job. */
+export async function manifest(dir, failuresFile, status = 0) {
   const shots = []
   for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.png')) continue
@@ -55,6 +58,10 @@ export async function manifest(dir, failuresFile) {
   shots.sort((a, b) => a.name.localeCompare(b.name))
   const text = await readFile(failuresFile, 'utf8').catch((e) => (e.code === 'ENOENT' ? '' : Promise.reject(e)))
   const failed = text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l))
+  if (status !== 0 && failed.length === 0) {
+    const error = `The journeys stopped before they finished (exit ${status}): the job log says where`
+    failed.push({ name: 'journeys/stopped/failed', error, kind: 'image', platform: PLATFORM })
+  }
   return [...shots, ...failed]
 }
 
@@ -64,6 +71,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (i === -1) throw new Error(`--${name} is needed`)
     return process.argv[i + 1]
   }
-  const entries = await manifest(arg('screenshots'), arg('failures'))
+  const entries = await manifest(arg('screenshots'), arg('failures'), Number(arg('status')))
   process.stdout.write(entries.map((e) => `${JSON.stringify(e)}\n`).join(''))
 }

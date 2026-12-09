@@ -202,5 +202,5 @@ echo "== server errors"
 grep -hE ' 5[0-9][0-9] |panicked' "$out/server.log" "$out/server-waitlist.log" | head -20 || true
 # What CI uploads: every screenshot, and each failed journey as a failed snapshot, which fails the build
 node "$root/scripts/screenshots/journey-report.mjs" --screenshots "$out/screenshots" --failures "$out/failures.jsonl" \
-  >"$out/manifest.jsonl" || status=1
+  --status "$status" >"$out/manifest.jsonl" || status=1
 exit $status
