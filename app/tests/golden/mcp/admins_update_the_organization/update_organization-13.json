@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "billing_email": "not an email",
+    "org": "<org:1>-hq"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "\"not an email\" isn't an email address",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

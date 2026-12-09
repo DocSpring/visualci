@@ -85,7 +85,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Change an organization's name or slug (admins, with a personal access token or an MCP client signed in as one; project tokens can't). Fields left out stay as they are. A new slug renames the organization: the old slug keeps working, so links to its pages and galleries redirect to the new one, and the API, MCP and project tokens accept project names with either. Returns the organization as get_organization does.",
+        description = "Change an organization's name, slug, billing email or the settings new projects start with (admins, with a personal access token or an MCP client signed in as one). Fields left out stay as they are. A new slug renames the organization: the old slug keeps working, and links to its pages and galleries redirect. The `project_*` settings apply to projects created from now on; existing ones keep their own (`update_project`). Returns the organization as get_organization does.",
         annotations(
             title = "Update organization",
             read_only_hint = false,
@@ -106,8 +106,7 @@ impl VisualCi {
         if let Err(e) = crate::auth::orgs::need_admin(Role::parse(&role).unwrap_or(Role::Read)) {
             return Ok(tool_error(refusal(e)?));
         }
-        let change = crate::auth::orgs::Change { name: args.name, slug: args.slug, ..Default::default() };
-        let org = match crate::auth::orgs::change(org.id, change).await {
+        let org = match crate::auth::orgs::change(org.id, args.change()).await {
             Ok(org) => org,
             Err(e) => return Ok(tool_error(refusal(e)?)),
         };

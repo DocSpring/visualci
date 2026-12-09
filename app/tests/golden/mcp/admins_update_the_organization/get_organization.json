@@ -5,12 +5,13 @@
   "result": {
     "content": [
       {
-        "text": "{\"billing_url\":\"https://app.visualci.test/<org:1>-hq/billing\",\"invitations\":[],\"members\":[{\"avatar_url\":null,\"email\":\"<uuid:1>@example.com\",\"id\":\"<uuid:2>\",\"identities\":[],\"login\":null,\"name\":\"owner\",\"role\":\"admin\",\"since\":\"<time:1>\",\"source\":\"created\",\"synced_at\":null},{\"avatar_url\":null,\"email\":\"<uuid:3>@example.com\",\"id\":\"<uuid:4>\",\"identities\":[],\"login\":null,\"name\":\"bob\",\"role\":\"member\",\"since\":\"<time:1>\",\"source\":\"created\",\"synced_at\":null}],\"name\":\"Renamed\",\"projects\":[{\"last_build\":null,\"name\":\"PDFs\",\"project\":\"<org:1>-hq/pdfs\"},{\"last_build\":null,\"name\":\"Screenshots\",\"project\":\"<org:1>-hq/shots\"}],\"role\":\"admin\",\"setup\":{\"github\":[],\"github_sync\":\"done\",\"install_url\":\"https://app.visualci.test/github/install\",\"installations\":[],\"next\":\"install_github_app\",\"shown\":true,\"steps\":[{\"done\":false,\"key\":\"install_github_app\"},{\"done\":true,\"key\":\"connect_agent\"},{\"done\":false,\"key\":\"add_to_ci\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>-hq\",\"usage\":{\"auto_reload_packs\":0,\"billing_problem\":null,\"credit_pack\":{\"credits\":500000,\"price_cents\":1500,\"reload_below\":100000},\"credits_this_month\":0,\"included_credits\":25000,\"open_source\":{\"pool\":1000000,\"projects\":0,\"used\":0},\"out_of_credits\":false,\"pack_credits\":0,\"plan\":{\"credit_packs\":false,\"id\":\"free\",\"included_credits\":25000,\"name\":\"Free\",\"price_cents\":0,\"unlimited\":false},\"rates\":{\"image_diff\":10,\"rendered_page\":20,\"snapshot_check\":1,\"text_diff\":5},\"reloads_paused\":false,\"reloads_this_month\":0,\"renews_at\":\"<time:2>\",\"unlimited\":false},\"usage_history\":[]}",
+        "text": "{\"billing_email\":null,\"billing_url\":\"https://app.visualci.test/<org:1>-hq/billing\",\"invitations\":[],\"members\":[{\"avatar_url\":null,\"email\":\"<uuid:1>@example.com\",\"id\":\"<uuid:2>\",\"identities\":[],\"login\":null,\"name\":\"owner\",\"role\":\"admin\",\"since\":\"<time:1>\",\"source\":\"created\",\"synced_at\":null},{\"avatar_url\":null,\"email\":\"<uuid:3>@example.com\",\"id\":\"<uuid:4>\",\"identities\":[],\"login\":null,\"name\":\"bob\",\"role\":\"member\",\"since\":\"<time:1>\",\"source\":\"created\",\"synced_at\":null}],\"name\":\"Renamed\",\"project_defaults\":{\"comment_when_unchanged\":false,\"default_diff_options\":false,\"threshold\":0.0},\"projects\":[{\"last_build\":null,\"name\":\"PDFs\",\"project\":\"<org:1>-hq/pdfs\"},{\"last_build\":null,\"name\":\"Screenshots\",\"project\":\"<org:1>-hq/shots\"}],\"role\":\"admin\",\"setup\":{\"github\":[],\"github_sync\":\"done\",\"install_url\":\"https://app.visualci.test/github/install\",\"installations\":[],\"next\":\"install_github_app\",\"shown\":true,\"steps\":[{\"done\":false,\"key\":\"install_github_app\"},{\"done\":true,\"key\":\"connect_agent\"},{\"done\":false,\"key\":\"add_to_ci\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>-hq\",\"usage\":{\"auto_reload_packs\":0,\"billing_problem\":null,\"credit_pack\":{\"credits\":500000,\"price_cents\":1500,\"reload_below\":100000},\"credits_this_month\":0,\"included_credits\":25000,\"open_source\":{\"pool\":1000000,\"projects\":0,\"used\":0},\"out_of_credits\":false,\"pack_credits\":0,\"plan\":{\"credit_packs\":false,\"id\":\"free\",\"included_credits\":25000,\"name\":\"Free\",\"price_cents\":0,\"unlimited\":false},\"rates\":{\"image_diff\":10,\"rendered_page\":20,\"snapshot_check\":1,\"text_diff\":5},\"reloads_paused\":false,\"reloads_this_month\":0,\"renews_at\":\"<time:2>\",\"unlimited\":false},\"usage_history\":[]}",
         "type": "text"
       }
     ],
     "isError": false,
     "structuredContent": {
+      "billing_email": null,
       "billing_url": "https://app.visualci.test/<org:1>-hq/billing",
       "invitations": [],
       "members": [
@@ -40,6 +41,11 @@
         }
       ],
       "name": "Renamed",
+      "project_defaults": {
+        "comment_when_unchanged": false,
+        "default_diff_options": false,
+        "threshold": 0.0
+      },
       "projects": [
         {
           "last_build": null,

@@ -306,7 +306,18 @@ async fn admins_rename_the_organization_over_the_api(app: Application) -> larave
     r.assert_status(409);
     assert_eq!(description(&r), "that slug is taken");
     patch("/api/v1/organizations/acme", &ada_t, json!({ "name": "" })).await.assert_status(422);
-    patch("/api/v1/organizations/acme", &ada_t, json!({ "project_threshold": 0.5 })).await.assert_status(422);
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "project_threshold": 1.5 })).await.assert_status(422);
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "billing_email": "nope" })).await.assert_status(422);
+
+    // What new projects start with, as the settings page sets it
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "project_default_diff_options": true }))
+        .await
+        .assert_ok()
+        .assert_json_path("project_defaults.default_diff_options", true);
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "project_threshold": 0.5 }))
+        .await
+        .assert_ok()
+        .assert_json_path("project_defaults.threshold", 0.5);
 
     // A name alone
     patch("/api/v1/organizations/acme", &ada_t, json!({ "name": " Acme Ltd " }))

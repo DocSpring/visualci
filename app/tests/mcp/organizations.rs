@@ -289,6 +289,42 @@ async fn admins_update_the_organization(app: Application) -> laravel::Result<()>
     let (err, r) = call(&app, TEST, t, "get_project", json!({ "project": format!("{}/pdfs", f.org) })).await;
     assert!(!err, "{r}");
     assert_eq!(r["project"], json!(format!("{new}/pdfs")));
+    Box::pin(settings(&app, t, &new, &bob_token)).await
+}
+
+/// `update_organization`'s project settings and billing email: what the settings page edits.
+async fn settings(app: &Application, t: &str, org: &str, member: &str) -> laravel::Result<()> {
+    const TEST: &str = "admins_update_the_organization";
+    let update = |mut args: Value| {
+        args["org"] = json!(org);
+        call(app, TEST, t, "update_organization", args)
+    };
+    // New projects start with the defaults for each snapshot's kind, then with one threshold again
+    let (err, r) = update(json!({ "project_default_diff_options": true })).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["project_defaults"]["threshold"], Value::Null);
+    assert_eq!(r["project_defaults"]["default_diff_options"], json!(true));
+    let (err, r) = update(json!({ "project_threshold": 0.02, "project_comment_when_unchanged": true })).await;
+    assert!(!err, "{r}");
+    assert_eq!(
+        r["project_defaults"],
+        json!({ "threshold": 0.02, "default_diff_options": false, "comment_when_unchanged": true })
+    );
+    let (err, r) = update(json!({ "project_threshold": 1.5 })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!("threshold must be between 0 and 1"));
+    // The billing email: lowercased, refused when it isn't one, and cleared with an empty string
+    let (err, r) = update(json!({ "billing_email": " Billing@Example.com " })).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["billing_email"], json!("billing@example.com"));
+    let (err, r) = update(json!({ "billing_email": "not an email" })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!("\"not an email\" isn't an email address"));
+    let (_, r) = call(app, TEST, member, "get_organization", json!({ "org": org })).await;
+    assert_eq!(r["billing_email"], Value::Null, "a member is shown no billing email: {r}");
+    let (err, r) = update(json!({ "billing_email": "" })).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["billing_email"], Value::Null);
     Ok(())
 }
 

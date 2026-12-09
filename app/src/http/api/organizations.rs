@@ -24,6 +24,14 @@ pub struct UpdateBody {
     name: Option<String>,
     #[serde(default)]
     slug: Option<String>,
+    #[serde(default)]
+    project_threshold: Option<f64>,
+    #[serde(default)]
+    project_default_diff_options: Option<bool>,
+    #[serde(default)]
+    project_comment_when_unchanged: Option<bool>,
+    #[serde(default)]
+    billing_email: Option<String>,
 }
 
 fn unauthorized() -> ApiError {
@@ -77,8 +85,8 @@ fn respond(r: Result<axum::Json<Value>, ApiError>) -> Response {
     }
 }
 
-/// `PATCH /api/v1/organizations/{org}` (admins, with a personal token): its name and slug; fields left out stay as
-/// they are. A new slug renames it, and the old one keeps working.
+/// `PATCH /api/v1/organizations/{org}` (admins, with a personal token): its name, slug, billing email and the settings
+/// new projects start with; fields left out stay as they are. A new slug renames it, and the old one keeps working.
 pub async fn update(
     principal: Result<Principal, laravel::Error>,
     laravel::prelude::Params(slug): laravel::prelude::Params<String>,
@@ -100,7 +108,14 @@ async fn update_org(
     }
     let (org, role) = find(&principal, slug).await?;
     crate::auth::orgs::need_admin(Role::parse(&role).unwrap_or(Role::Read)).map_err(ApiError::refused)?;
-    let change = crate::auth::orgs::Change { name: body.name, slug: body.slug, ..Default::default() };
+    let change = crate::auth::orgs::Change {
+        name: body.name,
+        slug: body.slug,
+        project_threshold: body.project_threshold,
+        project_default_diff_options: body.project_default_diff_options,
+        project_comment_when_unchanged: body.project_comment_when_unchanged,
+        billing_email: body.billing_email,
+    };
     let org = crate::auth::orgs::change(org.id, change).await.map_err(ApiError::refused)?;
     answer(&org, &role, &principal).await
 }
