@@ -87,11 +87,7 @@ pub struct Prepared {
     pub scaled_from: Option<(u32, u32)>,
 }
 
-/// Image work for MCP answers one at a time per process: each decodes a whole image (up to 256 MiB) on a blocking
-/// thread, and two big ones at once would pass a web pod's memory. A call waits its turn.
-static IMAGE_WORK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-
-/// [`prepare`] on a blocking thread, one at a time per process ([`IMAGE_WORK`]).
+/// [`prepare`] on a blocking thread, one at a time per process ([`crate::image_work`]).
 ///
 /// # Errors
 /// When the blocking thread stops (a panic decoding a malformed image).
@@ -100,8 +96,7 @@ pub async fn prepare_off_thread(
     crop: Option<Vec<Region>>,
     max_width: u32,
 ) -> laravel::Result<Prepared> {
-    let permit =
-        IMAGE_WORK.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to scale an image: {e}")))?;
+    let permit = crate::image_work::permit("scale an image").await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         prepare(&bytes, crop.as_deref(), max_width)
@@ -229,14 +224,13 @@ pub fn thumbnail(bytes: &[u8], cell_w: u32, cell_h: u32) -> Option<DynamicImage>
     Some(DynamicImage::ImageRgba8(img.thumbnail(cell_w, h).to_rgba8()))
 }
 
-/// [`thumbnail`] on a blocking thread, one image at a time per process ([`IMAGE_WORK`]): a contact sheet keeps each
+/// [`thumbnail`] on a blocking thread, one image at a time per process ([`crate::image_work`]): a contact sheet keeps each
 /// small thumbnail, never the files or their decodes, so its memory is one decode plus 48 thumbnails (sc-10076).
 ///
 /// # Errors
 /// When the blocking thread stops (a panic decoding a malformed image).
 pub async fn thumbnail_off_thread(bytes: Vec<u8>, cell_w: u32, cell_h: u32) -> laravel::Result<Option<DynamicImage>> {
-    let permit =
-        IMAGE_WORK.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a thumbnail: {e}")))?;
+    let permit = crate::image_work::permit("make a thumbnail").await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         thumbnail(&bytes, cell_w, cell_h)
@@ -246,9 +240,9 @@ pub async fn thumbnail_off_thread(bytes: Vec<u8>, cell_w: u32, cell_h: u32) -> l
 }
 
 /// Contact sheets made at once per process. Each holds its thumbnails (up to [`MAX_SHEET_PIXELS`], about 48 MB as RGBA)
-/// while it waits its turn for [`IMAGE_WORK`], and one file being fetched: eight worst-case sheets at once (the MCP
+/// while it waits its turn for [`crate::image_work`], and one file being fetched: eight worst-case sheets at once (the MCP
 /// tool slots) would hold about 400 MB before any decode, past a web pod's memory. Two at a time hold about 90 MB of
-/// thumbnails, plus the one sheet being laid out and encoded (under [`IMAGE_WORK`]: about 46 MB as RGBA, 34 MB as RGB
+/// thumbnails, plus the one sheet being laid out and encoded (under [`crate::image_work`]: about 46 MB as RGBA, 34 MB as RGB
 /// for a JPEG, and the answer); the others wait, within their tool call's deadline.
 static SHEETS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
@@ -283,8 +277,7 @@ where
             None => None,
         });
     }
-    let permit =
-        IMAGE_WORK.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a contact sheet: {e}")))?;
+    let permit = crate::image_work::permit("make a contact sheet").await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         contact_sheet(&thumbs, columns, width)

@@ -24,16 +24,9 @@ use crate::storage::BlobStore;
 /// the job's 1-minute timeout three times).
 pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(40);
 
-/// How many thumbnails one [`sync`] works on at a time: their uploads and records overlap, while [`DECODES`] keeps
+/// How many thumbnails one [`sync`] works on at a time: their uploads and records overlap, while [`crate::image_work`] keeps
 /// the downloads and decodes to one at a time.
 const CONCURRENCY: usize = 4;
-
-/// One screenshot downloaded and scaled at a time in the whole process, whichever job or sync asks: the permit is
-/// taken before the download and dropped once the thumbnail is encoded, so a sync holds one source file and one
-/// thumbnail's pixels however many it makes (VISUALCI-PROD-SERVER-9: four downloads waiting on the decode, and a
-/// floating-point resize of each, took a worker past 512 MiB). A decode abandoned by a job's timeout holds its permit
-/// until it finishes, so the next job's don't pile on top of it.
-static DECODES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 /// WebP quality for thumbnails: small, and still sharp for a card.
 const QUALITY: f32 = 80.0;
@@ -257,9 +250,11 @@ fn area_scale(
     Ok(out)
 }
 
-/// Download a screenshot with `fetch` and make its thumbnail on the blocking pool, holding [`DECODES`] from before the
-/// download until the thumbnail is encoded: one screenshot's bytes and pixels at a time in the process. `Ok(Err(_))`
-/// when the bytes are no image a thumbnail can be made of.
+/// Download a screenshot with `fetch` and make its thumbnail on the blocking pool, holding [`crate::image_work`] from before the
+/// download until the thumbnail is encoded: one screenshot's bytes and pixels at a time among the process's thumbnails
+/// and MCP images (VISUALCI-PROD-SERVER-9). A decode abandoned by a job's timeout holds the permit until it finishes,
+/// so the next job's don't pile on top of it. `Ok(Err(_))` when the bytes are no image a
+/// thumbnail can be made of.
 ///
 /// # Errors
 /// When `fetch` fails, or the blocking thread stops.
@@ -267,8 +262,7 @@ pub async fn fetch_and_make<F>(fetch: F) -> laravel::Result<Result<Made, String>
 where
     F: std::future::Future<Output = laravel::Result<Vec<u8>>>,
 {
-    let permit =
-        DECODES.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a thumbnail: {e}")))?;
+    let permit = crate::image_work::permit("make a gallery thumbnail").await?;
     let bytes = fetch.await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;

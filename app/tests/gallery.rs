@@ -893,3 +893,21 @@ async fn merged_origin(app: Application) -> laravel::Result<()> {
     assert!(home["since"].as_str().unwrap().starts_with(&m_at), "since it reached main, not the week before: {home}");
     Ok(())
 }
+
+/// A burst of requests on a cold cache (a page's dozen thumbnails at once) computes the gallery once: the first
+/// computes, the rest wait for it and read its result, rather than each resolving every baseline at once (the web
+/// pod's OOM of 9 Dec 2026).
+#[laravel::test]
+async fn a_burst_on_a_cold_cache_computes_the_gallery_once(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "A", "main", &[], &[("web/home", RED), ("web/about", GREEN)]).await;
+    // Another default branch than any computed so far: none of the cache's entries fit.
+    let mut project = Project::find_or_fail(w.project.id).await?;
+    project.default_branch = format!("cold-{}", laravel::str::uuid7().simple());
+    let burst = (0..12).map(|_| gallery::published_computing(&project));
+    let answers = futures_util::future::try_join_all(burst).await?;
+    assert_eq!(answers.iter().filter(|(_, computed)| *computed).count(), 1, "computed once for the burst");
+    let paths = |p: &gallery::Published| p.items.iter().map(|i| i.path.clone()).collect::<Vec<_>>();
+    assert!(answers.iter().all(|(p, _)| paths(p) == paths(&answers[0].0)), "every request read the same gallery");
+    Ok(())
+}

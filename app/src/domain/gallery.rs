@@ -116,57 +116,7 @@ fn gallery_of(build: &Build) -> Option<Gallery> {
         .and_then(|c| c.gallery)
 }
 
-/// How long a computed gallery is reused when nothing it depends on changed.
-const CACHE_FOR: std::time::Duration = std::time::Duration::from_secs(600);
-
-/// The galleries computed lately, by project pid: what they were computed from, when, and the result.
-type Cache = std::collections::HashMap<laravel::str::Uuid, (Vec<i64>, String, std::time::Instant, Published)>;
-
-/// What a project's gallery depends on that changes when it may: its newest completed CI build and newest baseline (an
-/// approval adds one). A cheap indexed read, so every web process sees a change at once.
-async fn inputs(project: &Project) -> laravel::Result<Vec<i64>> {
-    let id = project.id;
-    let row = db::query!(
-        "SELECT (SELECT COALESCE(MAX(id), 0) FROM builds WHERE project_id = {id} AND mode = 'ci' AND state = 'completed') \
-                  AS build, \
-                (SELECT COALESCE(MAX(id), 0) FROM baselines WHERE project_id = {id}) AS baseline"
-    )
-    .select()
-    .await?;
-    let row = row.first().ok_or_else(|| laravel::Error::msg("no gallery inputs"))?;
-    Ok(vec![row.try_get::<i64>("build")?, row.try_get::<i64>("baseline")?])
-}
-
-/// Everything a project publishes. Empty when its gallery is off or no default-branch build has one. Cached per web
-/// process while its inputs (the newest completed CI build, the newest baseline, the default branch) stay the same,
-/// for at most [`CACHE_FOR`]: computing it resolves baselines, and the gallery is public.
-///
-/// # Errors
-/// On a database error.
-pub async fn published(project: &Project) -> laravel::Result<Published> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
-    if !project.gallery_enabled {
-        return Ok(Published::default());
-    }
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(Cache::new()));
-    let inputs = inputs(project).await?;
-    let hit = cache.lock().ok().and_then(|c| {
-        c.get(&project.pid)
-            .filter(|(i, branch, at, _)| *i == inputs && *branch == project.default_branch && at.elapsed() < CACHE_FOR)
-            .map(|(_, _, _, p)| p.clone())
-    });
-    if let Some(p) = hit {
-        return Ok(p);
-    }
-    let computed = compute(project, None).await?;
-    if let Ok(mut c) = cache.lock() {
-        if c.len() > 10_000 {
-            c.retain(|_, (_, _, at, _)| at.elapsed() < CACHE_FOR);
-        }
-        c.insert(project.pid, (inputs, project.default_branch.clone(), std::time::Instant::now(), computed.clone()));
-    }
-    Ok(computed)
-}
+pub use super::gallery_cache::{computes, published, published_computing};
 
 /// What a project's gallery published at a commit (its ancestry, newest first: the commit, then its parents), for a
 /// version (`super::gallery_versions`): the same as [`published`], from the default-branch builds at or before it.
@@ -177,7 +127,7 @@ pub async fn published_at(project: &Project, history: &[String]) -> laravel::Res
     compute(project, Some(history)).await
 }
 
-async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Published> {
+pub(super) async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Published> {
     let mut out = Published::default();
     let mut found = Vec::new();
     // A screenshot two suites both publish (CI's and `visualci publish`'s) comes from the newest build's suite.
