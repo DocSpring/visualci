@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "threshold:\n  \"screenshots/**\": 2\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"threshold for \\\"screenshots/**\\\" must be between 0 and 1\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "threshold for \"screenshots/**\" must be between 0 and 1",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}

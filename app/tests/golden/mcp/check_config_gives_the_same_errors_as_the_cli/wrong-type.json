@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "uploads: screenshots\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"uploads: invalid type: string \\\"screenshots\\\", expected a sequence at line 1 column 10\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "uploads: invalid type: string \"screenshots\", expected a sequence at line 1 column 10",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}

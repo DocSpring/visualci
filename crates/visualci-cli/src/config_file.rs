@@ -47,11 +47,7 @@ pub fn load(path: &Path) -> Result<Config> {
 /// # Errors
 /// When it isn't valid YAML or breaks a rule.
 pub fn parse(text: &str) -> Result<Config> {
-    if text.trim().is_empty() {
-        return Ok(Config::default());
-    }
-    let config: Config = serde_norway::from_str(text).map_err(|e| {
-        let message = e.to_string();
+    Config::from_yaml(text).map_err(|message| {
         // A field this CLI doesn't know is a typo, or a field from a newer release (gallery came in 0.2.4).
         if message.contains("unknown field") {
             anyhow::anyhow!(
@@ -61,11 +57,9 @@ pub fn parse(text: &str) -> Result<Config> {
                 env!("CARGO_PKG_VERSION")
             )
         } else {
-            anyhow::Error::from(e)
+            anyhow::Error::msg(message)
         }
-    })?;
-    config.validate().map_err(anyhow::Error::msg)?;
-    Ok(config)
+    })
 }
 
 /// The config file for this run: `$VISUALCI_CONFIG`, else the nearest one from the working directory up.
@@ -93,6 +87,20 @@ mod tests {
         ] {
             let _: serde_json::Value = serde_norway::from_str(text).unwrap();
             assert!(text.contains("visualci release"));
+        }
+    }
+
+    #[test]
+    fn config_check_gives_each_bad_files_error_as_check_config_does() {
+        // The same files and answers as visualci-core's config_errors test and the MCP server's check_config test
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../visualci-core/tests/fixtures/config-errors");
+        let expected: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("expected.json")).unwrap()).unwrap();
+        for (name, message) in &expected {
+            let path = dir.join(format!("{name}.yml"));
+            let printed = format!("{:#}", load(&path).expect_err(name));
+            // An unknown field adds a second line: how to update the CLI
+            assert_eq!(printed.lines().next(), Some(format!("{}: {message}", path.display()).as_str()), "{name}");
         }
     }
 

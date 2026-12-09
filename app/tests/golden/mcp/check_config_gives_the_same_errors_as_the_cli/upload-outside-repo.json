@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "uploads:\n  - path: ../outside\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"uploads[0]: path \\\"../outside\\\" must be relative and stay inside the repository\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "uploads[0]: path \"../outside\" must be relative and stay inside the repository",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}

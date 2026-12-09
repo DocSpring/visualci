@@ -13,6 +13,7 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
+mod check_config;
 mod credits;
 mod organizations;
 mod settings;
@@ -90,6 +91,18 @@ static CALLS: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
 /// Call a tool, check the answer against today's (`tests/golden/mcp/<test>/<tool>[-n].json`), and return (is_error,
 /// structured content or the first text block).
 async fn call(app: &Application, test: &str, token: &str, tool: &str, args: Value) -> (bool, Value) {
+    let n = {
+        let mut calls = CALLS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let n = calls.get_or_insert_with(HashMap::new).entry(format!("{test}/{tool}")).or_insert(0);
+        *n += 1;
+        *n
+    };
+    let name = if n == 1 { tool.to_string() } else { format!("{tool}-{n}") };
+    call_named(app, test, &name, token, tool, args).await
+}
+
+/// [`call`], with the golden file named for the case it checks (`check_config/unknown-field.json`) rather than counted.
+async fn call_named(app: &Application, test: &str, name: &str, token: &str, tool: &str, args: Value) -> (bool, Value) {
     let response = app
         .post("/mcp")
         .header("authorization", format!("Bearer {token}"))
@@ -103,14 +116,7 @@ async fn call(app: &Application, test: &str, token: &str, tool: &str, args: Valu
     let body = response.json().clone();
     let result = body["result"].clone();
     assert!(result.is_object(), "{tool}: {body}");
-    let n = {
-        let mut calls = CALLS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let n = calls.get_or_insert_with(HashMap::new).entry(format!("{test}/{tool}")).or_insert(0);
-        *n += 1;
-        *n
-    };
-    let name = if n == 1 { tool.to_string() } else { format!("{tool}-{n}") };
-    golden::check("mcp", test, &name, &json!({ "arguments": args, "result": result }));
+    golden::check("mcp", test, name, &json!({ "arguments": args, "result": result }));
     let is_error = result["isError"].as_bool().unwrap_or(false);
     let value = if result["structuredContent"].is_null() {
         json!(result["content"][0]["text"])

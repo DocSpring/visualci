@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "pdf:\n  dpi: 1200\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"pdf.dpi must be 36 to 600\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "pdf.dpi must be 36 to 600",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}

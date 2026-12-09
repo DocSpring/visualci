@@ -1,0 +1,30 @@
+{
+  "arguments": {
+    "text": "project: acme/web\nuploads:\n  - path: screenshots\n    prefix: screenshots\nthreshold:\n  \"screenshots/**\": 0.1\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"config\":{\"project\":\"acme/web\",\"threshold\":{\"screenshots/**\":0.1},\"uploads\":[{\"path\":\"screenshots\",\"prefix\":\"screenshots\"}]},\"path\":\"visualci.yml\",\"valid\":true}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "config": {
+        "project": "acme/web",
+        "threshold": {
+          "screenshots/**": 0.1
+        },
+        "uploads": [
+          {
+            "path": "screenshots",
+            "prefix": "screenshots"
+          }
+        ]
+      },
+      "path": "visualci.yml",
+      "valid": true
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "project: acme/web\nuploads:\n  - path: screenshots\n    prefx: screenshots\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"uploads[0]: unknown field `prefx`, expected one of `path`, `from`, `prefix`, `format`, `keep_extension` at line 4 column 5\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "uploads[0]: unknown field `prefx`, expected one of `path`, `from`, `prefix`, `format`, `keep_extension` at line 4 column 5",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}

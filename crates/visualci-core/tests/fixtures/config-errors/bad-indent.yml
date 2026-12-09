@@ -1,0 +1,4 @@
+project: acme/web
+uploads:
+  - path: screenshots
+   prefix: screenshots
