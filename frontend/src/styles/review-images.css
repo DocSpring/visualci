@@ -100,13 +100,31 @@
   pointer-events: none;
 }
 
-/* What a press on the image does while commenting, centred in the page's header. */
-.comment-hint {
+/* A page header's numbers, and in their place while a comment is placed on the page, what a press does. Both sit in
+   one cell, sized for the larger all along, so showing the hint moves nothing (sc-11140). */
+.page-status {
+  display: inline-grid;
   flex: 1 1 16rem;
-  order: 2;
-  text-align: center;
+  align-items: center;
+  min-width: 0;
+}
+
+.page-status > * {
+  grid-area: 1 / 1;
+}
+
+.comment-hint,
+.comment-hint-sizer {
   font-size: var(--text-xs);
+}
+
+.comment-hint {
   color: var(--color-accent-text);
+}
+
+.comment-hint-sizer,
+.page-status:has(.comment-hint:not(:empty)) > .diff-stats {
+  visibility: hidden;
 }
 
 .missing {

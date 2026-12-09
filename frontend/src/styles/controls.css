@@ -48,8 +48,48 @@
 }
 
 .btn[data-loading] {
+  position: relative;
   opacity: 0.8;
   cursor: progress;
+}
+
+/* `gap: inherit`: the icon and words keep the button's own spacing (.btn, .btn-sm). */
+.btn-label {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+}
+
+/* Loading: the spinner over the label, which keeps its place (and its name for screen readers), so the button's width
+   and everything beside it stay put (sc-11140). */
+.btn[data-loading] > .btn-label {
+  opacity: 0;
+}
+
+.btn[data-loading] > .spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+/* A ghost toggle that's on (Comment while placing one, Add note while its field is open). */
+.btn-ghost[aria-pressed='true'],
+.btn-ghost[aria-expanded='true'] {
+  background: var(--color-hover);
+}
+
+/* SteadyLabel: every text it can show in one cell, all but the current one unseen. */
+.steady-label {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.steady-label > * {
+  grid-area: 1 / 1;
+}
+
+.steady-sizer {
+  visibility: hidden;
 }
 
 .btn-sm {

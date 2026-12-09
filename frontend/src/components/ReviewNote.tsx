@@ -22,13 +22,20 @@ export function useReviewNote() {
   }
 }
 
-/** "Add note": shown until it's clicked, then the field ([`ReviewNoteField`]) takes over on a row of its own. */
+/** "Add note": opens the field ([`ReviewNoteField`]) on a row of its own. It stays where it is while the field is open
+ * (pressed, and a click goes to the field), so the review buttons beside it never move (sc-11140). */
 export function ReviewNoteButton({ note }: { note: ReturnType<typeof useReviewNote> }) {
-  if (note.open) return null
   return (
     // On a phone, the pencil alone: the label would push the review buttons onto another row.
     <Tooltip content="Say why you approve or reject. The note is saved with your review, for everyone to read on the build.">
-      <Button variant="ghost" size="sm" onClick={note.show} aria-label="Add note">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => (note.open ? document.getElementById('review-note')?.focus() : note.show())}
+        aria-label="Add note"
+        aria-expanded={note.open}
+        aria-controls={note.open ? 'review-note' : undefined}
+      >
         <NotePencilIcon size={14} aria-hidden /> <span className="hide-sm">Add note</span>
       </Button>
     </Tooltip>
