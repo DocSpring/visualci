@@ -37,6 +37,10 @@ pub const REUSE_MINUTES: i32 = 60;
 pub const KEEP_HOURS: i32 = 24;
 /// A download still building after this long has stopped (a worker restart): the next request starts another.
 pub const STALE_MINUTES: i32 = 15;
+/// How long a failed download is handed out again, with its error, before a request for the same build and filter
+/// starts another: a caller polling a download that failed sees why, rather than a new download starting from nothing
+/// at each call (sc-11797).
+pub const FAILED_MINUTES: i32 = 5;
 /// How many downloads one project may have pending or building at once.
 pub const MAX_BUILDING_PER_PROJECT: i64 = 3;
 /// How long building one archive may take before it fails (an incomplete upload is cleared by the bucket's lifecycle
@@ -110,8 +114,10 @@ pub enum Refused {
     Busy(String),
 }
 
-/// The download for this build and filter: a ready or building one from the last hour, or a new pending one (`true`
-/// when it's new and needs a job). A project has at most [`MAX_BUILDING_PER_PROJECT`] building at once.
+/// The download for this build and filter: a ready one from the last hour, one still building, one that failed in the
+/// last [`FAILED_MINUTES`] (with its error), or a new pending one (`true` when it's new and needs a job). The same build
+/// and filter get the same download until it's ready or has failed. A project has at most [`MAX_BUILDING_PER_PROJECT`]
+/// building at once.
 ///
 /// # Errors
 /// `Ok(Err(_))` when it's refused; `Err` on a database error.
@@ -121,11 +127,12 @@ pub async fn request(build: &Build, filter: &Filter) -> laravel::Result<Result<(
         Err(m) => return Ok(Err(Refused::Invalid(m))),
     };
     let key = filter.key();
-    let (build_id, reuse, stale) = (build.id, REUSE_MINUTES, STALE_MINUTES);
+    let (build_id, reuse, stale, failed) = (build.id, REUSE_MINUTES, STALE_MINUTES, FAILED_MINUTES);
     let recent: Option<Download> = db::query!(
         "SELECT * FROM downloads WHERE build_id = {build_id} AND filter_key = {key} AND ( \
            (state = 'ready' AND ready_at > now() - make_interval(mins => {reuse})) \
-           OR (state IN ('pending', 'building') AND updated_at > now() - make_interval(mins => {stale}))) \
+           OR (state IN ('pending', 'building') AND updated_at > now() - make_interval(mins => {stale})) \
+           OR (state = 'failed' AND updated_at > now() - make_interval(mins => {failed}))) \
          ORDER BY created_at DESC LIMIT 1"
     )
     .select_one_as()
@@ -293,10 +300,20 @@ impl std::io::Write for Parts {
 }
 
 impl Parts {
-    /// The buffered bytes when there are at least `min` of them (all of them when `min` is 0).
-    fn take(&self, min: usize) -> Option<Vec<u8>> {
+    /// The next `size` bytes, when that many are buffered: every part but the last must be the same size, or R2 refuses
+    /// to complete the upload (sc-11797: every archive over one part failed with HTTP 400 once it was written).
+    fn take_part(&self, size: usize) -> Option<Vec<u8>> {
         let mut buf = self.0.lock().ok()?;
-        (buf.len() >= min && !buf.is_empty()).then(|| std::mem::take(&mut *buf))
+        (buf.len() >= size).then(|| {
+            let rest = buf.split_off(size);
+            std::mem::replace(&mut *buf, rest)
+        })
+    }
+
+    /// Whatever is still buffered, for the last part.
+    fn rest(&self) -> Option<Vec<u8>> {
+        let mut buf = self.0.lock().ok()?;
+        (!buf.is_empty()).then(|| std::mem::take(&mut *buf))
     }
 }
 
@@ -503,7 +520,7 @@ async fn write_archive(
                         save_progress(download.id, files, Some(total)).await;
                         saved = std::time::Instant::now();
                     }
-                    if let Some(part) = parts.take(PART_BYTES) {
+                    while let Some(part) = parts.take_part(PART_BYTES) {
                         sent += part.len() as u64;
                         if sent > MAX_BYTES {
                             return Err(too_big());
@@ -549,12 +566,13 @@ async fn write_archive(
     let finished = async {
         writer.add(bundle::MANIFEST, &serde_json::to_vec_pretty(&manifest).map_err(text)?).map_err(text)?;
         writer.finish().map_err(text)?;
-        if let Some(last) = parts.take(0) {
-            sent += last.len() as u64;
+        // The manifest and the end of the archive can fill whole parts too: those first, then what's left
+        while let Some(part) = parts.take_part(PART_BYTES).or_else(|| parts.rest()) {
+            sent += part.len() as u64;
             if sent > MAX_BYTES {
                 return Err(too_big());
             }
-            upload.part(last).await.map_err(text)?;
+            upload.part(part).await.map_err(text)?;
         }
         Ok::<_, String>(())
     }
@@ -570,6 +588,25 @@ async fn write_archive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_part_but_the_last_is_the_same_size() {
+        use std::io::Write;
+        // Files of uneven sizes written between takes, as the archive's are (sc-11797)
+        let parts = Parts::default();
+        let mut writer_parts = parts.clone();
+        let mut sizes = Vec::new();
+        for n in [7usize, 13, 4, 25, 9] {
+            writer_parts.write_all(&vec![0u8; n]).unwrap();
+            while let Some(p) = parts.take_part(10) {
+                sizes.push(p.len());
+            }
+        }
+        while let Some(p) = parts.take_part(10).or_else(|| parts.rest()) {
+            sizes.push(p.len());
+        }
+        assert_eq!(sizes, [10, 10, 10, 10, 10, 8], "58 bytes in parts of 10");
+    }
 
     #[test]
     fn path_parts_stay_inside_the_archive() {
