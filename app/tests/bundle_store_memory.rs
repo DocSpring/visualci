@@ -97,7 +97,7 @@ async fn store(temp: &tempfile::NamedTempFile, needed: &HashMap<String, String>,
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn files_go_eight_at_a_time_in_the_memory_of_the_budget() {
+async fn files_go_puts_at_once_at_a_time_in_the_memory_of_the_budget() {
     // Small files: as many at once as allowed, never more, and every one stored.
     let (temp, needed) = bundle(&[64 * 1024; 40]);
     assert_eq!(store(&temp, &needed, Duration::from_millis(200)).await, (40, PUTS_AT_ONCE));
