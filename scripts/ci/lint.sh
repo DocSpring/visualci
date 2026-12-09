@@ -10,8 +10,8 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 
 check clippy cargo clippy --locked --workspace --all-targets -- -D warnings
 check clippy-snapshot-diff cargo clippy --locked -p snapshot-diff --no-default-features --all-targets -- -D warnings
-# cargo-shear at mise.toml's version: CI's mise installs it; a build host without it (agents-build-6 had no mise,
-# 9 Dec 2026) gets it with cargo install, once.
+# cargo-shear at mise.toml's version: CI's mise installs it. The build pool's boxes have neither mise nor cargo-shear
+# (talira infra, 9 Dec 2026), so one without it gets it with cargo install, once, and the version stays ours.
 if ! command -v cargo-shear >/dev/null; then
   shear=$(sed -n 's/^"github:Boshen\/cargo-shear" = "\(.*\)"$/\1/p' mise.toml)
   cargo install --locked --quiet cargo-shear --version "$shear" || exit 1
