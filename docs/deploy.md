@@ -151,12 +151,19 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
 `https://api.visualci.com/status` every minute and alerts to Matrix `#infrastructure-alerts`, where an agent listens.
 `[STATUS] == 200` on every check. One line per field: the condition, what a red check means, and what to do.
 
-- `oldest_render_seconds < 900`: a render queued for 15 minutes. The renderers stopped polling or all crashed: check
-  the renderer pods' logs and restarts, and `renders_queued`.
-- `oldest_processing_seconds < 600`: a build processing for 10 minutes (a healthy one takes seconds). A worker is
-  stuck or there are too few of them: check the worker pods, then `visualci-app queue:failed`; the builds sweep runs
-  a build again 3 minutes after its last progress. A pull request's build waiting for its base branch's build of the
-  suite isn't counted: that wait is as long as the base branch's CI takes (next line).
+- `render_stall_seconds < 300`: renders have been queued 5 minutes with none finishing. The renderers stopped polling,
+  all crashed, or their verify jobs aren't running: check the renderer pods' logs and restarts, then the workers. A
+  backlog the renderers are working through (an outreach replay's hundreds of renders) keeps it near a render's few
+  seconds, so it doesn't page (9 Dec 2026).
+- `oldest_render_seconds < 2700`: a render queued for 45 minutes. Renders finish, but this one isn't claimed: check
+  `renders_queued`, the renderers' logs for the render's project, and whether a large backlog is still draining.
+- `oldest_processing_seconds < 600`: a build processing for 10 minutes on its own (a healthy one takes seconds). A
+  worker is stuck or there are too few of them: check the worker pods, then `visualci-app queue:failed`; the builds
+  sweep runs a build again 3 minutes after its last progress. Builds waiting for something expected aren't counted,
+  and each one's age starts when its wait ends: a pull request's build waiting for its base branch's build of the
+  suite (next line), a build waiting for its own renders (`builds_waiting_for_renders`; a stuck render shows in the
+  two render checks), and a CI subset build waiting up to 30 minutes for the branch's previous build of the suite
+  (`builds_waiting_for_previous`).
 - `oldest_waiting_for_base_seconds < 4500`: a pull request's build has waited 75 minutes for its base branch's build.
   A waiting build stops waiting an hour after it came in and the sweep runs it again within 3 minutes, so the sweep or
   the scheduler stopped: check them as for `oldest_receiving_seconds`. Under an hour is a slow CI run on the base
