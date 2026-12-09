@@ -10,9 +10,12 @@ through `bash -n` and shellcheck).
 
 ## Publishing
 
-Each CLI release publishes the orb's next patch version (1.0.x) by itself: the `orb` job in
-`.github/workflows/release.yml` runs the steps below with the `CIRCLECI_ORB_TOKEN` repository secret. Publish by hand
-only for a minor or major orb version (a change to its commands or parameters), which the next release then patches.
+Each CLI release publishes the orb's next version by itself: the `orb` job in `.github/workflows/release.yml` runs
+the steps below with the `CIRCLECI_ORB_TOKEN` repository secret. `scripts/release/orb_bump.py` picks the bump from the
+orb's interface (its commands, jobs, executors and their parameters): a patch when that's unchanged (a fix inside a
+command's steps), a minor when it only grew (a new command or job, a new parameter with a default). Publish by hand
+only for a major version: a change that would break someone's config (anything removed or renamed, a type or default
+changed, a new parameter without a default, a job moved to another machine), which the job refuses.
 
 By hand, it needs a CircleCI token of a DocSpring organization admin (1Password `circleci-orb-publish-token`, agents
 vault). The orb is in DocSpring's namespace, `docspring` (CircleCI allows one per organization):
@@ -29,5 +32,4 @@ the version into the copy. The orb's `install` downloads the archive straight fr
 doesn't match. `orb.yml` keeps those values empty, so an unpublished copy installs nothing. A user who pins another
 `version` passes that release's `sha256` for their platform.
 
-Bump the orb's version for each change (semver): a change to its commands or parameters by hand, the CLI it pins by
-the release job.
+Bump the orb's version for each change (semver): a breaking change by hand, everything else by the release job.
