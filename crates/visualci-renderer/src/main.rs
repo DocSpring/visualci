@@ -480,10 +480,23 @@ async fn draw(config: &Config, engine: &str, dpi: u32, text_layout: bool, bytes:
 
     // Too many pixels for one page or the whole document: refused before an engine spends minutes drawing it. A PDF
     // whose pages can't be read here is left to the engine (and its timeout).
+    let fingerprint = visualci_core::pdf::fingerprint_bytes(bytes);
     if let Ok(sizes) = budget::page_sizes(bytes) {
+        // A PDF whose page tree has no pages (FOP's tests write some): a result, not a fault, whichever the engine.
+        // Drawn with none and a warning, and compared as one, before an engine reads its emptiness as a failure.
+        if sizes.is_empty() && encrypted::has_no_pages(bytes) {
+            return Ok(Drawn {
+                pages: vec![],
+                files: vec![],
+                document_fingerprint: fingerprint.document,
+                warnings: vec![encrypted::EMPTY_WARNING.to_string()],
+                encrypted: false,
+                structure: None,
+                empty: true,
+            });
+        }
         budget::check(&sizes, dpi).map_err(permanent)?;
     }
-    let fingerprint = visualci_core::pdf::fingerprint_bytes(bytes);
     let (images, mut warnings) = match rasterize(config, engine, dpi, &pdf_path, dir).await {
         Ok(drawn) => drawn,
         Err(e) if e.chain().any(|c| c.is::<Encrypted>()) => {
@@ -498,21 +511,6 @@ async fn draw(config: &Config, engine: &str, dpi: u32, text_layout: bool, bytes:
                 encrypted: true,
                 structure,
                 empty: false,
-            });
-        }
-        // A PDF whose page tree has no pages (a test suite can make one, as FOP's do): a result, not a fault. Drawn
-        // with no pages and a warning, and compared as one; any other clean exit with no pages may be this pod's disk,
-        // so it stays a failure another attempt may get past.
-        Err(e) if e.chain().any(|c| c.is::<encrypted::NoPages>()) && encrypted::has_no_pages(bytes) => {
-            eprintln!("{e:#}");
-            return Ok(Drawn {
-                pages: vec![],
-                files: vec![],
-                document_fingerprint: fingerprint.document,
-                warnings: vec![encrypted::EMPTY_WARNING.to_string()],
-                encrypted: false,
-                structure: None,
-                empty: true,
             });
         }
         Err(e) => return Err(e),
@@ -700,7 +698,7 @@ async fn rasterize(
             "{program} produced no pages{}",
             if detail.is_empty() { String::new() } else { format!(": {detail}") }
         );
-        return Err(anyhow::Error::new(encrypted::NoPages(message)));
+        bail!(message);
     }
     Ok((pages.into_iter().map(|(_, p)| p).collect(), warnings))
 }
@@ -959,10 +957,12 @@ mod tests {
     #[tokio::test]
     async fn a_pdf_with_no_pages_is_drawn_with_none_and_a_warning() {
         let dir = tempfile::tempdir().unwrap();
-        // The engine exits cleanly and writes nothing, as PDFBox does for it.
-        let drawn = draw(&config_running(&["true"]), "pdfbox", 72, false, EMPTY_PDF, dir.path()).await.unwrap();
-        assert!(drawn.empty && drawn.pages.is_empty() && !drawn.encrypted);
-        assert_eq!(drawn.warnings, [encrypted::EMPTY_WARNING]);
+        // Read before either engine runs: one that would fail on it (`false`) is never asked, PDFBox's or mutool's.
+        for engine in ["pdfbox", "mutool"] {
+            let drawn = draw(&config_running(&["false"]), engine, 72, false, EMPTY_PDF, dir.path()).await.unwrap();
+            assert!(drawn.empty && drawn.pages.is_empty() && !drawn.encrypted, "{engine}");
+            assert_eq!(drawn.warnings, [encrypted::EMPTY_WARNING]);
+        }
         // A PDF with a page that came out with none is still a failure another attempt may get past.
         let one_page = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
             2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\

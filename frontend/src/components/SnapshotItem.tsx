@@ -126,9 +126,9 @@ export function SnapshotItem({
         </span>
       </Link>
       <span className="snap-side">
-        {s.warning && (
+        {s.warning && !isEmpty(s.warning) && (
           <Pill tone="neutral" hint={s.warning}>
-            {isEncrypted(s.warning) ? 'encrypted' : isEmpty(s.warning) ? 'no pages' : 'drawn with a warning'}
+            {isEncrypted(s.warning) ? 'encrypted' : 'drawn with a warning'}
           </Pill>
         )}
         <SnapshotHints s={s} />

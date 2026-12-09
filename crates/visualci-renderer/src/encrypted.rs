@@ -28,20 +28,8 @@ pub fn reported(method: visualci_core::pdf::Method, bytes: &[u8]) -> (String, Op
 /// the app by this text's start.
 pub const EMPTY_WARNING: &str = "empty: this PDF has no pages.";
 
-/// The engine exited cleanly and drew no pages: a failure, unless the PDF has none ([`has_no_pages`]).
-#[derive(Debug)]
-pub struct NoPages(pub String);
-
-impl std::fmt::Display for NoPages {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for NoPages {}
-
-/// Whether a PDF reads and its page tree has no pages: its own answer, not an engine's, so a pod that couldn't write
-/// the pages it drew still fails and is tried again.
+/// Whether a PDF reads and its page tree has no pages: its own answer, not an engine's, checked before either engine
+/// runs. An engine that exits cleanly with no pages for a PDF that has some still fails, and is tried again.
 pub fn has_no_pages(bytes: &[u8]) -> bool {
     lopdf::Document::load_mem(bytes).is_ok_and(|doc| doc.get_pages().is_empty())
 }
