@@ -20,20 +20,32 @@ async fn approved(app: &Application, fifth: u8, sixth: u8) -> laravel::Result<(W
     let ada = reviewer(&w).await?;
     w.build(app, "m1", "main", &["m0"], &[("web/home", boxes(0))]).await;
     for (pr, commit, branch, bits) in [(5, "a1", "feat-a", fifth), (6, "b1", "feat-b", sixth)] {
-        let id = Box::pin(w.start(
-            app,
-            commit,
-            branch,
-            Some(("main", Some(pr))),
-            &["m1", "m0"],
-            &[("web/home", boxes(bits))],
-            json!({}),
-        ))
-        .await;
-        let b = Box::pin(w.finish(app, &id)).await;
-        review_as(b, Some(ada.id), "approve", &[]).await?;
+        pull_request_approved(&w, app, &ada, (pr, commit, branch), boxes(bits)).await?;
     }
     Ok((w, ada))
+}
+
+/// Pull request `pr`'s build from m1 at `commit` on `branch`, showing `picture`, approved by `ada`.
+async fn pull_request_approved(
+    w: &World,
+    app: &Application,
+    ada: &app::models::User,
+    (pr, commit, branch): (i32, &str, &str),
+    picture: [u8; 3],
+) -> laravel::Result<()> {
+    let id = Box::pin(w.start(
+        app,
+        commit,
+        branch,
+        Some(("main", Some(pr))),
+        &["m1", "m0"],
+        &[("web/home", picture)],
+        json!({}),
+    ))
+    .await;
+    let b = Box::pin(w.finish(app, &id)).await;
+    review_as(b, Some(ada.id), "approve", &[]).await?;
+    Ok(())
 }
 
 /// The group: 5's entry (started, never finished: it only has to exist) then 6's, built over `base` with `bits`.
@@ -195,18 +207,7 @@ async fn repeated_group(app: &Application, bits: u8, shown: u8) -> laravel::Resu
     let w = world().await?;
     let ada = reviewer(&w).await?;
     w.build(app, "m1", "main", &["m0"], &[("web/home", repeated(0))]).await;
-    let id = Box::pin(w.start(
-        app,
-        "a1",
-        "feat-a",
-        Some(("main", Some(5))),
-        &["m1", "m0"],
-        &[("web/home", repeated(bits))],
-        json!({}),
-    ))
-    .await;
-    let b = Box::pin(w.finish(app, &id)).await;
-    review_as(b, Some(ada.id), "approve", &[]).await?;
+    pull_request_approved(&w, app, &ada, (5, "a1", "feat-a"), repeated(bits)).await?;
     Box::pin(w.start(app, "q1", &queue(5), None, &["m1", "m0"], &[("web/home", repeated(bits))], json!({}))).await;
     Ok(w.build(app, "q2", &queue(6), &["q1", "m1", "m0"], &[("web/home", repeated(shown))]).await)
 }

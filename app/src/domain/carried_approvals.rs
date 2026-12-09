@@ -11,8 +11,8 @@
 //!   very version go (an approved removal's baseline row has no snapshot, and a later version on the branch blocks it).
 //!
 //! Only within one suite of one project, on one branch and environment (a merge queue build: also its queued pull
-//! requests' branches, and the same diff on any other queue build for its base branch), in CI mode, and only an
-//! approval that still stands:
+//! requests' branches, and the same diff on any other queue build for its base branch, approved there by a review: a
+//! carried or composed approval there doesn't travel on), in CI mode, and only an approval that still stands:
 //!
 //! - it's still the branch's newest approved version of that snapshot: once the branch approved something else for it
 //!   (a fix of a change approved by mistake), going back is a regression, and waits for review;

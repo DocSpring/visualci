@@ -171,6 +171,62 @@ fn pixels_in(file: &[u8], regions: &[Region]) -> Option<Vec<Vec<u8>>> {
     }
 }
 
+/// A hash of each pixel row of an image file, read a row at a time; `None` when it isn't an image.
+fn row_hashes(file: &[u8]) -> Option<Vec<u64>> {
+    use std::hash::{Hash, Hasher};
+    let read = |rows: &mut Rows<'_>| -> Result<Vec<u64>, RowsFailed> {
+        let mut out = Vec::with_capacity(rows.height() as usize);
+        for _ in 0..rows.height() {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            rows.next_row()?.hash(&mut h);
+            out.push(h.finish());
+        }
+        Ok(out)
+    };
+    let whole = (!Rows::streams(file)).then(lock_whole_decodes);
+    let mut rows = Rows::open(file).ok()?;
+    match read(&mut rows) {
+        Ok(hashes) => Some(hashes),
+        Err(RowsFailed) => {
+            drop(rows);
+            let _whole = whole.unwrap_or_else(lock_whole_decodes);
+            read(&mut Rows::decoded(file).ok()?).ok()
+        }
+    }
+}
+
+/// How long aligning two pages' rows may take before the diff settles for a rougher answer (fewer rows matched).
+const ALIGN_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Where each row of `theirs`'s base is on `ours`'s base, aligning their rows as a line diff aligns lines: rows the base
+/// branch kept, moved by what it added or removed above them. `None` for a row it changed or removed; `None` overall
+/// when either isn't an image.
+pub(super) async fn moved_rows(
+    images: &mut Images<'_>,
+    theirs: &PageChange,
+    ours: &PageChange,
+) -> Option<Vec<Option<u32>>> {
+    let (a, b) = (images.get(&theirs.base_image).await?, images.get(&ours.base_image).await?);
+    let held = crate::held_slot::for_blocking();
+    tokio::task::spawn_blocking(move || {
+        let _held = held;
+        let (a, b) = (row_hashes(&a)?, row_hashes(&b)?);
+        let deadline = std::time::Instant::now() + ALIGN_FOR;
+        let mut at = vec![None; a.len()];
+        for op in similar::capture_diff_slices_deadline(similar::Algorithm::Myers, &a, &b, Some(deadline)) {
+            if let similar::DiffOp::Equal { old_index, new_index, len } = op {
+                for i in 0..len {
+                    at[old_index + i] = u32::try_from(new_index + i).ok();
+                }
+            }
+        }
+        Some(at)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// For each pair of same-sized regions, whether `a`'s pixels in the first are `b`'s in the second: a block that moved
 /// between the two files (a line added above it) compared where it is in each.
 #[must_use]

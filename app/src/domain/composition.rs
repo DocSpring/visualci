@@ -23,7 +23,7 @@
 use laravel::db;
 use visualci_core::diff::Region;
 
-use super::matching::{Images, PageChange, page_changes, same_moved, same_pixels};
+use super::matching::{Images, PageChange, moved_rows, page_changes, same_moved, same_pixels};
 use super::merge_queue::queued_pr;
 use crate::models::{Build, Snapshot};
 use crate::storage::BlobStore;
@@ -65,13 +65,13 @@ fn clash(a: &Found<'_>, b: &Found<'_>) -> bool {
 /// changes, so it proves nothing.
 const MAX_REGIONS: usize = 200;
 
-/// The most vertical offsets tried for a part's page whose regions aren't where the queue build has them.
-const MAX_OFFSETS: usize = 4;
-
 /// Each of the part's regions on `theirs` as a changed region of `page` with the same old and new pixels: where it is,
 /// or moved down or up by what the base branch added or removed above it since the part's build (PR #659's added line
-/// moved PR #660's changed step 15 px down, and queue build #4444 waited, 9 Dec 2026). The same size and the same
-/// left edge; only the height of the page may differ. `None` when one isn't found.
+/// moved PR #660's changed step 15 px down, and queue build #4444 waited, 9 Dec 2026). A region's offset is where the
+/// two bases' rows align ([`moved_rows`]): identical pixels elsewhere on the page (a list's repeated rows) never stand
+/// in for it, and an unmoved base allows no offset. Each of the queue build's regions holds one region of the part at
+/// most: a change applied in half never counts whole. The same size and the same left edge; only the height of the
+/// page may differ. `None` when one isn't found.
 async fn held_on(images: &mut Images<'_>, page: &PageChange, theirs: &PageChange) -> Option<Vec<Region>> {
     if page.width != theirs.width || theirs.regions.is_empty() || theirs.regions.len() >= MAX_REGIONS {
         return None;
@@ -82,44 +82,29 @@ async fn held_on(images: &mut Images<'_>, page: &PageChange, theirs: &PageChange
     {
         return Some(theirs.regions.clone());
     }
-    let at = |r: &Region, dy: i64| -> Option<Region> {
-        let y = u32::try_from(i64::from(r.y) + dy).ok()?;
-        let moved = Region { y, ..*r };
-        page.regions.contains(&moved).then_some(moved)
-    };
-    // The offsets that put some region on one of the queue build's, the most common first; no offset first of all
-    let mut offsets: Vec<(usize, i64)> = Vec::new();
+    let rows = moved_rows(images, theirs, page).await?;
+    let mut pairs = Vec::new();
     for r in &theirs.regions {
-        for q in page.regions.iter().filter(|q| (q.x, q.width, q.height) == (r.x, r.width, r.height)) {
-            let dy = i64::from(q.y) - i64::from(r.y);
-            match offsets.iter_mut().find(|(_, d)| *d == dy) {
-                Some(o) => o.0 += 1,
-                None => offsets.push((1, dy)),
+        // Every row of the region kept by the base branch, all moved by the same offset
+        let mut offset = None;
+        for y in r.y..r.y.saturating_add(r.height) {
+            let to = (*rows.get(y as usize)?)?;
+            let dy = i64::from(to) - i64::from(y);
+            if *offset.get_or_insert(dy) != dy {
+                return None;
             }
         }
-    }
-    offsets.sort_by_key(|&(n, dy)| (dy != 0, std::cmp::Reverse(n)));
-    let mut held: Vec<Option<Region>> = vec![None; theirs.regions.len()];
-    for &(_, dy) in offsets.iter().take(MAX_OFFSETS) {
-        let pairs: Vec<(usize, Region, Region)> = theirs
-            .regions
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| held[*i].is_none())
-            .filter_map(|(i, r)| at(r, dy).map(|q| (i, *r, q)))
-            .collect();
-        if pairs.is_empty() {
-            continue;
+        let y = u32::try_from(i64::from(r.y) + offset?).ok()?;
+        let moved = Region { y, ..*r };
+        if !page.regions.contains(&moved) || pairs.iter().any(|(_, q)| *q == moved) {
+            return None;
         }
-        let regions: Vec<(Region, Region)> = pairs.iter().map(|&(_, r, q)| (r, q)).collect();
-        let same = same_moved(images, theirs, page, &regions).await;
-        for (&(i, _, q), ok) in pairs.iter().zip(same) {
-            if ok {
-                held[i] = Some(q);
-            }
-        }
+        pairs.push((*r, moved));
     }
-    held.into_iter().collect()
+    if !same_moved(images, theirs, page, &pairs).await.into_iter().all(|same| same) {
+        return None;
+    }
+    Some(pairs.into_iter().map(|(_, q)| q).collect())
 }
 
 /// The queue build's regions `part` holds, when every region of every page it changed is one of them with the same old
