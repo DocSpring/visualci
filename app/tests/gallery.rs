@@ -915,3 +915,28 @@ async fn a_burst_on_a_cold_cache_computes_the_gallery_once(app: Application) -> 
     assert!(answers.iter().all(|(p, _)| paths(p) == paths(&answers[0].0)), "every request read the same gallery");
     Ok(())
 }
+
+#[laravel::test]
+async fn a_pull_requests_build_leaves_the_computed_gallery_as_it_is(app: Application) -> laravel::Result<()> {
+    Box::pin(pull_request_builds(app)).await
+}
+
+/// The gallery is built from the default branch: a pull request's builds (several an hour on a busy project) don't
+/// make it compute again, and a default-branch build does.
+async fn pull_request_builds(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "A", "main", &[], &[("web/home", RED)]).await;
+    let project = Project::find_or_fail(w.project.id).await?;
+    let computed = || async { gallery::published_computing(&project).await.map(|(_, computed)| computed) };
+    // Computed once, by this read or the build's own work (its thumbnails), and read from the cache after
+    computed().await?;
+    assert!(!computed().await?, "a second read computed again");
+    w.build(&app, "B", "feature", &["A"], &[("web/home", GREEN)]).await;
+    assert!(!computed().await?, "a pull request's build changed what the gallery depends on");
+    let c = w.build(&app, "C", "main", &["A"], &[("web/home", RED), ("web/about", BLUE)]).await;
+    w.review(c, "approve").await;
+    // A default-branch build and its approval are new input: the gallery has the new screenshot
+    let (published, _) = gallery::published_computing(&project).await?;
+    assert_eq!(published.items.len(), 2, "the cached gallery outlived a default-branch build");
+    Ok(())
+}
