@@ -361,3 +361,20 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Each line of a snippet; when it wraps, the rest hangs four columns past where its text starts, so YAML's nesting
+   still reads */
+.code-line {
+  display: block;
+  padding-left: calc((var(--indent, 0) + 4) * 1ch);
+  text-indent: calc((var(--indent, 0) + 4) * -1ch);
+}
+
+/* On a phone every snippet wraps: a box that scrolls sideways hides half a command or a token (the 390 sweep, 9 Dec
+   2026: +356 px on the project's CI snippet, +260 px on the account's). Copy still copies the exact text. */
+@media (max-width: 640px) {
+  .code pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

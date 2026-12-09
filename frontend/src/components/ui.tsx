@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
 import { CheckIcon, CopyIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import type { BuildSummary, ReviewState, SnapshotReview, SnapshotState, Stats } from '../api/types'
 import { errorMessage } from '../api/client'
@@ -306,7 +306,14 @@ export function CodeBlock({ code, label, wrap }: { code: string; label?: string;
         <CopyButton text={code.replace(/^\$ /gm, '')} />
       </div>
       <pre>
-        <code>{code}</code>
+        <code>
+          {/* A line each, so a line that wraps (on a phone, or `wrap`) goes on under its own text, not at the margin */}
+          {code.split('\n').map((line, i) => (
+            <span key={i} className="code-line" style={{ '--indent': line.length - line.trimStart().length } as CSSProperties}>
+              {line || ' '}
+            </span>
+          ))}
+        </code>
       </pre>
     </figure>
   )
