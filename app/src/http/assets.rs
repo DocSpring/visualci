@@ -10,9 +10,14 @@ use std::time::Duration;
 
 use crate::storage::BlobStore;
 
-/// How long a booting pod spends copying its assets before it starts without the rest: the copy must never keep a pod
-/// from serving.
+/// How long a booting pod waits for its assets' copy before it starts serving: the copy must never keep a pod from
+/// serving for long. Past it, the copy goes on in the background, up to [`PUBLISH_AT_MOST`].
 pub const PUBLISH_WITHIN: Duration = Duration::from_secs(20);
+/// The longest the copy runs, in the background past [`PUBLISH_WITHIN`], before it's given up as stuck (a cold store
+/// on a new pod took over 20 s for about 25 files one at a time on 9 Dec 2026).
+pub const PUBLISH_AT_MOST: Duration = Duration::from_secs(180);
+/// Files written at once.
+const AT_ONCE: usize = 8;
 
 /// Requests for an asset that neither this pod nor the store had, since this process started.
 static MISSING: AtomicU64 = AtomicU64::new(0);
@@ -75,40 +80,65 @@ pub fn content_type(name: &str) -> &'static str {
     }
 }
 
-/// Copy the files in `dir` into the store, skipping any already there with the same size. Returns how many it wrote.
+/// Copy the files in `dir` into the store: one listing of what's there, then the files it lacks (or has at another
+/// size), [`AT_ONCE`] at a time. Names are content-hashed, so a name there at the same size is the same file. Returns
+/// how many it wrote.
 ///
 /// # Errors
 /// When the folder can't be read, or the store can't be reached or refuses.
 pub async fn publish_from(store: &BlobStore, dir: &std::path::Path) -> laravel::Result<usize> {
+    use futures_util::{StreamExt, TryStreamExt};
+    let stored = store.sizes_under("assets/").await?;
     let mut entries =
         tokio::fs::read_dir(dir).await.map_err(|e| laravel::Error::msg(format!("{}: {e}", dir.display())))?;
-    let mut wrote = 0;
+    let mut missing = Vec::new();
     while let Some(entry) = entries.next_entry().await.map_err(|e| laravel::Error::msg(e.to_string()))? {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(key) = key(&name) else { continue };
         let meta = entry.metadata().await.map_err(|e| laravel::Error::msg(e.to_string()))?;
-        if !meta.is_file() || store.object_size(&key).await? == Some(meta.len()) {
-            continue;
+        if meta.is_file() && stored.get(&key) != Some(&meta.len()) {
+            missing.push((name, key, entry.path()));
         }
-        let bytes = tokio::fs::read(entry.path()).await.map_err(|e| laravel::Error::msg(e.to_string()))?;
-        store.put_object(&key, bytes.into(), content_type(&name)).await?;
-        wrote += 1;
     }
+    let wrote = missing.len();
+    futures_util::stream::iter(missing)
+        .map(|(name, key, path)| async move {
+            let bytes = tokio::fs::read(&path).await.map_err(|e| laravel::Error::msg(e.to_string()))?;
+            store.put_object(&key, bytes.into(), content_type(&name)).await
+        })
+        .buffer_unordered(AT_ONCE)
+        .try_collect::<Vec<()>>()
+        .await?;
     Ok(wrote)
 }
 
-/// A booting web pod's copy of `public/assets` into the store, within [`PUBLISH_WITHIN`]. A failure is logged as an
-/// error (Sentry) and the pod starts anyway: it serves its own build's assets either way.
+/// A booting web pod's copy of `public/assets` into the store. The pod waits for it up to [`PUBLISH_WITHIN`], then
+/// starts serving while the copy goes on in the background, up to [`PUBLISH_AT_MOST`]. A failure, or a copy past that,
+/// is logged as an error (Sentry); the pod serves its own build's assets either way.
 pub async fn publish() {
     let dir = laravel::config().app.public_path("assets");
     if !dir.is_dir() {
         return;
     }
-    let copied = async { publish_from(&BlobStore::current().await?, &dir).await };
-    match tokio::time::timeout(PUBLISH_WITHIN, copied).await {
-        Ok(Ok(wrote)) => tracing::info!(wrote, "copied this build's assets to the store"),
-        Ok(Err(e)) => tracing::error!(error = %e, "couldn't copy this build's assets to the store; serving without"),
-        Err(_) => tracing::error!(within = ?PUBLISH_WITHIN, "copying this build's assets to the store took too long"),
+    let started = std::time::Instant::now();
+    let copy = async move {
+        let copied = async { publish_from(&BlobStore::current().await?, &dir).await };
+        let seconds = || started.elapsed().as_secs_f64();
+        match tokio::time::timeout(PUBLISH_AT_MOST, copied).await {
+            Ok(Ok(wrote)) => tracing::info!(wrote, seconds = seconds(), "copied this build's assets to the store"),
+            Ok(Err(e)) => {
+                tracing::error!(error = %e, "couldn't copy this build's assets to the store; serving without")
+            }
+            Err(_) => {
+                tracing::error!(within = ?PUBLISH_AT_MOST, "copying this build's assets to the store took too long")
+            }
+        }
+    };
+    // In the app's context, so the store's settings are there after boot moves on
+    let Some(context) = laravel::context::Context::current() else { return copy.await };
+    let mut task = tokio::spawn(context.scope(copy));
+    if tokio::time::timeout(PUBLISH_WITHIN, &mut task).await.is_err() {
+        tracing::warn!(within = ?PUBLISH_WITHIN, "still copying this build's assets to the store; serving meanwhile");
     }
 }
 

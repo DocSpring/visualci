@@ -18,6 +18,18 @@ async fn another_builds_asset_comes_from_the_store(app: Application) -> laravel:
     assert_eq!(assets::publish_from(&store, dir.path()).await?, 1);
     // Already there with the same size: not written again
     assert_eq!(assets::publish_from(&store, dir.path()).await?, 0);
+    // Many at once, after one listing: each written, and none again
+    for n in 0..20 {
+        std::fs::write(dir.path().join(format!("chunk-{id}-{n}.js")), format!("export const n={n}"))
+            .map_err(|e| laravel::Error::msg(e.to_string()))?;
+    }
+    assert_eq!(assets::publish_from(&store, dir.path()).await?, 20);
+    assert_eq!(assets::publish_from(&store, dir.path()).await?, 0);
+    // A file there at another size (a copy cut off) is written again
+    std::fs::write(dir.path().join(&name), "body{color:blue;}").map_err(|e| laravel::Error::msg(e.to_string()))?;
+    assert_eq!(assets::publish_from(&store, dir.path()).await?, 1);
+    std::fs::write(dir.path().join(&name), "body{color:red}").map_err(|e| laravel::Error::msg(e.to_string()))?;
+    assert_eq!(assets::publish_from(&store, dir.path()).await?, 1);
 
     let (missing, from_store) = assets::counts();
     app.get(format!("/assets/{name}"))
