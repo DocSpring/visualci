@@ -27,6 +27,16 @@ await mkdir(out, { recursive: true })
 const browser = await chromium.launch({ args: STEADY_RASTER })
 const failures = []
 
+/** A step's shot at 1440 and at 390 wide (`<step>-1440`, `<step>-390`), then the journey's own width again. */
+async function bothWidths(page, shot, step) {
+  const was = page.viewportSize()
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await shot(`${step}-${width}`)
+  }
+  await page.setViewportSize(was)
+}
+
 /** One journey in a fresh browser (no cookies), its steps' screenshots named `<journey>/<step>`. */
 async function journey(name, steps) {
   if ((only ?? 'all') !== (name === 'waitlist-keeps-new-people-out' ? 'waitlist' : 'all')) return
@@ -228,9 +238,34 @@ await journey('mcp-client-connects-with-oauth', async ({ page, shot }) => {
         const consent = await page.locator('body').innerText()
         expect(consent.includes('Journeys MCP Client'), `the consent page doesn't name the client: ${consent.slice(0, 300)}`)
         expect(consent.includes('ada@journeys.test'), `the consent page doesn't say who's signed in: ${consent.slice(0, 300)}`)
-        await shot('consent')
+        // VisualCI's own view (app/resources/views/vendor/oauth): the app's name first, and an app VisualCI hasn't
+        // reviewed says so, with the warning
+        expect(consent.includes('Journeys MCP Client wants to use your VisualCI account'), `not VisualCI's consent view: ${consent.slice(0, 300)}`)
+        expect(consent.includes("hasn't reviewed this app"), `an unreviewed app isn't called one: ${consent.slice(0, 300)}`)
+        await bothWidths(page, shot, 'consent-unreviewed')
       },
     })
+
+    // An app VisualCI knows (Claude Code, by its client metadata URL): its name first, where its details come from
+    // behind the (?). Only the page: nothing is approved.
+    const known = new URL(server.authorization_endpoint)
+    for (const [k, v] of Object.entries({
+      response_type: 'code',
+      client_id: 'https://claude.ai/oauth/claude-code-client-metadata',
+      redirect_uri: 'http://localhost:33418/callback',
+      code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+      code_challenge_method: 'S256',
+      scope: 'mcp',
+      resource: `${MCP}/mcp`,
+      state: 'journeys-known-app',
+    }))
+      known.searchParams.set(k, v)
+    await page.goto(known.toString())
+    await page.getByRole('button', { name: 'Allow' }).waitFor()
+    const knownText = await page.locator('body').innerText()
+    expect(knownText.includes('Claude Code wants to use your VisualCI account'), `a known app's consent: ${knownText.slice(0, 300)}`)
+    expect(!knownText.includes('details come from'), `a known app's details aren't behind the (?): ${knownText.slice(0, 300)}`)
+    await bothWidths(page, shot, 'consent-known')
 
     // Use: tools/list and whoami on /mcp with the access token
     const listed = await result(await rpc(api, tokens.access_token, 'tools/list'), 'tools/list')

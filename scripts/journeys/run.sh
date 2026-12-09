@@ -51,6 +51,8 @@ command -v docker >/dev/null || fail "Docker is needed for Caddy"
 rm -rf "$out" "$run"
 mkdir -p "$out/screenshots" "$run/storage/app" "$run/storage/framework" "$run/storage/logs"
 ln -sfn "$root/frontend/dist" "$run/public"
+# The views that replace a package's (the OAuth consent page), as the image has them at /app/resources
+ln -sfn "$root/app/resources" "$run/resources"
 
 # A fresh database every run
 db=${DATABASE_URL##*/}
