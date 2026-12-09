@@ -3,10 +3,12 @@
 // an app page with the copy it kept, at once, and fetches the page again meanwhile to keep that copy current. The
 // page's early reads (index.html) then start straight away.
 //
-// It only answers paths whose first segment it has seen the server answer with the shell (`x-visualci-shell`), so a
-// server page (sign-in, OAuth, /device) is never mistaken for one. When the server answers a path differently from
-// what was kept (an organization's old slug now redirects), the worker forgets that segment and loads the page again
-// from the server. API reads, assets and streams never come here: it handles navigations only.
+// It only answers paths whose first segment it has seen the server answer with the shell (`x-visualci-shell`), and
+// never the server's own segments (SERVER), so a sign-in, OAuth or API page is never mistaken for one. When the server
+// answers a kept path with a redirect or another page (an organization's old slug now redirects), the worker stops
+// answering that segment and loads the page again from the server; a later shell for it turns it back on. An error
+// (a 5xx during a rollout, no network) changes nothing. API reads, assets and streams never come here: it handles
+// navigations only.
 //
 // Kill switch: set ENABLED to false and deploy. Each browser then drops its copy and unregisters the worker at its
 // next visit (the server sends sw.js with no-cache, so browsers check it on every navigation).
@@ -15,15 +17,30 @@ const ENABLED = true
 const CACHE = 'vci-shell-v1'
 const SHELL = '/__vci/shell'
 const SEGMENTS = '/__vci/segments'
+// First segments that are always the server's (sign-in and its callbacks, OAuth, the API, galleries): never learned
+const SERVER = ['.well-known', 'api', 'assets', 'auth', 'g', 'github', 'login', 'logout', 'mcp', 'metrics', 'oauth',
+  'renders', 'status', 'up', 'v1', 'webhooks']
 
 self.addEventListener('install', () => self.skipWaiting())
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(ENABLED ? self.clients.claim() : off())
+  event.waitUntil(ENABLED ? on() : off())
 })
 
+async function on() {
+  // Copies an earlier worker kept under another name
+  for (const name of await caches.keys()) {
+    if (name.startsWith('vci-shell-') && name !== CACHE) await caches.delete(name)
+  }
+  // The server's answer starts while the worker wakes, so a cold start never delays a page the worker doesn't answer
+  if (self.registration.navigationPreload) await self.registration.navigationPreload.enable()
+  await self.clients.claim()
+}
+
 async function off() {
-  await caches.delete(CACHE)
+  for (const name of await caches.keys()) {
+    if (name.startsWith('vci-shell-')) await caches.delete(name)
+  }
   await self.registration.unregister()
 }
 
@@ -33,26 +50,42 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(navigate(event))
 })
 
-const firstSegment = (url) => new URL(url).pathname.split('/').filter(Boolean)[0] || ''
+const firstSegment = (url) => {
+  const segment = new URL(url).pathname.split('/').filter(Boolean)[0] || ''
+  return SERVER.includes(segment) ? '' : segment
+}
 
 async function segments(cache) {
   const kept = await cache.match(SEGMENTS)
   return kept ? kept.json() : {}
 }
 
-/** Keep what the server answered for this segment: the shell (and its copy), or that the segment isn't the app's. */
+/** What the server's answer says about its path: the shell (true), another page or a redirect (false), or nothing
+ * (undefined: an error, a 404 for a file-like path, a challenge, a rate limit). */
+function verdict(response) {
+  if (response.type === 'opaqueredirect') return false
+  if (!response.ok || response.type !== 'basic') return undefined
+  return response.headers.get('x-visualci-shell') === '1'
+}
+
+// Changes to the segments, one at a time: two navigations at once would each write over the other's
+let writing = Promise.resolve()
+
+/** Keep what the server answered: the shell's copy, and whether the segment is the app's. Returns the verdict. */
 async function learn(segment, response) {
-  const shell = response.ok && response.type === 'basic' && response.headers.get('x-visualci-shell') === '1'
+  const shell = verdict(response)
   const cache = await caches.open(CACHE)
   if (shell) await cache.put(SHELL, response.clone())
-  if (segment) {
-    const known = await segments(cache)
-    // A segment the server ever answered with something else is never answered from here again
-    const next = shell && known[segment] !== false
-    if (known[segment] !== next) {
-      known[segment] = next
-      await cache.put(SEGMENTS, new Response(JSON.stringify(known), { headers: { 'content-type': 'application/json' } }))
-    }
+  if (segment && shell !== undefined) {
+    writing = writing
+      .then(async () => {
+        const known = await segments(cache)
+        if (known[segment] === shell) return
+        known[segment] = shell
+        await cache.put(SEGMENTS, new Response(JSON.stringify(known), { headers: { 'content-type': 'application/json' } }))
+      })
+      .catch(() => {})
+    await writing
   }
   return shell
 }
@@ -60,7 +93,7 @@ async function learn(segment, response) {
 async function navigate(event) {
   const request = event.request
   const segment = firstSegment(request.url)
-  const network = fetch(request)
+  const network = Promise.resolve(event.preloadResponse).then((preloaded) => preloaded || fetch(request))
   // Cloned before the page reads the body
   const update = network.then((response) => learn(segment, response.clone()))
   const cache = await caches.open(CACHE)
@@ -72,7 +105,7 @@ async function navigate(event) {
   event.waitUntil(
     update
       .then(async (shell) => {
-        if (shell) return
+        if (shell !== false) return
         // The server answers this path with something else now: load it from there. The page may not be open yet.
         let client = await self.clients.get(event.resultingClientId)
         if (!client) {

@@ -202,6 +202,11 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   production (`https://api.visualci.com/status` `commit`) within about 3 minutes of CI's deploy job. Only call a
   rollout stuck after that, and then ask `talira infra@agents-talira`. The API is on api.visualci.com: the app host
   returns 404 for `/api/v1/*` on purpose.
+- **The app's service worker** (`frontend/public/sw.js`, sc-11292) answers app pages from a copy of the shell kept in
+  each browser. To turn it off, set `const ENABLED = false` in it and deploy: each browser's worker drops its copy and
+  unregisters at the person's next visit. Never delete `/sw.js` instead: browsers keep running a worker whose script
+  is gone. The app sends `/sw.js` with `no-cache` (`http::security`) so changes reach browsers at once. The other
+  public files carry no cache header from the app, so Cloudflare's Browser Cache TTL gives them its 4 hours.
 - Renderers handle untrusted input: they run only on the render node, under gVisor, with no network and no
   service-account token.
 - serde_json's `arbitrary_precision` feature is on in app/'s build, so a number inside `#[serde(untagged)]` or

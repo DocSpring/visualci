@@ -19,25 +19,28 @@
       } catch (e) {}
     </script>
     <script>
-      // A shell the service worker kept (public/sw.js) can name assets a later deploy removed: then drop that copy and
-      // load the page once more from the server. The flag stops a loop. Only a page that has had every asset clears it,
-      // a while after loading: a preloaded module's error can come after the load event.
+      // A shell the service worker kept (public/sw.js) can name a main script a later deploy removed: then drop that
+      // copy and load the page once more from the server. Only the app's own module script failing as the page first
+      // loads, on a page the worker answers; the flag stops a loop, and a page that loaded its script clears it.
       try {
         var stale = false
+        var loaded = false
         addEventListener('error', function (ev) {
           var t = ev.target
-          var src = t && (t.src || t.href)
-          if (!src || String(src).indexOf('/assets/') < 0) return
+          if (loaded || !t || t.tagName !== 'SCRIPT' || t.type !== 'module') return
+          if (String(t.src).indexOf('/assets/') < 0) return
+          if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) return
           stale = true
           if (sessionStorage.getItem('vci-stale-shell')) return
           sessionStorage.setItem('vci-stale-shell', '1')
           var again = function () { location.reload() }
-          ;(window.caches ? caches.delete('vci-shell-v1') : Promise.resolve()).then(again, again)
+          caches.keys().then(function (names) {
+            return Promise.all(names.filter(function (n) { return n.indexOf('vci-shell-') === 0 }).map(function (n) { return caches.delete(n) }))
+          }).then(again, again)
         }, true)
         addEventListener('load', function () {
-          setTimeout(function () {
-            if (!stale) sessionStorage.removeItem('vci-stale-shell')
-          }, 5000)
+          loaded = true
+          if (!stale) sessionStorage.removeItem('vci-stale-shell')
         })
       } catch (err) {}
     </script>

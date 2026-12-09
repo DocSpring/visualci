@@ -41,6 +41,14 @@ fn hosts() -> Application {
 #[laravel::test(app = hosts)]
 async fn only_the_app_host_serves_the_app(app: Application) {
     app.get("/acme").header("host", "app.visualci.test").await.assert_ok().assert_header("cache-control", "no-cache");
+    // Signed out, an app page is the same shell, which the service worker may keep: the app's own /me read then
+    // finds no one and goes to sign-in. `/` sends a stranger to the site instead, so it's never the shell (sc-11292).
+    app.get("/acme/web/builds/7")
+        .header("host", "app.visualci.test")
+        .await
+        .assert_ok()
+        .assert_header("x-visualci-shell", "1");
+    app.get("/").header("host", "app.visualci.test").await.assert_status(307).assert_header_missing("x-visualci-shell");
     app.get("/mcp/unknown").header("host", "mcp.visualci.test").await.assert_status(404);
     app.get("/webhooks/unknown").header("host", "api.visualci.test").await.assert_status(404);
 }
