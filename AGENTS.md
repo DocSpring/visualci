@@ -22,8 +22,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   frontend's types and tests, and lint: CI's clippy over every target, tests included, with warnings as errors; the
   frontend has `pnpm typecheck`, `pnpm lint` and `pnpm test` of its own) or `mise run ci` (those and test). Lint and
   test compile Rust: they go to the build machine through scripts/on-dev, holding a build slot, never on the box
-  you're on. `scripts/on-dev fix` isn't lint: clippy's `--fix` leaves what it can't fix (an unused variable) and
-  passes. Each task calls the script its CI job calls
+  you're on; on a machine with Rust and no build host to reach, `VISUALCI_BUILD_HERE=1` runs them where you are. A
+  failing task stops the others: `mise run -c ci:quick` lets them all finish. `scripts/on-dev fix` isn't lint:
+  clippy's `--fix` leaves what it can't fix (an unused variable) and passes. Each task calls the script its CI job calls
   (`scripts/ci/security.sh`, `lint.sh`, `migrations.sh`), against where your branch left origin/main, so change a check
   in that script, not in ci.yml alone.
 - **Workflows, secrets, spelling, JS/TS and shell scripts are checked** by CI's `security` job and the pre-commit

@@ -25,9 +25,10 @@ description = "Fix the spelling typos is sure of, in place (the pre-commit hook 
 run = "typos -w"
 
 # CI's checks, run the way CI runs them: each task calls the script its CI job calls, against where the branch left
-# origin/main (`git fetch` first). `mise run ci:quick` runs all but test: the lint job's clippy too, over the tests as
-# CI's is (`--all-targets`, warnings as errors), since an unused variable in a test passed it and failed CI's lint
-# (#599, 9 Dec 2026). `mise run ci` adds test. Lint and test compile the Rust workspace: they go to the build machine through
+# origin/main (`git fetch` first). `mise run ci:quick` runs all but test: the lint job's clippy too, over the tests
+# as CI's is (`--all-targets`, warnings as errors), since an unused variable in a test passed it and failed CI's lint
+# (#599, 9 Dec 2026). `mise run ci` adds test. A failing task stops the others (`mise run -c` lets them finish).
+# Lint and test compile the Rust workspace: they go to the build machine through
 # scripts/on-dev and hold a build slot while they build (scripts/ci/build_machine.sh), so sessions on a shared box never
 # all compile there at once. On the build host itself, VISUALCI_BUILD_HERE=1 builds where you are. The jobs with
 # services or long builds aren't here: app/'s tests (Postgres and a blob store: `scripts/on-dev run` with
@@ -37,7 +38,7 @@ description = "CI's jobs that need no services: security, migrations, orb, cli-v
 depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:frontend", "ci:lint", "ci:test"]
 
 [tasks."ci:quick"]
-description = "CI's jobs but test: security, migrations, orb, cli-version, the frontend's types and tests, and lint (clippy over every target)"
+description = "CI's service-free jobs but test: security, migrations, orb, cli-version, the frontend, and lint (clippy, every target)"
 depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:frontend", "ci:lint"]
 
 [tasks."ci:frontend"]
