@@ -15,6 +15,7 @@ import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../fro
 import { CHANGELOG_UNTIL, NOW, pages, signInEmail } from './pages.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
+import { unstick } from './unstick.mjs'
 
 const GALLERY_PATH = new URL(GALLERY).pathname
 
@@ -122,20 +123,6 @@ async function paint(page) {
       await img.decode().catch(() => {})
     }
     window.scrollTo(0, 0)
-  })
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-}
-
-/** A full-page shot stitches the page as if the viewport were the whole page tall, so a sticky bar (the settings page's
- * Save bar, the review bar) is drawn wherever the first viewport ended, over the content there. Sticky elements become
- * static (they stay in the flow, at their own place in the page) and fixed ones absolute, so nothing covers anything. */
-async function unstick(page) {
-  await page.evaluate(() => {
-    for (const el of document.querySelectorAll('body *')) {
-      const pos = getComputedStyle(el).position
-      if (pos === 'sticky') el.style.setProperty('position', 'static', 'important')
-      else if (pos === 'fixed') el.style.setProperty('position', 'absolute', 'important')
-    }
   })
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
