@@ -8,7 +8,7 @@ use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
 /// A project in a fresh organization (slugs like today's tests', `org-xxxxxxxx`), and a project token for it.
-async fn project_token(slug: &str) -> laravel::Result<(String, i64)> {
+pub(crate) async fn project_token(slug: &str) -> laravel::Result<(String, i64)> {
     let org_slug = format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..]);
     let org = fixtures::organization(&org_slug).await?;
     let project = fixtures::project(&org, slug).await?;

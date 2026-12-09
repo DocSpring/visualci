@@ -125,6 +125,8 @@ pub fn configure() -> ApplicationBuilder {
             // The development sign-in (refused in production and unless VISUALCI_DEV_LOGIN is on) is posted by CI's screenshot
             // scripts, which send no Sec-Fetch-Site and hold no CSRF token yet
             middleware.replace(laravel::http::middleware::PreventRequestForgery::new().except(["auth/dev-login"]));
+            // Every request's body has a deadline from its declared length, before anything reads it
+            middleware.prepend(http::body_deadline::body_deadline);
             // Outermost, so every response gets the security headers, the host check's 404s included
             middleware.prepend(http::security::security_headers);
         })
