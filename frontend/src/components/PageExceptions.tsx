@@ -1,3 +1,4 @@
+import { FileTextIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { usePageExceptions, useRemovePageException, type PageExceptionKind } from '../api/pageExceptions'
 import { Ago, Button, Help } from './ui'
@@ -89,7 +90,9 @@ function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
                       (r.image ? (
                         <img className="page-exception-thumb" src={r.image} alt="" loading="lazy" />
                       ) : (
-                        <span className="page-exception-thumb" aria-hidden />
+                        <span className="page-exception-thumb" aria-hidden>
+                          <FileTextIcon size={16} />
+                        </span>
                       ))}
                     <span className="mono">{r.name}</span>
                     {r.page !== null && r.page > 1 && <span className="muted">page {r.page}</span>}
