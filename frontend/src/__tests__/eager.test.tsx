@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
-import { eager } from '../lib/eager'
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
+import { eager, useLoaded } from '../lib/eager'
 
 // A component split out of the page's first script (lib/eager): it draws once its module has loaded, at once when it
 // already has, and nothing before (no fallback).
@@ -22,5 +22,16 @@ describe('eager', () => {
     await loading
     const { container } = render(<Hi />)
     expect(container.textContent).toBe('Hi')
+  })
+
+  it('useLoaded gives the module once loaded, at once for a module eager already saw load', async () => {
+    let resolve!: (m: { n: number }) => void
+    const loading = new Promise<{ n: number }>((r) => (resolve = r))
+    eager(loading, () => () => null)
+    const first = renderHook(() => useLoaded(loading))
+    expect(first.result.current).toBeUndefined()
+    await act(async () => resolve({ n: 1 }))
+    expect(first.result.current).toEqual({ n: 1 })
+    expect(renderHook(() => useLoaded(loading)).result.current).toEqual({ n: 1 })
   })
 })

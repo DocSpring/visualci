@@ -6,7 +6,7 @@ import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
 import { roleLabel } from '../components/roles'
 import { GitlabInstances } from '../components/GitlabInstances'
-import { eager } from '../lib/eager'
+import { eager, useLoaded } from '../lib/eager'
 import { QueryState } from '../components/QueryState'
 import { OrgSkeleton } from '../components/PageSkeletons'
 import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
@@ -17,7 +17,8 @@ import '../components/build-rows.css'
 
 // The setup checklist (with the CI docs it quotes) shows only until an organization is set up: out of every page's
 // script, its module loading from here on (lib/eager)
-const SetupChecklist = eager(import('../components/SetupChecklist'), (m) => m.SetupChecklist)
+const setupModule = import('../components/SetupChecklist')
+const SetupChecklist = eager(setupModule, (m) => m.SetupChecklist)
 
 const route = getRouteApi('/_app/$org')
 
@@ -29,8 +30,12 @@ export function OrgPage() {
   const navigate = useNavigate()
   const [creating, setCreating] = useState(false)
   const me = useMe()
+  const setupLoaded = useLoaded(setupModule)
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} skeleton={<OrgSkeleton />} />
+  // A newcomer's first screen draws whole: on a cold load the checklist's module can arrive a round trip after the
+  // organization (1.1 s on Fast 3G), and the page would draw, then push down under it
+  if (q.data.setup.shown && !setupLoaded) return <OrgSkeleton />
   const o = q.data
   const canCreate = o.role === 'admin'
   // Shown until it's complete, unless an admin chose otherwise (its Hide, or Settings' toggle)
