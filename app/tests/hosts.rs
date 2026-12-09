@@ -20,8 +20,8 @@ async fn each_host_serves_only_its_own_paths(app: Application) {
     app.get("/auth/session").header("host", "api.visualci.test").await.assert_status(404);
     app.get("/auth/session").header("host", "app.visualci.test").await.assert_ok();
     app.get("/up").header("host", "mcp.visualci.test").await.assert_ok();
-    // The app's front page sends a visitor without a session to the landing page
-    app.get("/").header("host", "app.visualci.test").await.assert_redirect_to("https://visualci.test/");
+    // The app's front page sends a visitor without a session to sign in, never to the site
+    app.get("/").header("host", "app.visualci.test").await.assert_redirect_to("/login");
     // Encoded, doubled or upper-case paths can't reach the API through the app host
     for odd in ["/%61pi/v1/version", "//api/v1/version", "/API/v1/version"] {
         app.get(odd).header("host", "app.visualci.test").await.assert_status(404);

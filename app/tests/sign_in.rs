@@ -349,16 +349,16 @@ async fn signing_in_from_the_site_lands_in_the_app(app: Application) -> laravel:
     front.assert_ok();
     assert!(front.headers().get("location").is_none(), "no redirect to the site");
     app.get("/auth/session").header("host", host).with_cookies_from(&done).await.assert_json_path("signed_in", true);
-    // Signed out, the app's front page is still the landing page
-    app.get("/").header("host", host).await.assert_redirect_to("https://visualci.test/");
+    // Signed out, the app's front page is the sign-in page
+    app.get("/").header("host", host).await.assert_redirect_to("/login");
     Ok(())
 }
 
-/// Signing out on the app lands on the site: the app's `/` reads the session, and signing out leaves a new, signed-out
-/// one behind, so the cookie being there means nothing (3 Dec 2026: "Sign out" showed the landing page at
-/// app.visualci.com).
+/// After signing out (the app then goes to the site itself), the app's `/` is the sign-in page: it reads the session,
+/// and signing out leaves a new, signed-out one behind, so the cookie being there means nothing (3 Dec 2026: "Sign
+/// out" showed the landing page at app.visualci.com).
 #[laravel::test(app = four_hosts)]
-async fn signing_out_lands_on_the_site(app: Application) -> laravel::Result<()> {
+async fn after_signing_out_the_apps_front_page_signs_in(app: Application) -> laravel::Result<()> {
     let _github = github();
     let _social = social::fake().with(Provider::GITHUB, ada());
     let host = "app.visualci.test";
@@ -375,7 +375,7 @@ async fn signing_out_lands_on_the_site(app: Application) -> laravel::Result<()> 
     // The browser keeps the session cookie the sign-out answered with
     let front = app.get("/").header("host", host).with_cookies_from(&done).with_cookies_from(&out).await;
     front.assert_status(307);
-    front.assert_redirect_to("https://visualci.test/");
+    front.assert_redirect_to("/login");
     app.get("/auth/session")
         .header("host", host)
         .with_cookies_from(&done)

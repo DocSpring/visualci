@@ -45,12 +45,13 @@ pub async fn app_shell(
     if configured && hosts.classify(&host.to_ascii_lowercase()) != Some(Host::App) {
         return Err(laravel::abort(404));
     }
-    // `/` on the app is the list of your organizations. Signed out, it's the site: the landing page never shows on
-    // the app. This reads the session, not whether its cookie is there: signing out leaves a new, signed-out session
-    // (3 Dec 2026, "Sign out" landed on the landing page at app.visualci.com).
+    // `/` on the app is the list of your organizations. Signed out, it's the sign-in page, which comes back here: the
+    // app never sends anyone to the site (a stranger run on 10 Dec 2026 opened app.visualci.com to sign in and landed
+    // on the landing page). Other pages sign in where they are (`AppGate`); signing out goes to the site itself. This
+    // reads the session, not whether its cookie is there: signing out leaves a new, signed-out session.
     if configured && path == "/" && auth.user().await?.is_none() {
-        let site = laravel::http::Redirect::to(format!("{}/", hosts.site())).status(307);
-        return Ok(laravel::http::Response::new(site).with_header("cache-control", "no-store"));
+        let sign_in = laravel::http::Redirect::to("/login").status(307);
+        return Ok(laravel::http::Response::new(sign_in).with_header("cache-control", "no-store"));
     }
     // An organization's page under a slug it had before a rename: the same page under its slug now, for its members
     // and for an organization with a public project (others get the page as before, which says it isn't there, so a

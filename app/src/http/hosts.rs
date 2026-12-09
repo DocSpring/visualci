@@ -6,8 +6,8 @@
 //! - the MCP server (`mcp.visualci.com`): `/mcp` and the OAuth endpoints MCP clients call.
 //!
 //! The site (`visualci.com`) is a static Cloudflare Worker; a request for it that reaches the server anyway gets a 404,
-//! and so does any path a host doesn't serve. The app's `/` sends a signed-out visitor to the site (`app_shell`, which
-//! reads the session). `/up` answers on every host.
+//! and so does any path a host doesn't serve. The app's `/` sends a signed-out visitor to sign in (`app_shell`, which
+//! reads the session), never to the site. `/up` answers on every host.
 //!
 //! In production, a request for any other host (a pod's own address for probes, the cluster-internal address the
 //! renderers use) reaches only `/up` and the renderers' `/internal` paths. Elsewhere (a dev server) it gets every path,

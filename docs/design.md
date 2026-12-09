@@ -901,7 +901,9 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   assets (`frontend/site`), deployed by CI. `app.visualci.com` (the web app and sign-in; the session cookie is
   host-only there), `api.visualci.com` (`/api/v1`, the CLI's default) and `mcp.visualci.com` (`/mcp`) go through the
   `products-cluster` tunnel (DocSpring Products account) → Contour → visualci, one app that routes by `Host`
-  (`app/src/http/hosts.rs`). Each host serves only its own paths; anything else is a 404.
+  (`app/src/http/hosts.rs`). Each host serves only its own paths; anything else is a 404. Signed out, the app's `/`
+  goes to `/login` and every other page shows its own sign-in, each coming back where it was: the app never sends
+  anyone to the site, except signing out.
 - The pages find the hosts in meta tags (`visualci-site-url` and the rest): app/ writes them into the app's
   page from `VISUALCI_*_URL` (`app/src/http/app_shell.rs`), and the build into the site's pages
   (`frontend/scripts/hosts.mjs`). With no tags (one host, self-hosted) one origin serves everything.
