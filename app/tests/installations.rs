@@ -863,6 +863,9 @@ async fn a_search_finds_a_repository_past_the_cap_on_github(app: Application) ->
     assert_eq!(github.sent().len(), 0);
 
     // 300 of 1,500 listed: the search asks GitHub once, as Ada, and finds it
+    // The search limit refills one search every two seconds, so the clock stops before the first: a slow machine
+    // taking more than that over the searches below let the last one through.
+    app.freeze_time();
     remember_listings(ada.id, &[listing(1500)]).await?;
     let r = ui(&app, &ada, "GET", &format!("{path}?q=far-away"), None).await;
     r.assert_ok().assert_json_path("search", "github").assert_json_path("total", 1);
@@ -879,9 +882,7 @@ async fn a_search_finds_a_repository_past_the_cap_on_github(app: Application) ->
     ui(&app, &ada, "GET", path, None).await.assert_ok().assert_json_path("search", "local");
     assert_eq!(github.sent().len(), 1);
 
-    // At most SEARCHES_PER_MINUTE GitHub searches a minute for one person. The limit refills one search every two
-    // seconds, so the clock stops: a slow machine taking more than that over the burst let the last search through.
-    app.freeze_time();
+    // At most SEARCHES_PER_MINUTE GitHub searches a minute for one person
     for _ in 1..SEARCHES_PER_MINUTE {
         ui(&app, &ada, "GET", &format!("{path}?q=far"), None).await.assert_ok().assert_json_path("search", "github");
     }

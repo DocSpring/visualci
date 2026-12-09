@@ -64,32 +64,10 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-/// PUT the bytes to a presigned upload URL as the CLI does (client.rs): a 429 or a 5xx from the store is tried again
-/// with a jittered backoff (each retry printed); anything else that isn't a success fails the test with the store's
-/// answer.
+/// PUT the bytes to a presigned upload URL as the CLI does (`fixtures::upload`); anything but a success fails the test.
 async fn upload(url: &str, bytes: Vec<u8>) {
-    const TRIES: u32 = 6;
-    for attempt in 1..=TRIES {
-        let r = reqwest::Client::new()
-            .put(url)
-            .header("content-type", "image/png")
-            .body(bytes.clone())
-            .send()
-            .await
-            .unwrap();
-        let status = r.status();
-        if status.is_success() {
-            return;
-        }
-        let body = r.text().await.unwrap_or_default();
-        let retryable = status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
-        assert!(retryable && attempt < TRIES, "PUT {url} (try {attempt}): HTTP {status}: {body}");
-        eprintln!("PUT {url} (try {attempt}): HTTP {status}: {body}; trying again");
-        // 0.5 s doubling, plus up to half again at random so tests that failed together don't retry together.
-        let wait = 500u64 << (attempt - 1);
-        let jitter = u64::from(laravel::str::uuid7().as_bytes()[15]) * wait / 2 / 255;
-        tokio::time::sleep(std::time::Duration::from_millis(wait + jitter)).await;
-    }
+    let put = app::testing::fixtures::upload(url, "image/png", bytes).await;
+    assert!(put.status().is_success(), "PUT {url}: HTTP {}", put.status());
 }
 
 mod carries;
