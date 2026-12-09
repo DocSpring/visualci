@@ -65,6 +65,12 @@ pub enum Kind {
     Welcome {
         name: String,
     },
+    /// An organization's first project is a day old and none of its projects has had a build (`first_build`): the next
+    /// step, once. `projects`: the first few by slug, and how many `more`.
+    FirstBuildWaiting {
+        projects: Vec<String>,
+        more: i64,
+    },
     Invited {
         inviter: String,
         role: String,
@@ -113,6 +119,7 @@ impl Kind {
             Self::MadePrivate { .. } => "made_private",
             Self::RepositoryMoved { .. } => "repository_moved",
             Self::Welcome { .. } => "welcome",
+            Self::FirstBuildWaiting { .. } => "first_build_waiting",
             Self::Invited { .. } => "invited",
             Self::AddedToOrg { .. } => "added_to_org",
             Self::RemovedFromOrg => "removed_from_org",
@@ -386,6 +393,39 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
             ],
             ("Open VisualCI".into(), format!("{}/{}", about.app_url, about.org_slug).trim_end_matches('/').to_string()),
         ),
+        Kind::FirstBuildWaiting { projects, more } => {
+            let names = super::first_build::listed(projects, *more);
+            let (subject, linked, button) = match (projects.as_slice(), *more) {
+                ([one], 0) => (
+                    format!("Next step for {one}: a first build in CI"),
+                    format!("You linked {one} to VisualCI, and it hasn't had a build yet."),
+                    (format!("Open {one}"), format!("{}/{}/{one}", about.app_url, about.org_slug)),
+                ),
+                _ => (
+                    format!("Next step for {org}: a first build in CI"),
+                    format!("You linked {names} to VisualCI, and none of them has had a build yet."),
+                    (format!("Open {org}"), format!("{}/{}", about.app_url, about.org_slug)),
+                ),
+            };
+            (
+                subject,
+                vec![
+                    format!(
+                        "{linked} A build comes from your CI: each run sends the PDFs and screenshots your tests make, \
+                         VisualCI shows you what changed since the last run you approved, and the first run sets that \
+                         starting point."
+                    ),
+                    "The quickest way to set that up is to paste this into your coding agent:".to_string(),
+                    format!("{COPY}{AGENT_PROMPT}"),
+                    format!(
+                        "It connects VisualCI's MCP server and adds a VisualCI step to your CI. To add the step by \
+                         hand, {} page has a token and the snippet for your CI.",
+                        if *more == 0 && projects.len() == 1 { "the project's" } else { "each project's" }
+                    ),
+                ],
+                button,
+            )
+        }
         Kind::Invited { inviter, role } => (
             format!("{inviter} invited you to {org} on VisualCI"),
             vec![format!(
@@ -530,6 +570,11 @@ pub fn samples() -> Vec<(&'static str, Kind)> {
             },
         ),
         ("Welcome", Kind::Welcome { name: "Ada".into() }),
+        ("First build waiting (one project)", Kind::FirstBuildWaiting { projects: vec!["widgets".into()], more: 0 }),
+        ("First build waiting (several)", Kind::FirstBuildWaiting {
+            projects: vec!["web".into(), "api".into(), "docs".into()],
+            more: 0,
+        }),
         ("Invitation", Kind::Invited { inviter: "Grace Hopper".into(), role: "member".into() }),
         ("Added to an organization", Kind::AddedToOrg { role: "admin".into() }),
         ("Removed from an organization", Kind::RemovedFromOrg),

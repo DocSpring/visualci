@@ -1,0 +1,1 @@
+A day after you link projects to VisualCI, if none has had a build yet, your organization's admins get one email with the next step: the prompt for your coding agent, or where to find the token and CI snippet.
