@@ -73,6 +73,39 @@ async fn queued(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// A removal approved on the pull request carries into its merge queue build like any other change: the same snapshot
+/// removed over the same base (#581: an approved removal came back waiting, so the queue waited on a second review).
+/// A removal over a different base doesn't carry.
+#[laravel::test]
+async fn a_merge_queue_build_carries_an_approved_removal(app: Application) -> laravel::Result<()> {
+    Box::pin(removal_carried(app)).await
+}
+
+async fn removal_carried(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
+    let pr = pr_build(&w, &app, 5, "a1", "feat-a", &[("web/home", RED)]).await;
+    assert_eq!(snapshot(&pr, "web/a").await?.state, "removed");
+    review_as(pr, Some(ada.id), "approve", &[]).await?;
+
+    let q1 = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", RED)]).await;
+    let a = snapshot(&q1, "web/a").await?;
+    assert_eq!((a.state.as_str(), a.review.as_deref()), ("removed", Some("approved")));
+    assert_eq!(q1.review_state, "approved", "nothing waits for a second review");
+    let carried = app::domain::carried_approvals::summary(q1.id).await?.unwrap_or_default();
+    assert!(carried.starts_with("1 change approved on its pull request by Ada"), "{carried}");
+
+    // Main moved on and its web/a is another version now, approved: removing that one is a change nobody approved
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", RED), ("web/a", BLUE)]).await;
+    review_as(m2, Some(ada.id), "approve", &[]).await?;
+    let requeued = format!("gh-readonly-queue/main/pr-5-{}", "b".repeat(40));
+    let q2 = w.build(&app, "q2", &requeued, &["m2", "m1", "m0"], &[("web/home", RED)]).await;
+    let a = snapshot(&q2, "web/a").await?;
+    assert_eq!((a.state.as_str(), a.review.as_deref()), ("removed", None));
+    Ok(())
+}
+
 /// Another branch's build of the same content never carries: only the queued pull requests' approvals count.
 #[laravel::test]
 async fn a_merge_queue_build_ignores_pull_requests_that_arent_queued(app: Application) -> laravel::Result<()> {
