@@ -148,9 +148,17 @@ a.stat-cell:hover {
   font-size: var(--text-sm);
 }
 
-/* A changed snapshot whose new version was already approved in another build. */
-.snap-elsewhere {
+/* A changed snapshot whose new version was already approved in another build, matches a merged pull request's change,
+   or settled by composition. On a phone the label wraps beside its check, never below it. */
+.snap-sub.snap-elsewhere {
   color: var(--color-added);
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.snap-sub.snap-elsewhere svg {
+  flex: none;
+  margin-top: 0.2em;
 }
 
 /* The changed group's order: the largest change first, or by name. */
