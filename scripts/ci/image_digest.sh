@@ -7,12 +7,18 @@
 set -euo pipefail
 ref=${1:?usage: image_digest.sh <image ref>}
 delay=${IMAGE_DIGEST_RETRY_DELAY:-5}
+err=$(mktemp)
+trap 'rm -f "$err"' EXIT
 for attempt in 1 2 3 4; do
-  if out=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' 2>&1); then
-    python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])["digest"])' "$out"
+  # The JSON on stdout alone: a warning on stderr mustn't spoil a lookup that worked
+  if json=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' 2>"$err"); then
+    python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])["digest"])' "$json"
     exit 0
   fi
-  if grep -qiE 'not found|manifest unknown' <<<"$out"; then exit 0; fi
+  out=$(cat "$err")
+  # Only the registry's answer that the reference doesn't exist (buildx: "ERROR: <ref>: not found", or "manifest
+  # unknown"), never a shell's "docker: command not found" or an error page that happens to say "not found"
+  if grep -qE '^ERROR: [^ ]+: not found$|manifest unknown' <<<"$out"; then exit 0; fi
   if [ "$attempt" != 4 ]; then
     echo "looking up $ref failed (attempt $attempt); retrying in $((attempt * delay)) s: $out" >&2
     sleep $((attempt * delay))

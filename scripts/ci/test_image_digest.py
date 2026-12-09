@@ -14,6 +14,10 @@ echo "$n" > "$STUB_DIR/calls"
 case $(sed -n "${n}p" "$STUB_DIR/plan") in
   ok) echo '{"mediaType":"application/vnd.oci.image.index.v1+json","digest":"sha256:abc123"}' ;;
   missing) echo "ERROR: ghcr.io/docspring/visualci-renderer:inputs-x: not found" >&2; exit 1 ;;
+  unknown) echo "ERROR: unexpected status: 404 Not Found: manifest unknown" >&2; exit 1 ;;
+  warned) echo "WARNING: a config warning" >&2; echo '{"digest":"sha256:abc123"}' ;;
+  page) echo 'ERROR: unexpected status: 503 <html><title>Page not found</title></html>' >&2; exit 1 ;;
+  nodocker) echo "bash: docker: command not found" >&2; exit 127 ;;
   *) echo 'ERROR: failed to do request: Head "https://ghcr.io/v2/...": EOF' >&2; exit 1 ;;
 esac
 """
@@ -41,6 +45,20 @@ class ImageDigest(unittest.TestCase):
     def test_an_image_the_registry_doesnt_have_prints_nothing_at_once(self):
         result, calls = self.run_with("missing")
         self.assertEqual((result.returncode, result.stdout, calls), (0, "", 1))
+
+    def test_manifest_unknown_is_missing_too(self):
+        result, calls = self.run_with("unknown")
+        self.assertEqual((result.returncode, result.stdout, calls), (0, "", 1))
+
+    def test_a_warning_on_stderr_doesnt_spoil_a_lookup_that_worked(self):
+        result, calls = self.run_with("warned")
+        self.assertEqual((result.returncode, result.stdout, calls), (0, "sha256:abc123\n", 1))
+
+    def test_other_text_that_says_not_found_is_an_error(self):
+        # An error page, or no docker at all: never "not built"
+        for plan in ("page", "nodocker"):
+            result, calls = self.run_with(plan, plan, plan, plan)
+            self.assertEqual((result.returncode, result.stdout, calls), (1, "", 4), plan)
 
     def test_a_registry_hiccup_is_retried(self):
         result, calls = self.run_with("eof", "eof", "ok")
