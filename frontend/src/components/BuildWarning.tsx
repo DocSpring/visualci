@@ -30,7 +30,10 @@ export function BuildWarning({ org, project, text }: { org: string; project: str
   )
 }
 
-/** A build's warnings, one notice each: the build page loads them after it draws. */
-export default function BuildWarnings({ org, project, warnings }: { org: string; project: string; warnings?: string[] }) {
+export { GroupsNotice } from './GroupsNotice'
+
+/** A build's warnings, one notice each. The build page loads this module apart from every page's script (js-budget),
+ * starting as soon as its own module loads. */
+export function BuildWarnings({ org, project, warnings }: { org: string; project: string; warnings?: string[] }) {
   return warnings?.map((w) => <BuildWarning key={w} org={org} project={project} text={w} />)
 }
