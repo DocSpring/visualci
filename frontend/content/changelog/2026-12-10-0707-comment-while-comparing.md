@@ -1,0 +1,1 @@
+Pull request comments: a build still receiving or comparing says how many snapshots it has received so far, and lists nothing as removed until it has finished comparing. A build caught mid-upload used to count its baseline's snapshots as removed.

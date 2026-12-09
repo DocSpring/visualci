@@ -142,6 +142,29 @@ fn the_comment_says_when_nothing_was_received() {
     assert!(finalized.contains("· nothing received ·") && !finalized.contains("16 removed"), "{finalized}");
 }
 
+/// A build still comparing says how much it has received, never what looks removed before the base's snapshots are
+/// matched: a build caught mid-upload said "60 removed" and finished with 60 unchanged (8 Dec 2026).
+#[test]
+fn a_build_still_comparing_counts_what_it_received_and_names_nothing_removed() {
+    let suite = |state: &str| Suite {
+        name: "android".into(),
+        state: state.into(),
+        stats: Stats { removed: 60, unchanged: 12, total: 72, ..Default::default() },
+        removed: vec!["screens/home".into()],
+        ..Default::default()
+    };
+    for state in ["receiving", "processing"] {
+        let body = render(&[suite(state)], "PR");
+        assert!(body.contains("· 12 received so far · comparing…"), "{body}");
+        assert!(!body.contains("removed") && !body.contains("Removed:"), "{body}");
+    }
+    let empty = Suite { stats: Stats { removed: 60, total: 60, ..Default::default() }, ..suite("processing") };
+    assert!(render(&[empty], "PR").contains("· nothing received yet · comparing…"));
+    // Finished: what really was removed is named
+    let done = render(&[suite("completed")], "PR");
+    assert!(done.contains("60 removed") && done.contains("Removed: `screens/home`"), "{done}");
+}
+
 /// An agent's approval says it was the agent, for its person, never the person alone (Nathan, 2 Dec 2026).
 #[test]
 fn the_comment_says_who_approved_and_why() {
