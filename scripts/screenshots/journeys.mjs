@@ -6,7 +6,11 @@ import { mkdir } from 'node:fs/promises'
 import { chromium, request } from 'playwright'
 import { firstRunJourneys, importerFinished } from './journeys-first-run.mjs'
 import { bothWidths, connectWithOAuth, json, result, rpc, shootKnownConsent, tool } from './journeys-mcp.mjs'
+import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
+import { paint, steadyHeight } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
+import { standInFor } from './sample-gallery.mjs'
+import { restick, unstick } from './unstick.mjs'
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -38,9 +42,14 @@ async function journey(name, steps) {
     else document.addEventListener('DOMContentLoaded', add)
   }, NO_MOTION)
   // Nothing reaches production: the site's figures come from VisualCI's own gallery on app.visualci.com, which
-  // changes when its screenshots are approved (and loaded in some runs, not others). Refused, each shows its
-  // description, the same every run.
+  // changes when its screenshots are approved (and loaded in some runs, not others).
   await context.route(/^https:\/\/([a-z0-9-]+\.)*visualci\.com\//, (route) => route.fulfill({ status: 404, body: '' }))
+  // Its images are fixed stand-in screens instead (sample-gallery.mjs), so a figure shows a picture as on the site,
+  // never its alt text, and the same one every run. Registered last, so it's asked first.
+  await context.route(`${GALLERY}/**`, (route) => {
+    const name = decodeURIComponent(new URL(route.request().url()).pathname.slice(new URL(GALLERY).pathname.length + 1))
+    return route.fulfill({ status: 200, contentType: 'image/png', body: standInFor(name) })
+  })
   const page = await context.newPage()
   const taken = new Set()
   // `syncing`: the shot is of the GitHub listing still loading. Every other shot waits for it to finish first: it runs in
@@ -56,10 +65,14 @@ async function journey(name, steps) {
     if (!syncing) await page.locator('.github-sync[aria-live]').first().waitFor({ state: 'detached', timeout: 30000 })
     await page.addStyleTag({ content: NO_MOTION }).catch(() => {})
     await page.evaluate(() => document.fonts.ready).catch(() => {})
+    // Sticky and fixed bars out of the way first (a full-page shot drew the Save bar mid-page, over the danger zone,
+    // 9 Dec 2026), then the lazy figures below the fold brought on screen, or they come out as empty frames (as capture)
+    if (fullPage) await unstick(page).then(() => paint(page))
     // Two frames, so a re-render the last request caused (a refetch after a finished import) has painted
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {})
     await mkdir(`${out}/${name}`, { recursive: true })
     await page.screenshot({ path: `${out}/${name}/${step}.png`, fullPage, mask })
+    if (fullPage) await restick(page)
   }
   try {
     await steps({ page, context, shot })
@@ -72,27 +85,6 @@ async function journey(name, steps) {
   } finally {
     await context.close()
   }
-}
-
-/** Waits until the page's height has held for five frames in a row (a list re-rendering after a refetch). */
-async function steadyHeight(page) {
-  await page.waitForFunction(
-    () =>
-      new Promise((resolve) => {
-        let last = -1
-        let same = 0
-        const tick = () => {
-          const h = document.documentElement.scrollHeight
-          same = h === last ? same + 1 : 0
-          last = h
-          if (same >= 5) resolve(true)
-          else requestAnimationFrame(tick)
-        }
-        requestAnimationFrame(tick)
-      }),
-    null,
-    { timeout: 10000 },
-  )
 }
 
 function expect(condition, message) {
