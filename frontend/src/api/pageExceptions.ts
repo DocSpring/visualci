@@ -1,6 +1,7 @@
-import type { Region } from './types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { del, get } from './client'
+import { del, get, post } from './client'
+import { buildPath, useBuildAction } from './hooks'
+import type { BuildSummary, Region } from './types'
 
 /** An also accepted version ("Also accept this version"): builds that render the page exactly like `image_url` pass. */
 type AcceptedPage = {
@@ -46,4 +47,18 @@ export function useRemovePageException(org: string, project: string) {
     mutationFn: ({ kind, id }: { kind: PageExceptionKind; id: number }) => del(`${path(org, project)}/${kind}/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: key(org, project) }),
   })
+}
+
+type PageActionVars = { snapshotId: string; position: number; action: PageExceptionKind }
+const pageActionPath = (org: string, project: string, n: number, v: PageActionVars) =>
+  `${buildPath(org, project, n)}/snapshots/${encodeURIComponent(v.snapshotId)}/pages/${v.position}/${v.action}`
+
+/** A changed page's "Also accept this version" or "Always ignore changes in these areas". */
+export function usePageAction(org: string, project: string, n: number) {
+  return useBuildAction(org, project, n, (v: PageActionVars) => post<BuildSummary>(pageActionPath(org, project, n, v)))
+}
+
+/** The toast's Undo after a page review: removes what the action added and puts the page back to changed. */
+export function useUndoPageAction(org: string, project: string, n: number) {
+  return useBuildAction(org, project, n, (v: PageActionVars) => del<BuildSummary>(pageActionPath(org, project, n, v)))
 }

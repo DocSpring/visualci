@@ -675,6 +675,18 @@ async fn ignored_change_page(app: Application) -> laravel::Result<()> {
     db::query!("UPDATE ignored_changes SET page_index = 1").update().await?;
     let other = build(&app, &token, "other", "o1", &["m1"], &files).await;
     assert_eq!(state(&other, "web/b").await, "changed");
+
+    // The toast's Undo: ignoring the page in that build and undoing it leaves the page, and the build, waiting for
+    // review again, and takes away only the change it added.
+    let snap = app::domain::snapshots::of_build(other.id).await?.into_iter().find(|s| s.name == "web/b").unwrap();
+    let other =
+        app::domain::reviews::page_action(snap.clone(), other, project.id, 0, "ignore", None, None).await?.unwrap();
+    assert_eq!(state(&other, "web/b").await, "ignored");
+    let undone = app::domain::page_undo::undo(snap.clone(), other, project.id, 0, "ignore").await?.unwrap();
+    assert_eq!(state(&undone, "web/b").await, "changed");
+    assert_eq!(app::domain::page_exceptions::list(project.id, None).await?["ignored"].as_array().unwrap().len(), 1);
+    let again = app::domain::page_undo::undo(snap, undone, project.id, 0, "ignore").await?;
+    assert_eq!(again.err().as_deref(), Some("the page isn't ignored"));
     Ok(())
 }
 

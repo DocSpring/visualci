@@ -369,6 +369,8 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   a later build that changes exactly those tiles of the same page, and nothing else, passes without review. It keeps
   its page (`page_index`) and the diff it came from (`diff_id`): the settings box its areas on that page's image, and
   an ignored page in a build names it (`ignored_by`) with Remove. Retention keeps that image while the rule stands.
+  Right after either action, the toast's Undo (`DELETE` on the same page-action path, `domain::page_undo`) removes what
+  it added and puts the page back to changed.
   Both are listed on the project's settings tab, where a member removes one to undo it (`list_page_exceptions`,
   `remove_page_exception` over MCP; sc-11441).
 - GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a

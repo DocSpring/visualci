@@ -7,15 +7,17 @@ import './toast.css'
  * An error stays longer, and is read out at once: an action that failed says why here, so the button that started it
  * doesn't move. */
 type Tone = 'success' | 'error'
-type Toast = { id: number; text: string; tone: Tone }
+/** A button in the toast, such as Undo: pressing it runs it and closes the toast. */
+type ToastAction = { label: string; run: () => void }
+type Toast = { id: number; text: string; tone: Tone; action?: ToastAction }
 
 let current: Toast | null = null
 let next = 1
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((l) => l())
 
-export function toast(text: string, tone: Tone = 'success') {
-  current = { id: next++, text, tone }
+export function toast(text: string, tone: Tone = 'success', action?: ToastAction) {
+  current = { id: next++, text, tone, action }
   emit()
 }
 
@@ -52,6 +54,18 @@ export function Toaster() {
             <CheckCircleIcon size={16} weight="fill" aria-hidden />
           )}
           <span>{t.text}</span>
+          {t.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                dismiss(t.id)
+                t.action?.run()
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
           <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
             <XIcon size={14} />
           </button>
