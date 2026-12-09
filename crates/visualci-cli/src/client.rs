@@ -1041,7 +1041,7 @@ pub fn git_context(environment: Option<&str>) -> serde_json::Value {
         let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some();
         json!({ "user": env("USER").or_else(|| env("USERNAME")), "machine": machine, "dirty": dirty })
     };
-    let parents = crate::ancestors::parents_of(&commit, git);
+    let parents = crate::ancestors::of_build(&commit, git);
     json!({
         "commit": commit, "branch": branch, "pr_number": pr_number, "base_branch": base_branch, "parent_commits": parents,
         "environment": environment, "environment_info": environment_info,

@@ -5502,7 +5502,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-cli"
-version = "0.2.53"
+version = "0.2.54"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5520,7 +5520,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-core"
-version = "0.2.53"
+version = "0.2.54"
 dependencies = [
  "crc32fast",
  "fdeflate",
@@ -5545,7 +5545,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-renderer"
-version = "0.2.53"
+version = "0.2.54"
 dependencies = [
  "anyhow",
  "image",
@@ -5560,7 +5560,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-wasm"
-version = "0.2.53"
+version = "0.2.54"
 dependencies = [
  "image",
  "serde",

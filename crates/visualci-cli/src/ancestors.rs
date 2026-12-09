@@ -7,19 +7,64 @@
 /// commit (one step back) stays ahead of main's newer one (one step back on the second line). `git` runs git and gives
 /// its output.
 pub fn parents_of(commit: &str, git: impl Fn(&[&str]) -> Option<String>) -> Vec<String> {
-    const MOST: usize = 100;
-    // The newest 400 commits of its history with their parents: enough for the nearest 100 on most histories.
-    let Some(out) = git(&["rev-list", "--parents", "--max-count=400", commit]) else { return Vec::new() };
-    let graph: std::collections::HashMap<&str, Vec<&str>> = out
-        .lines()
+    let Some(out) = history(commit, &git) else { return Vec::new() };
+    let graph = graph_of(&out);
+    // rev-list's first line is the commit itself, by its full id whatever it was named by
+    let head = out.split_whitespace().next().unwrap_or(commit);
+    let mut seen = std::collections::HashSet::from([head]);
+    walk(&graph, graph.get(head).cloned().unwrap_or_default(), &mut seen)
+}
+
+/// The ancestors to send for a build of `commit`: [`parents_of`], then, when what's checked out is a merge commit with
+/// `commit` as a parent, its other parents' commits that aren't already in it, nearest first. GitHub checks out a pull
+/// request as `refs/pull/<n>/merge`, its base branch's newest commit merged with the pull request's head (the commit the
+/// CLI sends), and the files are made from that merge: without the base branch's newer commits, their approvals were
+/// left out, and snapshots from them read as added (build #3981, 9 Dec 2026). They come after the head's whole history,
+/// so the pull request's own approved build still anchors its baseline (the server takes the first approved build in
+/// the list), and the base branch's newer approvals count through their commits.
+pub fn of_build(commit: &str, git: impl Fn(&[&str]) -> Option<String>) -> Vec<String> {
+    let merge = git(&["rev-list", "--parents", "--max-count=1", "HEAD"]).filter(|line| {
+        let mut ids = line.split_whitespace();
+        ids.next().is_some_and(|head| head != commit) && ids.any(|parent| parent == commit)
+    });
+    let Some(merge) = merge else { return parents_of(commit, git) };
+    let mut ids = merge.split_whitespace();
+    let merge_id = ids.next().unwrap_or_default();
+    let others: Vec<&str> = ids.filter(|&p| p != commit).collect();
+    // Each line's own history, so a pull request older than the base branch's newest 400 commits keeps its own
+    let (own, base) = (history(commit, &git).unwrap_or_default(), history(merge_id, &git).unwrap_or_default());
+    let mut graph = graph_of(&base);
+    graph.extend(graph_of(&own));
+    let mut seen = std::collections::HashSet::from([commit, merge_id]);
+    let mut found = walk(&graph, graph.get(commit).cloned().unwrap_or_default(), &mut seen);
+    found.extend(walk(&graph, others, &mut seen));
+    found
+}
+
+/// The newest 400 commits of a commit's history with their parents (`git rev-list --parents`): enough for the nearest
+/// 100 on most histories.
+fn history(commit: &str, git: &impl Fn(&[&str]) -> Option<String>) -> Option<String> {
+    git(&["rev-list", "--parents", "--max-count=400", commit])
+}
+
+fn graph_of(out: &str) -> std::collections::HashMap<&str, Vec<&str>> {
+    out.lines()
         .filter_map(|line| {
             let mut ids = line.split_whitespace();
             Some((ids.next()?, ids.collect()))
         })
-        .collect();
-    let head = out.split_whitespace().next().unwrap_or(commit);
-    let mut seen = std::collections::HashSet::from([head]);
-    let mut queue: std::collections::VecDeque<&str> = graph.get(head).into_iter().flatten().copied().collect();
+        .collect()
+}
+
+/// Up to 100 commits reached from `start`, nearest first by steps back, the first parent's first at each step; none
+/// already `seen`, and each one seen once it's found.
+fn walk<'a>(
+    graph: &std::collections::HashMap<&'a str, Vec<&'a str>>,
+    start: Vec<&'a str>,
+    seen: &mut std::collections::HashSet<&'a str>,
+) -> Vec<String> {
+    const MOST: usize = 100;
+    let mut queue: std::collections::VecDeque<&str> = start.into();
     let mut found = Vec::new();
     while let Some(id) = queue.pop_front() {
         if found.len() == MOST {
@@ -36,6 +81,81 @@ pub fn parents_of(commit: &str, git: impl Fn(&[&str]) -> Option<String>) -> Vec<
 
 #[cfg(test)]
 mod tests {
+    /// A throwaway repository in the temp directory, with `git` run there and `commit` making an empty commit.
+    struct Repo(std::path::PathBuf);
+
+    impl Repo {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("visualci-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let repo = Self(dir);
+            repo.git(&["init", "-q", "-b", "main"]).unwrap();
+            repo
+        }
+
+        fn git(&self, args: &[&str]) -> Option<String> {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&self.0)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .ok()?;
+            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        }
+
+        fn commit(&self, message: &str) -> String {
+            self.git(&["commit", "-q", "--allow-empty", "-m", message]).unwrap();
+            self.git(&["rev-parse", "HEAD"]).unwrap()
+        }
+
+        /// GitHub's checkout of a pull request: main's newest commit with the branch merged in, detached.
+        fn merge_ref(&self, branch: &str) {
+            self.git(&["checkout", "-q", "--detach", "main"]).unwrap();
+            self.git(&["merge", "-q", "--no-ff", "--no-edit", branch]).unwrap();
+        }
+    }
+
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A pull request's run on GitHub's merge commit, main unchanged since it branched: the head's history, and main's
+    /// newest commit is the merge-base.
+    #[test]
+    fn a_merge_ref_checkout_sends_the_heads_history() {
+        let repo = Repo::new("merge-ref");
+        let m1 = repo.commit("m1");
+        repo.git(&["checkout", "-q", "-b", "feature"]).unwrap();
+        let f1 = repo.commit("f1");
+        let f2 = repo.commit("f2");
+        repo.merge_ref("feature");
+        let git = |args: &[&str]| repo.git(args);
+        assert_eq!(super::of_build(&f2, git), [f1, m1]);
+    }
+
+    /// Main moved on after the pull request branched: its newer commits are in the merge GitHub checked out, so they're
+    /// sent too, after the head's whole history, so the pull request's own approved build stays its anchor.
+    #[test]
+    fn a_merge_ref_whose_main_is_ahead_sends_mains_newer_commits() {
+        let repo = Repo::new("merge-ref-ahead");
+        let m1 = repo.commit("m1");
+        repo.git(&["checkout", "-q", "-b", "feature"]).unwrap();
+        let f1 = repo.commit("f1");
+        let f2 = repo.commit("f2");
+        repo.git(&["checkout", "-q", "main"]).unwrap();
+        let m2 = repo.commit("m2");
+        let m3 = repo.commit("m3");
+        let git = |args: &[&str]| repo.git(args);
+        // Checked out at the head itself (a push, or a checkout of the head's commit): its own history only
+        repo.git(&["checkout", "-q", "feature"]).unwrap();
+        assert_eq!(super::of_build(&f2, git), [f1.clone(), m1.clone()]);
+        repo.merge_ref("feature");
+        assert_eq!(super::of_build(&f2, git), [f1, m1, m3, m2]);
+    }
+
     /// A merge commit's history has both its parents' lines, nearest first: the base branch merged in is in it, and the
     /// branch's own commit comes before main's newer one.
     #[test]
