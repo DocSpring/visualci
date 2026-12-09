@@ -5,7 +5,7 @@ use super::*;
 /// The diff as it was before it read images a row at a time (VISUALCI-PROD-SERVER-6), kept as the oracle the
 /// streaming diff must match exactly.
 #[path = "diff_reference.rs"]
-mod reference;
+pub(crate) mod reference;
 
 fn white(w: u32, h: u32) -> RgbaImage {
     RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]))

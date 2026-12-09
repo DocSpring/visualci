@@ -83,11 +83,12 @@ pub fn diff_masked(
         let shared = tile_map(&changed[..(shared_height * width) as usize], width, shared_height);
         let strip_changed = changed[(shared_height * width) as usize..].iter().any(|&c| c);
         let regions = resized_regions(&shared, (base.dimensions(), head.dimensions()), strip_changed);
-        (regions, Some(tile_fingerprint(&tiles, width, height)))
+        (regions, Some(tile_fingerprint(&tiles, width, height, &[])))
     };
 
     let result = DiffResult {
         masked_labels: Vec::new(),
+        moved: Vec::new(),
         algorithm: ALGORITHM.to_string(),
         width,
         height,

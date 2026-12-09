@@ -151,6 +151,10 @@ impl VisualCi {
                     // Areas an ignore rule's `region` or `rects` left out of the diff, and the differing pixels in them.
                     "masked": p.diff.as_ref().map(|d| &d.masked),
                     "masked_pixels": p.diff.as_ref().map(|d| d.masked_pixels),
+                    // Blocks of the new image that match the baseline `dy` px higher (`dy` > 0: moved down) or lower:
+                    // compared where they came from, so they aren't in `regions` or the counts; any pixel in one that
+                    // still differs is.
+                    "moved": p.diff.as_ref().map(|d| &d.moved),
                     "text_diff": p.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect::<Vec<_>>(),
                     "images_included": wanted.contains(&p.position) && which != "none" && !p.expired,
                     "expired": p.expired,

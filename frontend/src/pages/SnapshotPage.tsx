@@ -21,6 +21,7 @@ import { ShortcutHelp } from '../components/ShortcutHelp'
 import { approvedElsewhereLabel, becameBaseline, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from '../lib/review'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { HIGHLIGHTS, type Highlight } from '../components/Regions'
+import { MovedHint } from '../components/MovedBlocks'
 import { OneSide, RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
 import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
@@ -703,6 +704,7 @@ function PageView(props: PageViewProps) {
                   )}
                 </>
               )}
+              <MovedHint diff={d} />
             </span>
           )}
           {snapshot.snapshot.kind !== 'text' && <CommentHint page={p.position} extra={hintFor(mode, shown)} />}
