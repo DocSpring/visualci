@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="same-origin">
+    <title>{{ client_name }} wants to use VisualCI</title>
+    {{ app_head() }}
+</head>
+<body>
+{# VisualCI's consent page, in place of oauth-provider-laravel's, in the app's look (its built stylesheet, through
+   app_head()) and laid out like /device: the app's header, a narrow page, one panel. The app's own name first.
+   `about` is two sentences: who the app is, then where approving sends you. An app VisualCI knows (no warning) keeps
+   both behind the (?); any other says in one line that VisualCI hasn't checked it, with the warning, and keeps where
+   it sends you behind the (?). #}
+{% set about_parts = about|split(". ", 1) %}
+{% set who = about_parts[0] ~ "." %}
+{% set where_to = about_parts[1] if about_parts|length > 1 else "" %}
+<div class="app">
+    <header class="topbar">
+        <a href="/" class="logo" aria-label="VisualCI home"><svg class="mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="1.5" width="10" height="13" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="7.5" y="5.5" width="10" height="13" rx="1.5" class="mark-head" stroke-width="1.6"/></svg><span>VisualCI</span></a>
+    </header>
+    <main class="app-main">
+        <div class="page page-narrow consent">
+            <div class="page-head">
+                <h1>{{ client_name }} wants to use your VisualCI account
+                    <details class="consent-help"><summary class="help-btn" aria-label="About this app"><svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M144,180a16,16,0,1,1-16-16A16,16,0,0,1,144,180Zm92-52A108,108,0,1,1,128,20,108.12,108.12,0,0,1,236,128Zm-24,0a84,84,0,1,0-84,84A84.09,84.09,0,0,0,212,128ZM128,64c-24.26,0-44,17.94-44,40v4a12,12,0,0,0,24,0v-4c0-8.82,9-16,20-16s20,7.18,20,16-9,16-20,16a12,12,0,0,0-12,12v8a12,12,0,0,0,23.73,2.56C158.31,137.88,172,122.37,172,104,172,81.94,152.26,64,128,64Z"/></svg></summary><span class="consent-about">{% if warning %}{{ where_to }}{% else %}{{ about }}{% endif %}</span></details></h1>
+            </div>
+            <section class="panel">
+                {% if warning %}
+                <p>{{ who|replace("hasn't reviewed", "hasn't checked")|replace("it named itself when it registered", "its name is the one it gave itself") }}</p>
+                <p class="notice" data-tone="changed" role="alert">{{ warning }}</p>
+                {% endif %}
+                {% if notice %}<p class="notice" data-tone="changed" role="alert">{{ notice }}</p>{% endif %}
+                {% if scopes %}
+                <p class="muted">It gets:</p>
+                <ul class="consent-scopes">{% for scope in scopes %}<li>{% if scope == "mcp" %}Your organizations and projects{% elif scope == "admin" %}Admin access to all organizations{% elif scope == "offline_access" %}Access that lasts until you disconnect it{% else %}{{ scope }}{% endif %}</li>{% endfor %}</ul>
+                {% endif %}
+                {% if user.email %}<p class="muted">You're signed in as {{ user.email }}.</p>{% endif %}
+                <form method="post">
+                    {{ csrf_field() }}
+                    {% for field in hidden %}<input type="hidden" name="{{ field.name }}" value="{{ field.value }}">{% endfor %}
+                    <div class="device-actions">
+                        <button type="submit" class="btn btn-ghost" name="decision" value="deny">Cancel</button>
+                        <button type="submit" class="btn btn-primary" name="decision" value="approve">Allow</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+    </main>
+</div>
+</body>
+</html>

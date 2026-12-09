@@ -19,7 +19,6 @@ import { StaffEmailsPage } from './pages/StaffEmailsPage'
 import { StaffPage } from './pages/StaffPage'
 import { AskPage } from './pages/AskPage'
 import { DevicePage } from './pages/DevicePage'
-import { AuthorizePage } from './pages/AuthorizePage'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
@@ -35,7 +34,6 @@ const homeRoute = createRoute({
 })
 
 // An MCP client's sign-in and consent: outside the app's layout, since the person may not have an account yet.
-const authorizeRoute = createRoute({ getParentRoute: () => rootRoute, path: 'oauth/authorize', component: AuthorizePage })
 
 // Every signed-in screen below `/` sits in this pathless layout: the top bar, and a sign-in prompt for deep links
 // opened while signed out.
@@ -143,7 +141,6 @@ const snapshotRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
-  authorizeRoute,
   appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, repositoriesRoute, settingsRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute]),
 ])
 

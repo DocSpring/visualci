@@ -413,3 +413,34 @@ html.vci-signed-in .site-auth-out {
   font-size: var(--text-sm);
   border-bottom: 1px solid var(--color-rule);
 }
+
+/* The OAuth consent page (app/resources/views/vendor/oauth/authorize.html, rendered by the server with this
+   stylesheet): its (?) is a <details>, since the page runs no script, and opens to a line under the heading. */
+.consent-help {
+  display: inline;
+}
+
+.consent-help > summary {
+  display: inline-grid;
+  vertical-align: middle;
+  list-style: none;
+  cursor: pointer;
+}
+
+.consent-help > summary::-webkit-details-marker {
+  display: none;
+}
+
+.consent-about {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: var(--text-base);
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--color-muted);
+}
+
+.consent-scopes {
+  margin: 0;
+  padding-left: var(--space-6);
+}

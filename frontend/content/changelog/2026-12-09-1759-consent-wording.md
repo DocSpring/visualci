@@ -1,0 +1,1 @@
+The consent page a coding agent opens to connect to VisualCI now looks like the rest of the app, light or dark, and leads with the app's name ("Claude Code wants to use your VisualCI account"), with what it gets in plain words. An app VisualCI hasn't checked says so in one line, with a warning.

@@ -5,7 +5,7 @@
 import { mkdir } from 'node:fs/promises'
 import { chromium, request } from 'playwright'
 import { firstRunJourneys, importerFinished } from './journeys-first-run.mjs'
-import { connectWithOAuth, json, result, rpc, tool } from './journeys-mcp.mjs'
+import { bothWidths, connectWithOAuth, json, result, rpc, shootKnownConsent, tool } from './journeys-mcp.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
 const arg = (name, fallback) => {
@@ -228,9 +228,15 @@ await journey('mcp-client-connects-with-oauth', async ({ page, shot }) => {
         const consent = await page.locator('body').innerText()
         expect(consent.includes('Journeys MCP Client'), `the consent page doesn't name the client: ${consent.slice(0, 300)}`)
         expect(consent.includes('ada@journeys.test'), `the consent page doesn't say who's signed in: ${consent.slice(0, 300)}`)
-        await shot('consent')
+        // VisualCI's own view (app/resources/views/vendor/oauth): the app's name first, and an app VisualCI hasn't
+        // reviewed says so, with the warning
+        expect(consent.includes('Journeys MCP Client wants to use your VisualCI account'), `not VisualCI's consent view: ${consent.slice(0, 300)}`)
+        expect(consent.includes("VisualCI hasn't checked this app: its name is the one it gave itself."), `an unreviewed app isn't called one: ${consent.slice(0, 300)}`)
+        await bothWidths(page, shot, 'consent-unreviewed')
       },
     })
+
+    await shootKnownConsent({ page, shot, server })
 
     // Use: tools/list and whoami on /mcp with the access token
     const listed = await result(await rpc(api, tokens.access_token, 'tools/list'), 'tools/list')

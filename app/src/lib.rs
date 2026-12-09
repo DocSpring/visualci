@@ -83,6 +83,7 @@ pub fn configure() -> ApplicationBuilder {
             forge::check_github(config)?;
             billing::check(config.section::<config::Stripe>(), production)?;
             http::security::check(config, production)?;
+            http::app_head::load(config);
             config.section::<config::DevLogin>().check(&config.app.env)?;
             // A new pod's first connections can fail while its network or DNS comes up (Sentry E): wait, then start
             if startup::long_running(std::env::args_os()) {
@@ -93,6 +94,10 @@ pub fn configure() -> ApplicationBuilder {
                 http::assets::publish().await;
             }
             Ok(())
+        })
+        // `app_head()`: the app's stylesheet and theme for server-rendered pages (the OAuth consent page)
+        .with_views(|views, _| {
+            views.minijinja(http::app_head::register);
         })
         .with_middleware(|middleware, config| {
             let proxies = config.section::<config::Network>().trusted_proxies.clone();

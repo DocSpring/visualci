@@ -134,3 +134,46 @@ export async function connectWithOAuth({ api, page, clientName, onSignIn, onCons
     listener.close()
   }
 }
+
+/** A step's shot at 1440 and at 390 wide (`<step>-1440`, `<step>-390`), light and dark, then the journey's own
+ *  width and the light theme again. */
+export async function bothWidths(page, shot, step) {
+  const was = page.viewportSize()
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme })
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      await shot(`${step}-${width}${scheme === 'dark' ? '-dark' : ''}`)
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize(was)
+}
+
+/**
+ * The consent page for an app VisualCI knows: Claude Code, by its client metadata URL, stored by run.sh so nothing is
+ * fetched from claude.ai. Its name first, and where its details come from behind the (?), shown open. Only the page:
+ * nothing is approved.
+ */
+export async function shootKnownConsent({ page, shot, server }) {
+  const known = new URL(server.authorization_endpoint)
+  for (const [k, v] of Object.entries({
+    response_type: 'code',
+    client_id: 'https://claude.ai/oauth/claude-code-client-metadata',
+    redirect_uri: 'http://localhost:33418/callback',
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+    scope: 'mcp',
+    resource: `${MCP}/mcp`,
+    state: 'journeys-known-app',
+  }))
+    known.searchParams.set(k, v)
+  await page.goto(known.toString())
+  await page.getByRole('button', { name: 'Allow' }).waitFor()
+  const text = await page.locator('body').innerText()
+  expect(text.includes('Claude Code wants to use your VisualCI account'), `a known app's consent: ${text.slice(0, 300)}`)
+  expect(!text.includes('details come from'), `a known app's details aren't behind the (?): ${text.slice(0, 300)}`)
+  await bothWidths(page, shot, 'consent-known')
+  await page.locator('summary[aria-label="About this app"]').click()
+  await shot('consent-known-about')
+}

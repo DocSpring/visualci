@@ -51,6 +51,8 @@ command -v docker >/dev/null || fail "Docker is needed for Caddy"
 rm -rf "$out" "$run"
 mkdir -p "$out/screenshots" "$run/storage/app" "$run/storage/framework" "$run/storage/logs"
 ln -sfn "$root/frontend/dist" "$run/public"
+# The views that replace a package's (the OAuth consent page), as the image has them at /app/resources
+ln -sfn "$root/app/resources" "$run/resources"
 
 # A fresh database every run
 db=${DATABASE_URL##*/}
@@ -136,6 +138,15 @@ cleanup() {
 trap cleanup EXIT
 
 "$app" migrate --force >"$out/migrate.log" 2>&1 || { cat "$out/migrate.log"; exit 1; }
+# Claude Code's client, as if its metadata document (on claude.ai) had just been fetched: the consent page for a known
+# app is shot from it, and the server fetches nothing from outside (stored within a day, the document isn't fetched)
+claude=https://claude.ai/oauth/claude-code-client-metadata
+psql "$DATABASE_URL" -qc "INSERT INTO oauth_clients (client_key, client_id, registration, name, redirect_uris,
+    metadata_fetched_at, created_at)
+  VALUES (encode(sha256('$claude'::bytea), 'hex'), '$claude', 'metadata_document', 'Claude Code',
+    '[\"http://localhost/callback\",\"http://127.0.0.1/callback\"]',
+    (extract(epoch FROM now()) * 1000000)::bigint, (extract(epoch FROM now()) * 1000000)::bigint)" \
+  || fail "storing Claude Code's OAuth client"
 (cd "$run" && exec "$app" serve >"$out/server.log" 2>&1) &
 pids+=($!)
 (cd "$run" && exec "$app" queue:work --queue=sign-in,default,bundles >"$out/worker.log" 2>&1) &
