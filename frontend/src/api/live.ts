@@ -1,5 +1,6 @@
 import { type Query, type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { earlyReadsAt } from './client'
 
 /** Whether a build in this state is still changing. */
 export const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
@@ -14,11 +15,19 @@ export const livePath = (path: string) => path.replace(/^\/api\/ui\//, '/api/ui/
  * in that moment could be missed; a reconnection reads everything. */
 const FRESH_MS = 1_000
 
-/** The queries `keys` name that the stream's first `snapshot` should read again: none the page read just now. */
+/** By this long after the page's early reads started, any data they brought arrived long before a stream opens. */
+const EARLY_DATA_MS = 60_000
+
+/** The queries `keys` name that the stream's first `snapshot` should read again: none the page read just now. Data
+ * from the page's early reads (`index.html`) arrives late but was read on the server as the page opened: when that was
+ * more than {@link FRESH_MS} before the stream (a slow load), every query is read again. */
 function staleAtOpen(qc: QueryClient, keys: readonly QueryKey[], openedAt: number): Query[] {
+  const since = openedAt - FRESH_MS
+  const early = earlyReadsAt()
+  const all = early !== undefined && early < since && openedAt - early < EARLY_DATA_MS
   return keys
     .flatMap((queryKey) => qc.getQueryCache().findAll({ queryKey }))
-    .filter((q) => q.state.fetchStatus !== 'fetching' && q.state.dataUpdatedAt < openedAt - FRESH_MS)
+    .filter((q) => all || (q.state.fetchStatus !== 'fetching' && q.state.dataUpdatedAt < since))
 }
 
 /** How long a page waits before opening its stream again after the server refused it or closed it for good. */
@@ -92,6 +101,8 @@ export function useLive(path: string | null, keys: readonly QueryKey[], onOpen?:
         if (s.readyState === EventSource.CLOSED && reopen === undefined) {
           reopen = setTimeout(() => {
             reopen = undefined
+            // What the page read before can't count as fresh for a stream that opens this late
+            firstOpen = undefined
             connect()
           }, REOPEN_AFTER_MS)
         }

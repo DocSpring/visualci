@@ -143,6 +143,48 @@ describe('a page following its live stream', () => {
     expect(opened).toHaveBeenCalledTimes(1)
   })
 
+  it('reads everything on its first snapshot when the page took early reads that started over a second before', () => {
+    // A slow load: the server read the early reads as the page opened, seconds before the stream subscribed
+    const w = window as { __vciEarly?: unknown }
+    w.__vciEarly = { at: Date.now() - 5_000, reads: {}, taken: true }
+    try {
+      const qc = new QueryClient()
+      qc.setQueryData(['project', 'acme', 'web'], {})
+      const invalidate = vi.spyOn(qc, 'invalidateQueries')
+      render(
+        <QueryClientProvider client={qc}>
+          <Page path="/api/ui/live/orgs/acme/projects/web" />
+        </QueryClientProvider>,
+      )
+      FakeSource.last!.fire('open', FakeSource.OPEN)
+      FakeSource.last!.fire('snapshot')
+      expect(keysOf(invalidate)).toEqual([['project', 'acme', 'web']])
+    } finally {
+      delete w.__vciEarly
+    }
+  })
+
+  it('reads everything when a refused stream opens again later', () => {
+    vi.useFakeTimers()
+    const qc = new QueryClient()
+    const invalidate = vi.spyOn(qc, 'invalidateQueries')
+    render(
+      <QueryClientProvider client={qc}>
+        <Page path="/api/ui/live/orgs/acme/projects/web" />
+      </QueryClientProvider>,
+    )
+    FakeSource.last!.fire('error', FakeSource.CLOSED)
+    act(() => vi.advanceTimersByTime(REOPEN_AFTER_MS))
+    // Read just before the stream opens again: the 30 s it was away still need reading
+    qc.setQueryData(['project', 'acme', 'web'], {})
+    FakeSource.last!.fire('open', FakeSource.OPEN)
+    FakeSource.last!.fire('snapshot')
+    expect(keysOf(invalidate)).toEqual([
+      ['project', 'acme', 'web'],
+      ['pull', 'acme', 'web'],
+    ])
+  })
+
   it('keeps polling when the server refuses the stream, and opens it again later', () => {
     vi.useFakeTimers()
     const { view } = setup('/api/ui/live/orgs/acme/projects/web')
