@@ -117,6 +117,10 @@ class RequiredChecks(unittest.TestCase):
         self.assertTrue(found[0].startswith(f"couldn't read the jobs of {check.WORKFLOW}: it isn't valid YAML: "), found)
         self.assertIn("line", found[0])
 
+    def test_a_needs_that_isnt_names_fails_readably(self):
+        found = check.problems("jobs:\n  lint:\n    needs: 123\n", rules("lint"))
+        self.assertEqual(found, [f"couldn't read the jobs of {check.WORKFLOW}: job lint's needs isn't a job name or a list of them: 123"])
+
     def test_a_broken_base_workflow_fails_too(self):
         found = check.problems(WORKFLOW, rules("lint", "matrices", "visual"), "jobs: [unclosed\n")
         self.assertEqual(len(found), 1)

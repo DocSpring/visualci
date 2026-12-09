@@ -53,6 +53,8 @@ def jobs(text):
     for name, job in found.items():
         job = job if isinstance(job, dict) else {}
         needs = job.get("needs") or []
+        if not isinstance(needs, (str, list)):
+            raise ValueError(f"job {name}'s needs isn't a job name or a list of them: {needs!r}")
         condition = job.get("if")
         strategy = job.get("strategy")
         out[str(name)] = {
