@@ -28,6 +28,7 @@ import type {
 import type { Changeset } from './changeset-types'
 import type { ProjectChange, ProjectSettings } from './project-settings-types'
 import type { Signup, StaffFeedback, Waitlist } from './staff-types'
+import { withCommentMarkdown } from '../components/commentMarkdownLoad'
 
 const enc = encodeURIComponent
 export const orgPath = (org: string) => `/api/ui/orgs/${enc(org)}`
@@ -117,7 +118,7 @@ export function useSnapshot(org: string, project: string, n: number, id: string,
   const params = [full && 'context=all', previous && 'against=previous'].filter(Boolean).join('&')
   return useQuery({
     queryKey: [...keys.snapshot(org, project, n, id), full ? 'full' : 'folded', previous ? 'previous' : 'baseline'],
-    queryFn: () => get<SnapshotData>(`${buildPath(org, project, n)}/snapshots/${enc(id)}${params ? `?${params}` : ''}`),
+    queryFn: () => get<SnapshotData>(`${buildPath(org, project, n)}/snapshots/${enc(id)}${params ? `?${params}` : ''}`).then(withCommentMarkdown),
     // Switching between folded and full keeps the folded diff on screen until the full one arrives.
     placeholderData: (previous, query) => (query?.queryKey[4] === id ? previous : undefined),
     staleTime: 5 * 60_000,

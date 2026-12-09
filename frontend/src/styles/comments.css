@@ -167,10 +167,6 @@
 }
 
 /* A comment's Markdown (components/CommentMarkdown.tsx). */
-.comment-plain {
-  white-space: pre-wrap;
-}
-
 .comment-body > * {
   margin: 0;
 }
