@@ -362,7 +362,8 @@ pub async fn purge(project_id: i64, store: Option<&BlobStore>) -> laravel::Resul
             "DELETE FROM diffs d WHERE d.id IN ({...chunk}) \
                AND d.created_at < now() - make_interval(hours => {grace}) \
                AND (d.used_at IS NULL OR d.used_at < now() - make_interval(hours => {grace})) \
-               AND NOT EXISTS (SELECT 1 FROM snapshot_pages p WHERE p.diff_id = d.id)"
+               AND NOT EXISTS (SELECT 1 FROM snapshot_pages p WHERE p.diff_id = d.id) \
+               AND NOT EXISTS (SELECT 1 FROM ignored_changes ic WHERE ic.diff_id = d.id)"
         )
         .delete()
         .await?;
@@ -384,6 +385,8 @@ pub async fn purge(project_id: i64, store: Option<&BlobStore>) -> laravel::Resul
                      AND NOT EXISTS (SELECT 1 FROM diffs d WHERE d.comment_images->'shas' @> to_jsonb(b.sha256)) \
                      AND NOT EXISTS (SELECT 1 FROM renders r WHERE r.source_blob = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM variants v WHERE v.image = b.sha256) \
+                     AND NOT EXISTS (SELECT 1 FROM ignored_changes ic JOIN diffs d ON d.id = ic.diff_id \
+                       WHERE d.head_image = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM gallery_thumbnails t WHERE t.thumb_sha256 = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM gallery_version_items v WHERE v.sha256 = b.sha256 OR v.thumb_sha256 = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \

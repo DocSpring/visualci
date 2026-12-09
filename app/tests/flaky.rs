@@ -634,6 +634,50 @@ async fn page_exceptions_undo(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// An ignored change belongs to the page it was made on (Nathan, 9 Dec 2026): it matched every page of a snapshot, so
+/// ignoring an area on a PDF's page 1 also ignored the same areas changing on page 2. The change keeps its page and
+/// the diff it was made from: the settings list shows its image and areas, and the ignored page says who ignored it,
+/// with the id that removes it.
+#[laravel::test]
+async fn an_ignored_change_matches_only_its_own_page(app: Application) -> laravel::Result<()> {
+    Box::pin(ignored_change_page(app)).await
+}
+
+async fn ignored_change_page(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    let main = build(&app, &token, "main", "m1", &[], &[("web/b", BLUE, 0)]).await;
+    let project = app::models::Project::find(main.project_id).await?.unwrap();
+    let files = [("web/b", YELLOW, 0)];
+    let first = build(&app, &token, "feature", "f1", &["m1"], &files).await;
+    let b = app::domain::snapshots::of_build(first.id).await?.into_iter().find(|s| s.name == "web/b").unwrap();
+    let who = person("ignorer").await?;
+    app::domain::reviews::page_action(b.clone(), first.clone(), project.id, 0, "ignore", Some(who.id), None)
+        .await?
+        .unwrap();
+
+    // The list has the page, its areas and the image's size to box them on.
+    let store = app::storage::BlobStore::current().await?;
+    let kept = app::domain::page_exceptions::list(project.id, Some(&store)).await?;
+    let ignored = &kept["ignored"][0];
+    assert_eq!(ignored["page"], 1);
+    assert!(ignored["image_url"].is_string(), "the page it was ignored on: {ignored}");
+    assert_eq!(ignored["image_size"], json!([200, 150]));
+    assert!(!ignored["regions"].as_array().unwrap().is_empty(), "the areas it ignores: {ignored}");
+
+    // The ignored page says who ignored it, with the id that removes it.
+    let detail = app::domain::detail::review_detail(&b, &store, 3).await?;
+    let by = detail.pages[0].ignored_by.clone().expect("who ignored it");
+    assert_eq!((by["id"].clone(), by["added_by"].clone()), (ignored["id"].clone(), json!("ignorer")));
+
+    // The same areas changing on another page aren't ignored: moved to page 2, the change no longer matches page 1.
+    let again = build(&app, &token, "feature", "f2", &["f1"], &files).await;
+    assert_eq!(state(&again, "web/b").await, "unchanged");
+    db::query!("UPDATE ignored_changes SET page_index = 1").update().await?;
+    let other = build(&app, &token, "other", "o1", &["m1"], &files).await;
+    assert_eq!(state(&other, "web/b").await, "changed");
+    Ok(())
+}
+
 async fn person(login: &str) -> laravel::Result<app::models::User> {
     let email = format!("{login}@example.com");
     laravel::model::create!(app::models::User { pid: laravel::str::uuid7(), name: login, email: email, staff: false })

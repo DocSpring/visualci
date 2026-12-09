@@ -372,6 +372,7 @@ async fn page_state(
                 IgnoredChange::project_id.eq(project_id)
                     & IgnoredChange::name.eq(name)
                     & IgnoredChange::platform.eq(platform)
+                    & IgnoredChange::page_index.eq(page_index)
                     & IgnoredChange::fingerprint.eq(fingerprint.as_str()),
             )
             .exists()

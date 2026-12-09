@@ -17,8 +17,9 @@ pub(super) async fn seed(web_id: i64, ada_id: i64) -> laravel::Result<()> {
     .insert()
     .await?;
     db::query!(
-        "INSERT INTO ignored_changes (project_id, name, platform, fingerprint, created_by, created_at, updated_at)
-         SELECT {web_id}, s.name, s.platform, d.fingerprint, {ada_id},
+        "INSERT INTO ignored_changes (project_id, name, platform, fingerprint, page_index, diff_id, created_by,
+           created_at, updated_at)
+         SELECT {web_id}, s.name, s.platform, d.fingerprint, COALESCE(p.head_index, 0), d.id, {ada_id},
            timestamptz '2026-11-20 14:00:00+00', timestamptz '2026-11-20 14:00:00+00'
          FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id JOIN builds b ON b.id = s.build_id
            JOIN diffs d ON d.id = p.diff_id

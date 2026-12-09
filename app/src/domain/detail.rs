@@ -38,6 +38,9 @@ pub struct PageDetail {
     /// A page within tolerance: the `max_changed` it was within (`200px`, `0.5%`), so a reviewer sees how close it came.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_changed: Option<String>,
+    /// An ignored page: the ignored change it matched (`id`, `added_by`, `added_at`), so it can be removed from here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ignored_by: Option<serde_json::Value>,
 }
 
 /// What a reviewer sees of a text snapshot beyond its line diff.
@@ -255,6 +258,14 @@ async fn detail_of(
                 context,
             )
         };
+        let ignored_by = match (row.state.as_str(), diff.as_ref().and_then(|d| d.fingerprint.as_deref())) {
+            ("ignored", Some(fp)) => {
+                let project_id = Build::find_or_fail(snapshot.build_id).await?.project_id;
+                let page = row.head_index.unwrap_or(0);
+                super::page_exceptions::ignored_by(project_id, &snapshot.name, &snapshot.platform, page, fp).await?
+            }
+            _ => None,
+        };
         let expired = [&row.head_image, &row.base_image].into_iter().flatten().any(|s| !stored.contains_key(s));
         let overlay = diff.as_ref().and_then(|d| d.overlay_blob.clone()).filter(|_| !expired);
         let url = |s: &Option<String>| s.as_ref().filter(|_| !expired).and_then(|s| store.download_url(s).ok());
@@ -279,6 +290,7 @@ async fn detail_of(
                 .map(|r| super::diffs::shown(r, size(&row.base_image), size(&row.head_image))),
             text_diff,
             max_changed: None,
+            ignored_by,
         });
     }
     let ordered = |mut v: Vec<(i32, String)>| {
