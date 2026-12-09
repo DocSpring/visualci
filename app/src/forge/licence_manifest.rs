@@ -10,29 +10,71 @@ use super::spdx_notice::api_path;
 pub const MANIFESTS: [&str; 4] = ["package.json", "Cargo.toml", "pyproject.toml", "composer.json"];
 pub const MOST_MANIFESTS: usize = 2;
 
-/// The one OSI licence a manifest's licence field names (an SPDX id), when it names one: `name` the manifest's file
-/// name, `text` its contents. An expression of several licences, or a licence that isn't OSI-approved, is `None`.
+/// The OSI licences a manifest's licence field names (SPDX ids), in its order: `name` the manifest's file name, `text`
+/// its contents. A choice ("MIT OR Apache-2.0", `["GPL-2.0-only", "MIT"]`, Prawn's gemspec's `%w[Nonstandard
+/// GPL-2.0-only GPL-3.0-only]`) names each of its OSI options: one is enough, as for a licence file's choice
+/// ([`super::licence_choice`]), and the licence file must still bear one out ([`super::licence_bundled`]). Each entry
+/// is one id, or an SPDX expression joined by `OR` ([`choices`]). Empty for licences that all apply (`AND`, `WITH`), free
+/// text, or none that's OSI-approved.
 #[must_use]
-pub fn declared(name: &str, text: &str) -> Option<&'static str> {
-    let value = if name.ends_with(".json") {
+pub fn declared(name: &str, text: &str) -> Vec<&'static str> {
+    let Some(entries) = entries(name, text) else { return Vec::new() };
+    let mut ids = Vec::new();
+    for entry in &entries {
+        let Some(choices) = choices(entry) else { return Vec::new() };
+        for id in choices.into_iter().filter(|id| osi(id)) {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+/// A manifest's licence entries: a string, an array's strings, or a gemspec's list.
+fn entries(name: &str, text: &str) -> Option<Vec<String>> {
+    Some(if name.ends_with(".json") {
         let json: serde_json::Value = serde_json::from_str(text).ok()?;
         match &json["license"] {
-            serde_json::Value::String(s) => s.clone(),
-            serde_json::Value::Object(o) => o.get("type")?.as_str()?.to_string(),
-            serde_json::Value::Array(a) if a.len() == 1 => a[0].as_str()?.to_string(),
+            serde_json::Value::String(s) => vec![s.clone()],
+            serde_json::Value::Object(o) => vec![o.get("type")?.as_str()?.to_string()],
+            serde_json::Value::Array(a) => a.iter().map(|v| v.as_str().map(str::to_string)).collect::<Option<_>>()?,
             _ => return None,
         }
     } else if name.ends_with(".gemspec") {
-        // `spec.license = "MIT"` or `s.licenses = ["MIT"]`, not commented out.
-        let gem = regex::Regex::new(r#"^\w+\.licen[cs]es?\s*=\s*(?:\[\s*)?["']([^"']+)["']\s*\]?\s*$"#).ok()?;
+        // `spec.license = "MIT"`, `s.licenses = ["MIT", "Ruby"]` or `%w[MIT Ruby]`, not commented out.
+        let gem = regex::Regex::new(r#"^\w+\.licen[cs]es?\s*=\s*(\[[^\]]*\]|%w\[[^\]]*\]|["'][^"']+["'])\s*$"#).ok()?;
         let mut found = text.lines().filter_map(|l| gem.captures(l.trim()).map(|c| c[1].to_string()));
         let one = found.next()?;
-        found.next().is_none().then_some(one)?
+        if found.next().is_some() {
+            return None;
+        }
+        if let Some(words) = one.strip_prefix("%w[") {
+            words.trim_end_matches(']').split_whitespace().map(str::to_string).collect()
+        } else {
+            let quoted = regex::Regex::new(r#"["']([^"']+)["']"#).ok()?;
+            quoted.captures_iter(&one).map(|c| c[1].to_string()).collect()
+        }
     } else {
-        toml_licence(name, text)?
-    };
-    let id = spdx::license_id(value.trim())?;
-    (osi(id.name) && !id.is_deprecated()).then_some(id.name)
+        vec![toml_licence(name, text)?]
+    })
+}
+
+/// The licences one entry offers: a single SPDX id, or an SPDX expression of options joined by `OR`, in brackets or
+/// not ("MIT OR (Apache-2.0)"). Only current licences SPDX knows; an option that isn't one ("Proprietary") is left
+/// out, and free text ("Proprietary, includes MIT code") names none. `None` when the licences all apply (`AND`,
+/// `WITH`).
+fn choices(entry: &str) -> Option<Vec<&'static str>> {
+    let entry = entry.replace(['(', ')'], " ");
+    let words: Vec<&str> = entry.split_whitespace().collect();
+    if words.iter().any(|w| *w == "AND" || *w == "WITH") {
+        return None;
+    }
+    let ids = words.split(|w| *w == "OR").filter_map(|option| match option {
+        [one] => spdx::license_id(one).filter(|id| !id.is_deprecated()).map(|id| id.name),
+        _ => None,
+    });
+    Some(ids.collect())
 }
 
 /// A TOML manifest's licence: `license = "…"` in Cargo.toml's `[package]`, or pyproject.toml's `[project]` (also
@@ -51,12 +93,12 @@ fn toml_licence(name: &str, text: &str) -> Option<String> {
     None
 }
 
-/// The licence the first manifest at a repository's root that names one names ([`declared`]), and that manifest's
+/// The licences the first manifest at a repository's root that names one names ([`declared`]), and that manifest's
 /// name: the root's listing and at most [`MOST_MANIFESTS`] manifests read.
 ///
 /// # Errors
 /// When GitHub can't be reached or refuses.
-pub async fn declared_in_repo(token: &str, repo_api: &str) -> laravel::Result<Option<(String, &'static str)>> {
+pub async fn declared_in_repo(token: &str, repo_api: &str) -> laravel::Result<Option<(String, Vec<&'static str>)>> {
     use base64::Engine;
     let get = super::github_app::get;
     let Some(serde_json::Value::Array(root)) = get(token, &format!("{repo_api}/contents")).await? else {
@@ -76,8 +118,9 @@ pub async fn declared_in_repo(token: &str, repo_api: &str) -> laravel::Result<Op
         else {
             continue;
         };
-        if let Some(id) = declared(name, &String::from_utf8_lossy(&bytes)) {
-            return Ok(Some((name.to_string(), id)));
+        let ids = declared(name, &String::from_utf8_lossy(&bytes));
+        if !ids.is_empty() {
+            return Ok(Some((name.to_string(), ids)));
         }
     }
     Ok(None)
@@ -94,8 +137,10 @@ pub async fn companions(
     repo_api: &str,
     repo: &serde_json::Value,
     file: &LicenceFile,
-) -> laravel::Result<(Vec<LicenceFile>, Option<(String, &'static str)>)> {
-    let beside = if super::gnu_notice::grant(&file.text).is_some() {
+) -> laravel::Result<(Vec<LicenceFile>, Option<(String, Vec<&'static str>)>)> {
+    let beside = if super::gnu_notice::grant(&file.text).is_some()
+        || super::licence_either::grant(&file.text, repo["name"].as_str()).is_some()
+    {
         let mut files = super::github_app::root_licence_files(token, repo_api, &file.path).await?;
         // Redmine's notice points to its text in doc/COPYING: read only when no root file is it
         if super::gnu_notice::resolve(file, &files).is_none() {

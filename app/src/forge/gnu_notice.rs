@@ -181,10 +181,11 @@ pub async fn pointed_files(token: &str, repo_api: &str, notice: &LicenceFile) ->
     Ok(files)
 }
 
-/// Read a notice file as its grant ([`resolve`]): the licence, and the note's "read from".
+/// Read a notice file as its grant ([`resolve`]), or repository `repo`'s as a choice of the GPL in Ruby's shape
+/// ([`super::licence_either`]): the licence, and the note's "read from".
 #[must_use]
-pub fn read(notice: &LicenceFile, beside: &[LicenceFile]) -> Option<(&'static str, String)> {
-    let (grant, via) = resolve(notice, beside)?;
+pub fn read(notice: &LicenceFile, beside: &[LicenceFile], repo: Option<&str>) -> Option<(&'static str, String)> {
+    let Some((grant, via)) = resolve(notice, beside) else { return super::licence_either::read(notice, beside, repo) };
     Some((spdx::license_id(&grant.id)?.name, format!("the GNU notice in {}, with its text in {via}", notice.path)))
 }
 

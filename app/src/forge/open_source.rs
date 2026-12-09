@@ -375,12 +375,12 @@ impl LicenceFile {
         &self,
         beside: &[LicenceFile],
         repo: Option<&str>,
-        manifest: Option<(&str, &str)>,
+        manifest: Option<(&str, &[&str])>,
     ) -> Option<Read> {
         let found = detect(&self.text)?;
         let path = &self.path;
         if !found.exact
-            && let Some((id, via)) = super::gnu_notice::read(self, beside)
+            && let Some((id, via)) = super::gnu_notice::read(self, beside, repo)
                 .or_else(|| super::spdx_notice::read(self, beside))
                 .or_else(|| super::licence_parts::read(self))
                 .or_else(|| super::licence_exception::read(self))
@@ -537,7 +537,7 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
             // couldn't be loaded, the project keeps what it had.
             let read = tokio::task::spawn_blocking(move || match file {
                 Some(file) => {
-                    let manifest = manifest.as_ref().map(|(name, id)| (name.as_str(), *id));
+                    let manifest = manifest.as_ref().map(|(name, ids)| (name.as_str(), ids.as_slice()));
                     file.read_with(&beside, repo["name"].as_str(), manifest).map(|read| (repo, Some(read)))
                 }
                 None => Some((repo, None)),
