@@ -95,6 +95,13 @@ async function settle(page) {
 async function held(page, hold) {
   await page.waitForSelector('.topbar')
   await page.waitForSelector(hold === 'all' ? '.page[aria-busy="true"] .skeleton' : '.app-main .skeleton, .app-main .spinner')
+  // `page`: who's signed in is answered, so the account menu's avatar is in every shot. The skeleton can draw before
+  // that answer (#568's frame comes first), and the shot raced it (queue build 3842 lost the avatar). With `all`, it's
+  // held, so the avatar is never there.
+  if (hold === 'page') {
+    await page.waitForSelector('summary[aria-label="Account"] .avatar')
+    await page.evaluate(() => Promise.all([...document.querySelectorAll('img.avatar')].map((i) => i.decode().catch(() => {}))))
+  }
   await page.evaluate(() => document.fonts.ready)
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
