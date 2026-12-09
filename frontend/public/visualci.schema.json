@@ -349,7 +349,7 @@
           "type": "string"
         },
         "prefix": {
-          "description": "Added before every snapshot name from this path.",
+          "description": "The folder this path's snapshot names go in (`screenshots` names `home.png` `screenshots/home`); a prefix that\nends in `/`, `-`, `_` or `.` is kept as written (`v2-` names it `v2-home`).",
           "type": [
             "string",
             "null"
