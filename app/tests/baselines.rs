@@ -113,7 +113,7 @@ enum Proof {
 
 pub(crate) struct World {
     pub(crate) project: Project,
-    token: String,
+    pub(crate) token: String,
     /// Makes this test's images' bytes its own ([`png`]).
     nonce: String,
 }

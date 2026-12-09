@@ -62,6 +62,8 @@ export function pages() {
     ['app/build/failed', '/acme/invoices/builds/2', true, ALL],
     // A merge queue build made of two pull requests' approved changes: settled by composition, and it says so
     ['app/build/composed', '/acme/web/builds/10', true, ALL],
+    // A pull request's build of a branch that left main before #46 merged: #46's changes counted apart, already on main
+    ['app/build/already-on-main', '/acme/web/builds/14', true, ALL],
     ['app/snapshot/image', snapshot('web', 3, 'dashboard/1440-light'), true, ALL],
     ['app/snapshot/pdf', snapshot('web', 3, 'receipt.pdf'), true, ALL],
     // The receipt's masked print time with its hint open (opened by keyboard, so the page has scrolled to it): the

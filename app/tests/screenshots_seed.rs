@@ -116,6 +116,12 @@ async fn seeded() -> laravel::Result<()> {
         .expect("the settings page");
     let label = app::domain::composition::of_snapshot(&settings).map(|c| c["label"].clone());
     assert_eq!(label, Some(serde_json::json!("Settled: made of PR #43's and PR #44's approved changes")));
+    // #47's build, of a branch that left main before #46 merged, counts #46's two changes apart: already on main.
+    let behind = builds.iter().find(|b| b.branch == "green-dashboard").expect("#47's build");
+    let line = app::domain::on_main::summary(behind).await?;
+    let main = builds.iter().filter(|b| b.branch == "main").map(|b| b.number).max().expect("main's builds");
+    let want = format!("2 of these changes are already on main (build #{main}): rebase to drop them.");
+    assert_eq!((behind.number, line), (14, Some(want)));
     // Fixed ids and prefixes.
     // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
     // its own row's id.

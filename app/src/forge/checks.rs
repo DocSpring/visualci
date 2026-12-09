@@ -159,6 +159,10 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
     {
         summary.push_str(&format!("\n\n{missed}"));
     }
+    // A pull request build's changes its base branch already has: a rebase drops them
+    if let Some(on_main) = crate::domain::on_main::summary(build).await? {
+        summary.push_str(&format!("\n\n{on_main}"));
+    }
     // A merge queue build's changes settled as the sum of its pull requests' approved changes
     if let Some(composed) = crate::domain::composition::summary(build.id).await? {
         summary.push_str(&format!("\n\n{composed}"));

@@ -29,6 +29,12 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
          change, not this pull request's: review it on main's build. `inherited` counts them.",
     ),
     (
+        "already_on_main",
+        "A pull request build's change that its base branch already has: the base branch's newest approved build \
+         (`build`) holds the same version (or the same removal). The branch was compared with the base branch as it was \
+         when it left it; rebasing drops these, leaving the pull request's own changes.",
+    ),
+    (
         "matches",
         "Every changed region is a change a merged pull request approved (two PRs that changed the same screen and \
          merged separately). Approve these with `review` and `only: \"matching\"`.",

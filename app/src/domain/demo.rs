@@ -164,6 +164,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     seed_webhook(web.id).await?;
     Box::pin(seeder.queued_composed(&web, ada.id)).await?;
     Box::pin(seeder.ignored_in_a_build(&web)).await?;
+    Box::pin(seeder.already_on_main(&web, ada.id)).await?;
     let c1 = "e5f60718293a4b5c6d7e8f9012345678901a2b3c";
     Box::pin(seeder.build(
         &invoices,

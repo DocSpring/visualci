@@ -139,6 +139,8 @@ pub async fn show_build(
             summary["error"] = json!(build.error);
             // What its list of snapshots doesn't say (sent nothing on purpose, visualci.yml could hide changes)
             summary["notes"] = json!(domain::summary::notes_line(&build).await?);
+            // Its changes the base branch already has, counted apart (the rows say which)
+            summary["already_on_main"] = json!(domain::on_main::summary(&build).await?);
             summary["inherited"] = json!(inherited.as_ref().map(domain::inherited::Inherited::json));
             // A large suite's groups (sc-8868): how many matched their baselines and were carried forward.
             summary["groups"] = json!(domain::groups::summary(&build).await?);
@@ -184,6 +186,7 @@ async fn rows_of(
     let hints = domain::flaky::hints(build).await?;
     let mut matching = domain::matching::of_build(build.id).await?;
     let mut not_carried = domain::not_carried::of_build(build).await?;
+    let mut on_main = domain::on_main::of_build(build).await?;
     let mut derived = domain::derived::of_build(build).await?;
     let refs: Vec<&Snapshot> = list.iter().collect();
     // Page counts and thumbnails, without any page's text: a large build's texts don't belong in memory here.
@@ -257,6 +260,7 @@ async fn rows_of(
             "flaky": false,
             "matches": matching.remove(&s.id),
             "not_carried": not_carried.remove(&s.id),
+            "already_on_main": on_main.remove(&s.id).map(|o| json!({ "branch": o.branch, "build": o.build, "label": o.label() })),
             "composed": domain::composition::of_snapshot(s),
             "derived": derived.remove(&s.id),
             "on_main_unreviewed": inherited.is_some_and(|i| i.snapshot_ids.contains(&s.id)),
