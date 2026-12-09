@@ -18,7 +18,8 @@ const MAX_BYTES: i64 = 64 * 1024 * 1024;
 /// request (another run, shard or build) registered and the store now holds with matching bytes: they're confirmed
 /// now ([`super::blobs::confirm_uploads`]), and the client isn't asked for them. Files registered in the last second
 /// (this request's new ones) aren't looked up, so a first upload costs the store nothing. Smallest first, up to
-/// [`MAX_BYTES`] in [`BUDGET`]; the rest, or all of them when the store is slow, are asked for as before.
+/// [`MAX_BYTES`] (by their declared sizes) in [`BUDGET`]; the rest, or all of them when the store is slow or
+/// fails, are asked for as before.
 ///
 /// # Errors
 /// On a database error.
@@ -29,7 +30,7 @@ pub async fn of(
 ) -> laravel::Result<HashSet<String>> {
     let wanted: Vec<String> =
         registered.iter().zip(params).filter(|(r, _)| r.needs_upload).map(|(_, p)| p.sha256.clone()).collect();
-    let (mut candidates, mut bytes) = (Vec::new(), 0);
+    let (mut candidates, mut bytes, mut past_budget) = (Vec::new(), 0, 0_usize);
     for chunk in wanted.chunks(10_000) {
         let rows = db::query!(
             "SELECT sha256, size FROM blobs WHERE sha256 IN ({...chunk}) AND uploaded_at IS NULL AND NOT deleting \
@@ -40,17 +41,46 @@ pub async fn of(
         for r in rows {
             bytes += r.try_get::<i64>("size")?;
             if bytes > MAX_BYTES {
-                break;
+                past_budget += 1;
+                continue;
             }
             candidates.push(r.try_get::<String>("sha256")?);
         }
     }
     if candidates.is_empty() {
+        if past_budget > 0 {
+            tracing::info!(past_budget, "arrivals: every file past the byte budget, all asked for");
+        }
         return Ok(HashSet::new());
     }
-    let Ok(missing) = tokio::time::timeout(BUDGET, super::blobs::confirm_uploads(store, &candidates)).await else {
+    let started = std::time::Instant::now();
+    let checked = tokio::time::timeout(BUDGET, super::blobs::confirm_uploads(store, &candidates)).await;
+    let looked_up = candidates.len();
+    let Ok(missing) = checked else {
+        tracing::info!(
+            looked_up,
+            past_budget,
+            ms = started.elapsed().as_millis(),
+            "arrivals: timed out, all asked for"
+        );
         return Ok(HashSet::new());
     };
-    let missing: HashSet<String> = missing?.into_iter().collect();
-    Ok(candidates.into_iter().filter(|sha| !missing.contains(sha)).collect())
+    // A store that fails is no reason to fail the registration: the files are asked for, as before.
+    let missing: HashSet<String> = match missing {
+        Ok(missing) => missing.into_iter().collect(),
+        Err(error) => {
+            tracing::warn!(looked_up, %error, "arrivals: the store failed, all asked for");
+            return Ok(HashSet::new());
+        }
+    };
+    let arrived: HashSet<String> = candidates.into_iter().filter(|sha| !missing.contains(sha)).collect();
+    tracing::info!(
+        looked_up,
+        confirmed = arrived.len(),
+        not_there = looked_up - arrived.len(),
+        past_budget,
+        ms = started.elapsed().as_millis(),
+        "arrivals: confirmed files an earlier request sent"
+    );
+    Ok(arrived)
 }
