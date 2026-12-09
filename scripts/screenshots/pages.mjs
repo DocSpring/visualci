@@ -115,7 +115,7 @@ export function pages() {
     ['app/snapshot/unchanged-text', snapshot('web', 5, 'cli/help.txt'), true, ALL],
     // The slider and diff views, last of the snapshot pages: a ?mode= link is remembered, like the buttons.
     ['app/snapshot/slider', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=slider`, true, ALL],
-    // The diff view: its own Highlight, off until someone turns it on (Side by side keeps boxes).
+    // The diff view: its own Highlight, starting with boxes like Side by side.
     ['app/snapshot/diff', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=diff`, true, ALL],
     // The repository picker: 60 of Acme's 1,260 repositories, so it says search finds the rest (web already a project,
     // some only written to, some archived), a search that offers signing in again to search GitHub,

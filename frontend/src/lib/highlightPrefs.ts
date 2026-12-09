@@ -4,12 +4,13 @@ import { SNAPSHOT_MODES, type SnapshotMode } from './snapshotModes'
 
 /**
  * Each view mode keeps its own Highlight, so turning boxes off in one leaves the others as they were. Side by side
- * starts with boxes; the rest start off: in Diff the red already shows the change, in Slider dragging the bar does, and
- * Baseline and This build show one image whole.
+ * and Diff start with boxes, so a changed snapshot opens with its changes marked (Nathan, 8 Dec 2026: with them off
+ * "it's really hard to actually spot any difference"); the rest start off: in Slider dragging the bar shows the change,
+ * and Baseline and This build show one image whole.
  */
 export const HIGHLIGHT_DEFAULTS: Record<SnapshotMode, Highlight> = {
   side: 'boxes',
-  diff: 'off',
+  diff: 'boxes',
   slider: 'off',
   base: 'off',
   head: 'off',
