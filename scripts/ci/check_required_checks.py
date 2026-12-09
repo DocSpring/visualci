@@ -36,18 +36,19 @@ def main_only(condition):
 
 
 def jobs(text):
-    """Each job of a workflow: {name: {"if": str, "matrix": bool, "needs": [str]}}, or {} when it has none.
+    """Each job of a workflow: {name: {"if": str, "matrix": bool, "needs": [str]}}. Raises ValueError, naming the
+    parse error, when the text isn't YAML or has no `jobs:` map: the check must fail then, never pass on nothing.
 
     Parsed as YAML, so any valid way of writing a job reads the same: a folded `if: >-`, `needs: lint` or a list at
     any indent, comments anywhere. A `strategy` without a `matrix` isn't a matrix job.
     """
     try:
         doc = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return {}
+    except yaml.YAMLError as error:
+        raise ValueError(f"it isn't valid YAML: {error}") from error
     found = doc.get("jobs") if isinstance(doc, dict) else None
-    if not isinstance(found, dict):
-        return {}
+    if not isinstance(found, dict) or not found:
+        raise ValueError("it has no `jobs:` map")
     out = {}
     for name, job in found.items():
         job = job if isinstance(job, dict) else {}
@@ -74,11 +75,15 @@ def required(rules):
 
 def problems(workflow, rules, base_workflow=None):
     """What's wrong, one line each: empty when the ruleset requires every pull request job."""
-    all_jobs = jobs(workflow)
-    on_main = set(jobs(base_workflow)) if base_workflow is not None else set(all_jobs)
+    try:
+        all_jobs = jobs(workflow)
+    except ValueError as error:
+        return [f"couldn't read the jobs of {WORKFLOW}: {error}"]
+    try:
+        on_main = set(jobs(base_workflow)) if base_workflow is not None else set(all_jobs)
+    except ValueError as error:
+        return [f"couldn't read the jobs of the base commit's {WORKFLOW}: {error}"]
     have = required(rules)
-    if not all_jobs:
-        return [f"no jobs read from {WORKFLOW}: the check can't tell what's required"]
     pr_jobs = {n: j for n, j in all_jobs.items() if not main_only(j["if"])}
     out = []
     if GATE not in pr_jobs:

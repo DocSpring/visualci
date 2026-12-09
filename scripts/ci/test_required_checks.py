@@ -111,11 +111,21 @@ class RequiredChecks(unittest.TestCase):
             ],
         )
 
-    def test_a_workflow_that_isnt_yaml_reads_no_jobs(self):
-        self.assertEqual(check.jobs("jobs: [unclosed\n"), {})
+    def test_a_broken_workflow_fails_naming_the_parse_error(self):
+        found = check.problems("jobs:\n  lint: [unclosed\n", rules("lint"))
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith(f"couldn't read the jobs of {check.WORKFLOW}: it isn't valid YAML: "), found)
+        self.assertIn("line", found[0])
+
+    def test_a_broken_base_workflow_fails_too(self):
+        found = check.problems(WORKFLOW, rules("lint", "matrices", "visual"), "jobs: [unclosed\n")
+        self.assertEqual(len(found), 1)
+        self.assertIn("base commit's", found[0])
 
     def test_nothing_read_fails(self):
-        self.assertEqual(len(check.problems("name: CI\n", rules("lint"))), 1)
+        self.assertEqual(
+            check.problems("name: CI\n", rules("lint")), [f"couldn't read the jobs of {check.WORKFLOW}: it has no `jobs:` map"]
+        )
 
 
 if __name__ == "__main__":
