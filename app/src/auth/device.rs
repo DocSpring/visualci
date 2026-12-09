@@ -270,17 +270,21 @@ pub async fn show(
     })))
 }
 
-/// Delete codes that expired more than a day ago, daily; pushes `VISUALCI_DEVICE_PRUNE_HEARTBEAT`.
+/// Delete codes that expired more than a day ago, and sign-in sessions idle longer than their lifetime, daily; pushes
+/// `VISUALCI_DEVICE_PRUNE_HEARTBEAT`, which fails when either does.
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PruneDeviceLogins;
 
 #[job]
 impl PruneDeviceLogins {
     async fn handle(self) -> laravel::Result<()> {
-        let pruned = prune().await;
-        let health = pruned.as_ref().map(|_| ()).map_err(ToString::to_string);
+        let pruned = match prune().await {
+            Ok(_) => sweep_sessions().await.map(|_| ()),
+            Err(e) => Err(e),
+        };
+        let health = pruned.as_ref().copied().map_err(ToString::to_string);
         crate::heartbeat::push(crate::heartbeat::Heartbeat::DevicePrune, health).await;
-        pruned.map(|_| ())
+        pruned
     }
 }
 
@@ -290,6 +294,22 @@ impl PruneDeviceLogins {
 /// On a database error.
 pub async fn prune() -> laravel::Result<u64> {
     db::query!("DELETE FROM device_logins WHERE expires_at < now() - interval '1 day'").delete().await
+}
+
+/// Delete sign-in sessions idle longer than their lifetime. Laravel's session lottery did it on about 2% of requests,
+/// a delete across the table on their way out; it's off (`app::configure`, beside `config::install`), and this sweep does it (sc-11292).
+/// Returns how many.
+///
+/// # Errors
+/// On a database error.
+pub async fn sweep_sessions() -> laravel::Result<u64> {
+    let lifetime = laravel::time::SignedDuration::try_from(*laravel::config().session.lifetime)
+        .map_err(|e| laravel::Error::msg(format!("the session lifetime: {e}")))?;
+    let idle_since = laravel::now()
+        .timestamp()
+        .checked_sub(lifetime)
+        .map_err(|e| laravel::Error::msg(format!("the session lifetime: {e}")))?;
+    db::query!("DELETE FROM sessions WHERE last_activity < {idle_since}").delete().await
 }
 
 #[schedule::tasks]
