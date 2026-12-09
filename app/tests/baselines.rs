@@ -37,7 +37,23 @@ pub(crate) const fn below_a_line(bits: u8) -> [u8; 3] {
     [bits, 1, 254]
 }
 
+/// Identical blue boxes at the same left edge: bit 1 at the top, bit 2 32 px below it.
+pub(crate) const fn repeated(bits: u8) -> [u8; 3] {
+    [bits, 2, 254]
+}
+
 fn picture(rgb: [u8; 3]) -> Option<image::RgbImage> {
+    if let [bits, 2, 254] = rgb {
+        let mut img = image::RgbImage::from_pixel(128, 64, image::Rgb([255, 255, 255]));
+        for (bit, y) in [(1u8, 0u32), (2, 32)] {
+            if bits & bit != 0 {
+                for (px, py) in (0..16).flat_map(|px| (y..y + 16).map(move |py| (px, py))) {
+                    img.put_pixel(px, py, image::Rgb([0, 0, 255]));
+                }
+            }
+        }
+        return Some(img);
+    }
     let (bits, top) = match rgb {
         [bits, 0, 254] => (bits, 0),
         [bits, 1, 254] => (bits, 16),
