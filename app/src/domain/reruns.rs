@@ -51,7 +51,9 @@ use super::processing;
 use super::snapshots::is_config_item;
 use crate::models::{Build, Snapshot};
 
+mod previous;
 mod warnings;
+use previous::{branch_previous, previous_on_branch};
 pub use warnings::{behind_warning, covered_warning, follow_kind, followed_in, twin_warning};
 
 /// The warning on a subset build that carries the branch's previous build's unapproved changes for the snapshots it
@@ -186,49 +188,6 @@ fn run_ended_pattern() -> String {
     let error = processing::run_ended_error("failed", "%");
     let start = error.split(" failed, ").next().unwrap_or_default();
     format!("{start} %")
-}
-
-/// The branch's newest earlier CI build of the build's project, suite and environment that was finalized (processing,
-/// completed or failed), whatever its commit; the build it follows, when it follows one.
-async fn previous_on_branch(build: &Build, states: &[&str]) -> laravel::Result<Option<Build>> {
-    let (id, project_id, name, environment, branch) =
-        (build.id, build.project_id, build.name.as_str(), build.environment.as_str(), build.branch.as_str());
-    let states: Vec<String> = states.iter().map(ToString::to_string).collect();
-    let found: Option<Build> = db::query!(
-        "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
-           AND branch = {branch} AND mode = 'ci' AND id < {id} AND state IN ({...states}) \
-         ORDER BY id DESC LIMIT 1"
-    )
-    .select_one_as()
-    .await?;
-    match found {
-        Some(Build { covered_by_build_id: Some(root), .. }) => Build::find(root).await,
-        other => Ok(other),
-    }
-}
-
-/// The branch's previous build of the build's suite: its newest earlier CI build of the same project, suite,
-/// environment and branch, whatever its commit, that was finalized (processing, completed or failed) or, still
-/// receiving or failed before it was finalized, was sent snapshots (one sent nothing has nothing to review); the build
-/// it follows, when it follows one.
-async fn branch_previous(build: &Build) -> laravel::Result<Option<Build>> {
-    let (id, project_id, name, environment, branch) =
-        (build.id, build.project_id, build.name.as_str(), build.environment.as_str(), build.branch.as_str());
-    let found: Option<Build> = db::query!(
-        "SELECT b.* FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
-           AND b.environment = {environment} AND b.branch = {branch} AND b.mode = 'ci' AND b.id < {id} \
-           AND (b.state IN ('processing', 'completed') OR (b.state = 'failed' AND b.finalized_at IS NOT NULL) \
-             OR (b.state IN ('receiving', 'failed') \
-               AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND NOT s.carried_forward \
-                 AND s.state <> 'removed' AND s.platform <> 'visualci'))) \
-         ORDER BY b.id DESC LIMIT 1"
-    )
-    .select_one_as()
-    .await?;
-    match found {
-        Some(Build { covered_by_build_id: Some(root), .. }) => Build::find(root).await,
-        other => Ok(other),
-    }
 }
 
 /// The earlier build a CI build finished empty on purpose follows, when no build of its commit covers it: a subset

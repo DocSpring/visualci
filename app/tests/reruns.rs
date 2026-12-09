@@ -46,9 +46,7 @@ async fn send(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str, [u8
 /// [`send`], with more fields for the new build (`subset`, `environment`).
 async fn send_with(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str, [u8; 3])], extra: Value) -> String {
     let auth = format!("Bearer {token}");
-    let mut params = json!({
-        "commit": run.commit, "branch": run.branch, "parent_commits": ["c0"], "name": run.name, "nonce": run.nonce
-    });
+    let mut params = history::params(run).await;
     for (key, value) in extra.as_object().into_iter().flatten() {
         params[key] = value.clone();
     }
@@ -1168,6 +1166,8 @@ async fn waking(app: Application) -> laravel::Result<()> {
 
 mod config;
 mod follows;
+mod history;
+mod rebase;
 
 /// A stacked pull request's build isn't superseded by a review of the pull request on top of it, approval or
 /// rejection: a neutral "Superseded" check would pass it with changes nobody reviewed, a loosened visualci.yml among
