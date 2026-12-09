@@ -10,34 +10,15 @@ use serde::{Deserialize, Serialize};
 use crate::models::Render;
 
 mod claim;
+mod fault;
 mod sweeper;
 
 pub use claim::{claim, forget_old_turns};
+pub use fault::{EMPTY_WARNING, INPUT_FAULT, failure_shown};
 
 pub use sweeper::{
     CLAIMS_RAN_OUT, PROJECT_DELETED, Swept, fail_deleted_projects, fail_exhausted_claims, sweep, wake_all, wake_waiting,
 };
-
-/// What a snapshot whose render failed says: the PDF's own fault in words the person can act on ("this PDF can't be
-/// read or drawn"), or the renderer's.
-#[must_use]
-pub fn failure_shown(render: &Render) -> String {
-    let error = render.error.clone().unwrap_or_default();
-    if render.fault.as_deref() == Some(INPUT_FAULT) {
-        format!("this PDF can't be read or drawn, so it has no pages to compare: {error}")
-    } else {
-        format!("rendering failed: {error}")
-    }
-}
-
-/// The warning a render of a PDF with no pages at all has: the renderer's (`visualci-renderer`'s `EMPTY_WARNING`).
-/// Two such PDFs compare as the same whatever their bytes.
-pub const EMPTY_WARNING: &str = "empty: this PDF has no pages.";
-
-/// A failed render's `fault` when the renderer found the PDF itself can't be read or drawn ([`fail_permanently`]): the
-/// input's fault, shown to the person on the snapshot and left out of the renderers' failure alert. Any other failure
-/// (no `fault`) is the renderer's: a timeout, a crash, running out of memory, claims or checks that ran out.
-pub const INPUT_FAULT: &str = "input";
 
 /// A claim older than this is treated as abandoned (the renderer died) and the render is handed out again.
 pub const CLAIM_TIMEOUT_SECONDS: i64 = 600;
