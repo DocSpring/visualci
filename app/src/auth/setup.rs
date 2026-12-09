@@ -18,6 +18,21 @@ pub fn routes(route: &mut Router) {
 /// which adds VisualCI to CI over MCP.
 pub const STEPS: &[&str] = &["install_github_app", "connect_agent", "add_to_ci", "review_changes"];
 
+/// The checklist as agents read it (MCP's `whoami` and `get_organization`): [`state`] without `complete`. That says a
+/// build was approved somewhere in the organization, which an agent read as this repository being set up (stranger
+/// run 3: `complete: true` while the repository it was setting up had no project). `next` is null once every step
+/// is done; the agent checks its own repository's project with `get_project`.
+///
+/// # Errors
+/// On a database error.
+pub async fn for_agents(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel::Result<Value> {
+    let mut setup = state(org_id, user_pid).await?;
+    if let Some(fields) = setup.as_object_mut() {
+        fields.remove("complete");
+    }
+    Ok(setup)
+}
+
 /// The checklist for an organization as `user_pid` sees it (a connected agent is per person: an MCP connection, or a
 /// personal token that has been used; with no person, such as a project token, it isn't done): each step and whether
 /// it's done, the next one (the coding agent's is passed over once a later step is done), whether it's complete (a

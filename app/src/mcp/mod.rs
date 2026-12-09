@@ -419,7 +419,7 @@ impl VisualCi {
             .collect()
         };
         let user_pid = principal.user().map(|u| u.pid);
-        let setup = crate::auth::setup::state(org.id, user_pid).await.map_err(internal)?;
+        let setup = crate::auth::setup::for_agents(org.id, user_pid).await.map_err(internal)?;
         let admin = role == "admin";
         let members = if only.is_some() {
             Vec::new()
