@@ -19,7 +19,8 @@ visualci build finalize
   when `VISUALCI_TOKEN` is empty (pull requests from forks).
 - **CircleCI:** https://visualci.com/docs/ci/circleci.md
 - **GitLab CI:** https://visualci.com/docs/ci/gitlab.md
-- **Buildkite, Jenkins, Bitbucket, Semaphore, TeamCity, Travis:** `https://visualci.com/docs/ci/<name>.md` (`buildkite`, `jenkins`, `bitbucket`, `semaphore`, `teamcity`, `travis`)
+- **Buildkite, Jenkins, Bitbucket, Semaphore, TeamCity, Travis:** `https://visualci.com/docs/ci/<name>.md` (`buildkite`,
+  `jenkins`, `bitbucket`, `semaphore`, `teamcity`, `travis`)
 - **Anything else:** https://visualci.com/docs/ci/other.md
 
 Parallel jobs share one build: `visualci build create --nonce <the workflow's id> --shards <n>`, and each job runs

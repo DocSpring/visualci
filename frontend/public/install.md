@@ -8,13 +8,14 @@ says so. Docs for every step: https://visualci.com/llms.txt.
 ## 1. Install the GitHub App
 
 Ask the person to open https://app.visualci.com/github/install. It signs them in to VisualCI with GitHub (that creates
-their account), installs the VisualCI GitHub App on the account or organization that owns this repository (installing
-on an organization takes one of its owners), and lets them pick the repositories to test. Each one they pick becomes a
+their account), installs the VisualCI GitHub App on the account or organization that owns this repository (installing on
+an organization takes one of its owners), and lets them pick the repositories to test. Each one they pick becomes a
 project, linked to its repository, so its pull requests get a `VisualCI` check. This is the only time you ask for the
 App. Already installed it on that account? Ask them instead to sign in at https://app.visualci.com and pick this
 repository under **Add repositories**. If the App covers only the repositories they chose on GitHub and this one isn't
-listed, the page links to GitHub's settings for the App, where they add it: GitHub asks for their password there. Not on GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create
-the project in step 3.
+listed, the page links to GitHub's settings for the App, where they add it: GitHub asks for their password there. Not on
+GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create the project
+in step 3.
 
 ## 2. Connect to VisualCI
 
@@ -62,9 +63,10 @@ uploads:
     from: auto        # for test frameworks' snapshot files; leave out for images and PDFs
 ```
 
-For browser screenshots, give their upload `prefix: screenshots` and add `threshold: {"screenshots/**": 0.1}`
-(snapshot names leave out the uploaded folder, so the prefix is what the glob matches), and `ignore` rules for values that change on every
-run. Check it with `check_config` (the file's text): it answers with the problem and its line, or what the file sets.
+For browser screenshots, give their upload `prefix: screenshots` and add `threshold: {"screenshots/**": 0.1}` (snapshot
+names leave out the uploaded folder, so the prefix is what the glob matches), and `ignore` rules for values that change
+on every run. Check it with `check_config` (the file's text): it answers with the problem and its line, or what the file
+sets.
 
 ## 6. Add it to CI
 

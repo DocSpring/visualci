@@ -30,6 +30,8 @@ check cli-version-tests python3 -m unittest scripts/ci/test_cli_version.py
 check duplication scripts/ci/check_duplication.py
 check copy scripts/ci/check_copy.py
 check copy-tests python3 -m unittest scripts/ci/test_check_copy.py
+check md-width scripts/ci/check_md_width.py
+check md-width-tests python3 -m unittest scripts/ci/test_check_md_width.py
 check duplication-tests python3 -m unittest scripts/ci/test_duplication.py
 check required-checks-tests python3 -m unittest scripts/ci/test_required_checks.py
 # Main's ruleset requires every job that runs on pull requests (it reads the rules with GH_TOKEN)
