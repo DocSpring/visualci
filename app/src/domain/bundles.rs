@@ -284,7 +284,7 @@ pub async fn unpack(bundle: BundleUpload, store: &BlobStore) -> laravel::Result<
         });
     // Whatever was stored passed the check, so it counts even when the store failed on a later file.
     let marking = Instant::now();
-    mark_stored(&stored).await?;
+    super::blobs::mark_stored(&mut stored).await?;
     tracing::info!(
         bundle = %bundle.pid,
         build = bundle.build_id,
@@ -350,27 +350,6 @@ struct Timings {
     download: Duration,
     check: Duration,
     store: Duration,
-}
-
-/// Mark the files stored as uploaded, a thousand to a statement.
-async fn mark_stored(stored: &[(String, u64)]) -> laravel::Result<()> {
-    for chunk in stored.chunks(1000) {
-        let rows = serde_json::Value::Array(
-            chunk
-                .iter()
-                .map(|(sha256, size)| serde_json::json!({ "sha256": sha256, "size": i64::try_from(*size).unwrap_or(i64::MAX) }))
-                .collect(),
-        )
-        .to_string();
-        db::query!(
-            "UPDATE blobs SET uploaded_at = now(), size = s.size, updated_at = now() \
-             FROM jsonb_to_recordset({rows}::jsonb) AS s(sha256 text, size bigint) \
-             WHERE blobs.sha256 = s.sha256 AND (blobs.uploaded_at IS NULL OR blobs.deleting)"
-        )
-        .update()
-        .await?;
-    }
-    Ok(())
 }
 
 /// Run the build again if it's processing (it waits for its bundles); one still receiving runs when it's finalized.

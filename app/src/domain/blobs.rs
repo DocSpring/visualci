@@ -43,7 +43,10 @@ pub struct NewBlob {
 /// On a database error.
 pub async fn register_many(files: &[NewBlob]) -> laravel::Result<std::collections::HashMap<String, Blob>> {
     let mut seen = std::collections::HashSet::new();
-    let files: Vec<&NewBlob> = files.iter().filter(|f| seen.insert(f.sha256.as_str())).collect();
+    let mut files: Vec<&NewBlob> = files.iter().filter(|f| seen.insert(f.sha256.as_str())).collect();
+    // In hash order, as every multi-row write of `blobs` is, so two registrations naming the same files lock their
+    // rows in the same order and never deadlock (`storage::texts::rows`).
+    files.sort_by(|a, b| a.sha256.cmp(&b.sha256));
     let mut out = std::collections::HashMap::with_capacity(files.len());
     // Three bindings a file: well inside PostgreSQL's 65,535.
     for chunk in files.chunks(10_000) {
@@ -61,6 +64,32 @@ pub async fn register_many(files: &[NewBlob]) -> laravel::Result<std::collection
         );
     }
     Ok(out)
+}
+
+/// Mark the files a bundle stored as uploaded, a thousand to a statement, in hash order (as every multi-row write of
+/// `blobs`): two bundles holding the same files lock them alike.
+///
+/// # Errors
+/// On a database error.
+pub async fn mark_stored(stored: &mut [(String, u64)]) -> laravel::Result<()> {
+    stored.sort_unstable();
+    for chunk in stored.chunks(1000) {
+        let rows = serde_json::Value::Array(
+            chunk
+                .iter()
+                .map(|(sha256, size)| serde_json::json!({ "sha256": sha256, "size": i64::try_from(*size).unwrap_or(i64::MAX) }))
+                .collect(),
+        )
+        .to_string();
+        db::query!(
+            "UPDATE blobs SET uploaded_at = now(), size = s.size, updated_at = now() \
+             FROM jsonb_to_recordset({rows}::jsonb) AS s(sha256 text, size bigint) \
+             WHERE blobs.sha256 = s.sha256 AND (blobs.uploaded_at IS NULL OR blobs.deleting)"
+        )
+        .update()
+        .await?;
+    }
+    Ok(())
 }
 
 /// The source fingerprint a snapshot of this kind gets from its blob, when the server knows it: an image's pixel
@@ -142,7 +171,8 @@ pub async fn confirm_uploads(store: &BlobStore, hashes: &[String]) -> laravel::R
         }
     }
     let now = laravel::now().timestamp();
-    let updates: Vec<(String, i64)> = confirmed.iter().map(|(sha, size)| (sha.clone(), *size)).collect();
+    let mut updates: Vec<(String, i64)> = confirmed.iter().map(|(sha, size)| (sha.clone(), *size)).collect();
+    updates.sort_unstable(); // in hash order, as `register_many`'s upsert
     for chunk in updates.chunks(5_000) {
         db::query!(
             "UPDATE blobs b SET uploaded_at = {now}, size = v.size, updated_at = {now} \
@@ -412,6 +442,9 @@ async fn read_files(
         }
         out.insert(sha, read);
     }
+    // In hash order (`computed` is a map): builds fingerprinting the same new images at once lock them alike.
+    rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    unreadable.sort_unstable();
     for chunk in rows.chunks(5_000) {
         db::query!(
             "UPDATE blobs b SET pixel_fingerprint = COALESCE(b.pixel_fingerprint, v.fingerprint), width = v.width, \

@@ -721,7 +721,7 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
                 Err(e) if super::outage::out_of_reach(&e) => Err(e), // the run stops; the build is tried again
                 Err(e) => {
                     tracing::warn!(build = id, snapshot = snapshot.id, error = %e, "comparing a snapshot failed");
-                    mark_failed(&mut snapshot, &format!("comparison failed: {e}")).await
+                    mark_failed(&mut snapshot, &super::compare::failure_message(&e)).await
                 }
             }
         });
@@ -1056,7 +1056,7 @@ async fn carry_forward(
     match boxed(|| compare(&mut carried, store, settings, base)).await {
         Err(e) if !super::outage::out_of_reach(&e) => {
             tracing::warn!(build = id, snapshot = carried.id, error = %e, "carrying a snapshot forward failed");
-            mark_failed(&mut carried, &format!("comparison failed: {e}")).await
+            mark_failed(&mut carried, &super::compare::failure_message(&e)).await
         }
         other => other,
     }
