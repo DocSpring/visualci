@@ -740,7 +740,7 @@ review is the publish step. Only images from the `ci` environment are published.
 
 - **URLs:** one per published snapshot, `/g/<org>/<project>/<name>.<ext>` on the app host (`@<platform>` before the
   extension when the name is published on more than one platform), serving the stored image as it is, and a manifest
-  at `/g/<org>/<project>/gallery.json`. No query parameters, variants, resizing or conversion on request: anything else is a 404 (`no-store`, never cached, so a screenshot
+  at `/g/<org>/<project>/gallery.json`. A query string redirects (301, cached for a day) to the same URL without it, so a cache-buster or tracking parameter works and costs nothing. No variants, resizing or conversion on request: anything else is a 404 (`no-store`, never cached, so a screenshot
   published later shows up at once), so nobody can make VisualCI do (and bill) work for junk URLs.
 - **Thumbnails** (sc-9484, `domain::gallery_thumbs`): each published screenshot wider than 640 px, other than a `-2x`
   copy, gets a 640 px lossy WebP at `<name>.thumb.webp`; a narrower PNG of 16 KiB or more gets a WebP at its own size when that's at most

@@ -231,11 +231,21 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     let again = app.get(format!("{base}/web/home.png")).header("if-none-match", header(&home, "etag")).await;
     again.assert_status(304);
 
-    // Outside the globs, unknown, or with a query: 404, and free.
+    // Outside the globs or unknown: 404, and free.
     for path in ["private/x.png", "web/missing.png", "web/home.jpg"] {
         app.get(format!("{base}/{path}")).await.assert_status(404);
     }
-    app.get(format!("{base}/web/home.png?width=10")).await.assert_status(404);
+    // With a query (a cache-buster, a tracking parameter): a cached redirect to the URL without it, and free.
+    for url in [
+        format!("{base}/web/home.png?v=2"),
+        format!("{base}/web/home.thumb.webp?utm_source=x&a=b"),
+        format!("{base}/gallery.json?x"),
+    ] {
+        let moved = app.get(&url).await;
+        moved.assert_status(301);
+        assert_eq!(header(&moved, "location"), url.split('?').next().unwrap(), "{url}");
+        assert_eq!(header(&moved, "cache-control"), "public, max-age=300, s-maxage=86400");
+    }
     assert_eq!(header(&app.get(format!("{base}/private/x.png")).await, "cache-control"), "no-store", "never cached");
     app.get(format!("/g/{}/nope.json", w.org.slug)).await.assert_status(404);
     assert_eq!(w.gallery_credits().await, (1, 1));
