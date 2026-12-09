@@ -112,6 +112,11 @@ const onPicker = (page) =>
   page.waitForURL((url) => url.host === 'app.visualci.test' && /^\/[^/]+\/repositories$/.test(url.pathname), { timeout: 20000 })
 
 /** Waits for the importer's progress bar to fill: every picked repository is a project. */
+/** A build page's header with its links to the forge (the pull request "on GitHub", the commit): they come from the
+ *  project's read, which can answer after the build's, and a shot taken between them has plain text there (build
+ *  3895). Every build page this journey shows links to a repository. */
+const forgeLinksDrawn = (page) => page.locator('.build-meta a[target="_blank"]').first().waitFor({ timeout: 15000 })
+
 export function importerFinished(page) {
   return page.waitForFunction(() => {
     const bar = document.querySelector('.picker-progress progress')
@@ -203,10 +208,12 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
       await open.click()
       count.step(`click "Open build #${change.number}"`)
       await page.getByRole('button', { name: 'Approve all' }).waitFor()
+      await forgeLinksDrawn(page)
       await shot('build-waiting')
       await page.getByRole('button', { name: 'Approve all' }).click()
       count.step('click "Approve all"')
       await page.getByRole('button', { name: 'Approve all' }).waitFor({ state: 'detached', timeout: 15000 })
+      await forgeLinksDrawn(page)
       await shot('build-approved')
       const after = await tool(api, token, 'get_build', { build: change.number })
       expect(after.review_state === 'approved', `after "Approve all", the build is ${after.review_state}`)
@@ -275,6 +282,7 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
       expect(setup && setup.next === null && setup.steps.every((s) => s.done) && !('complete' in setup), `whoami's setup after the agent's review: ${JSON.stringify(setup)}`)
       await page.goto(`${APP}/${own.slug}/repo-001/builds/${change.number}`)
       await page.getByRole('heading', { name: new RegExp(`Build\\s*#${change.number}`) }).waitFor()
+      await forgeLinksDrawn(page)
       await shot('build-approved')
     } finally {
       await api.dispose()
