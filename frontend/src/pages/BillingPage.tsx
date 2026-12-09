@@ -214,13 +214,10 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
                   )
                 })}
               </ul>
-              {!plans.data.stripe_enabled && (
-                <p className="muted hint">Payments aren’t set up on this server yet.</p>
-              )}
+              <SelfHostedNote payments={plans.data.stripe_enabled} />
               {plans.data.stripe_enabled && !canPay && (
                 <p className="muted hint">Only admins can change the plan.</p>
               )}
-              <p className="muted hint">Self-hosting is free: VisualCI is open source under <span className="nowrap">Apache-2.0</span>.</p>
               {checkout.isError && <p className="field-error">{errorMessage(checkout.error)}</p>}
               {portal.isError && <p className="field-error">{errorMessage(portal.error)}</p>}
             </>
@@ -322,6 +319,17 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
   )
 }
 
+/** A server without payments (a self-hosted one) says so; hosted billing doesn't. */
+export function SelfHostedNote({ payments }: { payments: boolean }) {
+  if (payments) return null
+  return (
+    <p className="muted hint">
+      Payments aren’t set up on this server. Self-hosting is free: VisualCI is open source under{' '}
+      <span className="nowrap">Apache-2.0</span>.
+    </p>
+  )
+}
+
 /** Credit packs: bought by hand, or reloaded automatically when credits run low, up to a monthly limit. */
 function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPay: boolean }) {
   const u = org.usage
@@ -352,7 +360,7 @@ function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPa
         <h2>Credit packs</h2>
       </div>
       <p className="muted">
-        {n(pack.credits)} credits for {money(pack.price_cents)}, used after the monthly allowance. They don’t expire.
+        {n(pack.credits)} credits for {money(pack.price_cents)} that never expire.
         {!onTeam && ' Team plan only.'}
       </p>
       <div className="pack-row">
@@ -373,10 +381,13 @@ function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPa
           if (valid) save.mutate(parsed)
         }}
       >
-        <label htmlFor="auto-reload-packs">
-          Automatic reloads: when fewer than {n(pack.reload_below)} credits are left, buy a pack with the
-          subscription’s card, up to
-        </label>
+        <span className="field-label">
+          <label htmlFor="auto-reload-packs">Automatic reloads</label>
+          <Help label="About automatic reloads">
+            When fewer than {n(pack.reload_below)} credits are left, VisualCI buys a pack with the subscription’s card, up
+            to this many a month. 0 turns them off.
+          </Help>
+        </span>
         <span className="pack-reload-input">
           <input
             id="auto-reload-packs"
@@ -389,7 +400,7 @@ function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPa
             onChange={(e) => setLimit(e.target.value)}
           />
           <span className="muted nowrap">
-            packs a month{valid && parsed > 0 ? ` (at most ${money(parsed * pack.price_cents)})` : ', off'}
+            packs a month{valid && parsed > 0 ? ` (at most ${money(parsed * pack.price_cents)})` : ''}
           </span>
           <Button
             type="submit"
