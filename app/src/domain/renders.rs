@@ -675,9 +675,12 @@ pub async fn fail_permanently(render: &Render, guard: Guard<'_>, error: &str) ->
 }
 
 /// Hand the oldest waiting render for `renderer_version` to a renderer, with the token its claim gets (the renderer
-/// needs it to upload the render's pages and complete it), or `None` when there's nothing to do. Projects take turns:
-/// the next render is the oldest from the project with the fewest being drawn now, so one account's flood of PDFs can't
-/// hold the renderers from everyone else. A claim older than [`CLAIM_TIMEOUT_SECONDS`] is handed out again, until
+/// needs it to upload the render's pages and complete it), or `None` when there's nothing to do. Organizations take
+/// turns, then their projects, then their builds: the next render is the oldest from the organization with the fewest
+/// being drawn now, of those from its project with the fewest, of those from its build with the fewest. So one
+/// account's flood of PDFs can't hold the renderers from everyone else, an organization of many projects gets no more
+/// turns than one of one, and a one-page build behind a big build of its own project waits for one render, not the
+/// queue (9 Dec 2026: a replay of 3 builds × 827 snapshots queued 400 renders). A claim older than [`CLAIM_TIMEOUT_SECONDS`] is handed out again, until
 /// [`MAX_ATTEMPTS`]; past that the render fails ([`fail_exhausted_claims`]). A deleted project's render is never handed
 /// out (the sweep fails it, [`fail_deleted_projects`]). The version must match the render's exactly (the last part of
 /// `engine/dpi/version`), and a render keyed `+text` goes only to a renderer that reads layouts (`text_layout`).
@@ -699,7 +702,12 @@ pub async fn claim(renderer_version: &str, text_layout: bool) -> laravel::Result
              AND r.attempts < {attempts} \
              AND ({text_layout} OR r.renderer NOT LIKE '%+text/%') \
              AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
-           ORDER BY (SELECT COUNT(*) FROM renders o WHERE o.project_id IS NOT DISTINCT FROM r.project_id \
+           ORDER BY (SELECT COUNT(*) FROM renders o LEFT JOIN projects op ON op.id = o.project_id \
+                      WHERE o.state = 'rendering' AND op.organization_id IS NOT DISTINCT FROM \
+                        (SELECT rp.organization_id FROM projects rp WHERE rp.id = r.project_id)), \
+                    (SELECT COUNT(*) FROM renders o WHERE o.project_id IS NOT DISTINCT FROM r.project_id \
+                      AND o.state = 'rendering'), \
+                    (SELECT COUNT(*) FROM renders o WHERE o.made_by_build_id IS NOT DISTINCT FROM r.made_by_build_id \
                       AND o.state = 'rendering'), r.id \
            LIMIT 1 FOR UPDATE SKIP LOCKED) \
          RETURNING *"
