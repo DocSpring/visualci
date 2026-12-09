@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::Render;
 
+mod claim;
 mod sweeper;
+
+pub use claim::{claim, forget_old_turns};
 
 pub use sweeper::{
     CLAIMS_RAN_OUT, PROJECT_DELETED, Swept, fail_deleted_projects, fail_exhausted_claims, sweep, wake_all, wake_waiting,
@@ -672,41 +675,6 @@ pub async fn fail(render: &Render, guard: Guard<'_>, error: &str) -> laravel::Re
 pub async fn fail_permanently(render: &Render, guard: Guard<'_>, error: &str) -> laravel::Result<Option<Render>> {
     let error = Some(error.chars().take(4000).collect::<String>());
     finalize(render, guard, "failed", None, error, None, MAX_ATTEMPTS).await
-}
-
-/// Hand the oldest waiting render for `renderer_version` to a renderer, with the token its claim gets (the renderer
-/// needs it to upload the render's pages and complete it), or `None` when there's nothing to do. Projects take turns:
-/// the next render is the oldest from the project with the fewest being drawn now, so one account's flood of PDFs can't
-/// hold the renderers from everyone else. A claim older than [`CLAIM_TIMEOUT_SECONDS`] is handed out again, until
-/// [`MAX_ATTEMPTS`]; past that the render fails ([`fail_exhausted_claims`]). A deleted project's render is never handed
-/// out (the sweep fails it, [`fail_deleted_projects`]). The version must match the render's exactly (the last part of
-/// `engine/dpi/version`), and a render keyed `+text` goes only to a renderer that reads layouts (`text_layout`).
-///
-/// # Errors
-/// On a database error.
-pub async fn claim(renderer_version: &str, text_layout: bool) -> laravel::Result<Option<(Render, String)>> {
-    fail_exhausted_claims().await?;
-    let token = laravel::str::random(40);
-    let hash = visualci_core::sha256_hex(token.as_bytes());
-    let (timeout, attempts) = (CLAIM_TIMEOUT_SECONDS, MAX_ATTEMPTS);
-    let render: Option<Render> = db::query!(
-        "UPDATE renders SET state = 'rendering', claimed_at = now(), attempts = attempts + 1, updated_at = now(), \
-           claim_token_hash = {hash}, \
-           wait_ms = COALESCE(wait_ms, (EXTRACT(EPOCH FROM (now() - created_at)) * 1000)::BIGINT) \
-         WHERE id = (SELECT r.id FROM renders r \
-           WHERE substring(r.renderer from '^[^/]*/[^/]*/(.*)$') = {renderer_version} \
-             AND (r.state = 'queued' OR (r.state = 'rendering' AND r.claimed_at < now() - make_interval(secs => {timeout}))) \
-             AND r.attempts < {attempts} \
-             AND ({text_layout} OR r.renderer NOT LIKE '%+text/%') \
-             AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
-           ORDER BY (SELECT COUNT(*) FROM renders o WHERE o.project_id IS NOT DISTINCT FROM r.project_id \
-                      AND o.state = 'rendering'), r.id \
-           LIMIT 1 FOR UPDATE SKIP LOCKED) \
-         RETURNING *"
-    )
-    .select_one_as()
-    .await?;
-    Ok(render.map(|r| (r, token)))
 }
 
 /// The most pages a render may report.
