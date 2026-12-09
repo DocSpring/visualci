@@ -122,6 +122,13 @@ async function openHint(page, label) {
   throw new Error(`no control labelled "${label}" within 200 tabs`)
 }
 
+/** Type into the fields so labelled, for a state that sends nothing (a repository address being edited). */
+async function fillFields(page, fields) {
+  for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value)
+  // Tabbing to the hint then starts from the top of the page, not from the field
+  await page.mouse.click(1, 1)
+}
+
 /** Click the buttons so named, in order, for a state that sends nothing (a note's field open, a comment being placed),
  * and fail the shot if any of them does send something: it would change the seed under the other workers' pages. */
 async function clickThrough(page, names) {
@@ -333,7 +340,10 @@ async function main() {
     if (shot.hold) await held(page, shot.hold)
     else await settle(page)
     if (shot.hold) await paint(page)
-    else if (shot.hint) await openHint(page, shot.hint)
+    else if (shot.hint) {
+      if (shot.fill) await fillFields(page, shot.fill)
+      await openHint(page, shot.hint)
+    }
     else if (shot.action) await takeAction(page, shot.action)
     else if (shot.clicks) await clickThrough(page, shot.clicks)
     else {
