@@ -41,12 +41,13 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
           : ({ main: 'index.html', landing: 'landing.html', docs: 'docs.html' } as Record<string, string>),
         // A chunk the pages share takes the name of one module in it, so app pages seemed to load the landing page
         // (Landing-*.js) and a 65 KB theme switch (ThemeToggle-*.js, really Sentry, icons and the API hooks): sc-11292.
-        // React, the router, queries and Sentry, which every page loads, are vendor-*.js; other shared code is shared-*.js.
+        // React, the router and queries, which every page loads, are vendor-*.js; other shared code is shared-*.js. (Not
+        // Sentry: only the app reports errors, and in vendor the landing page and the docs loaded all of it.)
         ...(isSsrBuild
           ? {}
           : {
               output: {
-                codeSplitting: { groups: [{ name: 'vendor', test: /node_modules[\\/](react|react-dom|scheduler|@tanstack|@sentry)[\\/]/ }] },
+                codeSplitting: { groups: [{ name: 'vendor', test: /node_modules[\\/](react|react-dom|scheduler|@tanstack)[\\/]/ }] },
                 // A chunk with a module of its own (a page or a component loaded when it shows) keeps that module's name
                 chunkFileNames: (chunk: { name: string; facadeModuleId: string | null }) =>
                   `assets/${chunk.facadeModuleId || chunk.name === 'vendor' ? '[name]' : 'shared'}-[hash].js`,
