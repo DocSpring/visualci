@@ -64,12 +64,21 @@ function cookieValue(cookies: string, name: string): string | null {
 const EARLY_FOR_MS = 30_000
 
 /** The answer index.html started for this read as the page opened, if there is one: each is taken once (sc-11292). */
-export function early(path: string, holder: { __vciEarly?: { at: number; reads: Record<string, Promise<Response | null>> } } = window as never): Promise<Response | null> | null {
+type EarlyReads = { at: number; reads: Record<string, Promise<Response | null>>; taken?: boolean }
+export function early(path: string, holder: { __vciEarly?: EarlyReads } = window as never): Promise<Response | null> | null {
   const e = holder.__vciEarly
   const read = e?.reads[path]
   if (!e || !read) return null
   delete e.reads[path]
-  return Date.now() - e.at < EARLY_FOR_MS ? read : null
+  if (Date.now() - e.at >= EARLY_FOR_MS) return null
+  e.taken = true
+  return read
+}
+
+/** When the server read what the page took from its early reads (they started as the page opened), if it took any. */
+export function earlyReadsAt(holder: { __vciEarly?: EarlyReads } = window as never): number | undefined {
+  const e = holder.__vciEarly
+  return e?.taken ? e.at : undefined
 }
 
 export async function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
