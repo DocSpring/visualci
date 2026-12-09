@@ -23,7 +23,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Who this token belongs to (a person or a project) and how it reached VisualCI (`via`: `personal_token`, `project_token`, `oauth` or `web`), the organizations and projects it can reach with each organization's setup checklist (`setup`; when `next` is `install_github_app`, send the person to `install_url`; it covers the organization, not one repository: check yours with `get_project`), and up to 10 builds waiting for a review (`waiting_for_review`: on a repository that pushes straight to main, review your push's build there). With no builds yet, `demo` names a public demo project to look at first.",
+        description = "Who this token belongs to (a person or a project) and how it reached VisualCI (`via`: `personal_token`, `project_token`, `oauth` or `web`), the organizations and projects it can reach with each organization's setup checklist (`setup`; when `next` is `install_github_app`, send the person to `install_url`; it's the organization's: check a repository with `get_project`), and up to 10 builds waiting for a review (`waiting_for_review`: on a repository that pushes straight to main, review your push's build there). With no builds yet, `demo` names a public demo project to look at first.",
         annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(
