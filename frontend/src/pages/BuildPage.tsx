@@ -290,7 +290,7 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
   )
 }
 
-const actionLabel: Record<string, string> = { approve: 'Approved', reject: 'Rejected', variant: 'Variant', ignore: 'Ignored' }
+const actionLabel: Record<string, string> = { approve: 'Approved', reject: 'Rejected', variant: 'Also accepted this version', ignore: 'Ignored changes in these areas' }
 
 /** Who reviewed the build: "Approved · visualci dogfood (agent) via @ada · 2 hours ago". */
 function Reviews({ reviews }: { reviews: BuildReview[] }) {

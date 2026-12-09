@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { del, get } from '../api/client'
 import { PageExceptions } from '../components/PageExceptions'
@@ -29,8 +29,8 @@ function view(canRemove = true) {
   )
 }
 
-// The project's settings list what the snapshot page's "Also accept this" and "Always ignore this diff" left in place,
-// newest first, each with Remove: the undo (sc-11441).
+// The project's settings list what the snapshot page's "Also accept this version" and "Always ignore changes in these
+// areas" left in place, in two lists, newest first, each with Remove: the undo (sc-11441).
 describe('the page exceptions list', () => {
   beforeEach(() => {
     mockGet.mockReset()
@@ -38,22 +38,22 @@ describe('the page exceptions list', () => {
   })
   afterEach(cleanup)
 
-  it('lists both kinds, newest first, and Remove undoes one', async () => {
+  it('lists each kind under its own heading, and Remove undoes one', async () => {
     mockGet.mockResolvedValue(data)
     mockDel.mockResolvedValue({ removed: 7 })
     view()
-    await screen.findByText('Also accepted and ignored')
-    const rows = screen.getAllByRole('row').slice(1)
-    // The first cell carries the kind too, for a phone, where the Kind column is hidden.
-    expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual([
-      'receipt.pdfAlways ignored',
-      'web/homechrome-linuxAlso accepted',
-    ])
-    expect(rows.map((r) => r.querySelectorAll('td')[1].textContent)).toEqual(['Always ignored', 'Also accepted'])
-    // The explanation is in the heading's (?), not a paragraph under it.
-    expect(screen.getByRole('button', { name: 'About also accepted and ignored' })).toBeTruthy()
+    const accepted = (await screen.findByRole('heading', { name: /Also accepted versions/ })).closest('section')!
+    const ignored = screen.getByRole('heading', { name: /Ignored changes/ }).closest('section')!
+    const firstCells = (s: Element) => Array.from(s.querySelectorAll('tbody tr')).map((r) => r.querySelector('td')?.textContent)
+    expect(firstCells(accepted)).toEqual(['web/homechrome-linux'])
+    expect(firstCells(ignored)).toEqual(['receipt.pdf'])
+    // An ignored change without a kept page still gets its file icon (#555).
+    expect(ignored.querySelector('span.page-exception-thumb svg')).not.toBeNull()
+    // Each list explains itself in its heading's (?), not a paragraph under it.
+    expect(screen.getByRole('button', { name: 'About also accepted versions' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'About ignored changes' })).toBeTruthy()
     expect(screen.queryByText(/Remove one to review/)).toBeNull()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0])
+    fireEvent.click(within(ignored as HTMLElement).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(mockDel).toHaveBeenCalledWith(`${BASE}/ignore/7`))
   })
 
@@ -67,7 +67,7 @@ describe('the page exceptions list', () => {
   it('has no Remove for a read-only member', async () => {
     mockGet.mockResolvedValue(data)
     view(false)
-    await screen.findByText('Also accepted and ignored')
+    await screen.findByRole('heading', { name: /Ignored changes/ })
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
   })
 })

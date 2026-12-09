@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { del, get } from './client'
 
-/** A page also accepted ("Also accept this"): builds that draw it like `image_url` pass. */
+/** An also accepted version ("Also accept this version"): builds that render the page exactly like `image_url` pass. */
 type AcceptedPage = {
   id: number
   name: string
@@ -11,7 +11,8 @@ type AcceptedPage = {
   added_by: string | null
   added_at: string
 }
-/** A diff always ignored ("Always ignore this diff"), by its fingerprint. */
+/** An ignored change ("Always ignore changes in these areas"): a change in exactly the same 16 px tiles, by its
+ * fingerprint. */
 type IgnoredDiff = {
   id: number
   name: string
@@ -27,7 +28,7 @@ const path = (org: string, project: string) =>
   `/api/ui/orgs/${encodeURIComponent(org)}/projects/${encodeURIComponent(project)}/page-exceptions`
 const key = (org: string, project: string) => ['page-exceptions', org, project] as const
 
-/** The project's also-accepted pages and always-ignored diffs (sc-11441). */
+/** The project's also accepted versions and ignored changes (sc-11441). */
 export function usePageExceptions(org: string, project: string) {
   return useQuery({ queryKey: key(org, project), queryFn: () => get<PageExceptions>(path(org, project)) })
 }

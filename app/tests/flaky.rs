@@ -577,7 +577,7 @@ async fn marked_by_rerun(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-/// sc-11441: a variant ("Also accept this") and an ignored diff ("Always ignore this diff") were for ever: nothing
+/// sc-11441: a variant ("Also accept this version") and an ignored diff ("Always ignore changes in these areas") were for ever: nothing
 /// removed them. Removing one, in the project's settings or over MCP, makes the next build compare that page as
 /// before: the accepted version and the ignored diff show as changes again. A read-only member sees the list and
 /// can't remove; an id the project doesn't have is a 404. Builds already compared keep their result, and a branch whose

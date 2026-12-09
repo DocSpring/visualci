@@ -10,7 +10,7 @@ export function opLabel(p: PageRow) {
   if (p.op === 'changed') {
     if (p.state === 'changed' && !p.diff && textDiffers(p)) return 'text changed'
     if (p.state === 'changed' && p.diff?.size_changed) return 'size changed'
-    if (p.state === 'variant') return 'variant'
+    if (p.state === 'variant') return 'matches an accepted version'
     if (p.state === 'ignored') return 'ignored'
     if (p.state === 'within_threshold') return 'in threshold'
     if (p.state === 'masked') return 'masked'

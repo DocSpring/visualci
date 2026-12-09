@@ -1,11 +1,11 @@
 import { FileTextIcon } from '@phosphor-icons/react'
+import type { ReactNode } from 'react'
 import { usePageExceptions, useRemovePageException, type PageExceptionKind } from '../api/pageExceptions'
 import { Ago, Button, Help } from './ui'
 import { toastFailed } from './Toast'
 import './page-exceptions.css'
 
 type Row = {
-  kind: PageExceptionKind
   id: number
   name: string
   platform: string
@@ -15,34 +15,58 @@ type Row = {
   at: string
 }
 
-const kindLabel: Record<PageExceptionKind, string> = { variant: 'Also accepted', ignore: 'Always ignored' }
-
 /**
- * The project's settings: pages also accepted and diffs always ignored, from the snapshot page's two buttons, each with
- * Remove, the undo (sc-11441). Shown only when there's something to undo.
+ * The project's settings: the versions also accepted and the changes always ignored from the snapshot page's two
+ * buttons, each list with Remove, the undo (sc-11441). A list shows only when it has something to undo.
  */
 export function PageExceptions({ org, project, canRemove }: { org: string; project: string; canRemove: boolean }) {
   const q = usePageExceptions(org, project)
-  const remove = useRemovePageException(org, project)
   if (!q.data) return null
-  const rows: Row[] = [
-    ...q.data.variants.map((v) => ({ kind: 'variant' as const, id: v.id, name: v.name, platform: v.platform, page: v.page,
-      image: v.image_url, by: v.added_by, at: v.added_at })),
-    ...q.data.ignored.map((i) => ({ kind: 'ignore' as const, id: i.id, name: i.name, platform: i.platform, page: null,
-      image: null, by: i.added_by, at: i.added_at })),
-  ].sort((a, b) => b.at.localeCompare(a.at))
-  if (rows.length === 0) return null
-  const busy = (r: Row) => remove.isPending && remove.variables?.kind === r.kind && remove.variables.id === r.id
-
+  const variants: Row[] = q.data.variants.map((v) => ({ id: v.id, name: v.name, platform: v.platform, page: v.page,
+    image: v.image_url, by: v.added_by, at: v.added_at }))
+  const ignored: Row[] = q.data.ignored.map((i) => ({ id: i.id, name: i.name, platform: i.platform, page: null,
+    image: null, by: i.added_by, at: i.added_at }))
+  const props = { org, project, canRemove }
   return (
-    <section className="page-exceptions" aria-labelledby="page-exceptions-title">
+    <>
+      <ExceptionList
+        {...props}
+        kind="variant"
+        title="Also accepted versions"
+        help="Builds that render these pages exactly like this also pass. The approved baseline stays. Remove one to review changes to that page again."
+        rows={variants}
+      />
+      <ExceptionList
+        {...props}
+        kind="ignore"
+        title="Ignored changes"
+        help="Later builds that change exactly these areas of these snapshots, and nothing else, pass without review. Remove one to review changes there again."
+        rows={ignored}
+      />
+    </>
+  )
+}
+
+function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
+  org: string
+  project: string
+  canRemove: boolean
+  kind: PageExceptionKind
+  title: string
+  help: ReactNode
+  rows: Row[]
+}) {
+  const remove = useRemovePageException(org, project)
+  if (rows.length === 0) return null
+  const id = `page-exceptions-${kind}`
+  const busy = (r: Row) => remove.isPending && remove.variables?.id === r.id
+  // An ignored change always has a thumbnail: its page, or the file icon when the page isn't kept (#555).
+  const withImages = kind === 'ignore' || rows.some((r) => r.image)
+  return (
+    <section className="page-exceptions" aria-labelledby={id}>
       <div className="section-head">
-        <h2 id="page-exceptions-title">
-          Also accepted and ignored{' '}
-          <Help label="About also accepted and ignored">
-            Pages a reviewer chose to also accept, and diffs they chose to always ignore. Remove one to review its changes
-            again.
-          </Help>
+        <h2 id={id}>
+          {title} <Help label={`About ${title.toLowerCase()}`}>{help}</Help>
         </h2>
       </div>
       <div className="table-wrap">
@@ -50,7 +74,6 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
           <thead>
             <tr>
               <th>Snapshot</th>
-              <th className="hide-sm">Kind</th>
               <th className="hide-sm">Added</th>
               {canRemove && (
                 <th className="num">
@@ -60,24 +83,23 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={`${r.kind}-${r.id}`}>
+            {[...rows].sort((a, b) => b.at.localeCompare(a.at)).map((r) => (
+              <tr key={r.id}>
                 <td>
                   <span className="page-exception-name">
-                    {r.image ? (
-                      <img className="page-exception-thumb" src={r.image} alt="" loading="lazy" />
-                    ) : (
-                      <span className="page-exception-thumb" aria-hidden>
-                        <FileTextIcon size={16} />
-                      </span>
-                    )}
+                    {withImages &&
+                      (r.image ? (
+                        <img className="page-exception-thumb" src={r.image} alt="" loading="lazy" />
+                      ) : (
+                        <span className="page-exception-thumb" aria-hidden>
+                          <FileTextIcon size={16} />
+                        </span>
+                      ))}
                     <span className="mono">{r.name}</span>
                     {r.page !== null && r.page > 1 && <span className="muted">page {r.page}</span>}
                     {r.platform && <span className="muted">{r.platform}</span>}
-                    <span className="muted page-exception-kind-sm">{kindLabel[r.kind]}</span>
                   </span>
                 </td>
-                <td className="hide-sm">{kindLabel[r.kind]}</td>
                 <td className="hide-sm muted">
                   {r.by ? `${r.by}, ` : ''}
                   <Ago at={r.at} />
@@ -87,7 +109,7 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
                     <Button
                       size="sm"
                       loading={busy(r)}
-                      onClick={() => remove.mutate({ kind: r.kind, id: r.id }, { onError: toastFailed })}
+                      onClick={() => remove.mutate({ kind, id: r.id }, { onError: toastFailed })}
                     >
                       Remove
                     </Button>

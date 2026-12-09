@@ -221,7 +221,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Review one changed page: `variant` keeps the new page as another accepted baseline next to the old one (both are fine, e.g. a page that legitimately renders two ways); `ignore` ignores this exact change, in this build and later ones.",
+        description = "Review one changed page. `variant` (\"Also accept this version\" in the web app): builds that render this page exactly like this also pass; the approved baseline stays. `ignore` (\"Always ignore changes in these areas\"): later builds that change exactly these areas of this snapshot, and nothing else, pass without review, even if what changed there is a real bug, so use it only for content that changes on every run, such as a timestamp. Both apply to this build too.",
         annotations(title = "Review page", read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn review_page(
@@ -249,7 +249,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "List what the project's page reviews left in place: `variants` (pages accepted too, with `review_page` `variant`: builds that draw a page like one of these pass) and `ignored` (diffs always ignored, with `review_page` `ignore`). Each has an `id` for `remove_page_exception`.",
+        description = "List what the project's page reviews left in place: `variants` (also accepted versions, from `review_page` `variant`: builds that render a page exactly like one of these also pass) and `ignored` (ignored changes, from `review_page` `ignore`: later builds that change exactly these areas of that snapshot, and nothing else, pass without review). Each has an `id` for `remove_page_exception`.",
         annotations(title = "List page exceptions", read_only_hint = true, open_world_hint = false)
     )]
     async fn list_page_exceptions(
@@ -264,7 +264,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Undo a page review: remove a variant (`kind: variant`) or an ignored diff (`kind: ignore`) by its `id` from `list_page_exceptions`. Later builds compare that page as if it had never been accepted or ignored; builds already compared keep their result. Needs the same permission as `review_page`.",
+        description = "Undo a page review: remove an also accepted version (`kind: variant`) or an ignored change (`kind: ignore`) by its `id` from `list_page_exceptions`. Later builds compare that page as if it had never been accepted or ignored; builds already compared keep their result. Needs the same permission as `review_page`.",
         annotations(
             title = "Remove page exception",
             read_only_hint = false,

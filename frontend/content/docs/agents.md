@@ -55,9 +55,11 @@ Anyone reviewing can pin a comment to a spot on a snapshot (a point, a box or th
 
 Every review is recorded on the build, with the user and the app that made it. A review made with a project token is recorded without a user.
 
-A page that renders two right ways can have the new version accepted too, with `review_page` and `variant` (**Also accept this** in the web app): builds that draw it either way pass. A difference that should never need review again can be ignored for good with `review_page` and `ignore` (**Always ignore this diff**).
+A page that renders two right ways can have its new version accepted too, with `review_page` and `variant` (**Also accept this version** in the web app): builds that render the page exactly like this also pass, and the approved baseline stays.
 
-Both stay until someone removes them: `list_page_exceptions` lists them and `remove_page_exception` undoes one, as **Also accepted and ignored** on the project's settings tab does. Later builds then compare the page as before.
+Content that changes on every run, such as a timestamp, can be ignored with `review_page` and `ignore` (**Always ignore changes in these areas**): later changes in exactly these areas pass without review, even real bugs, so use it only for such content.
+
+Both stay until someone removes them: `list_page_exceptions` lists them and `remove_page_exception` undoes one, as **Also accepted versions** and **Ignored changes** on the project's settings tab do. Later builds then compare the page as before.
 
 Agents that share one token (one CI token, or one personal token for many sessions) can each pass their own name as `agent` to `review`, `review_page`, `post_comment` and `resolve_comment`. The build page then reads "visualci ci for Ada" instead of the token's name, so people can tell the agents apart.
 

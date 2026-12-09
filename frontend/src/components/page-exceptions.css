@@ -46,12 +46,7 @@ span.page-exception-thumb {
   color: var(--color-muted);
 }
 
-/* The kind under the name, for a phone, which has no Kind column. */
-.page-exception-kind-sm {
-  display: none;
-}
-
-/* A phone has room for the name and Remove: no thumbnail, and the kind on its own line under the name. */
+/* A phone has room for the name and Remove: no thumbnail. */
 @media (max-width: 720px) {
   .page-exception-thumb {
     display: none;
@@ -61,10 +56,5 @@ span.page-exception-thumb {
     flex-wrap: wrap;
     column-gap: var(--space-2);
     row-gap: 0;
-  }
-
-  .page-exception-kind-sm {
-    display: block;
-    flex-basis: 100%;
   }
 }
