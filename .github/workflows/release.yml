@@ -37,6 +37,8 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # The tags and history, for the CLI's diff since its release below
+          fetch-depth: 0
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,8 +59,7 @@ jobs:
             # change share the version of the change ahead of it) but merged after that version was released: it would
             # never ship. The bump job below opens the pull request that releases it.
             if [ "$EVENT" != push ]; then
-              changed=$(gh api "repos/$REPO/compare/$tag...$(git rev-parse HEAD)" \
-                --jq '[.files[].filename | select(startswith("crates/visualci-cli/") or startswith("crates/visualci-core/"))] | length')
+              changed=$(git diff --name-only "$tag" HEAD -- crates/visualci-cli crates/visualci-core | wc -l)
               if [ "$changed" != 0 ]; then
                 echo "The CLI changed since $tag ($changed files) under that released version: the bump job opens its release"
                 echo "unshipped=true" >> "$GITHUB_OUTPUT"
