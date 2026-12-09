@@ -530,12 +530,6 @@ async fn thumbnails_in_runs(app: Application) -> laravel::Result<()> {
 /// release still serving does during a rollout), counts as not tried: the next sync tries again under the current one.
 #[laravel::test]
 async fn a_screenshot_an_older_rule_made_no_thumbnail_of_is_tried_again(app: Application) -> laravel::Result<()> {
-    Box::pin(retried_thumbnail(app)).await
-}
-
-/// Boxed, as this file's other long tests are: a debug build's test thread ran out of stack once every request went
-/// through one more middleware (the body deadline).
-async fn retried_thumbnail(app: Application) -> laravel::Result<()> {
     let w = world().await?;
     let (phone, small) = (busy_png(390, 1500), png_sized(390, 844, GREEN));
     w.build_files(&app, "A", "main", &[], &[("web/phone", phone.clone()), ("web/small", small.clone())]).await;
