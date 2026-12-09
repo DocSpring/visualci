@@ -23,6 +23,12 @@ on: # zizmor: ignore[dangerous-triggers]
 permissions:
   contents: read
 
+# Main's CI runs overlap (one group per commit) and can finish out of order: releases go one at a time, and a run
+# behind the newest release releases nothing (the version job).
+concurrency:
+  group: release-cli
+  cancel-in-progress: false
+
 jobs:
   version:
     if: github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
@@ -52,6 +58,14 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # An older commit's CI run finishing after a newer one's: releasing it would put an older CLI after a newer one
+          # and move v0 and v1 back. The newer commit's run releases what it holds.
+          newest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+          if [ "$EVENT" != push ] && [ -n "$newest" ] && ! git merge-base --is-ancestor "$newest" HEAD; then
+            echo "::notice::Nothing to release: $newest is newer than this commit"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
             echo "$tag is already released"
             echo "release=false" >> "$GITHUB_OUTPUT"
