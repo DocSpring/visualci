@@ -94,6 +94,7 @@ export function useProject(org: string, project: string, options: { enabled?: bo
     enabled,
     queryKey: keys.project(org, project),
     queryFn: () => get<ProjectData>(projectPath(org, project)),
+    staleTime: 10_000, // not read again by a page opening just after the gate's probe; the stream reads changes
     refetchInterval: (q) =>
       q.state.data?.builds.some((b) => live(b.state)) ? (streaming ? STREAM_BACKSTOP : 4000) : false,
   })
