@@ -11,7 +11,7 @@ use visualci_core::local::{Compiled, Mapping, pattern::Pattern};
 use crate::offline::verify::find::{git, kind_of, walk_pruned};
 
 /// Folders that hold dependencies and build output, never a test's screenshots or their references.
-const PRUNE: &[&str] = &[
+pub const PRUNE: &[&str] = &[
     "node_modules",
     "bower_components",
     "vendor",

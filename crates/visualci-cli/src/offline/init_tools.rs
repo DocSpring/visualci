@@ -3,10 +3,11 @@
 
 use std::collections::BTreeSet;
 
-use visualci_core::local::Mapping;
+use visualci_core::local::{Mapping, pattern::Pattern};
 
 use super::Proposal;
-use super::scan::{Repo, common_dir, dir_of, join};
+use super::scan::{PRUNE, Repo, common_dir, dir_of, join};
+use crate::offline::verify::find::walk_pruned;
 
 /// Every tool's proposals, in the order they claim files.
 pub fn detect(repo: &Repo) -> Vec<Proposal> {
@@ -74,7 +75,7 @@ fn before<'a>(paths: impl Iterator<Item = &'a str>, is_it: impl Fn(&str) -> bool
 fn playwright(repo: &Repo) -> Vec<Proposal> {
     repo.tool_files("playwright.config.")
         .into_iter()
-        .map(|(path, text)| {
+        .filter_map(|(path, text)| {
             let dir = dir_of(&path);
             let test_dir = js_string(&text, "testDir").unwrap_or_default();
             let snapshot_dir = js_string(&text, "snapshotDir").unwrap_or_else(|| test_dir.clone());
@@ -88,9 +89,25 @@ fn playwright(repo: &Repo) -> Vec<Proposal> {
                 }
                 None => join(&[&dir, &snapshot_dir, "**/*-snapshots/**/*.png"]),
             };
-            Proposal::new("Playwright", in_git(references)).run("npx playwright test --update-snapshots=changed")
+            let found =
+                Pattern::parse(&references).is_ok_and(|p| repo.files.iter().any(|(f, _)| p.matches(f).is_some()));
+            // Tests that only save `page.screenshot({ path })` keep no references: the folders detectors find them.
+            (found || compares_screenshots(repo, &join(&[&dir, &test_dir]))).then(|| {
+                Proposal::new("Playwright", in_git(references)).run("npx playwright test --update-snapshots=changed")
+            })
         })
         .collect()
+}
+
+/// Whether a test under `root` compares screenshots with Playwright's references (`toHaveScreenshot`, or
+/// `toMatchSnapshot` on a screenshot).
+fn compares_screenshots(repo: &Repo, root: &str) -> bool {
+    const SOURCES: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
+    let Ok(paths) = walk_pruned(&repo.base, root, &[], PRUNE) else { return false };
+    paths.iter().filter(|p| p.rsplit_once('.').is_some_and(|(_, ext)| SOURCES.contains(&ext))).any(|p| {
+        std::fs::read_to_string(repo.base.join(p))
+            .is_ok_and(|text| text.contains("toHaveScreenshot") || text.contains("toMatchSnapshot"))
+    })
 }
 
 /// jest-image-snapshot, on its own or under Storybook's test runner: `<name>-snap.png` in `__image_snapshots__` beside
