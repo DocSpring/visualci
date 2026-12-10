@@ -1,0 +1,39 @@
+{{- /* Path mode's pages (contract/SPEC.md, "Tab URLs"): one per group of a gallery with tabPaths, for a content adapter
+to add (content/screenshots/_content.gotmpl) and a section page to show the first of:
+
+    {{ range partial "visualci-gallery-pages.html" (dict "manifest" "https://…/gallery.json" "tabPaths" "/screenshots") }}
+      {{ $.AddPage (dict "path" .slug "title" .title "kind" "page" "params" (dict "group" .group "description" .description)) }}
+    {{ end }}
+
+Takes what visualci-gallery.html takes (manifest, ref, and the gallery's options, tabPaths among them) and returns a
+slice of {group, slug, path, title, description}: the group's name (the gallery's group option on its page), the
+last segment of its path, `{tabPaths}/{slug}`, its pageTitle (else its title) and its description (or nil). A
+manifest that can't be read and invalid options fail the build, as without tabPaths. */ -}}
+{{- $options := dict -}}
+{{- range $k, $v := . -}}
+  {{- if not (in (slice "page" "manifest" "ref" "where") $k) }}{{ $options = merge $options (dict $k $v) }}{{ end -}}
+{{- end -}}
+{{- $manifest := .manifest -}}
+{{- $err := partial "visualci-gallery/check-names.html" $options -}}
+{{- if and (not $err) (eq (index $options "tabPaths") nil) }}{{ $err = "gallery option tabPaths is needed for one page per group" }}{{ end -}}
+{{- if and (not $err) (eq (printf "%T" $manifest) "string") -}}
+  {{- $url := partial "visualci-gallery/manifest-url.html" (dict "manifest" $manifest "ref" .ref) -}}
+  {{- $err = $url.error -}}
+  {{- if not $err -}}
+    {{- $read := partial "visualci-gallery/fetch.html" $url.url -}}
+    {{- $err = $read.error -}}
+    {{- $manifest = $read.manifest -}}
+  {{- end -}}
+{{- end -}}
+{{- $pages := slice -}}
+{{- if not $err -}}
+  {{- $r := partial "visualci-gallery/model.html" (dict "manifest" $manifest "options" $options) -}}
+  {{- $err = $r.error -}}
+  {{- if not $err -}}
+    {{- range $r.model.groups -}}
+      {{- $pages = $pages | append (dict "group" .name "slug" .slug "path" (printf "%s/%s" $r.model.tabPaths .slug) "title" (cond (eq .pageTitle nil) .title .pageTitle) "description" .description) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if $err }}{{ errorf "visualci-gallery-pages: %s" $err }}{{ end -}}
+{{- return $pages -}}

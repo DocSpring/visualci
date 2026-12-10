@@ -1,0 +1,11 @@
+{{ define "head" }}
+{{- $p := partial "shots-page.html" . }}
+  <title>{{ $p.title }}</title>
+  {{- with $p.description }}
+  <meta name="description" content="{{ . }}">
+  {{- end }}
+  <link rel="canonical" href="{{ $p.path | absURL }}">
+{{ end }}
+{{ define "main" }}
+{{ partial "visualci-gallery.html" (merge hugo.Data.shots (dict "page" . "group" (partial "shots-page.html" .).group "title" nil)) }}
+{{ end }}

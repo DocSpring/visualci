@@ -71,9 +71,10 @@ async function buildHugo(dir) {
   const url = `http://127.0.0.1:${server.address().port}/g/acme/web/gallery.json`
   try {
     await cp(dir, work, { recursive: true, filter: (src) => !/[/\\](public|resources)$/.test(src) })
-    for (const folder of ['content', 'layouts']) {
-      for (const name of await readdir(join(work, folder))) {
+    for (const folder of ['content', 'layouts', 'data']) {
+      for (const name of await readdir(join(work, folder), { recursive: true })) {
         const file = join(work, folder, name)
+        if (!(await stat(file)).isFile()) continue
         await writeFile(file, (await readFile(file, 'utf8')).replaceAll('https://app.visualci.com/g/acme/web/gallery.json', url))
       }
     }
@@ -106,7 +107,7 @@ const SITES = {
     dir: join(gallery, 'docusaurus/examples/site'),
     build: (dir) => run(join(dir, 'node_modules/.bin/docusaurus'), ['build'], dir),
     root: 'build',
-    pages: { gallery: '/docs/screenshots', tour: '/docs/tour', app: '/docs/app', screenshot: '/docs/overview' },
+    pages: { gallery: '/docs/screenshots', tour: '/docs/tour', app: '/docs/app', screenshot: '/docs/overview', tabs: '/shots' },
     // Docusaurus 3.10 cycles system, light, dark.
     toggle: 'button[aria-label*="dark and light mode"]',
   },
@@ -114,7 +115,7 @@ const SITES = {
     dir: join(gallery, 'vitepress/examples/site'),
     build: (dir) => run(join(dir, 'node_modules/.bin/vitepress'), ['build'], dir),
     root: '.vitepress/dist',
-    pages: { gallery: '/screenshots', tour: '/tour', app: '/app', screenshot: '/overview' },
+    pages: { gallery: '/screenshots', tour: '/tour', app: '/app', screenshot: '/overview', tabs: '/shots' },
     toggle: '.VPNavBar button.VPSwitchAppearance',
   },
   mkdocs: {
@@ -129,7 +130,7 @@ const SITES = {
     dir: join(gallery, 'hugo/examples/site'),
     build: buildHugo,
     root: 'public',
-    pages: { gallery: '/screenshots/', tour: '/tour/', app: '/app/', screenshot: '/overview/' },
+    pages: { gallery: '/screenshots/', tour: '/tour/', app: '/app/', screenshot: '/overview/', tabs: '/shots' },
     toggle: '#theme-toggle',
     // A static site: a link loads the next page, whose gallery hydrates on load.
     reloads: true,
@@ -196,6 +197,8 @@ async function check(browser, name, base, sizes) {
   await page.keyboard.press('Escape')
   await page.waitForSelector('dialog.vg-box:not([open])', { state: 'attached' })
 
+  if (site.pages.tabs) await checkTabPages(page, base + site.pages.tabs, fail)
+
   // A client-side navigation: the page isn't reloaded (the marker stays), and the new page's gallery is hydrated.
   await page.evaluate(() => (window.__vgMarker = true))
   await page.click(`a[href$="${site.pages.tour}"], a[href$="${site.pages.tour.replace(/\/$/, '')}"], a[href$="${site.pages.tour.replace(/\/$/, '')}.html"]`)
@@ -238,6 +241,31 @@ async function check(browser, name, base, sizes) {
   await page.waitForFunction(() => document.querySelector('a > picture img')?.naturalWidth > 0, null, { timeout: 15000 }).catch(() => fail("the overview page's screenshot didn't load"))
   if (errors.length) fail('console errors on the pages')
   await ctx.close()
+}
+
+/** Path mode (the site's page per group under `at`): a tab is a link that switches in place, with no page load, to the
+ * tab's own URL and title; Back goes to the tab before; and the tab's URL, loaded on its own, shows that tab. */
+async function checkTabPages(page, at, fail) {
+  const shown = () => page.evaluate(() => document.querySelector('section.vg [role="tab"][aria-selected="true"]')?.getAttribute('href'))
+  const path = () => page.evaluate(() => location.pathname.replace(/\/$/, ''))
+  await page.goto(`${at}/iphone`)
+  await hydrated(page)
+  if ((await shown()) !== '/shots/iphone') fail(`${at}/iphone shows the tab ${await shown()}`)
+  if ((await page.title()) !== 'Acme for iPhone: screenshots') fail(`${at}/iphone's title is ${await page.title()}`)
+  await page.evaluate(() => (window.__vgTabs = true))
+  await page.click('section.vg a[role="tab"][href="/shots/web"]')
+  await page.waitForFunction(() => location.pathname.replace(/\/$/, '') === '/shots/web', null, { timeout: 5000 }).catch(() => fail('a click on the Web tab left the URL at ' + page.url()))
+  if (!(await page.evaluate(() => window.__vgTabs))) fail('a click on a tab loaded its page instead of switching in place')
+  if ((await shown()) !== '/shots/web' || (await page.title()) !== 'Acme on the web: screenshots') fail(`after a click on Web: tab ${await shown()}, title ${await page.title()}`)
+  await page.goBack()
+  await page.waitForFunction(() => document.querySelector('section.vg [role="tab"][aria-selected="true"]')?.getAttribute('href') === '/shots/iphone', null, { timeout: 5000 }).catch(async () => fail(`Back left the tab ${await shown()} at ${await path()}`))
+  await page.goto(`${at}/web`)
+  await hydrated(page)
+  if ((await shown()) !== '/shots/web') fail(`${at}/web, loaded on its own, shows the tab ${await shown()}`)
+  await page.goto(at)
+  await hydrated(page)
+  const canonical = await page.getAttribute('link[rel="canonical"]', 'href')
+  if ((await shown()) !== '/shots/web' || !canonical?.endsWith('/shots/web')) fail(`${at} shows ${await shown()} with the canonical URL ${canonical}`)
 }
 
 async function shoot(browser, name, base, sizes, out) {

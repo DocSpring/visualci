@@ -1,0 +1,5 @@
+{{- /* The gallery page this is: its group's, or on the section's own page the first group's. */ -}}
+{{- $pages := partial "visualci-gallery-pages.html" hugo.Data.shots -}}
+{{- $page := index $pages 0 -}}
+{{- range $pages }}{{ if eq .group $.Params.group }}{{ $page = . }}{{ end }}{{ end -}}
+{{- return $page -}}

@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{- block "head" . }}
   <title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
+  {{- end }}
   <link rel="stylesheet" href="{{ "site.css" | relURL }}">
   <script src="{{ "theme.js" | relURL }}"></script>
 </head>
