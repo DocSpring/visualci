@@ -67,7 +67,11 @@ const repositoriesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$org/repositories',
   component: RepositoriesPage,
-  validateSearch: (search: Record<string, unknown>): { installation?: string; q?: string; page?: number } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { installation?: string; q?: string; page?: number; source?: 'gitlab'; waiting?: string } => ({
+    ...(search.source === 'gitlab' ? { source: 'gitlab' as const } : {}),
+    ...(typeof search.waiting === 'string' && /^[a-z0-9-]{1,60}$/.test(search.waiting) ? { waiting: search.waiting } : {}),
     ...(search.installation != null && /^\d{1,20}$/.test(String(search.installation)) ? { installation: String(search.installation) } : {}),
     ...(typeof search.q === 'string' && search.q !== '' ? { q: search.q.slice(0, 100) } : {}),
     ...(Number(search.page) > 1 ? { page: Math.floor(Number(search.page)) } : {}),

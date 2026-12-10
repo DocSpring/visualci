@@ -9,7 +9,7 @@ use crate::http::api::Body;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Result, UiError, member_org, member_project, need, required, respond, rfc3339, signed_in, viewer_project};
+use super::{Result, UiError, member_project, need, required, respond, rfc3339, signed_in, viewer_project};
 use crate::auth::Role;
 use crate::domain::projects::{self, Settings, SettingsChange};
 use crate::http::api::builds::app_url;
@@ -55,9 +55,7 @@ pub struct CreateProject {
 pub async fn create_project(auth: Auth<User>, Params(org): Params<String>, Body(p): Body<CreateProject>) -> Response {
     respond(
         async {
-            let user = required(&auth).await?;
-            let (org, role) = member_org(&user, &org).await?;
-            need(role, Role::Admin, "create projects")?;
+            let (_, org) = super::org_admin(&auth, &org, "create projects").await?;
             let project = match projects::create(org.id, &p.slug, &p.name).await? {
                 Ok(project) => project,
                 Err(projects::Refused::InvalidSlug(m)) => return Err(UiError::bad_request(m)),

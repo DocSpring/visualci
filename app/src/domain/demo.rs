@@ -12,6 +12,7 @@ use laravel::model::create;
 
 mod content;
 mod derived;
+mod gitlab;
 mod left_out;
 mod newcomer;
 mod page_exceptions;
@@ -223,6 +224,8 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     // Acme's marketing site, last so no other row's id moves: pictures of other snapshots (`demo::derived`)
     let site = seed_project(&acme, "site", "Marketing site").await?;
     Box::pin(seeder.derived_builds(&site, ada.id)).await?;
+    // Orbit, GitLab's newcomer: after everything else, so no other row's id moves
+    gitlab::seed().await?;
     fix_ids_and_times().await
 }
 

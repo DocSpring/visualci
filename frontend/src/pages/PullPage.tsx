@@ -1,5 +1,5 @@
 import { Link, getRouteApi } from '@tanstack/react-router'
-import { usePrChangeset } from '../api/hooks'
+import { useChangeRequestWords, usePrChangeset } from '../api/hooks'
 import type { ChangesetEntry, ChangesetSuite } from '../api/changeset-types'
 import { QueryState } from '../components/QueryState'
 import { Empty, Help, Pill, type Tone } from '../components/ui'
@@ -18,6 +18,7 @@ const reviewTone: Record<ChangesetEntry['review'], Tone> = {
 export function PullPage() {
   const { org, project, number } = route.useParams()
   const q = usePrChangeset(org, project, number)
+  const words = useChangeRequestWords(org, project)
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const suites = q.data.suites
   return (
@@ -25,9 +26,9 @@ export function PullPage() {
       <div className="page-head">
         <div>
           <h1>
-            Pull request #{number}{' '}
+            {words.One} #{number}{' '}
             <Help label="About this view">
-              Every snapshot this pull request adds, changes or removes, across its builds, against the baseline it
+              Every snapshot this {words.one} adds, changes or removes, across its builds, against the baseline it
               forked from, including changes already approved.
             </Help>
           </h1>
@@ -39,7 +40,7 @@ export function PullPage() {
         </div>
       </div>
       {suites.map((s) => (
-        <SuiteChanges key={s.name} org={org} project={project} suite={s} showName={suites.length > 1} />
+        <SuiteChanges key={s.name} org={org} project={project} suite={s} showName={suites.length > 1} short={words.short} />
       ))}
     </div>
   )
@@ -50,17 +51,20 @@ function SuiteChanges({
   project,
   suite,
   showName,
+  short,
 }: {
   org: string
   project: string
   suite: ChangesetSuite
   showName: boolean
+  /** PR or MR. */
+  short: string
 }) {
   const { added, changed, removed } = suite.counts
   return (
     <section>
       <div className="section-head">
-        <h2>{showName ? suite.name : 'This PR vs base'}</h2>
+        <h2>{showName ? suite.name : `This ${short} vs base`}</h2>
       </div>
       <p className="hint">
         {changed} changed, {added} added, {removed} removed

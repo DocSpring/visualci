@@ -131,10 +131,11 @@ async function fillFields(page, fields) {
 
 /** Click the buttons so named, in order, for a state that sends nothing (a note's field open, a comment being placed),
  * and fail the shot if any of them does send something: it would change the seed under the other workers' pages. */
-async function clickThrough(page, names) {
+async function clickThrough(page, names, answered = []) {
   let sent = null
   await page.route('**/*', (route) => {
-    if (route.request().method() === 'GET') return route.fallback()
+    // A write the shot answers itself (`shot.answer`) never reaches the seed
+    if (route.request().method() === 'GET' || answered.includes(new URL(route.request().url()).pathname)) return route.fallback()
     sent ??= route.request().url()
     return route.abort()
   })
@@ -388,7 +389,10 @@ async function main() {
       await openHint(page, shot.hint)
     }
     else if (shot.action) await takeAction(page, shot.action)
-    else if (shot.clicks) await clickThrough(page, shot.clicks)
+    else if (shot.clicks) {
+      if (shot.fill) await fillFields(page, shot.fill)
+      await clickThrough(page, shot.clicks, Object.keys(shot.answer ?? {}))
+    }
     else {
       await unstick(page)
       await paint(page)

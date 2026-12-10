@@ -15,6 +15,10 @@ pub struct Settings {
     /// Whether the forge's app is installed on the repository, so pull requests get VisualCI's check and people's
     /// access follows their permission on it.
     pub forge_app_installed: bool,
+    /// The GitLab project it was added for, while VisualCI's bot waits to be invited to it (`forge::gitlab_add`).
+    /// Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gitlab_pending_url: Option<String>,
     /// When the forge's webhook last delivered a verified event, or VisualCI added it (GitLab).
     pub forge_webhook_at: Option<String>,
     /// Whether the screenshots visualci.yml's `gallery` names are public.
@@ -74,6 +78,7 @@ impl From<&Project> for Settings {
             forge: p.forge.clone(),
             repository_url: p.repository_url.clone(),
             forge_app_installed: p.forge_installation.is_some(),
+            gitlab_pending_url: None,
             forge_webhook_at: p.forge_webhook_at.map(|d| d.to_string()),
             gallery_enabled: p.gallery_enabled,
             tokens_can_approve: p.tokens_can_approve,
@@ -121,6 +126,13 @@ impl Settings {
         let rules = super::approvers::rules(p).await?;
         let names = |v: Vec<super::approvers::Entry>| v.into_iter().map(|e| e.name).collect();
         let webhook = super::project_webhooks::settings(p).await?;
-        Ok(Self { cant_approve: names(rules.blocked), approvers: names(rules.approvers), webhook, ..Self::from(p) })
+        let gitlab_pending_url = crate::forge::gitlab_add::pending_url(p.id).await?;
+        Ok(Self {
+            cant_approve: names(rules.blocked),
+            approvers: names(rules.approvers),
+            webhook,
+            gitlab_pending_url,
+            ..Self::from(p)
+        })
     }
 }

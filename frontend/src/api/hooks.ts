@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { siteUrl } from '../lib/hosts'
+import { changeRequestWords, type ChangeRequestWords } from '../lib/forges'
 import { ApiError, del, get, patch, post } from './client'
 import { STREAM_BACKSTOP, live, livePath, useLive } from './live'
 import { checkedOrg, checkedSetup } from './setup'
@@ -99,6 +100,11 @@ export function useProject(org: string, project: string, options: { enabled?: bo
     refetchInterval: (q) =>
       q.state.data?.builds.some((b) => live(b.state)) ? (streaming ? STREAM_BACKSTOP : 4000) : false,
   })
+}
+
+/** The words a project's forge uses for a proposed change (merge requests on GitLab), from the cached project. */
+export function useChangeRequestWords(org: string, project: string): ChangeRequestWords {
+  return changeRequestWords(useProject(org, project).data?.project.forge)
 }
 
 // Presigned image URLs last an hour: refetch well before that.

@@ -29,7 +29,8 @@ async fn seeded() -> laravel::Result<()> {
             ("acme".to_string(), "team".to_string()),
             ("side-project".to_string(), "free".to_string()),
             ("katherine".to_string(), "free".to_string()),
-            ("studio".to_string(), "team".to_string())
+            ("studio".to_string(), "team".to_string()),
+            ("orbit".to_string(), "free".to_string())
         ]
     );
     // Studio has no pack credits and a month's 1,000,000 used, dated in the screenshots' month (their clock, 20 November):

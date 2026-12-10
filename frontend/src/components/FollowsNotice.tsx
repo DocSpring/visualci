@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { buildPath, keys } from '../api/hooks'
 import { livePath, useLive } from '../api/live'
+import { changeRequestWords } from '../lib/forges'
 import type { BuildDetail } from '../api/types'
 
 /**
@@ -34,7 +35,7 @@ export function FollowsNotice({
   build: BuildDetail
   follows: NonNullable<BuildDetail['follows']>
 }) {
-  const who = `${build.pr_number != null ? 'Pull request build' : 'Build'} #${build.number}`
+  const who = `${build.pr_number != null ? `${changeRequestWords(build.forge?.label).One} build` : 'Build'} #${build.number}`
   const link = (
     <Link to="/$org/$project/builds/$number" params={{ org, project, number: follows.build }}>
       build #{follows.build}

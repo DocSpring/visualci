@@ -113,7 +113,7 @@ export function ReviewPill({ review }: { review: ReviewState | SnapshotReview })
     case 'superseded':
       return <Pill hint="A later build's review covered these changes">superseded</Pill>
     case 'closed':
-      return <Pill hint="Its pull request was closed without merging, or its branch was deleted">closed</Pill>
+      return <Pill hint="Closed without merging, or its branch was deleted">closed</Pill>
     default:
       return null
   }

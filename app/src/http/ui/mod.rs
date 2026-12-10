@@ -12,6 +12,7 @@ pub mod build_page;
 pub mod builds;
 pub mod comments;
 pub mod downloads;
+pub mod gitlab_projects;
 pub mod page_exceptions;
 pub mod projects;
 
@@ -26,6 +27,7 @@ use crate::models::{Organization, Project, User};
 
 pub fn routes(route: &mut Router) {
     projects::routes(route);
+    gitlab_projects::routes(route);
     builds::routes(route);
     comments::routes(route);
     downloads::routes(route);
@@ -147,6 +149,14 @@ async fn project_in(org: &Organization, slug: &str) -> Result<Project> {
         .first()
         .await?
         .ok_or_else(UiError::not_found)
+}
+
+/// The signed-in person and the organization, when they're its admin: else a 401, a 404 or a 403 saying what needs it.
+async fn org_admin(auth: &Auth<User>, org: &str, what: &str) -> Result<(User, Organization)> {
+    let user = required(auth).await?;
+    let (org, role) = member_org(&user, org).await?;
+    need(role, Role::Admin, what)?;
+    Ok((user, org))
 }
 
 /// A member's project, with their role (else 404).
