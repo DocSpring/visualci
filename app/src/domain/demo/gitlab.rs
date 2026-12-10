@@ -47,9 +47,13 @@ pub(super) async fn seed() -> laravel::Result<()> {
 /// GitLab project first (`app/org/gitlab-newcomer`) and the line for someone who already uses VisualCI with another
 /// sign-in (`app/org/gitlab-newcomer/link-hint`).
 async fn dorothy() -> laravel::Result<()> {
-    let dorothy =
-        create!(User { pid: laravel::str::uuid7(), name: "Dorothy Vaughan", email: "dorothy@example.com", staff: false })
-            .await?;
+    let dorothy = create!(User {
+        pid: laravel::str::uuid7(),
+        name: "Dorothy Vaughan",
+        email: "dorothy@example.com",
+        staff: false
+    })
+    .await?;
     let id = dorothy.id;
     db::query!(
         "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
