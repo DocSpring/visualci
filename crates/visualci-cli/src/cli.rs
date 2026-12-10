@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 
 use crate::offline::{render, review, verify};
-use crate::stability;
+use crate::{fetch, stability};
 
 #[derive(Parser)]
 #[command(name = "visualci", version, about = "Visual regression testing for documents, browsers and apps")]
@@ -181,6 +181,9 @@ pub(crate) enum Command {
     /// Draw each page of a PDF as a PNG on this machine, with the engine VisualCI's renderer uses, to compare pages
     /// offline with `visualci diff`. Writes `<name>-page-<n>.png` into --out and prints the pages as JSON.
     Render(render::RenderArgs),
+    /// Download what `visualci verify` wrote in a CI run (its `visualci-results*` artifacts, from GitHub Actions or
+    /// CircleCI) into visualci/results, to look at and approve here. Default: the newest run for this commit.
+    Fetch(fetch::FetchArgs),
     /// Compare the screenshots and PDFs your tests wrote with the references your repository keeps, where
     /// visualci.yml's `local.snapshots` says, with no hosted service. Exits 0 when everything matches, 1 when
     /// something changed, is new or was removed, 2 on an error. `--update` makes the new files the references and

@@ -5,7 +5,26 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde_json::json;
+use visualci_core::diff::{DiffOptions, diff};
 use visualci_core::pdf::{self, Method};
+
+use crate::cli::DiffArgs;
+
+/// `visualci diff`: exits 0 when the images are the same, 1 when they differ (as `diff` and `cmp` do), 2 on an error.
+pub(crate) fn diff_images(DiffArgs { base, head, threshold, ignore_anti_aliasing, overlay }: DiffArgs) -> Result<()> {
+    let base = image::open(&base).with_context(|| format!("reading {}", base.display()))?.to_rgba8();
+    let head = image::open(&head).with_context(|| format!("reading {}", head.display()))?.to_rgba8();
+    let (result, overlay_image) = diff(&base, &head, DiffOptions { threshold, ignore_anti_aliasing });
+    if let Some(path) = overlay {
+        overlay_image.save(&path).with_context(|| format!("writing {}", path.display()))?;
+    }
+    println!("{}", serde_json::to_string_pretty(&result)?);
+    // Exits 0 when the images are the same, 1 when they differ (as `diff` and `cmp` do), 2 on an error.
+    if !result.is_identical() {
+        std::process::exit(1);
+    }
+    Ok(())
+}
 
 pub(crate) fn fingerprint(file: &Path) -> Result<serde_json::Value> {
     let bytes = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
