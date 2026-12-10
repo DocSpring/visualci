@@ -4,8 +4,10 @@
 release, checked with `gh attestation verify` against DocSpring/visualci's release workflow), or uses the binary in
 `cli`, creates the workflow run's build for a suite, uploads, and finalizes. Every job of a run that uses the same
 `name` joins one build, so matrix and split jobs share it (`finalize: false` in each, then `finalize-only: true` in a
-job that `needs` them). The CLI reads the commit, branch and pull request from the GitHub event. With no token (a
-fork's pull request), it skips with a notice.
+job that `needs` them). The CLI reads the commit, branch and pull request from the GitHub event. With no token, a
+fork's pull request on a public repository whose project is open source is sent anyway (VisualCI checks the run with
+GitHub, the run uploads a small proof artifact, and VisualCI gives it a token for that build alone, which waits for a
+person's review); anywhere else it skips with a notice.
 
 ```yaml
 - uses: DocSpring/visualci-action@v1

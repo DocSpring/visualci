@@ -116,7 +116,7 @@ pub(super) async fn charge_locked(build: &Build) -> laravel::Result<()> {
             amount,
             "build",
             Some(&reference),
-            Some(Spender::of(&project)),
+            Some(Spender::for_build(&project, &fresh)),
             Some(build.id),
         )
         .await?;
@@ -146,7 +146,9 @@ pub async fn stop_if_out_of_credits_without_reloading(build: Build) -> laravel::
     }
     let project = Project::find_or_fail(build.project_id).await?;
     let org = Organization::find_or_fail(project.organization_id).await?;
-    if credits::out_of_credits_for(&org, Spender::of(&project)).await?
+    let spender = Spender::for_build(&project, &build);
+    if credits::out_of_credits_for(&org, spender).await?
+        && !spender.pool_only
         && crate::billing::reload::may_reload(&org).await?
     {
         return Ok(build);
@@ -164,9 +166,20 @@ pub async fn stop_if_out_of_credits(mut build: Build) -> laravel::Result<Build> 
         return Ok(build);
     }
     let project = Project::find_or_fail(build.project_id).await?;
-    let spender = Spender::of(&project);
+    let spender = Spender::for_build(&project, &build);
     let org = Organization::find_or_fail(project.organization_id).await?;
     if !credits::out_of_credits_for(&org, spender).await? {
+        return Ok(build);
+    }
+    // A fork pull request's build only ever had the open source pool: it never buys a pack
+    if spender.pool_only {
+        let error = Some(
+            "This fork pull request's build wasn't compared: the open source pool is used up for the month, and \
+             builds from forks never spend the organization's own credits. Send its snapshots from a workflow_run \
+             workflow instead."
+                .to_string(),
+        );
+        update!(build { state: "failed", error_code: Some(OUT_OF_CREDITS.to_string()), error }).await?;
         return Ok(build);
     }
     CreditsRanOut { organization_id: org.id }.dispatch().await?;

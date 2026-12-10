@@ -7,6 +7,7 @@ pub mod calls;
 pub mod checks;
 pub mod deliveries;
 pub mod events;
+pub mod fork_uploads;
 pub mod github;
 pub mod github_app;
 pub mod gitlab;

@@ -1,6 +1,9 @@
 //! A build's life from the command line: creating it, keeping it open while snapshots go up, running the test
 //! command beside it and printing where it ended.
 
+#[path = "fork_pr.rs"]
+pub(crate) mod fork_pr;
+
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -269,6 +272,15 @@ pub(crate) fn outside_git(context: &mut serde_json::Value, snapshots: &[Snapshot
     Ok(())
 }
 
+/// The build's mode and the options from the command line, beside the git context in `params`.
+pub(crate) fn with_options(params: &mut serde_json::Value, options: &BuildOptions, mode: String) {
+    params["mode"] = json!(mode);
+    params["name"] = json!(options.name);
+    params["shard_total"] = json!(options.shards);
+    params["subset"] = json!(options.subset);
+    params["nonce"] = json!(options.nonce);
+}
+
 pub(crate) fn create_build_from(
     client: &Client,
     options: &BuildOptions,
@@ -278,11 +290,11 @@ pub(crate) fn create_build_from(
     if options.mode.is_none() && !in_ci {
         eprintln!("visualci: local build (no CI detected; set VISUALCI_ENVIRONMENT=ci in CI)");
     }
-    params["mode"] = json!(options.mode.clone().unwrap_or_else(|| (if in_ci { "ci" } else { "local" }).into()));
-    params["name"] = json!(options.name);
-    params["shard_total"] = json!(options.shards);
-    params["subset"] = json!(options.subset);
-    params["nonce"] = json!(options.nonce);
+    with_options(
+        &mut params,
+        options,
+        options.mode.clone().unwrap_or_else(|| (if in_ci { "ci" } else { "local" }).into()),
+    );
     // An invalid visualci.yml stops the build here, with the file's error, rather than running with other settings.
     let found = config_file::discover()?;
     if let Some(found) = &found {

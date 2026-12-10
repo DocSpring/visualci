@@ -510,3 +510,36 @@ async fn moved_before_merge(app: Application) -> laravel::Result<()> {
     assert_eq!(q7.review_state, "pending");
     Ok(())
 }
+
+#[laravel::test]
+async fn a_fork_pull_requests_build_never_takes_a_merged_approval(app: Application) -> laravel::Result<()> {
+    Box::pin(fork_after_merge(app)).await
+}
+
+/// After pull request 6's blue merged, a pull request's build with the same blue over q7's green takes 6's approval,
+/// but a fork pull request's build with it waits for a person: its images come from code nobody reviewed.
+async fn fork_after_merge(app: Application) -> laravel::Result<()> {
+    let (w, _) = merged_then_other_content(&app).await?;
+    let parents = ["q7", "q6", "m1", "m0"];
+    let own = w.build_into(&app, "c1", "feat-own", "main", &parents, &[("web/home", BLUE)]).await;
+    assert_eq!(snapshot(&own, "web/home").await?.review.as_deref(), Some("approved"));
+    // Fork builds spend only the open source pool
+    let pid = w.project.id;
+    laravel::db::query!("UPDATE projects SET public = true, open_source = true WHERE id = {pid}").update().await?;
+    let id = Box::pin(w.start(
+        &app,
+        "d1",
+        "someone:fix",
+        Some(("main", Some(9))),
+        &parents,
+        &[("web/home", BLUE)],
+        json!({}),
+    ))
+    .await;
+    laravel::db::query!("UPDATE builds SET from_fork = true WHERE pid = {id}::UUID").update().await?;
+    let fork = Box::pin(w.finish(&app, &id)).await;
+    let home = snapshot(&fork, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.review), ("changed", None));
+    assert_eq!(fork.review_state, "pending");
+    Ok(())
+}

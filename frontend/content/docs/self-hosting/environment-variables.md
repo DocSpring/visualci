@@ -13,7 +13,7 @@ A boolean takes `true` or `false` (or `1`/`0`, `yes`/`no`, `on`/`off`). An empty
 
 ## Blob storage
 
-S3-compatible storage for uploads, rendered pages and diff images: R2 in production, RustFS or MinIO in development and CI. The app doesn't start without its endpoint, bucket and keys, so production never falls back to a development store.
+S3-compatible storage for uploads, rendered pages and diff images: R2 in production, RustFS or MinIO in development and CI. The app doesn't start without its endpoint, bucket and keys: production never uses a dev store.
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -62,7 +62,7 @@ Whether new people can sign up.
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
-| `VISUALCI_WAITLIST` | boolean |  | **Required in production.** `true` keeps sign-ups closed: someone new goes on the waitlist instead of getting an account. Production must set it either way, so a dropped setting never opens sign-ups by surprise; elsewhere they're open unless it's set. |
+| `VISUALCI_WAITLIST` | boolean |  | **Required in production.** `true` keeps sign-ups closed: someone new goes on the waitlist instead of getting an account. Production must set it either way, so a dropped setting never opens sign-ups by surprise; elsewhere they're open by default. |
 
 ## Development sign-in
 
@@ -152,7 +152,7 @@ The server-sent event streams the build and project pages and the CLI's `--wait`
 
 ## Abuse limits
 
-Limits on the work anyone on the internet can start: the GitHub App is public, so anyone can install it and send its webhook deliveries, and MCP clients register themselves with the OAuth server. Each count is shared by every web process (the cache store). A count fills at once and empties evenly: 60 a minute allows a burst of 60, then one a second.
+Limits on the work anyone on the internet can start: the GitHub App is public, so anyone can install it and send its webhook deliveries, and MCP clients register themselves with the OAuth server. Web processes share each count (the cache store). A count fills at once and empties evenly: 60 a minute is a burst of 60, then one a second.
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -175,6 +175,22 @@ Limits on the work anyone on the internet can start: the GitHub App is public, s
 | `VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_ADDRESS` | integer | `500` | Of that pool, how many one address may use in a day. |
 | `VISUALCI_OAUTH_UNUSED_CLIENTS` | integer | `100000` | The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while none is that old; `oauth:prune` deletes the rest after a week. |
 | `VISUALCI_OAUTH_UNUSED_CLIENTS_CEILING` | integer | `150000` | Past this many clients that have never connected, the oldest are deleted whatever their age, so young registrations can't keep new ones out. |
+
+## Fork pull request builds
+
+Limits on fork pull request builds (`POST /api/v1/builds/fork`), counted an hour at a time in the cache store.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_FORK_BUILDS_PER_ADDRESS` | integer | `60` | Fork pull request builds asked for from one address in an hour, before GitHub is asked about them. |
+| `VISUALCI_FORK_BUILD_CHECKS_PER_REPOSITORY` | integer | `200` | First claims (before any proof) checked with GitHub for one repository in an hour, counted before GitHub is asked: each check costs the repository's installation three API calls. |
+| `VISUALCI_FORK_BUILD_CHECKS_PER_INSTALLATION` | integer | `1000` | First claims checked with GitHub for one installation of the App in an hour, all its repositories together: this caps them well under the installation's 5,000 API calls an hour, which its checks and comments share. |
+| `VISUALCI_FORK_BUILDS_PER_PULL_REQUEST` | integer | `60` | Fork pull request builds made for one pull request in an hour (every shard's request counts). |
+| `VISUALCI_FORK_BUILDS_PER_PULL_REQUEST_MONTH` | integer | `300` | Fork pull request builds made for one pull request in 30 days. |
+| `VISUALCI_FORK_BUILD_REFUSALS_PER_ADDRESS` | integer | `20` | Claims GitHub refused from one address (an IPv6 address's /48) in an hour, before its claims stop being checked. |
+| `VISUALCI_FORK_BUILDS_PER_ORGANIZATION_MONTH` | integer | `1000` | Fork pull request builds one organization's projects make in 30 days. One fork (a head repository) makes at most a fifth of them. |
+| `VISUALCI_FORK_BUILDS_PER_AUTHOR_MONTH` | integer | `100` | Fork pull request builds one pull request author's pull requests make in an organization's projects in 30 days. |
+| `VISUALCI_FORK_BUILD_SNAPSHOTS` | integer | `2000` | The most snapshots one fork pull request build takes. |
 
 ## Heartbeats
 

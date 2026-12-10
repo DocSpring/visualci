@@ -65,6 +65,10 @@ fn live_check_state(build: &Build, project: &Project, superseded_by: Option<i32>
             let n = stats.failed.max(1);
             done("failure", format!("{} failed", count(n, "snapshot", "snapshots")))
         }
+        // A fork pull request's build: someone with review rights approves it, even with nothing changed
+        ("completed", _, "pending") if build.from_fork => {
+            ("in_progress".to_string(), None, format!("From a fork: waiting for review ({changes})"))
+        }
         ("completed", Some("unchanged"), _) => {
             done("success", format!("{} unchanged", count(stats.total, "snapshot", "snapshots")))
         }

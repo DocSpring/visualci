@@ -2,6 +2,7 @@
 //! GitHub's repository ID, else URL); installations attach to and detach from linked projects; membership changes
 //! queue a recheck of the people they name.
 
+use crate::github_key::app_key;
 use app::forge::events::{BranchClosed, PullRequestMerged};
 use app::forge::webhooks::RecheckAccess;
 use app::models::User;
@@ -15,17 +16,6 @@ use sha2::Sha256;
 const SECRET: &str = "github-webhook-test";
 
 /// A GitHub App key made once per run (base64 of its PEM, as VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64 holds it).
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use base64::Engine;
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
-}
-
 fn github() -> Application {
     app::testing::configure()
         .with_envs([

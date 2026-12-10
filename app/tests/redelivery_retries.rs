@@ -2,22 +2,12 @@
 //! of `GET /app/hook/deliveries` turned Gatus's 'Webhook redelivery' red). Its GitHub calls try a timeout, a failed
 //! connection, a 429 or a 5xx again, and its heartbeat alerts only once two runs in a row have failed.
 
+use crate::github_key::app_key;
 use app::heartbeat::{Heartbeat, push_after};
 use laravel::http::client;
 use laravel::testing::prelude::*;
 
 const HEARTBEAT: &str = "https://gatus.test/api/v1/endpoints/visualci_webhook-redelivery/external";
-
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use base64::Engine;
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
-}
 
 fn github_app() -> app::config::GithubApp {
     app::config::GithubApp {

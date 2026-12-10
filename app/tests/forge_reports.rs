@@ -1,6 +1,7 @@
 //! What VisualCI posts to a linked project's forge: a check per suite and one comment per pull request, kept up to
 //! date as builds change. The comment's Markdown itself is tested in crates/visualci-report.
 
+use crate::github_key::app_key;
 use app::domain::builds::Stats;
 use app::events::BuildChanged;
 use app::forge::checks::check_state;
@@ -10,17 +11,6 @@ use laravel::db;
 use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use base64::Engine;
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
-}
 
 fn github_app() -> Application {
     app::testing::configure()

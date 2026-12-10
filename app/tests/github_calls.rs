@@ -4,6 +4,7 @@
 //! a handler fails, one within its budget doesn't, and the routes that read GitHub stay within theirs on fixtures sized
 //! like a large organization (hundreds of repositories, paged).
 
+use crate::github_key::app_key;
 use app::forge::calls::{DEFAULT_BUDGET, SIGN_IN_BUDGET, SIGN_IN_SYNC_BUDGET};
 use app::forge::github::{SIGN_IN_PAGES_PER_INSTALLATION, SIGN_IN_REPOSITORY_PAGES};
 use app::forge::sign_in_sync::{self, State, SyncGithubAccess};
@@ -15,17 +16,6 @@ use laravel::testing::prelude::*;
 use sha2::Sha256;
 
 const SECRET: &str = "github-webhook-test";
-
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use base64::Engine;
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
-}
 
 /// A handler that pages through a GitHub list in the request, as `/github/setup` did before #153.
 async fn pages_through_everything() -> laravel::Result<String> {

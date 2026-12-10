@@ -6,7 +6,7 @@ use laravel::str::Uuid;
 use serde::{Deserialize, Serialize};
 
 use super::compare_slots::{COMPARE_RETRY_SECS, COMPARE_SLOT_WAIT, compare_slots, in_compare_slot};
-use super::{ApiError, ApiProject, Body};
+use super::{ApiError, ApiProject, ApiUpload, Body};
 use crate::auth::{Principal, Via};
 use crate::domain::boxed;
 use crate::domain::build_settings::BuildSettings;
@@ -131,20 +131,17 @@ pub(super) fn respond<T: Serialize>(result: Result<T, ApiError>) -> Response {
     }
 }
 
-/// The project's build with this id.
-pub(super) async fn own_build(project: &Project, pid: Uuid) -> Result<Build, ApiError> {
-    Build::query()
-        .filter(Build::pid.eq(pid) & Build::project_id.eq(project.id))
-        .first()
-        .await?
-        .ok_or_else(ApiError::not_found)
+/// The project's build with this id; with a fork build's upload token, only that build.
+pub(super) async fn own_build(project: &Project, fork_build: Option<i64>, pid: Uuid) -> Result<Build, ApiError> {
+    let build = Build::query().filter(Build::pid.eq(pid) & Build::project_id.eq(project.id)).first().await?;
+    build.filter(|b| fork_build.is_none_or(|id| id == b.id)).ok_or_else(ApiError::not_found)
 }
 
 /// `POST /api/v1/builds`.
 pub async fn create(auth: Result<ApiProject, ApiError>, Body(params): Body<CreateParams>) -> Response {
     respond(
         async {
-            let ApiProject { project, organization, principal } = auth?;
+            let ApiProject { project, organization, principal, .. } = auth?;
             // A person's token: the build is theirs (a local one waits for review in their lists only).
             let creator = match &principal {
                 Principal::User { user, via: Via::Token { .. } } => Some(user.id),
@@ -164,11 +161,11 @@ pub async fn create(auth: Result<ApiProject, ApiError>, Body(params): Body<Creat
 }
 
 /// `GET /api/v1/builds/{pid}`.
-pub async fn show(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>) -> Response {
+pub async fn show(auth: Result<ApiUpload, ApiError>, Params(pid): Params<Uuid>) -> Response {
     respond(
         async {
-            let ApiProject { project, organization, .. } = auth?;
-            let build = own_build(&project, pid).await?;
+            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
+            let build = own_build(&project, fork_build, pid).await?;
             Ok(BuildResponse::new(&build, &project, &organization)
                 .with_blocked(&build, &project, &organization)
                 .await?)
@@ -201,18 +198,18 @@ struct SnapshotsResponse {
 /// names its file's SHA-256, with its fingerprint or without it (sc-8999): published CLIs send it, and newer ones send
 /// only the hash for images, which the server fingerprints itself.
 pub async fn add_snapshots(
-    auth: Result<ApiProject, ApiError>,
+    auth: Result<ApiUpload, ApiError>,
     Params(pid): Params<Uuid>,
     Body(params): Body<SnapshotsParams>,
 ) -> Response {
     respond(
         async {
-            let ApiProject { project, .. } = auth?;
+            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
             if params.snapshots.len() > 1000 {
                 return Err(ApiError::bad_request("send at most 1000 snapshots per request"));
             }
             let store = BlobStore::current().await?;
-            let build = own_build(&project, pid).await?;
+            let build = own_build(&project, fork_build, pid).await?;
             if build.state != "receiving" {
                 return Err(ApiError::bad_request(crate::domain::builds::not_receiving(&build, "snapshots")));
             }
@@ -268,15 +265,15 @@ fn refused(r: crate::domain::bundles::Refused) -> ApiError {
 /// the bundle's compressed size), and get one URL to PUT it to, signed for exactly that size, for minutes. Each file
 /// must be one this build's snapshots registered. `docs/design-storage.md` has the rest.
 pub async fn declare_bundle(
-    auth: Result<ApiProject, ApiError>,
+    auth: Result<ApiUpload, ApiError>,
     Params(pid): Params<Uuid>,
     Body(params): Body<BundleParams>,
 ) -> Response {
     respond(
         async {
-            let ApiProject { project, .. } = auth?;
+            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
             let store = BlobStore::current().await?;
-            let build = own_build(&project, pid).await?;
+            let build = own_build(&project, fork_build, pid).await?;
             if build.state != "receiving" {
                 return Err(ApiError::bad_request(crate::domain::builds::not_receiving(&build, "files")));
             }
@@ -299,14 +296,14 @@ struct CompletedResponse {
 /// the build waits for it once finalized, and fails with the reason if it's refused. Completing it again answers with
 /// its state (a retry); an expired bundle is refused with 409.
 pub async fn complete_bundle(
-    auth: Result<ApiProject, ApiError>,
+    auth: Result<ApiUpload, ApiError>,
     Params((pid, bundle_pid)): Params<(Uuid, Uuid)>,
 ) -> Response {
     respond(
         async {
-            let ApiProject { project, .. } = auth?;
+            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
             let store = BlobStore::current().await?;
-            let build = own_build(&project, pid).await?;
+            let build = own_build(&project, fork_build, pid).await?;
             let bundle = crate::models::BundleUpload::query()
                 .filter(crate::models::BundleUpload::pid.eq(bundle_pid))
                 .filter(crate::models::BundleUpload::build_id.eq(build.id))
@@ -335,14 +332,14 @@ struct FinalizeParams {
 
 /// `POST /api/v1/builds/{pid}/finalize`: a shard (or the build) has sent everything. An empty body is allowed.
 pub async fn finalize(
-    auth: Result<ApiProject, ApiError>,
+    auth: Result<ApiUpload, ApiError>,
     Params(pid): Params<Uuid>,
     body: axum::body::Bytes,
 ) -> Response {
     respond(
         async {
-            let ApiProject { project, organization, .. } = auth?;
-            let build = own_build(&project, pid).await?;
+            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
+            let build = own_build(&project, fork_build, pid).await?;
             let params: FinalizeParams = if body.iter().all(u8::is_ascii_whitespace) {
                 FinalizeParams::default()
             } else {
@@ -402,11 +399,11 @@ struct AbortParams {
 /// `POST /api/v1/builds/{pid}/abort`: the CI job sending the build failed, so it won't finalize. A build still
 /// receiving fails at once (`processing::abort`), saying so with the job's message; one already processing, completed
 /// or failed is left as it is, so calling it again is safe. An empty body is allowed. The response is the build.
-pub async fn abort(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>, body: axum::body::Bytes) -> Response {
+pub async fn abort(auth: Result<ApiUpload, ApiError>, Params(pid): Params<Uuid>, body: axum::body::Bytes) -> Response {
     respond(
         async {
-            let ApiProject { project, organization, .. } = auth?;
-            let build = own_build(&project, pid).await?;
+            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
+            let build = own_build(&project, fork_build, pid).await?;
             let params: AbortParams = if body.iter().all(u8::is_ascii_whitespace) {
                 AbortParams::default()
             } else {
@@ -424,11 +421,11 @@ pub async fn abort(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>
 /// `POST /api/v1/builds/{pid}/alive`: the CI job is still working on the build without sending anything yet (`visualci
 /// test` while its tests run), so it isn't timed out meanwhile: a receiving build's clock starts again. Anything
 /// else is left as it is. The response is the build.
-pub async fn alive(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>) -> Response {
+pub async fn alive(auth: Result<ApiUpload, ApiError>, Params(pid): Params<Uuid>) -> Response {
     respond(
         async {
-            let ApiProject { project, organization, .. } = auth?;
-            let build = own_build(&project, pid).await?;
+            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
+            let build = own_build(&project, fork_build, pid).await?;
             let build = boxed(|| crate::domain::processing::keep_alive(build.id)).await?;
             Ok(BuildResponse::new(&build, &project, &organization)
                 .with_blocked(&build, &project, &organization)
@@ -442,14 +439,14 @@ pub async fn alive(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>
 /// names before any files. The answer says which groups the client must send; the rest are carried forward from their
 /// baselines (or read from the build that holds them) when the build processes.
 pub async fn check_groups(
-    auth: Result<ApiProject, ApiError>,
+    auth: Result<ApiUpload, ApiError>,
     Params(pid): Params<Uuid>,
     Body(params): Body<crate::domain::groups::CheckParams>,
 ) -> Response {
     respond(
         async {
-            let ApiProject { project, .. } = auth?;
-            let build = own_build(&project, pid).await?;
+            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
+            let build = own_build(&project, fork_build, pid).await?;
             crate::domain::groups::check(&build, &project, &params).await?.map_err(ApiError::bad_request)
         }
         .await,
@@ -479,15 +476,15 @@ pub(super) const COMPARE_WAIT_SECONDS: i64 = 20;
 /// checks each test as it goes. Each comes back with its state: `pending` while its file is missing or its PDF is
 /// rendering (ask again), `unchanged`, `changed`, `added`, `ignored` or `failed`.
 pub async fn compare(
-    auth: Result<ApiProject, ApiError>,
+    auth: Result<ApiUpload, ApiError>,
     Params(pid): Params<Uuid>,
     Body(params): Body<CompareParams>,
 ) -> Response {
     respond(
         async {
-            let ApiProject { project, organization, .. } = auth?;
+            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
             let store = BlobStore::current().await?;
-            let build = own_build(&project, pid).await?;
+            let build = own_build(&project, fork_build, pid).await?;
             if params.snapshots.len() > 200 {
                 return Err(ApiError::bad_request("at most 200 snapshots per request"));
             }
@@ -566,14 +563,14 @@ struct SnapshotSummary {
 /// `GET /api/v1/builds/{pid}/snapshots?state=`: every snapshot of the build, its own and those it reads from earlier
 /// builds.
 pub async fn list_snapshots(
-    auth: Result<ApiProject, ApiError>,
+    auth: Result<ApiUpload, ApiError>,
     Params(pid): Params<Uuid>,
     filter: axum::extract::Query<SnapshotFilter>,
 ) -> Response {
     respond(
         async {
-            let ApiProject { project, .. } = auth?;
-            let build = own_build(&project, pid).await?;
+            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
+            let build = own_build(&project, fork_build, pid).await?;
             let state = filter.0.state;
             let list: Vec<SnapshotSummary> = crate::domain::snapshots::of_build(build.id)
                 .await?

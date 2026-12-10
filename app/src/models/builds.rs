@@ -69,4 +69,8 @@ pub struct Build {
     pub waiting_for_build_id: Option<i64>,
     /// When it last stopped waiting for that build, so `/status` measures its processing from then.
     pub waited_until: Option<Timestamp>,
+    /// Made by a fork pull request's run without a token (`http::api::fork_builds`): it spends only the open source
+    /// pool, and only its own upload token reaches it.
+    #[default]
+    pub from_fork: bool,
 }

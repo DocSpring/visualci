@@ -49,14 +49,15 @@ pub struct Config {
     #[settings(nested)]
     pub limits: Limits,
     #[settings(nested)]
+    pub fork_builds: crate::forge::fork_uploads::Limits,
+    #[settings(nested)]
     pub heartbeats: Heartbeats,
     #[settings(nested)]
     pub processing: Processing,
 }
 
 /// S3-compatible storage for uploads, rendered pages and diff images: R2 in production, RustFS or MinIO in
-/// development and CI. The app doesn't start without its endpoint, bucket and keys, so production never falls back
-/// to a development store.
+/// development and CI. The app doesn't start without its endpoint, bucket and keys: production never uses a dev store.
 #[derive(Clone, Settings)]
 #[settings(title = "Blob storage")]
 pub struct Storage {
@@ -147,9 +148,8 @@ pub struct Network {
 #[derive(Clone, Settings)]
 #[settings(title = "Sign-ups")]
 pub struct SignUps {
-    /// `true` keeps sign-ups closed: someone new goes on the waitlist instead of getting an account. Production
-    /// must set it either way, so a dropped setting never opens sign-ups by surprise; elsewhere they're open unless
-    /// it's set.
+    /// `true` keeps sign-ups closed: someone new goes on the waitlist instead of getting an account. Production must
+    /// set it either way, so a dropped setting never opens sign-ups by surprise; elsewhere they're open by default.
     #[env("VISUALCI_WAITLIST", required_in_production)]
     pub waitlist: Option<bool>,
 }
@@ -289,10 +289,9 @@ pub struct Live {
     pub stream_seconds: u64,
 }
 
-/// Limits on the work anyone on the internet can start: the GitHub App is public, so anyone can install it and send
-/// its webhook deliveries, and MCP clients register themselves with the OAuth server. Each count is shared by every
-/// web process (the cache store). A count fills at once and empties evenly: 60 a minute allows a burst of 60, then one
-/// a second.
+/// Limits on the work anyone on the internet can start: the GitHub App is public, so anyone can install it and send its
+/// webhook deliveries, and MCP clients register themselves with the OAuth server. Web processes share each count (the
+/// cache store). A count fills at once and empties evenly: 60 a minute is a burst of 60, then one a second.
 #[derive(Clone, Settings)]
 #[settings(title = "Abuse limits")]
 pub struct Limits {
@@ -650,6 +649,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.gallery.clone())
         .set(settings.live.clone())
         .set(settings.limits.clone())
+        .set(settings.fork_builds.clone())
         .set(settings.heartbeats.clone())
         .set(settings.processing.clone())
         .set(settings);

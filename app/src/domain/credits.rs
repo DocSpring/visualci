@@ -76,17 +76,28 @@ pub fn credit_rates() -> serde_json::Value {
     })
 }
 
-/// Who a spend is for: the project, and whether it draws from the open source pool.
+/// Who a spend is for: the project, whether it draws from the open source pool, and whether it may draw only from it.
 #[derive(Debug, Clone, Copy)]
 pub struct Spender {
     pub project_id: i64,
     pub open_source: bool,
+    /// A fork pull request's build (sc-12111): a stranger starts it, so it never spends the organization's own
+    /// credits. It stops when the pool runs out.
+    pub pool_only: bool,
+    /// That build's id: one fork takes at most [`FORK_SHARE_PER_FORK`] of the forks' share.
+    pub fork_build: Option<i64>,
 }
 
 impl Spender {
     #[must_use]
     pub fn of(project: &crate::models::Project) -> Self {
-        Self { project_id: project.id, open_source: counts_as_open_source(project) }
+        Self { project_id: project.id, open_source: counts_as_open_source(project), pool_only: false, fork_build: None }
+    }
+
+    /// For one of the project's builds: a fork pull request's draws only from the pool.
+    #[must_use]
+    pub fn for_build(project: &crate::models::Project, build: &crate::models::Build) -> Self {
+        Self { pool_only: build.from_fork, fork_build: build.from_fork.then_some(build.id), ..Self::of(project) }
     }
 }
 
@@ -258,10 +269,63 @@ pub async fn out_of_credits(org: &crate::models::Organization) -> laravel::Resul
 /// # Errors
 /// On a database error.
 pub async fn out_of_credits_for(org: &crate::models::Organization, spender: Spender) -> laravel::Result<bool> {
+    if spender.pool_only {
+        return Ok(!spender.open_source || pool_left_for_forks(org.id, spender.fork_build).await? <= 0);
+    }
     if spender.open_source && pool_used_this_month(org.id).await? < OPEN_SOURCE_POOL {
         return Ok(false);
     }
     out_of_credits(org).await
+}
+
+/// Builds from fork pull requests share at most this much of an organization's open source pool a month (sc-12111):
+/// strangers start them, so they can't use up the pool the project's own builds draw on.
+pub const FORK_POOL_SHARE: i64 = OPEN_SOURCE_POOL / 4;
+
+/// One fork (a pull request's head repository) takes at most this much of the forks' share a month, and so does one
+/// pull request author, so a stranger's few pull requests can't use it up for everyone else's.
+pub const FORK_SHARE_PER_FORK: i64 = FORK_POOL_SHARE / 5;
+
+/// What a fork pull request's build may still take from the pool this month: the pool's rest, within the forks' share
+/// and its own fork's part of it.
+async fn pool_left_for_forks(organization_id: i64, build_id: Option<i64>) -> laravel::Result<i64> {
+    let since = period_at(crate::billing::FREE.id, None, now()).start;
+    // The build's fork and author, by the ids GitHub gave when the build was made (`http::api::fork_builds`)
+    let who = match build_id {
+        Some(id) => db::query!(
+            "SELECT environment_info->>'head_repository_id' AS head, environment_info->>'pull_request_author_id' AS author \
+             FROM builds WHERE id = {id}"
+        )
+        .select()
+        .await?
+        .into_iter()
+        .next(),
+        None => None,
+    };
+    let (head, author): (Option<String>, Option<String>) = match who {
+        Some(r) => (r.try_get("head")?, r.try_get("author")?),
+        None => (None, None),
+    };
+    let row = db::query!(
+        "SELECT (COALESCE(SUM(t.open_source_credits), 0))::BIGINT AS forks, \
+           (COALESCE(SUM(t.open_source_credits) FILTER (WHERE b.environment_info->>'head_repository_id' = {head}), 0)) \
+             ::BIGINT AS this_fork, \
+           (COALESCE(SUM(t.open_source_credits) \
+             FILTER (WHERE b.environment_info->>'pull_request_author_id' = {author}), 0))::BIGINT AS this_author \
+         FROM credit_transactions t JOIN builds b ON b.id = t.build_id \
+         WHERE t.organization_id = {organization_id} AND t.created_at >= {since} AND b.from_fork"
+    )
+    .select()
+    .await?
+    .into_iter()
+    .next();
+    let (forks, this_fork, this_author) = match row {
+        Some(r) => (r.try_get::<i64>("forks")?, r.try_get::<i64>("this_fork")?, r.try_get::<i64>("this_author")?),
+        None => (0, 0, 0),
+    };
+    let pool = OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await?;
+    let one = FORK_SHARE_PER_FORK - this_fork.max(this_author);
+    Ok(pool.min(FORK_POOL_SHARE - forks).min(one).max(0))
 }
 
 /// Why an organization's builds can't be compared now, for an agent to act on: `None` while it has credits. `spender`
@@ -338,7 +402,9 @@ pub async fn spend(
 ) -> laravel::Result<()> {
     db::transaction(async |_| {
         let (balance, from_pool) = take(organization_id, credits, spender).await?;
-        let (amount, project_id) = (-credits, spender.map(|s| s.project_id));
+        // A fork pull request's build records only what the pool paid: the rest was forgiven, never the allowance's
+        let paid = if spender.is_some_and(|s| s.pool_only) { from_pool } else { credits };
+        let (amount, project_id) = (-paid, spender.map(|s| s.project_id));
         // Stamped with the app's clock, which periods are counted by, not the database's.
         let at = now();
         db::query!(
@@ -409,12 +475,17 @@ async fn take(organization_id: i64, credits: i64, spender: Option<Spender>) -> l
     let allowance = credit_overrides::allowance_of(organization_id, &plan).await?;
     let plan = plan_by_id(&plan);
     let from_pool = match spender {
+        // Under the organization's row lock, so fork builds charged at once never spill past their share
+        Some(s) if s.pool_only && s.open_source && credits > 0 => {
+            pool_left_for_forks(organization_id, s.fork_build).await?.min(credits)
+        }
         Some(s) if s.open_source && credits > 0 => {
             (OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await?).clamp(0, credits)
         }
         _ => 0,
     };
-    let for_plan = credits - from_pool;
+    // A fork pull request's build never spends the organization's own credits: what the pool can't cover is forgiven
+    let for_plan = if spender.is_some_and(|s| s.pool_only) { 0 } else { credits - from_pool };
     // Unlimited plans never touch pack credits; the transaction still records what was used.
     let from_packs = if plan.unlimited {
         0

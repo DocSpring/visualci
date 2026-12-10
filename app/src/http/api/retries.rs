@@ -20,7 +20,7 @@ pub fn routes(route: &mut Router) {
 pub async fn retry(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>) -> Response {
     respond(
         async {
-            let ApiProject { project, organization, principal } = auth?;
+            let ApiProject { project, organization, principal, .. } = auth?;
             let actor = match &principal {
                 Principal::Project { .. } => Actor::ProjectToken,
                 Principal::User { user, via: Via::Admin { .. } } if user.staff => Actor::Staff,
@@ -33,7 +33,7 @@ pub async fn retry(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>
             if let Err(why) = approvers::may_review(&project, actor, "retry").await? {
                 return Err(ApiError::forbidden(why));
             }
-            let build = own_build(&project, pid).await?;
+            let build = own_build(&project, None, pid).await?;
             let build = boxed(|| retries::retry_failed(&build, &project)).await?.map_err(ApiError::conflict)?;
             Ok(BuildResponse::new(&build, &project, &organization)
                 .with_blocked(&build, &project, &organization)

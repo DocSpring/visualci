@@ -204,7 +204,7 @@ async fn stop_part_way(build: &Build) -> laravel::Result<bool> {
     charge(build).await?;
     let project = Project::find_or_fail(build.project_id).await?;
     let org = Organization::find_or_fail(project.organization_id).await?;
-    if !credits::out_of_credits_for(&org, Spender::of(&project)).await? {
+    if !credits::out_of_credits_for(&org, Spender::for_build(&project, build)).await? {
         return Ok(false);
     }
     let build = stop_if_out_of_credits(Build::find_or_fail(build.id).await?).await?;
@@ -1135,7 +1135,8 @@ async fn conclude(
     let review_state = match conclusion {
         "failed" => "none",
         _ if rejected => "rejected",
-        _ if hold => "pending",
+        // A fork pull request's images come from code nobody reviewed: a person approves them, unchanged or not
+        _ if hold || build.from_fork => "pending",
         "unchanged" => "auto_approved",
         "changes" if approved => "approved",
         _ if first_on_default => "auto_approved",
@@ -1159,8 +1160,11 @@ pub async fn recount(mut build: Build) -> laravel::Result<Build> {
     let changes = stats.changes();
     let stats = serde_json::to_value(&stats).unwrap_or_default();
     if build.conclusion.as_deref() == Some("changes") && changes == 0 {
-        let review_state =
-            if build.review_state == "pending" { "auto_approved".to_string() } else { build.review_state.clone() };
+        let review_state = if build.review_state == "pending" && !build.from_fork {
+            "auto_approved".into()
+        } else {
+            build.review_state.clone()
+        };
         update!(build { stats, conclusion: Some("unchanged".to_string()), review_state }).await?;
     } else {
         update!(build { stats }).await?;
@@ -1214,7 +1218,7 @@ pub async fn compare_now(
     let project = Project::find_or_fail(build.project_id).await?;
     if build.state == "receiving" {
         let org = Organization::find_or_fail(project.organization_id).await?;
-        if credits::out_of_credits_for(&org, Spender::of(&project)).await? {
+        if credits::out_of_credits_for(&org, Spender::for_build(&project, build)).await? {
             return Ok(Err(format!(
                 "{} is out of VisualCI credits, so snapshots can't be compared: its billing page has the fix (the \
                  build's `blocked` says more)",

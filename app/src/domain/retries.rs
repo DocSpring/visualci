@@ -89,7 +89,7 @@ pub async fn retry_failed(build: &Build, project: &Project) -> laravel::Result<R
         return Ok(Err(format!("build #{} was retried under a minute ago: wait for that run to finish", build.number)));
     }
     let org = crate::models::Organization::find_or_fail(project.organization_id).await?;
-    if super::credits::out_of_credits_for(&org, super::credits::Spender::of(project)).await? {
+    if super::credits::out_of_credits_for(&org, super::credits::Spender::for_build(project, build)).await? {
         return Ok(Err(
             "the organization is out of credits: a retry compares the build again. Add credits or wait for next \
              month's allowance"

@@ -181,12 +181,17 @@ type Found = ((String, String), (Option<i64>, Option<i64>), i64);
 /// earlier row in the history, if it had one): one made over a version the base branch had moved past brings content
 /// nobody compared with it (`stale_merges`). Not when the base branch, or the build's own branches (`rejecting`),
 /// approved other content for the snapshot since (a later row; another merge's only when it's in the history too: a
-/// branch's approved revert stands), nor when this content was rejected there after the merge's approval.
+/// branch's approved revert stands), nor when this content was rejected there after the merge's approval. Never for a
+/// fork pull request's build (`from_fork`).
 async fn merged_into_base(
     build: &Build,
     project: &crate::models::Project,
     rejecting: &[String],
 ) -> laravel::Result<Vec<Found>> {
+    // A fork pull request's images come from code nobody reviewed: identical content still waits for a person
+    if build.from_fork {
+        return Ok(Vec::new());
+    }
     let id = build.id;
     let base = super::baselines::base_branch(build, project).to_string();
     let history = super::baselines::ancestry(build);

@@ -2,6 +2,7 @@
 //! installed, the GitLab bot a Developer), a repository has one project (moving it from another organization tells
 //! that one), and an empty URL unlinks.
 
+use crate::github_key::app_key;
 use app::forge::link::link_repository;
 use app::models::{Project, User};
 use app::testing::fixtures;
@@ -9,18 +10,6 @@ use laravel::db;
 use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-
-/// A GitHub App key made once per run (base64 of its PEM).
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use base64::Engine;
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
-}
 
 /// The GitHub App and the gitlab.com bot both set up.
 fn forges() -> Application {

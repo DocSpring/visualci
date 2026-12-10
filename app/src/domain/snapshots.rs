@@ -277,6 +277,10 @@ pub async fn register_all(
     renderer_version: &str,
     params: &[SnapshotParams],
 ) -> laravel::Result<Result<Vec<Registered>, String>> {
+    // A fork pull request's build takes a capped number (sc-12111), reserved before anything is written
+    if let Err(refused) = crate::forge::fork_uploads::reserve_snapshots(build, params).await? {
+        return Ok(Err(refused));
+    }
     // A name sent twice in one request: once with the same file is a retry (the last one is written), with another
     // file a conflict.
     let mut last: HashMap<(&str, &str), usize> = HashMap::new();

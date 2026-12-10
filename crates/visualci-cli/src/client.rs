@@ -156,6 +156,20 @@ impl Client {
         Ok(Self { api_url, token, project, http })
     }
 
+    /// A client without a token, for the one request that needs none: a fork pull request's build (`fork_pr`).
+    pub fn without_token(api_url: Option<String>) -> Result<Self> {
+        let http = crate::http::client(Duration::from_secs(300))?;
+        Ok(Self { api_url: Self::api_url(api_url), token: String::new(), project: None, http })
+    }
+
+    /// `POST /api/v1/builds/fork`, with no token: a challenge to prove, or (with `proof`) the build and its token.
+    pub fn post_fork(&self, body: &serde_json::Value) -> Result<serde_json::Value> {
+        let path = "/api/v1/builds/fork";
+        let url = format!("{}{path}", self.api_url);
+        // Sent once: a lost answer's retry would find the build already made, and get no token
+        timed(|| format!("POST {path}"), || read(self.http.post(&url).json(body).send()?, path))
+    }
+
     /// A request with the token, and the project for a personal token.
     fn authed(&self, request: reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder {
         let request = request.bearer_auth(&self.token);
