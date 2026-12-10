@@ -38,13 +38,14 @@ VisualCI's bot isn't on it, so each project links with an access token you make 
 
 1. In your GitLab, create an application named VisualCI (**Admin area → Applications**, or a group's **Settings →
    Applications**): confidential, with the scopes `read_user` and `read_api`.
-2. On your VisualCI organization's page, choose **Add your GitLab**, and enter its address and the application's ID and
-   secret. VisualCI then shows the callback URL: set it as the application's callback.
+2. In your VisualCI organization's **Settings**, under **Your own GitLab**, choose **Add your GitLab**, and enter its
+   address and the application's ID and secret. VisualCI then shows the callback URL: set it as the application's
+   callback. (Pasting one of its projects into **Add a GitLab project** offers this too.)
 3. Choose **Link your account there**, and sign in with your account on it.
 4. In GitLab, make a project or group access token with the `api` scope alone and the Developer role (Maintainer lets
    VisualCI add the webhook). VisualCI refuses a token with any scope it doesn't need.
-5. Paste the project's address and the token into the VisualCI project's **Settings** tab. You need the Maintainer or
-   Owner role on the project.
+5. Choose **Add a GitLab project**, and paste the project's address and the token. You need the Maintainer or Owner
+   role on the project. (An existing VisualCI project links the same way from its **Settings** tab.)
 
 VisualCI stores the token encrypted and never shows it again; the **Settings** tab says when it expires, and the
 organization's admins get an email 14 days and 2 days before. Paste a new token there to replace it. Removing the

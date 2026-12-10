@@ -25,7 +25,8 @@ pub enum Added {
 /// Why it can't be added, in the reader's words.
 pub const NOT_GITLAB: &str = "Not a GitLab project URL";
 pub const NOT_MAINTAINER: &str = "You need Maintainer access to add it";
-pub const OTHER_GITLAB: &str = "Only gitlab.com for now";
+pub const OTHER_GITLAB: &str = "That GitLab isn't added to this organization: an admin adds it in Settings";
+pub const NEEDS_TOKEN: &str = "Paste an access token for it, from that GitLab";
 pub const SIGNED_OUT: &str = "Sign in with GitLab to add it";
 pub const NO_GITLAB: &str = "GitLab isn't set up on this server";
 pub const GITLAB_DOWN: &str = "GitLab didn't answer: try again";
@@ -74,11 +75,21 @@ async fn signed_in_for(url: &str, by: &User) -> laravel::Result<Result<(Reposito
 }
 
 /// Add the GitLab project at `url` to the organization, for `by` (an admin of it). A project this organization is
-/// already waiting on comes back as it is.
+/// already waiting on comes back as it is. A project on one of the organization's own GitLabs links with `token`,
+/// its access token there (`link_repository` checks it), at once or not at all.
 ///
 /// # Errors
 /// Forge and database errors, and `link_repository`'s 400s (linked in another project, say).
-pub async fn add(organization_id: i64, by: &User, url: &str) -> laravel::Result<Result<Added, &'static str>> {
+pub async fn add(
+    organization_id: i64,
+    by: &User,
+    url: &str,
+    token: Option<&str>,
+) -> laravel::Result<Result<Added, &'static str>> {
+    if let Some(repository) = on_own_gitlab(organization_id, url).await? {
+        let Some(token) = token.map(str::trim).filter(|t| !t.is_empty()) else { return Ok(Err(NEEDS_TOKEN)) };
+        return linked_now(organization_id, by, &repository, Some(token)).await.map(Ok);
+    }
     let (repository, gitlab, base) = match signed_in_for(url, by).await? {
         Ok(found) => found,
         Err(why) => return Ok(Err(why)),
@@ -96,25 +107,54 @@ pub async fn add(organization_id: i64, by: &User, url: &str) -> laravel::Result<
     } {
         return Ok(Ok(Added::Waiting { project, url: repository.url }));
     }
-    let name = repository.path.rsplit('/').next().unwrap_or(&repository.path).to_string();
     let Some(reachable) = reached(reach(&gitlab, &base, &repository, by).await) else { return Ok(Err(GITLAB_DOWN)) };
-    if reachable == Some(false) {
-        return Ok(Err(NOT_MAINTAINER));
+    match reachable {
+        Some(false) => Ok(Err(NOT_MAINTAINER)),
+        Some(true) => linked_now(organization_id, by, &repository, None).await.map(Ok),
+        None => {
+            let project = new_project_for(organization_id, &repository).await?;
+            let (id, pending) = (project.id, repository.url.clone());
+            db::query!("UPDATE projects SET gitlab_pending_url = {pending} WHERE id = {id}").update().await?;
+            Ok(Ok(Added::Waiting { project, url: repository.url }))
+        }
     }
-    let Some(project) = super::installations::new_project(organization_id, &name).await? else {
-        return Err(laravel::abort_with(
+}
+
+/// A new project named after the repository (`web`, else `web-2` and on).
+async fn new_project_for(organization_id: i64, repository: &Repository) -> laravel::Result<Project> {
+    let name = repository.path.rsplit('/').next().unwrap_or(&repository.path).to_string();
+    super::installations::new_project(organization_id, &name).await?.ok_or_else(|| {
+        laravel::abort_with(
             400,
             format!("Every project name from {name} to {name}-20 is taken: rename one, then add it"),
-        ));
+        )
+    })
+}
+
+/// The project `url` names, when it's on one of the organization's own GitLabs (`forge::instances`).
+async fn on_own_gitlab(organization_id: i64, url: &str) -> laravel::Result<Option<Repository>> {
+    let url = url.trim();
+    let url =
+        [url.find("/-/"), url.find('?'), url.find('#')].into_iter().flatten().min().map_or(url, |end| &url[..end]);
+    let web = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+    let Some(repository) = Repository::parse_gitlab(url).filter(|_| web.is_some_and(|w| !w.contains('@'))) else {
+        return Ok(None);
     };
-    if reachable.is_none() {
-        let (id, pending) = (project.id, repository.url.clone());
-        db::query!("UPDATE projects SET gitlab_pending_url = {pending} WHERE id = {id}").update().await?;
-        return Ok(Ok(Added::Waiting { project, url: repository.url }));
-    }
+    let added = super::instances::for_site(organization_id, repository.site_url()).await?;
+    Ok(added.map(|_| repository))
+}
+
+/// A new project linked to `repository` with `token`, or nothing: a refused link takes its project with it.
+async fn linked_now(
+    organization_id: i64,
+    by: &User,
+    repository: &Repository,
+    token: Option<&str>,
+) -> laravel::Result<Added> {
+    let project = new_project_for(organization_id, repository).await?;
     let id = project.id;
-    match link_repository(project, by, &repository.url, None, false).await {
-        Ok(linked) => Ok(Ok(Added::Linked(linked))),
+    match link_repository(project, by, &repository.url, token, false).await {
+        Ok(linked) => Ok(Added::Linked(linked)),
         Err(e) => {
             // Made a moment ago for this link, with nothing in it: it goes with the refusal
             db::query!("DELETE FROM projects WHERE id = {id}").delete().await?;

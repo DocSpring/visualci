@@ -245,3 +245,32 @@ async fn an_instance_that_doesnt_answer_changes_nothing(_app: Application) -> la
     assert_eq!(Project::find_or_fail(id).await?.forge_installation.as_deref(), Some("token"));
     Ok(())
 }
+
+#[laravel::test(app = forges)]
+async fn add_a_gitlab_project_links_one_on_the_organizations_gitlab_with_its_token(
+    app: Application,
+) -> laravel::Result<()> {
+    let (ada, _) = ada_and_web().await?;
+    let _gitlab = instance(json!(["api"]));
+    let add = |body: serde_json::Value| {
+        app.post("/api/ui/orgs/acme/gitlab-projects").acting_as(&ada).header("sec-fetch-site", "same-origin").json(body)
+    };
+    let asked = add(json!({ "url": format!("{URL}/-/merge_requests/3") })).await;
+    asked.assert_status(400);
+    assert!(asked.text().contains(app::forge::gitlab_add::NEEDS_TOKEN), "{}", asked.text());
+
+    let added = add(json!({ "url": URL, "token": TOKEN })).await;
+    added.assert_ok().assert_json_path("state", "linked");
+    let slug = added.json()["project"].as_str().unwrap().to_string();
+    let project = Project::first_where(Project::slug.eq(slug.as_str())).await?.expect("the new project");
+    assert_eq!(project.forge_installation.as_deref(), Some("token"));
+    assert_eq!(project.repository_url.as_deref(), Some(URL));
+
+    // A refused token takes the new project with it
+    let _sudo = instance(json!(["api", "sudo"]));
+    let before: Option<i64> = db::query!("SELECT count(*) FROM projects").scalar().await?;
+    add(json!({ "url": "https://gitlab.example.com/acme/docs", "token": TOKEN })).await.assert_status(400);
+    let after: Option<i64> = db::query!("SELECT count(*) FROM projects").scalar().await?;
+    assert_eq!(before, after);
+    Ok(())
+}
