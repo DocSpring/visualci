@@ -1,7 +1,7 @@
 // Shapes of the `/api/ui` and `/auth` JSON responses. Kept by hand, next to the server's `controllers/ui.rs`.
 import type { CreditOverride } from '../lib/credits'
-import type { ApprovedElsewhere, Composed } from './hint-types'
-export type { ApprovedElsewhere } from './hint-types'
+import type { ApprovedElsewhere, Composed, MovedLine, Rejected } from './hint-types'
+export type { ApprovedElsewhere, MovedLine } from './hint-types'
 import type { BuildNote, Thread } from './thread-types'
 export type { Anchor, BuildNote, Thread } from './thread-types'
 import type { ProjectSettings } from './project-settings-types'
@@ -411,6 +411,7 @@ export type BuildDetail = BuildSummary & {
   notes: string | null
   /** A pull request build's changes that are the default branch's own unreviewed ones ("3 changes are already on main and unreviewed (build #77)"). */
   inherited?: { build: number; branch: string; count: number; note: string } | null
+  rejected?: Rejected | null
   /** "12 of these changes are already on main (build #3768): rebase to drop them.", or "…, approved there." once they are approved as main's. The rows say which. */
   already_on_main?: string | null
   /** The build whose results and reviews this one shows (review actions go to it), and why: `twin` (the same snapshots
@@ -537,8 +538,6 @@ export type PageRow = {
   /** An ignored page: the ignored change it matched, with the id that removes it. */
   ignored_by?: import('./pageExceptions').IgnoredBy
 }
-
-export type MovedLine = { text: string; from_page: number; to_page: number }
 
 export type SnapshotData = {
   /** False for read-only members and visitors to a public project (the demo). */

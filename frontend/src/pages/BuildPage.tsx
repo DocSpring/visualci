@@ -15,6 +15,7 @@ import type { BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../ap
 import { QueryState } from '../components/QueryState'
 import { BuildSkeleton } from '../components/PageSkeletons'
 import { useExpiredRefetch } from '../components/PresignedImg'
+import { RejectedNotice } from '../components/RejectedNotice'
 import { Ago, BuildResult, Button, CodeBlock, Help, Pill, Spinner, SteadyLabel, type Tone } from '../components/ui'
 import { toastFailed } from '../components/Toast'
 import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
@@ -149,6 +150,7 @@ export function BuildPage() {
           <strong>Build error:</strong> {build.error}
         </p>
       )}
+      {build.rejected && <RejectedNotice rejected={build.rejected} />}
       {build.follows && <FollowsNotice org={org} project={project} build={build} follows={build.follows} />}
       {build.warnings?.length ? (
         <Later show={(m) => <m.BuildWarnings org={org} project={project} warnings={build.warnings} />} />

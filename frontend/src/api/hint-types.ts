@@ -14,3 +14,10 @@ export type ApprovedElsewhere = {
  * approved, with the same pixels before and after, and none of them overlap. "Settled: made of PR #5's and PR #6's
  * approved changes". */
 export type Composed = { prs: number[]; label: string }
+
+/** A rejected build's `rejected`: how to clear it (`short` for the page, `full` for its tooltip), whether every rejected
+ * change was rejected as flaky, and the build a rejection this build only carries came from (sc-10003). */
+export type Rejected = { short: string; full: string; flaky: boolean; from_build: number | null }
+
+/** A line of text that moved between pages. */
+export type MovedLine = { text: string; from_page: number; to_page: number }

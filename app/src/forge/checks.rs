@@ -134,11 +134,20 @@ pub async fn check_for(build: &Build, project: &Project, org: &Organization) -> 
                 build.number, earlier.number
             )
         } else {
+            // A rejected build has been reviewed: its own summary says how to clear the rejection
+            let next = if earlier.review_state == "rejected" {
+                "was rejected, so this check shows its result.".to_string()
+            } else {
+                format!(
+                    "isn't approved, so this check shows its result. Review build #{} (or send this suite's snapshots \
+                     again).",
+                    earlier.number
+                )
+            };
             format!(
                 "No snapshots were sent in build #{} on purpose (its inputs unchanged?), and build #{}, this branch's \
-                 last build of the suite, isn't approved, so this check shows its result. Review build #{} (or send \
-                 this suite's snapshots again).",
-                build.number, earlier.number, earlier.number
+                 last build of the suite, {next}",
+                build.number, earlier.number
             )
         };
         check.summary = format!("{why}\n\n{}", check.summary);
@@ -194,6 +203,13 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
              once it finishes (or after an hour at most), so {}'s newer changes aren't shown as this pull request's.\n\n{summary}",
             base.branch, base.number, base.branch
         );
+    }
+    // Rejected: how to clear it, since builds that skip the suite carry the rejection (sc-10003)
+    if let Some(hint) = crate::domain::rejections::of_build(build).await? {
+        if hint.flaky {
+            title = format!("{} rejected as flaky: re-capture", count(stats.changes(), "change", "changes"));
+        }
+        summary.push_str(&format!("\n\n{}", hint.full()));
     }
     // Who reviewed it: an agent for its person reads as the agent, never as the person's own review
     if let Some(r) = crate::domain::reviews::shown(build.id, 1).await?.into_iter().next() {

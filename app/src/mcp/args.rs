@@ -353,6 +353,8 @@ pub struct ReviewArgs {
     pub note: Option<String>,
     /// Your own name (your session or tab), when several agents share one token: shown as "<agent> for <person>".
     pub agent: Option<String>,
+    /// With `reject`: `flaky`, for a change that differs between runs, not in the code. Re-capture to clear it.
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

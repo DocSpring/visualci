@@ -71,6 +71,11 @@ pixels apart are one version. A page that keeps changing (a changelog that grows
 neither is one a revert brings back: the revert is compared with a newer approved baseline. It's only a hint: nothing
 is ignored or approved because of it.
 
+A reviewer can mark a change flaky too, by rejecting it as flaky (an agent's `review` with `reason: "flaky"`). It's then
+marked flaky, and the check reads "rejected as flaky: re-capture". It's still a rejection: the suite's check fails, in
+later builds that skip the suite too, until a build sends the suite's snapshots again. So re-run the suite's capture
+on the newest commit, and fix the test when the change comes back.
+
 The hint leans towards silence, because calling a real change flaky could get it approved unseen. It catches a flake
 when the commit is built twice, or when a pull request's builds come back to an earlier version against the same
 baseline. It mostly misses one on a default branch where each build's baseline is the pull request it merged: there
