@@ -3,12 +3,18 @@
 //! `/g/<org>/<project>/<path>` (one published screenshot, always its approved default-branch version, or its thumbnail
 //! at `<path>.thumb.webp` in place of the extension). See `domain::gallery` and `domain::gallery_thumbs`.
 //!
-//! Cloudflare caches both for a day (`s-maxage`) and VisualCI purges a URL when an approval changes it
-//! (`jobs::purge_gallery`), so the origin sees only misses. Each image the origin serves costs its organization one
-//! credit, added to the project's row for the day and recorded even when it's out of credits: a customer's page must
-//! keep working. Nothing else is served: no other variants, a URL with a query string is redirected to the same URL
-//! without it (a cache-buster or a tracking parameter works, and computes and costs nothing), and a per-address rate
-//! limit, so the URLs can't be used to bill a customer for junk or as free image hosting. Every answer may be read from any origin.
+//! The manifest gives each image's URL with its version, `?v=<the first 12 hex digits of the file's SHA-256>`
+//! (`gallery::versioned`): a new picture gets a new URL. A URL whose version is the file served now is cached for a
+//! year (`immutable`); one naming an older version is redirected to the current one, never served the old file (a
+//! baseline can be replaced to take something out of it). Without a version, and for the manifests, caches keep a copy
+//! for a minute, so the URL that always serves the latest picture never shows an old one for long; VisualCI also
+//! purges a URL when an approval changes it (`jobs::purge_gallery`). Cloudflare's cache key keeps the query string.
+//!
+//! Each image the origin serves costs its organization one credit, added to the project's row for the day and recorded
+//! even when it's out of credits: a customer's page must keep working. Nothing else is served: no other variants, a URL
+//! with any other query string is redirected to the same URL without it (a tracking parameter works, and computes and
+//! costs nothing), and a per-address rate limit, so the URLs can't be used to bill a customer for junk or as free image
+//! hosting. Every answer may be read from any origin.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -22,12 +28,10 @@ use laravel::prelude::*;
 use crate::domain::gallery;
 use crate::storage::BlobStore;
 
-/// Cloudflare keeps a copy for a day; browsers check again after five minutes, since a purge doesn't reach them.
-const CACHE: &str = "public, max-age=300, s-maxage=86400";
-/// A version's images never change: cached for a year.
+/// A manifest, an image without its version, and the redirects: browsers and Cloudflare check again after a minute.
+const CACHE: &str = "public, max-age=60, s-maxage=60";
+/// An image at the version it is (`?v=`), and a gallery version's images: they never change, so cached for a year.
 const FOREVER: &str = "public, max-age=31536000, immutable";
-/// A version's manifest while a thumbnail is still being made: a minute.
-const BRIEFLY: &str = "public, max-age=60, s-maxage=60";
 /// Requests per address per minute, per web process.
 const PER_MINUTE: u32 = 120;
 
@@ -73,7 +77,13 @@ fn server(e: &laravel::Error) -> Response {
     status(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
 }
 
-fn guard(request: &Request) -> Option<Response> {
+/// The version a URL names (`?v=…`), when its query is that and nothing else.
+fn version_param(request: &Request) -> Option<&str> {
+    request.uri().query()?.strip_prefix("v=").filter(|v| !v.contains('&'))
+}
+
+/// `versions`: whether the URL may name a version (an image's may; a manifest's has none).
+fn guard(request: &Request, versions: bool) -> Option<Response> {
     // The caller: the request's address resolved through the trusted proxies (`VISUALCI_TRUSTED_PROXIES`). Behind Cloudflare's
     // tunnel and Envoy, that's the client Cloudflare names (no hop comes from Cloudflare's own ranges), and a client
     // can't choose it by sending headers of its own.
@@ -82,9 +92,9 @@ fn guard(request: &Request) -> Option<Response> {
         r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
         return Some(r);
     }
-    // `?v=2`, `?utm_source=…`: the same URL without its query, cached like a gallery answer, so each query string
-    // costs the origin one redirect a day and never a computation or a credit
-    if request.uri().query().is_some() {
+    // `?utm_source=…`: the same URL without its query, cached like a gallery answer, so each query string costs the
+    // origin one redirect a minute and never a computation or a credit. An image's `?v=` alone is its version.
+    if request.uri().query().is_some() && !(versions && version_param(request).is_some()) {
         let mut r = StatusCode::MOVED_PERMANENTLY.into_response();
         let h = r.headers_mut();
         h.insert(header::LOCATION, HeaderValue::from_str(request.uri().path()).ok()?);
@@ -112,7 +122,7 @@ async fn moved(org: &str, project: &str, to: impl Fn(&str, &str) -> String) -> l
 
 /// `/g/<org>/<project>.json` and `/g/<org>/<project>@<key>.json`: the manifest's URLs before 0.7.3, still served.
 pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Request) -> Response {
-    if let Some(r) = guard(&request) {
+    if let Some(r) = guard(&request, false) {
         return r;
     }
     let Some(slug) = file.strip_suffix(".json") else { return status(StatusCode::NOT_FOUND, "not found") };
@@ -189,34 +199,44 @@ async fn version_manifest(org: &str, slug: &str, key: &str) -> laravel::Result<R
     let all = versions::list(project.id).await?;
     let body = versions::manifest(&crate::http::api::builds::app_url(), org, slug, &version, &frozen, &all);
     let mut r = axum::Json(body).into_response();
-    // The versions list it carries changes when a newer version is recorded; the screenshots never do. A day at
-    // Cloudflare, and the browser keeps it for five minutes, like the main manifest, once its thumbnails are in.
-    let cache = if frozen.complete { CACHE } else { BRIEFLY };
-    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    // The versions list it carries changes when a newer version is recorded, and a thumbnail fills in once it's made
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
     Ok(public(r))
 }
 
 /// `/g/<org>/<project>/<path>`: one published screenshot.
 pub async fn image(Params((org, slug, path)): Params<(String, String, String)>, request: Request) -> Response {
-    if let Some(r) = guard(&request) {
+    // The manifest, in the project's folder. Never a screenshot's path: those are images.
+    let manifest = if slug.contains('@') { None } else { manifest_file(&path) };
+    if let Some(r) = guard(&request, manifest.is_none()) {
         return r;
     }
-    // The manifest, in the project's folder. Never a screenshot's path: those are images.
-    if !slug.contains('@')
-        && let Some(key) = manifest_file(&path)
-    {
+    if let Some(key) = manifest {
         return match key {
             Some(key) => answer(version_manifest(&org, &slug, key).await),
             None => latest_manifest(&org, &slug, gallery::manifest_url).await,
         };
     }
-    match serve(&org, &slug, &path, request.header(header::IF_NONE_MATCH)).await {
+    let asked = Asked {
+        path: request.uri().path(),
+        version: version_param(&request),
+        if_none_match: request.header(header::IF_NONE_MATCH),
+    };
+    match serve(&org, &slug, &path, asked).await {
         Ok(r) => r,
         Err(e) => server(&e),
     }
 }
 
-async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -> laravel::Result<Response> {
+/// What an image request asked for: its path (for a redirect to its current version), the version it named, and the
+/// ETag it already has.
+struct Asked<'a> {
+    path: &'a str,
+    version: Option<&'a str>,
+    if_none_match: Option<&'a str>,
+}
+
+async fn serve(org: &str, slug: &str, path: &str, asked: Asked<'_>) -> laravel::Result<Response> {
     let (slug, key) = match slug.split_once('@') {
         Some((slug, key)) => (slug, Some(key)),
         None => (slug, None),
@@ -242,7 +262,7 @@ async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -
         } else {
             return Ok(status(StatusCode::NOT_FOUND, "not found"));
         };
-        return send(&project, &sha256, if_none_match, FOREVER).await;
+        return send(&project, &sha256, &asked, FOREVER).await;
     }
     let published = gallery::published(&project).await?;
     let sha256 = if let Some(item) = published.find(path) {
@@ -261,18 +281,32 @@ async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -
     } else {
         return Ok(status(StatusCode::NOT_FOUND, "not found"));
     };
-    send(&project, &sha256, if_none_match, CACHE).await
+    send(&project, &sha256, &asked, CACHE).await
 }
 
-/// Serve one blob of a project's gallery: its bytes as the image they are, an ETag, and a credit.
+/// Serve one blob of a project's gallery: its bytes as the image they are, an ETag, and a credit. Asked for at its
+/// own version, cached for good (`cache` is for the URL without one); asked for at another, a redirect to its own.
 async fn send(
     project: &crate::models::Project,
     sha256: &str,
-    if_none_match: Option<&str>,
+    asked: &Asked<'_>,
     cache: &'static str,
 ) -> laravel::Result<Response> {
+    let current = gallery::version_of(sha256);
+    let cache = match asked.version {
+        None => cache,
+        Some(v) if v == current => FOREVER,
+        Some(_) => {
+            let mut r = StatusCode::FOUND.into_response();
+            let h = r.headers_mut();
+            let to = format!("{}?v={current}", asked.path);
+            h.insert(header::LOCATION, HeaderValue::from_str(&to).map_err(|e| laravel::Error::msg(e.to_string()))?);
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
+            return Ok(public(r));
+        }
+    };
     let etag = format!("\"{sha256}\"");
-    if if_none_match == Some(etag.as_str()) {
+    if asked.if_none_match == Some(etag.as_str()) {
         let mut r = StatusCode::NOT_MODIFIED.into_response();
         r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
         return Ok(public(r));

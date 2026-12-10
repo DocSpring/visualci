@@ -1,0 +1,1 @@
+Gallery manifests give each image a URL that names its version (`?v=`), cached for good, so an approved screenshot shows on your site as soon as the page reads the new manifest. An image URL without `?v=`, and the manifest, now refresh within a minute instead of up to a day.

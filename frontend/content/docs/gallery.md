@@ -66,6 +66,7 @@ Always the approved version on the default branch: what the next build there wou
 - **One image per screenshot:** `https://app.visualci.com/g/<org>/<project>/<name>.png`, for example `/g/acme/web/screenshots/home/1440-light.png`. It serves the image exactly as your test saved it, in its own format (`.png`, `.jpg` or `.webp`). A name that exists on more than one platform gets `@<platform>` before the extension.
 - **A thumbnail of each screenshot:** `https://app.visualci.com/g/<org>/<project>/<name>.thumb.webp`, a WebP for cards and previews: 640 px wide with the screenshot's aspect ratio, or at the screenshot's own size when it's 640 px wide or narrower (a phone's full-page shot, about a third of the PNG's bytes). A screenshot wider than 640 px and more than four times as wide as it's tall, or as tall as it's wide, is cropped from its top-left corner to 4:1 first, so the thumbnail shows its start. One cropped sideways (a long score) is 400 px tall, or the crop's height when that's less, rather than 640 px wide, so a card it fills stays sharp. The manifest gives each thumbnail's own size. A narrow screenshot that isn't a PNG, is under 16 KB, or that a WebP saves little on, has none (the original is small enough), and neither do `-2x` copies (use the 1x screenshot's). It follows approvals like the screenshot's own URL, a few seconds behind, and goes when the screenshot leaves the gallery.
 - **The manifest:** `https://app.visualci.com/g/<org>/<project>/gallery.json` lists the groups in order, and each screenshot's name, platform, URL, size in pixels and bytes, hash, and thumbnail when it has one. Its earlier URL, `/g/<org>/<project>.json`, still works, but ad blockers block it when the project is named like an analytics script (`umami`, `plausible` or `matomo`), so use `gallery.json`:
+- **Caching:** use each image's URL as the manifest gives it. It ends in `?v=` and the start of the image's hash, so a new picture gets a new URL and browsers and CDNs keep each one for good: an approved change shows as soon as your page has the new manifest. An old `?v=` redirects to the current picture. Without `?v=`, the URL always serves the latest picture, and caches keep it, and the manifest, for a minute.
 
 ```json
 {
@@ -78,17 +79,17 @@ Always the approved version on the default branch: what the next build there wou
         {
           "name": "screenshots/home/1440-light",
           "platform": "",
-          "url": "https://app.visualci.com/g/acme/web/screenshots/home/1440-light.png",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/home/1440-light.png?v=9f2c41d07a5e",
           "width": 1440,
           "height": 900,
           "bytes": 182344,
-          "sha256": "9f2c…",
+          "sha256": "9f2c41d07a5e…",
           "since": "2026-12-01T09:12:44+00:00",
           "color": "#1e1f22",
           "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
           "snapshot": "https://app.visualci.com/acme/web/builds/42/snapshots/0193…",
           "thumb": {
-            "url": "https://app.visualci.com/g/acme/web/screenshots/home/1440-light.thumb.webp",
+            "url": "https://app.visualci.com/g/acme/web/screenshots/home/1440-light.thumb.webp?v=4b81c6e2d930",
             "width": 640,
             "height": 400,
             "bytes": 23110

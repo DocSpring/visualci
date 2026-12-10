@@ -169,6 +169,11 @@ fn etag(rgb: [u8; 3]) -> String {
     format!("\"{}\"", visualci_core::sha256_hex(&png(rgb)))
 }
 
+/// The version a gallery URL names for an image: the first 12 hex digits of its SHA-256.
+fn version(rgb: [u8; 3]) -> String {
+    visualci_core::sha256_hex(&png(rgb))[..12].to_string()
+}
+
 #[laravel::test]
 async fn only_approved_default_branch_screenshots_in_a_group_are_served(app: Application) -> laravel::Result<()> {
     // On the heap: this test's future is larger than a test thread's stack.
@@ -183,7 +188,7 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     // The manifest: the group with its two screenshots, nothing outside the globs, cacheable and readable anywhere.
     let m = app.get(format!("{base}.json")).await;
     m.assert_ok();
-    assert_eq!(header(&m, "cache-control"), "public, max-age=300, s-maxage=86400");
+    assert_eq!(header(&m, "cache-control"), "public, max-age=60, s-maxage=60");
     assert_eq!(header(&m, "access-control-allow-origin"), "*");
     assert_eq!(header(&m, "cross-origin-resource-policy"), "cross-origin");
     let manifest: Value = m.json().clone();
@@ -197,6 +202,9 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     assert_eq!(manifest["project"], format!("{}/web", w.org.slug));
     assert_eq!(urls.len(), 2, "{manifest}");
     assert!(urls.iter().all(|u| u.contains("/web/web/")), "{urls:?}");
+    // Each URL names its picture's version: the first 12 hex digits of its SHA-256
+    let red = version(RED);
+    assert!(urls.iter().any(|u| u.ends_with(&format!("/web/web/home.png?v={red}"))), "{urls:?}");
     assert!(manifest["groups"][0]["items"][0]["since"].as_str().unwrap().ends_with("+00:00"), "{manifest}");
     // What shows until each loads (sc-10575): its average colour and a ThumbHash, from the decode processing made.
     for (i, color) in manifest["groups"][0]["items"].as_array().unwrap().iter().zip(["#00ff00", "#ff0000"]) {
@@ -208,16 +216,18 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     let folder = app.get(format!("{base}/gallery.json")).await;
     folder.assert_ok();
     assert_eq!(folder.text(), m.text(), "the same manifest at both URLs");
-    assert_eq!(header(&folder, "cache-control"), "public, max-age=300, s-maxage=86400");
+    assert_eq!(header(&folder, "cache-control"), "public, max-age=60, s-maxage=60");
     assert_eq!(header(&folder, "access-control-allow-origin"), "*");
     for path in ["gallery.jsonx", "gallery@.json", "Gallery.json", "web/gallery.json"] {
         app.get(format!("{base}/{path}")).await.assert_status(404);
     }
     app.get(format!("/g/{}/nope/gallery.json", w.org.slug)).await.assert_status(404);
 
-    // An image: its bytes, a credit, and an ETag that answers a revalidation for free.
+    // An image: its bytes, a credit, and an ETag that answers a revalidation for free. Without its version, cached for a
+    // minute: the URL that always serves the latest picture.
     let home = app.get(format!("{base}/web/home.png")).await;
     home.assert_ok();
+    assert_eq!(header(&home, "cache-control"), "public, max-age=60, s-maxage=60");
     assert_eq!(header(&home, "etag"), etag(RED));
     assert_eq!(header(&home, "content-length"), png(RED).len().to_string());
     assert_eq!(header(&home, "content-type"), "image/png");
@@ -229,16 +239,18 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     for path in ["private/x.png", "web/missing.png", "web/home.jpg"] {
         app.get(format!("{base}/{path}")).await.assert_status(404);
     }
-    // With a query (a cache-buster, a tracking parameter): a cached redirect to the URL without it, and free.
+    // With any other query (a tracking parameter, a version on a manifest): a cached redirect to the URL without it,
+    // and free.
     for url in [
-        format!("{base}/web/home.png?v=2"),
+        format!("{base}/web/home.png?v={red}&utm_source=x"),
         format!("{base}/web/home.thumb.webp?utm_source=x&a=b"),
         format!("{base}/gallery.json?x"),
+        format!("{base}/gallery.json?v={red}"),
     ] {
         let moved = app.get(&url).await;
         moved.assert_status(301);
         assert_eq!(header(&moved, "location"), url.split('?').next().unwrap(), "{url}");
-        assert_eq!(header(&moved, "cache-control"), "public, max-age=300, s-maxage=86400");
+        assert_eq!(header(&moved, "cache-control"), "public, max-age=60, s-maxage=60");
     }
     assert_eq!(header(&app.get(format!("{base}/private/x.png")).await, "cache-control"), "no-store", "never cached");
     app.get(format!("/g/{}/nope.json", w.org.slug)).await.assert_status(404);
@@ -249,23 +261,54 @@ async fn only_approved_served(app: Application) -> laravel::Result<()> {
     app.get(format!("{base}/web/home.png")).await.assert_ok();
     assert_eq!(w.gallery_credits().await, (1, 3), "one row for the day");
 
+    // At its own version: cached for good, and a credit like any image served.
+    let pinned = app.get(format!("{base}/web/home.png?v={red}")).await;
+    pinned.assert_ok();
+    assert_eq!(header(&pinned, "etag"), etag(RED));
+    assert_eq!(header(&pinned, "cache-control"), "public, max-age=31536000, immutable");
+    assert_eq!(w.gallery_credits().await, (1, 4));
+
     // A pending change keeps the approved image; approving it publishes the new one.
     let b = w.build(&app, "B", "main", &["A"], &[("web/home", BLUE), ("web/about", GREEN), ("private/x", BLUE)]).await;
     assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag(RED));
     let b = w.review(b, "approve").await;
     assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag(BLUE));
-    // The approval purges exactly the published URLs of its screenshots, and the manifest.
+    // The approval gives the manifest a new version for it, and not for the unchanged one
+    let after: Value = app.get(format!("{base}/gallery.json")).await.json().clone();
+    let blue = version(BLUE);
+    let item = |m: &Value, name: &str| {
+        m["groups"][0]["items"].as_array().unwrap().iter().find(|i| i["name"] == name).unwrap()["url"].clone()
+    };
+    assert!(item(&after, "web/home").as_str().unwrap().ends_with(&format!("home.png?v={blue}")), "{after}");
+    assert_eq!(item(&after, "web/about"), item(&manifest, "web/about"), "the unchanged picture keeps its URL");
+    // The old version's URL never serves the old picture: a short-cached redirect to the current one, and free
+    let old = app.get(format!("{base}/web/home.png?v={red}")).await;
+    old.assert_status(302);
+    assert_eq!(header(&old, "location"), format!("{base}/web/home.png?v={blue}"));
+    assert_eq!(header(&old, "cache-control"), "public, max-age=60, s-maxage=60");
+    for junk in ["0", "", "zz"] {
+        app.get(format!("{base}/web/home.png?v={junk}")).await.assert_status(302);
+    }
+    let credits = w.gallery_credits().await;
+    app.get(format!("{base}/web/home.png?v={blue}"))
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "public, max-age=31536000, immutable");
+    assert_eq!(w.gallery_credits().await.1, credits.1 + 1);
+    // The approval purges every URL the gallery publishes, the manifests and each picture's (with its thumbnail's,
+    // made or not), not only the changed one: a picture approved on another branch reaches this one unchanged
     let mut stale = gallery::stale_urls("https://app.visualci.com", &b).await?;
     stale.sort();
     let at = format!("https://app.visualci.com/g/{}/web", w.org.slug);
-    // Both manifest URLs go, and a thumbnail's URL too, made or not: one made for the old image may be cached.
     let want = vec![
         format!("{at}.json"),
         format!("{at}/gallery.json"),
+        format!("{at}/web/about.png"),
+        format!("{at}/web/about.thumb.webp"),
         format!("{at}/web/home.png"),
         format!("{at}/web/home.thumb.webp"),
     ];
-    assert_eq!(stale, want, "not the unchanged about.png");
+    assert_eq!(stale, want);
 
     // A rejected change keeps it too, and so does a change on another branch.
     let c = w
@@ -412,16 +455,20 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     assert_eq!((phone["thumb"]["width"].as_i64(), phone["thumb"]["height"].as_i64()), (Some(390), Some(1500)));
     assert!(phone["thumb"]["bytes"].as_i64().unwrap() * 4 <= phone["bytes"].as_i64().unwrap() * 3, "{phone}");
     let thumb = &wide["thumb"];
-    assert_eq!(thumb["url"], format!("{}{base}/web/wide.thumb.webp", app::http::api::builds::app_url()), "{thumb}");
+    let thumb_url = thumb["url"].as_str().unwrap();
+    let (thumb_path, thumb_version) = thumb_url.split_once("?v=").expect("a version");
+    assert_eq!(thumb_path, format!("{}{base}/web/wide.thumb.webp", app::http::api::builds::app_url()), "{thumb}");
     assert_eq!((thumb["width"].as_i64(), thumb["height"].as_i64()), (Some(640), Some(444)));
 
     // Served as WebP, with its own ETag, for a credit like any image.
     let r = app.get(format!("{base}/web/wide.thumb.webp")).await;
     r.assert_ok();
     assert_eq!(header(&r, "content-type"), "image/webp");
-    assert_eq!(header(&r, "cache-control"), "public, max-age=300, s-maxage=86400");
+    assert_eq!(header(&r, "cache-control"), "public, max-age=60, s-maxage=60");
     assert_eq!(header(&r, "content-length"), thumb["bytes"].to_string());
     let first = header(&r, "etag");
+    // Its version is the thumbnail file's own
+    assert_eq!(first.trim_matches('"')[..12], *thumb_version, "{thumb}");
     assert_eq!(w.gallery_credits().await, (1, 1));
     let stored = app::storage::BlobStore::current().await?.get(first.trim_matches('"')).await?;
     assert_eq!(image::guess_format(&stored).unwrap(), image::ImageFormat::WebP);
@@ -717,7 +764,7 @@ async fn versions(app: Application) -> laravel::Result<()> {
     assert_eq!(manifest["project"], format!("{}/web", w.org.slug));
     assert_eq!(manifest["version"]["label"], "v1.0.0");
     let home = manifest["groups"][0]["items"].as_array().unwrap().iter().find(|i| i["name"] == "web/home").unwrap();
-    assert_eq!(home["url"], format!("{at}@v1-0-0/web/home.png"));
+    assert_eq!(home["url"], format!("{at}@v1-0-0/web/home.png?v={}", &etag_of(&wide(RED)).trim_matches('"')[..12]));
     assert_eq!(home["color"], "#ff0000", "the frozen picture's, not today's: {home}");
     let old = app.get(format!("{base}@v1-0-0/web/home.png")).await;
     old.assert_ok();
