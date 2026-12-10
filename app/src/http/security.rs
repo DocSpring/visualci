@@ -2,7 +2,8 @@
 //! and a Content-Security-Policy that lets the app's pages run only VisualCI's own scripts (and Plausible's and
 //! Cloudflare's analytics), so script injected into a page or served from the app's origin by mistake doesn't run. A
 //! route that sets its own headers (the gallery's sandbox) keeps them, and the gallery's images may be embedded
-//! anywhere (`/g/`: CORS and CORP cross-origin).
+//! anywhere (`/g/`: CORS and CORP cross-origin). The app's HTML pages say `X-Robots-Tag: noindex`: search engines
+//! index the site, never the app.
 //!
 //! The app's `index.html` has inline scripts (the theme, before the page draws; Plausible's queue in production).
 //! Their SHA-256 hashes are read at boot from the built page the server serves, `public/index.html` under the
@@ -153,6 +154,10 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     } else if html {
         h.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-cache"));
+        // The app's pages stay out of search: they're the same page shell until its script runs, so Google files
+        // every build and snapshot page as a duplicate (and a gone one as a soft 404). The site (visualci.com) is
+        // served elsewhere, and JSON, images and the gallery's files are left alone
+        h.entry("x-robots-tag").or_insert(HeaderValue::from_static("noindex"));
     } else if assets {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
     }
