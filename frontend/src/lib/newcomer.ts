@@ -21,3 +21,13 @@ export function isSetUp(): boolean {
     return false
   }
 }
+
+/**
+ * Whether a newcomer's first screen offers "Already use VisualCI with another sign-in?": a new account made by one
+ * forge sign-in, with one organization and no project in it. Someone who uses GitHub at work and GitLab at home, with
+ * different emails, gets a second, empty account; the hint says how to link instead. It reads only this account, so
+ * it says nothing about whether another one exists. Gone once there's a project or a second sign-in.
+ */
+export function offersLinkHint(identities: number, organizations: number, projects: number): boolean {
+  return identities === 1 && organizations === 1 && projects === 0
+}

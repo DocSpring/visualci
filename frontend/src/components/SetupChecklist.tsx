@@ -16,6 +16,7 @@ import buildkite from '../../content/docs/ci/buildkite.md?raw'
 
 const TITLES: Record<SetupStepKey, string> = {
   install_github_app: 'Install the GitHub App',
+  add_gitlab_project: 'Add a GitLab project',
   connect_agent: 'Connect your coding agent',
   add_to_ci: 'Add VisualCI to CI',
   review_changes: 'Review your first changes',
@@ -124,6 +125,18 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
         </p>
       )}
     </>
+  )
+}
+
+/** The first step for someone signed in only with GitLab: the Add repositories page is GitLab's for them. */
+function AddGitlabProject({ org }: { org: string }) {
+  return (
+    <div className="setup-row">
+      <Link to="/$org/repositories" params={{ org }} className="btn btn-sm btn-primary">
+        Add a GitLab project
+      </Link>
+      <Help>Paste a project's address. It becomes a VisualCI project with merge request checks.</Help>
+    </div>
   )
 }
 
@@ -405,6 +418,7 @@ export function SetupChecklist({
   const just = installation ? setup.github.find((g) => g.installation_id === installation)?.result : undefined
   const body: Record<SetupStepKey, ReactNode> = {
     install_github_app: <InstallGithubApp org={org} data={data} onCreateProject={onCreateProject} />,
+    add_gitlab_project: <AddGitlabProject org={org} />,
     connect_agent: (
       <ConnectAgent
         onSkip={() => {

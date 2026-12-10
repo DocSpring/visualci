@@ -1,7 +1,8 @@
 //! The screenshots' GitLab newcomer (sc-11968): Mary, signed in only with GitLab, admin of Orbit, an organization of
 //! her own, so no other shot changes. Her Add repositories page is the GitLab one (`app/repositories/gitlab`). Orbit's
 //! `rover` waits for VisualCI's bot to be invited (`app/project/gitlab-waiting`), and `lander` is linked through the bot,
-//! its webhook's setup on its settings with a fixed secret (`app/project/settings/gitlab-webhook`).
+//! its webhook's setup on its settings with a fixed secret (`app/project/settings/gitlab-webhook`). Dorothy is a GitLab
+//! newcomer with an empty organization.
 
 use laravel::db;
 use laravel::model::create;
@@ -39,5 +40,24 @@ pub(super) async fn seed() -> laravel::Result<()> {
     )
     .update()
     .await?;
+    dorothy().await
+}
+
+/// Dorothy, new and signed in only with GitLab: her own organization and no project, so its first screen offers a
+/// GitLab project first (`app/org/gitlab-newcomer`) and the line for someone who already uses VisualCI with another
+/// sign-in (`app/org/gitlab-newcomer/link-hint`).
+async fn dorothy() -> laravel::Result<()> {
+    let dorothy =
+        create!(User { pid: laravel::str::uuid7(), name: "Dorothy Vaughan", email: "dorothy@example.com", staff: false })
+            .await?;
+    let id = dorothy.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({id}, 'gitlab', '', '2002', 'dorothy', now(), now())"
+    )
+    .insert()
+    .await?;
+    db::query!("UPDATE users SET signup_notified_at = now() WHERE id = {id}").update().await?;
+    seed_org("dorothy", "Dorothy Vaughan", id).await?;
     Ok(())
 }

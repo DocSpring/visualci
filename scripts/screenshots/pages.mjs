@@ -10,6 +10,8 @@ export const MEMBER_EMAIL = 'grace@example.com'
 const NEWCOMER_EMAIL = 'katherine@example.com'
 // The screenshots' GitLab newcomer, signed in only with GitLab (demo/gitlab.rs)
 const GITLAB_EMAIL = 'mary@example.com'
+/** Dorothy, new and signed in only with GitLab: her own organization, no project yet (demo/gitlab.rs). */
+const GITLAB_NEWCOMER_EMAIL = 'dorothy@example.com'
 
 /** The changelog's screenshot shows only the days up to this one, so a pull request's new entry doesn't change it (each
  * one changed all four shots, and again after every rebase). CI refuses a new entry dated before yesterday, so no pull
@@ -171,6 +173,10 @@ export function pages() {
     // A newcomer's organization: the GitHub App installed, no project yet, so "How did you hear about VisualCI?" shows
     // below Projects (its one state: until the organization's first project)
     ['app/org/newcomer', '/katherine', NEWCOMER_EMAIL, ALL],
+    // A GitLab newcomer's: a GitLab project first, never the GitHub App, and the line for someone who already uses
+    // VisualCI with another sign-in, closed and open
+    ['app/org/gitlab-newcomer', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL],
+    ['app/org/gitlab-newcomer/link-hint', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL, { hint: 'Already use VisualCI with another sign-in?' }],
     // The organization's settings, for its admin and (read-only) for a member whose access follows GitHub
     ['app/org/settings', '/acme/settings', true, ALL],
     // A field's hint, open: the slug's
