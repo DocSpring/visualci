@@ -128,9 +128,15 @@ pub async fn find_or_compute(
     // The request's slot goes with the work (an MCP call, a compare): one stopped or dropped stays counted until the
     // diff ends.
     let held = crate::held_slot::for_blocking();
+    // A panic or a failure inside names the images and the build (VISUALCI-PROD-SERVER-M)
+    let hub = sentry::Hub::current();
+    let mut tags = vec![("diff.base_image", base_image.to_owned()), ("diff.head_image", head_image.to_owned())];
+    tags.extend(made_by.map(|build| ("diff.build_id", build.to_string())));
     let (outcome, overlay_png) = laravel::task::spawn_blocking(move || {
         let _held = held;
-        visualci_core::diff::diff_files(&base_bytes, &head_bytes, options, &mask).map_err(|e| e.to_string())
+        crate::reporting::tagged(&hub, &tags, || {
+            visualci_core::diff::diff_files(&base_bytes, &head_bytes, options, &mask).map_err(|e| e.to_string())
+        })
     })
     .await
     .map_err(|e| laravel::Error::msg(e.to_string()))?

@@ -275,3 +275,20 @@ where
         }),
     )
 }
+
+/// Run `work` (a blocking task's, on its own thread) on a hub of its own, forked from `parent` (the caller's, taken
+/// before it moved threads), with `tags` on its scope: a panic in it, or an error it logs, names what it was working
+/// on. VISUALCI-PROD-SERVER-M was a diff that panicked six times without saying which build or images; a panic
+/// reaches Sentry through its panic hook, which no span's fields reach. The tags stay on this hub, never on another
+/// thread's events.
+pub fn tagged<T>(parent: &std::sync::Arc<sentry::Hub>, tags: &[(&str, String)], work: impl FnOnce() -> T) -> T {
+    let hub = std::sync::Arc::new(sentry::Hub::new_from_top(parent));
+    sentry::Hub::run(hub, || {
+        sentry::configure_scope(|scope| {
+            for (key, value) in tags {
+                scope.set_tag(key, value);
+            }
+        });
+        work()
+    })
+}
