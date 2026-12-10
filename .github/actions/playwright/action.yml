@@ -42,14 +42,19 @@ runs:
         echo "$(find "$dir" -name '*.deb' | wc -l) cached .deb files"
         # apt-get update reads every source the runner image lists and fails when any one of them does: packages.microsoft.com
         # answered 403 "no longer signed" on 10 Dec 2026 and took #758's queue run with it. Playwright installs only from
-        # Ubuntu's own archive, so every other source (Microsoft's, the GitHub CLI's, any PPA) is left out. These jobs run on
-        # GitHub's hosted runners, a fresh machine each time, and use apt for nothing else, so the sources aren't put back.
+        # Ubuntu's own archive, so every source naming a host outside ubuntu.com (Microsoft's, the GitHub CLI's, any PPA) is
+        # left out. The runner's ubuntu.sources names no host (`mirror+file:/etc/apt/apt-mirrors.txt`, a list of Ubuntu
+        # mirrors), so it stays. These jobs run on GitHub's hosted runners, a fresh machine each time, and use apt for nothing
+        # else, so the sources aren't put back.
         for f in /etc/apt/sources.list.d/*; do
           [ -f "$f" ] || continue
-          sudo grep -qE '(archive|security|ports)\.ubuntu\.com' "$f" && continue
-          echo "apt: leaving out $f (not Ubuntu's archive)"
+          sudo grep -oE 'https?://[^/[:space:]]+' "$f" | grep -qvE '(^|[/.])ubuntu\.com$' || continue
+          echo "apt: leaving out $f (a source outside Ubuntu's archive)"
           sudo rm -f "${f:?}"
         done
+        # Ubuntu's archive must still be there, or Playwright can't find a single package.
+        grep -rqsE '^[^#]*(ubuntu\.com|apt-mirrors)' /etc/apt/sources.list /etc/apt/sources.list.d/ ||
+          { echo "::error::no apt source for Ubuntu's archive is left in /etc/apt"; exit 1; }
     - shell: bash
       working-directory: scripts/screenshots
       env:
