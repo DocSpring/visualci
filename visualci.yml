@@ -119,6 +119,9 @@ gallery:
     "screenshots/app/project/settings-removed/*":
       title: "Ignored change removed"
       description: "Undo, right after removing it."
+    "screenshots/app/project/settings/badges/*":
+      title: "README badges"
+      description: "A public project's badges, ready to paste."
     "screenshots/app/project/settings/gitlab/*":
       title: "Link to GitLab"
       description: "A gitlab.com repository."

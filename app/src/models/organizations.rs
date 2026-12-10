@@ -52,6 +52,7 @@ pub const RESERVED_SLUGS: &[&str] = &[
     "api",
     "assets",
     "auth",
+    "badge",
     "billing",
     "blog",
     "changelog",

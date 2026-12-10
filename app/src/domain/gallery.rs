@@ -562,14 +562,21 @@ pub async fn public_list(app_url: &str, org: &str, project: &Project) -> laravel
 /// # Errors
 /// On a database error.
 pub async fn project_by_slugs(org: &str, project: &str) -> laravel::Result<Option<(Organization, Project)>> {
+    Ok(project_at(org, project).await?.filter(|(_, p)| p.gallery_enabled))
+}
+
+/// The live project at these slugs, with its organization, whatever it publishes.
+///
+/// # Errors
+/// On a database error.
+pub async fn project_at(org: &str, project: &str) -> laravel::Result<Option<(Organization, Project)>> {
     let Some(organization) = Organization::query().filter(Organization::slug.eq(org)).first().await? else {
         return Ok(None);
     };
     let found = Project::live()
         .filter(Project::organization_id.eq(organization.id) & Project::slug.eq(project))
         .first()
-        .await?
-        .filter(|p| p.gallery_enabled);
+        .await?;
     Ok(found.map(|p| (organization, p)))
 }
 

@@ -19,7 +19,7 @@ const SHELL = '/__vci/shell'
 const SEGMENTS = '/__vci/segments'
 // First segments that are always the server's (sign-in and its callbacks, OAuth, the API, galleries): never learned
 // (app/tests/app_shell.rs fails when a server route's segment is missing here)
-const SERVER = ['.well-known', '_workflow', 'api', 'assets', 'auth', 'g', 'github', 'internal', 'login', 'logout', 'mcp',
+const SERVER = ['.well-known', '_workflow', 'api', 'assets', 'auth', 'badge', 'g', 'github', 'internal', 'login', 'logout', 'mcp',
   'metrics', 'oauth', 'renders', 'status', 'up', 'v1', 'webhooks']
 
 self.addEventListener('install', () => self.skipWaiting())

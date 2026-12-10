@@ -40,8 +40,8 @@ pub fn routes(route: &mut Router) {
     route.get("/g/{org}/{project}/{*path}", image);
 }
 
-/// Whether this address may make another request now.
-fn allowed(address: &str) -> bool {
+/// Whether this address may make another request now (a gallery or badge request).
+pub(crate) fn allowed(address: &str) -> bool {
     static WINDOWS: OnceLock<Mutex<HashMap<String, (Instant, u32)>>> = OnceLock::new();
     let mut windows = WINDOWS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();

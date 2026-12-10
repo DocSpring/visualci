@@ -128,6 +128,8 @@ include_dir = "0.7"
 rmcp = { version = "3.12", features = ["server", "transport-streamable-http-server", "macros"] }
 tower = { version = "0.5", features = ["util"] }
 url = "2"
+# README badges in shields.io's styles and text widths (domain::badges); our own logo, so no Simple Icons
+shields = { version = "1.8", default-features = false }
 regex = "1"
 # Typed settings from VISUALCI_ variables, with their docs (config.rs)
 envschema = { path = "../crates/envschema" }

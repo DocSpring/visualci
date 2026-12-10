@@ -1,4 +1,4 @@
-//! Purges Cloudflare's copies of public gallery URLs (`domain::gallery`): after a CI build changes (processed, approved,
+//! Purges Cloudflare's copies of public gallery URLs (`domain::gallery`) and README badges (`domain::badges`): after a CI build changes (processed, approved,
 //! rejected: the `BuildChanged` listener queues it), each published screenshot it changed and the project's manifest,
 //! and every URL the project published at its last purge that it doesn't publish now (a screenshot removed, a group
 //! dropped, the gallery turned off); or a list of URLs as they are (`gallery::purge_project`). One URL per screenshot, so
@@ -85,6 +85,14 @@ impl PurgeGallery {
         };
         if let Some(build) = &build {
             urls.extend(gallery::stale_urls(&app_url, build).await?);
+        }
+        // A default-branch CI build's change (finished, failed, approved) changes its project's README badges.
+        if let (Some(build), Some(project)) = (&build, &project)
+            && build.mode == "ci"
+            && build.branch == project.default_branch
+            && let Some(org) = crate::models::Organization::find(project.organization_id).await?
+        {
+            urls.extend(crate::domain::badges::urls(&app_url, &org.slug, &project.slug));
         }
         let mut current = Vec::new();
         if let Some(project) = &project {

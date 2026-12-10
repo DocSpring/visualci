@@ -6,7 +6,8 @@ use laravel::db;
 /// A project is public exactly when the repository it links is (sc-12351; Nathan, 11 Dec 2026: "public GitHub repo =
 /// public project. End of story."): there's no setting. Record what the forge said about its repository's visibility
 /// and make the project follow it. One that goes private gets a notice and its admins an email; either way its
-/// gallery manifest is purged, since it links to the builds only while they're public (sc-10006). GitHub's checks
+/// gallery manifest and README badges are purged, since they show its builds only while they're public (sc-10006,
+/// sc-8901). GitHub's checks
 /// call it from `open_source::record`; GitLab's link and hourly sync call it with GitLab's `visibility`. Returns whether the
 /// project changed.
 ///
@@ -35,10 +36,15 @@ pub async fn follow_repository(project_id: i64, repository_public: bool) -> lara
         tracing::info!(project_id, "project made public: its repository is public");
     }
     // After the notice, which a failed purge mustn't lose: the next check sees the project changed already.
-    if (made_private || made_public)
-        && let Err(e) = crate::domain::gallery::purge_manifest(project_id).await
-    {
-        tracing::error!(project_id, error = %e, "couldn't purge the gallery manifest of a project made public or private");
+    if made_private || made_public {
+        if let Err(e) = crate::domain::gallery::purge_manifest(project_id).await {
+            tracing::error!(project_id, error = %e, "couldn't purge the gallery manifest of a project made public or private");
+        }
+        // Its README badges are served only while it's public (sc-8901)
+        let org = crate::models::Organization::find_or_fail(p.organization_id).await?;
+        if let Err(e) = crate::domain::badges::purge(&org.slug, &p.slug).await {
+            tracing::error!(project_id, error = %e, "couldn't purge the badges of a project made public or private");
+        }
     }
     Ok(made_private || made_public)
 }

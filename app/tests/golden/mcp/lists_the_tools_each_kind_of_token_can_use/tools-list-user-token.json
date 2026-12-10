@@ -657,7 +657,7 @@
         "readOnlyHint": true,
         "title": "Get project"
       },
-      "description": "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository) and its tokens (names and prefixes; a token itself is shown only when it's created).",
+      "description": "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository), its tokens (names and prefixes; a token itself is shown only when it's created), and for a public project the Markdown for its README badges.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,

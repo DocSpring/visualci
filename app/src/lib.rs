@@ -162,6 +162,7 @@ pub fn configure() -> ApplicationBuilder {
                 })
                 .routes(http::renderer::routes)
                 .routes(http::gallery::routes)
+                .routes(http::badges::routes)
                 .health("/up");
         })
         .with_commands(|commands, _| {
