@@ -1,0 +1,80 @@
+---
+title: Local VisualCI
+description: Compare your tests' screenshots and PDFs with references your repository commits, on your machine and in CI, with no account and no hosted service.
+skill: visualci-local
+skill_description: Sets up and runs Local VisualCI, which compares the screenshots and PDFs tests write with references committed to the repository, with no VisualCI account - visualci init, visualci.yml's local.snapshots, visualci verify and its exit statuses, --update, variants. Use when the user keeps reference images or PDFs in git (Playwright's toHaveScreenshot snapshots, approval tests, a screenshots folder), wants visual checks without a hosted service, or runs visualci verify. Not for the hosted service's builds and baselines.
+---
+
+Local VisualCI compares the screenshots and PDFs your tests write with references your repository commits. It runs in the `visualci` CLI, on your machine and in CI. There's no account, no token and nothing uploaded: the references live in git, next to the tests, and approving a change is a commit.
+
+It uses VisualCI's own comparison: the same thresholds, anti-aliasing handling, masks and PDF rendering as the hosted service, read from the same [visualci.yml](/docs/reference/config/).
+
+1. [Install the CLI](/docs/reference/cli/).
+2. Run `visualci init` in your repository. It finds where your tests write files and where their references are, and writes visualci.yml.
+3. Run your tests, then `visualci verify`.
+4. Look at what changed with [`visualci review`](/docs/local/review/), or have an agent do it with [`visualci mcp --local`](/docs/local/agents/).
+5. In CI, add the [GitHub Action in local mode](/docs/local/github-actions/): it comments on each pull request with what changed.
+
+## visualci init
+
+`visualci init` looks at every image and PDF in the repository, whether git tracks it, and the files that name test tools (`package.json`, `playwright.config.ts`, `Cargo.toml`, `composer.json`, `Gemfile`). It proposes one mapping for each place a test tool keeps references, then for folders of new files that mirror committed ones, then for folders of new files with no references yet. It writes them to visualci.yml's `local.snapshots` and changes nothing else: not your tests, their setup, or your CI.
+
+<!-- output: init -->
+
+`visualci init --print` prints the mappings without writing anything. Run your tests once first, so there are new files for it to find.
+
+## Mappings
+
+Each mapping in `local.snapshots` says where new files come from and where each one's reference is. There are three kinds.
+
+**Two folders.** The tests write into one folder and the references live in another, with the same names:
+
+```yaml
+local:
+  snapshots:
+    - new: screenshots/{path}
+      reference: references/{path}
+      complete: true
+```
+
+`{path}` is the file's path below the folder. `complete: true` says the tests write every file on every run, so a reference with no new file was removed. Leave it out for tools that write a file only when something differs.
+
+**Beside the reference.** Approval-test tools write the new file next to the committed one:
+
+```yaml
+    - new: "**/{name}.received.{ext}"
+      reference: "{dir}/{name}.verified.{ext}"
+```
+
+**In place, against git.** Tools such as Playwright's `toHaveScreenshot` rewrite the committed file when run with their update flag (`--update-snapshots`). Local VisualCI compares the working tree with a commit:
+
+```yaml
+    - references: "tests/**/*-snapshots/**/*.png"
+      against: git
+```
+
+`visualci verify --against <commit>` picks the commit. Default `HEAD`.
+
+`local.results` is where verify writes what it found, relative to visualci.yml. Default `.visualci`, which ignores itself in git.
+
+Patterns and templates can't leave the repository, and verify never reads or writes through a symbolic link.
+
+## visualci verify
+
+`visualci verify` compares each new file with its reference and prints what it found:
+
+<!-- output: verify -->
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Everything matches. |
+| 1 | Something changed, is new or was removed. |
+| 2 | An error: no visualci.yml, a mapping that doesn't parse, a file it can't read. |
+
+Images are compared pixel by pixel, under the threshold for their name in visualci.yml (default 0.05 for a screenshot, with anti-aliasing ignored). PDFs are drawn page by page with MuPDF (`mutool`, from `brew install mupdf` or `sudo apt install mupdf-tools`) and the pages compared exactly. A changed page records its diff in the results folder.
+
+`visualci verify --update` makes every changed and new file its reference, deletes the references of removed snapshots, and stages them all in git. Review the staged files, then commit them with your change. `--json` prints the manifest instead of the summary, and `--report html` also writes [the report](/docs/local/report/).
+
+## Variants
+
+Some screenshots have more than one right answer: a page that draws one way on a Mac and another on Linux. A file beside the reference named `home.v2.png` (then `home.v3.png`) is a variant. A new file that matches any variant passes, and verify says which one it matched. `visualci review` and the agent tools add a variant with one click; `--update` leaves variants as they are.

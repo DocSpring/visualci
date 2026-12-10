@@ -1,0 +1,108 @@
+---
+name: visualci-local-github-actions
+description: "Sets up Local VisualCI in GitHub Actions with VisualCI's action in local mode (mode local) - visualci verify in the runner, the visualci-results artifact and its HTML report, the pull request comment and its images on the visualci-images branch, and a workflow_run workflow for pull requests from forks. Use when the user keeps references in git and wants visual checks or pull request comments in GitHub Actions without a VisualCI account. Not for the hosted service's builds (see visualci-github-actions)."
+license: Apache-2.0
+metadata:
+  docs: https://visualci.com/docs/local/github-actions.md
+---
+
+<!-- Generated from frontend/content/docs/local/github-actions.md by frontend/scripts/skills.mjs. Edit the page. -->
+
+# Local VisualCI in GitHub Actions
+
+VisualCI's action with `mode: local` runs [`visualci verify`](https://visualci.com/docs/local.md#visualci-verify) in the runner after your tests. It needs no VisualCI account or token. It:
+
+- uploads the results folder and its [HTML report](https://visualci.com/docs/local/report.md) as the `visualci-results-<name>` artifact;
+- comments on the pull request with what changed, as VisualCI's hosted comment does, with its images;
+- fails the step when a snapshot changed, was added or was removed.
+
+```yaml
+name: Visual
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the comment's images, on the visualci-images branch
+      pull-requests: write # the comment
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci && npx playwright install --with-deps chromium && npx playwright test
+      - uses: DocSpring/visualci-action@v1
+        with:
+          mode: local
+```
+
+Pin the runner that takes the screenshots to an Ubuntu release (`ubuntu-24.04`), not `ubuntu-latest`: the fonts a browser draws with come with the OS, so a new release changes every screenshot.
+
+## The comment
+
+<!-- shot: comment -->
+
+The comment shows each changed page with the changed area boxed, a close-up, and links to the full before and after images, then the added and removed snapshots. It links the run, where the artifact holds the results and the report. Each push to the pull request edits the same comment. A pull request where nothing changed gets no comment, unless it already has one to update.
+
+The images go on a `visualci-images` branch, one folder per pull request, and the comment links them by the repository's own URLs, so they work in private repositories for anyone who can read the repository. The branch is one commit, replaced on each push: it holds only what open pull requests show and never grows. Closed pull requests' folders are dropped.
+
+To comment as yourself or a bot account, pass a fine-grained token with Contents and Pull requests write access as `github-token`. The action edits only comments its own user wrote.
+
+## Pull requests from forks
+
+GitHub gives a fork's pull request a read-only token, so its run can upload the results but not comment. The action notes that and uploads them. A second workflow, which runs in your repository with write access after the first, fetches the results and comments:
+
+```yaml
+name: Visual comment
+on:
+  workflow_run:
+    workflows: [Visual]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: DocSpring/visualci-action@v1
+        with:
+          mode: local
+```
+
+It never runs the fork's code. [`visualci fetch`](https://visualci.com/docs/local/fetch.md) downloads the artifact and checks every path in it against your repository's visualci.yml before anything is written, and the comment is built from those results.
+
+## Inputs
+
+| Input | What it does |
+| --- | --- |
+| `mode` | `local` compares in the runner. Default `hosted`, which sends the snapshots to VisualCI. |
+| `name` | The suite's name, when a repository has more than one: each gets its own artifact and comment. Default `default`. |
+| `working-directory` | The folder with visualci.yml. Default `.`. |
+| `results` | visualci.yml's `local.results`, relative to `working-directory`. Default `.visualci`. |
+| `against` | The commit mappings with `against: git` compare with. Default `HEAD`. |
+| `comment` | Comment on the pull request. Default `true`. |
+| `fail` | Fail the step when a snapshot changed, was added or was removed. Default `true`. |
+| `github-token` | The token that comments and pushes the images. Default the workflow's token. |
+
+## Approving what CI found
+
+When the step fails, approve the changes on your machine, then push the new references:
+
+```sh
+visualci fetch --run <the run's link>
+visualci review
+```
+
+[`visualci fetch`](https://visualci.com/docs/local/fetch.md) downloads the run's results, and [`visualci review`](https://visualci.com/docs/local/review.md) shows CI's new files beside your references: approving writes them over the references and stages them. Or run the tests locally and use `visualci verify --update`.
+
+This skill is the page https://visualci.com/docs/local/github-actions.md. All of VisualCI's documentation: https://visualci.com/llms.txt

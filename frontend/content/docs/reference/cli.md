@@ -150,6 +150,18 @@ The MCP server's review tools, for agents and scripts without it. They use the t
 
 A refused call (an unknown build, an open comment thread) prints why and exits 1.
 
+## Local VisualCI
+
+These compare with references your repository commits, with no token ([Local VisualCI](/docs/local/)).
+
+- `visualci init [--print]` finds where your tests write screenshots and PDFs and their references, and writes visualci.yml's `local.snapshots` (with `--print`, prints them instead).
+- `visualci verify [--against <commit>] [--update] [--json] [--report html|zip]` compares the tests' files with their references. It exits 0 when everything matches, 1 when something changed, is new or was removed, and 2 on an error. `--update` makes the new files the references and stages them.
+- `visualci review [--against <commit>] [--port <n>] [--fresh] [--any-commit] [--trust-fork]` compares, then opens the results in your browser, where approving stages the new references ([review](/docs/local/review/)).
+- `visualci fetch [--run <link>] [--suite <name>]` downloads a CI run's results to review here ([fetch](/docs/local/fetch/)).
+- `visualci report [--format html|zip] [--out <file>] [--any-commit] [--trust-fork]` writes the results as one page anyone can open ([the report](/docs/local/report/)).
+- `visualci mcp --local [--against <commit>]` serves Local VisualCI's tools to a coding agent over stdio ([for agents](/docs/local/agents/)).
+- `visualci comment --out <dir> [--images-url <url>] [--project <name>] [--name <suite>] [--number <n>] [--run-url <url>]` writes the pull request comment for verify's results and its images, for the [GitHub Action](/docs/local/github-actions/) to post. Use it to post the comment from another CI.
+
 ## Local tools
 
 These don't need a token.

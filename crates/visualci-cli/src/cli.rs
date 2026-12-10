@@ -220,7 +220,6 @@ pub(crate) enum Command {
     ///
     /// Find where your tests write screenshots and PDFs and their references, and write visualci.yml's
     /// `local.snapshots` for `visualci verify`. Changes nothing else.
-    #[command(hide = true)]
     Init(init::InitArgs),
     /// Compare your tests' screenshots and PDFs with your references.
     ///
@@ -230,20 +229,16 @@ pub(crate) enum Command {
     /// stages them in git.
     Verify(verify::VerifyArgs),
     /// Compare as `verify` does, then review the results in your browser: approving stages the new references.
-    #[command(hide = true)]
     Review(review::ReviewArgs),
     /// Write the pull request comment for `visualci verify`'s results, as VisualCI posts it, with its images: for
     /// Local VisualCI's GitHub Action, which posts it.
-    #[command(hide = true)]
     Comment(comment::CommentArgs),
     /// An MCP server for coding agents on stdio: `--local` compares, shows and approves as `review` does.
-    #[command(hide = true)]
     Mcp(mcp::McpArgs),
     /// Write verify's results as one HTML file anyone can open.
     ///
     /// Write the results folder's run as one HTML file (or a zip) anyone can open, read-only, with no server: for a CI
     /// artifact. Prints the path it wrote. Exits 0 when it wrote the report, 2 when it couldn't.
-    #[command(hide = true)]
     Report(report::ReportArgs),
     /// Sign in from this machine.
     ///
