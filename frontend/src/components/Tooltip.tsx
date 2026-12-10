@@ -6,6 +6,9 @@ import './tooltip.css'
 /** How long the pointer rests on something before its tooltip opens. Keyboard focus opens it at once. */
 const OPEN_DELAY = 400
 
+/** How long after keyboard focus opens a Hint a close is put down to the scroll that focus caused. */
+const SCROLL_GRACE = 1000
+
 type Side = 'top' | 'right' | 'bottom' | 'left'
 
 const Shared = createContext(false)
@@ -81,11 +84,22 @@ export function Hint({
   const [open, setOpen] = useState(false)
   // Whether it was open when the press began, so the click that follows can toggle it.
   const press = useRef<{ pointer: string; wasOpen: boolean } | null>(null)
+  // When keyboard focus opened it. Focusing a trigger below the fold scrolls the page to it, and Radix closes a tooltip
+  // on any scroll: a keyboard user on a phone saw every (?) close as it opened. A close just after that focus, while
+  // the trigger still has it, is that scroll's, so it's ignored; leaving the trigger and Escape still close it.
+  const focusOpened = useRef(0)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const change = (next: boolean) => {
+    const ownScroll = Date.now() - focusOpened.current < SCROLL_GRACE && document.activeElement === trigger.current
+    if (!next && ownScroll) return
+    setOpen(next)
+  }
   if (content == null || content === '') return <>{children}</>
   return (
     <Provided>
-      <RadixTooltip.Root open={open} onOpenChange={setOpen}>
+      <RadixTooltip.Root open={open} onOpenChange={change}>
         <RadixTooltip.Trigger
+          ref={trigger}
           type="button"
           className={className ?? 'hint-trigger'}
           aria-label={label}
@@ -97,6 +111,7 @@ export function Hint({
           onFocus={(e) => {
             // Focus from a press is the click's to handle; focus from the keyboard opens at once (Radix).
             if (press.current) e.preventDefault()
+            else focusOpened.current = Date.now()
           }}
           onClick={(e) => {
             e.preventDefault()
@@ -107,6 +122,13 @@ export function Hint({
           }}
           onBlur={() => {
             press.current = null
+            focusOpened.current = 0
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              focusOpened.current = 0
+              setOpen(false)
+            }
           }}
         >
           {children}

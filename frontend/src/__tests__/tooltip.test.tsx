@@ -138,6 +138,32 @@ describe('Hint', () => {
     expect(screen.queryByRole('tooltip')).toBeNull()
   })
 
+  it('stays open through the scroll its own keyboard focus causes, and Escape still closes it', () => {
+    // A (?) below the fold on a phone: tabbing to it scrolls the page to it, and Radix closes a tooltip on any scroll
+    render(<Hint content="Sign out, then link this account">Already use VisualCI with another sign-in?</Hint>)
+    const trigger = screen.getByRole('button', { name: 'Already use VisualCI with another sign-in?' })
+    act(() => trigger.focus())
+    fireEvent.scroll(document)
+    expect(screen.getByRole('tooltip').textContent).toBe('Sign out, then link this account')
+    fireEvent.keyDown(trigger, { key: 'Escape' })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('closes on a scroll once that moment has passed', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      render(<Hint content="Explained">term</Hint>)
+      const trigger = screen.getByRole('button', { name: 'term' })
+      act(() => trigger.focus())
+      expect(screen.getByRole('tooltip')).toBeTruthy()
+      vi.setSystemTime(Date.now() + 5000)
+      fireEvent.scroll(document)
+      expect(screen.queryByRole('tooltip')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('opens on keyboard focus and closes on blur', () => {
     render(<Hint content="Since 1 December 2026">3 days ago</Hint>)
     const trigger = screen.getByRole('button', { name: '3 days ago' })
