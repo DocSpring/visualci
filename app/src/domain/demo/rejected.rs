@@ -14,10 +14,16 @@ async fn reject(build: &Build, reviewer: i64, reason: Option<&str>) -> laravel::
     Box::pin(review_resolving(build.id, Some(reviewer), &via, Some("Claude Code"), request))
         .await?
         .map_err(laravel::Error::msg)?;
+    // A change main already has, or none at all, would leave nothing rejected: the shot would show the wrong state
+    let reviewed = Build::find_or_fail(build.id).await?;
+    if reviewed.review_state != "rejected" {
+        return Err(laravel::Error::msg(format!("seed: {} wasn't rejected: {}", build.branch, reviewed.review_state)));
+    }
     Ok(())
 }
 
-/// web_items with one screen changed: `index` drawn with `cards` cards.
+/// web_items with one screen changed: `index` drawn with `cards` cards. The signup screen (3) is one main never
+/// changes, so each branch's change is its own (not already on main, nor main's version).
 fn changed(index: usize, cards: u32) -> Vec<Item> {
     let mut items = web_items();
     let Item::Image { name, .. } = items[index] else { unreachable!("web_items' first five are screens") };
@@ -33,10 +39,10 @@ impl Seeder<'_> {
         let build = self.build(web, signup, "signup-button", Some(49), &[WEB_C2, WEB_C1], changed(3, 3)).await?;
         reject(&build, reviewer, None).await?;
         let chart = "3a4b5c6d7e8f9012345678901a2b3c4d5e6f7081";
-        let build = self.build(web, chart, "chart-legend", Some(50), &[WEB_C2, WEB_C1], changed(0, 3)).await?;
+        let build = self.build(web, chart, "chart-legend", Some(50), &[WEB_C2, WEB_C1], changed(3, 4)).await?;
         reject(&build, reviewer, Some(crate::domain::rejections::FLAKY)).await?;
         let footer = "4b5c6d7e8f9012345678901a2b3c4d5e6f708192";
-        let build = self.build(web, footer, "footer-copy", Some(51), &[WEB_C2, WEB_C1], changed(4, 3)).await?;
+        let build = self.build(web, footer, "footer-copy", Some(51), &[WEB_C2, WEB_C1], changed(3, 5)).await?;
         reject(&build, reviewer, None).await?;
         let again = "5c6d7e8f9012345678901a2b3c4d5e6f70819203";
         let at = At { commit: again, branch: "footer-copy", pr_number: Some(51), parents: &[footer, WEB_C2, WEB_C1] };

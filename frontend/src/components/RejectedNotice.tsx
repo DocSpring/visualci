@@ -7,8 +7,10 @@ export function RejectedNotice({ rejected }: { rejected: Rejected }) {
   const at = rejected.short.indexOf(': ')
   return (
     <p className="notice rejected-notice" data-tone="removed">
-      <strong>{rejected.short.slice(0, at + 1)}</strong> {rejected.short.slice(at + 2)}{' '}
-      <Help label="How do I clear it?">{rejected.full}</Help>
+      <strong>{rejected.short.slice(0, at + 1)}</strong>
+      <span>
+        {rejected.short.slice(at + 2)} <Help label="How do I clear it?">{rejected.full}</Help>
+      </span>
     </p>
   )
 }

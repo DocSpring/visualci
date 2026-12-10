@@ -24,7 +24,7 @@ describe('the rejected notice', () => {
     }
     const { container } = render(<RejectedNotice rejected={rejected} />)
     expect(container.querySelector('strong')?.textContent).toBe('Rejected in build #7:')
-    expect(container.textContent).toBe('Rejected in build #7: push a fix, or re-run the capture if it was flaky ')
+    expect(container.querySelector('span')?.textContent).toBe('push a fix, or re-run the capture if it was flaky ')
     fireEvent.click(screen.getByRole('button', { name: 'How do I clear it?' }))
     expect(screen.getByText(full)).toBeTruthy()
   })

@@ -235,6 +235,14 @@
   color: var(--color-ink);
 }
 
+/* A rejected build's way out (sc-10003): label and value in a row, the label over the value on a phone */
+@media (max-width: 640px) {
+  .rejected-notice {
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+}
+
 /* `visualci report`'s page: it's read-only, and how to approve */
 .report-notice {
   margin: var(--space-4) var(--space-6) 0;
