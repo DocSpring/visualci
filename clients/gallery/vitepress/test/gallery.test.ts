@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // The component's markup is the contract's: for each golden fixture, Vue's server renderer gives exactly its
-// gallery.html (inside one <div>), with the options as attributes in either spelling. Vue hydrates that HTML without
-// a mismatch, after which visualci-gallery's hydrate() has the gallery; unmounting lets it go.
+// gallery.html, inside one <div class="vp-raw"> (VitePress's router leaves links in it alone), with the options as
+// attributes in either spelling. Vue hydrates that HTML without a mismatch, after which visualci-gallery's hydrate()
+// has the gallery; unmounting lets it go.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createSSRApp, h, nextTick } from "vue";
@@ -25,7 +26,9 @@ describe("Gallery", () => {
   for (const name of readdirSync(fixtures).sort()) {
     it(`renders the ${name} fixture's markup`, async () => {
       const options = JSON.parse(readFileSync(join(fixtures, name, "options.json"), "utf8"));
-      expect(await renderToString(app({ manifest: url(name), ...options }))).toBe(`<div>${golden(name)}</div>`);
+      expect(await renderToString(app({ manifest: url(name), ...options }))).toBe(
+        `<div class="vp-raw">${golden(name)}</div>`,
+      );
     });
   }
 
