@@ -2,6 +2,7 @@
 //! rules ported from the Loco server's request tests (demo, public projects, access): who may see a project, who may
 //! change or review it, and what someone outside a public project sees.
 
+use crate::github_key::app_key;
 use app::domain::demo;
 use app::models::{Build, Organization, Project, User};
 use app::testing::fixtures;
@@ -347,18 +348,6 @@ async fn reviews_and_comments(app: Application) -> laravel::Result<()> {
     r.assert_ok();
     assert_eq!(r.json()["thread_deleted"], false);
     Ok(())
-}
-
-/// A GitHub App key made once per run (base64 of its PEM).
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use base64::Engine;
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
 }
 
 /// The GitHub App set up.

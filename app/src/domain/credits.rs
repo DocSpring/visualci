@@ -76,17 +76,26 @@ pub fn credit_rates() -> serde_json::Value {
     })
 }
 
-/// Who a spend is for: the project, and whether it draws from the open source pool.
+/// Who a spend is for: the project, whether it draws from the open source pool, and whether it may draw only from it.
 #[derive(Debug, Clone, Copy)]
 pub struct Spender {
     pub project_id: i64,
     pub open_source: bool,
+    /// A fork pull request's build (sc-12111): a stranger starts it, so it never spends the organization's own
+    /// credits. It stops when the pool runs out.
+    pub pool_only: bool,
 }
 
 impl Spender {
     #[must_use]
     pub fn of(project: &crate::models::Project) -> Self {
-        Self { project_id: project.id, open_source: counts_as_open_source(project) }
+        Self { project_id: project.id, open_source: counts_as_open_source(project), pool_only: false }
+    }
+
+    /// For one of the project's builds: a fork pull request's draws only from the pool.
+    #[must_use]
+    pub fn for_build(project: &crate::models::Project, build: &crate::models::Build) -> Self {
+        Self { pool_only: build.from_fork, ..Self::of(project) }
     }
 }
 
@@ -261,6 +270,9 @@ pub async fn out_of_credits_for(org: &crate::models::Organization, spender: Spen
     if spender.open_source && pool_used_this_month(org.id).await? < OPEN_SOURCE_POOL {
         return Ok(false);
     }
+    if spender.pool_only {
+        return Ok(true);
+    }
     out_of_credits(org).await
 }
 
@@ -336,6 +348,14 @@ pub async fn spend(
     spender: Option<Spender>,
     build_id: Option<i64>,
 ) -> laravel::Result<()> {
+    // A fork pull request's build spends what's left of the pool, never the organization's credits
+    let credits = match spender {
+        Some(s) if s.pool_only => {
+            let left = if s.open_source { OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await? } else { 0 };
+            credits.min(left.max(0))
+        }
+        _ => credits,
+    };
     db::transaction(async |_| {
         let (balance, from_pool) = take(organization_id, credits, spender).await?;
         let (amount, project_id) = (-credits, spender.map(|s| s.project_id));

@@ -9,11 +9,13 @@
 //! - the run belongs to the repository and the commit, ran for `pull_request` from the pull request's head repository,
 //!   and hasn't finished.
 //!
-//! GitHub gives a fork's run no OIDC token either, so the run's own claims are what's checked. Anyone who sees an open
-//! fork pull request with a run in progress could send a build for its head commit in the meantime: that build is a
-//! pull request build only, which a maintainer reviews, can't approve or change baselines, publish to the gallery or
-//! change settings, and says it came from a fork. The request gets a token for that one build
-//! ([`upload_token`]), refused on every other route.
+//! GitHub gives a fork's run no OIDC token or other secret, so the run's own claims are what's checked, and anyone who
+//! sees a run in progress can make the same claims. So a run gets one build per suite, and one token for it: a second
+//! claim for that build never gets a token. It fails the build instead (`http::api::fork_builds`), so whoever
+//! claims a stranger's run can turn its check red, never green. The build is a pull request build only, which a
+//! maintainer reviews: it can't approve or change baselines, publish to the gallery or change settings, it says it came
+//! from a fork, and it spends only the open source pool. Its token ([`upload_token`]) works on that build's own routes
+//! while it's receiving, and nowhere else.
 
 use laravel::db;
 use serde_json::Value;
@@ -36,6 +38,28 @@ pub struct Limits {
     /// Fork pull request builds made for one pull request in an hour (every shard's request counts).
     #[env("VISUALCI_FORK_BUILDS_PER_PULL_REQUEST", default = 60)]
     pub per_pull_request: u32,
+    /// Fork pull request builds made for one pull request in 30 days.
+    #[env("VISUALCI_FORK_BUILDS_PER_PULL_REQUEST_MONTH", default = 300)]
+    pub per_pull_request_month: u32,
+    /// Claims GitHub refused from one address (an IPv6 address's /64) in an hour, before its claims stop being checked.
+    #[env("VISUALCI_FORK_BUILD_REFUSALS_PER_ADDRESS", default = 20)]
+    pub refusals_per_address: u32,
+    /// The most snapshots one fork pull request build takes.
+    #[env("VISUALCI_FORK_BUILD_SNAPSHOTS", default = 2000)]
+    pub snapshots_per_build: u32,
+}
+
+/// Where a request comes from, as the limits count it: an IPv4 address, or an IPv6 address's /64 (one host's usual
+/// share).
+#[must_use]
+pub fn address_key(ip: std::net::IpAddr) -> String {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.to_string(),
+        std::net::IpAddr::V6(v6) => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+    }
 }
 
 /// How long a fork build's upload token works: GitHub's longest job.
@@ -67,6 +91,8 @@ pub struct Verified {
     /// `owner:branch`, as the CLI names a fork's branch.
     pub branch: String,
     pub base_branch: String,
+    /// The run's page on GitHub.
+    pub run_url: String,
 }
 
 /// Why a claim was refused: the message the CLI prints.
@@ -122,7 +148,9 @@ pub async fn verify(app: &GithubApp, claim: &Claim) -> laravel::Result<Result<Ve
     let pr = github_app::get(&token, &format!("{repo_api}/pulls/{}", claim.pr_number)).await?.unwrap_or(Value::Null);
     let run =
         github_app::get(&token, &format!("{repo_api}/actions/runs/{}", claim.run_id)).await?.unwrap_or(Value::Null);
-    Ok(check(&repo, &pr, &run, claim).map(|(branch, base_branch)| Verified { project, branch, base_branch }))
+    let run_url =
+        run["html_url"].as_str().filter(|u| u.starts_with("https://github.com/")).unwrap_or_default().to_string();
+    Ok(check(&repo, &pr, &run, claim).map(|(branch, base_branch)| Verified { project, branch, base_branch, run_url }))
 }
 
 /// The claim against GitHub's answers: the pull request's `owner:branch` and base branch, or why it's refused.
@@ -207,20 +235,73 @@ async fn project_for(claim: &Claim) -> laravel::Result<Result<Project, Refused>>
     Ok(found.ok_or_else(|| Refused(format!("no project of that name is linked to {}", claim.repository))))
 }
 
-/// A token for uploads to one fork build, for [`TOKEN_HOURS`]: encrypted, stored nowhere.
+/// Whether a fork build's token may make this request: reading the build at any time, anything else only while it's
+/// receiving, and new snapshots only up to [`Limits::snapshots_per_build`]. `Ok(Err(why))` when it may not.
 ///
 /// # Errors
-/// When encryption fails.
+/// On a database error.
+pub async fn may_use(
+    build: &crate::models::Build,
+    method: &axum::http::Method,
+    path: &str,
+) -> laravel::Result<Result<(), String>> {
+    if method == axum::http::Method::GET {
+        return Ok(Ok(()));
+    }
+    if build.state != "receiving" {
+        return Ok(Err(format!("build #{} is {}: its upload token only reads it now", build.number, build.state)));
+    }
+    if path.ends_with("/snapshots") || path.contains("/bundles") {
+        let cap = i64::from(laravel::config().section::<Limits>().snapshots_per_build);
+        let id = build.id;
+        let n: i64 =
+            db::query!("SELECT COUNT(*)::BIGINT FROM snapshots WHERE build_id = {id}").scalar().await?.unwrap_or(0);
+        if n >= cap {
+            return Ok(Err(format!("a fork pull request's build takes at most {cap} snapshots")));
+        }
+    }
+    Ok(Ok(()))
+}
+
+/// The key fork upload tokens are signed with: derived from the app key, never the app key itself.
+fn token_key() -> laravel::Result<Vec<u8>> {
+    use hmac::{Hmac, Mac};
+    let app_key = laravel::config().app.key.clone().ok_or_else(|| laravel::Error::msg("APP_KEY isn't set"))?;
+    let mut mac =
+        Hmac::<sha2::Sha256>::new_from_slice(app_key.as_bytes()).map_err(|e| laravel::Error::msg(e.to_string()))?;
+    mac.update(b"visualci fork pull request upload token v1");
+    Ok(mac.finalize().into_bytes().to_vec())
+}
+
+fn signature(key: &[u8], payload: &str) -> laravel::Result<hmac::Hmac<sha2::Sha256>> {
+    use hmac::Mac;
+    let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(key).map_err(|e| laravel::Error::msg(e.to_string()))?;
+    mac.update(payload.as_bytes());
+    Ok(mac)
+}
+
+/// A token for one fork build's uploads, for [`TOKEN_HOURS`]: `vcf_<build>.<until>.<signature>`.
+///
+/// # Errors
+/// When the app has no key.
 pub fn upload_token(build_id: i64) -> laravel::Result<String> {
+    use base64::Engine;
+    use hmac::Mac;
     let until = laravel::now().timestamp().as_second() + TOKEN_HOURS * 3600;
-    Ok(format!("{TOKEN_PREFIX}{}", laravel::crypt::encrypt_string(&format!("fork-build:{build_id}:{until}"))?))
+    let payload = format!("{build_id}.{until}");
+    let tag = signature(&token_key()?, &payload)?.finalize().into_bytes();
+    Ok(format!("{TOKEN_PREFIX}{payload}.{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(tag)))
 }
 
 /// The build a fork upload token is for, while it works.
 #[must_use]
 pub fn token_build(token: &str) -> Option<i64> {
-    let plain = laravel::crypt::decrypt_string(token.strip_prefix(TOKEN_PREFIX)?).ok()?;
-    let (build, until) = plain.strip_prefix("fork-build:")?.split_once(':')?;
+    use base64::Engine;
+    use hmac::Mac;
+    let (payload, tag) = token.strip_prefix(TOKEN_PREFIX)?.rsplit_once('.')?;
+    let tag = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(tag).ok()?;
+    signature(&token_key().ok()?, payload).ok()?.verify_slice(&tag).ok()?;
+    let (build, until) = payload.split_once('.')?;
     let until: i64 = until.parse().ok()?;
     (laravel::now().timestamp().as_second() < until).then(|| build.parse().ok()).flatten()
 }

@@ -2,6 +2,7 @@
 //! repository, deleting a project, and what each kind of token may do there.
 
 use super::*;
+use crate::github_key::app_key;
 
 #[laravel::test]
 async fn a_personal_token_manages_organizations_projects_and_tokens(app: Application) -> laravel::Result<()> {
@@ -289,17 +290,6 @@ async fn admins_update_the_organization(app: Application) -> laravel::Result<()>
     assert!(!err, "{r}");
     assert_eq!(r["project"], json!(format!("{new}/pdfs")));
     Ok(())
-}
-
-/// A GitHub App key made once per run (base64 of its PEM).
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
 }
 
 /// The GitHub App set up.

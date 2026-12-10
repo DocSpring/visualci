@@ -14,7 +14,6 @@ pub mod versions;
 use axum::extract::FromRequestParts;
 use axum::http::StatusCode;
 use axum::http::request::Parts;
-use laravel::db;
 use laravel::prelude::*;
 use serde_json::json;
 
@@ -213,9 +212,10 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiUpload {
         let Some(token) = bearer else { return ApiProject::from_request_parts(parts, state).await.map(Self) };
         let expired = || ApiError::unauthorized("the fork build's upload token has expired or is invalid");
         let build_id = token_build(token).ok_or_else(expired)?;
-        let from_fork: Option<bool> = db::query!("SELECT from_fork FROM builds WHERE id = {build_id}").scalar().await?;
-        let build =
-            crate::models::Build::find(build_id).await?.filter(|_| from_fork == Some(true)).ok_or_else(expired)?;
+        let build = crate::models::Build::find(build_id).await?.filter(|b| b.from_fork).ok_or_else(expired)?;
+        crate::forge::fork_uploads::may_use(&build, &parts.method, parts.uri.path())
+            .await?
+            .map_err(ApiError::forbidden)?;
         let project = Project::find_live(build.project_id).await?.ok_or_else(ApiError::not_found)?;
         let organization = Organization::find(project.organization_id).await?.ok_or_else(ApiError::not_found)?;
         let principal =

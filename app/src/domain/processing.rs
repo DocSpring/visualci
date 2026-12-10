@@ -204,7 +204,7 @@ async fn stop_part_way(build: &Build) -> laravel::Result<bool> {
     charge(build).await?;
     let project = Project::find_or_fail(build.project_id).await?;
     let org = Organization::find_or_fail(project.organization_id).await?;
-    if !credits::out_of_credits_for(&org, Spender::of(&project)).await? {
+    if !credits::out_of_credits_for(&org, Spender::for_build(&project, build)).await? {
         return Ok(false);
     }
     let build = stop_if_out_of_credits(Build::find_or_fail(build.id).await?).await?;
@@ -1214,7 +1214,7 @@ pub async fn compare_now(
     let project = Project::find_or_fail(build.project_id).await?;
     if build.state == "receiving" {
         let org = Organization::find_or_fail(project.organization_id).await?;
-        if credits::out_of_credits_for(&org, Spender::of(&project)).await? {
+        if credits::out_of_credits_for(&org, Spender::for_build(&project, build)).await? {
             return Ok(Err(format!(
                 "{} is out of VisualCI credits, so snapshots can't be compared: its billing page has the fix (the \
                  build's `blocked` says more)",

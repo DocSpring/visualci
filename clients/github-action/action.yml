@@ -76,7 +76,7 @@ outputs:
     description: >
       true when VisualCI was skipped for lack of secrets (a fork's pull request VisualCI couldn't take, a run in a fork,
       or Dependabot's).
-    value: ${{ steps.token.outputs.skipped == 'true' || (steps.token.outputs.fork == 'true' && steps.build.outputs.id == '') }}
+    value: ${{ (steps.token.outputs.fork == 'true' && steps.build.outputs.id == '') && 'true' || steps.token.outputs.skipped }}
 
 runs:
   using: composite
@@ -218,6 +218,8 @@ runs:
         VISUALCI_API_URL: ${{ inputs.api-url }}
         NAME: ${{ inputs.name }}
         FORK: ${{ steps.token.outputs.fork }}
+        JOBS: ${{ strategy.job-total }}
+        SPLIT: ${{ inputs.finalize != 'true' || inputs.finalize-only == 'true' }}
       run: |
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
         nonce="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME"
@@ -225,6 +227,10 @@ runs:
           # No token: VisualCI checks the run with GitHub and answers with a token for this build alone, which the
           # next steps read from the file (each job makes its own). Refused (a project that isn't open source, say):
           # skipped with a notice, as before.
+          if [ "${JOBS:-1}" -gt 1 ] || [ "$SPLIT" = true ]; then
+            echo "::notice title=VisualCI skipped::A fork pull request's build without a token comes from one job, and this suite is split across jobs (a matrix, or finalize: false). Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#from-a-second-workflow"
+            exit 0
+          fi
           file="$RUNNER_TEMP/visualci-upload-token"
           status=0
           id=$(visualci build create --fork-pr --token-file "$file" --name "$NAME" --nonce "$nonce") || status=$?

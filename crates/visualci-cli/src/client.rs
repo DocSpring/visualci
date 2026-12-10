@@ -166,7 +166,9 @@ impl Client {
     pub fn create_fork_build(&self, body: &serde_json::Value) -> Result<(Build, String)> {
         let path = "/api/v1/builds/fork";
         let url = format!("{}{path}", self.api_url);
-        let mut value = timed(|| format!("POST {path}"), || self.send_api(path, || self.http.post(&url).json(body)))?;
+        // Sent once: the server fails a run's fork build that's claimed twice, so a retry after a lost answer would fail
+        // the build it had just made
+        let mut value = timed(|| format!("POST {path}"), || read(self.http.post(&url).json(body).send()?, path))?;
         let token =
             value["upload_token"].take().as_str().map(str::to_string).context("the server sent no upload token")?;
         Ok((serde_json::from_value(value)?, token))
