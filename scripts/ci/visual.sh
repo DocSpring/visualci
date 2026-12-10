@@ -8,8 +8,8 @@
 #   scripts/ci/visual.sh gallery    the gallery library's shots and checks, and the component snapshots (no server)
 #   scripts/ci/visual.sh upload     send tmp/visual (and $VISUAL_JSON_DIR) to VisualCI as one build, and finalize it
 #
-# capture needs target/debug/visualci-app and target/debug/visualci (cargo build), frontend/dist (pnpm build in
-# frontend) and scripts/screenshots/node_modules with Playwright's Chromium. gallery needs clients/gallery's packages
+# capture needs target/debug/visualci-app and target/debug/visualci (cargo build, after `pnpm build:local` in frontend
+# so the CLI has its screens), frontend/dist (pnpm build in frontend) and scripts/screenshots/node_modules with Playwright's Chromium. gallery needs clients/gallery's packages
 # (pnpm install && pnpm build there), GALLERY_PYTHON (a Python with clients/gallery/python and its examples'
 # requirements installed, after its bin/assets), Hugo, frontend's packages and Playwright's Chromium and WebKit.
 # Settings: PORT (5151), DATABASE_URL (a database this script drops and recreates), VISUALCI_S3_ENDPOINT and
@@ -108,6 +108,8 @@ EOF
   curl -fsS "http://127.0.0.1:$port/up" >/dev/null || { tail -50 "$out/server.log"; exit 1; }
   (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots")
   (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
+  # `visualci report`'s page, opened from the file the CLI writes (no server)
+  (cd "$root/scripts/screenshots" && node report-shots.mjs --cli "$cli" --out "$out/screenshots")
   # Files the site serves to agents.
   mkdir -p "$out/site/docs"
   curl -fsS "http://127.0.0.1:$port/llms.txt" -o "$out/site/llms.txt"

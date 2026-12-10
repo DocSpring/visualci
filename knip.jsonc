@@ -24,10 +24,10 @@
       "ignoreBinaries": ["oxlint"]
     },
     "scripts/screenshots": {
-      // Scripts run by name from elsewhere: scripts/ci/visual.sh (checks, gallery, gallery-touch, gallery-frameworks),
-      // scripts/journeys/run.sh (journeys), ci.yml's journeys job (journeys-local) and scripts/agents/preview.sh (preview-shots). package.json's own scripts
+      // Scripts run by name from elsewhere: scripts/ci/visual.sh (checks, report-shots, gallery, gallery-touch,
+      // gallery-frameworks), scripts/journeys/run.sh (journeys), ci.yml's journeys job (journeys-local) and scripts/agents/preview.sh (preview-shots). package.json's own scripts
       // (capture, stable) Knip finds itself. journey-report.mjs also runs from run.sh, and node --test runs the tests.
-      "entry": ["checks.mjs", "gallery.mjs", "gallery-touch.mjs", "gallery-frameworks.mjs", "journeys.mjs", "journeys-local.mjs", "preview-shots.mjs", "journey-report.mjs", "*.test.mjs"],
+      "entry": ["checks.mjs", "gallery.mjs", "gallery-touch.mjs", "gallery-frameworks.mjs", "journeys.mjs", "journeys-local.mjs", "report-shots.mjs", "preview-shots.mjs", "journey-report.mjs", "*.test.mjs"],
       // gallery-frameworks.mjs runs Hugo for the Hugo module's example site: mise.toml installs it, not npm.
       "ignoreBinaries": ["hugo"]
     }

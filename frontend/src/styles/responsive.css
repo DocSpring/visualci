@@ -79,6 +79,10 @@
     padding: var(--space-6) var(--space-4) var(--space-12);
   }
 
+  .report-notice {
+    margin-inline: var(--space-4);
+  }
+
   .hide-sm {
     display: none;
   }
@@ -196,8 +200,8 @@
     justify-content: flex-end;
   }
 
-  .review-bar-end .check-inline span,
-  .review-bar-end .highlight-pick > span {
+  /* Highlight keeps its label: "Off" alone reads as nothing */
+  .review-bar-end .check-inline span {
     display: none;
   }
 

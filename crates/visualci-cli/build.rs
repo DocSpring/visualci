@@ -2,7 +2,8 @@
 //! `VISUALCI_UI_DIR` names). Only the page, its assets and its icon go in. A build without that folder (the crates'
 //! tests, a CLI built without the frontend) embeds nothing, and `visualci review` says its screens are missing, unless
 //! `VISUALCI_REQUIRE_UI` is set (releases, CI's journeys): then the build fails. It also hashes the page's inline
-//! scripts (the theme script), so the page's Content-Security-Policy allows them and no other inline script.
+//! scripts (the theme script), so the page's Content-Security-Policy allows them and no other inline script. And it
+//! embeds `visualci report`'s script and stylesheet, which the same command builds into dist-local/report/assets.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -77,6 +78,20 @@ fn main() {
         "/// The page's inline scripts, as CSP hashes.\npub const SCRIPT_HASHES: &str = {:?};",
         hashes.join(" ")
     );
+    // `visualci report`: its one script and one stylesheet (empty when the folder isn't there)
+    let mut report = Vec::new();
+    walk(&dir.join("report/assets"), &mut report);
+    for (name, ext) in [("REPORT_JS", "js"), ("REPORT_CSS", "css")] {
+        let file = report.iter().find(|f| f.extension().is_some_and(|e| e == ext));
+        assert!(
+            std::env::var_os("VISUALCI_REQUIRE_UI").is_none() || file.is_some(),
+            "VISUALCI_REQUIRE_UI is set, but {} has no report/assets/*.{ext}: run `pnpm build:local` in frontend/",
+            dir.display()
+        );
+        let value =
+            file.map_or_else(|| "&[]".to_string(), |f| format!("include_bytes!({:?})", f.display().to_string()));
+        let _ = writeln!(code, "/// `visualci report`'s {ext}.\npub static {name}: &[u8] = {value};");
+    }
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("ui.rs");
     std::fs::write(out, code).expect("writing ui.rs");
 }

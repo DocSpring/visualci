@@ -129,7 +129,12 @@ fn row(token: &str, e: &Entry, reviews: &Reviews) -> Value {
         .map(|d| json!({ "fraction": d.changed_fraction, "amount": d.changed_pixels }));
     let tolerance = views.iter().map(|p| p.page).find(|p| p.state == State::WithinTolerance);
     let head_pages = views.iter().filter(|p| p.has_head()).count();
-    let thumbnail = views.first().map(|p| image_url(token, e, p.position, if p.has_head() { "head" } else { "base" }));
+    // The first page with an image in the results folder: verify copies only the pages that need approval (unless
+    // review asked for all), so a PDF's unchanged first page may have none
+    let thumbnail = views.iter().find_map(|p| {
+        let side = if p.has_head() { "head" } else { p.page.reference_file.as_ref().map(|_| "base")? };
+        Some(image_url(token, e, p.position, side))
+    });
     json!({
         "id": id(&e.name),
         "name": e.name,
@@ -192,8 +197,10 @@ fn page_row(token: &str, e: &Entry, p: &PageView) -> Value {
         "position": p.position,
         "op": op,
         "state": page_state,
-        "head_index": has_head.then_some(p.position),
-        "base_index": has_base.then_some(p.position),
+        // Where the page is on each side, whether or not the results folder holds its image (a report of a run that
+        // copied only the pages to approve)
+        "head_index": (state != State::Removed).then_some(p.position),
+        "base_index": (state != State::Added).then_some(p.position),
         "head_url": has_head.then(|| image_url(token, e, p.position, "head")),
         "base_url": has_base.then(|| image_url(token, e, p.position, "base")),
         "overlay_url": p.page.diff_file.is_some().then(|| image_url(token, e, p.position, "overlay")),

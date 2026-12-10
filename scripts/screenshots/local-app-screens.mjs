@@ -1,4 +1,4 @@
-// Realistic app screens for the local review journey (journeys-local.mjs): a small product's pages, drawn at
+// Realistic app screens for the local review journey (journeys-local.mjs) and the report's shots (report-shots.mjs): a small product's pages, drawn at
 // 1280x800 by the browser, so the review screens are shot with images the size real tests write.
 
 /** One screen's page: a top bar, a heading, a few cards and a call to action in `cta`'s colour. */
@@ -61,4 +61,21 @@ export async function draw(browser, screen) {
   const bytes = await page.screenshot()
   await page.close()
   return bytes
+}
+
+/** Waits until the page shows at least `count` images, every one of them loaded. Lazy images below the fold load
+ * too, since the screenshots are of the whole page, and each is decoded, so the screenshot shows it. */
+export async function imagesLoaded(page, count) {
+  await page.evaluate(() => document.querySelectorAll('img[loading="lazy"]').forEach((i) => (i.loading = 'eager')))
+  await page.waitForFunction(
+    (n) => {
+      const imgs = [...document.querySelectorAll('main img')]
+      return imgs.length >= n && imgs.every((i) => i.complete && i.naturalWidth > 0)
+    },
+    count,
+    { timeout: 15_000 },
+  )
+  // decoding="async": loaded isn't yet painted, so decode each before the screenshot
+  await page.evaluate(() => Promise.all([...document.querySelectorAll('main img')].map((i) => i.decode().catch(() => {}))))
+  await page.evaluate(() => document.fonts.ready)
 }

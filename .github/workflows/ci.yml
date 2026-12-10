@@ -458,8 +458,7 @@ jobs:
           manifest-key: visualci-dev-bins
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
-      # The CLI and the app the screenshots are taken against, each built on its own (so the CLI is the one users get).
-      - run: cargo build --locked -p visualci-cli
+      # The app the screenshots are taken against; the CLI is built below, once its screens are
       - run: cargo build --locked -p visualci-app --bin visualci-app
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
@@ -470,10 +469,15 @@ jobs:
       # plugin/skills/ is generated from the docs pages: fail when someone edited one without the other.
       - run: node scripts/skills.mjs --check
         working-directory: frontend
-      - run: pnpm install --frozen-lockfile && pnpm build
+      # The site and app, and `visualci review`'s and `visualci report`'s screens (dist-local), which the CLI embeds
+      - run: pnpm install --frozen-lockfile && pnpm build && pnpm build:local
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
+      # The CLI on its own (so it's the one users get), with its screens: the report's shots open the page it writes
+      - run: cargo build --locked -p visualci-cli
+        env:
+          VISUALCI_REQUIRE_UI: "1"
       - uses: ./.github/actions/playwright
         with:
           save: ${{ github.ref == 'refs/heads/main' }}

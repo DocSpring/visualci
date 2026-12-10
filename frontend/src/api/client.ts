@@ -1,4 +1,5 @@
-import { LOCAL, localToken } from '../lib/local'
+import { LOCAL, REPORT, localToken } from '../lib/local'
+import { reportRead } from '../lib/report'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -91,6 +92,7 @@ export function earlyReadsAt(holder: { __vciEarly?: EarlyReads } = window as nev
 }
 
 export async function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
+  if (REPORT) return reportRead<T>(method, path)
   let res: Response
   try {
     const started = method === 'GET' && body === undefined ? early(path) : null

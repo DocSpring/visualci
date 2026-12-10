@@ -1,6 +1,10 @@
 /** The local build (`vite build --mode review`): `visualci review`'s screens, which the CLI serves on 127.0.0.1 for one
- * build of the repository it runs in (Local VisualCI, sc-12046). Hosted-only controls hide when it's true. */
-export const LOCAL = import.meta.env.MODE === 'review'
+ * build of the repository it runs in (Local VisualCI, sc-12046), and `visualci report`'s page (`--mode report`), the
+ * same screens read-only in one file. Hosted-only controls hide when it's true. */
+export const LOCAL = import.meta.env.MODE === 'review' || import.meta.env.MODE === 'report'
+
+/** `visualci report`'s page: no server, no token, every answer in the page (lib/report.ts). */
+export const REPORT = import.meta.env.MODE === 'report'
 
 const KEY = 'vci-review-token'
 
@@ -31,6 +35,7 @@ async function works(token: string): Promise<boolean> {
  * sign the tab out.
  */
 export async function adoptLinkToken(): Promise<void> {
+  if (REPORT) return
   memory = stored()
   const match = /^#t=([0-9a-f]{64})$/.exec(window.location.hash)
   if (window.location.hash) history.replaceState(null, '', window.location.href.split('#')[0])

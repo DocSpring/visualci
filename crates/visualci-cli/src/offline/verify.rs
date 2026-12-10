@@ -35,6 +35,10 @@ pub struct VerifyArgs {
     /// Print the manifest as JSON instead of the summary.
     #[arg(long)]
     pub json: bool,
+    /// Also write `visualci report`'s page (html, or `--report zip`) into the results folder, with every page's
+    /// images. It never changes the exit status: a report that can't be written is a warning.
+    #[arg(long, value_enum, num_args = 0..=1, default_missing_value = "html")]
+    pub report: Option<crate::offline::report::Format>,
 }
 
 /// Where things are: visualci.yml's folder, the results folder, and the mappings.
@@ -166,11 +170,18 @@ pub fn verify(l: &Layout, against: &str, keep_all: bool) -> Result<Manifest> {
 /// As [`verify`], and for `--update`, a file that can't be written.
 pub fn run(args: &VerifyArgs) -> Result<i32> {
     let l = layout()?;
-    let manifest = verify(&l, &args.against, false)?;
+    // A report shows every page, unchanged ones too, as review does
+    let manifest = verify(&l, &args.against, args.report.is_some())?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&manifest)?);
     } else {
         report::summary(&manifest, &l, args.update);
+    }
+    if let Some(format) = args.report {
+        match crate::offline::report::write(format, None) {
+            Ok(path) => eprintln!("visualci: wrote the report, {}", path.display()),
+            Err(e) => eprintln!("visualci: warning: couldn't write the report: {e:#}"),
+        }
     }
     if args.update && !manifest.passed {
         report::update(&manifest, &l)?;

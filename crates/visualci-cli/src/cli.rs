@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::offline::{render, review, verify};
+use crate::offline::{render, report, review, verify};
 use crate::{fetch, stability};
 
 #[derive(Parser)]
@@ -192,6 +192,10 @@ pub(crate) enum Command {
     /// Compare as `verify` does, then review the results in your browser: approving stages the new references.
     #[command(hide = true)]
     Review(review::ReviewArgs),
+    /// Write the results folder's run as one HTML file (or a zip) anyone can open, read-only, with no server: for a CI
+    /// artifact. Prints the path it wrote. Exits 0 when it wrote the report, 2 when it couldn't.
+    #[command(hide = true)]
+    Report(report::ReportArgs),
     /// Sign in from this machine: prints a code to approve in the browser, then keeps a personal access token (in
     /// the macOS Keychain, else a file only you can read). Commands use it when VISUALCI_TOKEN isn't set.
     Login {

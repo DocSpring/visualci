@@ -60,7 +60,19 @@ fn git(base: &Path, args: &[&str]) -> Option<String> {
 fn session(args: &ReviewArgs, token: String) -> Result<Session> {
     let layout = verify::layout()?;
     let manifest = verify::verify(&layout, &args.against, true)?;
-    let run = Run {
+    let run = run_of(&layout, &manifest);
+    let mut shown = HashMap::new();
+    for e in &manifest.snapshots {
+        if let Some(file) = source(&layout, e) {
+            shown.insert(file.clone(), hash(&file)?);
+        }
+    }
+    Ok(Session { layout, manifest, run, reviews: BTreeMap::new(), token, shown, added: HashMap::new() })
+}
+
+/// The run as the screens show it: the repository's branch and commit, who ran it, and what it was compared with.
+pub(crate) fn run_of(layout: &Layout, manifest: &Manifest) -> Run {
+    Run {
         project: api::slug(&layout.base),
         branch: git(&layout.base, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_else(|| "local".into()),
         commit: git(&layout.base, &["rev-parse", "HEAD"]).unwrap_or_default(),
@@ -69,17 +81,10 @@ fn session(args: &ReviewArgs, token: String) -> Result<Session> {
             .or_else(|| std::env::var("USER").ok())
             .unwrap_or_else(|| "you".into()),
         config: serde_json::to_value(&layout.config).ok(),
-        references: references(&layout, None),
-        against: references(&layout, manifest.against.as_deref()),
+        references: references(layout, None),
+        against: references(layout, manifest.against.as_deref()),
         dirty: git(&layout.base, &["status", "--porcelain", "--untracked-files=no"]).is_some(),
-    };
-    let mut shown = HashMap::new();
-    for e in &manifest.snapshots {
-        if let Some(file) = source(&layout, e) {
-            shown.insert(file.clone(), hash(&file)?);
-        }
     }
-    Ok(Session { layout, manifest, run, reviews: BTreeMap::new(), token, shown, added: HashMap::new() })
 }
 
 /// Where the references are: each mapping's fixed folders, or visualci.yml's references when a mapping has none
@@ -266,9 +271,9 @@ fn restore(s: &Session, reference: &str) -> Result<()> {
 }
 
 #[path = "review_pages.rs"]
-mod pages;
+pub(crate) mod pages;
 #[path = "review_ui.rs"]
-mod ui;
+pub(crate) mod ui;
 
 /// The server's routes, behind the guard.
 pub fn router(shared: Shared, guard: Guard) -> axum::Router {
