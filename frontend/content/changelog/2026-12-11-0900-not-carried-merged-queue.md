@@ -1,0 +1,1 @@
+When a merge queue build doesn't carry a pull request's approval, it no longer blames a pull request that has already merged as one "ahead in the queue". A version of the page that reached main through the merge queue counts as main's, named by the pull request that merged it ("PR #6 changed this on main"), and the real reason shows, such as a change approved in steps.

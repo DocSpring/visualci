@@ -143,3 +143,80 @@ async fn a_change_another_merged_pr_reworked_names_that_pr(app: Application) -> 
     assert_eq!((n.reason, n.label), ("base", label));
     Ok(())
 }
+
+/// Queue build #5192 (10 Dec 2026): PR #750's change, approved in two steps, didn't carry, and the notice blamed PR #733
+/// "after build #5188" though #733 had merged hours before. Main's version of the page was the one #733's queue build
+/// uploaded, so the notice took that merged queue entry for one still ahead in the queue.
+#[laravel::test]
+async fn a_merged_queue_entry_on_main_is_mains_not_one_ahead(app: Application) -> laravel::Result<()> {
+    Box::pin(merged_queue_entry(app)).await
+}
+
+async fn merged_queue_entry(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    // Pull request 6 turns it green, approved, and merges through the queue: main moves to its queue commit
+    approved_pr(&app, &w, ada.id, ("b1", "feat-b", 6), GREEN).await?;
+    let q6 = w.build(&app, "q6", &queue(6), &["m1", "m0"], &[("web/home", GREEN)]).await;
+    assert_eq!(q6.review_state, "approved");
+    app::domain::baselines::record_merge(w.project.id, "feat-b", "main", "q6", Some("b1")).await?;
+    w.build(&app, "q6", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    w.build(&app, "m3", "main", &["q6", "m1", "m0"], &[("web/home", GREEN)]).await;
+    // Pull request 7, approved over main's red before 6 merged, is named as meeting 6's merged change
+    let sevens = approved_pr(&app, &w, ada.id, ("c1", "feat-c", 7), BLUE).await?;
+    let q7 = w.build(&app, "q7", &queue(7), &["m3", "q6", "m1", "m0"], &[("web/home", BLUE)]).await;
+    let home = snapshot(&q7, "web/home").await?;
+    let n = app::domain::not_carried::of_build(&q7).await?.remove(&home.id).expect("a hint");
+    let label =
+        format!("PR #7's approval didn't carry over: PR #6 changed this on main after build #{}", sevens.number);
+    assert_eq!((n.reason, n.label), ("base", label));
+    // Pull request 5 turns it blue, then purple, each approved on its build
+    let mut last = None;
+    for (sha, parents, color) in
+        [("a1", vec!["m3", "q6", "m1", "m0"], BLUE), ("a2", vec!["a1", "m3", "q6", "m1", "m0"], PURPLE)]
+    {
+        let id = Box::pin(w.start(
+            &app,
+            sha,
+            "feat-a",
+            Some(("main", Some(5))),
+            &parents,
+            &[("web/home", color)],
+            json!({}),
+        ))
+        .await;
+        let b = Box::pin(w.finish(&app, &id)).await;
+        review_as(b.clone(), Some(ada.id), "approve", &[]).await?;
+        last = Some(b);
+    }
+    let theirs = last.expect("a build");
+    let q = w.build(&app, "q5", &queue(5), &["m3", "q6", "m1", "m0"], &[("web/home", PURPLE)]).await;
+    let home = snapshot(&q, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.review.as_deref()), ("changed", None));
+    let n = app::domain::not_carried::of_build(&q).await?.remove(&home.id).expect("a hint");
+    let why = format!("build #{} approved it over the pull request's own earlier version", theirs.number);
+    assert_eq!((n.reason, n.label), ("steps", format!("PR #5's approval didn't carry over: {why}")));
+    Ok(())
+}
+
+/// A pull request still ahead in the queue, its entry not merged yet, is named as the one that changed the snapshot.
+#[laravel::test]
+async fn a_change_a_pr_ahead_in_the_queue_made_names_that_pr(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    // Pull request 6 turns it green, approved, and is queued, not merged yet; then 5 turns it blue, approved, and is
+    // queued behind it
+    approved_pr(&app, &w, ada.id, ("b1", "feat-b", 6), GREEN).await?;
+    let q6 = w.build(&app, "q6", &queue(6), &["m1", "m0"], &[("web/home", GREEN)]).await;
+    assert_eq!(q6.review_state, "approved");
+    let theirs = approved_pr(&app, &w, ada.id, ("a1", "feat-a", 5), BLUE).await?;
+    // 5's entry behind it shows 5's blue over 6's green, which nobody reviewed
+    let q = w.build(&app, "q5", &queue(5), &["q6", "m1", "m0"], &[("web/home", BLUE)]).await;
+    let home = snapshot(&q, "web/home").await?;
+    let n = app::domain::not_carried::of_build(&q).await?.remove(&home.id).expect("a hint");
+    let label = format!("PR #5's approval didn't carry over: PR #6 changed this after build #{}", theirs.number);
+    assert_eq!((n.reason, n.label), ("queue", label));
+    Ok(())
+}
