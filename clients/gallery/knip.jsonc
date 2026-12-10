@@ -30,16 +30,24 @@
     "js": {
       "entry": ["examples/bundler/*.ts", "examples/prerender/*.{mjs,ts}", "test/stub-fetch.mjs"]
     },
-    // @docusaurus/useGlobalData is one of Docusaurus's own module aliases, provided by @docusaurus/core at build time
-    // (and typed by @docusaurus/module-type-aliases): a peer dependency and a dev dependency, never imported by name.
+    // @docusaurus/useGlobalData, @docusaurus/Head, @docusaurus/useDocusaurusContext and @theme/Layout (GalleryPage's)
+    // are Docusaurus's own module aliases, provided by @docusaurus/core and the site's theme at build time (and typed by
+    // @docusaurus/module-type-aliases): never packages of their own.
     "docusaurus": {
-      "ignoreDependencies": ["@docusaurus/core", "@docusaurus/useGlobalData"]
+      "ignoreDependencies": [
+        "@docusaurus/core",
+        "@docusaurus/useGlobalData",
+        "@docusaurus/Head",
+        "@docusaurus/useDocusaurusContext",
+        "@theme/Layout"
+      ]
     },
     "vitepress": {},
     "react": {},
     "react/examples/next": {},
     "docusaurus/examples/site": {},
-    "vitepress/examples/site": {}
+    // VitePress loads a dynamic route's [name].paths.ts beside its page by path, not by import.
+    "vitepress/examples/site": { "entry": ["shots/*.paths.ts"] }
   },
   // The VitePress plugin's default export is the named visualciGallery too, so both `import visualciGallery` and
   // `import { visualciGallery }` work (the docs show the first).
