@@ -10,7 +10,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use visualci_core::config::Config;
-use visualci_core::local::manifest::{MANIFEST, Manifest, VERSION};
+use visualci_core::local::manifest::{self, MANIFEST, Manifest, VERSION};
 use visualci_core::local::{self, Compiled, Rules};
 
 use crate::config_file;
@@ -77,7 +77,8 @@ pub fn layout() -> Result<Layout> {
 fn clear_results(results: &Path) -> Result<()> {
     if std::fs::symlink_metadata(results).is_ok_and(|m| m.is_dir()) {
         let entries: Vec<PathBuf> = std::fs::read_dir(results)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
-        if !entries.is_empty() && !std::fs::symlink_metadata(results.join(MANIFEST)).is_ok_and(|m| m.is_file()) {
+        let theirs = entries.iter().any(|p| p.file_name().is_some_and(|n| !manifest::is_bookkeeping(n)));
+        if theirs && !std::fs::symlink_metadata(results.join(MANIFEST)).is_ok_and(|m| m.is_file()) {
             bail!(
                 "{} has files but no {MANIFEST}: it isn't a results folder from `visualci verify`, so it was left \
                  alone. Set `local: {{results: <folder>}}` in visualci.yml to another folder",

@@ -118,37 +118,175 @@ fn remove(base: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn copy(base: &Path, from: &Path, to: &Path) -> Result<()> {
-    guard(base, from)?;
-    guard(base, to)?;
-    if let Some(dir) = to.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+/// A new file that no longer has the bytes the comparison read (the tests wrote it again): its path.
+#[derive(Debug)]
+pub struct Changed(pub String);
+
+impl std::fmt::Display for Changed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} changed since the comparison read it", self.0)
     }
-    std::fs::copy(from, to).with_context(|| format!("copying {} to {}", from.display(), to.display()))?;
-    Ok(())
+}
+
+impl std::error::Error for Changed {}
+
+/// A snapshot's new file, read once and checked against the SHA-256 the comparison recorded, so what's written is
+/// what was compared.
+///
+/// # Errors
+/// [`Changed`] when the bytes differ; a symbolic link in the way, or a file that can't be read.
+pub(crate) fn read_checked(base: &Path, e: &Snapshot) -> Result<Vec<u8>> {
+    let source = e.source.as_deref().ok_or_else(|| anyhow::anyhow!("{} has no new file", e.name))?;
+    let path = base.join(source);
+    guard(base, &path)?;
+    let bytes = std::fs::read(&path).with_context(|| format!("reading {source}"))?;
+    // No recorded hash, no write: what's approved must be provably what was compared
+    let Some(sha) = &e.source_sha256 else { return Err(Changed(source.to_string()).into()) };
+    if *sha != visualci_core::sha256_hex(&bytes) {
+        return Err(Changed(source.to_string()).into());
+    }
+    Ok(bytes)
+}
+
+/// Writes `bytes` to `to` inside `base`, never through a symbolic link, always through a new file beside it: with
+/// `new` it's linked into place only when nothing is there yet; otherwise it's renamed over `to`, with `to`'s
+/// permissions, so a link swapped in meanwhile is replaced, never followed. A failed write leaves no partial file.
+///
+/// # Errors
+/// A symbolic link in the way, a file already there (with `new`), or a write that fails.
+pub(crate) fn write(base: &Path, to: &Path, bytes: &[u8], new: bool) -> Result<()> {
+    guard(base, to)?;
+    let dir = to.parent().ok_or_else(|| anyhow::anyhow!("{} has no folder", to.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let temp = dir.join(format!(".{name}.visualci-{}", std::process::id()));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .with_context(|| format!("writing {}", temp.display()))?;
+    let done = (|| -> std::io::Result<()> {
+        std::io::Write::write_all(&mut file, bytes)?;
+        file.sync_all()?;
+        if new {
+            // A hard link never replaces what's there: the variant number another writer took stays theirs
+            std::fs::hard_link(&temp, to)
+        } else {
+            if let Ok(old) = std::fs::symlink_metadata(to) {
+                std::fs::set_permissions(&temp, old.permissions())?;
+            }
+            std::fs::rename(&temp, to)
+        }
+    })();
+    drop(file);
+    std::fs::remove_file(&temp).ok();
+    done.with_context(|| format!("writing {}", to.display()))
+}
+
+/// Holds Local VisualCI's write lock while references are written, so `visualci review`, `visualci mcp --local` and
+/// `visualci verify --update` never write at once. It's in the git directory (`visualci.lock`), or beside the results
+/// folder outside git: never inside the results folder, which verify clears. Released when dropped.
+///
+/// # Errors
+/// The lock file can't be made or locked.
+pub(crate) fn lock(l: &Layout) -> Result<std::fs::File> {
+    let path = match super::find::git(&l.base, &["rev-parse", "--git-path", "visualci.lock"]) {
+        Ok(out) => l.base.join(line(out)?),
+        Err(_) => {
+            let path = l.results.with_extension("lock");
+            guard(&l.base, &path)?;
+            path
+        }
+    };
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    file.lock().with_context(|| format!("locking {}", path.display()))?;
+    Ok(file)
 }
 
 /// Makes one snapshot's new file its reference, or for a removed snapshot, deletes its reference and variants. With
-/// `against: git` the file is already in place, so there's only staging. Returns the paths to stage. Nothing is read,
-/// written or deleted through a symbolic link.
+/// `against: git` the file is already in place, so there's only staging. Either way the new file must still have the
+/// bytes the comparison read ([`read_checked`]). Returns what to stage ([`stage_exact`]): each path, with the bytes
+/// its index entry gets. Nothing is read, written or deleted through a symbolic link.
 ///
 /// # Errors
-/// A symbolic link in the way, or copying a file.
-pub fn accept(e: &Snapshot, base: &Path, in_place: bool) -> Result<Vec<PathBuf>> {
+/// [`Changed`], a symbolic link in the way, or a file that can't be read or written.
+pub fn accept(e: &Snapshot, base: &Path, in_place: bool) -> Result<Vec<Staged>> {
     let reference = base.join(&e.reference);
-    let mut touched = vec![reference.clone()];
     match (&e.source, in_place) {
-        (_, true) => {}
-        (Some(source), false) => copy(base, &base.join(source), &reference)?,
+        (Some(_), true) => Ok(vec![(reference, Some(read_checked(base, e)?))]),
+        (None, true) => Ok(vec![(reference, None)]),
+        (Some(_), false) => {
+            let bytes = read_checked(base, e)?;
+            write(base, &reference, &bytes, false)?;
+            Ok(vec![(reference, Some(bytes))])
+        }
         (None, false) => {
             remove(base, &reference)?;
+            let mut touched = vec![(reference.clone(), None)];
             for (_, variant) in local::variants(&reference) {
                 remove(base, &variant)?;
-                touched.push(variant);
+                touched.push((variant, None));
             }
+            Ok(touched)
         }
     }
-    Ok(touched)
+}
+
+/// A path to stage, with the bytes its index entry gets: `None` stages the working tree's file (or its deletion).
+pub type Staged = (PathBuf, Option<Vec<u8>>);
+
+/// What staging did: whether git staged everything, and the paths whose working-tree file isn't what was staged
+/// (something wrote it again meanwhile).
+#[derive(Debug)]
+pub struct Staging {
+    pub ok: bool,
+    pub differs: Vec<String>,
+}
+
+/// Stages each path: with bytes, exactly those (`git hash-object -w --stdin --path`, so clean filters such as LFS
+/// run, then `git update-index --cacheinfo`), so the index holds what was checked whatever the working tree does
+/// meanwhile; without, as `git add -A` finds it (a deletion).
+pub fn stage_exact(base: &Path, items: &[Staged]) -> Staging {
+    let mut staging = Staging { ok: true, differs: Vec::new() };
+    let mut plain = Vec::new();
+    for (path, bytes) in items {
+        let Some(bytes) = bytes else {
+            plain.push(path.clone());
+            continue;
+        };
+        staging.ok &= stage_bytes(base, path, bytes).is_ok();
+        if std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
+            staging.differs.push(path.strip_prefix(base).unwrap_or(path).display().to_string());
+        }
+    }
+    staging.ok &= plain.is_empty() || stage(base, &plain);
+    staging
+}
+
+/// What git printed, as UTF-8, without its last newline (and nothing else trimmed: a path may end in a space).
+fn line(out: Vec<u8>) -> Result<String> {
+    let text = String::from_utf8(out).map_err(|_| anyhow::anyhow!("git printed a path that isn't UTF-8"))?;
+    Ok(text.strip_suffix('\n').unwrap_or(&text).to_string())
+}
+
+fn stage_bytes(base: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
+    let rel = path.strip_prefix(base)?;
+    let rel = rel.to_str().ok_or_else(|| anyhow::anyhow!("{} isn't UTF-8", rel.display()))?.replace('\\', "/");
+    let filter = format!("--path={rel}");
+    let oid = super::find::git_with(base, &["hash-object", "-w", "--stdin", &filter], Some(bytes))?;
+    let oid = line(oid)?;
+    let listed = super::find::git(base, &["ls-files", "-s", "--", &rel])?;
+    let mode = if listed.starts_with(b"100755") { "100755" } else { "100644" };
+    // --cacheinfo names the path from the repository's root, unlike the commands above (from visualci.yml's folder)
+    let prefix = super::find::git(base, &["rev-parse", "--show-prefix"])?;
+    let full = format!("{}{rel}", line(prefix)?);
+    super::find::git(base, &["update-index", "--add", "--cacheinfo", mode, &oid, &full])?;
+    Ok(())
 }
 
 /// `git add -A` on exactly those paths (never as patterns), from `base`; false when that fails (not a git repository,
@@ -164,6 +302,7 @@ pub fn stage(base: &Path, paths: &[PathBuf]) -> bool {
 /// # Errors
 /// A symbolic link in the way, or a file that can't be copied.
 pub fn update(m: &Manifest, l: &Layout) -> Result<()> {
+    let _lock = lock(l)?;
     let mut touched = Vec::new();
     for e in m.waiting() {
         let in_place = matches!(l.mappings.get(e.mapping), Some(local::Compiled::Git { .. }));
@@ -171,10 +310,18 @@ pub fn update(m: &Manifest, l: &Layout) -> Result<()> {
     }
     let n = m.waiting().count();
     let noun = if n == 1 { "reference" } else { "references" };
-    if stage(&l.base, &touched) {
+    let staging = stage_exact(&l.base, &touched);
+    for path in &staging.differs {
+        eprintln!("visualci: {path} changed again while it was updated: the staged copy is the one compared.");
+    }
+    if staging.ok {
         println!("Updated and staged {n} {noun}: commit them.");
     } else {
         println!("Updated {n} {noun} (not staged: this isn't a git repository).");
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "verify_report_tests.rs"]
+mod tests;

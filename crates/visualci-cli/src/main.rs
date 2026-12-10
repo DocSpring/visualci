@@ -62,6 +62,7 @@ fn run() -> Result<()> {
         Command::Diff(args) => diff_images(args)?,
         Command::Fetch(args) => fetch::run(&args)?,
         Command::Init(args) => offline::init::run(&args)?,
+        Command::Mcp(args) => offline::mcp::run(&args)?,
         Command::Render(args) => offline::render::run(&args)?,
         Command::Review(args) => std::process::exit(offline::review::run(&args)?),
         Command::Report(args) => offline::report::run(&args)?,

@@ -1,19 +1,16 @@
 //! `visualci review`'s page routes: a page's images (by snapshot id and position, never by a path from the request),
 //! "Also accept this version" (the new file becomes its reference's next variant) and its Undo.
 
-use std::path::PathBuf;
-
 use axum::Json;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
-use visualci_core::local::manifest::{self, Manifest, Snapshot as Entry};
-use visualci_core::local::{self, State as Compared};
+use visualci_core::local::manifest::{self, Manifest};
 
-use super::{Session, Shared, failed, in_place, lock, not_found, restore, source};
+use super::{Shared, lock, not_found, reviewed};
 use crate::offline::review_api as api;
-use crate::offline::verify::report;
+use crate::offline::review_ops::{self as ops, index_of};
 
 pub(crate) fn content_type(file: &str) -> &'static str {
     match file.rsplit_once('.').map(|(_, e)| e) {
@@ -23,15 +20,11 @@ pub(crate) fn content_type(file: &str) -> &'static str {
     }
 }
 
-fn index_of(s: &Session, id: &str) -> Option<usize> {
-    s.manifest.snapshots.iter().position(|e| api::id(&e.name) == id)
-}
-
 /// The results folder's copy (as the manifest names it) of a snapshot's page: its new image (`head`), what it was
 /// compared with (`base`), or the diff (`overlay`).
 pub(crate) fn image_file<'a>(m: &'a Manifest, id: &str, position: u32, side: &str) -> Option<&'a String> {
     let e = m.snapshots.iter().find(|e| api::id(&e.name) == id)?;
-    let page = e.pages.iter().find(|p| p.page == position + 1)?;
+    let page = e.pages.iter().find(|p| Some(p.page) == position.checked_add(1))?;
     match side {
         "head" => page.new_file.as_ref(),
         "base" => page.reference_file.as_ref(),
@@ -54,32 +47,6 @@ pub async fn image(
     }
 }
 
-fn recompute(e: &mut Entry) {
-    e.state = local::snapshot_state(&e.pages.iter().map(|p| p.state).collect::<Vec<_>>());
-}
-
-/// Writes a snapshot's new file as its reference's next variant (`home.v2.png`, `invoice.v2.pdf`), staged. With a
-/// mapping that updates references in place, the reference goes back to git's, since the new file is now the variant.
-/// Returns the variant's path.
-fn add_variant(s: &Session, e: &Entry) -> anyhow::Result<PathBuf> {
-    let l = &s.layout;
-    let from = source(l, e).ok_or_else(|| anyhow::anyhow!("{} has no new file", e.name))?;
-    let reference = l.base.join(&e.reference);
-    let next = local::next_variant(&local::variants(&reference))
-        .ok_or_else(|| anyhow::anyhow!("{} has a variant numbered too high for another", e.reference))?;
-    let to = local::variant_path(&reference, next);
-    report::copy(&l.base, &from, &to)?;
-    if in_place(l, e) {
-        restore(s, &e.reference)?;
-    }
-    report::stage(&l.base, &[to.clone(), reference]);
-    Ok(to)
-}
-
-fn conflict(message: &str) -> Response {
-    (StatusCode::CONFLICT, Json(json!({ "error": message }))).into_response()
-}
-
 /// `POST …/snapshots/{id}/pages/{position}/variant`: "Also accept this version". The snapshot's new file becomes its
 /// reference's next variant, staged in git, so every changed page of it now matches. The hosted service's other page
 /// action, ignoring a change's areas, isn't local.
@@ -93,33 +60,8 @@ pub async fn page_action(
     }
     let mut s = lock(&shared);
     let Some(i) = index_of(&s, &id) else { return not_found("That snapshot") };
-    let e = &s.manifest.snapshots[i];
-    let Some(page) = e.pages.iter().find(|p| p.page == position + 1) else { return not_found("That page") };
-    if page.state != Compared::Changed || e.source.is_none() {
-        return conflict("Only a changed page can be accepted as a variant.");
-    }
-    if let Some(file) = source(&s.layout, e)
-        && let Err(refused) = super::fresh(&s, &file)
-    {
-        return refused;
-    }
-    let to = match add_variant(&s, e) {
-        Ok(to) => to,
-        Err(err) => return failed(&err),
-    };
-    let Some(n) = to.file_stem().and_then(|f| f.to_str()).and_then(|f| local::split_variant(f).1) else {
-        return failed(&anyhow::anyhow!("{} isn't a variant's name", to.display()));
-    };
-    let e = &mut s.manifest.snapshots[i];
-    let before = e.pages.clone();
-    for p in e.pages.iter_mut().filter(|p| p.state == Compared::Changed) {
-        p.state = Compared::Variant;
-        p.variant = Some(n);
-    }
-    recompute(e);
-    let name = e.name.clone();
-    s.added.insert(name, (to, before));
-    Json(api::summary(&s.manifest, &s.run, &s.reviews)).into_response()
+    let done = ops::variant(&mut s, i, position);
+    reviewed(&s, done)
 }
 
 /// `DELETE …/pages/{position}/variant`: the toast's Undo. Deletes the variant this session added (putting it back
@@ -130,25 +72,6 @@ pub async fn undo_page_action(
 ) -> Response {
     let mut s = lock(&shared);
     let Some(i) = index_of(&s, &id) else { return not_found("That snapshot") };
-    let name = s.manifest.snapshots[i].name.clone();
-    let Some((file, before)) = s.added.remove(&name) else { return not_found("A variant to undo") };
-    let e = &s.manifest.snapshots[i];
-    let l = &s.layout;
-    let reference = l.base.join(&e.reference);
-    let undone = (|| -> anyhow::Result<()> {
-        if in_place(l, e) {
-            report::copy(&l.base, &file, &reference)?;
-        }
-        report::guard(&l.base, &file)?;
-        std::fs::remove_file(&file)?;
-        Ok(())
-    })();
-    if let Err(err) = undone {
-        return failed(&err);
-    }
-    report::stage(&l.base, &[file, reference]);
-    let e = &mut s.manifest.snapshots[i];
-    e.pages = before;
-    recompute(e);
-    Json(api::summary(&s.manifest, &s.run, &s.reviews)).into_response()
+    let done = ops::undo_variant(&mut s, i);
+    reviewed(&s, done)
 }

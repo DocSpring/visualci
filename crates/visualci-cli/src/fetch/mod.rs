@@ -349,7 +349,10 @@ fn fetch_into(
 /// Refuses to replace a folder that isn't a results folder: one with files but no manifest.json (visualci.yml's
 /// `local.results` pointed at something else).
 fn refuse_unless_results(results: &Path) -> Result<()> {
-    let empty = std::fs::read_dir(results).with_context(|| format!("reading {}", results.display()))?.next().is_none();
+    let empty = std::fs::read_dir(results)
+        .with_context(|| format!("reading {}", results.display()))?
+        .filter_map(std::result::Result::ok)
+        .all(|e| visualci_core::local::manifest::is_bookkeeping(&e.file_name()));
     if !empty && !results.join(MANIFEST).is_file() {
         bail!(
             "{} has files but no {}: it isn't a results folder, so visualci fetch won't replace it",
