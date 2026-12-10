@@ -63,7 +63,8 @@ async fn a_stalled_body_is_cut_off_inside_the_request_limit() {
 }
 
 /// One sender's stalled requests from outside GitHub's addresses hold at most its share of the outside budget: its next
-/// one is refused at once, and another sender's delivery is still read. IPv6 senders count by their /64.
+/// one is refused at once, another sender's delivery is still read, and once they end the sender is read again. IPv6
+/// senders count by their /64, and an IPv4 address written as IPv6 is the same sender.
 #[tokio::test]
 async fn one_sender_cannot_take_the_whole_outside_budget() {
     use app::forge::webhook_body::{OUTSIDE_GITHUB_BODY_MB, OUTSIDE_PER_SENDER_MB, read_delivery_body};
@@ -93,5 +94,19 @@ async fn one_sender_cannot_take_the_whole_outside_budget() {
         for h in holding {
             h.abort();
         }
+        // Their share comes back: the same sender is read again
+        tokio::task::yield_now().await;
+        let body = vec![b'x'; 1024 * 1024];
+        let again = read_delivery_body(axum::body::Body::from(body), Some(1024 * 1024), ip(same_sender)).await;
+        assert_eq!(again, Ok(1024 * 1024), "{same_sender} again");
+    }
+    // An IPv4 address written as IPv6 (`::ffff:a.b.c.d`) is the same sender
+    let holding: Vec<_> = (0..OUTSIDE_PER_SENDER_MB)
+        .map(|_| tokio::spawn(read_delivery_body(stalled(), declared, ip("192.0.2.7"))))
+        .collect();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(read_delivery_body(stalled(), declared, ip("::ffff:192.0.2.7")).await, Err("busy"));
+    for h in holding {
+        h.abort();
     }
 }

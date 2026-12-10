@@ -15,6 +15,11 @@ pub const OUTSIDE_GITHUB_BODY_MB: u32 = 8;
 /// (one host's usual allocation). Without it, anyone could send a few stalled requests with a well-formed signature
 /// and hold the whole outside budget, so every other request from outside GitHub's addresses got a 503. A request
 /// past its sender's share gets a 503 at once.
+///
+/// It's a mitigation, not a wall: four senders (four addresses, or four /64s of one wider IPv6 allocation) can still
+/// share the 8 MB between them. And a real GitHub delivery classed as outside (the cache store failing to give GitHub's
+/// addresses) that's over 2 MB, or a third at once from one GitHub address, gets a 503 too; the redelivery check
+/// (`RedeliverFailedWebhooks`) sends a claimed installation's again.
 pub const OUTSIDE_PER_SENDER_MB: u32 = 2;
 const BODY_WAIT_SECONDS: u64 = 5;
 
