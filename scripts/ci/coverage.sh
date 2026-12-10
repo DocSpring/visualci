@@ -46,7 +46,10 @@ if [ "$suite" = app ] && [ $# -eq 0 ]; then
   "${cov[@]}" --tests -- --list >/dev/null
   logs=$(mktemp -d)
   trap 'rm -rf "$logs"' EXIT
-  own=$(sed -n '/^\[\[test\]\]/,/^name/s/^name = "\(.*\)"$/\1/p' app/Cargo.toml | grep -vx app)
+  # Cargo's own list of app/'s test targets, so no entry is left out however it's written
+  own=$(cargo metadata --no-deps --locked --format-version 1 |
+    jq -r '.packages[] | select(.name == "visualci-app") | .targets[] | select(.kind == ["test"] and .name != "app") | .name')
+  [ -n "$own" ] || { echo "coverage.sh: found none of app/'s test targets besides app" >&2; exit 1; }
   pids=() names=()
   for test in $own; do
     "${cov[@]}" --test "$test" >"$logs/$test.log" 2>&1 &
