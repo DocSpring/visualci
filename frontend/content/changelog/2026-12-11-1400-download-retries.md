@@ -1,0 +1,1 @@
+The install script, the GitHub Action and the CircleCI orb try each download from GitHub six times over about a minute, not four times in 6 seconds, so a burst of GitHub 504s no longer fails the install.

@@ -33,15 +33,18 @@ esac
 check() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum -c "$1" >/dev/null; else shasum -a 256 -c "$1" >/dev/null; fi
 }
-# GitHub's release downloads fail now and then (a 403 that worked a moment later, 9 Dec 2026), so each one gets four
-# tries, 2 s apart. A loop, because curl's --retry skips HTTP errors and --retry-all-errors needs curl 7.71.
+# GitHub's release downloads fail now and then: a 403 that worked a moment later (9 Dec 2026), and 504s for longer
+# than 6 seconds (10 Dec 2026), so each one gets six tries over about a minute (2, 4, 8, 16 and 30 s between them). A
+# loop, because curl's --retry skips HTTP errors and --retry-all-errors needs curl 7.71.
 fetch() {
-  for try in 1 2 3 4; do
+  try=1
+  for wait in 2 4 8 16 30; do
     curl -fsSL -o "$2" "$1" && return 0
-    [ "$try" = 4 ] && return 1
-    echo "visualci: downloading $1 failed (try $try of 4); trying again" >&2
-    sleep 2
+    echo "visualci: downloading $1 failed (try $try of 6); trying again in ${wait}s" >&2
+    try=$((try + 1))
+    sleep "$wait"
   done
+  curl -fsSL -o "$2" "$1"
 }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

@@ -66,18 +66,20 @@ commands:
               exit 1
             fi
             tmp=$(mktemp -d)
-            # GitHub's release downloads fail now and then (a 403 that worked a moment later, 9 Dec 2026): four tries,
-            # 2 s apart. A loop, because curl's --retry skips HTTP errors and --retry-all-errors needs curl 7.71.
+            # GitHub's release downloads fail now and then (a 403 that worked a moment later, 9 Dec 2026; 504s for longer
+            # than 6 s, 10 Dec 2026): six tries over about a minute, 2, 4, 8, 16 and 30 s apart. A loop, because curl's
+            # --retry skips HTTP errors and --retry-all-errors needs curl 7.71.
             url="https://github.com/DocSpring/visualci/releases/download/v<< parameters.version >>/$archive"
             try=1
             until curl -fsSL -o "$tmp/$archive" "$url"; do
-              if [ "$try" = 4 ]; then
+              if [ "$try" = 6 ]; then
                 echo "VisualCI: couldn't download $url; build it with cargo install --git https://github.com/DocSpring/visualci visualci-cli" >&2
                 exit 1
               fi
-              echo "VisualCI: downloading $url failed (try $try of 4); trying again" >&2
+              wait=$((2 << (try - 1))) && [ "$wait" -le 30 ] || wait=30
+              echo "VisualCI: downloading $url failed (try $try of 6); trying again in ${wait}s" >&2
               try=$((try + 1))
-              sleep 2
+              sleep "$wait"
             done
             if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp/$archive"); else got=$(shasum -a 256 "$tmp/$archive"); fi
             if [ "${got%% *}" != "$want" ]; then
