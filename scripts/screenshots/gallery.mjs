@@ -3,7 +3,7 @@
 // `gallery/<view>/<width>-<theme>.png` under the output folder. Its images are made up here (an SVG per URL, coloured
 // by theme and labelled with the screen's name), so the shots need no network and come out the same every run.
 //
-//   node gallery.mjs [--out out/shots]     (visual.sh capture runs it; needs `pnpm build` in clients/gallery/js)
+//   node gallery.mjs [--out out/shots]     (visual.sh gallery runs it; needs `pnpm build` in clients/gallery/js)
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

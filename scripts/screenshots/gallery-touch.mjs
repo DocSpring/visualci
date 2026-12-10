@@ -10,7 +10,7 @@
 // - swipe: in Chromium with real touch events, the picture follows the finger, its neighbour comes in beside it, a
 //   drag past a third goes on and a short one springs back.
 //
-//   node gallery-touch.mjs [--report out.json]   (visual.sh capture runs it; needs `pnpm build` in clients/gallery/js)
+//   node gallery-touch.mjs [--report out.json]   (visual.sh gallery runs it; needs `pnpm build` in clients/gallery/js)
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

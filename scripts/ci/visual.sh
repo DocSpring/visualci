@@ -123,6 +123,8 @@ EOF
 # touch checks and framework sites, and the component snapshots. It writes under tmp/visual/screenshots/gallery*, apart
 # from capture's shots, and frontend/src's __snapshots__.
 gallery() {
+  # Its own output only, cleared first: capture's shots beside it are left alone
+  rm -rf "$out/screenshots/gallery" "$out/screenshots/gallery-frameworks"
   # The gallery library's own (clients/gallery, built by the CI job): no server needed.
   (cd "$root/scripts/screenshots" && node gallery.mjs --out "$out/screenshots")
   # Its full-size view in Chromium and WebKit: icons centred to the pixel, quick taps never zooming the page, no empty
@@ -157,5 +159,5 @@ case ${1:-} in
   capture) capture ;;
   gallery) gallery ;;
   upload) upload ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

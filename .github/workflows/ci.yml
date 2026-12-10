@@ -404,7 +404,8 @@ jobs:
 
   # VisualCI tests itself: screenshots of the landing page, docs and app (against seeded data), Vitest component
   # snapshots, app/'s JSON golden files and the emails from `app`, sent as one build to the docspring/visualci project.
-  # visual-capture takes them while `app` runs its tests, and `visual` sends them with app's emails once both are done.
+  # visual-capture takes the screenshots that need the app server and visual-gallery the rest while `app` runs its tests,
+  # and `visual` sends them with app's emails once all three are done.
   visual-capture:
     # Pinned, not ubuntu-latest or CI_RUNNER: the screenshots' fonts and Playwright's system packages come with the OS,
     # so another release changes every baseline (and ubuntu-26.04 lacks packages Playwright asks for, Dec 2026).
