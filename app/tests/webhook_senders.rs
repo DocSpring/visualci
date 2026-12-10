@@ -1,9 +1,9 @@
 //! `/webhooks/github` and GitHub's hook addresses (`forge::webhook_senders`): a sender outside them is refused (403,
 //! before its body is read) while the addresses are under a day old; with older addresses, none yet, or a proxy in
-//! front that isn't trusted, it's read as before. Each refusal is counted, and `/status` says how old the addresses are
+//! front that isn't trusted, it's read within the outside budget. Each refusal is counted, and `/status` says how old the addresses are
 //! and which forge's look changed, for the alerts. GitLab's side is in `gitlab_webhook.rs`.
 
-use app::forge::webhook_senders::{GITHUB_REFUSE_SECONDS, metrics};
+use app::forge::webhook_senders::{GITHUB_REFUSE_SECONDS, REPEATS, metrics};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
@@ -29,7 +29,7 @@ async fn deliver(app: &Application, ip: [u8; 4], target: &str) -> TestResponse {
     app.post("/webhooks/github")
         .with_ip(ip)
         .header("x-github-event", "ping")
-        .header("x-github-delivery", "d-1")
+        .header("x-github-delivery", "5b4c2a10-1d2e-11f0-8a3c-0e4f5a6b7c8d")
         .header("x-github-hook-installation-target-id", target)
         .header("x-hub-signature-256", format!("sha256={}", "0".repeat(64)))
         .json(json!({ "zen": "x" }))
@@ -58,9 +58,13 @@ async fn a_sender_outside_fresh_addresses_is_refused_and_counted(app: Applicatio
     deliver(&app, STRANGER, "1").await.assert_status(403);
     assert!(!marked("refused", hour()).await);
     deliver(&app, STRANGER, "4242").await.assert_status(403);
-    assert!(marked("refused", hour()).await, "for this App: GitHub's, perhaps from a new address");
-    // Other tests in this binary may refuse at the same time: at least these two
-    assert!(count("visualci_webhooks_refused_total") >= before + 2);
+    assert!(!marked("refused", hour()).await, "once could be a stranger who copied a delivery's headers");
+    for _ in 1..REPEATS {
+        deliver(&app, STRANGER, "4242").await.assert_status(403);
+    }
+    assert!(marked("refused", hour()).await, "for this App, repeated from one network: GitHub's new addresses?");
+    // Other tests in this binary may refuse at the same time: at least these
+    assert!(count("visualci_webhooks_refused_total") >= before + 1 + REPEATS as u64);
     // GitHub's own address is read and its signature checked
     deliver(&app, GITHUB, "4242").await.assert_status(401);
     assert!(marked("accepted", hour()).await);

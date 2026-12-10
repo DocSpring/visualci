@@ -296,10 +296,11 @@ pub async fn receive(Params(pid): Params<String>, request: axum::extract::Reques
     }
     // Only after the secret, so every refusal is a real delivery: from GitLab's new addresses, or a project's own
     // secret sent from elsewhere (super::webhook_senders)
+    let forwarded_twice = super::webhook_senders::forwarded_twice(request.headers());
     let request = laravel::http::Request::from_http(request);
     let ip = request.ip();
     let request = request.into_http();
-    match super::webhook_senders::gitlab(ip, project.repository_url.as_deref()) {
+    match super::webhook_senders::gitlab(ip, forwarded_twice, project.repository_url.as_deref()) {
         Sender::Refused => {
             super::webhook_senders::refused(Forge::Gitlab, ip, true).await;
             return Err(laravel::abort_with(403, "not from GitLab's webhook addresses"));

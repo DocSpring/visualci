@@ -691,6 +691,7 @@ pub async fn receive(
     limits: &Limits,
     request: axum::extract::Request,
 ) -> laravel::Result<laravel::http::Response> {
+    let forwarded_twice = super::webhook_senders::forwarded_twice(request.headers());
     let request = laravel::http::Request::from_http(request);
     let Some(secret) = app.webhook_secret.clone().filter(|s| !s.is_empty()) else {
         return Err(laravel::abort(404));
@@ -706,16 +707,16 @@ pub async fn receive(
         return Err(laravel::abort_with(413, "a delivery is at most 25 MB"));
     }
     let ip = request.ip();
-    let outside = match super::webhook_senders::github(ip).await {
+    let outside = match super::webhook_senders::github(ip, forwarded_twice).await {
         Sender::Forge => {
             super::webhook_senders::accepted(Forge::Github).await;
             None
         }
         Sender::Outside => Some(ip),
         Sender::Refused => {
-            // GitHub names the App a delivery is for: a scanner doesn't know it
-            let app = laravel::config().get::<crate::config::GithubApp>().and_then(|a| a.app_id.clone());
-            let looks_real = app.is_some_and(|id| header("x-github-hook-installation-target-id") == id);
+            let target = header("x-github-hook-installation-target-id");
+            let looks_real =
+                super::webhook_senders::github_looks_real(app.app_id.as_deref(), &target, &delivery, &kind);
             super::webhook_senders::refused(Forge::Github, ip, looks_real).await;
             return Err(laravel::abort_with(403, "not from GitHub's webhook addresses"));
         }

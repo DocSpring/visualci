@@ -448,7 +448,11 @@ async fn a_delivery_from_outside_gitlab_com_s_addresses_is_refused(app: Applicat
     deliver_from(&app, stranger, &web, "wrong", "Push Hook", &push).await.assert_status(401);
     assert!(!marked("refused").await, "a wrong secret marks nothing");
     deliver_from(&app, stranger, &web, &secret, "Push Hook", &push).await.assert_status(403);
-    assert!(marked("refused").await);
+    assert!(!marked("refused").await, "one refusal could be a stranger with a leaked secret");
+    for _ in 1..app::forge::webhook_senders::REPEATS {
+        deliver_from(&app, stranger, &web, &secret, "Push Hook", &push).await.assert_status(403);
+    }
+    assert!(marked("refused").await, "repeated from one network: gitlab.com's new addresses, perhaps");
     let id = web.id;
     let seen: Option<bool> =
         db::query!("SELECT forge_webhook_at IS NOT NULL FROM projects WHERE id = {id}").scalar().await?;

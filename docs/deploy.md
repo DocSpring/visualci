@@ -210,12 +210,13 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
 - `github_hook_addresses_seconds >= 0` and `< 7200`: GitHub's webhook source addresses weren't refreshed for two
   hours (`-1`: never read), so new GitHub addresses would be refused. The five-minute refresh is failing: check the
   scheduler's logs for `RefreshGithubHookAddresses` and that `api.github.com/meta` answers.
-- `webhook_addresses_suspect` is empty (`len([BODY].webhook_addresses_suspect) == 0`): in the last full hour, a
-  forge's deliveries that looked real (for this App, or with a project's secret) were all refused for coming from
-  outside its webhook addresses, and none was accepted, so it probably sends from somewhere new. For `gitlab`: compare
-  `VISUALCI_GITLAB_HOOK_ADDRESSES` with docs.gitlab.com/user/gitlab_com/ ("IP range"), update it and restart web. For
-  `github`: check `github_hook_addresses_seconds` and that `api.github.com/meta`'s `hooks` hold the senders in the
-  `webhook refused` log lines. Refusals are counted in `visualci_webhooks_refused_total{forge}`.
+- `webhook_addresses_suspect` is empty (`len([BODY].webhook_addresses_suspect) == 0`): in the last full hour, a forge
+  refused five or more deliveries that looked real (this App's id, a UUID delivery id and an event it receives, or a
+  project's secret) from one /24 or /48 for coming from outside its webhook addresses, and none was accepted, so it
+  probably sends from somewhere new. For `gitlab`: compare `VISUALCI_GITLAB_HOOK_ADDRESSES` with
+  docs.gitlab.com/user/gitlab_com/ ("IP range"), update it and restart web. For `github`: check
+  `github_hook_addresses_seconds` and that `api.github.com/meta`'s `hooks` hold the senders in the `webhook refused` log
+  lines. Refusals are counted in `visualci_webhooks_refused_total{forge}`.
 - `platform_addresses_seconds >= 0` and `< 172800`: OpenAI's published egress ranges weren't refreshed for two days
   (`-1`: never read), so agent platforms' address checks run on old ranges. The hourly refresh is failing: check its
   heartbeat ("Platform addresses") and the scheduler's logs.
