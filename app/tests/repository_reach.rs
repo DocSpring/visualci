@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::github_key::app_key;
 use app::config::GithubApp;
 use app::forge::reach::{Refresh, apply_reach, mark_stale, reach};
 use app::models::User;
@@ -10,18 +11,6 @@ use laravel::db;
 use laravel::http::client::HttpFake;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-
-/// A GitHub App key made once per run (base64 of its PEM).
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use base64::Engine;
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
-}
 
 fn github_app() -> GithubApp {
     GithubApp { app_id: Some("1".into()), private_key_base64: Some(app_key().into()), webhook_secret: None }

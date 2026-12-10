@@ -5,6 +5,7 @@
 pub mod builds;
 pub mod compare_slots;
 pub mod downloads;
+pub mod fork_builds;
 pub mod organizations;
 mod retries;
 pub mod support;
@@ -13,6 +14,7 @@ pub mod versions;
 use axum::extract::FromRequestParts;
 use axum::http::StatusCode;
 use axum::http::request::Parts;
+use laravel::db;
 use laravel::prelude::*;
 use serde_json::json;
 
@@ -25,6 +27,7 @@ pub fn routes(route: &mut Router) {
     });
     route.get("/v1/whoami", crate::auth::whoami);
     builds::routes(route);
+    fork_builds::routes(route);
     retries::routes(route);
     route.post("/v1/support/feedback", support::feedback);
     organizations::routes(route);
@@ -187,6 +190,38 @@ pub struct ApiProject {
     pub project: Project,
     pub organization: Organization,
     pub principal: Principal,
+    /// With a fork build's upload token ([`ApiUpload`] only), the one build it may touch.
+    pub fork_build: Option<i64>,
+}
+
+/// [`ApiProject`], or a fork build's upload token (`forge::fork_uploads`): only the routes of a build in the CI API
+/// take one, and only for its own build ([`builds::own_build`]). Everything else refuses it.
+pub struct ApiUpload(pub ApiProject);
+
+impl<S: Send + Sync> FromRequestParts<S> for ApiUpload {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        use crate::forge::fork_uploads::{TOKEN_PREFIX, token_build};
+        let bearer = parts
+            .headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(str::trim)
+            .filter(|t| t.starts_with(TOKEN_PREFIX));
+        let Some(token) = bearer else { return ApiProject::from_request_parts(parts, state).await.map(Self) };
+        let expired = || ApiError::unauthorized("the fork build's upload token has expired or is invalid");
+        let build_id = token_build(token).ok_or_else(expired)?;
+        let from_fork: Option<bool> = db::query!("SELECT from_fork FROM builds WHERE id = {build_id}").scalar().await?;
+        let build =
+            crate::models::Build::find(build_id).await?.filter(|_| from_fork == Some(true)).ok_or_else(expired)?;
+        let project = Project::find_live(build.project_id).await?.ok_or_else(ApiError::not_found)?;
+        let organization = Organization::find(project.organization_id).await?.ok_or_else(ApiError::not_found)?;
+        let principal =
+            Principal::Project { project_id: project.id, token_id: 0, token_name: "a fork pull request's run".into() };
+        Ok(Self(ApiProject { project, organization, principal, fork_build: Some(build_id) }))
+    }
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for ApiProject {
@@ -232,7 +267,7 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiProject {
             }
         };
         let organization = Organization::find(project.organization_id).await?.ok_or_else(ApiError::not_found)?;
-        Ok(Self { project, organization, principal })
+        Ok(Self { project, organization, principal, fork_build: None })
     }
 }
 

@@ -4,6 +4,7 @@
 //! nothing but their own installation's row, and make no GitHub calls; and a claimed installation's delivery is still
 //! acted on. Anonymous OAuth client registrations are limited too.
 
+use crate::github_key::app_key;
 use app::forge::events::PullRequestMerged;
 use app::forge::webhooks::RecheckAccess;
 use hmac::{Hmac, Mac};
@@ -21,17 +22,6 @@ const PER_UNCLAIMED: u32 = 3;
 const UNCLAIMED_TOTAL: u32 = 30;
 const PER_INSTALLATION: u32 = 200;
 const TOTAL: u32 = 2000;
-
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use base64::Engine;
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
-}
 
 fn limited() -> Application {
     app::testing::configure()

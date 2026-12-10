@@ -71,6 +71,8 @@ pub(crate) enum BuildCommand {
         options: BuildOptions,
         #[command(flatten)]
         connection: Connection,
+        #[command(flatten)]
+        fork: crate::builds::fork_pr::ForkArgs,
     },
     /// Finalize a shard (or the whole build). With --wait, wait for the result and exit 0 when CI should pass.
     Finalize {

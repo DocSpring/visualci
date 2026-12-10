@@ -9,9 +9,10 @@ inputs:
   token:
     description: >
       A VisualCI project token (secrets.VISUALCI_TOKEN). Left out, the action reads VISUALCI_TOKEN from the workflow's
-      or job's env. With neither, the step fails, except where GitHub passes no repository secrets (a fork's pull
-      request, a run in a fork, Dependabot's pull requests), which are skipped with a notice; send theirs from a workflow_run workflow instead
-      (visualci.com/docs/ci/github-actions/#pull-requests-from-forks).
+      or job's env. With neither, the step fails, except where GitHub passes no repository secrets. A fork's pull
+      request on a public repository whose project is open source is sent without one (VisualCI checks the run with
+      GitHub); anywhere else (a private repository, a run in a fork, Dependabot's pull requests) it's skipped with a
+      notice (visualci.com/docs/ci/github-actions/#pull-requests-from-forks).
     required: false
     default: ""
   upload:
@@ -72,8 +73,10 @@ outputs:
     description: The build's id (empty when skipped).
     value: ${{ steps.build.outputs.id }}
   skipped:
-    description: true when VisualCI was skipped for lack of secrets (a fork's pull request, a run in a fork, or Dependabot's).
-    value: ${{ steps.token.outputs.skipped }}
+    description: >
+      true when VisualCI was skipped for lack of secrets (a fork's pull request VisualCI couldn't take, a run in a fork,
+      or Dependabot's).
+    value: ${{ steps.token.outputs.skipped == 'true' || (steps.token.outputs.fork == 'true' && steps.build.outputs.id == '') }}
 
 runs:
   using: composite
@@ -88,6 +91,7 @@ runs:
         REPO: ${{ github.repository }}
         ACTOR: ${{ github.actor }}
         IS_FORK: ${{ github.event.repository.fork }}
+        PRIVATE: ${{ github.event.repository.private }}
       run: |
         # Skipped only where GitHub passes no repository secrets: a fork's pull request (its head repository differs,
         # or was deleted), a run in a fork itself, and Dependabot's own events (Dependabot secrets only). Everywhere
@@ -97,6 +101,10 @@ runs:
         elif [ "$IS_FORK" = true ]; then
           echo "::notice title=VisualCI skipped::No VisualCI token: this workflow runs in a fork, which has no VisualCI token. Its pull request is sent from the upstream repository."
           echo "skipped=true" >> "$GITHUB_OUTPUT"
+        elif [ "$EVENT" = pull_request ] && [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" != "$REPO" ] && [ "$PRIVATE" = false ]; then
+          # A public repository's fork pull request: sent without a token, once VisualCI checks the run with GitHub
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
+          echo "fork=true" >> "$GITHUB_OUTPUT"
         elif [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]; then
           echo "::notice title=VisualCI skipped::No VisualCI token: GitHub passes no secrets to a pull request from a fork. Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#pull-requests-from-forks"
           echo "skipped=true" >> "$GITHUB_OUTPUT"
@@ -209,13 +217,30 @@ runs:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
         NAME: ${{ inputs.name }}
+        FORK: ${{ steps.token.outputs.fork }}
       run: |
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
-        id=$(visualci build create --name "$NAME" --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME")
+        nonce="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME"
+        if [ "$FORK" = true ]; then
+          # No token: VisualCI checks the run with GitHub and answers with a token for this build alone, which the
+          # next steps read from the file (each job makes its own). Refused (a project that isn't open source, say):
+          # skipped with a notice, as before.
+          file="$RUNNER_TEMP/visualci-upload-token"
+          status=0
+          id=$(visualci build create --fork-pr --token-file "$file" --name "$NAME" --nonce "$nonce") || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::notice title=VisualCI skipped::No VisualCI token, and VisualCI didn't take this fork's pull request without one (the reason is in this step's log). Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#pull-requests-from-forks"
+            exit 0
+          fi
+          [ "$status" = 0 ] || exit "$status"
+          echo "::add-mask::$(cat "$file")"
+        else
+          id=$(visualci build create --name "$NAME" --nonce "$nonce")
+        fi
         echo "id=$id" >> "$GITHUB_OUTPUT"
 
     - name: Upload snapshots
-      if: steps.token.outputs.skipped == 'false' && inputs.finalize-only != 'true'
+      if: steps.token.outputs.skipped == 'false' && steps.build.outputs.id != '' && inputs.finalize-only != 'true'
       shell: bash
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
@@ -227,6 +252,7 @@ runs:
       run: |
         [ -z "$ARTIFACT_DIR" ] || cd "$ARTIFACT_DIR"
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
+        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$RUNNER_TEMP/visualci-upload-token")"
         extra=()
         [ "$ALLOW_EMPTY" = true ] && extra+=(--allow-empty)
         if [ -z "${UPLOAD//[[:space:]]/}" ]; then
@@ -241,7 +267,7 @@ runs:
         done <<< "$UPLOAD"
 
     - name: Finalize the build
-      if: steps.token.outputs.skipped == 'false' && (inputs.finalize == 'true' || inputs.finalize-only == 'true')
+      if: steps.token.outputs.skipped == 'false' && steps.build.outputs.id != '' && (inputs.finalize == 'true' || inputs.finalize-only == 'true')
       shell: bash
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
@@ -251,6 +277,7 @@ runs:
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
       run: |
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
+        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$RUNNER_TEMP/visualci-upload-token")"
         args=()
         [ "$WAIT" = true ] && args+=(--wait)
         [ "$ALLOW_EMPTY" = true ] && args+=(--allow-empty)

@@ -40,7 +40,7 @@ The action is [on the GitHub Marketplace](https://github.com/marketplace/actions
 
 Run it on `pull_request` and on pushes to your main branch only: with `push` on every branch too, each commit to a pull request runs twice and sends two builds.
 
-The action installs the CLI, creates the build, uploads and finalizes it. It downloads the CLI from its GitHub release and runs `gh attestation verify` first, so it only runs an archive DocSpring/visualci's release workflow built. It uses the runner's GitHub CLI, or in a job whose `container:` image has none, downloads the GitHub CLI release the action pins and checks its SHA-256 first. Steps in an Alpine container need `bash` and `curl` installed. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](/docs/reference/config/). Without a token the step fails, so a misnamed secret can't pass quietly. The token comes from `token`, or from `VISUALCI_TOKEN` in the workflow's or job's `env`. The exceptions are where GitHub passes no repository secrets: a fork's pull request and runs in a fork get none, and Dependabot's pull requests get only Dependabot secrets. The action skips those with a notice; [send a fork's from a second workflow](#pull-requests-from-forks), and add `VISUALCI_TOKEN` to the Dependabot secrets to review Dependabot's.
+The action installs the CLI, creates the build, uploads and finalizes it. It downloads the CLI from its GitHub release and runs `gh attestation verify` first, so it only runs an archive DocSpring/visualci's release workflow built. It uses the runner's GitHub CLI, or in a job whose `container:` image has none, downloads the GitHub CLI release the action pins and checks its SHA-256 first. Steps in an Alpine container need `bash` and `curl` installed. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](/docs/reference/config/). Without a token the step fails, so a misnamed secret can't pass quietly. The token comes from `token`, or from `VISUALCI_TOKEN` in the workflow's or job's `env`. The exceptions are where GitHub passes no repository secrets: a fork's pull request and runs in a fork get none, and Dependabot's pull requests get only Dependabot secrets. On a public repository whose project is open source, a fork's pull request is [sent without a token](#pull-requests-from-forks). The action skips the rest with a notice; [send a private repository's fork pull requests from a second workflow](#from-a-second-workflow), and add `VISUALCI_TOKEN` to the Dependabot secrets to review Dependabot's.
 
 | Input | What it does |
 | --- | --- |
@@ -84,9 +84,22 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
 
 ## Pull requests from forks
 
-A fork's pull request runs without the repository's secrets, so it can't send a build. Split the work in two: the
-pull request's workflow runs the tests and saves the snapshots as an artifact, and a `workflow_run` workflow, which
-has the secrets, sends them.
+A fork's pull request runs without the repository's secrets, so it has no VisualCI token.
+
+On a public GitHub repository whose project is [open source](/docs/reference/credits/#open-source-projects), the
+action sends it anyway, with nothing to set up. VisualCI asks GitHub (through the VisualCI GitHub App installed on the
+repository) whether the run is a fork's pull request on that repository, still running, on the pull request's latest
+commit.
+
+If so, it makes the build and gives the run a token for that build alone, good for six hours: it can upload to that
+build and finalize it, and nothing else. The build uses the base branch's newest visualci.yml (or the project's
+settings when the base branch has none yet), never the fork's, and the build says so. Builds from forks are limited
+per pull request and per hour.
+
+### From a second workflow
+
+On a private repository, or a project that isn't open source, split the work in two: the pull request's workflow runs
+the tests and saves the snapshots as an artifact, and a `workflow_run` workflow, which has the secrets, sends them.
 
 ```yaml
 # .github/workflows/test.yml: runs the fork's code, with no secrets

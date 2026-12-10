@@ -72,9 +72,8 @@ fn run() -> Result<()> {
                 std::process::exit(1);
             }
         }
-        Command::Build(BuildCommand::Create { options, connection }) => {
-            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
-            let build = create_build(&client, &options)?;
+        Command::Build(BuildCommand::Create { options, connection, fork }) => {
+            let build = builds::fork_pr::create(&options, connection, &fork)?;
             eprintln!("Build #{} for {}: {}", build.number, build.project, build.url);
             if let Some(message) = build.blocked_message() {
                 eprintln!("visualci: {message}");

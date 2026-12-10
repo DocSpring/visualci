@@ -505,7 +505,10 @@ An ignored argument once dropped agents' approval notes without a word (sc-8771)
 it follows the Standard Support draft, whose newer versions may add fields.
 
 Auth: a project token for CI (write snapshots, read results), GitHub Actions OIDC later, a user session or PAT for
-review, and scoped agent tokens for MCP.
+review, and scoped agent tokens for MCP. A fork pull request's run on a public, open-source project's repository has
+no secrets: `POST /api/v1/builds/fork` checks the run with GitHub through the App (public repository, an open pull
+request from a fork at that commit, the run queued or in progress for it) and answers with the build and a `vcf_` token
+for that build alone, six hours long (sc-12111). The base branch's latest visualci.yml applies, never the fork's.
 
 ## Access and forges
 

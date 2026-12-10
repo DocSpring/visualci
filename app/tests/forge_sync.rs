@@ -1,6 +1,7 @@
 //! The hourly sync rechecks everyone with a GitHub identity: a membership GitHub no longer grants (here, its
 //! organization's repository was unlinked) goes, one made by an invitation stays.
 
+use crate::github_key::app_key;
 use app::config::GithubApp;
 use app::forge::sync::{Synced, sync_github};
 use app::models::User;
@@ -42,18 +43,6 @@ async fn access_github_no_longer_grants_goes_within_the_hour(_app: Application) 
         .collect::<Result<_, _>>()?;
     assert_eq!(left, vec![orgs[1]], "the invited membership stays");
     Ok(())
-}
-
-/// A GitHub App key made once per run (base64 of its PEM).
-fn app_key() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        use base64::Engine;
-        use rsa::{Generate, pkcs1::EncodeRsaPrivateKey};
-        let key = rsa::PrivateKey::generate();
-        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
-        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
-    })
 }
 
 /// Someone who linked a repository and is now only a writer on it: the link goes, so checks and comments stop.

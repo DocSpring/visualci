@@ -13,6 +13,7 @@
 //! one, since Cargo no longer finds test files by itself (`autotests = false`).
 //! `cargo test -p visualci-app <file>::` runs one file's tests.
 
+mod github_key;
 mod golden;
 mod oauth_client;
 
@@ -48,6 +49,7 @@ mod flaky;
 mod forge_events;
 mod forge_reports;
 mod forge_sync;
+mod fork_builds;
 mod gallery;
 mod gallery_titles;
 mod github_calls;
