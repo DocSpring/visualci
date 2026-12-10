@@ -138,6 +138,9 @@ pub async fn settle(build: &Build) -> laravel::Result<usize> {
         .into_iter()
         .filter(|s| s.review.is_none() && !s.sourced)
         .collect();
+    if snapshots.is_empty() {
+        return Ok(0);
+    }
     let keys: Vec<(String, String)> = snapshots.iter().map(|s| (s.name.clone(), s.platform.clone())).collect();
     let open = super::comments::open_on(build.project_id, &build.branch, &keys).await?;
     let noted = open.iter().any(|t| super::comments::is_build_level(t) && t.branch == build.branch);

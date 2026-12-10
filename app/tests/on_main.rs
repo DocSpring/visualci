@@ -85,6 +85,19 @@ async fn every_change_already_on_main_says_these(app: Application) -> laravel::R
     Ok(())
 }
 
+/// Settling again once every change main has is approved (or comes from another build) finds nothing to look up: an
+/// empty name list failed build 14294's processing (`name IN ()`, VISUALCI-PROD-SERVER-N, 10 Dec 2026).
+#[laravel::test]
+async fn settling_with_every_change_already_reviewed_settles_nothing(app: Application) -> laravel::Result<()> {
+    let (w, _, _) = main_moved_on(&app, &["web/home", "web/about"]).await?;
+    let pr =
+        Box::pin(w.build_into(&app, "p1", "feat", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", GREEN)]))
+            .await;
+    assert_eq!(snapshot(&pr, "web/home").await?.review.as_deref(), Some("approved"));
+    assert_eq!(app::domain::on_main::settle(&pr).await?, 0);
+    Ok(())
+}
+
 /// A change main already has waits for review under an open comment thread on the branch (a review couldn't approve it
 /// either), and the line still says to rebase.
 #[laravel::test]
