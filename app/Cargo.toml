@@ -109,7 +109,6 @@ serde_path_to_error = "0.1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-png.workspace = true
 # Lossy WebP for the gallery thumbnails (domain::gallery): the image crate writes only lossless WebP. Builds libwebp from
 # source and links it statically.
 webp = { version = "0.3", default-features = false }
@@ -134,6 +133,7 @@ regex = "1"
 envschema = { path = "../crates/envschema" }
 # VisualCI's own crates, shared with the CLI.
 visualci-core = { path = "../crates/visualci-core", features = ["bundle"] }
+visualci-report = { path = "../crates/visualci-report" }
 tempfile.workspace = true
 spdx = { version = "0.13", features = ["detection-inline-cache", "text"] }
 

@@ -111,24 +111,7 @@ fn by_unnamed(source: &str, agent_name: Option<&str>, token: Option<&str>, perso
     }
 }
 
-/// One review as it's shown: what, by whom ([`by`]), the reviewer's note, how many snapshots and when.
-#[derive(Clone, Debug, serde::Serialize)]
-pub struct Shown {
-    pub action: String,
-    pub by: String,
-    pub note: Option<String>,
-    pub snapshots: usize,
-    pub created_at: String,
-}
-
-impl Shown {
-    /// "approved by Claude Code for Ada Lovelace", for a status line.
-    #[must_use]
-    pub fn line(&self) -> String {
-        let done = if self.action == "reject" { "rejected" } else { "approved" };
-        format!("{done} by {}", self.by)
-    }
-}
+pub use visualci_report::comment::Shown;
 
 /// A build's reviews, newest first, at most `limit`.
 ///

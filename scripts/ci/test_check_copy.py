@@ -115,7 +115,7 @@ mod tests {
 
     def test_server_files_are_the_ones_people_and_agents_read(self):
         for path in ("app/src/mcp/tools_builds.rs", "app/src/notify/render.rs", "app/src/forge/pr_comment.rs",
-                     "app/src/forge/checks.rs"):
+                     "app/src/forge/checks.rs", "crates/visualci-report/src/comment.rs"):
             self.assertTrue(check_copy.SERVER.match(path), path)
         for path in ("app/src/forge/github.rs", "app/src/domain/groups.rs", "app/src/http/ui/build_page.rs"):
             self.assertFalse(check_copy.SERVER.match(path), path)

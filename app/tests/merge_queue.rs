@@ -331,7 +331,7 @@ async fn queue_notice(app: Application) -> laravel::Result<()> {
     ));
     assert!(app::forge::queue_notice::lines(&w.project, &org, 6).await?.is_empty(), "another pull request's entry");
     // It goes above the comment's footer
-    let body = app::forge::queue_notice::with_queue(app::forge::pr_comment::render(&[], "PR"), &lines);
+    let body = app::forge::queue_notice::with_queue(visualci_report::comment::render(&[], "PR"), &lines);
     assert!(
         body.ends_with(&format!(
             "{}\n\n<sub>Updated as builds change. Agents can review with VisualCI's MCP tools.</sub>",

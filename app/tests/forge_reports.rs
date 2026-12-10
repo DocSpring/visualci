@@ -1,12 +1,9 @@
 //! What VisualCI posts to a linked project's forge: a check per suite and one comment per pull request, kept up to
-//! date as builds change. The comment's Markdown is compared with golden files in `tests/goldens/`; run with
-//! `VISUALCI_GOLDEN_UPDATE=1` to rewrite them after a change you meant, and read the diff.
+//! date as builds change. The comment's Markdown itself is tested in crates/visualci-report.
 
 use app::domain::builds::Stats;
-use app::domain::reviews::Shown;
 use app::events::BuildChanged;
 use app::forge::checks::check_state;
-use app::forge::pr_comment::{Change, MARKER, Suite, UNSTABLE, posts, render};
 use app::models::{Build, User};
 use app::testing::fixtures;
 use laravel::db;
@@ -14,214 +11,6 @@ use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
-/// The golden file `tests/goldens/<name>` says `body`, or is rewritten with it under `VISUALCI_GOLDEN_UPDATE=1`.
-fn golden(name: &str, body: &str) {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens").join(name);
-    if std::env::var("VISUALCI_GOLDEN_UPDATE").is_ok_and(|v| v == "1") {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, body).unwrap();
-        return;
-    }
-    let expected = std::fs::read_to_string(&path)
-        .unwrap_or_else(|_| panic!("no golden {name}: run with VISUALCI_GOLDEN_UPDATE=1 to write it, then read it"));
-    assert_eq!(body, expected, "the {name} golden differs: run with VISUALCI_GOLDEN_UPDATE=1 if the change is meant");
-}
-
-fn suite(state: &str, stats: Stats) -> Suite {
-    Suite { name: "default".into(), state: state.into(), stats, ..Default::default() }
-}
-
-#[test]
-fn nothing_changed_gets_no_new_comment_unless_the_project_asks() {
-    let clean = [suite("completed", Stats { unchanged: 40, total: 40, ..Default::default() })];
-    assert!(!posts(false, false, &clean), "no comment for an unchanged pull request");
-    assert!(posts(false, true, &clean), "with comment_when_unchanged on");
-    assert!(posts(true, false, &clean), "a comment already there is still updated");
-    for stats in [
-        Stats { changed: 1, ..Default::default() },
-        Stats { added: 1, ..Default::default() },
-        Stats { removed: 1, ..Default::default() },
-        Stats { failed: 1, ..Default::default() },
-    ] {
-        assert!(posts(false, false, &[suite("completed", stats)]), "changes are always posted");
-    }
-    // One suite clean, another with a change; a build still processing or one that failed isn't "unchanged"
-    let mixed = [clean[0].clone(), suite("completed", Stats { changed: 2, ..Default::default() })];
-    assert!(posts(false, false, &mixed));
-    assert!(posts(false, false, &[suite("processing", Stats::default())]));
-    let errored = Suite { error: Some("out of credits".into()), ..suite("failed", Stats::default()) };
-    assert!(posts(false, false, &[errored]));
-}
-
-#[test]
-fn the_comment_shows_counts_images_and_removals() {
-    let image = |name: &str, state: &str, before: Option<&str>, after: Option<&str>| Change {
-        name: name.into(),
-        state: state.into(),
-        kind: "image".into(),
-        before: before.map(Into::into),
-        after: after.map(Into::into),
-        // A changed page has its boxed overlay and close-ups; an added one only its image
-        boxed: before.map(|_| "https://boxed".into()),
-        // The whole of `icon` changed: its boxed image is its before and after side by side, with no close-up
-        closeup: before.filter(|_| name != "icon").map(|_| ("https://zoom-before".into(), "https://zoom-after".into())),
-        moved: name == "list",
-        whole: name == "icon",
-        rows: (name == "list").then_some([29_519, 30_480, 52_000]),
-        masked: usize::from(name == "home|1440"),
-        text_only: false,
-        unstable: false,
-    };
-    let web = Suite {
-        project: "acme/web".into(),
-        name: "default".into(),
-        number: 12,
-        url: "https://app.visualci.com/acme/web/builds/12".into(),
-        state: "completed".into(),
-        review_state: "pending".into(),
-        stats: Stats { changed: 3, removed: 1, unchanged: 40, total: 44, ..Default::default() },
-        changes: vec![
-            image("home|1440", "changed", Some("https://b"), Some("https://a")),
-            image("cart", "added", None, Some("https://c")),
-            image("list", "changed", Some("https://lb"), Some("https://la")),
-            image("icon", "changed", Some("https://ib"), Some("https://ia")),
-            Change { name: "api.json".into(), state: "changed".into(), kind: "text".into(), ..Default::default() },
-        ],
-        more_changes: 3,
-        removed: vec!["old".into()],
-        pr_vs_base: Some("3 changed, 1 removed since #10, across 2 builds · 1 not approved yet".into()),
-        ..Default::default()
-    };
-    let pdf = Suite {
-        project: "acme/web".into(),
-        name: "pdf".into(),
-        number: 13,
-        url: "https://app.visualci.com/acme/web/builds/13".into(),
-        state: "completed".into(),
-        review_state: "auto_approved".into(),
-        stats: Stats { unchanged: 8, total: 8, ..Default::default() },
-        ..Default::default()
-    };
-    let body = render(&[web, pdf], "PR");
-    assert!(body.starts_with(MARKER), "{body}");
-    golden("pr_comment.md", &body);
-}
-
-/// A PDF page that draws the same pixels with other text (an OCR layer redone) is a change, and its row says why its
-/// image shows none (DocSpring/visualci#474).
-#[test]
-fn the_comment_says_a_text_only_page_changed_its_text() {
-    let scan = Change {
-        name: "scans/invoice".into(),
-        state: "changed".into(),
-        kind: "document".into(),
-        before: Some("https://before".into()),
-        after: Some("https://after".into()),
-        text_only: true,
-        ..Default::default()
-    };
-    let suite = Suite { name: "pdf".into(), state: "completed".into(), changes: vec![scan], ..Default::default() };
-    let body = render(&[suite], "PR");
-    assert!(body.contains("The same pixels with other text: its text diff is in the build."), "{body}");
-}
-
-/// A build that hasn't received anything says so, never "16 removed" (a Fleetlayer job sent nothing, sc-9177).
-#[test]
-fn the_comment_says_when_nothing_was_received() {
-    let line = |state: &str, received_nothing: bool| {
-        let stats = Stats { removed: 16, total: 16, ..Default::default() };
-        let stats = if state == "receiving" { Stats::default() } else { stats };
-        let error = Some("No snapshots".into());
-        let suite =
-            Suite { name: "ios".into(), state: state.into(), stats, error, received_nothing, ..Default::default() };
-        render(&[suite], "PR")
-    };
-    assert!(line("receiving", false).contains("nothing received yet · comparing…"), "{}", line("receiving", false));
-    // Finalized with nothing: completed, its base's 16 snapshots recorded removed
-    let finalized = line("completed", true);
-    assert!(finalized.contains("· nothing received ·") && !finalized.contains("16 removed"), "{finalized}");
-}
-
-/// A build still comparing says how much it has received, never what looks removed before the base's snapshots are
-/// matched: a build caught mid-upload said "60 removed" and finished with 60 unchanged (8 Dec 2026).
-#[test]
-fn a_build_still_comparing_counts_what_it_received_and_names_nothing_removed() {
-    let suite = |state: &str| Suite {
-        name: "android".into(),
-        state: state.into(),
-        stats: Stats { removed: 60, unchanged: 12, total: 72, ..Default::default() },
-        removed: vec!["screens/home".into()],
-        ..Default::default()
-    };
-    for state in ["receiving", "processing"] {
-        let body = render(&[suite(state)], "PR");
-        assert!(body.contains("· 12 received so far · comparing…"), "{body}");
-        assert!(!body.contains("removed") && !body.contains("Removed:"), "{body}");
-    }
-    let empty = Suite { stats: Stats { removed: 60, total: 60, ..Default::default() }, ..suite("processing") };
-    assert!(render(&[empty], "PR").contains("· nothing received yet · comparing…"));
-    // Finished: what really was removed is named
-    let done = render(&[suite("completed")], "PR");
-    assert!(done.contains("60 removed") && done.contains("Removed: `screens/home`"), "{done}");
-}
-
-/// An agent's approval says it was the agent, for its person, never the person alone (Nathan, 2 Dec 2026).
-#[test]
-fn the_comment_says_who_approved_and_why() {
-    let suite = Suite {
-        project: "acme/web".into(),
-        name: "default".into(),
-        number: 12,
-        url: "https://app.visualci.com/acme/web/builds/12".into(),
-        state: "completed".into(),
-        review_state: "approved".into(),
-        stats: Stats { changed: 2, total: 2, ..Default::default() },
-        review: Some(Shown {
-            action: "approve".into(),
-            by: "Claude Code for Ada Lovelace".into(),
-            note: Some("The new header, as asked.".into()),
-            snapshots: 2,
-            created_at: String::new(),
-        }),
-        ..Default::default()
-    };
-    golden("pr_comment_approved.md", &render(&[suite], "MR"));
-}
-
-/// An unstable snapshot says so in its row, and the comment says once what that means; a stable one says nothing.
-#[test]
-fn an_unstable_snapshot_says_so() {
-    let change = |name: &str, unstable: bool| Change {
-        name: name.into(),
-        state: "changed".into(),
-        kind: "image".into(),
-        unstable,
-        ..Default::default()
-    };
-    let suite = |changes| Suite {
-        project: "acme/web".into(),
-        name: "default".into(),
-        number: 12,
-        url: "https://app.visualci.com/acme/web/builds/12".into(),
-        state: "completed".into(),
-        review_state: "pending".into(),
-        stats: Stats { changed: 2, total: 2, ..Default::default() },
-        changes,
-        ..Default::default()
-    };
-    let body = render(&[suite(vec![change("clock", true), change("home", false)])], "PR");
-    assert!(body.contains("`clock` (changed, unstable)"), "{body}");
-    assert!(body.contains("`home` (changed)"), "{body}");
-    assert_eq!(body.matches(UNSTABLE).count(), 1, "{body}");
-    let body = render(&[suite(vec![change("home", false)])], "PR");
-    assert!(!body.contains("unstable") && !body.contains(UNSTABLE), "{body}");
-    // One that isn't among the images is counted in the row that names the rest, and the note still explains it.
-    let body = render(&[Suite { more_changes: 3, more_unstable: 1, ..suite(vec![change("home", false)]) }], "PR");
-    assert!(body.contains("| and 3 more (1 unstable) in [the build]"), "{body}");
-    assert_eq!(body.matches(UNSTABLE).count(), 1, "{body}");
-}
-
-/// A GitHub App key made once per run (base64 of its PEM).
 fn app_key() -> &'static str {
     static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     KEY.get_or_init(|| {
@@ -597,7 +386,7 @@ async fn a_timed_out_build_gets_a_timed_out_check_linking_its_job(_app: Applicat
 #[laravel::test(app = github_app)]
 async fn a_retry_edits_the_comment_already_posted(_app: Application) -> laravel::Result<()> {
     let build = linked_build(counts(1, 2)).await?;
-    let marker = app::forge::pr_comment::MARKER;
+    let marker = visualci_report::comment::MARKER;
     let github = client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
         .with("api.github.com/repositories/42/check-runs", json!({ "id": 900 }))
@@ -654,15 +443,6 @@ async fn a_rate_limit_is_waited_out(_app: Application) -> laravel::Result<()> {
     let comments: Option<i64> = db::query!("SELECT count(*) FROM pr_comments").scalar().await?;
     assert_eq!(comments, Some(0));
     Ok(())
-}
-
-#[test]
-fn the_comments_hash_leaves_out_its_images_signatures() {
-    use app::forge::pr_comment::body_hash;
-    let a = "![after](https://blobs.example/ab12?X-Amz-Signature=one&X-Amz-Date=1) [Review](https://app.example/b/1)";
-    let b = "![after](https://blobs.example/ab12?X-Amz-Signature=two&X-Amz-Date=2) [Review](https://app.example/b/1)";
-    assert_eq!(body_hash(a), body_hash(b));
-    assert_ne!(body_hash(a), body_hash(&a.replace("ab12", "cd34")), "another image is another body");
 }
 
 /// A check or comment the forge kept refusing until it used up its retries shows on /status (and the metrics), so it

@@ -385,9 +385,9 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   repository with several suites (one project per repository) gets one check each (`pending` while there are unreviewed changes, `success` once approved,
   `failure` if rejected).
 - One comment per project and pull request (`forge::pr_comment`, through `Forge::upsert_pr_comment`; the id is in
-  `pr_comments`), edited in place whenever one of its builds changes and only when its text would: each suite's newest
+  `pr_comments`; its Markdown and images are in the `visualci-report` crate, which Local VisualCI's Action shares), edited in place whenever one of its builds changes and only when its text would: each suite's newest
   build with counts, review state, up to four changed snapshots, what was removed, and a link. Each changed page
-  shows what changed at a glance (sc-8784, `forge::comment_images`): its diff overlay with each group of changes boxed
+  shows what changed at a glance (sc-8784, `visualci_report::images`): its diff overlay with each group of changes boxed
   in the region colour, and a before and after close-up of its largest region (enlarged up to 4×, never reduced: a
   region too big shows where it begins), with the full images linked. One region over half the page is content that
   moved (it starts below the top and runs to the bottom of a page at least 400 px tall): only the band where it

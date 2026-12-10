@@ -103,7 +103,7 @@ fn render_as(
     height: u32,
     moved: bool,
     format: image::ImageFormat,
-) -> (usize, Option<app::forge::comment_images::Images>) {
+) -> (usize, Option<visualci_report::images::Images>) {
     let band = if moved { (height / 3, height) } else { (height / 2, height / 2 + 60) };
     let base = encoded(page(width, height, None), format);
     let head = encoded(page(width, height, Some(band)), format);
@@ -111,7 +111,7 @@ fn render_as(
     let regions = [Region { x: 0, y: band.0, width, height: band.1 - band.0 }];
     let before = LIVE.load(Ordering::SeqCst);
     PEAK.store(before, Ordering::SeqCst);
-    let made = app::forge::comment_images::render(&over, Some(&base), Some(&head), &regions);
+    let made = visualci_report::images::render(&over, Some(&base), Some(&head), &regions);
     let peak = PEAK.load(Ordering::SeqCst) - before;
     if let Some(made) = &made {
         assert_eq!(made.moved, moved);
@@ -160,7 +160,7 @@ fn a_tall_pages_comment_images_take_its_overlay_and_a_little_more() {
     let grey = png(image::ImageBuffer::<image::Luma<u16>, Vec<u16>>::new(1_440, 14_000));
     let before = LIVE.load(Ordering::SeqCst);
     PEAK.store(before, Ordering::SeqCst);
-    let made = app::forge::comment_images::render(&grey, None, None, &[]);
+    let made = visualci_report::images::render(&grey, None, None, &[]);
     let p = PEAK.load(Ordering::SeqCst) - before;
     assert!(made.is_none());
     assert!(p < 8 * MIB, "peak {} MiB", p / MIB);

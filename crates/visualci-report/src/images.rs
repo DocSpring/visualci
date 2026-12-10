@@ -27,9 +27,9 @@ pub const CLOSEUP_SIZE: u32 = 320;
 /// A close-up enlarges a small change at most this much.
 const CLOSEUP_MAX_ZOOM: f64 = 4.0;
 /// The smallest area a close-up shows, in page pixels, so a one-tile change still has some context.
-pub(super) const CLOSEUP_MIN: (u32, u32) = (96, 64);
+pub(crate) const CLOSEUP_MIN: (u32, u32) = (96, 64);
 /// Changed regions closer than this (page pixels) get one box.
-pub(super) const CLUSTER_GAP: u32 = 32;
+pub(crate) const CLUSTER_GAP: u32 = 32;
 /// At most this many boxes on one page; the rest of the changes still show red in the overlay.
 const MAX_BOXES: usize = 12;
 /// The most pixels a page's overlay may have to be decoded whole, 4 bytes a pixel: this keeps one under about 120 MB
@@ -137,7 +137,7 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
         .map(|(a, b)| (a + top, b + top))
         .or_else(|| (top > 0 || overlay.height() < h).then(|| (top, top + overlay.height())))
         .map(|(a, b)| [a, b, h]);
-    let boxed = crate::mcp::images::encode(&DynamicImage::ImageRgba8(boxed(&overlay, &groups)));
+    let boxed = crate::encode::encode(&DynamicImage::ImageRgba8(boxed(&overlay, &groups)));
     drop(overlay);
     // The close-up reads the before and after in the page's own rows
     let closeup = largest.map(|r| Region { y: r.y + top, ..r }).and_then(|largest| {
@@ -148,9 +148,9 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
         let ((hw, hh), _) = whole_decode(head)?;
         let area = closeup_area(largest, bw.max(hw), bh.max(hh));
         let before = closeup_of(crop(Rows::open(base).ok()?, area).ok()?, area);
-        let before = crate::mcp::images::encode(&DynamicImage::ImageRgba8(before));
+        let before = crate::encode::encode(&DynamicImage::ImageRgba8(before));
         let after = closeup_of(crop(Rows::open(head).ok()?, area).ok()?, area);
-        Some((before, crate::mcp::images::encode(&DynamicImage::ImageRgba8(after))))
+        Some((before, crate::encode::encode(&DynamicImage::ImageRgba8(after))))
     });
     Some(Images { boxed, closeup, moved, rows })
 }
@@ -193,11 +193,11 @@ fn within(regions: &[Region], top: u32, rows: u32) -> Vec<Region> {
 }
 
 /// The most bytes one image decoded whole may take: an overlay of [`MAX_PIXELS`] as 8-bit RGBA (120 MB).
-pub(super) const MAX_WHOLE_BYTES: u64 = MAX_PIXELS * 4;
+pub(crate) const MAX_WHOLE_BYTES: u64 = MAX_PIXELS * 4;
 
 /// An image's size (from its header) and the bytes decoding it whole takes on its way to 8-bit RGBA: its own pixels
 /// and, unless it's 8-bit RGBA already, the RGBA copy made while they're held. `None` when it isn't an image.
-pub(super) fn whole_decode(bytes: &[u8]) -> Option<((u32, u32), u64)> {
+pub(crate) fn whole_decode(bytes: &[u8]) -> Option<((u32, u32), u64)> {
     let decoder =
         image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
     let ((w, h), color) = (image::ImageDecoder::dimensions(&decoder), image::ImageDecoder::color_type(&decoder));
@@ -494,5 +494,5 @@ fn closeup_of(part: Option<RgbaImage>, area: Region) -> RgbaImage {
 }
 
 #[cfg(test)]
-#[path = "comment_images_tests.rs"]
+#[path = "images_tests.rs"]
 mod tests;

@@ -6,7 +6,7 @@
 use image::{DynamicImage, Rgba, RgbaImage, imageops::FilterType};
 use visualci_core::diff::Region;
 
-use super::comment_images::{
+use crate::images::{
     BOXED_MAX_HEIGHT, BOXED_WIDTH, CLOSEUP_MIN, CLUSTER_GAP, Encoded, MAX_WHOLE_BYTES, clusters, moved, whole_decode,
 };
 
@@ -62,7 +62,7 @@ pub fn render(base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> O
     image::imageops::overlay(&mut out, &after, i64::from(size(w) + GAP), 0);
     frame(&mut out, 0, before.dimensions());
     frame(&mut out, size(w) + GAP, after.dimensions());
-    Some(crate::mcp::images::encode(&DynamicImage::ImageRgba8(out)))
+    Some(crate::encode::encode(&DynamicImage::ImageRgba8(out)))
 }
 
 /// A 1 px [`BORDER`] at half opacity around the image at `x` (from the top), blended over its edge pixels.
@@ -91,5 +91,5 @@ fn frame(out: &mut RgbaImage, x: u32, (w, h): (u32, u32)) {
 }
 
 #[cfg(test)]
-#[path = "comment_whole_tests.rs"]
+#[path = "whole_tests.rs"]
 mod tests;

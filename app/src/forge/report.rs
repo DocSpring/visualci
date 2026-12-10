@@ -376,7 +376,7 @@ fn sent_from_a_machine(info: &Value) -> bool {
 /// Whether a comment on a pull request is VisualCI's: it starts with the marker, and on GitHub a bot (the App)
 /// wrote it, so a person quoting the marker isn't taken for it.
 fn ours(comment: &Value, github: bool) -> bool {
-    let marked = comment["body"].as_str().is_some_and(|b| b.starts_with(super::pr_comment::MARKER));
+    let marked = comment["body"].as_str().is_some_and(|b| b.starts_with(visualci_report::comment::MARKER));
     marked && (!github || comment["user"]["type"] == "Bot") && comment["system"] != true
 }
 
