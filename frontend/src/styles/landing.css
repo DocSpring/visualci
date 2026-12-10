@@ -237,6 +237,80 @@
   }
 }
 
+/* "Used in CI by": the CI strip's shape, a label then one quiet row of names, each with its star count beneath. */
+.lp-used {
+  padding-bottom: var(--space-6);
+}
+
+.lp-used-inner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.lp-used-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One line per project, the same height with or without a logo, so every name sits on the same centre line. */
+.lp-used-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 20px;
+  white-space: nowrap;
+}
+
+.lp-used-list a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-muted);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+
+.lp-used-list a:hover {
+  color: var(--color-ink);
+}
+
+.lp-used-list a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+}
+
+.lp-used-list img {
+  border-radius: var(--radius-sm);
+}
+
+.lp-used-stars {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+@media (max-width: 1100px) {
+  .lp-used-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .lp-used .lp-ci-title {
+    text-align: center;
+  }
+
+  .lp-used-list {
+    justify-content: center;
+  }
+}
+
 @media (max-width: 1240px) {
   .lp-ci-logos li:nth-child(n + 11) {
     display: none;

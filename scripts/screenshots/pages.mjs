@@ -19,6 +19,14 @@ export const CHANGELOG_UNTIL = '2026-12-06'
 /** A `visualci login` code waiting to be approved, as `/api/ui/device/{code}` answers it. */
 const DEVICE_WAITING = { state: 'pending', client: 'visualci CLI on ada-laptop', expires_in: 240 }
 
+/** The "Used in CI by" row's test list for its shots: DocSpring and Fleetlayer with their logos, and a made-up
+ * adopter whose 12,345 stars show as 12.3k. */
+const USED_BY_TEST = [
+  { name: 'DocSpring', url: 'https://docspring.com', logo: 'docspring.svg', stars: null },
+  { name: 'Fleetlayer', url: 'https://fleetlayer.ai', logo: 'fleetlayer.svg', stars: 41 },
+  { name: 'Example Charts', url: 'https://example.com', logo: null, stars: 12_345 },
+]
+
 /** Who a page is taken as: `true` is Ada (EMAIL), an email address someone else from the seed. */
 export const signInEmail = (signedIn) => (signedIn === true ? EMAIL : signedIn)
 
@@ -58,6 +66,9 @@ export function pages() {
     // visualci.yml's published groups (app/, site/): it's checked, never shown on visualci.com.
     ['checks/screenshots-page', '/screenshots/', false, ['1440-light', '1440-dark']],
     ['landing', '/', false, ALL],
+    // The "Used in CI by" row, which production hides until an outside project adopts VisualCI: our two, as the list
+    // has them, and a made-up adopter with a star count (frontend/src/components/TrustedBy.tsx reads this list)
+    ['landing/used-by', '/', false, ALL, { storage: { 'vci-trusted-by-preview': JSON.stringify(USED_BY_TEST) } }],
     // The page a coding agent follows to set VisualCI up, as a browser shows the text file
     ['install-md', '/install.md', false, ALL, { text: true }],
     ['docs/index', '/docs/', false, ALL],

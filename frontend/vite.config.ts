@@ -6,6 +6,7 @@ import { latestCliSha256, latestCliVersion } from './scripts/cli-version.mjs'
 import { hasBlog } from './scripts/has-blog.mjs'
 import { iconWeights } from './scripts/icon-weights.mjs'
 import { buildHosts } from './scripts/hosts.mjs'
+import { trustedBy } from './scripts/trusted-by.mjs'
 
 // The app (app/) listens on `SERVER_PORT`, so this proxy reads the same
 // variable (5250, VisualCI's development port, when it isn't set). Hardcoding
@@ -26,6 +27,8 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
       // The CLI release the docs' snippets install (scripts/cli-version.mjs), for the add-to-CI step's copies of them
       __VISUALCI_CLI_VERSION__: JSON.stringify(await latestCliVersion()),
       __VISUALCI_CLI_SHA256__: JSON.stringify(await latestCliSha256()),
+      // The homepage's "Used in CI by" row (scripts/trusted-by.mjs): empty while the list holds only our own projects
+      __VISUALCI_TRUSTED_BY__: JSON.stringify(await trustedBy()),
       // Browser errors go to Sentry from production builds only (src/lib/errors.ts)
       __VISUALCI_SENTRY__: JSON.stringify(env.VISUALCI_ANALYTICS === '1'),
     },
