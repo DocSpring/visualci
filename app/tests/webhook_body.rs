@@ -4,6 +4,13 @@ use laravel::testing::prelude::*;
 
 /// A body that arrives slowly holds only the budget for what it has sent: many of them at once don't stop a normal
 /// delivery being read.
+/// A body that sends one small chunk, then nothing.
+fn stalled() -> axum::body::Body {
+    use futures_util::stream::{StreamExt, once, pending};
+    let first = once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"{\"a\":")) });
+    axum::body::Body::from_stream(first.chain(pending()))
+}
+
 #[laravel::test]
 async fn slow_bodies_do_not_starve_a_normal_delivery(_app: Application) -> laravel::Result<()> {
     use app::forge::webhook_body::read_delivery_body;
@@ -47,12 +54,6 @@ async fn slow_bodies_do_not_starve_a_normal_delivery(_app: Application) -> larav
 #[tokio::test(start_paused = true)]
 async fn a_stalled_body_is_cut_off_inside_the_request_limit() {
     use app::forge::webhook_body::{MAX_BODY_SECONDS, read_delivery_body};
-    /// One small chunk, then nothing.
-    fn stalled() -> axum::body::Body {
-        use futures_util::stream::{StreamExt, once, pending};
-        let first = once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"{\"a\":")) });
-        axum::body::Body::from_stream(first.chain(pending()))
-    }
     const { assert!(MAX_BODY_SECONDS < 30, "inside the 30-second request limit") };
     for declared in [None, Some(25 * 1024 * 1024), Some(1024)] {
         let started = tokio::time::Instant::now();
@@ -69,12 +70,6 @@ async fn a_stalled_body_is_cut_off_inside_the_request_limit() {
 async fn one_sender_cannot_take_the_whole_outside_budget() {
     use app::forge::webhook_body::{OUTSIDE_GITHUB_BODY_MB, OUTSIDE_PER_SENDER_MB, read_delivery_body};
     use std::time::Duration;
-    /// One small chunk, then nothing.
-    fn stalled() -> axum::body::Body {
-        use futures_util::stream::{StreamExt, once, pending};
-        let first = once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"{\"a\":")) });
-        axum::body::Body::from_stream(first.chain(pending()))
-    }
     const { assert!(OUTSIDE_PER_SENDER_MB < OUTSIDE_GITHUB_BODY_MB) };
     let ip = |s: &str| Some(s.parse::<std::net::IpAddr>().unwrap());
     let declared = Some(25 * 1024 * 1024);
