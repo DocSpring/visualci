@@ -37,7 +37,7 @@ Pin the runner that takes the screenshots to an Ubuntu release (`ubuntu-24.04`),
 
 ## The comment
 
-<!-- shot: comment -->
+![Local VisualCI's comment on a pull request: the changed card boxed with a before and after close-up, the added pricing page, and how to approve](/docs/local/comment.png)
 
 The comment shows each changed page with the changed area boxed, a close-up, and links to the full before and after images, then the added and removed snapshots. It links the run, where the artifact holds the results and the report. Each push to the pull request edits the same comment. A pull request where nothing changed gets no comment, unless it already has one to update.
 
