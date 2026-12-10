@@ -116,6 +116,8 @@ export function pages() {
     ['app/build/rejected', buildOnBranch('web', 'signup-button'), true, ALL],
     ['app/build/rejected-flaky', buildOnBranch('web', 'chart-legend'), true, ALL],
     ['app/build/rejected-carried', buildOnBranch('web', 'footer-copy'), true, ALL],
+    // A build whose CI runner moved to a newer Ubuntu than its baseline's: the warning says to pin runs-on
+    ['app/build/runner-os-changed', buildOnBranch('web', 'runner-upgrade'), true, ALL],
     ['app/snapshot/image', snapshot('web', 3, 'dashboard/1440-light'), true, ALL],
     ['app/snapshot/pdf', snapshot('web', 3, 'receipt.pdf'), true, ALL],
     // The receipt's masked print time with its hint open (opened by keyboard, so the page has scrolled to it): the

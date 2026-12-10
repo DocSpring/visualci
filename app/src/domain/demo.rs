@@ -184,6 +184,8 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     Box::pin(seeder.already_on_main(&web, ada.id)).await?;
     Box::pin(seeder.rebased_after_a_change(&web)).await?;
     Box::pin(seeder.rejected(&web, ada.id)).await?;
+    // Last of web's builds, so the others' numbers stay
+    Box::pin(seeder.runner_os_changed(&web)).await?;
     let c1 = "e5f60718293a4b5c6d7e8f9012345678901a2b3c";
     Box::pin(seeder.build(
         &invoices,
@@ -551,11 +553,15 @@ impl Seeder<'_> {
                     rendered.push(RenderPage {
                         image: blob.sha256,
                         image_fingerprint,
-                        // A page on another paper is another page: its size joins the fingerprint.
-                        fingerprint: if page.size == [PAGE_W, PAGE_H] {
+                        // A page on another paper, or drawn in a wider font, is another page: its size or its
+                        // glyph width joins the fingerprint.
+                        fingerprint: if page.size == [PAGE_W, PAGE_H] && page.glyph == 6 {
                             visualci_core::sha256_hex(text.as_bytes())
-                        } else {
+                        } else if page.glyph == 6 {
                             visualci_core::sha256_hex(format!("{text}\n{}x{}", page.size[0], page.size[1]).as_bytes())
+                        } else {
+                            let [w, h] = page.size;
+                            visualci_core::sha256_hex(format!("{text}\n{w}x{h}\nglyph {}", page.glyph).as_bytes())
                         },
                         width: page.size[0],
                         height: page.size[1],

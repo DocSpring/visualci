@@ -1,0 +1,1 @@
+A build whose CI runner moved to a new OS since its baseline (GitHub's ubuntu-latest becoming the next Ubuntu) now says so in its check, its page and get_build, when it has changes: a new OS brings new fonts. Pin screenshot jobs to a fixed release (runs-on: ubuntu-24.04). Needs CLI 0.2.82, which records the runner's image.
