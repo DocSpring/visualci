@@ -25,7 +25,7 @@ async fn on(
 }
 
 fn os_line(warnings: &[String]) -> Option<&String> {
-    warnings.iter().find(|w| w.contains("The CI runner's OS changed"))
+    warnings.iter().find(|w| w.contains("CI runner OS changed since the baseline"))
 }
 
 #[laravel::test]
@@ -34,8 +34,8 @@ async fn a_changed_build_on_a_new_runner_os_says_so(app: Application) -> laravel
     on(&app, &w, "m1", &["m0"], Some("ubuntu24"), RED).await;
     let warnings = on(&app, &w, "m2", &["m1", "m0"], Some("ubuntu26"), GREEN).await;
     let line = os_line(&warnings).expect("the OS line");
-    assert!(line.contains("ran on ubuntu24, this one on ubuntu26"), "{line}");
-    assert!(line.contains("runs-on: ubuntu-24.04"), "{line}");
+    assert!(line.contains("(build #1: ubuntu24 → ubuntu26)"), "{line}");
+    assert!(line.contains("Pin runs-on to a fixed release."), "{line}");
     Ok(())
 }
 

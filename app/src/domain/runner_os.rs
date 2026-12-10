@@ -20,9 +20,8 @@ pub fn warning(build: &Build, anchor: Option<&Build>, rows: &[Snapshot]) -> Opti
         return None;
     }
     Some(format!(
-        "The CI runner's OS changed since the baseline: build #{} ran on {then}, this one on {now}. A new OS brings new \
-         fonts, so expect changes everywhere text is drawn: pin the job to a fixed release (runs-on: ubuntu-24.04, not \
-         ubuntu-latest), or review these as the OS's.",
+        "CI runner OS changed since the baseline (build #{}: {then} → {now}): expect font changes. Pin runs-on to a fixed \
+         release.",
         anchor.number
     ))
 }

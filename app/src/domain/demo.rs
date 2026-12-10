@@ -184,6 +184,8 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     Box::pin(seeder.already_on_main(&web, ada.id)).await?;
     Box::pin(seeder.rebased_after_a_change(&web)).await?;
     Box::pin(seeder.rejected(&web, ada.id)).await?;
+    // Last of web's builds, so the others' numbers stay
+    Box::pin(seeder.runner_os_changed(&web)).await?;
     let c1 = "e5f60718293a4b5c6d7e8f9012345678901a2b3c";
     Box::pin(seeder.build(
         &invoices,

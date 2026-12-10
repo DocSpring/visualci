@@ -47,6 +47,32 @@ impl Seeder<'_> {
         self.build(web, c, "receipt-totals", Some(45), &[WEB_C2], items).await?;
         Ok(())
     }
+
+    /// For the screenshots: a pull request's build whose CI runner moved to a newer Ubuntu than its baseline's
+    /// (`domain::runner_os`), with a changed receipt: its warning says so. The builds of its base commit name ubuntu22.
+    pub(super) async fn runner_os_changed(&self, web: &Project) -> laravel::Result<()> {
+        let (web_id, old, new) = (web.id, "ubuntu22", "ubuntu24");
+        db::query!(
+            "UPDATE builds SET environment_info = environment_info || jsonb_build_object('image_os', {old}::TEXT) \
+             WHERE project_id = {web_id} AND commit_sha = {WEB_C2}"
+        )
+        .update()
+        .await?;
+        let commit = "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d";
+        let at = super::At { commit, branch: "runner-upgrade", pr_number: Some(49), parents: &[WEB_C2] };
+        let items = vec![Item::Pdf { name: "receipt.pdf", pages: printed("Printed 4:05 PM", true) }];
+        let build = Box::pin(self.start(web, &at, items)).await?;
+        let id = build.id;
+        db::query!(
+            "UPDATE builds SET environment_info = environment_info || jsonb_build_object('image_os', {new}::TEXT) \
+             WHERE id = {id}"
+        )
+        .update()
+        .await?;
+        let build = Build::find_or_fail(id).await?;
+        Box::pin(self.finish(build)).await?;
+        Ok(())
+    }
 }
 
 /// For the screenshots: a reviewer's agent rejected the receipt-totals build with a note (sc-11779), one build-level

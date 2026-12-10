@@ -167,6 +167,9 @@ async fn seeded() -> laravel::Result<()> {
         db::query!("SELECT name FROM ignored_changes").scalar().await?,
     );
     assert_eq!(exceptions, (Some("dashboard/1440-light".into()), Some("receipt.pdf".into())));
+    // A build whose CI runner moved to a newer Ubuntu than its baseline's says so (`domain::runner_os`)
+    let upgraded = builds.iter().find(|b| b.branch == "runner-upgrade").expect("the runner-upgrade build");
+    assert!(upgraded.warnings.to_string().contains("ubuntu22 → ubuntu24"), "{}", upgraded.warnings);
     // A later build's receipt changes its totals the same way, so its page 2 matches that ignored change (#563).
     let later = builds.iter().find(|b| b.branch == "receipt-totals").expect("the receipt-totals build");
     let receipt = Snapshot::query()
