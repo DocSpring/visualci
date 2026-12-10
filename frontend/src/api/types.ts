@@ -402,6 +402,9 @@ export type SnapshotRow = {
 }
 
 export type BuildDetail = BuildSummary & {
+  /** `visualci review`'s run only: the references folder, whether the working tree had uncommitted changes, and the
+   * files approving has staged under the references. */
+  local?: { references: string; against: string; dirty: boolean; staged: string[] }
   /** The repository's forge and the build's pull (merge) request and commit pages there; null without a repository. */
   forge: { label: string; pr_url: string | null; commit_url: string | null } | null
   /** What the list of snapshots doesn't say ("No snapshots this run (inputs unchanged): baseline from #12"). */

@@ -11,6 +11,7 @@ import { Help, type Tone } from './ui'
 import { pageWords } from '../lib/pageLabels'
 import type { SnapshotMode as Mode } from '../lib/snapshotModes'
 import { ZoomContext, captureScale, shotWidth, shotWidthOn, useZoomClick } from '../lib/zoom'
+import { LOCAL } from '../lib/local'
 
 function Frame({ label, children, tone }: { label: string; children: ReactNode; tone?: Tone }) {
   return (
@@ -21,8 +22,13 @@ function Frame({ label, children, tone }: { label: string; children: ReactNode; 
   )
 }
 
+/** The two sides' names: a hosted build compares with the baseline; `visualci review` compares the new files with the
+ * references committed to the repository, the word its docs and folder use. */
+export const OLD = LOCAL ? 'Reference' : 'Baseline'
+export const NEW = LOCAL ? 'New' : 'This build'
+
 /** What the old side is called: the baseline ("Base"), or the previous build while comparing with it. */
-export const OldSide = createContext('Baseline')
+export const OldSide = createContext(OLD)
 
 function Missing({ text }: { text: string }) {
   return <div className="missing">{text}</div>
@@ -184,7 +190,7 @@ export function PageImages({
   if ((mode === 'head' && p.head_url) || (mode === 'base' && !p.base_url && p.head_url)) {
     return one(
       headSize,
-      <Frame label="This build" tone="accent">
+      <Frame label={NEW} tone="accent">
         {head()}
       </Frame>,
     )
@@ -224,7 +230,7 @@ export function PageImages({
       <Frame label={old} tone={p.op === 'removed' ? 'removed' : undefined}>
         {base(pair)}
       </Frame>
-      <Frame label={p.op === 'inserted' ? 'This build, inserted' : 'This build'} tone={p.op === 'inserted' ? 'added' : 'accent'}>
+      <Frame label={p.op === 'inserted' ? `${NEW}, inserted` : NEW} tone={p.op === 'inserted' ? 'added' : 'accent'}>
         {head(pair)}
       </Frame>
     </div>
@@ -268,7 +274,7 @@ function Slider({
       <figure className="frame">
         <figcaption>
           <span className="frame-label" data-tone="accent">
-            {fade ? `${old}, fading to this build` : `${old} | This build`}
+            {fade ? `${old}, fading to ${NEW.toLowerCase()}` : `${old} | ${NEW}`}
           </span>
           <div className="seg seg-sm" role="radiogroup" aria-label="Slider style">
             <button type="button" role="radio" aria-checked={!fade} className="seg-btn" onClick={() => setFade(false)}>

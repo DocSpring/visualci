@@ -17,6 +17,7 @@ import { Button } from './ui'
 import { CommentEntry } from './CommentEntry'
 import { toastFailed } from './Toast'
 import { Tooltip } from './Tooltip'
+import { LOCAL } from '../lib/local'
 
 
 /** A thread being written: on a page (or the whole snapshot), with its pin once the reviewer clicks the image. */
@@ -113,7 +114,8 @@ export function CommentsProvider({
         showPrevious,
         org,
         project,
-        canComment,
+        // A local review has no one to read comments: the review screens there have none.
+        canComment: canComment && !LOCAL,
         canResolve,
         draft,
         setDraft,

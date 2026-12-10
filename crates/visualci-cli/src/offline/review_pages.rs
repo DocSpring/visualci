@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use axum::Json;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::{StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use visualci_core::local::manifest::{self, Snapshot as Entry};
 use visualci_core::local::{self, State as Compared};
@@ -14,14 +14,6 @@ use visualci_core::local::{self, State as Compared};
 use super::{Session, Shared, failed, in_place, lock, not_found, restore, source};
 use crate::offline::review_api as api;
 use crate::offline::verify::report;
-
-/// Until the review screens are built into the CLI (the next part of Local VisualCI), `/` says what this is.
-pub async fn index() -> Html<&'static str> {
-    Html(
-        "<!doctype html><meta charset=utf-8><title>VisualCI review</title><p>This is <code>visualci review</code>'s \
-         server. Its screens come with the next part of Local VisualCI; the API is at <code>/api/ui/</code>.",
-    )
-}
 
 fn content_type(file: &str) -> &'static str {
     match file.rsplit_once('.').map(|(_, e)| e) {

@@ -235,6 +235,16 @@
   color: var(--color-ink);
 }
 
+/* `visualci review` after approving: what was staged, and the commit command to copy at the right */
+.staged-notice {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.staged-notice p {
+  margin: 0;
+}
+
 /* The picker and the checklist while the listing after a GitHub sign-in runs, or after it failed */
 .github-sync {
   align-items: center;

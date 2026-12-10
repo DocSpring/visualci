@@ -51,15 +51,16 @@ export function pageTone(p: PageRow): Tone {
 // tolerance, or matched an approved variant.
 const passed: PageRow['state'][] = ['ignored', 'variant', 'within_threshold', 'masked', 'within_tolerance']
 
-/** The snapshot header's page count: "1 page differs", "2 of 3 pages differ", "1 page within tolerance", "1 of 3 pages
- * differs, 1 within tolerance". Only a page that needs review differs. */
+/** A document's page count in its header, worded as the build's list words it: "1 page changed", "2 of 3 pages
+ * changed", "1 page within tolerance", "1 of 3 pages changed, 1 within tolerance". Only a page that needs review has
+ * changed. An image has no pages, so its header shows no count. */
 export function pageCount(pages: PageRow[]): string {
   const total = pages.length
   const differ = pages.filter((p) => shownOp(p) !== 'unchanged' && !passed.includes(p.state)).length
   const tolerated = pages.filter((p) => p.state === 'within_tolerance').length
   const of = (count: number) => (total === 1 ? plural(count, 'page') : `${n(count)} of ${plural(total, 'page')}`)
   if (differ) {
-    const line = `${of(differ)} ${differ === 1 ? 'differs' : 'differ'}`
+    const line = `${of(differ)} changed`
     return tolerated ? `${line}, ${n(tolerated)} within tolerance` : line
   }
   return tolerated ? `${of(tolerated)} within tolerance` : plural(total, 'page')

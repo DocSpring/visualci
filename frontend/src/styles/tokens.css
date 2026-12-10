@@ -60,6 +60,7 @@
   --color-button-hover: oklch(45% 0.2 264);
   --color-button-danger: oklch(51% 0.18 25);
   --color-button-danger-hover: oklch(45% 0.18 25);
+  --color-button-approve: oklch(48% 0.12 152);
   --color-accent-soft: oklch(94.5% 0.03 264);
   --color-accent-text: oklch(46% 0.2 264);
   --color-focus: oklch(56% 0.21 264);
@@ -124,6 +125,7 @@
     --color-button-hover: oklch(50% 0.19 264);
     --color-button-danger: oklch(53% 0.18 25);
     --color-button-danger-hover: oklch(48% 0.18 25);
+    --color-button-approve: oklch(50% 0.13 152);
     --color-accent-soft: oklch(28% 0.07 264);
     --color-accent-text: oklch(76% 0.13 264);
     --color-focus: oklch(70% 0.17 264);
@@ -172,6 +174,7 @@
   --color-button-hover: oklch(50% 0.19 264);
   --color-button-danger: oklch(53% 0.18 25);
   --color-button-danger-hover: oklch(48% 0.18 25);
+  --color-button-approve: oklch(50% 0.13 152);
   --color-accent-soft: oklch(28% 0.07 264);
   --color-accent-text: oklch(76% 0.13 264);
   --color-focus: oklch(70% 0.17 264);

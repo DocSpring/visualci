@@ -18,8 +18,11 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
   const env = loadEnv(mode, '..', '')
   const backend = `http://127.0.0.1:${env.SERVER_PORT || '5250'}`
 
+  // `vite build --mode review`: `visualci review`'s screens (local.html, sc-12046), built into dist-local/ for the CLI to
+  // embed. No analytics, error reporting, service worker or source maps: it runs offline on 127.0.0.1.
+  const local = mode === 'review'
   return {
-    plugins: [react(), analytics(env.VISUALCI_ANALYTICS === '1'), iconWeights(), setupPreload()],
+    plugins: local ? [react(), iconWeights()] : [react(), analytics(env.VISUALCI_ANALYTICS === '1'), iconWeights(), setupPreload()],
     define: {
       __VISUALCI_BLOG__: JSON.stringify(hasBlog(env.VISUALCI_BLOG_DRAFTS === '1')),
       // The hosts the server-rendered site links to (scripts/hosts.mjs); the browser reads the meta tags instead
@@ -30,12 +33,12 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
       // The homepage's "Used in CI by" row (scripts/trusted-by.mjs): empty while the list holds only our own projects
       __VISUALCI_TRUSTED_BY__: JSON.stringify(await trustedBy()),
       // Browser errors go to Sentry from production builds only (src/lib/errors.ts)
-      __VISUALCI_SENTRY__: JSON.stringify(env.VISUALCI_ANALYTICS === '1'),
+      __VISUALCI_SENTRY__: JSON.stringify(!local && env.VISUALCI_ANALYTICS === '1'),
     },
     // Three pages: the app (index.html), the landing page (landing.html) and the docs template (docs.html), which
     // scripts/prerender.mjs fills with server-rendered HTML. The SSR build (`vite build --ssr`) has one entry for each
     // prerendered page.
-    build: {
+    build: local ? { outDir: 'dist-local', emptyOutDir: true, sourcemap: false, rollupOptions: { input: { local: 'local.html' } } } : {
       ...(isSsrBuild ? {} : { outDir: 'dist' }),
       // Source maps next to the bundles, for Sentry to read a browser error's stack from (the repository is public)
       sourcemap: !isSsrBuild,

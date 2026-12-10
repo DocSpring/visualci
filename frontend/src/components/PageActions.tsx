@@ -1,4 +1,5 @@
 import { Button, Help } from './ui'
+import { LOCAL } from '../lib/local'
 
 export type PageAction = 'variant' | 'ignore'
 
@@ -13,9 +14,17 @@ export function PageActions({ busy, onAction }: { busy: (a: PageAction) => boole
       <Button size="sm" loading={busy('variant')} onClick={() => onAction('variant')}>
         Also accept this version
       </Button>
-      <Button size="sm" loading={busy('ignore')} onClick={() => onAction('ignore')}>
-        Always ignore changes in these areas
-      </Button>
+      {!LOCAL && (
+        <Button size="sm" loading={busy('ignore')} onClick={() => onAction('ignore')}>
+          Always ignore changes in these areas
+        </Button>
+      )}
+      {LOCAL ? (
+        <Help label="What does this do?" side="bottom">
+          Saves this page as a variant beside its reference (<code>name.v2.png</code>) and stages it in git. Runs that
+          render the page exactly like this then pass too. The reference stays.
+        </Help>
+      ) : (
       <Help label="What do these do?" side="bottom">
         <strong>Also accept this version:</strong> Builds that render this page exactly like this also pass. The
         approved baseline stays.
@@ -23,6 +32,7 @@ export function PageActions({ busy, onAction }: { busy: (a: PageAction) => boole
         <strong>Always ignore changes in these areas:</strong> Later changes in exactly these areas pass without review,
         even real bugs. Use only for content that changes every run, like a timestamp.
       </Help>
+      )}
     </span>
   )
 }

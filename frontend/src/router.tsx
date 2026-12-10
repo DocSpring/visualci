@@ -9,10 +9,8 @@ import { RepositoriesPage } from './pages/RepositoriesPage'
 import { BillingPage } from './pages/BillingPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ProjectPage, type ProjectTab } from './pages/ProjectPage'
-import { BuildPage } from './pages/BuildPage'
 import { PullPage } from './pages/PullPage'
-import { SnapshotPage } from './pages/SnapshotPage'
-import { SNAPSHOT_MODES, type SnapshotMode } from './lib/snapshotModes'
+import { buildRoutes } from './buildRoutes'
 import { AccountPage } from './pages/AccountPage'
 import { StaffFeedbackPage } from './pages/StaffFeedbackPage'
 import { StaffEmailsPage } from './pages/StaffEmailsPage'
@@ -101,15 +99,7 @@ const projectRoute = createRoute({
     search.tab === 'settings' || search.tab === 'tokens' ? { tab: search.tab } : {},
 })
 
-const buildRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '$org/$project/builds/$number',
-  params: {
-    parse: (p) => ({ ...p, number: Number(p.number) }),
-    stringify: (p) => ({ ...p, number: String(p.number) }),
-  },
-  component: BuildPage,
-})
+const [buildRoute, snapshotRoute] = buildRoutes(() => appRoute)
 
 const pullRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -119,28 +109,6 @@ const pullRoute = createRoute({
     stringify: (p) => ({ ...p, number: String(p.number) }),
   },
   component: PullPage,
-})
-
-const snapshotRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '$org/$project/builds/$number/snapshots/$id',
-  params: {
-    parse: (p) => ({ ...p, number: Number(p.number) }),
-    stringify: (p) => ({ ...p, number: String(p.number) }),
-  },
-  // ?mode=side|diff|slider|base|head opens the snapshot in that view (and remembers it, like the buttons).
-  // ?against=previous compares with the branch's previous build instead of the baseline; ?thread=<id> selects a
-  // comment thread.
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { mode?: SnapshotMode; against?: 'previous'; thread?: string } => ({
-    ...(typeof search.mode === 'string' && (SNAPSHOT_MODES as readonly string[]).includes(search.mode)
-      ? { mode: search.mode as SnapshotMode }
-      : {}),
-    ...(search.against === 'previous' ? { against: 'previous' as const } : {}),
-    ...(typeof search.thread === 'string' || typeof search.thread === 'number' ? { thread: String(search.thread) } : {}),
-  }),
-  component: SnapshotPage,
 })
 
 const routeTree = rootRoute.addChildren([

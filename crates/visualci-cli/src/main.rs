@@ -63,7 +63,7 @@ fn run() -> Result<()> {
         Command::Diff(args) => diff_images(args)?,
         Command::Fetch(args) => fetch::run(&args)?,
         Command::Render(args) => offline::render::run(&args)?,
-        Command::Review(args) => offline::review::run(&args)?,
+        Command::Review(args) => std::process::exit(offline::review::run(&args)?),
         Command::Verify(args) => std::process::exit(offline::verify::run(&args)?),
         Command::CompareRuns { first, second } => {
             if !compare_runs(&first, &second)? {

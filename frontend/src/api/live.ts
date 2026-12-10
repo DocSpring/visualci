@@ -1,6 +1,7 @@
 import { type Query, type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { earlyReadsAt } from './client'
+import { LOCAL } from '../lib/local'
 
 /** Whether a build in this state is still changing. */
 export const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
@@ -54,7 +55,8 @@ export function useLive(path: string | null, keys: readonly QueryKey[], onOpen?:
   opened.current = onOpen
   const id = JSON.stringify(keys)
   useEffect(() => {
-    if (!path || typeof EventSource === 'undefined') return
+    // `visualci review` serves one finished run: nothing changes on its own, so there's no stream
+    if (!path || LOCAL || typeof EventSource === 'undefined') return
     let source: EventSource | null = null
     let reopen: ReturnType<typeof setTimeout> | undefined
     let reading = false

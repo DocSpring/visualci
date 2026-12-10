@@ -311,11 +311,12 @@ a.stat-cell:hover {
   flex: none;
 }
 
+/* The whole picture, scaled to fit: a wide screenshot shows as a small screen, not a blank sliver of its corner */
 .thumb img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: top;
+  object-fit: contain;
+  background: var(--color-sunken);
 }
 
 .thumb-lg {
@@ -380,6 +381,12 @@ a.stat-cell:hover {
   width: 100%;
   height: auto;
   aspect-ratio: 8.5 / 11;
+}
+
+/* The grid's portrait tiles show the top of the page filling the tile: a tall page reads better cropped than shrunk */
+.thumb-tile .thumb img {
+  object-fit: cover;
+  object-position: top;
 }
 
 .thumb-name {

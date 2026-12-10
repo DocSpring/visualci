@@ -69,6 +69,9 @@ fn session(args: &ReviewArgs, token: String) -> Result<Session> {
             .or_else(|| std::env::var("USER").ok())
             .unwrap_or_else(|| "you".into()),
         config: serde_json::to_value(&layout.config).ok(),
+        references: references(&layout, None),
+        against: references(&layout, manifest.against.as_deref()),
+        dirty: git(&layout.base, &["status", "--porcelain", "--untracked-files=no"]).is_some(),
     };
     let mut shown = HashMap::new();
     for e in &manifest.snapshots {
@@ -77,6 +80,40 @@ fn session(args: &ReviewArgs, token: String) -> Result<Session> {
         }
     }
     Ok(Session { layout, manifest, run, reviews: BTreeMap::new(), token, shown, added: HashMap::new() })
+}
+
+/// Where the references are: each mapping's fixed folders, or visualci.yml's references when a mapping has none
+/// (`{dir}/…`, `**/…`). With `against` (the revision an in-place run was compared with), an in-place mapping is that
+/// revision, for the screens' "against …".
+fn references(l: &Layout, against: Option<&str>) -> String {
+    let mut roots: Vec<String> = l
+        .mappings
+        .iter()
+        .map(|m| match m {
+            Compiled::Files { reference, .. } => {
+                let fixed: Vec<&str> = reference.split('/').take_while(|p| !p.contains(['{', '*'])).collect();
+                fixed.join("/")
+            }
+            Compiled::Git { references } => against.map_or_else(|| references.root(), str::to_string),
+        })
+        .collect();
+    roots.dedup();
+    if roots.iter().any(String::is_empty) { "visualci.yml's references".into() } else { roots.join(", ") }
+}
+
+/// What approving has staged and isn't committed yet: the snapshots' references and the variants this session added.
+fn staged(s: &Session) -> Vec<String> {
+    let mut paths: Vec<String> = s.manifest.snapshots.iter().map(|e| e.reference.clone()).collect();
+    for (file, _) in s.added.values() {
+        if let Ok(rel) = file.strip_prefix(&s.layout.base) {
+            paths.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    let mut args: Vec<&str> = vec!["diff", "--cached", "--name-only", "--relative", "--"];
+    args.extend(paths.iter().map(String::as_str));
+    verify::find::git(&s.layout.base, &args)
+        .map(|out| String::from_utf8_lossy(&out).lines().map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 /// The file the tests wrote for a snapshot, which approving makes its reference.
@@ -132,6 +169,7 @@ async fn info(State(s): State<Shared>) -> Json<Value> {
     let s = lock(&s);
     Json(json!({
         "project": s.run.project,
+        "references": s.run.references,
         "build": format!("/{}/{}/builds/{}", api::ORG, s.run.project, api::BUILD),
     }))
 }
@@ -147,7 +185,7 @@ async fn project(State(s): State<Shared>) -> Json<Value> {
 
 async fn build(State(s): State<Shared>) -> Json<Value> {
     let s = lock(&s);
-    Json(api::build(&s.token, &s.manifest, &s.run, &s.reviews))
+    Json(api::build(&s.token, &s.manifest, &s.run, &s.reviews, staged(&s)))
 }
 
 async fn snapshot(State(s): State<Shared>, UrlPath((_, _, _, id)): UrlPath<(String, String, u32, String)>) -> Response {
@@ -229,12 +267,13 @@ fn restore(s: &Session, reference: &str) -> Result<()> {
 
 #[path = "review_pages.rs"]
 mod pages;
+#[path = "review_ui.rs"]
+mod ui;
 
 /// The server's routes, behind the guard.
 pub fn router(shared: Shared, guard: Guard) -> axum::Router {
     let build_path = "/api/ui/orgs/{org}/projects/{project}/builds/{number}";
     axum::Router::new()
-        .route("/", get(pages::index))
         .route("/api/local/info", get(info))
         .route("/api/ui/me", get(me))
         .route("/api/ui/orgs/{org}/projects/{project}", get(project))
@@ -246,6 +285,7 @@ pub fn router(shared: Shared, guard: Guard) -> axum::Router {
             post(pages::page_action).delete(pages::undo_page_action),
         )
         .route("/api/local/images/{id}/{position}/{side}", get(pages::image))
+        .fallback(get(ui::page))
         .with_state(shared)
         .layer(axum::middleware::from_fn_with_state(guard, review_guard::layer))
 }
@@ -259,11 +299,12 @@ fn bind(port: u16) -> Result<std::net::TcpListener> {
     Ok(listener)
 }
 
-/// `visualci review`: compares, prints the review link, and serves until Ctrl-C.
+/// `visualci review`: compares, prints the review link, and serves until Ctrl-C. Then it says what was approved and
+/// which snapshots were rejected, and exits 1 when any were (so a script can stop), else 0.
 ///
 /// # Errors
 /// The comparison's errors, or no port to listen on.
-pub fn run(args: &ReviewArgs) -> Result<()> {
+pub fn run(args: &ReviewArgs) -> Result<i32> {
     let token = review_guard::random_token()?;
     let session = session(args, token.clone())?;
     let listener = bind(args.port)?;
@@ -272,12 +313,16 @@ pub fn run(args: &ReviewArgs) -> Result<()> {
     let waiting = session.manifest.waiting().count();
     let total = session.manifest.snapshots.len();
     let link = format!("http://127.0.0.1:{port}/#t={}", guard.token);
-    let app = router(Arc::new(Mutex::new(session)), guard);
+    let shared = Arc::new(Mutex::new(session));
+    let app = router(shared.clone(), guard);
     let what = if waiting == 0 {
         format!("All {total} snapshots match their references. Look through them")
     } else {
         format!("Review {waiting} of {total} snapshots")
     };
+    if !ui::embedded() {
+        eprintln!("visualci: this build has no review screens (run `pnpm build:local` in frontend/, then build again)");
+    }
     println!("{what}: {link}\nPress Ctrl-C to stop.");
     std::io::Write::flush(&mut std::io::stdout())?;
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
@@ -289,5 +334,28 @@ pub fn run(args: &ReviewArgs) -> Result<()> {
             })
             .await
     })?;
-    Ok(())
+    Ok(finish(&lock(&shared)))
+}
+
+/// What the session did, for the terminal: the exit status, 1 when a snapshot was rejected.
+fn finish(s: &Session) -> i32 {
+    let with = |verdict: &str| -> Vec<&str> {
+        s.reviews.iter().filter(|(_, v)| **v == verdict).map(|(name, _)| name.as_str()).collect()
+    };
+    let (approved, rejected) = (with("approved"), with("rejected"));
+    if !approved.is_empty() {
+        let snapshots = if approved.len() == 1 { "snapshot" } else { "snapshots" };
+        println!(
+            "\nApproved {} {snapshots}: the new references are staged. Commit them with your change.",
+            approved.len()
+        );
+    }
+    if rejected.is_empty() {
+        return 0;
+    }
+    println!("\nRejected {} to fix:", rejected.len());
+    for name in rejected {
+        println!("  {name}");
+    }
+    1
 }
