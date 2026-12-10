@@ -94,6 +94,15 @@
   --color-code-prompt: oklch(74% 0.14 264);
   --color-code-ok: oklch(80% 0.13 155);
   --color-code-note: oklch(60% 0.03 262);
+  /* Syntax colours in code blocks (scripts/highlight.mjs): one cobalt for keywords, the state greens and ambers for
+     strings and constants, set back from the ink rather than louder than it. The code background is dark in both
+     themes, so they hold for both. */
+  --color-code-keyword: oklch(76% 0.12 264);
+  --color-code-string: oklch(80% 0.11 155);
+  --color-code-constant: oklch(82% 0.11 75);
+  --color-code-function: oklch(88% 0.05 230);
+  --color-code-punctuation: oklch(70% 0.012 262);
+  --color-code-comment: oklch(64% 0.02 262);
 
   --color-page: oklch(100% 0 0);
   --shadow-sm: 0 1px 2px oklch(30% 0.02 262 / 0.06);

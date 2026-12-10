@@ -1,0 +1,1 @@
+Code blocks in the docs, the blog and the changelog are syntax-highlighted, in colours from VisualCI's own palette, in light and dark. The highlighting is drawn when the site is built, so no script runs for it in the browser.
