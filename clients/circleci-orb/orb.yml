@@ -15,7 +15,7 @@ commands:
     parameters:
       version:
         type: string
-        default: "0.2.74"
+        default: "0.2.75"
         description: >
           The CLI release to install. The default is the release this orb version pins, with each platform's SHA-256;
           for another release, pass its sha256 too. Pin it, so a new release never changes a build.
@@ -137,7 +137,7 @@ commands:
         description: Fail the step when VisualCI can't be reached. By default it only reports.
       version:
         type: string
-        default: "0.2.74"
+        default: "0.2.75"
       sha256:
         type: string
         default: ""
@@ -190,7 +190,7 @@ commands:
         default: false
       version:
         type: string
-        default: "0.2.74"
+        default: "0.2.75"
       sha256:
         type: string
         default: ""
@@ -238,7 +238,7 @@ jobs:
         default: false
       version:
         type: string
-        default: "0.2.74"
+        default: "0.2.75"
       sha256:
         type: string
         default: ""
