@@ -179,7 +179,8 @@ pub async fn collect() -> laravel::Result<u64> {
     .update()
     .await?;
 
-    // Stuck: signed up over 30 minutes ago (within three days) with no project in any of their organizations
+    // Stuck: signed up over 30 minutes ago (within three days) with no project in any of their organizations. It says
+    // which forges they signed in with, and the GitHub App only for someone on GitHub: a GitLab user has none to install
     added += db::query!(
         "INSERT INTO onboarding_events (key, kind, subject, summary) \
          SELECT 'stuck_no_project:' || u.id, 'stuck_no_project', 'user:' || u.id, \
@@ -188,7 +189,10 @@ pub async fn collect() -> laravel::Result<u64> {
            || COALESCE(' (organizations: ' || (SELECT string_agg(o.slug, ', ' ORDER BY o.id) FROM memberships m \
                 JOIN organizations o ON o.id = m.organization_id WHERE m.user_id = u.id) || ')', \
                 ' (no organization)') \
-           || CASE WHEN EXISTS (SELECT 1 FROM user_installations ui WHERE ui.user_id = u.id) \
+           || COALESCE(', signed in with ' || (SELECT string_agg(DISTINCT CASE i.forge WHEN 'github' THEN 'GitHub' \
+                WHEN 'gitlab' THEN 'GitLab' ELSE i.forge END, ' and ') FROM identities i WHERE i.user_id = u.id), '') \
+           || CASE WHEN NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.forge = 'github') THEN '' \
+             WHEN EXISTS (SELECT 1 FROM user_installations ui WHERE ui.user_id = u.id) \
              THEN ', can reach a GitHub App installation' ELSE ', no GitHub App installation' END \
          FROM users u \
          WHERE u.created_at < now() - interval '30 minutes' AND u.created_at > now() - interval '3 days' \
