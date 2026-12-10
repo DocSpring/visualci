@@ -25,6 +25,7 @@ use crate::models::{Build, Organization, Project, Render, Snapshot};
 use crate::storage::BlobStore;
 
 mod charging;
+mod first_build;
 mod lifecycle;
 mod lock;
 mod merges;
@@ -1121,11 +1122,7 @@ async fn conclude(
     } else {
         "unchanged"
     };
-    // Nothing becomes a baseline unreviewed. Only a CI build on the default branch with nothing to compare against
-    // (the project's first) is approved as it is. Another branch's first build waits for review: its approvals reach
-    // the default branch only when its pull request merges (`baselines::record_merge`). A local run's changes always
-    // wait for review: approving one sets the baseline for its branch and environment.
-    let first_on_default = build.mode == "ci" && !has_base && build.branch == default_branch;
+    let nothing_to_compare = first_build::approved_as_sent(&build, default_branch, has_base).await?;
     // A carried (or removed) change the branch's previous build had rejected keeps its rejection
     // (`reruns::keep_rejections`): carried approvals are the only other review a build being concluded has.
     let rejected = all.iter().any(|s| is_change(s) && s.review.as_deref() == Some("rejected"));
@@ -1139,7 +1136,7 @@ async fn conclude(
         _ if hold || build.from_fork => "pending",
         "unchanged" => "auto_approved",
         "changes" if approved => "approved",
-        _ if first_on_default => "auto_approved",
+        _ if nothing_to_compare => "auto_approved",
         _ => "pending",
     };
     let stats = serde_json::to_value(&stats).unwrap_or_default();

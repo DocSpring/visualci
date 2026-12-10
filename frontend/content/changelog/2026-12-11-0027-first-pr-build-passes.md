@@ -1,0 +1,1 @@
+A pull request's first build, when nothing has been built yet to compare it with, now passes as "First build: N new snapshots, nothing to compare" instead of waiting for a review. Its snapshots become the baseline when it merges.

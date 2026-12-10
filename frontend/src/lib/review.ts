@@ -4,12 +4,12 @@ import { usePersistentState } from './theme'
 type ReviewBuild = { review_state: ReviewState }
 type ReviewSnapshot = { state: SnapshotState; review: SnapshotReview }
 
-/** A new snapshot in a build nobody had to review (a suite's first build on its default branch): it became the
+/** A new snapshot in a build nobody had to review (a suite's first build, with nothing to compare against): it became the
  * baseline by itself, so it offers no approve or reject (sc-11290). */
 export const becameBaseline = (b: ReviewBuild, s: ReviewSnapshot) =>
   b.review_state === 'auto_approved' && s.state === 'added' && s.review == null
 
-/** A suite's first build on its default branch: everything it sent is new and became the baseline by itself. */
+/** A suite's first build, with nothing to compare against: everything it sent is new and became the baseline by itself. */
 export const baselineBuild = (b: ReviewBuild & { stats: { changed: number; removed: number; failed: number; added: number } }) =>
   b.review_state === 'auto_approved' && b.stats.changed === 0 && b.stats.removed === 0 && b.stats.failed === 0 && b.stats.added > 0
 

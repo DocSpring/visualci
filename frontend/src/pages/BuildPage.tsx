@@ -141,7 +141,9 @@ export function BuildPage() {
       {LOCAL ? <LocalMeta build={build} /> : <BuildMeta org={org} project={project} build={build} />}
       {LOCAL && <StagedNotice build={build} />}
       {baselineBuild(build) && (
-        <p className="muted baseline-note">The first build on {build.branch}: these become the baseline, with nothing to review.</p>
+        <p className="muted baseline-note">
+          First build: nothing to compare <Help>What it sent becomes the baseline later builds compare with, so there&rsquo;s nothing to review.</Help>
+        </p>
       )}
 
       {build.error && (

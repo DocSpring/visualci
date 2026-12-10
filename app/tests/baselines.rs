@@ -1,6 +1,6 @@
-//! Nothing becomes a baseline unreviewed: only the default branch's first build is approved on its own, a pull
-//! request branch's first build waits for review, and a branch's approvals reach the default branch only when its pull
-//! request merges (`baselines::record_merge`, at the merge commit). A build never takes another branch's approvals.
+//! Nothing becomes a baseline unreviewed: only a suite's first build with nothing to compare against is approved on its
+//! own (the default branch's, or a pull request's first on its branch), and a branch's approvals reach the default
+//! branch only when its pull request merges (`baselines::record_merge`, at the merge commit). A build never takes another branch's approvals.
 
 use app::domain::{baselines, inherited, reviews};
 use app::models::{Build, Project};
@@ -502,16 +502,40 @@ async fn recorded(build: &Build) -> laravel::Result<i64> {
     Ok(db::query!("SELECT COUNT(*) FROM baselines WHERE build_id = {id}").scalar().await?.unwrap_or_default())
 }
 
+/// A pull request's first build when nothing has a build yet (antvis/l7's, into a branch with no builds, waited on a
+/// review of 18 new snapshots, 11 Dec 2026): nothing to compare, so it passes, and what it sent becomes the base
+/// branch's baseline when it merges. Once there's something to compare with, a pull request's new snapshots wait.
 #[laravel::test]
-async fn a_pull_request_branchs_first_build_waits_for_review_and_records_no_baselines(
+async fn a_pull_requests_first_build_with_nothing_to_compare_passes_and_its_merge_sets_the_baseline(
     app: Application,
 ) -> laravel::Result<()> {
     let w = world().await?;
-    let first = w.build(&app, "f1", "feature", &["f0"], &[("web/home", RED), ("web/about", RED)]).await;
-    assert_eq!(first.conclusion.as_deref(), Some("changes"));
-    assert_eq!(first.review_state, "pending", "not auto_approved: nothing becomes a baseline unreviewed");
-    assert_eq!(recorded(&first).await?, 0);
-    assert_eq!(states(&first).await?, vec![("web/about".into(), "added".into()), ("web/home".into(), "added".into())]);
+    let first = w.build_into(&app, "p1", "feature", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    assert_eq!((first.conclusion.as_deref(), first.review_state.as_str()), (Some("changes"), "auto_approved"));
+    assert_eq!(app::domain::builds::result(&first), "baseline");
+    assert_eq!(recorded(&first).await?, 2);
+    let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
+    let check = app::forge::checks::check_for(&first, &w.project, &org).await?;
+    assert_eq!(
+        (check.conclusion.as_deref(), check.title.as_str()),
+        (Some("success"), "First build: 2 new snapshots, nothing to compare")
+    );
+    // It merges: main's first build compares with what it sent
+    baselines::record_merge(w.project.id, "feature", "main", "m1", Some("p1")).await?;
+    let main = w.build(&app, "m1", "main", &["p1", "m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    assert_eq!(main.conclusion.as_deref(), Some("unchanged"));
+    // The next pull request's new snapshot has something to compare with: it waits for review
+    let next = w
+        .build_into(
+            &app,
+            "q1",
+            "other",
+            "main",
+            &["m1", "p1", "m0"],
+            &[("web/home", RED), ("web/about", RED), ("web/new", RED)],
+        )
+        .await;
+    assert_eq!((next.conclusion.as_deref(), next.review_state.as_str()), (Some("changes"), "pending"));
     Ok(())
 }
 
