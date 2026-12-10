@@ -100,6 +100,7 @@ mod reruns;
 mod retention;
 mod retries;
 mod rollouts;
+mod runner_os;
 mod scaffold;
 mod scheduler_pool;
 mod screenshots_seed;

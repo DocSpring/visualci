@@ -32,6 +32,8 @@ pub fn git_context(environment: Option<&str>) -> serde_json::Value {
             "provider": ci.provider,
             "job_url": crate::ci::job_url(&env, ci.provider),
             "repository_url": crate::ci::repository_url(&env, ci.provider),
+            // GitHub-hosted runners' OS image (`ubuntu24`): the server warns when it changed since the baseline
+            "image_os": env("ImageOS"),
         })
     } else {
         let machine = env("HOSTNAME")

@@ -893,6 +893,7 @@ async fn warnings_of(
     }
     let rows = super::snapshots::of_build(id).await?;
     warnings.extend(super::gallery_titles::warning(project, build, &rows));
+    warnings.extend(super::runner_os::warning(build, anchor.as_ref(), &rows));
     // What the merged pull requests brought that comes out as a change here, by the build it came from.
     for pr_build in &merge.builds {
         let n = rows
