@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon, LockSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { useImportRepositories, useOrg, useRepositoryImport, useRepositoryPicker } from '../api/hooks'
+import { useImportRepositories, useMe, useOrg, useRepositoryImport, useRepositoryPicker } from '../api/hooks'
 import type { PickerRepository, RepositoryImport, SetupStepKey } from '../api/types'
 import { QueryState } from '../components/QueryState'
 import { Button, Empty, Help } from '../components/ui'
 import { GithubSyncNotice } from '../components/GithubSyncNotice'
 import { PickerFoot } from '../components/PickerFoot'
+import { PickerHead } from '../components/PickerHead'
 import { PickerNotes } from '../components/PickerNotes'
 import { Tooltip } from '../components/Tooltip'
+import { GitlabAddPage } from './GitlabAddPage'
 
 const route = getRouteApi('/_app/$org/repositories')
 
@@ -16,11 +18,27 @@ const route = getRouteApi('/_app/$org/repositories')
 const PICK_LIMIT = 500
 
 /**
+ * Add repositories: GitHub's picker, or the GitLab page for someone signed in only with GitLab and for anyone who asked
+ * for it (`source=gitlab`, linked from the picker for someone signed in with both).
+ */
+export function RepositoriesPage() {
+  const { org } = route.useParams()
+  const search = route.useSearch()
+  const me = useMe()
+  if (!me.data) return <QueryState error={me.error} isPending={me.isPending} />
+  const forges = new Set((me.data.user?.identities ?? []).map((i) => i.forge))
+  if (search.source === 'gitlab' || (forges.has('gitlab') && !forges.has('github'))) {
+    return <GitlabAddPage org={org} waiting={search.waiting} withGithub={forges.has('github')} />
+  }
+  return <GithubPicker withGitlab={forges.has('gitlab')} />
+}
+
+/**
  * The repository picker: the repositories the person can reach through the organization's GitHub App installations
  * (from their last GitHub sign-in), searched and paged on the server. The ones they pick become projects in the
  * background, with progress here, then the checklist's next step.
  */
-export function RepositoriesPage() {
+function GithubPicker({ withGitlab }: { withGitlab: boolean }) {
   const { org } = route.useParams()
   const search = route.useSearch()
   const navigate = useNavigate({ from: '/$org/repositories' })
@@ -93,20 +111,10 @@ export function RepositoriesPage() {
 
   return (
     <div className="page picker-page">
-      <div className="page-head">
-        <div>
-          <p className="picker-back">
-            <Link to="/$org" params={{ org }}>
-              {o.name}
-            </Link>
-          </p>
-          <h1>Add repositories</h1>
-          <p className="muted">
+      <PickerHead org={org} orgName={o.name} title="Add repositories">
             Pick the repositories to test{account ? ` from ${account.account_login}` : ''}. Each one becomes a project in {o.name}, with
             checks on its pull requests.{account?.selected && ' The ones you picked on GitHub are ticked.'}
-          </p>
-        </div>
-      </div>
+          </PickerHead>
 
       {p.installations.length > 1 && (
         <div className="seg seg-sm picker-accounts" role="tablist" aria-label="GitHub account">
@@ -218,6 +226,14 @@ export function RepositoriesPage() {
             </li>
           ))}
         </ul>
+      )}
+
+      {withGitlab && (
+        <p className="picker-switch">
+          <Link to="/$org/repositories" params={{ org }} search={{ source: 'gitlab' }}>
+            Add a GitLab project instead
+          </Link>
+        </p>
       )}
 
       <PickerFoot org={org} installations={p.installations} inView={account ?? (p.installations.length === 1 ? p.installations[0] : undefined)} refresh={refresh} />

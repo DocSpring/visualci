@@ -151,6 +151,14 @@ async fn project_in(org: &Organization, slug: &str) -> Result<Project> {
         .ok_or_else(UiError::not_found)
 }
 
+/// The signed-in person and the organization, when they're its admin: else a 401, a 404 or a 403 saying what needs it.
+async fn org_admin(auth: &Auth<User>, org: &str, what: &str) -> Result<(User, Organization)> {
+    let user = required(auth).await?;
+    let (org, role) = member_org(&user, org).await?;
+    need(role, Role::Admin, what)?;
+    Ok((user, org))
+}
+
 /// A member's project, with their role (else 404).
 async fn member_project(user: &User, org: &str, project: &str) -> Result<(Organization, Project, Role)> {
     let (org, role) = member_org(user, org).await?;

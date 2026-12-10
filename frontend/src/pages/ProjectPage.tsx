@@ -15,6 +15,7 @@ import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, StatCou
 import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
 import { PageExceptions } from '../components/PageExceptions'
+import { GitlabWaiting } from '../components/GitlabWaiting'
 import { Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
@@ -71,6 +72,7 @@ export function ProjectPage() {
         </div>
       </div>
 
+      {q.data.role === 'admin' && p.gitlab_pending_url && <GitlabWaiting org={org} project={project} url={p.gitlab_pending_url} />}
       {member && p.notice && <ProjectNotice org={org} project={project} notice={p.notice} canDismiss={q.data.role === 'admin'} />}
 
       <nav className="tabs" aria-label="Project sections">

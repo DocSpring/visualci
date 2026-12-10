@@ -131,3 +131,48 @@
   white-space: pre-wrap;
   font-size: 13px;
 }
+
+/* ---------- Adding a GitLab project (sc-11968) ---------- */
+.gitlab-add {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  max-width: 560px;
+}
+
+.gitlab-add .field,
+.gitlab-add .input {
+  width: 100%;
+}
+
+.gitlab-waiting {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 640px;
+  margin-bottom: var(--space-4);
+}
+
+.gitlab-waiting h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.gitlab-waiting p {
+  margin: 0;
+}
+
+.gitlab-waiting .setup-row {
+  margin-top: var(--space-1);
+}
+
+/* Held for "not yet" and errors, so the buttons above never move */
+.gitlab-waiting-status {
+  min-height: 1.5em;
+  font-size: var(--text-sm);
+}
+
+.picker-switch {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+}

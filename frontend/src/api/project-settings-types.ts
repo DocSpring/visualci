@@ -9,6 +9,8 @@ export type ProjectSettings = {
   repository_url: string | null
   /** The forge's VisualCI app is installed on it: checks on pull requests, and access follows repository permission. */
   forge_app_installed: boolean
+  /** The GitLab project it was added for, while VisualCI's bot waits to be invited (left out otherwise). */
+  gitlab_pending_url?: string
   /** When the forge's webhook last delivered a verified event, or VisualCI added it (GitLab). */
   forge_webhook_at: string | null
   /** Whether the screenshots visualci.yml's `gallery` names are public. */

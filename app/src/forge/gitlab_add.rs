@@ -27,6 +27,7 @@ pub const NOT_GITLAB: &str = "Not a GitLab project URL";
 pub const NOT_MAINTAINER: &str = "You need Maintainer access to add it";
 pub const OTHER_GITLAB: &str = "Only gitlab.com for now";
 pub const SIGNED_OUT: &str = "Sign in with GitLab to add it";
+pub const NO_GITLAB: &str = "GitLab isn't set up on this server";
 
 /// The GitLab that `url` names, if it's a project on the GitLab VisualCI's bot is on.
 fn on_our_gitlab(url: &str) -> Result<(Repository, Gitlab, String), &'static str> {
@@ -40,9 +41,9 @@ fn on_our_gitlab(url: &str) -> Result<(Repository, Gitlab, String), &'static str
     if repository.forge != ForgeKind::Gitlab {
         return Err(NOT_GITLAB);
     }
-    let gitlab = laravel::config().get::<Gitlab>().cloned().ok_or(OTHER_GITLAB)?;
+    let gitlab = laravel::config().get::<Gitlab>().cloned().filter(|g| g.bot_token.is_some()).ok_or(NO_GITLAB)?;
     let base = gitlab.url.trim_end_matches('/').to_string();
-    if !repository.site_url().eq_ignore_ascii_case(&base) || gitlab.bot_token.is_none() {
+    if !repository.site_url().eq_ignore_ascii_case(&base) {
         return Err(OTHER_GITLAB);
     }
     Ok((repository, gitlab, base))

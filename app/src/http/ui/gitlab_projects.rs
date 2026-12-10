@@ -6,7 +6,7 @@ use laravel::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Result, UiError, member_org, member_project, need, required, respond};
+use super::{Result, UiError, member_project, need, required, respond};
 use crate::auth::Role;
 use crate::forge::gitlab_add::{self, Added};
 use crate::http::api::Body;
@@ -26,9 +26,7 @@ pub struct AddGitlabProject {
 pub async fn add(auth: Auth<User>, Params(org): Params<String>, Body(p): Body<AddGitlabProject>) -> Response {
     respond(
         async {
-            let user = required(&auth).await?;
-            let (org, role) = member_org(&user, &org).await?;
-            need(role, Role::Admin, "add projects")?;
+            let (user, org) = super::org_admin(&auth, &org, "add projects").await?;
             answer(gitlab_add::add(org.id, &user, &p.url).await)
         }
         .await,

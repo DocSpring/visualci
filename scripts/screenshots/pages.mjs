@@ -8,6 +8,8 @@ export const EMAIL = 'ada@example.com'
 export const MEMBER_EMAIL = 'grace@example.com'
 /** Katherine, new: her own organization has the GitHub App and no project yet (app/src/domain/demo/newcomer.rs). */
 const NEWCOMER_EMAIL = 'katherine@example.com'
+// The screenshots' GitLab newcomer, signed in only with GitLab (demo/gitlab.rs)
+const GITLAB_EMAIL = 'mary@example.com'
 
 /** The changelog's screenshot shows only the days up to this one, so a pull request's new entry doesn't change it (each
  * one changed all four shots, and again after every rebase). CI refuses a new entry dated before yesterday, so no pull
@@ -142,6 +144,17 @@ export function pages() {
     // after a refresh that listed nothing new, it says so (the count kept before leaving for GitHub's sign-in)
     ['app/repositories/selected', '/katherine/repositories', NEWCOMER_EMAIL, ALL],
     ['app/repositories/selected/refreshed', '/katherine/repositories', NEWCOMER_EMAIL, ALL, { storage: { 'vci-refreshed:katherine:3': '1' } }],
+    // GitLab (sc-11968): Mary, signed in only with GitLab, gets the GitLab page; a URL it can't take says why (the request
+    // answered in the browser); a project waiting for VisualCI's bot, here and on its own page; a linked one's webhook
+    ['app/repositories/gitlab', '/orbit/repositories', GITLAB_EMAIL, ALL],
+    ['app/repositories/gitlab-error', '/orbit/repositories', GITLAB_EMAIL, ALL, {
+      fill: { 'GitLab project URL': 'https://github.com/orbit/rover' },
+      clicks: ['Add project'],
+      answer: { '/api/ui/orgs/orbit/gitlab-projects': [400, { error: 'bad_request', description: 'Not a GitLab project URL' }] },
+    }],
+    ['app/repositories/gitlab-waiting', '/orbit/repositories?source=gitlab&waiting=rover', GITLAB_EMAIL, ALL],
+    ['app/project/gitlab-waiting', '/orbit/rover', GITLAB_EMAIL, ALL],
+    ['app/project/settings/gitlab-webhook', '/orbit/lander?tab=settings', GITLAB_EMAIL, ALL],
     // A personal organization's checklist: Ada's own installation, and Acme's listed under "Your other GitHub installations"
     ['app/org/personal', '/side-project', true, ALL],
     // A newcomer's organization: the GitHub App installed, no project yet, so "How did you hear about VisualCI?" shows
