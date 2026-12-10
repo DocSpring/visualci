@@ -24,11 +24,11 @@ Open the link. Review serves the page from your machine only, at 127.0.0.1, and 
 
 The build page lists every snapshot, grouped as changed, new or removed. Its title is the branch and commit you're reviewing, or "Uncommitted changes on" your branch when the working tree has some. Below it, "against" says what the files were compared with: the references' folder, or a commit for a mapping that compares with git.
 
-![visualci review's build page for a CI run fetched with visualci fetch: 1 changed, 1 added, 1 unchanged, with Approve all and Reject](https://visualci.com/docs/local/review-build.png.md)
+![visualci review's build page for a CI run fetched with visualci fetch: 1 changed, 1 added, 1 unchanged, with Approve all and Reject](https://visualci.com/docs/local/review-build.png)
 
 Open a snapshot to see each changed page: the reference, the new file and the difference, as in the hosted app. A PDF's pages are drawn with MuPDF and compared page by page.
 
-![A changed snapshot in visualci review: the reference and CI's new screenshot side by side, the changed region boxed and two moved blocks marked](https://visualci.com/docs/local/review-snapshot.png.md)
+![A changed snapshot in visualci review: the reference and CI's new screenshot side by side, the changed region boxed and two moved blocks marked](https://visualci.com/docs/local/review-snapshot.png)
 
 ## Approve or reject
 
@@ -46,7 +46,7 @@ Rejecting a snapshot you approved earlier in the same review takes the approval 
 
 After the first approval, the page says what's staged, with the command to commit it:
 
-![After Approve all: both snapshots approved, and the notice that 2 files in references are staged](https://visualci.com/docs/local/review-staged.png.md)
+![After Approve all: both snapshots approved, and the notice that 2 files in references are staged](https://visualci.com/docs/local/review-staged.png)
 
 ## Two right answers: variants
 

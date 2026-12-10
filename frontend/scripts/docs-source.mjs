@@ -47,10 +47,12 @@ export async function pageSlugs(dir = contentDir) {
 
 export const readPage = async (slug) => parsePage(slug, await readFile(join(contentDir, `${slug}.md`), 'utf8'))
 
-/** Links to other pages become full URLs of their Markdown copies, so an agent can follow them. */
+/** Links to other pages become full URLs of their Markdown copies, so an agent can follow them. A file the docs
+ * show (an image: its name has an extension) is the file's own full URL. */
 export const absoluteLinks = (body) =>
   body
-    .replace(/\]\(\/docs\/([^)#]*?)\/?(#[^)]*)?\)/g, (_, path, hash = '') => {
+    .replace(/\]\(\/docs\/([^)#]*?)\/?(#[^)]*)?\)/g, (link, path, hash = '') => {
+      if (/\.[a-z0-9]+$/i.test(path)) return `](${SITE}/docs/${path}${hash})`
       const slug = path === '' ? 'index' : path
       return `](${SITE}${markdownPath(slug)}${hash})`
     })
