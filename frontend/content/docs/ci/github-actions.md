@@ -266,6 +266,49 @@ followed or carried, since their versions may be the old branch's. If the newest
 approved, the skipped build waits for a review instead, with a warning naming that build: approve it, or run the suite
 again. A shallow clone (`actions/checkout`'s default `fetch-depth: 1`) still follows the branch's last build.
 
+### CI skippers
+
+Some tools skip a whole job when its inputs haven't changed since a run that passed: Nx affected, Turborepo, a
+planner job that compares hashes. When the skipped job is the one that sends VisualCI its snapshots, no build is made
+for the commit, and a required check waits forever. Run a small job in its place that sends an empty build with the
+skipper's reason:
+
+```yaml
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      visual: ${{ steps.plan.outputs.visual }} # "run" or "skip", from your skipper
+      reason: ${{ steps.plan.outputs.reason }} # "inputs unchanged since 1a2b3c4"
+    steps:
+      - id: plan
+        run: ./scripts/plan.sh >> "$GITHUB_OUTPUT"
+  visual:
+    needs: plan
+    if: needs.plan.outputs.visual == 'run'
+    # …runs the tests and sends the snapshots, as above
+  visual-skipped:
+    needs: plan
+    if: needs.plan.outputs.visual == 'skip'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: DocSpring/visualci-action@v1
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          skip-reason: ${{ needs.plan.outputs.reason }}
+```
+
+With `skip-reason`, the action sends nothing and finishes the build with the reason. Its check posts like the skipped
+build above: it passes on the baseline, or shows the branch's last build's result while that build isn't approved. The
+build page and the check read "No snapshots this run (inputs unchanged since 1a2b3c4): baseline from #12".
+
+Test on the skipper's own decision, as `visual-skipped` does, never on `visual` being skipped. A job is also skipped
+when a job it needs failed, and an empty build then would pass a commit whose snapshots nobody compared.
+
 ## Blacksmith, Depot and other runners
 
 Blacksmith, Depot and other GitHub Actions runner providers run the same workflow with a different `runs-on`. Nothing else changes on x86_64 runners. On an arm64 runner, the action installs the arm64 CLI itself; the snippets that download the CLI directly need `visualci-aarch64-unknown-linux-musl.tar.gz` and that file's checksum from the [release](https://github.com/DocSpring/visualci/releases/tag/v{{cli_version}}).

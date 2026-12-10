@@ -70,6 +70,15 @@ inputs:
     description: The build may have no snapshots on purpose. Without it, uploading nothing is an error.
     required: false
     default: "false"
+  skip-reason:
+    description: >
+      For the job a CI skipper runs instead of the one that uploads (its inputs unchanged since a run that passed):
+      why, like "inputs unchanged since 1a2b3c4". The build sends nothing and is finalized with this reason, so the
+      check posts: it passes on the baseline, or shows the branch's last build's result while that isn't approved.
+      Set it only when the skipper decided to skip, never for any skipped job (one also skips when a job it needs
+      failed). visualci.com/docs/ci/github-actions/#ci-skippers
+    required: false
+    default: ""
   version:
     description: >
       The visualci CLI release to install. Default: the release this tag of the action came with, so @v0 installs the
@@ -260,6 +269,7 @@ runs:
         VISUALCI_API_URL: ${{ inputs.api-url }}
         NAME: ${{ inputs.name }}
         FORK: ${{ steps.token.outputs.fork }}
+        SKIP_REASON: ${{ inputs.skip-reason }}
         JOBS: ${{ strategy.job-total }}
         SPLIT: ${{ inputs.finalize != 'true' || inputs.finalize-only == 'true' }}
       run: |
@@ -289,7 +299,10 @@ runs:
           echo "proof-artifact=$artifact" >> "$GITHUB_OUTPUT"
           echo "fork-dir=$dir" >> "$GITHUB_OUTPUT"
         else
-          id=$(visualci build create --name "$NAME" --nonce "$nonce")
+          # A skipped suite's build is a subset that sends nothing: VisualCI carries the branch's last build forward
+          subset=()
+          [ -z "$SKIP_REASON" ] || subset=(--subset)
+          id=$(visualci build create --name "$NAME" --nonce "$nonce" "${subset[@]}")
           echo "id=$id" >> "$GITHUB_OUTPUT"
         fi
 
@@ -318,7 +331,7 @@ runs:
         echo "id=$id" >> "$GITHUB_OUTPUT"
 
     - name: Upload snapshots
-      if: steps.token.outputs.skipped == 'false' && (steps.build.outputs.id || steps.fork.outputs.id) != '' && inputs.finalize-only != 'true' && inputs.mode != 'local'
+      if: steps.token.outputs.skipped == 'false' && (steps.build.outputs.id || steps.fork.outputs.id) != '' && inputs.finalize-only != 'true' && inputs.mode != 'local' && inputs.skip-reason == ''
       shell: bash
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
@@ -355,12 +368,14 @@ runs:
         FORK_DIR: ${{ steps.build.outputs.fork-dir }}
         WAIT: ${{ inputs.wait }}
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
+        SKIP_REASON: ${{ inputs.skip-reason }}
       run: |
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
         [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$FORK_DIR/token")"
         args=()
         [ "$WAIT" = true ] && args+=(--wait)
         [ "$ALLOW_EMPTY" = true ] && args+=(--allow-empty)
+        [ -z "$SKIP_REASON" ] || args+=(--empty-reason "$SKIP_REASON")
         visualci build finalize "${args[@]}"
 
     # Local mode (sc-12046): the comparison runs here, against the references the repository keeps. A fork's pull
