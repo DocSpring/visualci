@@ -34,6 +34,10 @@
     "./Screenshot": {
       "types": "./dist/Screenshot.d.ts",
       "default": "./dist/Screenshot.js"
+    },
+    "./GalleryPage": {
+      "types": "./dist/GalleryPage.d.ts",
+      "default": "./dist/GalleryPage.js"
     }
   },
   "scripts": {

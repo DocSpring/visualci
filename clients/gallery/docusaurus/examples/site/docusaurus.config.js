@@ -14,7 +14,28 @@ export default {
       },
     ],
   ],
-  plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] }]],
+  plugins: [
+    [
+      "visualci-gallery-docusaurus",
+      {
+        manifests: ["https://app.visualci.com/g/acme/web/gallery.json"],
+        // A page per group: /shots/web, /shots/iphone, …, and /shots itself showing the first.
+        pages: [
+          {
+            path: "/shots",
+            manifest: "https://app.visualci.com/g/acme/web/gallery.json",
+            groups: {
+              Web: { pageTitle: "Acme on the web: screenshots", description: "Every screen of Acme's web app." },
+              iPhone: {
+                pageTitle: "Acme for iPhone: screenshots",
+                description: "Acme's iPhone app, screen by screen.",
+              },
+            },
+          },
+        ],
+      },
+    ],
+  ],
   themeConfig: {
     colorMode: { respectPrefersColorScheme: true },
     navbar: {

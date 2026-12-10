@@ -98,6 +98,21 @@ describe("deep links", () => {
     expect(q("#vg-panel-web").hidden).toBe(false);
   });
 
+  it("work the same where the page can't change its URL (about:blank, a sandboxed frame)", () => {
+    linked("fleetlayer");
+    vi.spyOn(history, "pushState").mockImplementation(() => {
+      throw new DOMException("refused", "SecurityError");
+    });
+    vi.spyOn(history, "replaceState").mockImplementation(() => {
+      throw new DOMException("refused", "SecurityError");
+    });
+    click(q("#vg-tab-iphone"));
+    click(q('#vg-panel-iphone [data-vg-screen="ios/approval"] a'));
+    expect(q("#vg-panel-iphone").hidden).toBe(false);
+    expect(q(".vg-box-title").textContent).toBe("Approval");
+    vi.restoreAllMocks();
+  });
+
   it("leave the theme out when the gallery follows the page", () => {
     linked("strip", "#vg/screenshots/signing?theme=dark");
     expect(q(".vg-box-title").textContent).toBe("Signing");

@@ -4,9 +4,22 @@
 // can't show.
 //
 //   plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] }]]
+//
+// `pages` gives a gallery a page per group (path mode): `{path: "/screenshots", manifest, ...options}` adds
+// /screenshots/<group> for each group, each with its own title, description and canonical URL, and /screenshots
+// itself showing the first group (its canonical URL the first group's page).
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import type { LoadContext, Plugin } from "@docusaurus/types";
-import { loadManifest, type Manifest } from "visualci-gallery/render";
+import { buildModel, loadManifest, tabPages, type Manifest, type Options } from "visualci-gallery/render";
+
+/** A gallery with a page per group: where its pages go, its manifest, and the gallery's options. */
+export interface GalleryPages extends Options {
+  /** The pages' base: `/screenshots` gives /screenshots/web, /screenshots/iphone and /screenshots itself. */
+  path: string;
+  /** The manifest's URL; the plugin reads it with the others. */
+  manifest: string;
+}
 
 export interface PluginOptions {
   /** The manifests the site's galleries show: `https://app.visualci.com/g/<org>/<project>/gallery.json`. */
@@ -17,6 +30,8 @@ export interface PluginOptions {
   attempts?: number;
   /** A fetch to use in place of the global one. */
   fetch?: typeof fetch;
+  /** Galleries with a page per group. */
+  pages?: GalleryPages[];
 }
 
 /** What the Gallery component reads: each manifest, parsed, by its URL. */
@@ -33,10 +48,14 @@ function read(url: string, options: PluginOptions): Promise<Manifest> {
 }
 
 export default function visualciGallery(_context: LoadContext, options: PluginOptions): Plugin<GlobalData> {
-  const manifests = options?.manifests;
-  if (!Array.isArray(manifests) || manifests.length === 0 || !manifests.every((m) => typeof m === "string")) {
+  const pages = options?.pages ?? [];
+  const listed = options?.manifests ?? [];
+  if (!Array.isArray(listed) || !listed.every((m) => typeof m === "string") || !Array.isArray(pages)) {
     throw new Error(`${PLUGIN_NAME}: set manifests to the gallery manifest URLs the site shows`);
   }
+  const manifests = [...new Set([...listed, ...pages.map((p) => p.manifest)])];
+  if (manifests.length === 0)
+    throw new Error(`${PLUGIN_NAME}: set manifests to the gallery manifest URLs the site shows`);
   return {
     name: PLUGIN_NAME,
     async loadContent() {
@@ -45,6 +64,18 @@ export default function visualciGallery(_context: LoadContext, options: PluginOp
     },
     async contentLoaded({ content, actions }) {
       actions.setGlobalData(content);
+      const component = fileURLToPath(new URL("./GalleryPage.js", import.meta.url));
+      for (const { path, manifest, ...gallery } of pages) {
+        const model = buildModel(content.manifests[manifest], { ...gallery, tabPaths: path });
+        const each = tabPages(model);
+        for (const [at, page] of [
+          [model.tabPaths || "/", each[0]] as const,
+          ...each.map((p) => [p.path, p] as const),
+        ]) {
+          const props = { page, gallery: { ...gallery, manifest, tabPaths: path, group: page.group } };
+          actions.addRoute({ path: at, exact: true, component, props });
+        }
+      }
     },
     getClientModules() {
       return [createRequire(import.meta.url).resolve("visualci-gallery/gallery.css")];

@@ -39,6 +39,33 @@ const markup = (options: Options) =>
   render(buildModel(JSON.parse(readFileSync(fixture, "utf8")) as Manifest, options)).trim();
 
 describe("examples/site", () => {
+  it("shots/[group].md: a page per group, each with its title, description and canonical URL", () => {
+    const head = (name: string) => {
+      const html = page(name);
+      return {
+        title: /<title>([^<]*)<\/title>/.exec(html)?.[1],
+        description: /<meta name="description" content="([^"]*)"/.exec(html)?.[1] ?? null,
+        canonical: [...html.matchAll(/<link rel="canonical" href="([^"]*)"/g)].map((m) => m[1]),
+      };
+    };
+    expect(head("shots/iphone")).toEqual({
+      title: "Acme for iPhone: screenshots",
+      description: "Acme's iPhone app, screen by screen.",
+      canonical: ["https://acme.example/shots/iphone"],
+    });
+    // The bare path shows the first group, its canonical URL the first group's page.
+    expect(head("shots/index")).toEqual({ ...head("shots/web"), canonical: ["https://acme.example/shots/web"] });
+    const options = {
+      groups: {
+        Web: { pageTitle: "Acme on the web: screenshots", description: "Every screen of Acme's web app." },
+        iPhone: { pageTitle: "Acme for iPhone: screenshots", description: "Acme's iPhone app, screen by screen." },
+      },
+      tabPaths: "/shots",
+    };
+    expect(page("shots/iphone")).toContain(markup({ ...options, group: "iPhone" }));
+    expect(page("shots/index")).toContain(markup({ ...options, group: "Web" }));
+  });
+
   it("screenshots.md: the gallery is in the page's HTML, with the stylesheet", () => {
     expect(page("screenshots")).toContain(
       markup({

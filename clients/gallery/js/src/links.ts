@@ -68,12 +68,19 @@ export function showPage(tab: HTMLElement) {
 const RUN_MS = 1000;
 let lastPush = -Infinity;
 
-/** Moves the URL to `path` (null: the page's own) with `hash`, adding a history entry when `push`. */
+/** Moves the URL to `path` (null: the page's own) with `hash`, adding a history entry when `push`. Where the page
+ * can't change its URL (about:blank, a sandboxed frame), it stays as it is: the gallery works the same. */
 export function moveTo(path: string | null, hash: string, push: boolean) {
-  const url = (path ?? location.pathname) + location.search + (hash ? "#" + hash : "");
-  if (url === location.pathname + location.search + location.hash) return;
+  const url = new URL(location.href);
+  if (path !== null) url.pathname = path;
+  url.hash = hash;
+  if (url.href === location.href) return;
   const now = Date.now();
-  if (push && now - lastPush >= RUN_MS) history.pushState(history.state, "", url);
-  else history.replaceState(history.state, "", url);
+  try {
+    if (push && now - lastPush >= RUN_MS) history.pushState(history.state, "", url.href);
+    else history.replaceState(history.state, "", url.href);
+  } catch {
+    return;
+  }
   if (push) lastPush = now;
 }
