@@ -418,3 +418,68 @@ async fn noted_in_queue(app: Application) -> laravel::Result<()> {
     assert_eq!(q1.review_state, "approved");
     Ok(())
 }
+
+/// Pull request 6 (the home page in blue, approved by Ada over main's red) merged at commit q6. Then pull request 7's
+/// queue entry at q7, on top of it, showed the home page in green and was approved, and merged: an approval on its
+/// queue branch, not main's (builds #4928, then #4936 and #4937, 10 Dec 2026).
+async fn merged_then_other_content(app: &Application) -> laravel::Result<(World, app::models::User)> {
+    let w = two_approved_prs(app).await?;
+    // Ada, who approved pull request 6
+    let pid = w.project.id;
+    let approver: Option<i64> =
+        laravel::db::query!("SELECT approved_by FROM baselines WHERE project_id = {pid} AND branch = 'feat-b' LIMIT 1")
+            .scalar::<Option<i64>>()
+            .await?
+            .flatten();
+    let ada = app::models::User::find_or_fail(approver.expect("pull request 6 was approved")).await?;
+    app::domain::baselines::record_merge(w.project.id, "feat-b", "main", "q6", Some("b1")).await?;
+    let q7 = w.build(app, "q7", &queue(7), &["q6", "m1", "m0"], &[("web/home", GREEN)]).await;
+    review_as(q7, Some(ada.id), "approve", &[]).await?;
+    // Pull request 7 merged at q7 too, so later queue entries don't count its queue branch as theirs
+    app::domain::baselines::record_merge(w.project.id, "feat-c", "main", "q7", None).await?;
+    Ok((w, ada))
+}
+
+#[laravel::test]
+async fn a_merged_pull_requests_approved_content_carries_over_an_older_base(app: Application) -> laravel::Result<()> {
+    Box::pin(merged_content(app)).await
+}
+
+async fn merged_content(app: Application) -> laravel::Result<()> {
+    let (w, _) = merged_then_other_content(&app).await?;
+    // The next queue entry and main's build of q7 compare with q7's green: blue is what pull request 6 approved and
+    // merged, so it carries, though 6's reviewer saw it over red
+    let q8 = w.build(&app, "q8", &queue(8), &["q7", "q6", "m1", "m0"], &[("web/home", BLUE)]).await;
+    let home = snapshot(&q8, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.review.as_deref()), ("changed", Some("approved")));
+    assert_eq!(q8.review_state, "approved");
+    let main = w.build(&app, "q7", "main", &["q6", "m1", "m0"], &[("web/home", BLUE)]).await;
+    let home = snapshot(&main, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.review.as_deref()), ("changed", Some("approved")));
+    // Content pull request 6 never approved still waits
+    let other = w.build(&app, "q9", &queue(9), &["q7", "q6", "m1", "m0"], &[("web/home", [9, 9, 9])]).await;
+    assert_eq!(snapshot(&other, "web/home").await?.review, None);
+    assert_eq!(other.review_state, "pending");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_merged_pull_requests_content_doesnt_carry_once_main_approved_another(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(main_moved_on(app)).await
+}
+
+async fn main_moved_on(app: Application) -> laravel::Result<()> {
+    let (w, ada) = merged_then_other_content(&app).await?;
+    // Main's build of q7 takes blue (carried), then main approves green over it after the merge
+    w.build(&app, "q7", "main", &["q6", "m1", "m0"], &[("web/home", BLUE)]).await;
+    let m2 = w.build(&app, "m2", "main", &["q7", "q6", "m1", "m0"], &[("web/home", GREEN)]).await;
+    assert_eq!(snapshot(&m2, "web/home").await?.state, "changed");
+    review_as(m2, Some(ada.id), "approve", &[]).await?;
+    // Going back to blue is a change to review: main's newer approval of green stands
+    let q8 = w.build(&app, "q8", &queue(8), &["m2", "q7", "q6", "m1", "m0"], &[("web/home", BLUE)]).await;
+    let home = snapshot(&q8, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.review), ("changed", None));
+    Ok(())
+}

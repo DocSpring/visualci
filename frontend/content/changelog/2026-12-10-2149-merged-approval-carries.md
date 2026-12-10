@@ -1,0 +1,1 @@
+After a pull request merges, a build that shows its change again over an older base (a merge queue entry, or a main build whose base predates the merge) takes the pull request's approval when the content is identical, instead of asking for the same review again.
