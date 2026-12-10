@@ -2,6 +2,7 @@
 // /screenshots/: each screen's title and description come from visualci.yml's gallery.entries (in the manifest), and
 // screenTitle names only a screen with no title there.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Screen } from 'visualci-gallery/render'
 import { productionGallery } from '../../scripts/screenshots-gallery.mjs'
 
 const item = (name: string, extra: Record<string, string> = {}) => ({
@@ -32,7 +33,7 @@ describe('/screenshots/', () => {
     }
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify(manifest)))
     const { model, html } = await productionGallery()
-    const screens = model.groups[0].screens.map((s: { title: string; caption: string | null }) => [s.title, s.caption])
+    const screens = model.groups[0].screens.map((s: Screen) => [s.title, s.caption])
     // In order of the titles shown: "Billing, free" from the name, then the two entries.
     expect(screens).toEqual([
       ['Billing, free', null],
