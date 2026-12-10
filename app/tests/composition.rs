@@ -73,7 +73,7 @@ async fn settles(app: Application) -> laravel::Result<()> {
     // The check says so, naming both
     let org = app::models::Organization::find_or_fail(w.project.organization_id).await?;
     let check = app::forge::checks::check_for(&q, &w.project, &org).await?;
-    let line = "1 change settled by composition: each changed region is one PR #5 or PR #6 approved";
+    let line = "1 change settled by composition: each changed region or hunk is one PR #5 or PR #6 approved";
     assert!(check.summary.contains(line), "{}", check.summary);
     Ok(())
 }

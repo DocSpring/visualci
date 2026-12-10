@@ -35,6 +35,7 @@ mod branches;
 mod build_forge_links;
 mod bundle_uploads;
 mod composition;
+mod composition_text;
 mod config_carry;
 mod contention;
 mod credit_overrides;
