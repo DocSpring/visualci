@@ -182,3 +182,12 @@ fn missing(engine: &str, program: &str) -> String {
          {install}\nthen run this again."
     )
 }
+
+/// `visualci render`: draws the pages and prints them as JSON.
+///
+/// # Errors
+/// As [`render`].
+pub fn run(args: &RenderArgs) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(&render(&args.pdf, &args.out, args.dpi, &args.engine)?)?);
+    Ok(())
+}

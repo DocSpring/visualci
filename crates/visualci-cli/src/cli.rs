@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::offline::{render, verify};
+use crate::offline::{render, review, verify};
 use crate::stability;
 
 #[derive(Parser)]
@@ -186,6 +186,9 @@ pub(crate) enum Command {
     /// something changed, is new or was removed, 2 on an error. `--update` makes the new files the references and
     /// stages them in git.
     Verify(verify::VerifyArgs),
+    /// Compare as `verify` does, then review the results in your browser: approving stages the new references.
+    #[command(hide = true)]
+    Review(review::ReviewArgs),
     /// Sign in from this machine: prints a code to approve in the browser, then keeps a personal access token (in
     /// the macOS Keychain, else a file only you can read). Commands use it when VISUALCI_TOKEN isn't set.
     Login {

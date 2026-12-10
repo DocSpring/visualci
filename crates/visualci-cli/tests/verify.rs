@@ -4,6 +4,9 @@
 //! draws their pages), and the symbolic-link and stay-inside protections.
 #![cfg(unix)]
 
+mod common;
+use common::{git, init, png};
+
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -14,38 +17,18 @@ struct Repo {
     bin: PathBuf,
 }
 
-fn git(root: &Path, args: &[&str]) -> String {
-    let o = Command::new("git").args(args).current_dir(root).output().unwrap();
-    assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
-    String::from_utf8_lossy(&o.stdout).into_owned()
-}
-
 fn repo(yml: &str) -> Repo {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("repo");
     let bin = dir.path().join("bin");
-    std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
-    git(&root, &["init", "-q"]);
-    git(&root, &["config", "user.email", "test@example.com"]);
-    git(&root, &["config", "user.name", "Test"]);
-    std::fs::write(root.join("visualci.yml"), yml).unwrap();
+    init(&root, yml);
     fake_mutool(&bin);
     Repo { _dir: dir, root, bin }
 }
 
 const FOLDERS: &str =
     "local:\n  snapshots:\n    - new: out/{path}\n      reference: refs/{path}\n      complete: true\n";
-
-/// A 40x30 image of one colour, with `dirty` black pixels in its fourth row.
-fn png(path: &Path, rgb: [u8; 3], dirty: u32) {
-    let mut img = image::RgbImage::from_pixel(40, 30, image::Rgb(rgb));
-    for x in 0..dirty {
-        img.put_pixel(x, 3, image::Rgb([0, 0, 0]));
-    }
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    img.save(path).unwrap();
-}
 
 /// A fake `mutool`: `-v` prints a version; `draw` copies each image the "PDF" lists, one path a line, to `page-<n>.png`
 /// where `-o` says, and logs a line to `$FAKE_LOG`.

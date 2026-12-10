@@ -229,10 +229,11 @@ pub fn variant_path(reference: &Path, n: u32) -> PathBuf {
     reference.with_file_name(format!("{stem}.v{n}.{ext}"))
 }
 
-/// The number a new variant gets: one past the highest there is, and at least 2.
+/// The number a new variant gets: one past the highest there is, and at least 2. None when the highest is already
+/// the largest number there can be (a committed `home.v4294967295.png`).
 #[must_use]
-pub fn next_variant(variants: &[(u32, PathBuf)]) -> u32 {
-    variants.iter().map(|(n, _)| *n).max().map_or(2, |n| n + 1)
+pub fn next_variant(variants: &[(u32, PathBuf)]) -> Option<u32> {
+    variants.iter().map(|(n, _)| *n).max().map_or(Some(2), |n| n.checked_add(1))
 }
 
 /// How a snapshot's pages are compared, from `visualci.yml` (or its absence), as the hosted service picks them when

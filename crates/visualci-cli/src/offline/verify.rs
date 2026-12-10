@@ -122,11 +122,11 @@ pub(crate) fn renderer(engine: &str, dpi: u32) -> String {
     }
 }
 
-/// Runs the comparison and writes the results folder.
+/// Runs the comparison and writes the results folder; `keep_all` copies every page, not only those that need approval.
 ///
 /// # Errors
 /// A folder that can't be read or written, an image that doesn't decode, or a PDF that can't be drawn.
-pub fn verify(l: &Layout, against: &str) -> Result<Manifest> {
+pub fn verify(l: &Layout, against: &str, keep_all: bool) -> Result<Manifest> {
     let (found, commit) = find::all(&l.base, &l.mappings, against, &[l.results.as_path()])?;
     clear_results(&l.results)?;
     let pdf = l.config.pdf.clone().unwrap_or_default();
@@ -140,6 +140,7 @@ pub fn verify(l: &Layout, against: &str) -> Result<Manifest> {
         dpi,
         cached: BTreeSet::new(),
         renderer: None,
+        keep_all,
     };
     let mut snapshots = Vec::with_capacity(found.len());
     for (i, f) in found.iter().enumerate() {
@@ -165,7 +166,7 @@ pub fn verify(l: &Layout, against: &str) -> Result<Manifest> {
 /// As [`verify`], and for `--update`, a file that can't be written.
 pub fn run(args: &VerifyArgs) -> Result<i32> {
     let l = layout()?;
-    let manifest = verify(&l, &args.against)?;
+    let manifest = verify(&l, &args.against, false)?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&manifest)?);
     } else {
