@@ -367,3 +367,17 @@ pub async fn branch_exists(base: &str, token: &str, reference: &str, branch: &st
     let path = format!("/projects/{}/repository/branches/{branch}", project_id(reference));
     Ok(get(base, token, &path).await?.is_some())
 }
+
+/// When a token expires (`YYYY-MM-DD`), from GitLab's own record of it; `None` for a token that never expires.
+///
+/// # Errors
+/// When GitLab doesn't know the token, it's revoked or expired, or GitLab can't be reached.
+pub async fn token_expires_at(base: &str, token: &str) -> laravel::Result<Option<String>> {
+    let me = get(base, token, "/personal_access_tokens/self")
+        .await?
+        .ok_or_else(|| laravel::Error::msg("GitLab doesn't know it"))?;
+    if me["active"] == false || me["revoked"] == true {
+        return Err(laravel::Error::msg("it's revoked or expired"));
+    }
+    Ok(me["expires_at"].as_str().map(str::to_string))
+}

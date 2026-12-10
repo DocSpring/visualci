@@ -205,3 +205,38 @@ async fn a_deleted_branchs_waiting_builds_are_closed(_app: Application) -> larav
     assert_eq!(sync(BASE, "bot-token").await?.branches_closed, 0);
     Ok(())
 }
+
+/// The bot's token, `days` from today (None: it never expires), as GitLab describes it.
+async fn token_expiring(days: Option<i32>) -> laravel::Result<client::HttpFake> {
+    let expires: Option<String> = match days {
+        Some(d) => db::query!("SELECT (current_date + {d})::text").scalar().await?,
+        None => None,
+    };
+    Ok(client::fake()
+        .with(
+            "gitlab.com/api/v4/personal_access_tokens/self",
+            json!({ "active": true, "revoked": false, "expires_at": expires }),
+        )
+        .prevent_stray_requests())
+}
+
+#[laravel::test]
+async fn the_heartbeat_warns_a_month_before_the_bots_token_expires(_app: Application) -> laravel::Result<()> {
+    use app::forge::gitlab_sync::bot_token_problem;
+    let fake = token_expiring(Some(10)).await?;
+    let problem = bot_token_problem(BASE, "bot-token").await?.expect("expires within 30 days");
+    assert!(problem.contains("in 10 days") && problem.contains("Rotating the GitLab bot's token"), "{problem}");
+    drop(fake);
+    let fake = token_expiring(Some(60)).await?;
+    assert_eq!(bot_token_problem(BASE, "bot-token").await?, None);
+    drop(fake);
+    let fake = token_expiring(None).await?;
+    assert_eq!(bot_token_problem(BASE, "bot-token").await?, None, "a token without an expiry date");
+    drop(fake);
+    let _revoked = client::fake()
+        .with("gitlab.com/api/v4/personal_access_tokens/self", json!({ "active": false, "revoked": true }))
+        .prevent_stray_requests();
+    let problem = bot_token_problem(BASE, "bot-token").await?.expect("revoked");
+    assert!(problem.contains("revoked"), "{problem}");
+    Ok(())
+}
