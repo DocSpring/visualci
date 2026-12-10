@@ -1,8 +1,11 @@
 /* ---------- Sign in ---------- */
+/* One button per forge, each as wide as the widest, none above another */
 .signin {
   display: grid;
-  gap: var(--space-4);
-  justify-items: start;
+  gap: var(--space-3);
+  justify-items: stretch;
+  width: max-content;
+  max-width: 100%;
 }
 
 .devlogin {

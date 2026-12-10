@@ -14,6 +14,8 @@ pub struct Panel<'a> {
     refresh: Option<u32>,
     busy: bool,
     actions: Vec<(&'a str, &'a str)>,
+    /// Sign-in choices: the same button for each, full width, with its forge's logo.
+    choices: Vec<(&'a str, &'a str, Forge)>,
 }
 
 impl<'a> Panel<'a> {
@@ -51,6 +53,14 @@ impl<'a> Panel<'a> {
         self
     }
 
+    /// One way to sign in: a full-width button with the forge's logo, the same for every forge (none is put above
+    /// another), in the order they're added.
+    #[must_use]
+    pub fn choice(mut self, href: &'a str, label: &'a str, forge: Forge) -> Self {
+        self.choices.push((href, label, forge));
+        self
+    }
+
     /// The whole HTML document.
     #[must_use]
     pub fn render(&self) -> String {
@@ -73,6 +83,20 @@ impl<'a> Panel<'a> {
             })
             .collect();
         let actions = if actions.is_empty() { String::new() } else { format!("<nav>{actions}</nav>") };
+        let choices: String = self
+            .choices
+            .iter()
+            .map(|(href, label, forge)| {
+                format!(
+                    "<a class=\"btn btn-primary btn-choice\" href=\"{}\"><svg width=\"18\" height=\"18\" \
+                     viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"{}\"/></svg>{}</a>",
+                    esc(href),
+                    forge.logo(),
+                    esc(label)
+                )
+            })
+            .collect();
+        let actions = if choices.is_empty() { actions } else { format!("<nav class=\"choices\">{choices}</nav>{actions}") };
         format!(
             "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
              content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\">\
@@ -89,6 +113,27 @@ impl<'a> Panel<'a> {
         laravel::http::Response::new(laravel::view::Html::raw(self.render()))
     }
 }
+
+/// A forge with a sign-in button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forge {
+    Github,
+    Gitlab,
+}
+
+impl Forge {
+    /// Its logo, the app's (Phosphor's `GithubLogo` and `GitlabLogo`, fill weight), as an SVG path on a 256 grid.
+    #[must_use]
+    pub const fn logo(self) -> &'static str {
+        match self {
+            Self::Github => GITHUB_LOGO,
+            Self::Gitlab => GITLAB_LOGO,
+        }
+    }
+}
+
+const GITHUB_LOGO: &str = "M216,104v8a56.06,56.06,0,0,1-48.44,55.47A39.8,39.8,0,0,1,176,192v40a8,8,0,0,1-8,8H104a8,8,0,0,1-8-8V216H72a40,40,0,0,1-40-40A24,24,0,0,0,8,152a8,8,0,0,1,0-16,40,40,0,0,1,40,40,24,24,0,0,0,24,24H96v-8a39.8,39.8,0,0,1,8.44-24.53A56.06,56.06,0,0,1,56,112v-8a58.14,58.14,0,0,1,7.69-28.32A59.78,59.78,0,0,1,69.07,28,8,8,0,0,1,76,24a59.75,59.75,0,0,1,48,24h24a59.75,59.75,0,0,1,48-24,8,8,0,0,1,6.93,4,59.74,59.74,0,0,1,5.37,47.68A58,58,0,0,1,216,104Z";
+const GITLAB_LOGO: &str = "M230.15,117.1,210.25,41a11.94,11.94,0,0,0-22.79-1.11L169.78,88H86.22L68.54,39.87A11.94,11.94,0,0,0,45.75,41L25.85,117.1a57.19,57.19,0,0,0,22,61l73.27,51.76a11.91,11.91,0,0,0,13.74,0l73.27-51.76A57.19,57.19,0,0,0,230.15,117.1Zm-189.47,7L114.13,176,93.41,190.65,57.09,165A41.06,41.06,0,0,1,40.68,124.11Zm87.32,91-20.73-14.65L128,185.8l20.73,14.64ZM198.91,165l-36.32,25.66L141.87,176l73.45-51.9A41.06,41.06,0,0,1,198.91,165Z";
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
@@ -145,6 +190,7 @@ transform var(--dur-fast) var(--ease-out)}\
 .btn:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}\
 .btn-primary{background:var(--color-button);border-color:var(--color-button);color:var(--color-accent-ink)}\
 .btn-primary:hover{background:var(--color-button-hover);border-color:var(--color-button-hover)}\
+.choices{flex-direction:column}.btn-choice{width:100%;height:40px;gap:var(--space-2)}\
 @media (max-width:480px){main{padding:var(--space-6)}}";
 
 #[cfg(test)]
@@ -160,6 +206,18 @@ mod tests {
         assert!(html.contains("class=\"btn btn-primary\""));
         assert!(!html.contains("http-equiv"), "no refresh unless waiting");
         assert!(!html.contains("progressbar"));
+    }
+
+    #[test]
+    fn sign_in_choices_are_the_same_button_with_their_logos() {
+        let html = Panel::new("Sign in")
+            .choice("/auth/github", "Sign in with GitHub", Forge::Github)
+            .choice("/auth/gitlab", "Sign in with GitLab", Forge::Gitlab)
+            .render();
+        assert_eq!(html.matches("class=\"btn btn-primary btn-choice\"").count(), 2, "neither is put above the other");
+        let (github, gitlab) = (html.find(GITHUB_LOGO).unwrap(), html.find(GITLAB_LOGO).unwrap());
+        assert!(github < gitlab, "in the order they're added");
+        assert!(html.find("Sign in with GitHub").unwrap() < html.find("Sign in with GitLab").unwrap());
     }
 
     #[test]
