@@ -170,7 +170,7 @@ async fn after_run(id: i64, project_id: i64, result: laravel::Result<bool>) -> l
         }
         Err(e) => {
             tracing::error!(build_id = id, error = %e, "processing a build failed");
-            let error = Some(e.to_string());
+            let error = Some(super::outage::build_failure_message(&e));
             if let Some(mut build) = Build::find(id).await? {
                 update!(build { state: "failed", error }).await?;
             }
@@ -981,7 +981,8 @@ async fn settle(
     hold: bool,
     warnings: serde_json::Value,
 ) -> laravel::Result<bool> {
-    Box::pin(db::transaction(async |_| {
+    // A deadlock or serialization failure runs it again at once, rather than after ProcessBuild's backoff (sc-11754)
+    Box::pin(db::transaction_with_attempts(3, async |_| {
         lock(id).await?;
         let mut build = Build::find_or_fail(id).await?;
         if build.state != "processing" {

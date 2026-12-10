@@ -331,8 +331,11 @@ pub async fn register_all(
     };
 
     let grouping = super::groups::grouping(build.group_depth);
+    // Rows go in by (name, platform), never request order: two overlapping registrations for one build then take
+    // their rows' locks in the same order, so they can't deadlock (sc-11754).
     let mut order: Vec<usize> = last.values().copied().collect();
-    order.sort_unstable();
+    order
+        .sort_unstable_by(|&a, &b| (&params[a].name, &params[a].platform).cmp(&(&params[b].name, &params[b].platform)));
     let rows: Vec<Row<'_>> = order
         .iter()
         .map(|&i| {

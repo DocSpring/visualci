@@ -102,7 +102,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Compare a completed build's failed snapshots again: for a failure that may pass (\"comparison failed: … HTTP 500\", a render that failed during an outage), without a new CI run. The failed snapshots go back to pending and the whole build is processed again (diffs are reused, and credits charge only what's new); poll get_build until it's completed. Only the branch's newest build of its suite, once a minute. A snapshot that failed for a real reason (a file never uploaded, a PDF that can't be drawn) fails again: fix the test instead.",
+        description = "Compare a completed build's failed snapshots again: for a failure that may pass (a render that timed out or crashed, \"VisualCI's server failed …\"), without a new CI run. The failed snapshots go back to pending and the whole build is processed again (diffs are reused, and credits charge only what's new); poll get_build until it's completed. Only the branch's newest build of its suite, once a minute. A snapshot that failed for a real reason (a file never uploaded, a PDF that can't be drawn) fails again: fix the test instead.",
         annotations(
             title = "Retry failed snapshots",
             read_only_hint = false,
@@ -277,8 +277,8 @@ impl VisualCi {
         // when retry_failed would run on this build now (sc-12161)
         if let Ok(retryable) = domain::retries::eligible(&build, &project).await.map_err(internal)? {
             out["retry"] = json!(format!(
-                "{retryable} {} failed in VisualCI, not in the test. If the error may pass (an HTTP 500, a render that \
-                 failed during an outage), retry_failed compares them again without a new CI run. A real failure (a \
+                "{retryable} {} failed in VisualCI, not in the test. If the error may pass (a render that timed out or \
+                 crashed), retry_failed compares them again without a new CI run. A real failure (a \
                  PDF that can't be drawn) fails again: fix the test instead.",
                 if retryable == 1 { "snapshot" } else { "snapshots" }
             ));

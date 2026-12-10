@@ -378,12 +378,15 @@ async fn record_image_sizes(pages: &[RenderPage]) -> laravel::Result<()> {
     }
     let rows: Vec<(String, i32, i32)> = sizes.into_iter().map(|(sha, (w, h))| (sha, w, h)).collect();
     for chunk in rows.chunks(5_000) {
-        db::query!(
-            "UPDATE blobs b SET width = COALESCE(b.width, v.width), height = COALESCE(b.height, v.height) \
-             FROM (VALUES {...chunk(0, 1, 2)}) AS v (sha256, width, height) \
-             WHERE b.sha256 = v.sha256 AND (b.width IS NULL OR b.height IS NULL)"
-        )
-        .update()
+        // Run again if two writers met (as `blobs::confirm_uploads`)
+        crate::domain::outage::retry_contended(|| {
+            db::query!(
+                "UPDATE blobs b SET width = COALESCE(b.width, v.width), height = COALESCE(b.height, v.height) \
+                 FROM (VALUES {...chunk(0, 1, 2)}) AS v (sha256, width, height) \
+                 WHERE b.sha256 = v.sha256 AND (b.width IS NULL OR b.height IS NULL)"
+            )
+            .update()
+        })
         .await?;
     }
     Ok(())
