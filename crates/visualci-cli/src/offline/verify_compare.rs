@@ -22,6 +22,8 @@ pub struct Ctx<'a> {
     pub cached: BTreeSet<String>,
     /// What draws PDF pages here (`mutool 1.26.3 140dpi`), once this run has drawn one.
     pub renderer: Option<String>,
+    /// Copy every page, not only those that need approval (`visualci review` shows them all).
+    pub keep_all: bool,
 }
 
 /// One accepted file's bytes, with the variant it is.
@@ -72,7 +74,8 @@ fn put(ctx: &Ctx, folder: &str, file: &str, bytes: &[u8]) -> Result<String> {
     Ok(rel)
 }
 
-/// A page's copies, when it needs someone's approval.
+/// A page's copies, when it needs someone's approval (or always, with `keep_all`). `reference` is what the page
+/// matched: a variant, when it matched one.
 fn keep(
     ctx: &Ctx,
     folder: &str,
@@ -81,7 +84,7 @@ fn keep(
     reference: Option<(&[u8], &str)>,
     overlay: Option<Vec<u8>>,
 ) -> Result<()> {
-    if page.state.passes() {
+    if page.state.passes() && !ctx.keep_all {
         return Ok(());
     }
     let n = page.page;
@@ -133,8 +136,9 @@ fn compare_image(ctx: &Ctx, f: &Found, folder: &str, docs: &[Doc]) -> Result<Vec
     )
     .map_err(anyhow::Error::msg)
     .with_context(|| name.to_string())?;
+    let matched = docs.iter().find(|d| d.variant == result.variant).or(first);
     let mut page = page_of(1, result);
-    let reference = first.map(|d| (d.bytes.as_slice(), ref_ext.as_str()));
+    let reference = matched.map(|d| (d.bytes.as_slice(), ref_ext.as_str()));
     keep(ctx, folder, &mut page, Some((&head, &ext(source))), reference, overlay)?;
     Ok(vec![page])
 }
@@ -219,8 +223,9 @@ fn compare_pdf(ctx: &mut Ctx, f: &Found, folder: &str, docs: &[Doc]) -> Result<V
         Some(source) => Some(read_inside(ctx, source)?),
         None => None,
     };
-    // The same bytes as the reference: unchanged, with nothing to draw
+    // The same bytes as the reference: unchanged, with nothing to draw (unless every page is to be shown)
     if let (Some(head), Some(first)) = (&head, docs.first())
+        && !ctx.keep_all
         && first.variant.is_none()
         && *head == first.bytes
     {
@@ -245,8 +250,9 @@ fn compare_pdf(ctx: &mut Ctx, f: &Found, folder: &str, docs: &[Doc]) -> Result<V
         let (result, overlay) = local::compare_page(new, &accepted, options, &mask, max_changed)
             .map_err(anyhow::Error::msg)
             .with_context(|| format!("{name} page {}", i + 1))?;
+        let matched = drawn.iter().find(|(v, _)| *v == result.variant).and_then(|(_, p)| p.get(i));
         let mut page = page_of(i as u32 + 1, result);
-        let reference = reference_pages.get(i).map(|b| (b.as_slice(), "png"));
+        let reference = matched.or(reference_pages.get(i)).map(|b| (b.as_slice(), "png"));
         keep(ctx, folder, &mut page, Some((new, "png")), reference, overlay)?;
         out.push(page);
     }

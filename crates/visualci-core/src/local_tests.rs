@@ -43,8 +43,9 @@ fn variants_sit_beside_their_reference() {
     write(root, "Tests/Other.verified.v2.png", &a);
     let found = variants(&reference);
     assert_eq!(found.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [2, 3]);
-    assert_eq!(next_variant(&found), 4);
-    assert_eq!(next_variant(&[]), 2);
+    assert_eq!(next_variant(&found), Some(4));
+    assert_eq!(next_variant(&[]), Some(2));
+    assert_eq!(next_variant(&[(u32::MAX, reference.clone())]), None);
     assert_eq!(variant_path(&reference, 4), root.join("Tests/Invoice.verified.v4.png"));
     assert!(variants(&root.join("missing/x.png")).is_empty());
 }

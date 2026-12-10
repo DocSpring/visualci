@@ -122,8 +122,12 @@ fn files(i: usize, base: &Path, skip: &[&Path], m: (&Pattern, &str, Option<&Patt
     Ok(out)
 }
 
-/// Runs git in `base`, with every pathspec taken literally (a file named `*.png` is that file).
-fn git(base: &Path, args: &[&str]) -> Result<Vec<u8>> {
+/// Runs git in `base`, with every pathspec taken literally (a file named `*.png` or `a[b].png` is that file), and
+/// returns what it printed. Every git command verify and review run goes through here.
+///
+/// # Errors
+/// When git can't start, or fails (its stderr).
+pub(crate) fn git<S: AsRef<std::ffi::OsStr>>(base: &Path, args: &[S]) -> Result<Vec<u8>> {
     let output = Command::new("git")
         .arg("--literal-pathspecs")
         .arg("-C")
@@ -132,7 +136,8 @@ fn git(base: &Path, args: &[&str]) -> Result<Vec<u8>> {
         .output()
         .context("running git")?;
     if !output.status.success() {
-        bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&output.stderr).trim());
+        let shown: Vec<String> = args.iter().map(|a| a.as_ref().to_string_lossy().into_owned()).collect();
+        bail!("git {} failed: {}", shown.join(" "), String::from_utf8_lossy(&output.stderr).trim());
     }
     Ok(output.stdout)
 }

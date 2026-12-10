@@ -2,7 +2,6 @@
 //! keeps it, and staged in git.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result};
 use visualci_core::local::manifest::{Manifest, Snapshot};
@@ -152,9 +151,12 @@ pub fn accept(e: &Snapshot, base: &Path, in_place: bool) -> Result<Vec<PathBuf>>
     Ok(touched)
 }
 
-/// `git add -A` on the paths, from `base`; false when that fails (not a git repository, or no git).
+/// `git add -A` on exactly those paths (never as patterns), from `base`; false when that fails (not a git repository,
+/// or no git).
 pub fn stage(base: &Path, paths: &[PathBuf]) -> bool {
-    Command::new("git").arg("-C").arg(base).args(["add", "-A", "--"]).args(paths).status().is_ok_and(|s| s.success())
+    let mut args: Vec<&std::ffi::OsStr> = vec!["add".as_ref(), "-A".as_ref(), "--".as_ref()];
+    args.extend(paths.iter().map(|p| p.as_os_str()));
+    super::find::git(base, &args).is_ok()
 }
 
 /// Makes every file that needs approval its reference, deletes removed ones, and stages them.

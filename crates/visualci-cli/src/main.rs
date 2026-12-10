@@ -73,9 +73,8 @@ fn run() -> Result<()> {
                 std::process::exit(1);
             }
         }
-        Command::Render(offline::render::RenderArgs { pdf, out, dpi, engine }) => {
-            println!("{}", serde_json::to_string_pretty(&offline::render::render(&pdf, &out, dpi, &engine)?)?);
-        }
+        Command::Render(args) => offline::render::run(&args)?,
+        Command::Review(args) => offline::review::run(&args)?,
         Command::Verify(args) => std::process::exit(offline::verify::run(&args)?),
         Command::CompareRuns { first, second } => {
             if !compare_runs(&first, &second)? {

@@ -12,6 +12,10 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+# `visualci review`'s server on 127.0.0.1, on a runtime only that command starts
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+getrandom = "0.3"
+hex.workspace = true
 base64 = "0.22"
 clap.workspace = true
 image.workspace = true
@@ -20,6 +24,7 @@ serde_json.workspace = true
 visualci-core = { workspace = true, features = ["bundle"] }
 reqwest = { workspace = true, features = ["blocking"] }
 tempfile.workspace = true
+tokio = { workspace = true, features = ["net", "rt"] }
 
 # macOS keeps `visualci login`'s token in the Keychain; elsewhere a 0600 file (the static Linux builds can't link D-Bus
 # for the Secret Service).

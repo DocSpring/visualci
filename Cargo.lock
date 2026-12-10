@@ -5503,11 +5503,14 @@ dependencies = [
 
 [[package]]
 name = "visualci-cli"
-version = "0.2.70"
+version = "0.2.71"
 dependencies = [
  "anyhow",
+ "axum",
  "base64 0.22.1",
  "clap",
+ "getrandom 0.3.4",
+ "hex",
  "image",
  "keyring",
  "libc",
@@ -5516,12 +5519,13 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "tempfile",
+ "tokio",
  "visualci-core",
 ]
 
 [[package]]
 name = "visualci-core"
-version = "0.2.70"
+version = "0.2.71"
 dependencies = [
  "crc32fast",
  "fdeflate",
@@ -5546,7 +5550,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-renderer"
-version = "0.2.70"
+version = "0.2.71"
 dependencies = [
  "anyhow",
  "image",
@@ -5561,7 +5565,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-report"
-version = "0.2.70"
+version = "0.2.71"
 dependencies = [
  "hex",
  "image",
@@ -5576,7 +5580,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-wasm"
-version = "0.2.70"
+version = "0.2.71"
 dependencies = [
  "image",
  "serde",
