@@ -1,8 +1,15 @@
 //! `visualci build create --fork-pr`: a build from a fork pull request's GitHub Actions run, which GitHub gives no
-//! secrets and so no VisualCI token. The server asks GitHub about the run (the repository, the pull request and the
-//! run's id) and answers with the build and a token for that build alone, written to `--token-file` for the steps
-//! that upload and finalize. Only for open-source projects on public repositories; anything else is refused with
-//! [`REFUSED_EXIT`], which the GitHub Action turns into its skip notice.
+//! secrets and so no VisualCI token. It takes two calls, with an artifact upload between them:
+//!
+//! 1. `--fork-pr --proof-file F`, F not there yet: the server checks the run's claims with GitHub and answers with a
+//!    challenge, written to F; the artifact name the run must upload is printed.
+//! 2. The run uploads an artifact of that name (the GitHub Action uses actions/upload-artifact): only the run itself
+//!    can, which proves the claim is its own.
+//! 3. `--fork-pr --proof-file F --token-file T` again: the server finds the artifact on the run and answers with the
+//!    build, whose id is printed, and a token for that build alone, written to T for the steps that upload and finalize.
+//!
+//! Only for open-source projects on public repositories; anything else is refused with [`REFUSED_EXIT`], which the
+//! GitHub Action turns into its skip notice.
 
 use std::path::PathBuf;
 
@@ -26,6 +33,9 @@ pub(crate) struct ForkArgs {
     /// With --fork-pr, where to write the build's upload token (for the next steps' VISUALCI_TOKEN).
     #[arg(long, requires = "fork_pr")]
     pub(crate) token_file: Option<PathBuf>,
+    /// With --fork-pr, the challenge's file: written by the first call, read by the second.
+    #[arg(long, requires = "fork_pr")]
+    pub(crate) proof_file: Option<PathBuf>,
 }
 
 /// `build create`: with a token as always, or with --fork-pr and no token, a fork pull request's build.
@@ -46,14 +56,44 @@ pub(crate) fn create(options: &BuildOptions, connection: Connection, fork: &Fork
     let mut fork_claim = claim;
     fork_claim["project"] = json!(project);
     let client = Client::without_token(connection.api_url)?;
-    let (build, token) = match client.create_fork_build(&json!({ "fork": fork_claim, "build": params })) {
-        Ok(made) => made,
-        Err(e) if e.to_string().contains("HTTP 403") => {
+    let proof_file = fork.proof_file.as_ref().context("--fork-pr needs --proof-file")?;
+    let refused = |e: anyhow::Error| -> anyhow::Error {
+        if e.to_string().contains("HTTP 403") {
             eprintln!("visualci: no build for this fork pull request: {e}");
             std::process::exit(REFUSED_EXIT);
         }
-        Err(e) => return Err(e),
+        e
     };
+    // The first call: a challenge, and the artifact the run uploads to prove the claim is its own
+    if !proof_file.exists() {
+        let answer = client.post_fork(&json!({ "fork": fork_claim, "build": params })).map_err(refused)?;
+        let prove = &answer["prove"];
+        let artifact = prove["artifact"].as_str().context("the server sent no challenge")?;
+        std::fs::write(proof_file, prove.to_string()).with_context(|| format!("writing {}", proof_file.display()))?;
+        println!("{artifact}");
+        std::process::exit(0);
+    }
+    let prove: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(proof_file)?)?;
+    fork_claim["proof"] = prove["challenge"].clone();
+    let body = json!({ "fork": fork_claim, "build": params });
+    // GitHub may take a few seconds to list a new artifact
+    let mut answer = None;
+    for attempt in 1..=12 {
+        match client.post_fork(&body) {
+            Err(e) if e.to_string().contains("doesn't list the artifact") && attempt < 12 => {
+                eprintln!("visualci: waiting for GitHub to list the proof artifact (try {attempt} of 12)");
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            }
+            other => {
+                answer = Some(other.map_err(refused)?);
+                break;
+            }
+        }
+    }
+    let mut answer = answer.context("no answer")?;
+    let token =
+        answer["upload_token"].take().as_str().map(str::to_string).context("the server sent no upload token")?;
+    let build: client::Build = serde_json::from_value(answer)?;
     for w in &build.warnings {
         eprintln!("visualci: warning: {w}");
     }

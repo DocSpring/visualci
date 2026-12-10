@@ -9,10 +9,11 @@
 //! - the run belongs to the repository and the commit, ran for `pull_request` from the pull request's head repository,
 //!   and hasn't finished.
 //!
-//! GitHub gives a fork's run no OIDC token or other secret, so the run's own claims are what's checked, and anyone who
-//! sees a run in progress can make the same claims. So a run gets one build per suite, and one token for it: a second
-//! claim for that build never gets a token. It fails the build instead (`http::api::fork_builds`), so whoever
-//! claims a stranger's run can turn its check red, never green. The build is a pull request build only, which a
+//! GitHub gives a fork's run no OIDC token or other secret, and anyone who sees a run in progress can make the same
+//! claims. So the run proves a claim is its own: the first request gets a random challenge, the run uploads an
+//! artifact named by the challenge's hash ([`proof_artifact`]), and the second request, with the challenge, gets the
+//! build once GitHub lists that artifact on the run. The first proven claim of a run attempt and suite wins; any
+//! other is refused, and the build is left as it is. A fork build is never approved by itself, unchanged or not. The build is a pull request build only, which a
 //! maintainer reviews: it can't approve or change baselines, publish to the gallery or change settings, it says it came
 //! from a fork, and it spends only the open source pool. Its token ([`upload_token`]) works on that build's own routes
 //! while it's receiving, and nowhere else.
@@ -44,6 +45,9 @@ pub struct Limits {
     /// Claims GitHub refused from one address (an IPv6 address's /64) in an hour, before its claims stop being checked.
     #[env("VISUALCI_FORK_BUILD_REFUSALS_PER_ADDRESS", default = 20)]
     pub refusals_per_address: u32,
+    /// Fork pull request builds one organization's projects make in 30 days.
+    #[env("VISUALCI_FORK_BUILDS_PER_ORGANIZATION_MONTH", default = 1000)]
+    pub per_organization_month: u32,
     /// The most snapshots one fork pull request build takes.
     #[env("VISUALCI_FORK_BUILD_SNAPSHOTS", default = 2000)]
     pub snapshots_per_build: u32,
@@ -82,6 +86,9 @@ pub struct Claim {
     /// `org/project`, when more than one project is linked to the repository.
     #[serde(default)]
     pub project: Option<String>,
+    /// The challenge the first request was given, once the run has uploaded its artifact ([`proof_artifact`]).
+    #[serde(default)]
+    pub proof: Option<String>,
 }
 
 /// What GitHub confirmed.
@@ -93,6 +100,26 @@ pub struct Verified {
     pub base_branch: String,
     /// The run's page on GitHub.
     pub run_url: String,
+    /// Which attempt of the run it is (a re-run keeps the run's id).
+    pub run_attempt: u64,
+    /// The run uploaded the artifact the claim's `proof` names: proof the request comes from the run itself.
+    pub proven: bool,
+}
+
+/// A new challenge for a claim: random, and only the claimer sees it.
+#[must_use]
+pub fn challenge() -> String {
+    laravel::str::random(40)
+}
+
+/// The artifact a run uploads to prove a claim with `challenge` is its own. Artifact names are public, so it's named
+/// by the challenge's hash: whoever reads the name can't present the challenge.
+#[must_use]
+pub fn proof_artifact(challenge: &str) -> String {
+    use sha2::Digest;
+    let hash = sha2::Sha256::digest(format!("visualci fork proof {challenge}").as_bytes());
+    let hex: String = hash.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("visualci-proof-{hex}")
 }
 
 /// Why a claim was refused: the message the CLI prints.
@@ -150,7 +177,24 @@ pub async fn verify(app: &GithubApp, claim: &Claim) -> laravel::Result<Result<Ve
         github_app::get(&token, &format!("{repo_api}/actions/runs/{}", claim.run_id)).await?.unwrap_or(Value::Null);
     let run_url =
         run["html_url"].as_str().filter(|u| u.starts_with("https://github.com/")).unwrap_or_default().to_string();
-    Ok(check(&repo, &pr, &run, claim).map(|(branch, base_branch)| Verified { project, branch, base_branch, run_url }))
+    let run_attempt = run["run_attempt"].as_u64().unwrap_or(1);
+    let (branch, base_branch) = match check(&repo, &pr, &run, claim) {
+        Ok(found) => found,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    // Only the run can upload an artifact to itself
+    let proven = match claim.proof.as_deref() {
+        Some(challenge) => {
+            let name = proof_artifact(challenge);
+            let path = format!("{repo_api}/actions/runs/{}/artifacts?name={name}", claim.run_id);
+            let listed = github_app::get(&token, &path).await?.unwrap_or(Value::Null);
+            listed["artifacts"].as_array().is_some_and(|a| {
+                a.iter().any(|x| x["name"].as_str() == Some(name.as_str()) && x["expired"].as_bool() != Some(true))
+            })
+        }
+        None => false,
+    };
+    Ok(Ok(Verified { project, branch, base_branch, run_url, run_attempt, proven }))
 }
 
 /// The claim against GitHub's answers: the pull request's `owner:branch` and base branch, or why it's refused.
@@ -236,31 +280,12 @@ async fn project_for(claim: &Claim) -> laravel::Result<Result<Project, Refused>>
 }
 
 /// Whether a fork build's token may make this request: reading the build at any time, anything else only while it's
-/// receiving, and new snapshots only up to [`Limits::snapshots_per_build`]. `Ok(Err(why))` when it may not.
-///
-/// # Errors
-/// On a database error.
-pub async fn may_use(
-    build: &crate::models::Build,
-    method: &axum::http::Method,
-    path: &str,
-) -> laravel::Result<Result<(), String>> {
-    if method == axum::http::Method::GET {
-        return Ok(Ok(()));
+/// receiving. (Its snapshots are capped where they're registered, `domain::snapshots::register_all`.)
+pub fn may_use(build: &crate::models::Build, method: &axum::http::Method) -> Result<(), String> {
+    if method == axum::http::Method::GET || build.state == "receiving" {
+        return Ok(());
     }
-    if build.state != "receiving" {
-        return Ok(Err(format!("build #{} is {}: its upload token only reads it now", build.number, build.state)));
-    }
-    if path.ends_with("/snapshots") || path.contains("/bundles") {
-        let cap = i64::from(laravel::config().section::<Limits>().snapshots_per_build);
-        let id = build.id;
-        let n: i64 =
-            db::query!("SELECT COUNT(*)::BIGINT FROM snapshots WHERE build_id = {id}").scalar().await?.unwrap_or(0);
-        if n >= cap {
-            return Ok(Err(format!("a fork pull request's build takes at most {cap} snapshots")));
-        }
-    }
-    Ok(Ok(()))
+    Err(format!("build #{} is {}: its upload token only reads it now", build.number, build.state))
 }
 
 /// The key fork upload tokens are signed with: derived from the app key, never the app key itself.

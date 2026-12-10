@@ -6,7 +6,8 @@ release, checked with `gh attestation verify` against DocSpring/visualci's relea
 `name` joins one build, so matrix and split jobs share it (`finalize: false` in each, then `finalize-only: true` in a
 job that `needs` them). The CLI reads the commit, branch and pull request from the GitHub event. With no token, a
 fork's pull request on a public repository whose project is open source is sent anyway (VisualCI checks the run with
-GitHub and gives it a token for that build alone); anywhere else it skips with a notice.
+GitHub, the run uploads a small proof artifact, and VisualCI gives it a token for that build alone, which waits for a
+person's review); anywhere else it skips with a notice.
 
 ```yaml
 - uses: DocSpring/visualci-action@v1

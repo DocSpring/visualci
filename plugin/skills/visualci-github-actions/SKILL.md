@@ -98,13 +98,15 @@ action sends it anyway, with nothing to set up. VisualCI asks GitHub (through th
 repository) whether the run is a fork's pull request on that repository, still running, on the pull request's latest
 commit.
 
-If so, it makes the build and gives the run a token for that build alone, good for six hours: it can upload to that
-build and finalize it, and nothing else. The build uses the base branch's newest visualci.yml (or the project's
-settings when the base branch has none yet), never the fork's, and the build says so.
+If so, the action proves the request comes from the run itself: it uploads a small artifact VisualCI names (kept one
+day), which only the run can do. Then VisualCI makes the build and gives the run a token for that build alone, good
+for six hours, to upload and finalize it. The build uses the base branch's newest visualci.yml (or the project's
+settings when the base branch has none yet), never the fork's, and says so.
 
-Such a build comes from one job: a suite split across jobs (a matrix, or `finalize: false`) is skipped with a notice.
-Its suite must be one the base branch has, its baseline comes from the base branch, and it spends only the open source
-pool. Builds from forks are limited per pull request, per hour and per month.
+A fork's build never passes by itself: someone with review rights approves it, even when nothing changed, since its
+images come from code nobody has reviewed. It comes from one job (a suite split across jobs, a matrix or `finalize:
+false`, is skipped with a notice), its suite must be one the base branch has, its baseline comes from the base branch,
+and it spends only part of the open source pool. Builds from forks are limited per pull request and per organization.
 
 ### From a second workflow
 

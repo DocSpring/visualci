@@ -5,7 +5,7 @@ use super::*;
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
 fn claim() -> Claim {
-    Claim { repository: "antvis/L7".into(), pr_number: 7, commit: SHA.into(), run_id: 99, project: None }
+    Claim { repository: "antvis/L7".into(), pr_number: 7, commit: SHA.into(), run_id: 99, project: None, proof: None }
 }
 
 fn repo() -> Value {

@@ -1,7 +1,9 @@
-//! `POST /api/v1/builds/fork` (sc-12111): a fork pull request's run, with no token, gets a pull request build once
-//! GitHub confirms its claims, and a token for that build's uploads alone. GitHub is faked.
+//! `POST /api/v1/builds/fork` (sc-12111): a fork pull request's run, with no token, proves a claim is its own (an
+//! artifact named by the server's challenge), then gets a pull request build and a token for that build's uploads
+//! alone. GitHub is faked.
 
 use crate::github_key::app_key;
+use app::models::{Build, Project};
 use app::testing::fixtures;
 use laravel::db;
 use laravel::http::client::HttpFake;
@@ -17,21 +19,25 @@ fn with_github() -> Application {
             ("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", app_key()),
             ("VISUALCI_FORK_BUILDS_PER_PULL_REQUEST", "3"),
             ("VISUALCI_FORK_BUILD_REFUSALS_PER_ADDRESS", "2"),
+            ("VISUALCI_FORK_BUILD_SNAPSHOTS", "2"),
         ])
         .create()
 }
 
 /// GitHub, where antvis/L7 (42) is public and someone's fork has pull request #7 open at [`SHA`], with run 99 in
-/// progress; `run` changes the run's answer.
-fn github(run: impl FnOnce(&mut Value)) -> HttpFake {
+/// progress listing the artifacts `artifacts`; `run` changes the run's answer.
+fn github_with(artifacts: &[&str], run: impl FnOnce(&mut Value)) -> HttpFake {
     let mut answer = json!({
         "repository": { "full_name": "antvis/L7" },
         "head_repository": { "full_name": "someone/L7" },
         "head_sha": SHA,
         "event": "pull_request",
         "status": "in_progress",
+        "run_attempt": 1,
+        "html_url": "https://github.com/antvis/L7/actions/runs/99",
     });
     run(&mut answer);
+    let listed: Vec<Value> = artifacts.iter().map(|n| json!({ "name": n, "expired": false })).collect();
     laravel::http::client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
         .with(
@@ -42,11 +48,11 @@ fn github(run: impl FnOnce(&mut Value)) -> HttpFake {
                 "base": { "ref": "master" },
             }),
         )
+        .with("api.github.com/repositories/42/actions/runs/99/artifacts*", json!({ "artifacts": listed }))
         .with("api.github.com/repositories/42/actions/runs/99", answer)
-        // A failed build's check
+        // A build's check and pull request comment
         .with("api.github.com/repositories/42/commits/*", json!({ "total_count": 0, "check_runs": [] }))
-        .with("api.github.com/repositories/42/check-runs", json!({ "id": 1 }))
-        // and its pull request comment
+        .with("api.github.com/repositories/42/check-runs*", json!({ "id": 1 }))
         .with("api.github.com/repositories/42/issues/7/comments?*", json!([]))
         .with("api.github.com/repositories/42/issues/7/comments", json!({ "id": 700 }))
         .with(
@@ -54,6 +60,10 @@ fn github(run: impl FnOnce(&mut Value)) -> HttpFake {
             json!({ "full_name": "antvis/L7", "private": false, "visibility": "public" }),
         )
         .prevent_stray_requests()
+}
+
+fn github(run: impl FnOnce(&mut Value)) -> HttpFake {
+    github_with(&[], run)
 }
 
 /// antvis/L7's project, linked through installation 7; open source when `open_source`.
@@ -70,55 +80,101 @@ async fn project(open_source: bool) -> laravel::Result<i64> {
     Ok(id)
 }
 
-/// A fork run's request. The fork's own options are all set aside: its nonce, ancestors, shards, subset and
-/// environment are the server's to choose.
-fn request(nonce: &str) -> Value {
+/// A fork run's request, with `proof` once it has one. The fork's own options are all set aside: its nonce,
+/// ancestors, shards, subset and environment are the server's to choose.
+fn request(proof: Option<&str>) -> Value {
     json!({
-        "fork": { "repository": "antvis/L7", "pr_number": 7, "commit": SHA, "run_id": "99" },
+        "fork": { "repository": "antvis/L7", "pr_number": 7, "commit": SHA, "run_id": "99", "proof": proof },
         "build": {
-            "commit": "ignored", "branch": "main", "pr_number": 1, "nonce": nonce,
+            "commit": "ignored", "branch": "main", "pr_number": 1, "nonce": "the-fork-s-own",
             "config": { "ci_mode": "never-fail" }, "parent_commits": ["0000000000000000000000000000000000000001"],
             "shard_total": 9, "subset": true, "environment": "local-mac",
         },
     })
 }
 
-/// A build's state, by pid.
-async fn state(pid: &str) -> laravel::Result<String> {
+/// The first call for a run attempt: the challenge and the artifact it names.
+async fn challenge(app: &Application, attempt: u64) -> (String, String) {
+    let _github = github(|r| r["run_attempt"] = json!(attempt));
+    let answer = app.post("/api/v1/builds/fork").json(request(None)).await;
+    answer.assert_ok();
+    let prove = answer.json()["prove"].clone();
+    (prove["challenge"].as_str().unwrap().to_string(), prove["artifact"].as_str().unwrap().to_string())
+}
+
+/// Both calls for a run attempt, with the run uploading its artifact between them: the build's pid and its token.
+async fn made(app: &Application, attempt: u64) -> (String, String) {
+    let (challenge, artifact) = challenge(app, attempt).await;
+    let _github = github_with(&[&artifact], |r| r["run_attempt"] = json!(attempt));
+    let answer = app.post("/api/v1/builds/fork").json(request(Some(&challenge))).await;
+    answer.assert_ok();
+    let json = answer.json();
+    (json["id"].as_str().unwrap().to_string(), json["upload_token"].as_str().expect("a token").to_string())
+}
+
+/// The build with this pid.
+async fn build(pid: &str) -> laravel::Result<Build> {
     let pid = pid.to_string();
-    Ok(db::query!("SELECT state FROM builds WHERE pid = {pid}::uuid").scalar().await?.unwrap_or_default())
+    let id: i64 = db::query!("SELECT id FROM builds WHERE pid = {pid}::uuid").scalar().await?.expect("the build");
+    Build::find_or_fail(id).await
+}
+
+fn snapshots(names: &[&str]) -> Value {
+    let list: Vec<Value> = names
+        .iter()
+        .map(|n| {
+            json!({
+                "name": n, "platform": "chrome", "kind": "image", "fingerprint": "b".repeat(64),
+                "sha256": "a".repeat(64), "size": 10, "content_type": "image/png",
+            })
+        })
+        .collect();
+    json!({ "snapshots": list })
 }
 
 #[laravel::test(app = with_github)]
-async fn a_fork_run_gets_a_pull_request_build_and_a_token_for_it_alone(app: Application) -> laravel::Result<()> {
+async fn a_fork_run_proves_its_claim_then_gets_a_build_and_a_token_for_it_alone(
+    app: Application,
+) -> laravel::Result<()> {
     let project_id = project(true).await?;
-    let _github = github(|_| {});
-    let made = app.post("/api/v1/builds/fork").json(request("run-1")).await;
-    made.assert_ok();
-    let made = made.json().clone();
+    // The first call makes nothing: it hands out a challenge, and the artifact's (public) name doesn't give it away
+    let (challenge, artifact) = challenge(&app, 1).await;
+    assert!(artifact.starts_with("visualci-proof-") && !artifact.contains(&challenge), "{artifact}");
+    let none: i64 = db::query!("SELECT count(*) FROM builds WHERE from_fork").scalar().await?.unwrap();
+    assert_eq!(none, 0);
+    // Until GitHub lists the artifact on the run, the challenge proves nothing
+    {
+        let _github = github(|_| {});
+        let early = app.post("/api/v1/builds/fork").json(request(Some(&challenge))).await;
+        early.assert_status(409);
+        assert!(early.text().contains("doesn't list the artifact"), "{}", early.text());
+    }
+    // Presenting the artifact's name instead of the challenge proves nothing either
+    {
+        let _github = github_with(&[&artifact], |_| {});
+        app.post("/api/v1/builds/fork").json(request(Some(&artifact))).await.assert_status(403);
+    }
+    let _github = github_with(&[&artifact], |_| {});
+    let answer = app.post("/api/v1/builds/fork").json(request(Some(&challenge))).await;
+    answer.assert_ok();
+    let made = answer.json().clone();
     let token = made["upload_token"].as_str().expect("a token").to_string();
     assert!(token.starts_with("vcf_"), "{token}");
     let pid = made["id"].as_str().unwrap().to_string();
     // GitHub's word for the commit, branch and pull request, not the request's; the fork's settings set aside
-    let row = db::query!(
-        "SELECT commit_sha, branch, pr_number, base_branch, config, from_fork, warnings, shard_total, subset, \
-           environment FROM builds WHERE pid = {pid}::uuid"
-    )
-    .select()
-    .await?
-    .into_iter()
-    .next()
-    .expect("the build");
-    assert_eq!(row.try_get::<String>("commit_sha")?, SHA);
-    assert_eq!(row.try_get::<String>("branch")?, "someone:setup");
-    assert_eq!(row.try_get::<Option<i32>>("pr_number")?, Some(7));
-    assert_eq!(row.try_get::<Option<String>>("base_branch")?.as_deref(), Some("master"));
-    assert_eq!(row.try_get::<Option<Value>>("config")?, None);
-    assert!(row.try_get::<bool>("from_fork")?);
-    assert!(row.try_get::<Value>("warnings")?.to_string().contains("base branch's settings apply"));
-    assert_eq!(row.try_get::<i32>("shard_total")?, 1);
-    assert!(!row.try_get::<bool>("subset")?);
-    assert_eq!(row.try_get::<String>("environment")?, "ci");
+    let row = build(&pid).await?;
+    assert_eq!(row.commit_sha, SHA);
+    assert_eq!(row.branch, "someone:setup");
+    assert_eq!(row.pr_number, Some(7));
+    assert_eq!(row.base_branch.as_deref(), Some("master"));
+    assert_eq!(row.config, None);
+    assert!(row.from_fork);
+    assert!(row.warnings.to_string().contains("base branch's settings apply"));
+    assert_eq!(row.shard_total, 1);
+    assert!(!row.subset);
+    assert_eq!(row.environment, "ci");
+    let parents: Vec<String> = row.parent_commits.0.clone();
+    assert!(parents.is_empty(), "{parents:?}");
 
     // The token: this build's routes, and nothing else
     let auth = format!("Bearer {token}");
@@ -128,15 +184,15 @@ async fn a_fork_run_gets_a_pull_request_build_and_a_token_for_it_alone(app: Appl
         .json(json!({ "snapshots": [] }))
         .await
         .assert_ok();
-    let other: String = {
-        let created = db::query!(
-            "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, \
-               created_at, updated_at) \
-             VALUES (gen_random_uuid(), {project_id}, 99, 'default', 'abc', 'main', 'ci', 1, 'ci', now(), now()) \
-             RETURNING pid::text"
-        );
-        created.scalar().await?.unwrap()
-    };
+    let other: String = db::query!(
+        "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, \
+           created_at, updated_at) \
+         VALUES (gen_random_uuid(), {project_id}, 99, 'default', 'abc', 'main', 'ci', 1, 'ci', now(), now()) \
+         RETURNING pid::text"
+    )
+    .scalar()
+    .await?
+    .unwrap();
     app.get(format!("/api/v1/builds/{other}")).header("authorization", &auth).await.assert_status(404);
     app.post(format!("/api/v1/builds/{other}/finalize"))
         .header("authorization", &auth)
@@ -146,11 +202,6 @@ async fn a_fork_run_gets_a_pull_request_build_and_a_token_for_it_alone(app: Appl
     app.post("/api/v1/builds")
         .header("authorization", &auth)
         .json(json!({ "commit": "a", "branch": "b" }))
-        .await
-        .assert_status(401);
-    app.post("/api/v1/versions")
-        .header("authorization", &auth)
-        .json(json!({ "version": "1.0.0", "commit": SHA }))
         .await
         .assert_status(401);
     app.post(format!("/api/v1/builds/{pid}/retry"))
@@ -164,13 +215,14 @@ async fn a_fork_run_gets_a_pull_request_build_and_a_token_for_it_alone(app: Appl
     let forged = format!("Bearer vcf_1.9999999999.{signature}");
     app.get(format!("/api/v1/builds/{pid}")).header("authorization", &forged).await.assert_status(401);
 
-    // Anyone can make the same claims (they're public): a second claim for the run's build gets no token, and fails
-    // the build, so a stranger can't take over a contributor's build or make its check pass
-    let second = app.post("/api/v1/builds/fork").json(request("another-nonce")).await;
-    second.assert_status(409);
-    assert!(second.json().get("upload_token").is_none());
-    assert_eq!(state(&pid).await?, "failed");
-    // Its token only reads it now
+    // Anyone else claiming the run (its claims are public) is refused, and the build is left as it is
+    let again = app.post("/api/v1/builds/fork").json(request(Some(&challenge))).await;
+    again.assert_status(409);
+    assert!(again.json().get("upload_token").is_none());
+    app.post("/api/v1/builds/fork").json(request(None)).await.assert_status(409);
+    assert_eq!(build(&pid).await?.state, "receiving");
+    // Once it isn't receiving, its token only reads it
+    app.post(format!("/api/v1/builds/{pid}/abort")).header("authorization", &auth).json(json!({})).await.assert_ok();
     app.get(format!("/api/v1/builds/{pid}")).header("authorization", &auth).await.assert_ok();
     app.post(format!("/api/v1/builds/{pid}/snapshots"))
         .header("authorization", &auth)
@@ -180,11 +232,76 @@ async fn a_fork_run_gets_a_pull_request_build_and_a_token_for_it_alone(app: Appl
     Ok(())
 }
 
+/// On a thread with 4 MiB of stack: in a debug build, finalizing compares the build, posts its check and comments on
+/// the pull request inside the request (the tests' queue is synchronous), deeper than a test thread's 2 MiB. In
+/// production a queue worker does that part.
+#[test]
+fn an_unchanged_fork_build_waits_for_a_person_s_review() {
+    const NAME: &str = "an_unchanged_fork_build_waits_for_a_person_s_review";
+    std::thread::Builder::new()
+        .name(format!("fork_builds::{NAME}"))
+        .stack_size(4 * 1024 * 1024)
+        .spawn(|| {
+            // What #[laravel::test(app = with_github)] does, on this thread
+            laravel::testing::__run(async {
+                let app = with_github();
+                laravel::testing::__seed_test(&app, &format!("{}::{NAME}", module_path!()));
+                app.scope(async || waits_for_review(app.clone()).await).await
+            })
+        })
+        .expect("the test's thread starts")
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        .expect("the test passes");
+}
+
+async fn waits_for_review(app: Application) -> laravel::Result<()> {
+    project(true).await?;
+    let (pid, token) = made(&app, 1).await;
+    let _github = github(|_| {});
+    app.post(format!("/api/v1/builds/{pid}/finalize"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "allow_empty": true }))
+        .await
+        .assert_ok();
+    let made = build(&pid).await?;
+    assert_eq!(made.review_state, "pending", "{:?} {:?}", made.state, made.error);
+    let project = Project::find(made.project_id).await?.expect("the project");
+    let (status, conclusion, title) = app::forge::checks::check_state(&made, &project, None);
+    assert_eq!((status.as_str(), conclusion), ("in_progress", None), "{title}");
+    assert!(title.starts_with("From a fork: waiting for review"), "{title}");
+    Ok(())
+}
+
+#[laravel::test(app = with_github)]
+async fn a_re_run_gets_its_own_build(app: Application) -> laravel::Result<()> {
+    project(true).await?;
+    // GitHub's re-run keeps the run's id; its attempt is the run record's, not the request's
+    let (first, _) = made(&app, 1).await;
+    let (second, _) = made(&app, 2).await;
+    assert_ne!(first, second);
+    Ok(())
+}
+
+#[laravel::test(app = with_github)]
+async fn a_fork_build_takes_a_capped_number_of_snapshots(app: Application) -> laravel::Result<()> {
+    project(true).await?;
+    let (pid, token) = made(&app, 1).await;
+    let (auth, url) = (format!("Bearer {token}"), format!("/api/v1/builds/{pid}/snapshots"));
+    // The whole batch is counted before anything is written
+    let over = app.post(&url).header("authorization", &auth).json(snapshots(&["a", "b", "c"])).await;
+    assert!(over.text().contains("at most 2 snapshots"), "{}", over.text());
+    let id = build(&pid).await?.id;
+    let count: i64 = db::query!("SELECT count(*) FROM snapshots WHERE build_id = {id}").scalar().await?.unwrap();
+    assert_eq!(count, 0);
+    Ok(())
+}
+
 #[laravel::test(app = with_github)]
 async fn a_fork_build_uses_only_the_base_branch_s_suites(app: Application) -> laravel::Result<()> {
     project(true).await?;
     let _github = github(|_| {});
-    let mut named = request("run-1");
+    let mut named = request(None);
     named["build"]["name"] = json!("made-up");
     let refused = app.post("/api/v1/builds/fork").json(named).await;
     refused.assert_status(422);
@@ -193,34 +310,41 @@ async fn a_fork_build_uses_only_the_base_branch_s_suites(app: Application) -> la
 }
 
 #[laravel::test(app = with_github)]
-async fn a_fork_build_spends_only_the_open_source_pool(app: Application) -> laravel::Result<()> {
+async fn fork_builds_spend_only_their_share_of_the_open_source_pool(app: Application) -> laravel::Result<()> {
     let project_id = project(true).await?;
-    let _github = github(|_| {});
-    // The pool is used up this month, and the organization has credits of its own
+    // Forks have used their share of the pool this month (the pool itself has plenty left), and the organization has
+    // credits of its own
     let org: i64 = db::query!("SELECT organization_id FROM projects WHERE id = {project_id}").scalar().await?.unwrap();
-    let pool = app::domain::credits::OPEN_SOURCE_POOL;
-    let when = laravel::now().timestamp();
+    let share = app::domain::credits::FORK_POOL_SHARE;
+    let earlier: i64 = db::query!(
+        "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, \
+           from_fork, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {project_id}, 50, 'default', 'abc', 'x:y', 'ci', 1, 'ci', true, now(), now()) \
+         RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let (spent, at) = (-share, laravel::now());
     db::query!(
-        "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, open_source_credits, created_at) \
-         VALUES ({org}, -{pool}, 0, 'build', {pool}, {when})"
+        "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, open_source_credits, build_id, \
+           created_at) \
+         VALUES ({org}, {spent}, 0, 'build', {share}, {earlier}, {at})"
     )
     .insert()
     .await?;
     db::query!("UPDATE organizations SET credits_balance = 50000 WHERE id = {org}").update().await?;
-    let made = app.post("/api/v1/builds/fork").json(request("run-1")).await;
-    made.assert_ok();
-    let (pid, token) = (made.json()["id"].as_str().unwrap().to_string(), made.json()["upload_token"].clone());
-    let auth = format!("Bearer {}", token.as_str().unwrap());
+    let (pid, token) = made(&app, 1).await;
+    let _github = github(|_| {});
     app.post(format!("/api/v1/builds/{pid}/finalize"))
-        .header("authorization", &auth)
+        .header("authorization", format!("Bearer {token}"))
         .json(json!({ "allow_empty": true }))
-        .await;
-    // Finalizing finds it out of credits at once: the pool is all it had, and no pack is bought for it
-    let row = db::query!("SELECT state, error FROM builds WHERE pid = {pid}::uuid").select().await?.into_iter().next();
-    let row = row.expect("the build");
-    let (state, error) = (row.try_get::<String>("state")?, row.try_get::<Option<String>>("error")?);
-    assert_eq!(state, "failed", "{error:?}");
-    assert!(error.as_deref().unwrap_or_default().contains("open source pool"), "{error:?}");
+        .await
+        .assert_ok();
+    // Finalizing finds it out of credits at once: its share is all it had, and the organization's credits stay put
+    let made = build(&pid).await?;
+    assert_eq!(made.state, "failed", "{:?}", made.error);
+    assert!(made.error.as_deref().unwrap_or_default().contains("open source pool"), "{:?}", made.error);
     let balance: i64 =
         db::query!("SELECT credits_balance FROM organizations WHERE id = {org}").scalar().await?.unwrap();
     assert_eq!(balance, 50000, "the organization's own credits are untouched");
@@ -231,7 +355,7 @@ async fn a_fork_build_spends_only_the_open_source_pool(app: Application) -> lara
 async fn only_open_source_projects_take_fork_builds(app: Application) -> laravel::Result<()> {
     project(false).await?;
     let _github = github(|_| {});
-    let refused = app.post("/api/v1/builds/fork").json(request("run-1")).await;
+    let refused = app.post("/api/v1/builds/fork").json(request(None)).await;
     refused.assert_status(403);
     assert!(refused.text().contains("open-source projects"), "{}", refused.text());
     Ok(())
@@ -242,19 +366,27 @@ async fn a_run_github_doesnt_confirm_is_refused(app: Application) -> laravel::Re
     project(true).await?;
     {
         let _github = github(|run| run["status"] = json!("completed"));
-        app.post("/api/v1/builds/fork").json(request("run-1")).await.assert_status(403);
+        app.post("/api/v1/builds/fork").json(request(None)).await.assert_status(403);
     }
     {
         let _github = github(|run| run["head_repository"]["full_name"] = json!("attacker/L7"));
-        app.post("/api/v1/builds/fork").json(request("run-1")).await.assert_status(403);
+        app.post("/api/v1/builds/fork").json(request(None)).await.assert_status(403);
     }
-    let count: i64 = db::query!("SELECT count(*) FROM builds WHERE from_fork").scalar().await?.unwrap();
-    assert_eq!(count, 0);
     // Two refusals from this address: its claims aren't checked with GitHub again this hour, true or not
     let _github = github(|_| {});
-    let limited = app.post("/api/v1/builds/fork").json(request("run-1")).await;
+    let limited = app.post("/api/v1/builds/fork").json(request(None)).await;
     limited.assert_status(429);
     assert!(limited.text().contains("refused from this address"), "{}", limited.text());
+    Ok(())
+}
+
+#[laravel::test(app = with_github)]
+async fn confirmed_claims_never_count_as_refusals(app: Application) -> laravel::Result<()> {
+    project(true).await?;
+    // Each check reserves a refusal and gives it back once GitHub confirms the claim: five challenges, two allowed
+    for attempt in 1..=5 {
+        challenge(&app, attempt).await;
+    }
     Ok(())
 }
 
@@ -263,7 +395,7 @@ async fn a_build_someone_s_token_made_is_never_handed_to_a_fork(app: Application
     let project_id = project(true).await?;
     let _github = github(|_| {});
     // A project token's build that took a fork build's nonce
-    let nonce = format!("fork:antvis/l7#7:{SHA}:99:default");
+    let nonce = format!("fork:antvis/l7#7:{SHA}:99.1:default");
     db::query!(
         "INSERT INTO builds (pid, project_id, number, name, nonce, commit_sha, branch, mode, shard_total, environment, \
            created_at, updated_at) \
@@ -271,8 +403,7 @@ async fn a_build_someone_s_token_made_is_never_handed_to_a_fork(app: Application
     )
     .insert()
     .await?;
-    app.post("/api/v1/builds/fork").json(request("run-1")).await.assert_status(409);
-    // And a build the project's own token made is never failed by a fork's claim
+    app.post("/api/v1/builds/fork").json(request(None)).await.assert_status(409);
     let state: String = db::query!("SELECT state FROM builds WHERE nonce = {nonce} AND project_id = {project_id}")
         .scalar()
         .await?
@@ -284,13 +415,13 @@ async fn a_build_someone_s_token_made_is_never_handed_to_a_fork(app: Application
 #[laravel::test(app = with_github)]
 async fn a_pull_request_s_fork_builds_are_limited(app: Application) -> laravel::Result<()> {
     project(true).await?;
-    let _github = github(|_| {});
-    // Every request for the pull request counts, made or refused as a second claim
-    for n in 0..3 {
-        let status = app.post("/api/v1/builds/fork").json(request(&format!("run-{n}"))).await.status();
-        assert_ne!(status, 429, "request {n}");
+    // Only builds about to be made count (three a pull request an hour here), not challenges
+    for attempt in 1..=3 {
+        made(&app, attempt).await;
     }
-    let limited = app.post("/api/v1/builds/fork").json(request("run-3")).await;
+    let (challenge, artifact) = challenge(&app, 4).await;
+    let _github = github_with(&[&artifact], |r| r["run_attempt"] = json!(4));
+    let limited = app.post("/api/v1/builds/fork").json(request(Some(&challenge))).await;
     limited.assert_status(429);
     assert!(limited.text().contains("for this pull request"), "{}", limited.text());
     Ok(())

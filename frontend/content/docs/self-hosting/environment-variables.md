@@ -187,6 +187,7 @@ Limits on fork pull request builds (`POST /api/v1/builds/fork`), counted an hour
 | `VISUALCI_FORK_BUILDS_PER_PULL_REQUEST` | integer | `60` | Fork pull request builds made for one pull request in an hour (every shard's request counts). |
 | `VISUALCI_FORK_BUILDS_PER_PULL_REQUEST_MONTH` | integer | `300` | Fork pull request builds made for one pull request in 30 days. |
 | `VISUALCI_FORK_BUILD_REFUSALS_PER_ADDRESS` | integer | `20` | Claims GitHub refused from one address (an IPv6 address's /64) in an hour, before its claims stop being checked. |
+| `VISUALCI_FORK_BUILDS_PER_ORGANIZATION_MONTH` | integer | `1000` | Fork pull request builds one organization's projects make in 30 days. |
 | `VISUALCI_FORK_BUILD_SNAPSHOTS` | integer | `2000` | The most snapshots one fork pull request build takes. |
 
 ## Heartbeats

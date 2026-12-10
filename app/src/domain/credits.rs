@@ -267,13 +267,32 @@ pub async fn out_of_credits(org: &crate::models::Organization) -> laravel::Resul
 /// # Errors
 /// On a database error.
 pub async fn out_of_credits_for(org: &crate::models::Organization, spender: Spender) -> laravel::Result<bool> {
+    if spender.pool_only {
+        return Ok(!spender.open_source || pool_left_for_forks(org.id).await? <= 0);
+    }
     if spender.open_source && pool_used_this_month(org.id).await? < OPEN_SOURCE_POOL {
         return Ok(false);
     }
-    if spender.pool_only {
-        return Ok(true);
-    }
     out_of_credits(org).await
+}
+
+/// Builds from fork pull requests share at most this much of an organization's open source pool a month (sc-12111):
+/// strangers start them, so they can't use up the pool the project's own builds draw on.
+pub const FORK_POOL_SHARE: i64 = OPEN_SOURCE_POOL / 4;
+
+/// What a fork pull request's build may still take from the pool this month: the pool's rest, within the forks' share.
+async fn pool_left_for_forks(organization_id: i64) -> laravel::Result<i64> {
+    let since = period_at(crate::billing::FREE.id, None, now()).start;
+    let forks: i64 = db::query!(
+        "SELECT (COALESCE(SUM(t.open_source_credits), 0))::BIGINT FROM credit_transactions t \
+           JOIN builds b ON b.id = t.build_id \
+         WHERE t.organization_id = {organization_id} AND t.created_at >= {since} AND b.from_fork"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0);
+    let pool = OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await?;
+    Ok(pool.min(FORK_POOL_SHARE - forks).max(0))
 }
 
 /// Why an organization's builds can't be compared now, for an agent to act on: `None` while it has credits. `spender`
@@ -348,17 +367,11 @@ pub async fn spend(
     spender: Option<Spender>,
     build_id: Option<i64>,
 ) -> laravel::Result<()> {
-    // A fork pull request's build spends what's left of the pool, never the organization's credits
-    let credits = match spender {
-        Some(s) if s.pool_only => {
-            let left = if s.open_source { OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await? } else { 0 };
-            credits.min(left.max(0))
-        }
-        _ => credits,
-    };
     db::transaction(async |_| {
         let (balance, from_pool) = take(organization_id, credits, spender).await?;
-        let (amount, project_id) = (-credits, spender.map(|s| s.project_id));
+        // A fork pull request's build records only what the pool paid: the rest was forgiven, never the allowance's
+        let paid = if spender.is_some_and(|s| s.pool_only) { from_pool } else { credits };
+        let (amount, project_id) = (-paid, spender.map(|s| s.project_id));
         // Stamped with the app's clock, which periods are counted by, not the database's.
         let at = now();
         db::query!(
@@ -429,12 +442,17 @@ async fn take(organization_id: i64, credits: i64, spender: Option<Spender>) -> l
     let allowance = credit_overrides::allowance_of(organization_id, &plan).await?;
     let plan = plan_by_id(&plan);
     let from_pool = match spender {
+        // Under the organization's row lock, so fork builds charged at once never spill past their share
+        Some(s) if s.pool_only && s.open_source && credits > 0 => {
+            pool_left_for_forks(organization_id).await?.min(credits)
+        }
         Some(s) if s.open_source && credits > 0 => {
             (OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await?).clamp(0, credits)
         }
         _ => 0,
     };
-    let for_plan = credits - from_pool;
+    // A fork pull request's build never spends the organization's own credits: what the pool can't cover is forgiven
+    let for_plan = if spender.is_some_and(|s| s.pool_only) { 0 } else { credits - from_pool };
     // Unlimited plans never touch pack credits; the transaction still records what was used.
     let from_packs = if plan.unlimited {
         0

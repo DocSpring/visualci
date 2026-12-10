@@ -71,12 +71,12 @@ inputs:
 outputs:
   build-id:
     description: The build's id (empty when skipped).
-    value: ${{ steps.build.outputs.id }}
+    value: ${{ steps.build.outputs.id || steps.fork.outputs.id }}
   skipped:
     description: >
       true when VisualCI was skipped for lack of secrets (a fork's pull request VisualCI couldn't take, a run in a fork,
       or Dependabot's).
-    value: ${{ (steps.token.outputs.fork == 'true' && steps.build.outputs.id == '') && 'true' || steps.token.outputs.skipped }}
+    value: ${{ (steps.token.outputs.fork == 'true' && steps.build.outputs.proof-artifact == '') && 'true' || steps.token.outputs.skipped }}
 
 runs:
   using: composite
@@ -224,34 +224,60 @@ runs:
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
         nonce="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME"
         if [ "$FORK" = true ]; then
-          # No token: VisualCI checks the run with GitHub and answers with a token for this build alone, which the
-          # next steps read from the file (each job makes its own). Refused (a project that isn't open source, say):
-          # skipped with a notice, as before.
+          # No token: VisualCI checks the run with GitHub and answers with a challenge. The run proves the claim is
+          # its own by uploading the artifact the challenge names (next step), then gets the build and a token for it
+          # alone, which the later steps read from a file. Refused (a project that isn't open source, say): skipped
+          # with a notice, as before.
           if [ "${JOBS:-1}" -gt 1 ] || [ "$SPLIT" = true ]; then
             echo "::notice title=VisualCI skipped::A fork pull request's build without a token comes from one job, and this suite is split across jobs (a matrix, or finalize: false). Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#from-a-second-workflow"
             exit 0
           fi
-          file="$RUNNER_TEMP/visualci-upload-token"
           status=0
-          id=$(visualci build create --fork-pr --token-file "$file" --name "$NAME" --nonce "$nonce") || status=$?
+          artifact=$(visualci build create --fork-pr --proof-file "$RUNNER_TEMP/visualci-proof.json" --name "$NAME" --nonce "$nonce") || status=$?
           if [ "$status" = 3 ]; then
             echo "::notice title=VisualCI skipped::No VisualCI token, and VisualCI didn't take this fork's pull request without one (the reason is in this step's log). Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#pull-requests-from-forks"
             exit 0
           fi
           [ "$status" = 0 ] || exit "$status"
-          echo "::add-mask::$(cat "$file")"
+          mkdir -p "$RUNNER_TEMP/visualci-proof"
+          echo "VisualCI: this run's claim to its fork pull request build" > "$RUNNER_TEMP/visualci-proof/proof.txt"
+          echo "proof-artifact=$artifact" >> "$GITHUB_OUTPUT"
         else
           id=$(visualci build create --name "$NAME" --nonce "$nonce")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
         fi
+
+    # Only this run can upload an artifact to itself: VisualCI checks for it before it makes a fork's build.
+    - name: Prove the run
+      if: steps.build.outputs.proof-artifact != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.build.outputs.proof-artifact }}
+        path: ${{ runner.temp }}/visualci-proof/proof.txt
+        retention-days: 1
+        if-no-files-found: error
+
+    - name: Create the fork's build
+      id: fork
+      if: steps.build.outputs.proof-artifact != ''
+      shell: bash
+      env:
+        VISUALCI_API_URL: ${{ inputs.api-url }}
+        NAME: ${{ inputs.name }}
+      run: |
+        [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
+        file="$RUNNER_TEMP/visualci-upload-token"
+        id=$(visualci build create --fork-pr --proof-file "$RUNNER_TEMP/visualci-proof.json" --token-file "$file" --name "$NAME" --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME")
+        echo "::add-mask::$(cat "$file")"
         echo "id=$id" >> "$GITHUB_OUTPUT"
 
     - name: Upload snapshots
-      if: steps.token.outputs.skipped == 'false' && steps.build.outputs.id != '' && inputs.finalize-only != 'true'
+      if: steps.token.outputs.skipped == 'false' && (steps.build.outputs.id || steps.fork.outputs.id) != '' && inputs.finalize-only != 'true'
       shell: bash
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
-        VISUALCI_BUILD_ID: ${{ steps.build.outputs.id }}
+        VISUALCI_BUILD_ID: ${{ steps.build.outputs.id || steps.fork.outputs.id }}
         UPLOAD: ${{ inputs.upload }}
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
         ARTIFACT_DIR: ${{ inputs.artifact != '' && github.event_name == 'workflow_run' && format('{0}/visualci-artifact', runner.temp) || '' }}
@@ -273,12 +299,12 @@ runs:
         done <<< "$UPLOAD"
 
     - name: Finalize the build
-      if: steps.token.outputs.skipped == 'false' && steps.build.outputs.id != '' && (inputs.finalize == 'true' || inputs.finalize-only == 'true')
+      if: steps.token.outputs.skipped == 'false' && (steps.build.outputs.id || steps.fork.outputs.id) != '' && (inputs.finalize == 'true' || inputs.finalize-only == 'true')
       shell: bash
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
-        VISUALCI_BUILD_ID: ${{ steps.build.outputs.id }}
+        VISUALCI_BUILD_ID: ${{ steps.build.outputs.id || steps.fork.outputs.id }}
         WAIT: ${{ inputs.wait }}
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
       run: |

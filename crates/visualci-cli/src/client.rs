@@ -162,16 +162,12 @@ impl Client {
         Ok(Self { api_url: Self::api_url(api_url), token: String::new(), project: None, http })
     }
 
-    /// `POST /api/v1/builds/fork`, with no token: the build, and the token for its uploads.
-    pub fn create_fork_build(&self, body: &serde_json::Value) -> Result<(Build, String)> {
+    /// `POST /api/v1/builds/fork`, with no token: a challenge to prove, or (with `proof`) the build and its token.
+    pub fn post_fork(&self, body: &serde_json::Value) -> Result<serde_json::Value> {
         let path = "/api/v1/builds/fork";
         let url = format!("{}{path}", self.api_url);
-        // Sent once: the server fails a run's fork build that's claimed twice, so a retry after a lost answer would fail
-        // the build it had just made
-        let mut value = timed(|| format!("POST {path}"), || read(self.http.post(&url).json(body).send()?, path))?;
-        let token =
-            value["upload_token"].take().as_str().map(str::to_string).context("the server sent no upload token")?;
-        Ok((serde_json::from_value(value)?, token))
+        // Sent once: a lost answer's retry would find the build already made, and get no token
+        timed(|| format!("POST {path}"), || read(self.http.post(&url).json(body).send()?, path))
     }
 
     /// A request with the token, and the project for a personal token.
