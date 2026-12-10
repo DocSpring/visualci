@@ -36,8 +36,8 @@ export function GitlabInstances({
         <h2 id="gitlab-title">
           Your own GitLab{' '}
           <Help label="About self-managed GitLab">
-            A GitLab you run yourself. People sign in with their account there, and their role on its projects sets
-            their access here.
+            A GitLab you run yourself; projects on gitlab.com need nothing here. People sign in with their account
+            there, and their role on its projects sets their access here.
           </Help>
         </h2>
         {isAdmin && !adding && (
@@ -48,9 +48,6 @@ export function GitlabInstances({
           </div>
         )}
       </div>
-      {!instances.length && !adding && (
-        <p className="muted">For a GitLab you run yourself. Projects on gitlab.com need nothing here.</p>
-      )}
       {instances.map((i) => (
         <div key={i.id} className="instance">
           <div className="instance-head">
