@@ -12,8 +12,7 @@ fn help(args: &[&str]) -> String {
 #[test]
 fn help_fits_one_screen_and_help_all_lists_every_command() {
     let short = help(&["--help"]);
-    // Room for the three commands hidden until Local VisualCI's launch (init, review, report).
-    assert!(short.lines().count() + 3 <= 24, "{short}");
+    assert!(short.lines().count() <= 24, "{short}");
     assert!(short.contains("Run `visualci help all` for every command."), "{short}");
     assert!(short.contains("  verify ") && !short.contains("  diff "), "{short}");
     let all = help(&["help", "all"]);

@@ -235,9 +235,13 @@ pub(crate) enum Command {
     /// over its reference and stages it in git. Exits 0 when nothing was rejected, 1 when something was, 2 on an
     /// error.
     Review(review::ReviewArgs),
+    /// Write the pull request comment for verify's results.
+    ///
     /// Write the pull request comment for `visualci verify`'s results, as VisualCI posts it, with its images: for
-    /// Local VisualCI's GitHub Action, which posts it.
+    /// Local VisualCI's GitHub Action, which posts it, or for another CI to post.
     Comment(comment::CommentArgs),
+    /// Serve Local VisualCI's tools to a coding agent over MCP.
+    ///
     /// An MCP server for coding agents on stdio: `--local` compares, shows and approves as `review` does.
     Mcp(mcp::McpArgs),
     /// Write verify's results as one HTML file anyone can open.
