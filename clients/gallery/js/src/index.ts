@@ -12,7 +12,8 @@ import { render } from "./render.js";
 import { hydrate, hydratedGallery, type Gallery } from "./hydrate.js";
 import { load, type LoadOptions } from "./load.js";
 
-export { buildModel, optionsJson, parseShot, humanize, slugify, TEXT_DEFAULTS } from "./model.js";
+export { buildModel, optionsJson, parseShot, slugify, TEXT_DEFAULTS } from "./model.js";
+export { humanize } from "./humanize.js";
 export type {
   Manifest,
   ManifestGroup,

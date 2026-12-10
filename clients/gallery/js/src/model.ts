@@ -2,6 +2,7 @@
 // network, so it runs in the browser, at build time and in tests alike.
 
 import { dimensionsOption } from "./dimensions.js";
+import { humanize, screenWords } from "./humanize.js";
 import { colorOf, thumbhashOf } from "./item.js";
 
 /** A dimension's value key, such as `light`, `phone` or `fr`. */
@@ -47,6 +48,9 @@ export interface ManifestItem {
   color?: string;
   /** A ThumbHash of the image (https://evanw.github.io/thumbhash/), base64: a blurred preview until it loads. */
   thumbhash?: string;
+  /** Its title and description from visualci.yml's `gallery.entries`: the screen's title (and alt text) and caption. */
+  title?: string;
+  description?: string;
 }
 
 export interface ScreenOptions {
@@ -447,15 +451,6 @@ function sizeOf(
   return height > width && bounded.length > 0 ? bounded[0].key : open;
 }
 
-/** `billing/free` → "Billing, free". */
-export function humanize(segments: string[]): string {
-  const text = segments.map((s) => s.replace(/[-_]+/g, " ").replace(/^ +| +$/g, "")).join(", ");
-  const first = text.codePointAt(0);
-  if (first === undefined) return text;
-  const head = String.fromCodePoint(first);
-  return head.toUpperCase() + text.slice(head.length);
-}
-
 /** A group's name as an id: ASCII lower case, runs of anything else as one hyphen. */
 export function slugify(name: string): string {
   return (
@@ -840,14 +835,15 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       }
     }
     const prefix = commonFolder(kept.map((sc) => sc.key)).length;
+    const words = screenWords(shots.map(({ item, shot }) => [item, shot.key]));
     const rank = rankBy(order);
     const list: Screen[] = kept
       .map(({ key, variants }) => {
         const set = Object.prototype.hasOwnProperty.call(screensOpt, key) ? screensOpt[key] : undefined;
         return {
           key,
-          title: set?.title ?? humanize(key.split("/").slice(prefix)),
-          caption: set?.caption ?? null,
+          title: set?.title ?? words.get(key)?.title ?? humanize(key.split("/").slice(prefix)),
+          caption: set?.caption ?? words.get(key)?.caption ?? null,
           since: sinces.get(key) ?? null,
           change: changes.get(key) ?? null,
           variants,

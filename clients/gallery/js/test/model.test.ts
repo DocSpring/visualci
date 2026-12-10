@@ -73,6 +73,11 @@ it("humanize and slugify", () => {
   expect(humanize(["billing", "free_plan"])).toBe("Billing, free plan");
   expect(humanize(["--x--"])).toBe("X");
   expect(humanize(["ßig"])).toBe("SSig");
+  expect(humanize(["newSession"])).toBe("New session");
+  expect(humanize(["APIKeys"])).toBe("API keys");
+  expect(humanize(["iOSSettings"])).toBe("iOS settings");
+  expect(humanize(["Settings", "Profile"])).toBe("Settings, profile");
+  expect(humanize(["iPhone-home"])).toBe("iPhone home");
   expect(slugify("Mac approver")).toBe("mac-approver");
   expect(slugify("İOS")).toBe("os");
   expect(slugify("---")).toBe("group");

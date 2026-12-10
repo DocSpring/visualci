@@ -64,6 +64,26 @@ Each group has a `name`, an optional `title`, and `include`: snapshot globs, whe
 
 The newest CI build on the default branch decides the groups, so a change to them goes live when it merges.
 
+### Titles and descriptions
+
+Give each screen a title and a description in `entries`, by a screenshot's name or a glob. The manifest carries them on each image, and the gallery libraries use them for the card's heading, its caption and the images' alt text:
+
+```yaml
+gallery:
+  groups:
+    - name: Web
+      include: ["screenshots/**"]
+  entries:
+    "screenshots/app/billing/**":
+      title: Billing
+      description: Plans, credits and invoices.
+    "screenshots/app/newSession/**":
+      title: New session
+  strict: true
+```
+
+A screenshot's exact name wins, then the longest glob that matches it. Without a title, the gallery makes one from the name (`newSession` becomes "New session", `APIKeys` "API keys"), and each build's warnings list the screenshots that have none. `strict: true` fails the build instead, so a new screen can't be published without a title. A title is at most 200 characters, a description 1,000.
+
 ## What's served
 
 Always the approved version on the default branch: what the next build there would compare with. A pull request's change, a pending change or a rejected one never reaches the public URL. Approving the change is what publishes it.

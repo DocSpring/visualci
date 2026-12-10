@@ -8,6 +8,8 @@ import re
 import sys
 from typing import Any
 
+from ._humanize import humanize
+
 # The gallery's own words (contract/SPEC.md, "Text"): the `text` option changes any of them. `{title}` in "open" is
 # the screen's title; `{link}` in "credit" is the link to VisualCI. "label" is the default title, and the gallery's
 # name when its title is None. "and" joins the values in an image's alt text.
@@ -236,10 +238,9 @@ def _size_of(shot: dict[str, Any], sizes: list[dict[str, Any]], width: int, heig
     return bounded[0]["key"] if height > width and bounded else open_size
 
 
-def humanize(segments: list[str]) -> str:
-    """`["billing", "free"]` → "Billing, free"."""
-    text = ", ".join(re.sub(r"[-_]+", " ", s).strip(" ") for s in segments)
-    return text[:1].upper() + text[1:]
+def _first(*values: Any) -> Any:
+    """The first value that isn't None, else None."""
+    return next((v for v in values if v is not None), None)
 
 
 def slugify(name: str) -> str:
@@ -733,8 +734,15 @@ def build_model(
         sinces: dict[str, str] = {}
         # The snapshot pages of the items with each screen's newest since so far: the first that has one wins a tie.
         changes: dict[str, str | None] = {}
+        # Each screen's title and caption from its items (the first that has one), under the screens option's.
+        item_words: dict[str, dict[str, str]] = {}
         for item, shot in shots:
             variants = found.setdefault(shot["key"], {})
+            mine = item_words.setdefault(shot["key"], {})
+            for field, source in (("title", "title"), ("caption", "description")):
+                text = item.get(source)
+                if isinstance(text, str) and text != "":
+                    mine.setdefault(field, text)
             # Compared by code point (Python's str order): VisualCI writes every time in the same RFC 3339 form, in UTC.
             since = item.get("since")
             snapshot = item.get("snapshot")
@@ -815,8 +823,10 @@ def build_model(
             listed.append(
                 {
                     "key": key,
-                    "title": screen.get("title") if screen.get("title") is not None else humanize(key.split("/")[prefix:]),
-                    "caption": screen.get("caption"),
+                    "title": _first(
+                        screen.get("title"), item_words.get(key, {}).get("title"), humanize(key.split("/")[prefix:])
+                    ),
+                    "caption": _first(screen.get("caption"), item_words.get(key, {}).get("caption")),
                     "since": sinces.get(key),
                     "change": changes.get(key),
                     "variants": variants,

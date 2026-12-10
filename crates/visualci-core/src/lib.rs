@@ -13,6 +13,7 @@ pub mod config;
 pub mod derived;
 pub mod diff;
 pub mod faint;
+pub mod gallery_entries;
 pub mod image_hash;
 pub mod image_preview;
 pub mod local;

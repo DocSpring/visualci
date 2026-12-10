@@ -54,6 +54,8 @@ const VIEWS = [
   { name: 'grid', fixture: 'fleetlayer' },
   { name: 'grid-phone-tab', fixture: 'fleetlayer', act: (p) => p.click('[role="tab"] >> nth=1') },
   { name: 'titled', fixture: 'visualci' },
+  // Titles and descriptions from visualci.yml's gallery.entries, and readable names where there's none (New session).
+  { name: 'entries', fixture: 'entries' },
   // Tab URLs, served at a real address (every path gets the same page, as a one-page site's rewrite does): a link
   // naming a tab by its hash opens it, and in path mode a click moves to the tab's own page and title.
   {

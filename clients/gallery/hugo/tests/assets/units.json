@@ -254,7 +254,12 @@
     [["billing", "free_plan"], "Billing, free plan"],
     [["--x--"], "X"],
     [["ßig"], "SSig"],
-    [["élan"], "Élan"]
+    [["élan"], "Élan"],
+    [["newSession"], "New session"],
+    [["APIKeys"], "API keys"],
+    [["iOSSettings"], "iOS settings"],
+    [["Settings", "Profile"], "Settings, profile"],
+    [["iPhone-home"], "iPhone home"]
   ],
   "slugify": [
     ["Mac approver", "mac-approver"],

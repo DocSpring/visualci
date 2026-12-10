@@ -49,6 +49,7 @@ mod forge_events;
 mod forge_reports;
 mod forge_sync;
 mod gallery;
+mod gallery_titles;
 mod github_calls;
 mod gitlab_add;
 mod gitlab_webhook;

@@ -1,0 +1,302 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": "Screenshots",
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": false,
+  "preload": null,
+  "deepLinks": true,
+  "tabPaths": null,
+  "group": "web",
+  "text": {
+    "label": "Screenshots",
+    "open": "{title}: view full size",
+    "previous": "Previous screen",
+    "next": "Next screen",
+    "close": "Close",
+    "back": "Scroll back",
+    "forward": "Scroll forward",
+    "credit": "Screenshots by {link}",
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New",
+    "change": "New in {title}: see what changed",
+    "version": "Version",
+    "latest": "Latest"
+  },
+  "search": false,
+  "zoom": true,
+  "wrap": true,
+  "transition": {
+    "mobile": "slide",
+    "tablet": "slide",
+    "desktop": "none"
+  },
+  "transitionDuration": {
+    "mobile": 250,
+    "tablet": 250,
+    "desktop": 0
+  },
+  "newBadges": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "landscape"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "Web",
+      "title": "Web",
+      "slug": "web",
+      "fit": "cover",
+      "pageTitle": null,
+      "description": null,
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
+      "screens": [
+        {
+          "key": "app/APIKeys",
+          "title": "API keys",
+          "caption": "Keys for the API.",
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/APIKeys-light-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/APIKeys-dark-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "app/billing",
+          "title": "Billing",
+          "caption": "Plans, credits and invoices.",
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/billing-light-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/billing-dark-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "app/iOSSettings",
+          "title": "iOS settings",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/iOSSettings-light-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/iOSSettings-dark-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "app/newSession",
+          "title": "New session",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/newSession-light-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/newSession-dark-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "app/overview",
+          "title": "Overview",
+          "caption": "Everything at a glance.",
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/overview-light-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/app/overview-dark-1440.png?v=0123456789ab",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "versions": null
+}

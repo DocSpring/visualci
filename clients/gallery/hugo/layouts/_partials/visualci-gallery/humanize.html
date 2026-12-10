@@ -1,13 +1,28 @@
-{{- /* A screen's title from its key's parts: ["billing", "free"] is "Billing, free". */ -}}
+{{- /* A screen's title from its key's parts (SPEC.md, "Screens"): ["billing", "free"] is "Billing, free",
+["newSession"] "New session", ["iOSSettings"] "iOS settings". camelCase and acronyms split into words, keeping iOS and
+iPhone whole; a capitalised word after the first is lower-cased. */ -}}
 {{- $parts := slice -}}
+{{- $lead := true -}}
 {{- range . -}}
-  {{- $parts = $parts | append (strings.Trim (replaceRE `[-_]+` " " .) " ") -}}
+  {{- $part := replaceRE `(^|[^A-Za-z0-9])([a-z])([A-Z])` "${1}${2}\x1f${3}" . -}}
+  {{- $part = replaceRE `([a-z0-9])([A-Z])` "${1} ${2}" $part -}}
+  {{- $part = replaceRE `([A-Z])([A-Z][a-z])` "${1} ${2}" $part -}}
+  {{- $part = strings.Trim (replaceRE `[-_ ]+` " " (replace $part "\x1f" "")) " " -}}
+  {{- $words := slice -}}
+  {{- range split $part " " -}}
+    {{- $word := . -}}
+    {{- if and (not $lead) (findRE `^[A-Z][a-z0-9]+$` $word) }}{{ $word = lower $word }}{{ end -}}
+    {{- if ne $word "" }}{{ $lead = false }}{{ end -}}
+    {{- $words = $words | append $word -}}
+  {{- end -}}
+  {{- $parts = $parts | append (delimit $words " ") -}}
 {{- end -}}
 {{- $text := delimit $parts ", " -}}
 {{- $out := $text -}}
-{{- with $text -}}
-  {{- $first := substr . 0 1 -}}
+{{- /* A first word with a capital after its first letter (iOS, iPhone, eBay) keeps its case. */ -}}
+{{- if and $text (not (findRE `^[^ ,]+?[A-Z]` $text)) -}}
+  {{- $first := substr $text 0 1 -}}
   {{- $upper := index (partialCached "visualci-gallery/special-upper.html" "") $first | default (upper $first) -}}
-  {{- $out = printf "%s%s" $upper (substr . 1) -}}
+  {{- $out = printf "%s%s" $upper (substr $text 1) -}}
 {{- end -}}
 {{- return $out -}}

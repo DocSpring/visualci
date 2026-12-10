@@ -57,7 +57,8 @@ pub struct BuildResponse {
     pub stats: Stats,
     pub error: Option<String>,
     /// What kind of failure, for a client to act on: `timed_out` (nothing arrived for the project's receive timeout),
-    /// `aborted` (its CI job closed it), `out_of_credits`, `config_invalid`, `bundle_refused`; null otherwise.
+    /// `aborted` (its CI job closed it), `out_of_credits`, `config_invalid`, `bundle_refused`, `gallery_untitled`
+    /// (`gallery.strict`); null otherwise.
     pub error_code: Option<String>,
     pub url: String,
     /// Things to point out about the build's settings: a ci_mode visualci.yml can't loosen, ignore rules that

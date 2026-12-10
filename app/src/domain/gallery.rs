@@ -48,6 +48,9 @@ pub struct Item {
     pub color: Option<String>,
     #[serde(skip)]
     pub thumbhash: Option<String>,
+    /// Its title and description from visualci.yml's `gallery.entries`, when it has an entry.
+    pub title: Option<String>,
+    pub description: Option<String>,
 }
 
 /// A project's published gallery: its groups in order (name, title) and their items.
@@ -165,12 +168,12 @@ pub(super) async fn compute(project: &Project, at: Option<&[String]>) -> laravel
             if let Some(group) = gallery.group_of(&name)
                 && taken.insert((r.snapshot.name.clone(), r.snapshot.platform.clone()))
             {
-                found.push((group.name.clone(), r.snapshot));
+                found.push((group.name.clone(), gallery.entry_of(&name).cloned(), r.snapshot));
             }
         }
     }
-    let shas: Vec<String> = found.iter().filter_map(|(_, s)| s.source_blob.clone()).collect();
-    let ids: Vec<i64> = found.iter().map(|(_, s)| s.id).collect();
+    let shas: Vec<String> = found.iter().filter_map(|(_, _, s)| s.source_blob.clone()).collect();
+    let ids: Vec<i64> = found.iter().map(|(_, _, s)| s.id).collect();
     let mut origins: HashMap<i64, Origin> = HashMap::new();
     for chunk in ids.chunks(10_000) {
         origins.extend(origins_of(chunk, &project.default_branch).await?);
@@ -182,10 +185,11 @@ pub(super) async fn compute(project: &Project, at: Option<&[String]>) -> laravel
         }
     }
     let mut platforms: BTreeMap<String, usize> = BTreeMap::new();
-    for (_, s) in &found {
+    for (_, _, s) in &found {
         *platforms.entry(s.name.clone()).or_default() += 1;
     }
-    for (group, s) in found {
+    for (group, entry, s) in found {
+        let entry = entry.as_ref();
         let Some(blob) = s.source_blob.as_ref().and_then(|sha| blobs.get(sha)) else { continue };
         let origin = origins.get(&s.id);
         let ext = extension(&blob.content_type);
@@ -211,6 +215,8 @@ pub(super) async fn compute(project: &Project, at: Option<&[String]>) -> laravel
             snapshot: origin.map(|o| (o.build, o.pid)),
             color: super::blobs::preview(blob.color.as_deref()),
             thumbhash: super::blobs::preview(blob.thumbhash.as_deref()),
+            title: entry.and_then(|e| e.title.clone()),
+            description: entry.and_then(|e| e.description.clone()),
         });
     }
     out.items.sort_by(|a, b| a.path.cmp(&b.path));
@@ -418,6 +424,12 @@ pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Option<T
     )
     .select()
     .await?;
+    thumb_rows(rows)
+}
+
+/// `gallery_thumbnails` rows (source_sha256, thumb_sha256, width, height, bytes) by source image: its thumbnail, or
+/// `None` where none will be made.
+pub(crate) fn thumb_rows(rows: Vec<db::AnyRow>) -> laravel::Result<HashMap<String, Option<Thumb>>> {
     let mut out = HashMap::with_capacity(rows.len());
     for r in rows {
         let thumb = match r.try_get::<Option<String>>("thumb_sha256")? {
@@ -466,7 +478,12 @@ impl Published {
                             "width": i.width, "height": i.height, "bytes": i.bytes, "sha256": i.sha256,
                             "since": i.since,
                         });
-                        for (key, value) in [("color", &i.color), ("thumbhash", &i.thumbhash)] {
+                        for (key, value) in [
+                            ("color", &i.color),
+                            ("thumbhash", &i.thumbhash),
+                            ("title", &i.title),
+                            ("description", &i.description),
+                        ] {
                             value.iter().for_each(|v| item[key] = serde_json::json!(v));
                         }
                         if let Some((number, pid)) = i.snapshot.filter(|_| snapshot_links) {
@@ -696,6 +713,8 @@ mod tests {
             snapshot: None,
             color: None,
             thumbhash: None,
+            title: None,
+            description: None,
         }
     }
 

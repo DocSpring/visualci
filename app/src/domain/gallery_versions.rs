@@ -187,20 +187,7 @@ async fn locked_thumbs(project_id: i64) -> laravel::Result<HashMap<String, Optio
     )
     .select()
     .await?;
-    let mut out = HashMap::with_capacity(rows.len());
-    for r in rows {
-        let thumb = match r.try_get::<Option<String>>("thumb_sha256")? {
-            Some(sha256) => Some(Thumb {
-                sha256,
-                width: r.try_get::<Option<i32>>("width")?.unwrap_or_default(),
-                height: r.try_get::<Option<i32>>("height")?.unwrap_or_default(),
-                bytes: r.try_get::<Option<i64>>("bytes")?.unwrap_or_default(),
-            }),
-            None => None,
-        };
-        out.insert(r.try_get::<String>("source_sha256")?, thumb);
-    }
-    Ok(out)
+    super::gallery::thumb_rows(rows)
 }
 
 async fn insert_item(
@@ -225,11 +212,14 @@ async fn insert_item(
         item.content_type.clone(),
     );
     let (width, height, bytes, since) = (item.width, item.height, item.bytes, item.since.clone());
+    let (title, description) = (item.title.clone(), item.description.clone());
     db::query!(
         "INSERT INTO gallery_version_items (version_id, position, group_name, name, platform, path, sha256, \
-           content_type, width, height, bytes, since, thumb_wanted, thumb_sha256, thumb_width, thumb_height, thumb_bytes) \
+           content_type, width, height, bytes, since, thumb_wanted, thumb_sha256, thumb_width, thumb_height, thumb_bytes, \
+           title, description) \
          VALUES ({version_id}, {position}, {group}, {name}, {platform}, {path}, {sha}, {content_type}, {width}, \
-           {height}, {bytes}, {since}, {thumb_wanted}, {thumb_sha}, {thumb_width}, {thumb_height}, {thumb_bytes})"
+           {height}, {bytes}, {since}, {thumb_wanted}, {thumb_sha}, {thumb_width}, {thumb_height}, {thumb_bytes}, \
+           {title}, {description})"
     )
     .insert()
     .await?;
@@ -357,6 +347,8 @@ pub async fn frozen(version: &Version) -> laravel::Result<Frozen> {
             snapshot: None,
             color: super::blobs::preview(r.try_get::<Option<String>>("preview_color")?.as_deref()),
             thumbhash: super::blobs::preview(r.try_get::<Option<String>>("preview_thumbhash")?.as_deref()),
+            title: r.try_get("title")?,
+            description: r.try_get("description")?,
         });
     }
     Ok(Frozen { published: Published { groups, items }, thumbs, complete })

@@ -68,6 +68,11 @@ async fn seeded() -> laravel::Result<()> {
     assert_eq!((after.review_state.as_str(), after.conclusion.as_deref()), ("pending", Some("changes")));
     let held = app::domain::reruns::Held::LeftOut { number: before.number, changes: Some(1) };
     assert!(after.warnings.to_string().contains(&held.warning()), "{}", after.warnings);
+    // The blog's build: its gallery publishes `home`, which no gallery entry titles (app/build/gallery-untitled).
+    let blog =
+        builds.iter().find(|b| b.commit_sha == "1111111111111111111111111111111111111111").expect("the blog's build");
+    let untitled = visualci_core::gallery_entries::untitled_warning(&["home"]).expect("a warning for one");
+    assert!(blog.warnings.to_string().contains(&untitled), "{}", blog.warnings);
     // The marketing site's pull request #12: its landing page changed where it shows the dashboard (waiting on it), and its new
     // pricing page is added; both draw their sources (app/snapshot/derived-changed, -added).
     let derived: Option<String> = db::query!(

@@ -754,6 +754,11 @@ groups, and each screenshot's approved state there (`baselines::resolve` for a b
 default-branch build would compare with) is the image served. A pending or rejected change keeps the old image: a
 review is the publish step. Only images from the `ci` environment are published.
 
+- **Titles** (`gallery.entries`, `domain::gallery_titles`): a title and a description per screenshot, by its name or
+  the longest matching glob, go on each manifest item (and into a version's items when it's released). The libraries
+  title, caption and write alt text from them, making a title from the name only when there's none. A build that sends
+  a screenshot the gallery publishes with no title gets a warning listing it, or with `gallery.strict` fails as a whole
+  (`gallery_untitled`), once its uploads are confirmed.
 - **URLs:** one per published snapshot, `/g/<org>/<project>/<name>.<ext>` on the app host (`@<platform>` before the
   extension when the name is published on more than one platform), serving the stored image as it is, and a manifest
   at `/g/<org>/<project>/gallery.json`. A query string redirects (301, cached for a day) to the same URL without it, so a cache-buster or tracking parameter works and costs nothing. No variants, resizing or conversion on request: anything else is a 404 (`no-store`, never cached, so a screenshot

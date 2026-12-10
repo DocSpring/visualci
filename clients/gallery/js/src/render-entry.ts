@@ -1,5 +1,6 @@
 // The server-safe half of the library: the model and the markup, with no DOM code, for rendering at build time.
-export { buildModel, optionsJson, parseShot, humanize, slugify, TEXT_DEFAULTS } from "./model.js";
+export { buildModel, optionsJson, parseShot, slugify, TEXT_DEFAULTS } from "./model.js";
+export { humanize } from "./humanize.js";
 export type {
   Manifest,
   ManifestGroup,
