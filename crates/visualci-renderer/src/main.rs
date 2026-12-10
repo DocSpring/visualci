@@ -26,6 +26,7 @@
 
 mod budget;
 mod encrypted;
+mod engines;
 mod layout;
 mod local;
 mod text;
@@ -38,6 +39,7 @@ use serde_json::json;
 use tokio::process::Command;
 
 use crate::encrypted::{Encrypted, failure_is_encrypted};
+use crate::engines::engine_command;
 
 const IDLE_POLL: Duration = Duration::from_secs(2);
 const ERROR_BACKOFF: Duration = Duration::from_secs(10);
@@ -621,35 +623,7 @@ async fn rasterize(
 ) -> Result<(Vec<PathBuf>, Vec<String>)> {
     let out = dir.join("pages");
     tokio::fs::create_dir_all(&out).await?;
-    let (program, args): (String, Vec<String>) = match engine_name {
-        // `pdfbox render`, the command DocSpring's acceptance tests have always used (so baselines carry over), with
-        // its failures classified and forms whose appearances can't be refreshed drawn anyway.
-        "pdfbox" => {
-            let (program, rest) = config.pdfbox_cmd.split_first().ok_or_else(|| anyhow!("PDFBOX_CMD is empty"))?;
-            let mut args = rest.to_vec();
-            args.extend(
-                ["-format", "png", "-dpi", &dpi.to_string(), "-quality", "0.9", "-outputPrefix"].map(str::to_string),
-            );
-            args.push(out.join("page").display().to_string());
-            args.push("--input".to_string());
-            args.push(pdf.display().to_string());
-            (program.clone(), args)
-        }
-        "mutool" => (
-            "mutool".to_string(),
-            vec![
-                "draw".to_string(),
-                "-q".to_string(),
-                "-r".to_string(),
-                dpi.to_string(),
-                "-o".to_string(),
-                out.join("page-%d.png").display().to_string(),
-                pdf.display().to_string(),
-            ],
-        ),
-        // The server's or this image's configuration, not the PDF: another renderer may know it.
-        other => bail!("unknown renderer engine {other}"),
-    };
+    let (program, args) = engine_command(config, engine_name, dpi, &out, pdf)?;
     let output =
         engine(&program).args(&args).kill_on_drop(true).output().await.with_context(|| format!("running {program}"))?;
     let warnings: Vec<String> = String::from_utf8_lossy(&output.stdout)
@@ -676,11 +650,7 @@ async fn rasterize(
     }
     let mut pages: Vec<(u32, PathBuf)> = std::fs::read_dir(&out)?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter_map(|p| {
-            let stem = p.file_stem()?.to_str()?.to_string();
-            let n: u32 = stem.strip_prefix("page-")?.parse().ok()?;
-            Some((n, p))
-        })
+        .filter_map(|p| Some((visualci_core::render_args::page_number(&p)?, p)))
         .collect();
     pages.sort_by_key(|(n, _)| *n);
     if pages.is_empty() {

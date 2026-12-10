@@ -9,6 +9,7 @@ mod credentials;
 mod http;
 mod manifest;
 mod names;
+mod render;
 mod stability;
 
 use std::collections::BTreeMap;
@@ -106,7 +107,8 @@ struct SnapshotOptions {
 enum Command {
     /// Print the fingerprint of each PDF or image as JSON.
     Fingerprint { files: Vec<PathBuf> },
-    /// Compare two images locally and print the result as JSON.
+    /// Compare two images locally and print the result as JSON. Exits 0 when they're the same, 1 when they differ,
+    /// 2 on an error.
     Diff {
         base: PathBuf,
         head: PathBuf,
@@ -123,6 +125,20 @@ enum Command {
     /// Check that PDF fingerprints are stable: compare same-named PDFs in two directories (two runs of the same
     /// tests). Exits 1 when any fingerprint differs.
     CompareRuns { first: PathBuf, second: PathBuf },
+    /// Draw each page of a PDF as a PNG on this machine, with the engine VisualCI's renderer uses, to compare pages
+    /// offline with `visualci diff`. Writes `<name>-page-<n>.png` into --out and prints the pages as JSON.
+    Render {
+        pdf: PathBuf,
+        /// The folder for the PNGs (created if needed).
+        #[arg(long)]
+        out: PathBuf,
+        /// Resolution, 36 to 600 (the server's default is 140).
+        #[arg(long, default_value_t = 140)]
+        dpi: u32,
+        /// `mutool` (MuPDF) or `pdfbox` (VisualCI's PDFBox renderer, via PDFBOX_CMD).
+        #[arg(long, default_value = "mutool", value_parser = ["mutool", "pdfbox"])]
+        engine: String,
+    },
     /// Sign in from this machine: prints a code to approve in the browser, then keeps a personal access token (in
     /// the macOS Keychain, else a file only you can read). Commands use it when VISUALCI_TOKEN isn't set.
     Login {
@@ -638,6 +654,13 @@ fn run() -> Result<()> {
                 overlay_image.save(&path).with_context(|| format!("writing {}", path.display()))?;
             }
             println!("{}", serde_json::to_string_pretty(&result)?);
+            // Exits 0 when the images are the same, 1 when they differ (as `diff` and `cmp` do), 2 on an error.
+            if !result.is_identical() {
+                std::process::exit(1);
+            }
+        }
+        Command::Render { pdf, out, dpi, engine } => {
+            println!("{}", serde_json::to_string_pretty(&render::render(&pdf, &out, dpi, &engine)?)?);
         }
         Command::CompareRuns { first, second } => {
             if !compare_runs(&first, &second)? {

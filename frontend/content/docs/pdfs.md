@@ -49,6 +49,8 @@ Each page is fingerprinted too, so pages are matched by content instead of by po
 
 `visualci compare-runs <dir1> <dir2>` checks that your PDFs' fingerprints are stable: run your tests twice, then compare the two output directories. It exits 1 when a fingerprint differs, which usually means the PDF draws something that changes on every run, such as the current time.
 
+To look at a PDF's pages offline, `visualci render <pdf> --out <dir>` draws them as PNGs with MuPDF's `mutool`, using the arguments VisualCI's renderer uses, and `visualci diff <base> <head>` compares two of them (it exits 1 when they differ). Pages compare only with pages drawn by the same engine at the same version and dpi, so for a comparison with your project's baselines, use `visualci check`.
+
 A difference you can't see, such as different OCR text, changes the fingerprint too, so `compare-runs` reports it. When VisualCI renders the PDF and finds the page's pixels identical but its text changed, the page is a change, and the snapshot waits for review like any other.
 
 `get_snapshot` shows such a page as `op: changed` and `state: changed` with no pixel diff, only its text diff, and the web app labels it "text changed". A page whose PDF changed while its pixels and text stayed the same is unchanged ("same pixels").
