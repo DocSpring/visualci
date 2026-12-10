@@ -19,10 +19,20 @@ pub fn folder_prefix(prefix: &str) -> String {
     if prefix.is_empty() || prefix.ends_with(['/', '-', '_', '.']) { prefix } else { format!("{prefix}/") }
 }
 
+fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// Whether `path` is a symbolic link to a folder: never walked, so a link back to a parent (`out/self -> out`) can't
+/// make a walk go round for ever.
+fn links_to_folder(path: &Path) -> bool {
+    is_link(path) && path.is_dir()
+}
+
 /// Whether `path` is a symbolic link to something outside `root`: a run never sends or copies it, so a link in a test
 /// folder (`out/x.png -> ~/.ssh/id_ed25519`) can't carry a private file into an upload or the references.
 fn links_outside(path: &Path, root: &Path) -> bool {
-    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+    if !is_link(path) {
         return false;
     }
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -41,7 +51,7 @@ pub fn collect_framework_snapshots(
         entries.sort();
         for p in entries {
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if links_outside(&p, root) {
+            if links_outside(&p, root) || links_to_folder(&p) {
                 continue;
             }
             if p.is_dir() {
@@ -112,6 +122,8 @@ pub fn collect(paths: &[PathBuf], prefix: &str, keep_extension: bool) -> Result<
         for p in entries {
             if links_outside(&p, root) {
                 skipped.push((p, format!("a symbolic link to a file outside {}", root.display())));
+            } else if links_to_folder(&p) {
+                skipped.push((p, "a symbolic link to a folder".to_string()));
             } else if p.is_dir() {
                 walk(&p, root, out, skipped, prefix, keep_extension)?;
             } else if let Some(reason) = skip_reason(&p) {

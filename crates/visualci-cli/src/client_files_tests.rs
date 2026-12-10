@@ -102,7 +102,8 @@ fn sends_text_of_any_kind_and_skips_binaries_with_a_reason() {
 }
 
 /// A symbolic link to a file outside the folder (`out/key.png -> ~/.ssh/id_ed25519`) is never sent, nor read as a
-/// framework's snapshot file; one to a file inside it is.
+/// framework's snapshot file; one to a file inside it is. A link to a folder is never walked, so one back to a parent
+/// doesn't loop.
 #[cfg(unix)]
 #[test]
 fn a_link_out_of_the_folder_is_left_out() {
@@ -116,6 +117,7 @@ fn a_link_out_of_the_folder_is_left_out() {
     std::os::unix::fs::symlink(dir.path(), out.join("nested/up")).unwrap();
     std::os::unix::fs::symlink(dir.path().join("secret.snap"), out.join("leak.snap")).unwrap();
     std::os::unix::fs::symlink(out.join("home.png"), out.join("alias.png")).unwrap();
+    std::os::unix::fs::symlink(&out, out.join("nested/self")).unwrap();
     let (found, skipped) = super::collect(std::slice::from_ref(&out), "", false).unwrap();
     let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["alias", "home"], "a link inside the folder is fine");
@@ -123,6 +125,7 @@ fn a_link_out_of_the_folder_is_left_out() {
         skipped.iter().map(|(p, why)| (p.file_name().unwrap().to_string_lossy().into_owned(), why)).collect();
     assert!(left.iter().any(|(n, why)| n == "key.png" && why.contains("symbolic link")), "{left:?}");
     assert!(left.iter().any(|(n, _)| n == "up"), "a linked folder outside too: {left:?}");
+    assert!(left.iter().any(|(n, why)| n == "self" && why.contains("folder")), "a link back to a parent: {left:?}");
     let snapshots = super::collect_framework_snapshots(std::slice::from_ref(&out), None, "").unwrap();
     assert!(snapshots.is_empty(), "the linked .snap file isn't read");
 }
