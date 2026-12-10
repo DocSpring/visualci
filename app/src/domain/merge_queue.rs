@@ -84,7 +84,7 @@ async fn head_branch(project_id: i64, pr: i32) -> laravel::Result<Option<String>
 
 /// Whether a queue entry has already reached its base branch: a merge recorded at its commit or for its pull request's
 /// head branch, or a build of the base branch (not a queue's) at its commit.
-async fn merged(project_id: i64, commit: &str, pr: i32) -> laravel::Result<bool> {
+pub(crate) async fn merged(project_id: i64, commit: &str, pr: i32) -> laravel::Result<bool> {
     let head = head_branch(project_id, pr).await?.unwrap_or_default();
     let found: Option<i32> = db::query!(
         "SELECT 1 WHERE EXISTS (SELECT 1 FROM merges WHERE project_id = {project_id} \

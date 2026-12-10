@@ -144,9 +144,9 @@ async fn a_change_another_merged_pr_reworked_names_that_pr(app: Application) -> 
     Ok(())
 }
 
-/// Queue build #5192 (10 Dec 2026): PR #750's change, approved in two steps, didn't carry, and the notice blamed PR #733
-/// "after build #5188" though #733 had merged hours before. Main's version of the page was the one #733's queue build
-/// uploaded, so the notice took that merged queue entry for one still ahead in the queue.
+/// Queue build #5192 (10 Dec 2026): PR #750's change, approved in two steps, didn't carry, and the notice blamed
+/// PR #733 "after build #5188" though #733 had merged hours before. Main's version of the page was the one #733's
+/// queue build uploaded, so the notice took that merged queue entry for one still ahead in the queue.
 #[laravel::test]
 async fn a_merged_queue_entry_on_main_is_mains_not_one_ahead(app: Application) -> laravel::Result<()> {
     Box::pin(merged_queue_entry(app)).await

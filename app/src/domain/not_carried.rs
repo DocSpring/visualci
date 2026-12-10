@@ -57,10 +57,7 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
            qbaseb.pr_number AS base_pr, \
            EXISTS (SELECT 1 FROM baselines mb WHERE mb.snapshot_id = q.base_snapshot_id \
              AND mb.project_id = qb.project_id AND mb.branch = {base_branch}) AS base_on_branch, \
-           (EXISTS (SELECT 1 FROM merges m WHERE m.project_id = qb.project_id AND m.base_branch = {base_branch} \
-              AND m.merge_commit = qbaseb.commit_sha) \
-            OR EXISTS (SELECT 1 FROM builds mb WHERE mb.project_id = qb.project_id AND mb.branch = {base_branch} \
-              AND mb.commit_sha = qbaseb.commit_sha)) AS base_merged, \
+           qbaseb.commit_sha AS base_commit, \
            p.source_fingerprint = q.source_fingerprint AS same_version, p.review AS p_review, \
            qbase.source_fingerprint IS NOT DISTINCT FROM pbase.source_fingerprint AS same_base, \
            pbaseb.branch = pb.branch AS own_base, \
@@ -95,14 +92,17 @@ pub async fn of_build(build: &Build) -> laravel::Result<HashMap<i64, NotCarried>
         let (number, branch): (i32, String) = (r.try_get("number")?, r.try_get("branch")?);
         let pr_number = r.try_get::<Option<i32>>("pr_number")?.or_else(|| super::merge_queue::queued_pr(&branch));
         let queued = base_from.as_deref().and_then(super::merge_queue::queued_pr).filter(|n| Some(*n) != pr_number);
-        // A queue entry's version is one ahead in the queue only until it merges (a merge recorded at its commit, or the
-        // base branch built there): then it's the base branch's version, changed by that pull request. Queue build #5192
-        // blamed PR #733, merged hours before (10 Dec 2026).
-        let merged = r.try_get::<Option<bool>>("base_merged")?.unwrap_or(false);
+        // A queue entry's version is one ahead in the queue only until it merges (`merge_queue::merged`: a merge
+        // recorded at its commit or for its pull request, or the base branch built there): then it's the base branch's
+        // version, changed by that pull request. Queue build #5192 blamed PR #733, merged hours before (10 Dec 2026).
+        let merged = match (queued, r.try_get::<Option<String>>("base_commit")?) {
+            (Some(n), Some(commit)) => super::merge_queue::merged(build.project_id, &commit, n).await?,
+            _ => false,
+        };
         let ahead = queued.filter(|_| !merged);
-        // The base branch's version of a snapshot a merged pull request changed is that pull request's own (its approval,
-        // copied there by `baselines::record_merge`, or its queue build's), and stays its base after the base branch builds
-        // unchanged on it: it's the base branch's all the same, changed by that pull request
+        // The base branch's version of a snapshot a merged pull request changed is that pull request's own (its
+        // approval, copied there by `baselines::record_merge`, or its queue build's), and stays its base after the base
+        // branch builds unchanged on it: it's the base branch's all the same, changed by that pull request
         let merged_pr = r
             .try_get::<Option<i32>>("base_pr")?
             .or(queued)
