@@ -7,13 +7,14 @@ import { HeardAboutCard } from '../components/HeardAboutCard'
 import { roleLabel } from '../components/roles'
 import { GitlabInstances } from '../components/GitlabInstances'
 import { eager, soon, useLoaded } from '../lib/eager'
-import { isSetUp, markSetUp } from '../lib/newcomer'
+import { isSetUp, markSetUp, offersLinkHint } from '../lib/newcomer'
 import { QueryState } from '../components/QueryState'
 import { OrgSkeleton } from '../components/PageSkeletons'
 import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
 import { n } from '../lib/format'
-import { Tooltip } from '../components/Tooltip'
+import { Hint, Tooltip } from '../components/Tooltip'
 import { BranchName } from '../components/BranchName'
+import { forgeLabel } from '../lib/forges'
 import '../components/build-rows.css'
 
 // The setup checklist (with the CI docs it quotes) shows only until an organization is set up: out of every page's
@@ -42,7 +43,11 @@ export function OrgPage() {
   const canCreate = o.role === 'admin'
   // Shown until it's complete, unless an admin chose otherwise (its Hide, or Settings' toggle)
   const showSetup = o.setup.shown
-  const appInstalled = o.setup.steps.some((s) => s.key === 'install_github_app' && s.done)
+  const appInstalled = o.setup.steps.some((s) => (s.key === 'install_github_app' || s.key === 'add_gitlab_project') && s.done)
+  // Signed in only with GitLab: the first step is a GitLab project, never the GitHub App
+  const gitlabFirst = o.setup.steps.some((s) => s.key === 'add_gitlab_project')
+  const identities = me.data?.user.identities ?? []
+  const linkHint = me.data != null && offersLinkHint(identities.length, me.data.organizations.length, o.projects.length)
 
   return (
     <div className="page">
@@ -123,7 +128,18 @@ export function OrgPage() {
           // The GitHub App makes the projects: the empty state points at the same step as the checklist, and the
           // hand-made path stays a small link (in the checklist's first step, or here when the checklist is hidden)
           <Empty title="No projects yet">
-            {o.setup.github.length > 0 ? (
+            {gitlabFirst ? (
+              showSetup ? (
+                <p className="muted">Your GitLab projects show here once you add them.</p>
+              ) : (
+                <>
+                  <p className="muted">Add a GitLab project to test: paste its address.</p>
+                  <Link to="/$org/repositories" params={{ org }} className="btn btn-primary">
+                    Add a GitLab project
+                  </Link>
+                </>
+              )
+            ) : o.setup.github.length > 0 ? (
               <>
                 <p className="muted">The GitHub App is installed. Pick the repositories to test: each one becomes a project.</p>
                 <Link to="/$org/repositories" params={{ org }} className="btn btn-primary">
@@ -141,13 +157,24 @@ export function OrgPage() {
                 </a>
               </>
             )}
-            {canCreate && !showSetup && (
+            {canCreate && !showSetup && !gitlabFirst && (
               <p className="muted">
                 Not on GitHub?{' '}
                 <button type="button" className="link-btn" onClick={() => setCreating(true)}>
                   Create a project by hand
                 </button>
                 .
+              </p>
+            )}
+            {linkHint && (
+              <p className="muted">
+                <Hint
+                  className="link-btn"
+                  label="Already use VisualCI with another sign-in?"
+                  content={`Sign out, sign in the way you did before, then link this ${forgeLabel(identities[0].forge)} account on your account page. Everything stays in one account.`}
+                >
+                  Already use VisualCI with another sign-in?
+                </Hint>
               </p>
             )}
           </Empty>

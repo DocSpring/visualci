@@ -122,6 +122,19 @@ async function openHint(page, label) {
   throw new Error(`no control labelled "${label}" within 200 tabs`)
 }
 
+/** Tap the button so named the way a phone does (a touch press, then its click) and wait for its hint to open: what
+ * someone on a phone sees when they tap a line below the fold, scrolled to first. */
+async function tapHint(page, name) {
+  const button = page.getByRole('button', { name, exact: true }).first()
+  await button.scrollIntoViewIfNeeded()
+  // The scroll's event arrives a frame later, and a hint closes on scroll: tap once it has, as a person would
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await button.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, bubbles: true })
+  await button.dispatchEvent('click')
+  await page.getByRole('tooltip').waitFor()
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+}
+
 /** Type into the fields so labelled, for a state that sends nothing (a repository address being edited). */
 async function fillFields(page, fields) {
   for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value)
@@ -388,6 +401,7 @@ async function main() {
       if (shot.fill) await fillFields(page, shot.fill)
       await openHint(page, shot.hint)
     }
+    else if (shot.tap) await tapHint(page, shot.tap)
     else if (shot.action) await takeAction(page, shot.action)
     else if (shot.clicks) {
       if (shot.fill) await fillFields(page, shot.fill)
@@ -399,7 +413,7 @@ async function main() {
     }
     const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
     await mkdir(dirname(file), { recursive: true })
-    await page.screenshot({ path: file, fullPage: !shot.hint && !shot.action && !shot.clicks, animations: 'disabled', caret: 'hide' })
+    await page.screenshot({ path: file, fullPage: !shot.hint && !shot.tap && !shot.action && !shot.clicks, animations: 'disabled', caret: 'hide' })
     await page.close()
     count++
   }

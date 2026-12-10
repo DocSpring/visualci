@@ -101,3 +101,58 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     show(&ada, false).await.assert_ok().assert_json_path("shown", false);
     Ok(())
 }
+
+/// Someone signed in only with GitLab is offered a GitLab project first, never the GitHub App (a GitLab sign-up saw
+/// "Install the GitHub App", 10 Dec 2026); someone signed in with both keeps the App's step.
+#[laravel::test]
+async fn a_gitlab_sign_in_starts_with_a_gitlab_project(_app: Application) -> laravel::Result<()> {
+    let dee = create!(User { pid: laravel::str::uuid7(), name: "Dee", email: "dee@example.com", staff: false }).await?;
+    let dee_id = dee.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({dee_id}, 'gitlab', '', '31', 'dee', now(), now())"
+    )
+    .insert()
+    .await?;
+    let org: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'dee', 'Dee', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let state = app::auth::setup::state(org, Some(dee.pid)).await?;
+    let keys: Vec<&str> = state["steps"].as_array().unwrap().iter().map(|s| s["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["add_gitlab_project", "connect_agent", "add_to_ci", "review_changes"]);
+    assert_eq!(state["next"], "add_gitlab_project");
+    assert_eq!(state["gitlab_url"], "https://app.visualci.test/dee/repositories");
+    // A project by hand doesn't tick it; a GitLab project does
+    db::query!(
+        "INSERT INTO projects (pid, organization_id, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {org}, 'hand', 'Hand', now(), now())"
+    )
+    .insert()
+    .await?;
+    assert_eq!(app::auth::setup::state(org, Some(dee.pid)).await?["steps"][0]["done"], false);
+    db::query!(
+        "INSERT INTO projects (pid, organization_id, slug, name, forge, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {org}, 'web', 'Web', 'gitlab', now(), now())"
+    )
+    .insert()
+    .await?;
+    let state = app::auth::setup::state(org, Some(dee.pid)).await?;
+    assert_eq!((&state["steps"][0]["done"], &state["next"]), (&json!(true), &json!("connect_agent")));
+    // Once GitHub is linked too, the App's step is back (the GitHub picker links to GitLab's page)
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({dee_id}, 'github', '', '32', 'dee', now(), now())"
+    )
+    .insert()
+    .await?;
+    let state = app::auth::setup::state(org, Some(dee.pid)).await?;
+    assert_eq!(state["steps"][0]["key"], "install_github_app");
+    assert!(state.get("gitlab_url").is_none(), "{state}");
+    // Nobody's view (a project token) is the GitHub one
+    assert_eq!(app::auth::setup::state(org, None).await?["steps"][0]["key"], "install_github_app");
+    Ok(())
+}

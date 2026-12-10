@@ -1,0 +1,1 @@
+Signing up with GitLab now starts the setup checklist with adding a GitLab project, not the GitHub App. A new account's first screen says how to link it if you already use VisualCI with another sign-in, and the homepage's GitHub and GitLab sign-in buttons sit side by side. A (?) reached with the keyboard on a small screen no longer closes as the page scrolls to it.
