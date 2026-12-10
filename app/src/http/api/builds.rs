@@ -133,12 +133,8 @@ pub(super) fn respond<T: Serialize>(result: Result<T, ApiError>) -> Response {
 
 /// The project's build with this id; with a fork build's upload token, only that build.
 pub(super) async fn own_build(project: &Project, fork_build: Option<i64>, pid: Uuid) -> Result<Build, ApiError> {
-    Build::query()
-        .filter(Build::pid.eq(pid) & Build::project_id.eq(project.id))
-        .first()
-        .await?
-        .filter(|b| fork_build.is_none_or(|id| id == b.id))
-        .ok_or_else(ApiError::not_found)
+    let build = Build::query().filter(Build::pid.eq(pid) & Build::project_id.eq(project.id)).first().await?;
+    build.filter(|b| fork_build.is_none_or(|id| id == b.id)).ok_or_else(ApiError::not_found)
 }
 
 /// `POST /api/v1/builds`.
