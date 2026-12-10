@@ -483,3 +483,30 @@ async fn main_moved_on(app: Application) -> laravel::Result<()> {
     assert_eq!((home.state.as_str(), home.review), ("changed", None));
     Ok(())
 }
+
+#[laravel::test]
+async fn a_merged_approval_over_a_version_main_moved_past_still_waits(app: Application) -> laravel::Result<()> {
+    Box::pin(moved_before_merge(app)).await
+}
+
+/// Pull request 6 approved blue over main's red; before it merged, main approved green at m2 (a flaky variant, say:
+/// main build #4933 between #718's approval and its merge, 10 Dec 2026). Blue merged over a version main had moved
+/// past, so nobody compared it with main's green: the queue's later build waits for review.
+async fn moved_before_merge(app: Application) -> laravel::Result<()> {
+    let w = two_approved_prs(&app).await?;
+    let pid = w.project.id;
+    let approver: Option<i64> =
+        laravel::db::query!("SELECT approved_by FROM baselines WHERE project_id = {pid} AND branch = 'feat-b' LIMIT 1")
+            .scalar::<Option<i64>>()
+            .await?
+            .flatten();
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    assert_eq!(snapshot(&m2, "web/home").await?.state, "changed");
+    review_as(m2, approver, "approve", &[]).await?;
+    app::domain::baselines::record_merge(pid, "feat-b", "main", "q6", Some("b1")).await?;
+    let q7 = w.build(&app, "q7", &queue(7), &["q6", "m2", "m1", "m0"], &[("web/home", BLUE)]).await;
+    let home = snapshot(&q7, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.review), ("changed", None));
+    assert_eq!(q7.review_state, "pending");
+    Ok(())
+}
