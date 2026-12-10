@@ -6,7 +6,7 @@ use app::models::Build;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
-use crate::baselines::{GREEN, RED, World, review_as, reviewer, snapshot, world};
+use crate::baselines::{GREEN, RED, World, review_as, reviewer, snapshot, states, world};
 
 const BLUE: [u8; 3] = [0, 0, 255];
 
@@ -541,5 +541,27 @@ async fn fork_after_merge(app: Application) -> laravel::Result<()> {
     let home = snapshot(&fork, "web/home").await?;
     assert_eq!((home.state.as_str(), home.review), ("changed", None));
     assert_eq!(fork.review_state, "pending");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_skipped_queue_build_doesnt_hide_an_earlier_queue_entry_s_merged_approval(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(skipped_queue_anchor(app)).await
+}
+
+/// Pull request 6 (the home page blue, approved over main's red) is the queue's first entry, at q6. Pull request 7's
+/// entry on top of it, at q7, skips its suite before 6 has merged: it copies main's red, and passes as unchanged. Then
+/// 6 merges at q6, and main's build of q7, which runs, anchors on 7's entry at its own commit: blue is 6's merged
+/// approval, not a change (fleetlayer's iOS builds #3400 and #3467, 10 Dec 2026).
+async fn skipped_queue_anchor(app: Application) -> laravel::Result<()> {
+    let w = two_approved_prs(&app).await?;
+    let entry = w.skipped(&app, "q7", &queue(7), &["q6", "m1", "m0"]).await;
+    assert_eq!(entry.review_state, "auto_approved", "the skipped entry passes with main's red");
+    app::domain::baselines::record_merge(w.project.id, "feat-b", "main", "q6", Some("b1")).await?;
+    let main = w.build(&app, "q7", "main", &["q6", "m1", "m0"], &[("web/home", BLUE)]).await;
+    assert_eq!(main.base_build_id, Some(entry.id), "main's build anchors on the skipped entry");
+    assert_eq!(snapshot(&main, "web/home").await?.state, "unchanged", "{:?}", states(&main).await?);
     Ok(())
 }
