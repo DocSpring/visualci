@@ -66,9 +66,9 @@ impl Seeder<'_> {
         let mut items = web_items();
         let wider = |s: Screen| Screen { mark: 420, ..s };
         items[0] = Item::Image { name: "dashboard/1440-light", png: screen(720, 450, wider(Screen::default())) };
-        items[1] = Item::Image {
-            name: "dashboard/390-light",
-            png: screen(195, 420, Screen { button: [29, 78, 216], ..Screen::default() }),
+        items[2] = Item::Image {
+            name: "settings/1440-light",
+            png: screen(720, 450, Screen { cards: 2, button: [29, 78, 216], ..Screen::default() }),
         };
         items[3] = Item::Image {
             name: "signup/1440-light",
