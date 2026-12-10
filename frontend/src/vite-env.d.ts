@@ -8,3 +8,5 @@ declare const __VISUALCI_CLI_SHA256__: string
 declare const __VISUALCI_HOSTS__: { site: string; app: string; api: string; mcp: string }
 /** Whether this build reports browser errors to Sentry (lib/errors.ts): VISUALCI_ANALYTICS=1, production builds. */
 declare const __VISUALCI_SENTRY__: boolean
+/** Set by vite.config.ts: the homepage's "Used in CI by" row (scripts/trusted-by.mjs), empty while it lists only our own. */
+declare const __VISUALCI_TRUSTED_BY__: import('./lib/trustedBy').TrustedProject[]

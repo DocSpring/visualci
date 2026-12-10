@@ -3,6 +3,7 @@ import { PRODUCTION_FORGES } from '../lib/forges'
 import { useProviders } from '../api/hooks'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { CiStrip } from '../components/CiStrip'
+import { TrustedBy } from '../components/TrustedBy'
 import { Logo } from '../components/Logo'
 import { OpenAppButton, SignIn } from '../components/SignIn'
 import { appUrl, siteUrl } from '../lib/hosts'
@@ -97,6 +98,7 @@ export function Landing() {
         </section>
 
         <CiStrip />
+        <TrustedBy />
 
         <section className="lp-section" id="agents">
           <div className="lp-wrap lp-split">

@@ -1,0 +1,15 @@
+[
+  {
+    "name": "DocSpring",
+    "url": "https://docspring.com",
+    "logo": "docspring.svg",
+    "team": true
+  },
+  {
+    "name": "Fleetlayer",
+    "url": "https://fleetlayer.ai",
+    "repository": "https://github.com/fleetlayer/fleetlayer",
+    "logo": "fleetlayer.svg",
+    "team": true
+  }
+]

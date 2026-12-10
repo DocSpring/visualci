@@ -171,6 +171,11 @@ The landing page sells, and can carry more craft than product screens, but every
 real snapshots and diffs composed with care, backgrounds from the tokens, motion that shows the review flow and plays
 once. Load the `page-craft` skill before redesigning it, and `copywriting` for its words.
 
+Proof is only what's true. The "Used in CI by" row names projects that send VisualCI builds from their CI, one quiet
+row, with a GitHub star count only from 1k (read when the site is built). It stays hidden until the list
+(`frontend/content/trusted-by.json`) has a project from outside our team, and a company's logo appears only with its
+permission. No "loved by thousands", no made-up numbers.
+
 ## Surfaces
 
 - **The app.** These tokens and components. `scripts/screenshots/checks.mjs` checks behaviour in a real browser (no

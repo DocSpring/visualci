@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="500px" height="500px" viewBox="0 0 500 500" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <!-- Generator: Sketch 53.2 (72643) - https://sketchapp.com -->
+    <title>docspring-icon</title>
+    <desc>Created with Sketch.</desc>
+    <defs>
+        <path d="M110.530948,12.0604522 C115.477356,6.71649737 119.680506,3.37707764 123.140398,2.04219303 C127.121018,0.506402326 130.868067,-0.163167707 134.381546,0.0334829278 L142.886154,0.0334829278 L434.000002,-5.40012479e-13 L434.000002,462.5 C434.000002,483.210678 417.21068,500 396.500002,500 L-1.13686838e-13,500 L0.0652259709,146.666667 L0.0652259709,140.834925 C-0.167568874,139.33946 0.222778864,137.230317 1.23626919,134.507497 C2.24975951,131.784677 4.574422,128.61406 8.21025666,124.995646 L110.530948,12.0604522 Z" id="path-1"></path>
+    </defs>
+    <g id="docspring-icon" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g id="logo" transform="translate(33.000000, 0.000000)">
+            <g transform="translate(217.000000, 250.000000) scale(-1, 1) translate(-217.000000, -250.000000) ">
+                <mask id="mask-2" fill="white">
+                    <use xlink:href="#path-1"></use>
+                </mask>
+                <g id="Rectangle-Copy"></g>
+                <path d="M36,-1.08002496e-12 L398,-1.08002496e-12 C417.882251,-1.11899524e-12 434,16.117749 434,36 L434,464 C434,483.882251 417.882251,500 398,500 L36,500 C16.117749,500 -1.39673674e-13,483.882251 -1.42108547e-13,464 L-1.13686838e-13,36 C-1.16121711e-13,16.117749 16.117749,-1.07637265e-12 36,-1.08002496e-12 Z" id="Rectangle" fill="#3C8EE0" mask="url(#mask-2)"></path>
+                <g id="content" mask="url(#mask-2)" fill="#FFFFFF">
+                    <g transform="translate(96.147692, 92.000000)">
+                        <rect id="Rectangle-3-Copy" x="0" y="256" width="237.698462" height="56" rx="8"></rect>
+                        <rect id="Rectangle-3" x="90.8061538" y="141.333333" width="146.892308" height="56" rx="8"></rect>
+                        <ellipse id="Oval" cx="194.966154" cy="42.6666667" rx="42.7323077" ry="42.6666667"></ellipse>
+                    </g>
+                </g>
+            </g>
+        </g>
+    </g>
+</svg>
