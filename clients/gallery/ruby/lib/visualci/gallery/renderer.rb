@@ -277,20 +277,17 @@ module VisualCI
         tabs = groups.length > 1
         if tabs
           out << %(<div class="vg-tabs" role="tablist" aria-label="#{esc(@m['label'])}">)
-          groups.each_with_index do |g, i|
-            out << %(<button type="button" role="tab" id="#{@id}-tab-#{g['slug']}" aria-controls="#{@id}-panel-#{g['slug']}") +
-                   %( aria-selected="#{i.zero?}" tabindex="#{i.zero? ? 0 : -1}">#{esc(g['name'])}</button>)
-          end
+          groups.each { |g| out << tab(g) }
           out << '</div>'
         end
         small = narrow_size
-        groups.each_with_index do |g, i|
+        groups.each do |g|
           start = group_choice(g, choice)
           narrow = small && g['values']['size'].include?(small) && start['size'] != small ? start.merge('size' => small) : nil
           out << %(<div class="vg-panel" id="#{@id}-panel-#{g['slug']}" data-vg-shape="#{shape_of(start['size'])}") +
                  (narrow ? ' data-vg-narrow' : '') +
                  (tabs ? %( role="tabpanel" aria-labelledby="#{@id}-tab-#{g['slug']}") : '') +
-                 (i.positive? ? ' hidden' : '') + '>'
+                 (g['slug'] == @m['group'] ? '' : ' hidden') + '>'
           controls = switches(g['values'], "panel-#{g['slug']}", start)
           out << %(<div class="vg-bar"><#{h(@below)} class="vg-group-title">#{esc(g['title'])}</#{h(@below)}>) +
                  (controls.empty? ? '' : %(<div class="vg-controls">#{controls}</div>)) + '</div>'
@@ -300,6 +297,20 @@ module VisualCI
           out << '</div>'
         end
         out << %(<p class="vg-empty" role="status" hidden>#{esc(text('empty'))}</p>) if @m['search']
+      end
+
+      # A group's tab: a button, or with tabPaths a link to its page (SPEC.md, "Tab URLs").
+      def tab(group)
+        on = group['slug'] == @m['group']
+        ids = %( id="#{@id}-tab-#{group['slug']}" aria-controls="#{@id}-panel-#{group['slug']}") +
+              %( aria-selected="#{on}" tabindex="#{on ? 0 : -1}")
+        name = esc(group['name'])
+        return %(<button type="button" role="tab"#{ids}>#{name}</button>) if @m['tabPaths'].nil?
+
+        %(<a role="tab" href="#{esc(@m['tabPaths'])}/#{group['slug']}"#{ids}) +
+          (group['pageTitle'].nil? ? '' : %( data-vg-page-title="#{esc(group['pageTitle'])}")) +
+          (group['description'].nil? ? '' : %( data-vg-page-description="#{esc(group['description'])}")) +
+          ">#{name}</a>"
       end
 
       def strip(choice, out)

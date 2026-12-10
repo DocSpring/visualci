@@ -32,6 +32,7 @@ OPTION_NAMES = {
     "deepLinks": "deep_links",
     "transitionDuration": "transition_duration",
     "newBadges": "new_badges",
+    "tabPaths": "tab_paths",
 }
 
 

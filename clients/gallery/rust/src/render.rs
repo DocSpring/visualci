@@ -264,24 +264,40 @@ fn narrow_size(model: &Model) -> Option<&str> {
     size_dimension(model).1.values.iter().rev().find(|v| v.shape == Some(Shape::Portrait)).map(|v| v.key.as_str())
 }
 
+/// A group's tab: a button, or in path mode a link to its page (contract/SPEC.md, "Tab URLs").
+fn tab(model: &Model, g: &Group, id: &str) -> String {
+    let on = g.slug == model.group;
+    let ids = format!(
+        r#" id="{id}-tab-{slug}" aria-controls="{id}-panel-{slug}" aria-selected="{on}" tabindex="{}""#,
+        if on { 0 } else { -1 },
+        slug = g.slug
+    );
+    let name = escape(&g.name);
+    let Some(base) = &model.tab_paths else {
+        return format!(r#"<button type="button" role="tab"{ids}>{name}</button>"#);
+    };
+    let attr = |k: &str, v: &Option<String>| v.as_ref().map(|v| format!(r#" {k}="{}""#, escape(v))).unwrap_or_default();
+    format!(
+        r#"<a role="tab" href="{}/{}"{ids}{}{}>{name}</a>"#,
+        escape(base),
+        g.slug,
+        attr("data-vg-page-title", &g.page_title),
+        attr("data-vg-page-description", &g.description)
+    )
+}
+
 fn grid(model: &Model, id: &str, choice: &Choice, gh: &str, ch: &str, out: &mut Vec<String>) {
     let tabs = model.groups.len() > 1;
     if tabs {
         out.push(format!(r#"<div class="vg-tabs" role="tablist" aria-label="{}">"#, escape(&model.label)));
-        for (i, g) in model.groups.iter().enumerate() {
-            out.push(format!(
-                r#"<button type="button" role="tab" id="{id}-tab-{slug}" aria-controls="{id}-panel-{slug}" aria-selected="{}" tabindex="{}">{}</button>"#,
-                i == 0,
-                if i == 0 { 0 } else { -1 },
-                escape(&g.name),
-                slug = g.slug
-            ));
+        for g in &model.groups {
+            out.push(tab(model, g, id));
         }
         out.push("</div>".into());
     }
     let (size_at, _) = size_dimension(model);
     let small = narrow_size(model);
-    for (i, g) in model.groups.iter().enumerate() {
+    for g in &model.groups {
         let start = group_choice(model, g, choice);
         let narrow = small.filter(|n| g.values["size"].iter().any(|v| v == n) && start[size_at] != *n).map(|n| {
             let mut c = start.clone();
@@ -291,7 +307,7 @@ fn grid(model: &Model, id: &str, choice: &Choice, gh: &str, ch: &str, out: &mut 
         let marked = if narrow.is_some() { " data-vg-narrow" } else { "" };
         let role =
             if tabs { format!(r#" role="tabpanel" aria-labelledby="{id}-tab-{}""#, g.slug) } else { String::new() };
-        let hidden = if i > 0 { " hidden" } else { "" };
+        let hidden = if g.slug != model.group { " hidden" } else { "" };
         out.push(format!(
             r#"<div class="vg-panel" id="{id}-panel-{}" data-vg-shape="{}"{marked}{role}{hidden}>"#,
             g.slug,
