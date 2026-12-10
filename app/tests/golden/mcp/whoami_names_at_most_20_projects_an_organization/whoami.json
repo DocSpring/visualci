@@ -3,7 +3,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"email\":\"<uuid:1>@example.com\",\"identities\":[],\"installations\":[],\"kind\":\"user\",\"name\":\"owner\",\"organizations\":[{\"blocked\":null,\"more_projects\":\"get_organization lists all 22\",\"name\":\"Org\",\"project_count\":22,\"projects\":[\"<org:1>/more-00\",\"<org:1>/more-01\",\"<org:1>/more-02\",\"<org:1>/more-03\",\"<org:1>/more-04\",\"<org:1>/more-05\",\"<org:1>/more-06\",\"<org:1>/more-07\",\"<org:1>/more-08\",\"<org:1>/more-09\",\"<org:1>/more-10\",\"<org:1>/more-11\",\"<org:1>/more-12\",\"<org:1>/more-13\",\"<org:1>/more-14\",\"<org:1>/more-15\",\"<org:1>/more-16\",\"<org:1>/more-17\",\"<org:1>/more-18\",\"<org:1>/more-19\"],\"role\":\"admin\",\"setup\":{\"github\":[],\"github_sync\":\"done\",\"install_url\":\"https://app.visualci.test/github/install\",\"next\":\"install_github_app\",\"shown\":true,\"steps\":[{\"done\":false,\"key\":\"install_github_app\"},{\"done\":true,\"key\":\"connect_agent\"},{\"done\":false,\"key\":\"add_to_ci\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>\"}],\"via\":{\"source\":\"personal_token\",\"token_name\":\"agent\"},\"waiting_for_review\":[]}",
+        "text": "{\"email\":\"<uuid:1>@example.com\",\"identities\":[],\"installations\":[],\"kind\":\"user\",\"name\":\"owner\",\"organizations\":[{\"blocked\":null,\"more_projects\":\"get_organization lists all 22\",\"name\":\"Org\",\"project_count\":22,\"projects\":[\"<org:1>/more-00\",\"<org:1>/more-01\",\"<org:1>/more-02\",\"<org:1>/more-03\",\"<org:1>/more-04\",\"<org:1>/more-05\",\"<org:1>/more-06\",\"<org:1>/more-07\",\"<org:1>/more-08\",\"<org:1>/more-09\",\"<org:1>/more-10\",\"<org:1>/more-11\",\"<org:1>/more-12\",\"<org:1>/more-13\",\"<org:1>/more-14\",\"<org:1>/more-15\",\"<org:1>/more-16\",\"<org:1>/more-17\",\"<org:1>/more-18\",\"<org:1>/more-19\"],\"role\":\"admin\",\"setup\":{\"github\":[],\"github_sync\":\"done\",\"install_url\":\"https://app.visualci.test/github/install\",\"next\":\"install_github_app\",\"shown\":true,\"steps\":[{\"done\":false,\"key\":\"install_github_app\"},{\"done\":true,\"key\":\"connect_agent\"},{\"done\":false,\"key\":\"add_to_ci\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>\"}],\"server_tools\":{\"count\":35,\"newest\":[{\"added\":\"2026-12-09\",\"name\":\"check_config\"},{\"added\":\"2026-12-08\",\"name\":\"retry_failed\"},{\"added\":\"2026-12-08\",\"name\":\"remove_page_exception\"},{\"added\":\"2026-12-08\",\"name\":\"list_page_exceptions\"},{\"added\":\"2026-12-06\",\"name\":\"update_organization\"}],\"note\":\"If your tool list lacks any of `newest`, your MCP client fetched it before they were added: reconnect the VisualCI MCP server (Claude Code: /mcp, then Reconnect). Pass `tools` to have them named.\"},\"via\":{\"source\":\"personal_token\",\"token_name\":\"agent\"},\"waiting_for_review\":[]}",
         "type": "text"
       }
     ],
@@ -71,6 +71,32 @@
           "slug": "<org:1>"
         }
       ],
+      "server_tools": {
+        "count": 35,
+        "newest": [
+          {
+            "added": "2026-12-09",
+            "name": "check_config"
+          },
+          {
+            "added": "2026-12-08",
+            "name": "retry_failed"
+          },
+          {
+            "added": "2026-12-08",
+            "name": "remove_page_exception"
+          },
+          {
+            "added": "2026-12-08",
+            "name": "list_page_exceptions"
+          },
+          {
+            "added": "2026-12-06",
+            "name": "update_organization"
+          }
+        ],
+        "note": "If your tool list lacks any of `newest`, your MCP client fetched it before they were added: reconnect the VisualCI MCP server (Claude Code: /mcp, then Reconnect). Pass `tools` to have them named."
+      },
       "via": {
         "source": "personal_token",
         "token_name": "agent"

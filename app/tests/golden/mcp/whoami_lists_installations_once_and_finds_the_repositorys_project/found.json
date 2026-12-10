@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"email\":\"<uuid:1>@example.com\",\"identities\":[],\"installations\":[],\"kind\":\"user\",\"name\":\"owner\",\"organizations\":[{\"blocked\":null,\"name\":\"Org\",\"project_count\":2,\"projects\":[\"<org:1>/pdfs\",\"<org:1>/shots\"],\"role\":\"admin\",\"setup\":{\"github\":[],\"github_sync\":\"done\",\"install_url\":\"https://app.visualci.test/github/install\",\"next\":\"install_github_app\",\"shown\":true,\"steps\":[{\"done\":false,\"key\":\"install_github_app\"},{\"done\":true,\"key\":\"connect_agent\"},{\"done\":false,\"key\":\"add_to_ci\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>\"}],\"repository\":{\"name\":\"acme/invoices\",\"project\":\"<org:1>/pdfs\"},\"via\":{\"source\":\"personal_token\",\"token_name\":\"agent\"},\"waiting_for_review\":[]}",
+        "text": "{\"email\":\"<uuid:1>@example.com\",\"identities\":[],\"installations\":[],\"kind\":\"user\",\"name\":\"owner\",\"organizations\":[{\"blocked\":null,\"name\":\"Org\",\"project_count\":2,\"projects\":[\"<org:1>/pdfs\",\"<org:1>/shots\"],\"role\":\"admin\",\"setup\":{\"github\":[],\"github_sync\":\"done\",\"install_url\":\"https://app.visualci.test/github/install\",\"next\":\"install_github_app\",\"shown\":true,\"steps\":[{\"done\":false,\"key\":\"install_github_app\"},{\"done\":true,\"key\":\"connect_agent\"},{\"done\":false,\"key\":\"add_to_ci\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>\"}],\"repository\":{\"name\":\"acme/invoices\",\"project\":\"<org:1>/pdfs\"},\"server_tools\":{\"count\":35,\"newest\":[{\"added\":\"2026-12-09\",\"name\":\"check_config\"},{\"added\":\"2026-12-08\",\"name\":\"retry_failed\"},{\"added\":\"2026-12-08\",\"name\":\"remove_page_exception\"},{\"added\":\"2026-12-08\",\"name\":\"list_page_exceptions\"},{\"added\":\"2026-12-06\",\"name\":\"update_organization\"}],\"note\":\"If your tool list lacks any of `newest`, your MCP client fetched it before they were added: reconnect the VisualCI MCP server (Claude Code: /mcp, then Reconnect). Pass `tools` to have them named.\"},\"via\":{\"source\":\"personal_token\",\"token_name\":\"agent\"},\"waiting_for_review\":[]}",
         "type": "text"
       }
     ],
@@ -57,6 +57,32 @@
       "repository": {
         "name": "acme/invoices",
         "project": "<org:1>/pdfs"
+      },
+      "server_tools": {
+        "count": 35,
+        "newest": [
+          {
+            "added": "2026-12-09",
+            "name": "check_config"
+          },
+          {
+            "added": "2026-12-08",
+            "name": "retry_failed"
+          },
+          {
+            "added": "2026-12-08",
+            "name": "remove_page_exception"
+          },
+          {
+            "added": "2026-12-08",
+            "name": "list_page_exceptions"
+          },
+          {
+            "added": "2026-12-06",
+            "name": "update_organization"
+          }
+        ],
+        "note": "If your tool list lacks any of `newest`, your MCP client fetched it before they were added: reconnect the VisualCI MCP server (Claude Code: /mcp, then Reconnect). Pass `tools` to have them named."
       },
       "via": {
         "source": "personal_token",
