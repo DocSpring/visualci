@@ -100,8 +100,20 @@ export function reducedMotion(): boolean {
   return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** An image that can't load shows its description instead, in the same place. */
+/** An image that can't load shows its description instead, in the same place. A thumbnail that can't load (a WebP
+ * the browser can't decode: Safari before 16 on macOS 10.15 and earlier) is first tried once more as the original
+ * behind it (data-src-full), whether it failed before hydration or after. */
 export function watch(img: HTMLImageElement) {
+  const retry = () => {
+    const full = img.getAttribute("data-src-full");
+    if (!full || img.getAttribute("src") === full) return false;
+    img.addEventListener("error", fail, { once: true });
+    img.setAttribute("src", full);
+    return true;
+  };
+  const failed = () => {
+    if (!retry()) fail();
+  };
   const fail = () => {
     const span = document.createElement("span");
     span.className = "vg-img vg-missing";
@@ -112,8 +124,8 @@ export function watch(img: HTMLImageElement) {
     span.textContent = img.alt;
     img.replaceWith(span);
   };
-  if (img.complete && img.getAttribute("src") && img.naturalWidth === 0) fail();
-  else img.addEventListener("error", fail, { once: true });
+  if (img.complete && img.getAttribute("src") && img.naturalWidth === 0) failed();
+  else img.addEventListener("error", failed, { once: true });
 }
 
 export const listOf = (value: string | null | undefined) => (value ?? "").split(" ").filter(Boolean);
