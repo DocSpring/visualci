@@ -2,17 +2,18 @@
 # VisualCI tests itself: seed a database, start the app (app/, the Laravel Rust app production runs) against it, take
 # screenshots of the landing page, the docs home and the app, and send them to VisualCI in one build with the Vitest
 # component snapshots, the request tests' JSON snapshots and a few files the site serves to agents. CI runs it in the
-# `visual-capture` and `visual` jobs (ci.yml); it also runs on a build box with Postgres and S3 storage (RustFS) up.
+# `visual-capture`, `visual-gallery` and `visual` jobs (ci.yml); it also runs on a build box with Postgres and S3 storage (RustFS) up.
 #
-#   scripts/ci/visual.sh capture    seed, serve, take screenshots and component snapshots into tmp/visual
+#   scripts/ci/visual.sh capture    seed, serve and take the site's and the app's screenshots into tmp/visual
+#   scripts/ci/visual.sh gallery    the gallery library's shots and checks, and the component snapshots (no server)
 #   scripts/ci/visual.sh upload     send tmp/visual (and $VISUAL_JSON_DIR) to VisualCI as one build, and finalize it
 #
-# Needs: target/debug/visualci-app and target/debug/visualci (cargo build), frontend/dist and clients/gallery's
-# packages (pnpm build in frontend and clients/gallery), GALLERY_PYTHON (a Python with clients/gallery/python and its
-# examples' requirements installed, after its bin/assets), and
-# scripts/screenshots/node_modules with Playwright's Chromium. Settings: PORT (5151), DATABASE_URL (a database this
-# script drops and recreates), VISUALCI_S3_ENDPOINT and VISUALCI_S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON
-# snapshots), VISUALCI_TOKEN.
+# capture needs target/debug/visualci-app and target/debug/visualci (cargo build), frontend/dist (pnpm build in
+# frontend) and scripts/screenshots/node_modules with Playwright's Chromium. gallery needs clients/gallery's packages
+# (pnpm install && pnpm build there), GALLERY_PYTHON (a Python with clients/gallery/python and its examples'
+# requirements installed, after its bin/assets), Hugo, frontend's packages and Playwright's Chromium and WebKit.
+# Settings: PORT (5151), DATABASE_URL (a database this script drops and recreates), VISUALCI_S3_ENDPOINT and
+# VISUALCI_S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON snapshots), VISUALCI_TOKEN.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -107,13 +108,6 @@ EOF
   curl -fsS "http://127.0.0.1:$port/up" >/dev/null || { tail -50 "$out/server.log"; exit 1; }
   (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots")
   (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
-  # The gallery library's own (clients/gallery, built by the CI job): no server needed.
-  (cd "$root/scripts/screenshots" && node gallery.mjs --out "$out/screenshots")
-  # Its full-size view in Chromium and WebKit: icons centred to the pixel, quick taps never zooming the page, no empty
-  # frame between pictures on a slow network, and the swipe with real touch events.
-  (cd "$root/scripts/screenshots" && node gallery-touch.mjs)
-  # Its framework integrations' example sites, built and checked in the browser (GALLERY_PYTHON has MkDocs).
-  (cd "$root/scripts/screenshots" && node gallery-frameworks.mjs --out "$out/screenshots")
   # Files the site serves to agents.
   mkdir -p "$out/site/docs"
   curl -fsS "http://127.0.0.1:$port/llms.txt" -o "$out/site/llms.txt"
@@ -123,6 +117,19 @@ EOF
   fi
   # The link-preview cards the prerender drew (scripts/og.mjs), so a broken card template shows up in review.
   rm -rf "$out/og" && cp -R "$root/frontend/dist/og" "$out/og"
+}
+
+# What needs no app server, beside capture in a job of its own (CI's visual-gallery): the gallery library's shots, its
+# touch checks and framework sites, and the component snapshots. It writes under tmp/visual/screenshots/gallery*, apart
+# from capture's shots, and frontend/src's __snapshots__.
+gallery() {
+  # The gallery library's own (clients/gallery, built by the CI job): no server needed.
+  (cd "$root/scripts/screenshots" && node gallery.mjs --out "$out/screenshots")
+  # Its full-size view in Chromium and WebKit: icons centred to the pixel, quick taps never zooming the page, no empty
+  # frame between pictures on a slow network, and the swipe with real touch events.
+  (cd "$root/scripts/screenshots" && node gallery-touch.mjs)
+  # Its framework integrations' example sites, built and checked in the browser (GALLERY_PYTHON has MkDocs).
+  (cd "$root/scripts/screenshots" && node gallery-frameworks.mjs --out "$out/screenshots")
   # Component snapshots, written fresh: the baselines are on VisualCI.
   cd "$root/frontend"
   find src -name __snapshots__ -type d -prune -exec rm -rf {} +
@@ -148,6 +155,7 @@ upload() {
 
 case ${1:-} in
   capture) capture ;;
+  gallery) gallery ;;
   upload) upload ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
