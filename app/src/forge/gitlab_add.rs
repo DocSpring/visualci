@@ -28,14 +28,26 @@ pub const NOT_MAINTAINER: &str = "You need Maintainer access to add it";
 pub const OTHER_GITLAB: &str = "Only gitlab.com for now";
 pub const SIGNED_OUT: &str = "Sign in with GitLab to add it";
 pub const NO_GITLAB: &str = "GitLab isn't set up on this server";
+pub const GITLAB_DOWN: &str = "GitLab didn't answer: try again";
 
 /// The GitLab that `url` names, if it's a project on the GitLab VisualCI's bot is on.
 fn on_our_gitlab(url: &str) -> Result<(Repository, Gitlab, String), &'static str> {
+    // A page of the project copied from the address bar (a branch, a merge request, `?…`, `#…`) names the project
+    let url = url.trim();
+    let url =
+        [url.find("/-/"), url.find('?'), url.find('#')].into_iter().flatten().min().map_or(url, |end| &url[..end]);
+    // A user name or password in the address (`ada@gitlab.com`, `evil.com/x@gitlab.com`) isn't a project's URL
+    let web = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+    if web.is_some_and(|w| w.contains('@')) {
+        return Err(NOT_GITLAB);
+    }
     let Some(repository) = Repository::parse(url) else {
         // A project URL on a host VisualCI doesn't know is most likely a self-managed GitLab's
-        let web = url.trim().strip_prefix("https://").or_else(|| url.trim().strip_prefix("http://"));
-        let on_another_host =
-            web.and_then(|w| w.split_once('/')).is_some_and(|(host, path)| host.contains('.') && path.contains('/'));
+        let web = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+        let on_another_host = web.and_then(|w| w.split_once('/')).is_some_and(|(host, path)| {
+            let host = host.rsplit('@').next().unwrap_or(host).to_ascii_lowercase();
+            host.contains('.') && !host.ends_with("gitlab.com") && !host.ends_with("github.com") && path.contains('/')
+        });
         return Err(if on_another_host { OTHER_GITLAB } else { NOT_GITLAB });
     };
     if repository.forge != ForgeKind::Gitlab {
@@ -76,7 +88,7 @@ pub async fn add(organization_id: i64, by: &User, url: &str) -> laravel::Result<
         return Ok(Ok(Added::Waiting { project, url: repository.url }));
     }
     let name = repository.path.rsplit('/').next().unwrap_or(&repository.path).to_string();
-    let reachable = reach(&gitlab, &base, &repository, by).await?;
+    let Some(reachable) = reached(reach(&gitlab, &base, &repository, by).await) else { return Ok(Err(GITLAB_DOWN)) };
     if reachable == Some(false) {
         return Ok(Err(NOT_MAINTAINER));
     }
@@ -114,7 +126,11 @@ pub async fn check(project: Project, by: &User) -> laravel::Result<Result<Added,
         Ok(found) => found,
         Err(why) => return Ok(Err(why)),
     };
-    match reach(&gitlab, &base, &repository, by).await? {
+    if identity_of(by.id, ForgeKind::Gitlab, gitlab::site_of(&base)).await?.is_none() {
+        return Ok(Err(SIGNED_OUT));
+    }
+    let Some(reachable) = reached(reach(&gitlab, &base, &repository, by).await) else { return Ok(Err(GITLAB_DOWN)) };
+    match reachable {
         None => Ok(Ok(Added::Waiting { project, url })),
         Some(false) => Ok(Err(NOT_MAINTAINER)),
         // link_repository clears gitlab_pending_url
@@ -122,7 +138,13 @@ pub async fn check(project: Project, by: &User) -> laravel::Result<Result<Added,
     }
 }
 
-/// `None` when the bot can't reach the project yet; else whether `by` is its Maintainer or Owner.
+/// [`reach`]'s answer, or `None` (logged) when GitLab failed.
+fn reached(answer: laravel::Result<Option<bool>>) -> Option<Option<bool>> {
+    answer.map_err(|e| tracing::warn!(error = %e, "GitLab failed while adding a project")).ok()
+}
+
+/// `None` when the bot can't reach the project yet; else whether `by` is its Maintainer or Owner. GitLab failing
+/// (the bot's token refused, a rate limit, an outage) is logged, and the person told to try again.
 async fn reach(gitlab: &Gitlab, base: &str, repository: &Repository, by: &User) -> laravel::Result<Option<bool>> {
     let token = gitlab.bot_token.as_deref().unwrap_or_default();
     if gitlab::installation_for(base, token, &repository.path).await?.is_none() {

@@ -1,7 +1,8 @@
 //! Adding a GitLab project from the web app (sc-11968): one URL makes a project and links it, or waits for
-//! VisualCI's bot to be invited; refusals say why in a few words, and a refused link leaves no project behind.
+//! VisualCI's bot to be invited; refusals say why in a few words, and a refused link leaves no project behind. These
+//! tests' server has no GitHub App configured (no app ID or key): adding a GitLab project needs only GitLab's settings.
 
-use app::forge::gitlab_add::{NOT_GITLAB, NOT_MAINTAINER, OTHER_GITLAB, SIGNED_OUT};
+use app::forge::gitlab_add::{GITLAB_DOWN, NOT_GITLAB, NOT_MAINTAINER, OTHER_GITLAB, SIGNED_OUT};
 use app::models::{Project, User};
 use app::testing::fixtures;
 use laravel::db;
@@ -130,12 +131,43 @@ async fn a_url_it_cant_add_says_why_in_a_few_words(app: Application) -> laravel:
         ("acme web", NOT_GITLAB),
         ("https://gitlab.com/acme", NOT_GITLAB),
         ("https://gitlab.acme.test/acme/web", OTHER_GITLAB),
+        ("https://ada@gitlab.com/acme/web", NOT_GITLAB),
+        ("https://evil.example/x@gitlab.com/acme/web", NOT_GITLAB),
         ("https://gitlab.com/acme/web", SIGNED_OUT),
+        // A page of the project, copied from the address bar, names the project (ci's review of #693, F01)
+        ("https://gitlab.com/acme/web/-/tree/main", SIGNED_OUT),
+        ("https://gitlab.com/acme/web/-/merge_requests/7", SIGNED_OUT),
+        ("https://gitlab.com/acme/web?tab=readme", SIGNED_OUT),
+        ("https://gitlab.com/acme/web#install", SIGNED_OUT),
+        ("http://gitlab.com/acme/web", SIGNED_OUT),
     ] {
         let refused = app.post(add).acting_as(&ada).json(json!({ "url": url })).await;
         refused.assert_status(400);
         assert_eq!(refused.json()["description"], why, "{url}");
     }
     assert!(projects().await?.is_empty());
+    Ok(())
+}
+
+/// ci's review of #693: "Check again" from an admin not signed in with GitLab says to sign in (F02), a copied page's
+/// URL waits as the project itself, and GitLab failing is a short answer, not a 500.
+#[laravel::test(app = gitlab)]
+async fn a_copied_page_waits_as_its_project_and_check_needs_a_gitlab_sign_in(app: Application) -> laravel::Result<()> {
+    let (ada, _) = people(true).await?;
+    let add = "/api/ui/orgs/acme/gitlab-projects";
+    let down = client::fake().with(PROJECT, client::response().status(500).json(json!({})));
+    let failed = app.post(add).acting_as(&ada).json(json!({ "url": "https://gitlab.com/acme/web" })).await;
+    failed.assert_status(400).assert_json_path("description", GITLAB_DOWN);
+    assert!(projects().await?.is_empty());
+    drop(down);
+
+    let _unreachable = gitlab_says(None);
+    let waiting =
+        app.post(add).acting_as(&ada).json(json!({ "url": "https://gitlab.com/acme/web/-/tree/main?x=1" })).await;
+    waiting.assert_ok().assert_json_path("state", "waiting").assert_json_path("url", "https://gitlab.com/acme/web");
+    let id = ada.id;
+    db::query!("DELETE FROM identities WHERE user_id = {id}").delete().await?;
+    let check = app.post("/api/ui/orgs/acme/projects/web/gitlab-check").acting_as(&ada).json(json!({})).await;
+    check.assert_status(400).assert_json_path("description", SIGNED_OUT);
     Ok(())
 }
