@@ -1,4 +1,4 @@
-// Logos Simple Icons doesn't carry (their owners asked it to drop them, or never listed them), each a single path from
+// The integrations sprite's logos (public/integrations.svg, built by the sprite test) that Simple Icons doesn't carry (their owners asked it to drop them, or never listed them), each a single path from
 // a permissively licensed icon set: Playwright's from Devicon (MIT), OpenAI's from Bootstrap Icons (MIT), VS Code's from
 // Material Design Icons (Apache 2.0), and Blacksmith's and Depot's from their own sites (blacksmith.sh, depot.dev).
 export type Mark = { viewBox: string; path: string }
