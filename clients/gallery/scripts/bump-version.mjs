@@ -1,6 +1,6 @@
 // Moves every gallery package to a new version in one go (README "Releasing", step 1), lockfiles included:
 //
-//   node scripts/bump-version.mjs 0.10.2      (from clients/gallery; then add a changelog entry)
+//   pnpm bump-version 0.10.2      (from clients/gallery; then add a changelog entry)
 //
 // The old version is js/package.json's. Every tracked file under clients/gallery and frontend/content/docs/gallery
 // that names it is rewritten (the packages, the examples, their tests and the docs), except pnpm-lock.yaml (whose
@@ -18,7 +18,7 @@ const gallery = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(gallery, "../..");
 const next = process.argv[2];
 if (!/^\d+\.\d+\.\d+$/.test(next ?? "")) {
-  console.error("usage: node scripts/bump-version.mjs <major.minor.patch>");
+  console.error("usage: pnpm bump-version <major.minor.patch>");
   process.exit(2);
 }
 const old = JSON.parse(readFileSync(join(gallery, "js/package.json"), "utf8")).version;

@@ -28,7 +28,7 @@ integration's example site is also built and checked in a browser by `scripts/sc
 Every package ships the same version, because the server renderers' HTML must match the script that hydrates it.
 
 1. In one pull request:
-   - run `node scripts/bump-version.mjs <version>` from `clients/gallery`. It does the next two steps, lockfiles
+   - run `pnpm bump-version <version>` from `clients/gallery`. It does the next two steps, lockfiles
      included, runs `scripts/check-versions.mjs`, and lists the lines it changed for a read. By hand, that's:
    - bump the version in `js/package.json`, `astro/package.json`, `react/package.json`,
      `docusaurus/package.json`, `vitepress/package.json`, `ruby/lib/visualci/gallery/version.rb`,
