@@ -34,6 +34,9 @@ pub struct ReviewArgs {
     /// deletes it).
     #[arg(long)]
     pub fresh: bool,
+    /// Print the link without opening it in your browser.
+    #[arg(long)]
+    pub no_open: bool,
     #[command(flatten)]
     pub fetched: super::review_fetched::Start,
 }
@@ -211,6 +214,9 @@ pub fn run(args: &ReviewArgs) -> Result<i32> {
     }
     println!("{what}: {link}\nPress Ctrl-C to stop.");
     std::io::Write::flush(&mut std::io::stdout())?;
+    if !args.no_open {
+        crate::login::open_browser(&link);
+    }
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async move {
         let listener = tokio::net::TcpListener::from_std(listener)?;

@@ -6,7 +6,7 @@ skill: visualci-local-runs
 skill_description: Runs tests on a laptop against VisualCI's baselines: local environments, each test failing once with every snapshot it changed, and approving local changes so the branch's baseline matches. Use when the user runs visual or snapshot tests locally with VisualCI, sees VisualCI failures in a local run, or wants to approve local results. Not for CI setup.
 ---
 
-This page is for the hosted service, where VisualCI keeps the baselines. To compare with references your repository commits, with no account, see [Local VisualCI](/docs/local/).
+This page is for the hosted service, where VisualCI keeps the baselines. For checks with no account, against references your repository commits, see [Local VisualCI](/docs/local/).
 
 Snapshot files and expected images don't belong in git: VisualCI keeps the baselines. A test run on your laptop compares against them, as CI does.
 

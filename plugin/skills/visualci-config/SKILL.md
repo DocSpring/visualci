@@ -67,6 +67,7 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | `group_depth` | Large suites: how many leading path segments of a snapshot's name make its group, for runs checked by group (500 or more snapshots). By default, all but the last two. See [Large suites](https://visualci.com/docs/reference/credits.md#large-suites). |
 | `uploads` | What a bare `visualci upload` sends: a list of `path` (relative to the file), with optional `from` (`jest`, `vitest`, `insta`, `syrupy`, `rspec` or `auto`), `prefix` and `format`. |
 | `gallery` | Screenshots to publish at public URLs, in groups: `groups` is a list of `name`, an optional `title`, and `include` (snapshot globs); `environment` names the environment it shows (default `ci`; see [Publish from your laptop](https://visualci.com/docs/gallery/without-ci.md)). `entries` gives screens a `title` and a `description`, by snapshot name or glob, and `strict: true` fails a build that sends a published screenshot without a title ([Titles and descriptions](https://visualci.com/docs/gallery.md#titles-and-descriptions)). Nothing is public unless a group includes it and the project's gallery is on (a new project's starts off). See [Public gallery](https://visualci.com/docs/gallery.md). |
+| `local` | [Local VisualCI](https://visualci.com/docs/local.md)'s settings, which the hosted service ignores. See [Local VisualCI](#local-visualci). |
 | `derived` | Snapshots that are pictures of other snapshots, such as a landing page that shows your app's screens: a list of `snapshots` (a glob) and `from` (one glob or a list, the snapshots they show). See [Derived snapshots](#derived-snapshots). |
 
 Unknown fields are errors in `visualci config check` (and `check_config`) and inside a section, so a misspelt field doesn't pass unnoticed. A top-level field the server doesn't know yet (one from a newer VisualCI) is left out, and the build's warnings name it.
@@ -174,6 +175,25 @@ Anything else waits for a review like any change, and the build page says why:
 A snapshot sent without rectangles is an ordinary change. While its sources wait, it says "Settles when its sources are approved: 2 of 4 still waiting". Once settled, it says "Settled: made of 4 approved snapshots (screenshots/app/dashboard, …)". The build page, `get_build` and the pull request check show the same.
 
 A derived snapshot is never a source, of its own rule or another one. When several rules name a snapshot, it has all their sources. A tile counts as long as its source changed at all, so the rectangles are what a reviewer approves: check them when a derived snapshot is first added or its rectangles move. Its snapshot page outlines each rectangle with its source's name then (on any other change, with the Boxes highlight), and `get_snapshot` shows them in `meta`.
+
+## Local VisualCI
+
+`local` holds [Local VisualCI](https://visualci.com/docs/local.md)'s settings. `threshold`, `anti_aliasing`, `max_changed` and `ignore`'s image masks apply to it as to the hosted service.
+
+| Field | What it does |
+| --- | --- |
+| `local.results` | Where `visualci verify` writes what it found (the results as JSON, diffs and copies of the files), relative to this file. Default `.visualci`. |
+| `local.snapshots` | A list of mappings: where the tests write new files, and where each one's reference is. `visualci init` proposes them. |
+
+Each mapping is one of three kinds ([Mappings](https://visualci.com/docs/local.md#mappings)):
+
+| Field | What it does |
+| --- | --- |
+| `new` | Where the tests write new files: a pattern with `{path}`, or `{dir}`, `{name}` and `{ext}`, such as `screenshots/{path}` or `**/{name}.received.{ext}`. |
+| `reference` | Each new file's reference, from the same placeholders: `references/{path}` or `{dir}/{name}.verified.{ext}`. |
+| `complete` | `true` when the tests write every file on every run, so a reference with no new file was removed. Default `false`. |
+| `references` | Instead of `new` and `reference`: a glob of committed files the tests rewrite in place, such as `tests/**/*-snapshots/**/*.png`. |
+| `against` | With `references`: `git`, to compare the working tree with a commit (`visualci verify --against`, default `HEAD`). |
 
 ## Changes to the file are reviewed
 

@@ -31,6 +31,8 @@ To fetch another run, give its link with `--run`: a GitHub Actions run, or a Cir
 
 The run has to upload the results folder as an artifact whose name starts with `visualci-results`. A run with several suites names each one `visualci-results-<suite>`, as the [GitHub Action](https://visualci.com/docs/local/github-actions.md) does with its `name` input; `--suite` fetches one of them. Without it, fetch merges every `visualci-results*` artifact of the run, as the shards of one suite.
 
+Writing the upload step yourself? On GitHub Actions, `actions/upload-artifact` skips the hidden `.visualci` folder unless you set `include-hidden-files: true`. On CircleCI, `store_artifacts` needs a `destination` starting with `visualci-results`.
+
 ## Sign in to your CI
 
 Fetch downloads with a token from your environment or from your CI's own command-line tool:
@@ -41,7 +43,7 @@ Fetch downloads with a token from your environment or from your CI's own command
 | GitHub Enterprise Server | `GH_HOST` set to the server, with `GH_ENTERPRISE_TOKEN`, else `gh auth login --hostname <server>` |
 | CircleCI | `CIRCLE_TOKEN` or `CIRCLECI_TOKEN`, else the token `circleci setup` saved |
 
-Fetch sends `GITHUB_TOKEN` and `GH_TOKEN` only to github.com, never to a server another `--run` link names.
+Fetch sends these tokens only to github.com, or to the GitHub Enterprise server `GH_HOST` names, never to a server that only a `--run` link names.
 
 ## Review on your own machine
 
@@ -54,7 +56,7 @@ Review 2 of 2 snapshots: http://127.0.0.1:4417/#t=…
 Press Ctrl-C to stop.
 ```
 
-Review takes only the new files from the run. It doesn't take CI's comparison, its diff images or its verdicts. It compares each new file with the reference in your checkout again, on your machine, with your renderer, and the screens show only that comparison. So a run can't make a change look smaller than it is, or hide one.
+Review takes only the new files from the run and compares each one with your checkout's reference again, so a run can't hide a change or make it look smaller.
 
 Each file has to match the hash `visualci verify` recorded for it, be at most 64 MiB, and an image at most 16,384 pixels a side and 80 megapixels. A file that doesn't pass these checks isn't reviewed, and review says which one. Results written by an older CLI don't record what review needs: update visualci in CI.
 
@@ -67,8 +69,8 @@ Approving a change writes the new file over its reference and stages it in git. 
 ```console
 Approved 2 snapshots: their references are updated and staged. Commit them with your change.
 $ git status --short
-M  screenshots/home.png
-M  screenshots/invoice.pdf
+M  references/home.png
+M  references/invoice.pdf
 ```
 
 Commit them with your change, and the next CI run passes.

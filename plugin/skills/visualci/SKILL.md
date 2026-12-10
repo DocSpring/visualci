@@ -99,7 +99,7 @@ Load the one for the user's CI provider and test tools:
 - `visualci-jest`: Send Jest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build.
 - `visualci-laravel-rust`: Screenshot and snapshot tests for Laravel Rust apps with snapshot-testing-laravel, reviewed on VisualCI instead of committed as files.
 - `visualci-local`: Compare your tests' screenshots and PDFs with references your repository commits, on your machine and in CI, with no account and no hosted service.
-- `visualci-local-agents`: Give a coding agent Local VisualCI's tools over MCP - compare, look at the changed pages and approve, with no account.
+- `visualci-local-agents`: Give a coding agent Local VisualCI's tools over MCP - compare, look at the changed pages and approve.
 - `visualci-local-fetch`: Download what visualci verify found in CI, look at each change on your own machine, and approve it into your references without running the tests again.
 - `visualci-local-github-actions`: Compare screenshots and PDFs with the references your repository commits in GitHub Actions, and comment on each pull request with what changed, including pull requests from forks.
 - `visualci-local-review`: Look at what visualci verify found in your browser, on your own machine, and approve each change into your references with one click.

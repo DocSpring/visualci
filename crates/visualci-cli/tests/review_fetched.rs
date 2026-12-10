@@ -92,7 +92,7 @@ fn review(ci: &Ci, args: &[&str]) -> Server {
 /// What `visualci review` says when it refuses to start.
 fn refused(ci: &Ci, args: &[&str]) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_visualci"))
-        .args(["review", "--port", "0"])
+        .args(["review", "--port", "0", "--no-open"])
         .args(args)
         .current_dir(&ci.root)
         .env("PATH", &ci.path)

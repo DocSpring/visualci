@@ -3,7 +3,7 @@ title: The report
 description: A Local VisualCI run as one HTML file anyone can open from a CI artifact, read-only, with no server.
 ---
 
-`visualci report` writes the results folder's run as a page: the same build and snapshot screens as [`visualci review`](/docs/local/review/), read-only, with every image inside one HTML file. Open it by double-clicking. It needs no server, account or network, so it works from a downloaded CI artifact.
+`visualci report` writes the results folder's run as a page: the same build and snapshot screens as [`visualci review`](/docs/local/review/), read-only, with every image inside one HTML file. Open it by double-clicking, from a downloaded CI artifact too.
 
 ```sh
 visualci verify
@@ -17,7 +17,7 @@ $ visualci report
 
 ![visualci report's page for the same run, read-only: the changed, added and unchanged snapshots](/docs/local/report.png)
 
-It prints the path it wrote: `report.html` in the results folder, or `--out <file>`. `--format zip` writes the page and its images apart (`index.html` and `images/`), for a run with many large images. It exits 0 when it wrote the report and 2 when it couldn't.
+It prints the path it wrote: `report.html` in the results folder, or `--out <file>`. `--format zip` writes a zip holding the page and its images apart (`index.html` and `images/`), for a run with many large images: `report.zip` in the results folder, or `--out <file>`. It exits 0 when it wrote the report and 2 when it couldn't.
 
 `visualci verify --report html` writes the report as part of the check. A report that can't be written is a warning there, and never changes verify's exit status.
 

@@ -40,6 +40,11 @@ impl Drop for Server {
 /// `visualci review` in `root` with these arguments and environment variables too (which win over the defaults),
 /// once it has printed its link.
 pub fn serve_with(root: &Path, args: &[&str], envs: &[(&str, &str)]) -> Server {
+    serve_opening(root, &[&["--no-open"], args].concat(), envs)
+}
+
+/// `visualci review` as [`serve_with`] starts it, but opening the link as a person's run does.
+pub fn serve_opening(root: &Path, args: &[&str], envs: &[(&str, &str)]) -> Server {
     let mut child = Command::new(env!("CARGO_BIN_EXE_visualci"))
         .args(["review", "--port", "0"])
         .args(args)

@@ -80,7 +80,7 @@ fn two_folders_new_then_update_then_match_then_removed() {
 
     let o = verify(&r, &[], &[]);
     assert_eq!(o.status.code(), Some(1), "{}", out(&o));
-    assert!(out(&o).contains("2 snapshots, 2 new") && out(&o).contains("new      refs/nav/menu"), "{}", out(&o));
+    assert!(out(&o).contains("2 snapshots, 2 added") && out(&o).contains("added    refs/nav/menu"), "{}", out(&o));
     let m = manifest(&r);
     assert_eq!(m["snapshots"][0]["reference"], "refs/home.png");
     assert_eq!(m["snapshots"][0]["source"], "out/home.png");
@@ -161,7 +161,7 @@ fn in_place_against_git() {
     for line in [
         "removed  tests/home.spec.ts-snapshots/gone",
         "changed  tests/home.spec.ts-snapshots/hero (7 pixels",
-        "new      tests/home.spec.ts-snapshots/new",
+        "added    tests/home.spec.ts-snapshots/new",
     ] {
         assert!(text.contains(line), "{line}: {text}");
     }

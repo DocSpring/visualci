@@ -18,7 +18,7 @@ pub(crate) struct Cli {
 }
 
 /// The commands `visualci --help` lists, so it fits one 80x24 screen. `visualci help all` lists the others too.
-const EVERYDAY: &[&str] = &["verify", "review", "init", "report", "upload", "test", "check", "login"];
+const EVERYDAY: &[&str] = &["verify", "review", "fetch", "init", "report", "upload", "test", "check", "login"];
 
 impl Cli {
     /// Parses the command line, with every command but [`EVERYDAY`]'s left out of `--help`. `visualci help all` prints

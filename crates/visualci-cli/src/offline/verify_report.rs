@@ -12,7 +12,7 @@ use super::Layout;
 fn label(state: State) -> &'static str {
     match state {
         State::Changed => "changed",
-        State::Added => "new",
+        State::Added => "added",
         State::Removed => "removed",
         _ => "",
     }
@@ -33,7 +33,7 @@ fn detail(e: &Snapshot) -> String {
         (Kind::Pdf, State::Changed, _) => {
             let pages = |s: State| e.pages.iter().filter(move |p| p.state == s).map(|p| p.page.to_string());
             let mut parts = Vec::new();
-            for (s, word) in [(State::Changed, "changed"), (State::Added, "new"), (State::Removed, "removed")] {
+            for (s, word) in [(State::Changed, "changed"), (State::Added, "added"), (State::Removed, "removed")] {
                 let list: Vec<String> = pages(s).collect();
                 if !list.is_empty() {
                     let noun = if list.len() == 1 { "page" } else { "pages" };
@@ -70,7 +70,7 @@ pub fn summary(m: &Manifest, l: &Layout, update: bool) {
         return;
     }
     let mut parts = Vec::new();
-    for (n, word) in [(changed, "changed"), (added, "new"), (removed, "removed")] {
+    for (n, word) in [(changed, "changed"), (added, "added"), (removed, "removed")] {
         if n > 0 {
             parts.push(format!("{n} {word}"));
         }

@@ -10,7 +10,7 @@ mod fixture;
 use fixture::{repo, staged};
 #[path = "common/server.rs"]
 mod server;
-use server::{BUILD_PATH, Server, serve_with, sign_in, snapshots};
+use server::{BUILD_PATH, Server, serve_opening, serve_with, sign_in, snapshots};
 
 use std::path::Path;
 
@@ -51,6 +51,35 @@ fn refuses_anyone_without_the_link() {
     let path = "/api/ui/orgs/local/projects/my-app/builds/1/review";
     let foreign = s.client.post(s.url(path)).bearer_auth(&server.token).header("origin", "https://evil.example");
     assert_eq!(foreign.json(&serde_json::json!({})).send().unwrap().status().as_u16(), 403);
+}
+
+/// It opens its link in the browser (as `visualci login` does), and `--no-open` only prints it.
+#[test]
+fn opens_the_link_unless_told_not_to() {
+    let (dir, root) = repo();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let opened = dir.path().join("opened");
+    for opener in ["xdg-open", "open"] {
+        let script = bin.join(opener);
+        std::fs::write(&script, format!("#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{}'\n", opened.display())).unwrap();
+        let mut p = std::fs::metadata(&script).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut p, 0o755);
+        std::fs::set_permissions(&script, p).unwrap();
+    }
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let envs = [("PATH", path.as_str()), ("DISPLAY", ":99")];
+    let mut quiet = serve_with(&root, &[], &envs);
+    quiet.stop();
+    assert!(!opened.exists(), "--no-open opened {:?}", std::fs::read_to_string(&opened));
+    let mut server = serve_opening(&root, &[], &envs);
+    let link = format!("{}/#t={}", server.base, server.token);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !opened.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    server.stop();
+    assert_eq!(std::fs::read_to_string(&opened).unwrap().trim(), link);
 }
 
 #[test]

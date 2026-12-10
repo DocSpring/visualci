@@ -14,11 +14,11 @@ Review 2 of 2 snapshots: http://127.0.0.1:4417/#t=…
 Press Ctrl-C to stop.
 ```
 
-Open the link. Review serves the page from your machine only, at 127.0.0.1, and the link carries a token the page needs: another program on your machine can't approve without it. Review uses port 4417, or another when that one's taken.
+It opens the link in your browser (`--no-open` only prints it). Review serves the page from your machine only, at 127.0.0.1, and the link carries a token the page needs: another program on your machine can't approve without it. Review uses port 4417, or another when that one's taken.
 
 ## The screens
 
-The build page lists every snapshot, grouped as changed, new or removed. Its title is the branch and commit you're reviewing, or "Uncommitted changes on" your branch when the working tree has some. Below it, "against" says what the files were compared with: the references' folder, or a commit for a mapping that compares with git.
+The build page lists every snapshot, grouped as changed, added or removed. Its title is the branch and commit you're reviewing, or "Uncommitted changes on" your branch when the working tree has some. Below it, "against" says what the files were compared with: the references' folder, or a commit for a mapping that compares with git.
 
 ![visualci review's build page for a CI run fetched with visualci fetch: 1 changed, 1 added, 1 unchanged, with Approve all and Reject](/docs/local/review-build.png)
 
@@ -64,7 +64,7 @@ Press Ctrl-C. Review says what it staged, and lists what you rejected:
 Approved 1 snapshot: its reference is updated and staged. Commit it with your change.
 
 Rejected 1 to fix:
-  screenshots/invoice
+  references/invoice
 ```
 
 Then commit the staged references with your change. Review exits with:

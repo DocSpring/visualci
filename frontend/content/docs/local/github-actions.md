@@ -6,7 +6,7 @@ skill: visualci-local-github-actions
 skill_description: Sets up Local VisualCI in GitHub Actions with VisualCI's action in local mode (mode local) - visualci verify in the runner, the visualci-results artifact and its HTML report, the pull request comment and its images on the visualci-images branch, and a workflow_run workflow for pull requests from forks. Use when the user keeps references in git and wants visual checks or pull request comments in GitHub Actions without a VisualCI account. Not for the hosted service's builds (see visualci-github-actions).
 ---
 
-VisualCI's action with `mode: local` runs [`visualci verify`](/docs/local/#visualci-verify) in the runner after your tests. It needs no VisualCI account or token. It:
+VisualCI's action with `mode: local` runs [`visualci verify`](/docs/local/#visualci-verify) in the runner after your tests. It needs no VisualCI token. It:
 
 - uploads the results folder and its [HTML report](/docs/local/report/) as the `visualci-results-<name>` artifact;
 - comments on the pull request with what changed, as VisualCI's hosted comment does, with its images;
@@ -28,11 +28,15 @@ jobs:
       pull-requests: write # the comment
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # the tests run with a token that can push
       - run: npm ci && npx playwright install --with-deps chromium && npx playwright test
       - uses: DocSpring/visualci-action@v1
         with:
           mode: local
 ```
+
+Tests that compare with Playwright's `toHaveScreenshot` fail on any difference, so the job would stop before VisualCI's step. Run them with `npx playwright test --update-snapshots=changed`: Playwright rewrites the references, and VisualCI decides what changed (the [in-place mapping](/docs/local/#mappings)).
 
 Pin the runner that takes the screenshots to an Ubuntu release (`ubuntu-24.04`), not `ubuntu-latest`: the fonts a browser draws with come with the OS, so a new release changes every screenshot.
 
@@ -47,6 +51,8 @@ The images go on a `visualci-images` branch, one folder per pull request, and th
 To comment as yourself or a bot account, pass a fine-grained token with Contents and Pull requests write access as `github-token`. The action edits only comments its own user wrote.
 
 ## Pull requests from forks
+
+A fork's comment shows what the fork's run reported, so it's not a sign the change is safe or passed: anyone who opens a pull request controls that run. Your review, and checks that run in your repository, decide what merges.
 
 GitHub gives a fork's pull request a read-only token, so its run can upload the results but not comment. The action notes that and uploads them. A second workflow, which runs in your repository with write access after the first, fetches the results and comments:
 
@@ -79,8 +85,6 @@ Keep it a job of its own, with only the permissions above, and check out only yo
 
 The action doesn't run the fork's code either: [`visualci fetch`](/docs/local/fetch/) downloads the artifact and checks every path in it against your repository's visualci.yml before anything is written, and the comment is built from those results, with every image decoded and drawn again. A run that stopped before VisualCI's step (its tests crashed) uploaded nothing, so the workflow notes that and passes.
 
-A fork's comment shows what the fork's run reported, so it's not a sign the change is safe or passed: anyone who opens a pull request controls that run. Your review, and checks that run in your repository, decide what merges.
-
 ## Inputs
 
 | Input | What it does |
@@ -88,7 +92,7 @@ A fork's comment shows what the fork's run reported, so it's not a sign the chan
 | `mode` | `local` compares in the runner. Default `hosted`, which sends the snapshots to VisualCI. |
 | `name` | The suite's name, when a repository has more than one: each gets its own artifact and comment. Default `default`. |
 | `working-directory` | The folder with visualci.yml. Default `.`. |
-| `results` | visualci.yml's `local.results`, relative to `working-directory`. Default `.visualci`. |
+| `results` | visualci.yml's `local.results`, relative to `working-directory`. Default `.visualci`: when visualci.yml sets `local.results`, set this to the same folder. |
 | `against` | The commit mappings with `against: git` compare with. Default `HEAD`. |
 | `comment` | Comment on the pull request. Default `true`. |
 | `fail` | Fail the step when a snapshot changed, was added or was removed. Default `true`. |
@@ -104,3 +108,5 @@ visualci review
 ```
 
 [`visualci fetch`](/docs/local/fetch/) downloads the run's results, and [`visualci review`](/docs/local/review/) shows CI's new files beside your references: approving writes them over the references and stages them. Or run the tests locally and use `visualci verify --update`.
+
+For a fork's pull request, check out its branch first (`gh pr checkout <number>`), then fetch, review and commit as above. Push the commit to the fork's branch when its author allowed edits by maintainers, or ask the author to run the tests and `visualci verify --update` themselves.
