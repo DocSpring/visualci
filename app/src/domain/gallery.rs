@@ -337,7 +337,24 @@ fn segment(s: &str) -> String {
         .collect()
 }
 
-/// The public URL of one published screenshot.
+/// How many hex digits of a file's SHA-256 name its version in a gallery URL (`?v=`): enough that two versions of a
+/// screenshot never share one, and nothing about the image beyond that it changed.
+pub const VERSION_DIGITS: usize = 12;
+
+/// The version a gallery URL names for the file with this SHA-256.
+#[must_use]
+pub fn version_of(sha256: &str) -> &str {
+    &sha256[..sha256.len().min(VERSION_DIGITS)]
+}
+
+/// `url` with the version of the file it serves (`?v=<the first 12 hex digits of its SHA-256>`), as the manifest gives
+/// it: a new picture gets a new URL, so a cached copy never stands in for it, and the URL can be cached for good.
+#[must_use]
+pub fn versioned(url: &str, sha256: &str) -> String {
+    format!("{url}?v={}", version_of(sha256))
+}
+
+/// The public URL of one published screenshot, without its version: the URL that always serves the latest one.
 #[must_use]
 pub fn item_url(app_url: &str, org: &str, project: &str, path: &str) -> String {
     let mut url = format!("{}/g/{}/{}", app_url.trim_end_matches('/'), segment(org), segment(project));
@@ -444,7 +461,8 @@ impl Published {
                     .filter(|i| &i.group == name)
                     .map(|i| {
                         let mut item = serde_json::json!({
-                            "name": i.name, "platform": i.platform, "url": item_url(app_url, org, project, &i.path),
+                            "name": i.name, "platform": i.platform,
+                            "url": versioned(&item_url(app_url, org, project, &i.path), &i.sha256),
                             "width": i.width, "height": i.height, "bytes": i.bytes, "sha256": i.sha256,
                             "since": i.since,
                         });
@@ -456,7 +474,7 @@ impl Published {
                         }
                         if let Some(t) = thumbs.get(&i.sha256).and_then(Option::as_ref).filter(|_| i.wants_thumb()) {
                             item["thumb"] = serde_json::json!({
-                                "url": item_url(app_url, org, project, &i.thumb_path()),
+                                "url": versioned(&item_url(app_url, org, project, &i.thumb_path()), &t.sha256),
                                 "width": t.width, "height": t.height, "bytes": t.bytes,
                             });
                         }
@@ -538,9 +556,12 @@ pub async fn project_by_slugs(org: &str, project: &str) -> laravel::Result<Optio
     Ok(found.map(|p| (organization, p)))
 }
 
-/// The URLs a build's change can make stale: its changed, added or removed published screenshots' (an unchanged one's
-/// cached copy is still right, and purging it would only cost a credit), and the manifest. Empty when the build isn't
-/// a CI build on the default branch or the project publishes nothing.
+/// The URLs a build's change can make stale: every URL the gallery publishes (each screenshot's, its thumbnail's and
+/// the manifests), when the build is a CI build on the default branch; nothing otherwise. Not only the screenshots the
+/// build changed: what a gallery publishes comes from each suite's newest default-branch build, and a picture approved
+/// elsewhere reaches it as unchanged, so docspring/fleetlayer build #3051's approval (10 Dec 2026) purged only its
+/// manifests and Cloudflare kept the old picture. Nobody need rely on it: the manifest's URLs name each picture's
+/// version, and the URL without one is cached for a minute.
 ///
 /// # Errors
 /// On a database error.
@@ -549,26 +570,7 @@ pub async fn stale_urls(app_url: &str, build: &Build) -> laravel::Result<Vec<Str
     if build.mode != "ci" || build.branch != project.default_branch {
         return Ok(vec![]);
     }
-    let published = published(&project).await?;
-    if published.items.is_empty() {
-        return Ok(vec![]);
-    }
-    let org = Organization::find_or_fail(project.organization_id).await?;
-    let names: HashSet<String> = super::snapshots::of_build(build.id)
-        .await?
-        .into_iter()
-        .filter(|s| s.state != "unchanged")
-        .map(|s| s.name)
-        .collect();
-    let mut urls = manifest_urls(app_url, &org.slug, &project.slug);
-    urls.extend(
-        published
-            .items
-            .iter()
-            .filter(|i| names.contains(&i.name))
-            .flat_map(|i| item_urls(app_url, &org.slug, &project.slug, i)),
-    );
-    Ok(urls)
+    all_urls(app_url, &project).await
 }
 
 /// Purge every gallery URL a project publishes now or published at its last purge, in the background: call it before
