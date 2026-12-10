@@ -72,6 +72,11 @@ fn live_check_state(build: &Build, project: &Project, superseded_by: Option<i32>
         ("completed", Some("unchanged"), _) => {
             done("success", format!("{} unchanged", count(stats.total, "snapshot", "snapshots")))
         }
+        // The suite's first build, with nothing to compare against: what it sent is the baseline
+        ("completed", _, "auto_approved") if build.base_build_id.is_none() && stats.changes() == stats.added => done(
+            "success",
+            format!("First build: {}, nothing to compare", count(stats.added, "new snapshot", "new snapshots")),
+        ),
         ("completed", _, "approved" | "auto_approved") => done("success", format!("{changes} approved")),
         ("completed", _, "rejected") => done("failure", format!("{changes} rejected")),
         // A later build's review covered this one's changes

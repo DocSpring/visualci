@@ -333,12 +333,16 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   passes, and the default branch's approvals count only through the build's history (a PR into release-1 never
   passes on main's newer approval). (sc-9247: a PR into `replay/c1e1e11-base` compared with the default branch's
   daisyUI 5.8.3.)
-- **Nothing becomes a baseline unreviewed.** A CI build with nothing to compare against is approved on its own only
-  on the project's default branch (`projects.default_branch`): that first build is the baseline. A pull request
-  branch's first build with no base waits for review like any change, and its approval reaches the default branch at
-  the merge. A build with no changes is approved on any branch (it records nothing). (An unreviewed pull request's
-  first build once became the baseline for unrelated branches, through first-build approval on any branch and a
-  fallback that took any branch's approvals.)
+- **Nothing becomes a baseline unreviewed.** A CI build with nothing at all to compare against (no anchor and no
+  approval on its branch, its base branch or the default branch) is approved on its own when it's the suite's first:
+  on the default branch, or a pull request's first build on its branch. It has no change to review, and its check
+  passes as "First build: N new snapshots, nothing to compare". A pull request's approvals reach the base branch at
+  the merge, so the base branch's first build compares with them (antvis/l7's first pull request, into a branch with
+  no builds, waited on a review of 18 new snapshots, 11 Dec 2026). A later build on the branch with nothing to compare
+  (a rerun beside a build waiting for review), a push to another branch, and a fork pull request's build wait for
+  review. A build with no changes is approved on any branch (it records nothing). A build never takes an unrelated
+  branch's approvals. (An unreviewed pull request's first build once became the baseline for unrelated branches,
+  through a fallback that took any branch's approvals.)
 - **Trust**: a local approval counts on its own branch only (never through ancestry), so CI on that branch matches a
   laptop's approved PDFs and text, with "approved locally by … on …" on the snapshot. From a working tree with
   uncommitted changes, an approval sets only that environment's screenshots. A local build can't use the `ci`

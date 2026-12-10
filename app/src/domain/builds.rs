@@ -306,7 +306,7 @@ fn repository_warning(project: &Project, build: &Build) -> Option<String> {
 }
 
 /// Where a build stands, in one word, as the web app's badge and the check read it: `receiving`, `processing`,
-/// `failed`, `timed_out`, `unchanged`, `baseline` (a suite's first build on the default branch), `approved` (its
+/// `failed`, `timed_out`, `unchanged`, `baseline` (a suite's first build, with nothing to compare against), `approved` (its
 /// changes, once reviewed or approved for it), `rejected`, `superseded`, `closed` or `needs_review`. `conclusion` keeps
 /// what the comparison found ("changes" stays "changes" once approved).
 #[must_use]
