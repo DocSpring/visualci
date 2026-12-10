@@ -27,6 +27,14 @@
 //! build with a failed snapshot carries nothing. A rejection doesn't carry: the snapshot waits for review as usual.
 //! Other branches' approvals stay a hint (`baselines::approved_elsewhere`).
 //!
+//! One more source: a pull request merged into the build's base branch at a commit in the build's history
+//! (`merged_into_base`, sc-12218). Its approved version of a snapshot became the base branch's when it merged, so an
+//! added or changed snapshot whose content is identical to it carries that approval whatever the build is compared
+//! with: a merge queue entry, or a main build, whose anchor is a build from before the merge shows the pull request's
+//! change again over an older base, and the reviewer saw this very content (builds #4936 and #4937 over #4921's approved
+//! report shot, 10 Dec 2026). It carries only while nothing later on the base branch approved other content for the
+//! snapshot, and nobody rejected this content since.
+//!
 //! A carried approval is a baseline row with approval `carried`, the original approver and the original review's id,
 //! and the snapshot reads as approved. When every change in the build carried, the build concludes approved.
 //!
@@ -124,11 +132,12 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
     )
     .select()
     .await?;
-    let mut found = Vec::new();
-    for r in rows {
-        let key = (r.try_get::<String>("name")?, r.try_get::<String>("platform")?);
-        let approval = (r.try_get::<Option<i64>>("approved_by")?, r.try_get::<Option<i64>>("review_id")?);
-        found.push((key, approval, r.try_get::<i64>("snapshot_id")?));
+    let mut found = found_in(&rows)?;
+    let project = crate::models::Project::find_or_fail(build.project_id).await?;
+    for (key, approval, snapshot_id) in merged_into_base(build, &project, &rejecting).await? {
+        if !found.iter().any(|(_, _, id)| *id == snapshot_id) {
+            found.push((key, approval, snapshot_id));
+        }
     }
     // An open comment thread blocks approving its snapshot (`reviews::review`): it needs an answer first.
     let keys: Vec<(String, String)> = found.iter().map(|(k, _, _)| k.clone()).collect();
@@ -147,7 +156,6 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
         }
     }
     let mut carried = config;
-    let project = crate::models::Project::find_or_fail(build.project_id).await?;
     for ((approved_by, review_id), ids) in by_approval {
         // An approver who may no longer approve here (on the "can't approve" list, no longer an approver, read-only,
         // gone; a token once the project stopped tokens approving) carries nothing: the change waits for review.
@@ -163,6 +171,77 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
         carried += snapshots.len();
     }
     Ok(carried)
+}
+
+type Found = ((String, String), (Option<i64>, Option<i64>), i64);
+
+/// The build's added and changed snapshots whose content is identical to what a pull request merged into its base
+/// branch approved, by that merge's approval (`baselines::record_merge`'s `merged` rows at its merge commit, which must
+/// be in the build's history). Only an approval made over the base branch's own version before the merge (its newest
+/// earlier row in the history, if it had one): one made over a version the base branch had moved past brings content
+/// nobody compared with it (`stale_merges`). Not when the base branch, or the build's own branches (`rejecting`),
+/// approved other content for the snapshot since (a later row; another merge's only when it's in the history too: a
+/// branch's approved revert stands), nor when this content was rejected there after the merge's approval.
+async fn merged_into_base(
+    build: &Build,
+    project: &crate::models::Project,
+    rejecting: &[String],
+) -> laravel::Result<Vec<Found>> {
+    let id = build.id;
+    let base = super::baselines::base_branch(build, project).to_string();
+    let history = super::baselines::ancestry(build);
+    let mut rejecting = rejecting.to_vec();
+    rejecting.push(base.clone());
+    let rows = db::query!(
+        "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, s.name, s.platform, bl.approved_by, bl.review_id \
+         FROM snapshots s \
+         JOIN builds b ON b.id = s.build_id \
+         JOIN baselines bl ON bl.project_id = b.project_id AND bl.build_name = b.name AND bl.branch = {base} \
+           AND bl.approval = 'merged' AND bl.mode = 'ci' AND bl.commit_sha IN ({...history}) \
+           AND bl.name = s.name AND bl.platform = s.platform AND bl.environment = s.environment \
+         JOIN snapshots ms ON ms.id = bl.snapshot_id AND ms.source_fingerprint = s.source_fingerprint \
+         LEFT JOIN snapshots mb ON mb.id = ms.base_snapshot_id \
+         LEFT JOIN LATERAL (SELECT ps.source_fingerprint FROM baselines prev \
+             LEFT JOIN snapshots ps ON ps.id = prev.snapshot_id \
+           WHERE prev.project_id = bl.project_id AND prev.build_name = bl.build_name AND prev.branch = {base} \
+             AND prev.name = bl.name AND prev.platform = bl.platform AND prev.environment = bl.environment \
+             AND prev.mode = 'ci' AND prev.id < bl.id AND prev.commit_sha IN ({...history}) \
+           ORDER BY prev.id DESC LIMIT 1) before ON true \
+         WHERE s.build_id = {id} AND s.platform <> 'visualci' AND s.review IS NULL AND NOT s.sourced \
+           AND s.state IN ('added', 'changed') AND s.source_fingerprint <> '' \
+           AND (before IS NULL OR before.source_fingerprint IS NOT DISTINCT FROM mb.source_fingerprint) \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM baselines later LEFT JOIN snapshots ls ON ls.id = later.snapshot_id \
+             WHERE later.project_id = bl.project_id AND later.build_name = bl.build_name \
+               AND later.branch IN ({...rejecting}) \
+               AND later.name = bl.name AND later.platform = bl.platform AND later.environment = bl.environment \
+               AND later.mode = 'ci' AND later.id > bl.id AND later.build_id <> b.id \
+               AND (later.approval <> 'merged' OR later.commit_sha IN ({...history})) \
+               AND (ls.id IS NULL OR ls.source_fingerprint IS DISTINCT FROM s.source_fingerprint)) \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
+               JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
+                 AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch IN ({...rejecting}) \
+               AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
+               AND s3.name = s.name AND s3.platform = s.platform AND s3.source_fingerprint = s.source_fingerprint \
+               AND s3.review = 'rejected' AND r3.created_at > bl.created_at) \
+         ORDER BY s.id, bl.id DESC"
+    )
+    .select()
+    .await?;
+    found_in(&rows)
+}
+
+/// The snapshots a carry query found, with the approval each carries.
+fn found_in(rows: &[laravel::db::AnyRow]) -> laravel::Result<Vec<Found>> {
+    rows.iter()
+        .map(|r| {
+            let key = (r.try_get::<String>("name")?, r.try_get::<String>("platform")?);
+            let approval = (r.try_get::<Option<i64>>("approved_by")?, r.try_get::<Option<i64>>("review_id")?);
+            Ok((key, approval, r.try_get::<i64>("snapshot_id")?))
+        })
+        .collect()
 }
 
 /// The pull requests merged into the build's branch since its anchor (`anchor`, the build it's compared with: not yet
