@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::offline::{render, report, review, verify};
+use crate::offline::{init, render, report, review, verify};
 use crate::{fetch, stability};
 
 #[derive(Parser)]
@@ -184,6 +184,9 @@ pub(crate) enum Command {
     /// Download what `visualci verify` wrote in a CI run (its `visualci-results*` artifacts, from GitHub Actions or
     /// CircleCI) into visualci/results, to look at and approve here. Default: the newest run for this commit.
     Fetch(fetch::FetchArgs),
+    /// Find where your tests write screenshots and PDFs and their references, and write visualci.yml's
+    /// `local.snapshots` for `visualci verify`. Changes nothing else.
+    Init(init::InitArgs),
     /// Compare the screenshots and PDFs your tests wrote with the references your repository keeps, where
     /// visualci.yml's `local.snapshots` says, with no hosted service. Exits 0 when everything matches, 1 when
     /// something changed, is new or was removed, 2 on an error. `--update` makes the new files the references and

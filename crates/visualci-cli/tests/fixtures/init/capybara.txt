@@ -1,0 +1,25 @@
+# Rails with capybara-screenshot-diff: doc/screenshots, rewritten in place by each run
+--- Gemfile
+source 'https://rubygems.org'
+gem 'rails', '~> 8.0'
+group :test do
+  gem 'capybara-screenshot-diff'
+end
+--- .gitignore
+/tmp
+*.base.png
+*.diff.png
+--- test/system/home_test.rb
+class HomeTest < ApplicationSystemTestCase
+  test 'home' do visit root_path; screenshot 'index' end
+end
+--- doc/screenshots/chrome/macos/home_test/index.png
+--- doc/screenshots/chrome/macos/home_test/index.base.png
+--- app/assets/images/logo.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # capybara-screenshot-diff
+    - references: "doc/screenshots/**/*.png"
+      against: git

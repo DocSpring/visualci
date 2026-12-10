@@ -1,0 +1,18 @@
+# jest-image-snapshot under Jest: __image_snapshots__ beside each test
+--- package.json
+{"devDependencies": {"jest": "^30.0.0", "jest-image-snapshot": "^6.5.0", "puppeteer": "^24.0.0"}}
+--- .gitignore
+node_modules/
+__diff_output__/
+--- src/components/button.test.js
+it('renders', async () => { expect(await page.screenshot()).toMatchImageSnapshot() })
+--- src/components/__image_snapshots__/button-test-js-renders-1-snap.png
+--- src/pages/__image_snapshots__/home-test-js-home-page-1-snap.png
+--- src/pages/__image_snapshots__/__diff_output__/home-test-js-home-page-1-diff.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # jest-image-snapshot: npx jest -u
+    - references: "src/**/*-snap.png"
+      against: git

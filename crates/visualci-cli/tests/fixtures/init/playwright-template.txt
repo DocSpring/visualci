@@ -1,0 +1,26 @@
+# Playwright in a monorepo's app, with snapshotPathTemplate putting references in one folder
+--- package.json
+{"private": true, "workspaces": ["apps/*"]}
+--- apps/web/package.json
+{"devDependencies": {"@playwright/test": "^1.57.0"}}
+--- apps/web/playwright.config.ts
+import { defineConfig } from '@playwright/test'
+
+export default defineConfig({
+  testDir: './e2e',
+  snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}{ext}',
+})
+--- .gitignore
+node_modules/
+test-results/
+--- apps/web/e2e/login.spec.ts
+test('login', async ({ page }) => { await expect(page).toHaveScreenshot('login.png') })
+--- apps/web/e2e/__screenshots__/login.spec.ts/login.png
+--- apps/web/test-results/login/login-actual.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # Playwright: npx playwright test --update-snapshots=changed
+    - references: "apps/web/e2e/__screenshots__/**/*.png"
+      against: git

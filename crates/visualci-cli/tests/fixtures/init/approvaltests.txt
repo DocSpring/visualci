@@ -1,0 +1,16 @@
+# ApprovalTests (Java): <name>.received.<ext> beside <name>.approved.<ext>
+--- pom.xml
+<project><dependencies><dependency><artifactId>approvaltests</artifactId></dependency></dependencies></project>
+--- .gitignore
+target/
+*.received.*
+--- src/test/java/com/example/ChartTest.java
+class ChartTest { @Test void draws() { Approvals.verify(chart.toImage()); } }
+--- src/test/java/com/example/ChartTest.draws.approved.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # ApprovalTests
+    - new: "src/test/java/com/example/**/{name}.received.{ext}"
+      reference: "{dir}/{name}.approved.{ext}"

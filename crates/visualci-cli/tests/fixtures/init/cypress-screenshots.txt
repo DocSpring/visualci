@@ -1,0 +1,20 @@
+# Cypress's own cy.screenshot, with no references anywhere yet
+--- package.json
+{"devDependencies": {"cypress": "^14.0.0"}}
+--- cypress.config.js
+module.exports = { screenshotOnRunFailure: false, e2e: {} }
+--- .gitignore
+node_modules/
+cypress/screenshots/
+--- cypress/e2e/signup.cy.js
+it('signup', () => { cy.visit('/signup'); cy.screenshot('signup_form', { capture: 'fullPage' }) })
+--- cypress/screenshots/signup.cy.js/signup_form.png
+--- cypress/screenshots/signup.cy.js/signup_done.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # cypress/screenshots/
+    - new: "cypress/screenshots/{path}"
+      reference: "visualci/references/{path}"
+      complete: true

@@ -1,0 +1,20 @@
+# Laravel with Spatie's phpunit-snapshot-assertions: image snapshots in __snapshots__/files
+--- composer.json
+{"require": {"laravel/framework": "^12.0"}, "require-dev": {"spatie/phpunit-snapshot-assertions": "^5.1"}}
+--- .gitignore
+/vendor
+--- tests/Feature/InvoiceTest.php
+<?php
+class InvoiceTest extends TestCase { use MatchesSnapshots; }
+--- tests/Feature/__snapshots__/InvoiceTest__test_it_renders_the_invoice__1.html
+<p>Invoice</p>
+--- tests/Feature/__snapshots__/files/InvoiceTest__test_it_draws_the_chart__1.png
+--- tests/Feature/Reports/__snapshots__/files/ReportTest__test_it_draws_the_cover__1.png
+--- public/favicon.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # Spatie snapshot assertions: vendor/bin/phpunit -d --update-snapshots
+    - references: "tests/Feature/**/__snapshots__/**/*.png"
+      against: git
