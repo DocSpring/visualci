@@ -144,7 +144,7 @@ fn review_variants_and_approval() {
     drop(s);
     let (code, said) = server.stop();
     assert_eq!(code, Some(0), "{said}");
-    assert!(said.contains("Approved 2 snapshots: the new references are staged."), "{said}");
+    assert!(said.contains("Approved 2 snapshots: their references are updated and staged."), "{said}");
 }
 
 #[test]

@@ -347,5 +347,6 @@ fn another_engine_refuses_a_forks_documents() {
     let head = git(&ci.root, &["rev-parse", "HEAD"]);
     fetched(&ci.root, &json!({ "run": "r", "commit": head.trim(), "fork": true }));
     let said = refused(&ci, &[]);
-    assert!(said.contains("draws them without size limits") && said.contains("--trust-fork"), "{said}");
+    assert!(said.contains("its 1 new document wasn't drawn here: anyone may have made it,"), "{said}");
+    assert!(said.contains("PDF engine draws without size limits") && said.contains("--trust-fork"), "{said}");
 }

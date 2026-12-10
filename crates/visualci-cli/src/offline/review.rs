@@ -205,11 +205,7 @@ pub fn run(args: &ReviewArgs) -> Result<i32> {
     let link = format!("http://127.0.0.1:{port}/#t={}", guard.token);
     let shared = Arc::new(Mutex::new(session));
     let app = router(shared.clone(), guard);
-    let what = if waiting == 0 {
-        format!("All {total} snapshots match their references. Look through them")
-    } else {
-        format!("Review {waiting} of {total} snapshots")
-    };
+    let what = opening(waiting, total);
     if !ui::embedded() {
         eprintln!("visualci: this build has no review screens (run `pnpm build:local` in frontend/, then build again)");
     }
@@ -234,11 +230,7 @@ fn finish(s: &Session) -> i32 {
     };
     let (approved, rejected) = (with("approved"), with("rejected"));
     if !approved.is_empty() {
-        let snapshots = if approved.len() == 1 { "snapshot" } else { "snapshots" };
-        println!(
-            "\nApproved {} {snapshots}: the new references are staged. Commit them with your change.",
-            approved.len()
-        );
+        println!("\n{}", approved_line(approved.len()));
     }
     if rejected.is_empty() {
         return 0;
@@ -249,3 +241,26 @@ fn finish(s: &Session) -> i32 {
     }
     1
 }
+
+/// The line before the link: how many snapshots wait for review, in words that agree with the count.
+fn opening(waiting: usize, total: usize) -> String {
+    match (waiting, total) {
+        (0, 1) => "The snapshot matches its reference. Look through it".into(),
+        (0, _) => format!("All {total} snapshots match their references. Look through them"),
+        (_, 1) => "Review 1 snapshot".into(),
+        _ => format!("Review {waiting} of {total} snapshots"),
+    }
+}
+
+/// What approving did, when the review ends. An approval writes a new reference or deletes a removed one.
+fn approved_line(n: usize) -> String {
+    if n == 1 {
+        "Approved 1 snapshot: its reference is updated and staged. Commit it with your change.".into()
+    } else {
+        format!("Approved {n} snapshots: their references are updated and staged. Commit them with your change.")
+    }
+}
+
+#[cfg(test)]
+#[path = "review_text_tests.rs"]
+mod text_tests;

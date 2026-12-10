@@ -38,8 +38,8 @@ export function StagedNotice({ build }: { build: BuildDetail }) {
   return (
     <div className="notice staged-notice" role="status">
       <p>
-        Staged {plural(staged.length, "file")} in <span className="mono">{build.local?.references}</span>. Commit
-        them with your change.
+        Staged {plural(staged.length, "file")} in <span className="mono">{build.local?.references}</span>. Commit{" "}
+        {staged.length === 1 ? "it" : "them"} with your change.
         <Help label="Which files?">
           {staged.map((file) => (
             <span key={file} className="mono">

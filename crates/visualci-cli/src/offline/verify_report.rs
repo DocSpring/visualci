@@ -64,7 +64,8 @@ pub fn summary(m: &Manifest, l: &Layout, update: bool) {
         if total == 0 {
             println!("visualci verify: no new screenshots or PDFs, so nothing changed.");
         } else {
-            println!("visualci verify: {total} {noun} match their references{also}.");
+            let matches = if total == 1 { "matches its reference" } else { "match their references" };
+            println!("visualci verify: {total} {noun} {matches}{also}.");
         }
         return;
     }
@@ -315,7 +316,7 @@ pub fn update(m: &Manifest, l: &Layout) -> Result<()> {
         eprintln!("visualci: {path} changed again while it was updated: the staged copy is the one compared.");
     }
     if staging.ok {
-        println!("Updated and staged {n} {noun}: commit them.");
+        println!("Updated and staged {n} {noun}: commit {}.", if n == 1 { "it" } else { "them" });
     } else {
         println!("Updated {n} {noun} (not staged: this isn't a git repository).");
     }

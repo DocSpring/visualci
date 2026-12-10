@@ -26,3 +26,22 @@ fn help_fits_one_screen_and_help_all_lists_every_command() {
     // A command left out of --help still runs and has its own help.
     assert!(help(&["diff", "--help"]).contains("Compare two images on this machine."));
 }
+
+#[test]
+fn fetch_names_the_results_folder_it_writes() {
+    let fetch = help(&["fetch", "--help"]);
+    assert!(fetch.contains("into the results folder (`.visualci`, or visualci.yml's `local.results`)"), "{fetch}");
+    assert!(!fetch.contains("visualci/results"), "{fetch}");
+}
+
+#[test]
+fn report_shares_reviews_fetched_run_flags_in_words_that_fit_it() {
+    for command in ["review", "report"] {
+        let text = help(&[command, "--help"]);
+        assert!(
+            text.contains("Use a fetched CI run in a checkout that isn't at the run's commit"),
+            "{command}: {text}"
+        );
+        assert!(!text.contains("approved over"), "{command}: {text}");
+    }
+}

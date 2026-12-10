@@ -214,7 +214,8 @@ pub(crate) enum Command {
     /// Download a CI run's `visualci verify` results to review here.
     ///
     /// Download what `visualci verify` wrote in a CI run (its `visualci-results*` artifacts, from GitHub Actions or
-    /// CircleCI) into visualci/results, to look at and approve here. Default: the newest run for this commit.
+    /// CircleCI) into the results folder (`.visualci`, or visualci.yml's `local.results`), to look at and approve here.
+    /// Default: the newest run for this commit.
     Fetch(fetch::FetchArgs),
     /// Find your tests' screenshots and PDFs, and write visualci.yml.
     ///
@@ -228,7 +229,11 @@ pub(crate) enum Command {
     /// something changed, is new or was removed, 2 on an error. `--update` makes the new files the references and
     /// stages them in git.
     Verify(verify::VerifyArgs),
-    /// Compare as `verify` does, then review the results in your browser: approving stages the new references.
+    /// Look at verify's changes in your browser, and approve them.
+    ///
+    /// Compare as `verify` does, then open the results in your browser on 127.0.0.1: approving writes each new file
+    /// over its reference and stages it in git. Exits 0 when nothing was rejected, 1 when something was, 2 on an
+    /// error.
     Review(review::ReviewArgs),
     /// Write the pull request comment for `visualci verify`'s results, as VisualCI posts it, with its images: for
     /// Local VisualCI's GitHub Action, which posts it.
