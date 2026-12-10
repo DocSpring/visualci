@@ -14,7 +14,7 @@ pub(super) struct PageImages {
     pub moved: bool,
     /// The whole image changed: `boxed` is the before and after side by side ([`super::comment_whole`]).
     pub whole: bool,
-    /// The rows of a page too tall to show whole that its boxed image shows ([`super::comment_images::Images::rows`]).
+    /// The rows of a page too tall to show whole that its boxed image shows ([`visualci_report::images::Images::rows`]).
     pub rows: Option<[u32; 3]>,
 }
 
@@ -84,7 +84,7 @@ struct Kept {
     version: u32,
 }
 
-/// Raised when [`super::comment_images::render`] makes images that an earlier version's don't match, so they're made
+/// Raised when [`visualci_report::images::render`] makes images that an earlier version's don't match, so they're made
 /// again: 1 when a page too big to decode whole got its window and the rows a window shows were kept (sc-10986), 2 when
 /// a change to the whole image showed its before and after side by side (sc-11293), 3 when a page whose size changed
 /// drew its regions by the size-change rule ([`crate::domain::diffs::shown`]; only those are made again from 2's).
@@ -104,7 +104,7 @@ async fn links(store: &BlobStore, shas: &[String], shown: Shown) -> laravel::Res
 /// close-ups when there are any), how they show it (content that moved, the rows a tall page's image shows, or the
 /// whole image changed, [`super::comment_whole`]), and whether every
 /// source image was there (the overlay, and the before and after the page has). `None` when the diff's result or every
-/// image is gone; no SHA-256s when the page can't have any ([`super::comment_images::render`]).
+/// image is gone; no SHA-256s when the page can't have any ([`visualci_report::images::render`]).
 async fn make_images(
     store: &BlobStore,
     page: &SnapshotPage,
@@ -141,10 +141,10 @@ async fn make_images(
         // It decodes the overlay whole: one whole-image decode at a time in the process (VISUALCI-PROD-SERVER-6).
         let _whole = visualci_core::image_hash::lock_whole_decodes();
         // A change to the whole image shows its before and after side by side, with no boxes or close-up (sc-11293)
-        if let Some(pair) = super::comment_whole::render(base.as_deref(), head.as_deref(), &regions) {
+        if let Some(pair) = visualci_report::whole::render(base.as_deref(), head.as_deref(), &regions) {
             return Some((pair, None, Shown { moved: false, rows: None, whole: true }));
         }
-        let images = super::comment_images::render(&shown, base.as_deref(), head.as_deref(), &regions)?;
+        let images = visualci_report::images::render(&shown, base.as_deref(), head.as_deref(), &regions)?;
         Some((images.boxed, images.closeup, Shown { moved: images.moved, rows: images.rows, whole: false }))
     })
     .await

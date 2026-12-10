@@ -5,8 +5,6 @@
 pub mod account_renames;
 pub mod calls;
 pub mod checks;
-pub mod comment_images;
-mod comment_whole;
 pub mod deliveries;
 pub mod events;
 pub mod github;

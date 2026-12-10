@@ -1,0 +1,19 @@
+[package]
+name = "visualci-report"
+description = "VisualCI's pull request comment and its images, for the hosted service and Local VisualCI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+hex.workspace = true
+image.workspace = true
+png.workspace = true
+regex.workspace = true
+serde.workspace = true
+sha2.workspace = true
+tracing = "0.1"
+url = "2"
+visualci-core.workspace = true

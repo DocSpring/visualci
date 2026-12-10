@@ -71,7 +71,9 @@ APP_SKIP = re.compile(r"(^|/)__tests__/|\.test\.tsx?$|^frontend/src/bindings/|\.
 # Text a coding agent reads (the setup prompt): complete instructions, held to the paragraph budget like the server's words
 AGENT_TEXT = re.compile(r"^frontend/src/lib/agentPrompts\.ts$")
 CONTENT = re.compile(r"^frontend/content/.*\.md$")
-SERVER = re.compile(r"^app/src/(mcp/[^/]+|notify/[^/]+|forge/(pr_comment[^/]*|checks|report))\.rs$")
+SERVER = re.compile(
+    r"^(app/src/(mcp/[^/]+|notify/[^/]+|forge/(pr_comment[^/]*|checks|report))|crates/visualci-report/src/comment)\.rs$"
+)
 SERVER_SKIP = re.compile(r"_tests?\.rs$")
 LOG_CALL = re.compile(r"\b(?:trace|debug|info|warn|error|panic|expect|unreachable|assert\w*)!?\(\s*$")
 SQL = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE|WHERE|JOIN|RETURNING)\b")

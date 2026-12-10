@@ -3,7 +3,7 @@
 
 use laravel::db::{self, Json};
 use laravel::model::{create, update};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::build_settings::BuildSettings;
 use crate::models::{Build, Project};
@@ -90,28 +90,7 @@ pub const EMPTY_BUILD: &str = "No snapshots were sent, so nothing was compared. 
                                (or visualci.yml's uploads), or finalize with --allow-empty when an empty build is on \
                                purpose.";
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Stats {
-    pub total: usize,
-    pub unchanged: usize,
-    pub changed: usize,
-    pub added: usize,
-    pub removed: usize,
-    pub ignored: usize,
-    pub failed: usize,
-    pub pending: usize,
-    /// The "visualci.yml" item, when the build's settings hide more than its base's. Not counted in `total`.
-    #[serde(default)]
-    pub config: usize,
-}
-
-impl Stats {
-    /// Everything that needs review: changed, added and removed snapshots, and a config change.
-    #[must_use]
-    pub fn changes(&self) -> usize {
-        self.changed + self.added + self.removed + self.config
-    }
-}
+pub use visualci_report::comment::Stats;
 
 /// A request a client got wrong: the API answers 422 (or 409 for [`Invalid::Conflict`]) with the message.
 #[derive(Debug)]
