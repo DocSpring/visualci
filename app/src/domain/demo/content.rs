@@ -22,6 +22,8 @@ pub(super) struct PdfPage {
     pub(super) accent: [u8; 3],
     /// Its size in pixels: [`PAGE_W`] by [`PAGE_H`], or a paper size at 72 dpi ([`LETTER`], [`A4`]).
     pub(super) size: [u32; 2],
+    /// How wide each character is drawn, in pixels: 6, or 7 for a runner whose new OS draws its font wider.
+    pub(super) glyph: u32,
 }
 
 /// The pages drawn on another paper size.
@@ -108,7 +110,7 @@ pub(super) fn page_png(page: &PdfPage) -> Vec<u8> {
     let mut image = RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]));
     rect(&mut image, 32, 32, w - 64, 40, page.accent);
     for (i, line) in page.lines.iter().enumerate() {
-        let width = (u32::try_from(line.len()).unwrap_or(u32::MAX).saturating_mul(6)).min(w - 64);
+        let width = (u32::try_from(line.len()).unwrap_or(u32::MAX).saturating_mul(page.glyph)).min(w - 64);
         let y = 96 + u32::try_from(i).unwrap_or(0) * 22;
         rect(&mut image, 32, y, width, 9, [71, 85, 105]);
     }
@@ -116,7 +118,7 @@ pub(super) fn page_png(page: &PdfPage) -> Vec<u8> {
 }
 
 /// A page's layout ([`visualci_core::pdf_text::Layout`]) as JSON: each line where [`page_png`] draws its bar, a
-/// character every 6 px.
+/// character every `glyph` px.
 pub(super) fn page_layout(page: &PdfPage) -> String {
     let lines: Vec<serde_json::Value> = page
         .lines
@@ -124,8 +126,9 @@ pub(super) fn page_layout(page: &PdfPage) -> String {
         .enumerate()
         .map(|(i, line)| {
             let (n, top) = (u32::try_from(line.len()).unwrap_or(0), 96 + u32::try_from(i).unwrap_or(0) * 22);
-            let x: Vec<u32> = (0..=n).map(|c| 32 + c * 6).collect();
-            serde_json::json!({ "b": [32, top, 32 + n * 6, top + 9], "t": line, "x": x })
+            let g = page.glyph;
+            let x: Vec<u32> = (0..=n).map(|c| 32 + c * g).collect();
+            serde_json::json!({ "b": [32, top, 32 + n * g, top + 9], "t": line, "x": x })
         })
         .collect();
     serde_json::json!({ "lines": lines }).to_string()
@@ -148,6 +151,7 @@ pub(super) fn receipt(changed: bool) -> Vec<PdfPage> {
             lines: vec!["Receipt #10422", "Acme Inc.", "20 November 2026", "Billed to: Example Customer"],
             accent: blue,
             size: [PAGE_W, PAGE_H],
+            glyph: 6,
         },
         PdfPage {
             lines: if changed {
@@ -157,6 +161,7 @@ pub(super) fn receipt(changed: bool) -> Vec<PdfPage> {
             },
             accent: blue,
             size: [PAGE_W, PAGE_H],
+            glyph: 6,
         },
     ];
     if changed {
@@ -164,6 +169,7 @@ pub(super) fn receipt(changed: bool) -> Vec<PdfPage> {
             lines: vec!["Tax summary", "GST 10%      $6.50", "Registered for GST"],
             accent: [22, 163, 74],
             size: [PAGE_W, PAGE_H],
+            glyph: 6,
         });
     }
     pages

@@ -2,8 +2,8 @@
 
 use laravel::db;
 
-use super::content::WEB_C2;
 use super::content::printed;
+use super::content::{Screen, WEB_C2, screen, web_items};
 use super::{Item, Seeder};
 use crate::models::{Build, Project};
 
@@ -49,7 +49,8 @@ impl Seeder<'_> {
     }
 
     /// For the screenshots: a pull request's build whose CI runner moved to a newer Ubuntu than its baseline's
-    /// (`domain::runner_os`), with a changed receipt: its warning says so. The builds of its base commit name ubuntu22.
+    /// (`domain::runner_os`): the whole suite, with a few screens and the receipt drawn a little differently. Its
+    /// warning says so. The builds of its base commit name ubuntu22.
     pub(super) async fn runner_os_changed(&self, web: &Project) -> laravel::Result<()> {
         let (web_id, old, new) = (web.id, "ubuntu22", "ubuntu24");
         db::query!(
@@ -60,7 +61,24 @@ impl Seeder<'_> {
         .await?;
         let commit = "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d";
         let at = super::At { commit, branch: "runner-upgrade", pr_number: Some(49), parents: &[WEB_C2] };
-        let items = vec![Item::Pdf { name: "receipt.pdf", pages: printed("Printed 4:05 PM", true) }];
+        // The whole suite, as main's build of its base sent it, drawn on the new OS: text a little wider on two
+        // screens and in the receipt, a button drawn darker; everything else unchanged, nothing removed
+        let mut items = web_items();
+        let wider = |s: Screen| Screen { mark: 420, ..s };
+        items[0] = Item::Image { name: "dashboard/1440-light", png: screen(720, 450, wider(Screen::default())) };
+        items[1] = Item::Image {
+            name: "dashboard/390-light",
+            png: screen(195, 420, Screen { button: [29, 78, 216], ..Screen::default() }),
+        };
+        items[3] = Item::Image {
+            name: "signup/1440-light",
+            png: screen(720, 450, wider(Screen { cards: 1, ..Screen::default() })),
+        };
+        let mut receipt = printed("Printed 9:14 AM", false);
+        for page in &mut receipt {
+            page.glyph = 7;
+        }
+        items[5] = Item::Pdf { name: "receipt.pdf", pages: receipt };
         let build = Box::pin(self.start(web, &at, items)).await?;
         let id = build.id;
         db::query!(
