@@ -22,32 +22,12 @@ pub(super) fn config_review_key(build_id: i64) -> String {
     format!("builds.retry.config_review:{build_id}")
 }
 
-/// How many of a completed build's snapshots failed in VisualCI (not in the test), which `retry_failed` would compare
-/// again: what get_build names it for. Zero for a build still running.
+/// Whether `retry_failed` would run on `build`, and how many failed snapshots it would compare again: `Err` says why
+/// not. The one place its refusals live, so get_build names retry_failed only when the call would run (sc-12161).
 ///
 /// # Errors
 /// On a database error.
-pub async fn retryable(build: &Build) -> laravel::Result<i64> {
-    if build.state != "completed" {
-        return Ok(0);
-    }
-    let id = build.id;
-    Ok(db::query!(
-        "SELECT COUNT(*) FROM snapshots WHERE build_id = {id} AND state = 'failed' AND source_blob IS NOT NULL"
-    )
-    .scalar()
-    .await?
-    .unwrap_or(0))
-}
-
-/// Retry `build`'s failed snapshots: the build goes back to processing and `ProcessBuild` is queued. `Err` says why it
-/// can't be retried: it isn't completed, it shows another build's result, a newer build of its suite is on its branch
-/// (a re-run compares with the branch's current baselines), none of its snapshots failed, it has approved changes, it
-/// was retried under a minute ago, or the organization is out of credits.
-///
-/// # Errors
-/// On a database or queue error.
-pub async fn retry_failed(build: &Build, project: &Project) -> laravel::Result<Result<Build, String>> {
+pub async fn eligible(build: &Build, project: &Project) -> laravel::Result<Result<usize, String>> {
     let id = build.id;
     if build.state != "completed" {
         return Ok(Err(format!(
@@ -114,6 +94,22 @@ pub async fn retry_failed(build: &Build, project: &Project) -> laravel::Result<R
                 .into(),
         ));
     }
+    Ok(Ok(failed.len()))
+}
+
+/// Retry `build`'s failed snapshots: the build goes back to processing and `ProcessBuild` is queued. `Err` says why it
+/// can't be retried: it isn't completed, it shows another build's result, a newer build of its suite is on its branch
+/// (a re-run compares with the branch's current baselines), none of its snapshots failed, it has approved changes, it
+/// was retried under a minute ago, or the organization is out of credits.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn retry_failed(build: &Build, project: &Project) -> laravel::Result<Result<Build, String>> {
+    let failed = match eligible(build, project).await? {
+        Ok(n) => n,
+        Err(why) => return Ok(Err(why)),
+    };
+    let (id, project_id) = (build.id, build.project_id);
     let config_item = Snapshot::query()
         .filter(Snapshot::build_id.eq(id) & Snapshot::platform.eq(super::snapshots::CONFIG_PLATFORM))
         .first()
@@ -176,7 +172,7 @@ pub async fn retry_failed(build: &Build, project: &Project) -> laravel::Result<R
         let kept = (item.source_fingerprint, item.review.unwrap_or_default());
         laravel::cache::put(&config_review_key(id), kept, 1.days()).await?;
     }
-    tracing::info!(build = id, failed = failed.len(), "retrying a build's failed snapshots");
+    tracing::info!(build = id, failed, "retrying a build's failed snapshots");
     // The page shows it processing; the check and pull request comment change when the run concludes.
     crate::live::tell(project_id, Some(id)).await;
     crate::jobs::process_build::ProcessBuild { build_id: id }.dispatch().await?;

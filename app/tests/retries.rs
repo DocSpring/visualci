@@ -267,6 +267,19 @@ async fn get_build_names_retry_failed_for_failures_in_visualci(app: Application)
     assert!(retry.starts_with("1 snapshot failed in VisualCI, not in the test."), "{answer}");
     assert!(retry.contains("retry_failed compares them again without a new CI run"), "{retry}");
 
+    // A newer build on the branch: retry_failed refuses (a retry compares with the branch's current baselines), so
+    // get_build doesn't offer it
+    let three = run(&app, &token, "c3", Value::Null, &[("a.png", [0, 0, 255]), ("b.png", [0, 200, 0])]).await;
+    let (_, answer) = call(&app, &token, "get_build", json!({ "build": two.number })).await;
+    assert!(answer["retry"].is_null(), "a newer build exists: {}", answer["retry"]);
+    let (_, refused) = call(&app, &token, "retry_failed", json!({ "build": two.number })).await;
+    assert!(refused.to_string().contains(&format!("build #{} is newer", three.number)), "{refused}");
+    let three_id = three.id;
+    db::query!("DELETE FROM snapshots WHERE build_id = {three_id}").update().await?;
+    db::query!("DELETE FROM builds WHERE id = {three_id}").update().await?;
+    let (_, answer) = call(&app, &token, "get_build", json!({ "build": two.number })).await;
+    assert!(answer["retry"].is_string(), "the newest again: {answer}");
+
     // The test's own failure (it sent no file) isn't VisualCI's to retry
     let id = two.id;
     db::query!("UPDATE snapshots SET source_blob = NULL WHERE build_id = {id} AND name = 'a.png'").update().await?;
