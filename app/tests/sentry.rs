@@ -133,3 +133,35 @@ async fn an_error_logged_in_a_queued_job_names_the_job(app: Application) -> lara
     assert_eq!(named.tags.get("job_attempt").map(String::as_str), Some("3"));
     Ok(())
 }
+
+/// VISUALCI-PROD-SERVER-M: a diff panicked six times without naming its build or images. Work a blocking thread runs
+/// in `reporting::tagged` carries its tags on what it reports (the panic hook captures on the active hub, as
+/// `capture_message` does here), and they stay off what's reported after it, and on other threads.
+#[laravel::test(app = app::testing::create_without_test_logs)]
+async fn a_blocking_diff_s_reports_name_its_build_and_images(app: Application) -> laravel::Result<()> {
+    install_logging(&app);
+    let (hub, transport) = capturing_hub();
+    async {
+        let parent = sentry::Hub::current();
+        let tags = vec![("diff.build_id", "13004".to_owned()), ("diff.head_image", "abc".to_owned())];
+        tokio::task::spawn_blocking(move || {
+            app::reporting::tagged(&parent, &tags, || {
+                sentry::capture_message("the diff panicked", sentry::Level::Fatal);
+                tracing::error!("the diff failed");
+            });
+        })
+        .await
+        .expect("the blocking task ends");
+        sentry::capture_message("after the diff", sentry::Level::Error);
+    }
+    .bind_hub(hub)
+    .await;
+    let events = transport.fetch_and_clear_events();
+    assert_eq!(events.len(), 3, "{events:?}");
+    for event in &events[..2] {
+        assert_eq!(event.tags.get("diff.build_id").map(String::as_str), Some("13004"), "{:?}", event.tags);
+        assert_eq!(event.tags.get("diff.head_image").map(String::as_str), Some("abc"), "{:?}", event.tags);
+    }
+    assert!(!events[2].tags.keys().any(|k| k.starts_with("diff.")), "the tags stay inside: {:?}", events[2].tags);
+    Ok(())
+}
