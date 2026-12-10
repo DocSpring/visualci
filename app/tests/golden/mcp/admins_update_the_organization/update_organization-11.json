@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "org": "<org:1>-hq",
+    "project_threshold": 1.5
+  },
+  "result": {
+    "content": [
+      {
+        "text": "threshold must be between 0 and 1",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

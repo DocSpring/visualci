@@ -8,7 +8,7 @@ use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
-async fn person(name: &str, email: &str) -> laravel::Result<User> {
+pub async fn person(name: &str, email: &str) -> laravel::Result<User> {
     create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: false }).await
 }
 
@@ -245,7 +245,7 @@ async fn app_paths_stay_the_apps_and_renames_are_capped(app: Application) -> lar
 }
 
 /// A token for `owner` in `table` (`user_tokens` or `project_tokens`).
-async fn token(table: &str, owner: i64) -> laravel::Result<String> {
+pub async fn token(table: &str, owner: i64) -> laravel::Result<String> {
     let prefix = if table == "user_tokens" { "vcu" } else { "vci" };
     let token = format!("{prefix}_{}", laravel::str::uuid7().simple());
     let (hash, short) = (app::models::token_hash(&token), token[..6].to_string());
@@ -306,7 +306,18 @@ async fn admins_rename_the_organization_over_the_api(app: Application) -> larave
     r.assert_status(409);
     assert_eq!(description(&r), "that slug is taken");
     patch("/api/v1/organizations/acme", &ada_t, json!({ "name": "" })).await.assert_status(422);
-    patch("/api/v1/organizations/acme", &ada_t, json!({ "project_threshold": 0.5 })).await.assert_status(422);
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "project_threshold": 1.5 })).await.assert_status(422);
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "billing_email": "nope" })).await.assert_status(422);
+
+    // What new projects start with, as the settings page sets it
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "project_default_diff_options": true }))
+        .await
+        .assert_ok()
+        .assert_json_path("project_defaults.default_diff_options", true);
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "project_threshold": 0.5 }))
+        .await
+        .assert_ok()
+        .assert_json_path("project_defaults.threshold", 0.5);
 
     // A name alone
     patch("/api/v1/organizations/acme", &ada_t, json!({ "name": " Acme Ltd " }))

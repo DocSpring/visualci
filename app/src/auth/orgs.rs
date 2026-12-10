@@ -322,6 +322,28 @@ pub struct Change {
     pub project_default_diff_options: Option<bool>,
     /// Whether a new project comments on pull requests whose builds are unchanged.
     pub project_comment_when_unchanged: Option<bool>,
+    /// Where billing emails go instead of the admins; empty sends them to the admins again ([`billing_email`]).
+    pub billing_email: Option<String>,
+    /// Who changes it, named in the email a billing email change sends.
+    pub changed_by: Option<String>,
+}
+
+/// A billing email as it's stored: lowercased, and `None` for an empty one (billing emails go to the admins). 422 for
+/// anything that isn't an email address.
+///
+/// # Errors
+/// That 422.
+pub fn billing_email(raw: &str) -> laravel::Result<Option<String>> {
+    let email = raw.trim();
+    if email.is_empty() {
+        return Ok(None);
+    }
+    if email.chars().count() > 320
+        || !matches!(super::invitations::Invitee::parse(email), Ok(super::invitations::Invitee::Email(_)))
+    {
+        return Err(laravel::abort_with(422, format!("{email:?} isn't an email address")));
+    }
+    Ok(Some(email.to_lowercase()))
 }
 
 /// Refuse anyone but an organization's admins: what the settings page, the API and MCP all say.
@@ -335,9 +357,9 @@ pub fn need_admin(role: Role) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Change an organization's name, slug or the settings new projects start with, for its settings page, the API and
-/// MCP (the caller checks it's an admin, [`need_admin`]). 422 for a name, threshold or slug it refuses, 409 for a
-/// slug that's taken.
+/// Change an organization's name, slug, billing email or the settings new projects start with, for its settings page,
+/// the API and MCP (the caller checks it's an admin, [`need_admin`]). 422 for a name, threshold, billing email or slug
+/// it refuses, 409 for a slug that's taken.
 ///
 /// # Errors
 /// Those, and database errors.
@@ -351,14 +373,21 @@ pub async fn change(org_id: i64, p: Change) -> laravel::Result<Organization> {
     if p.project_threshold.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
         return Err(laravel::abort_with(422, "threshold must be between 0 and 1"));
     }
+    let billing = p.billing_email.as_deref().map(billing_email).transpose()?;
     let current = Organization::find_or_fail(org_id).await?.slug;
     if let Some(new) = p.slug.as_deref().map(str::trim).filter(|s| *s != current) {
         rename(org_id, new).await?;
     }
     let (threshold, comment) = (p.project_threshold, p.project_comment_when_unchanged);
     let reset = p.project_default_diff_options == Some(true);
+    let (set_billing, billing) = (billing.is_some(), billing.flatten());
+    let before: Option<String> = db::query!("SELECT billing_email FROM organizations WHERE id = {org_id}")
+        .scalar::<Option<String>>()
+        .await?
+        .flatten();
     db::query!(
         "UPDATE organizations SET name = COALESCE({name}, name), \
+           billing_email = CASE WHEN {set_billing} THEN {billing} ELSE billing_email END, \
            project_threshold = CASE WHEN {threshold}::float8 IS NOT NULL THEN {threshold} \
              WHEN {reset} THEN NULL ELSE project_threshold END, \
            project_comment_when_unchanged = COALESCE({comment}, project_comment_when_unchanged), \
@@ -366,7 +395,27 @@ pub async fn change(org_id: i64, p: Change) -> laravel::Result<Organization> {
     )
     .update()
     .await?;
+    if set_billing && before != billing {
+        billing_email_changed(org_id, before, billing, p.changed_by.unwrap_or_else(|| "An admin".into())).await?;
+    }
     Organization::find_or_fail(org_id).await
+}
+
+/// Tell the admins and the old and new billing addresses that billing emails moved (once per address).
+async fn billing_email_changed(
+    org_id: i64,
+    from: Option<String>,
+    to: Option<String>,
+    by: String,
+) -> laravel::Result<()> {
+    use crate::notify::outbox::{To, queue};
+    let key = format!("billing_email_changed:{org_id}:{}", laravel::str::uuid7());
+    let kind = crate::notify::render::Kind::BillingEmailChanged { from: from.clone(), to: to.clone(), by };
+    queue(&kind, To::Admins(org_id), None, &key).await?;
+    for address in [from, to].into_iter().flatten() {
+        queue(&kind, To::Address(address), Some(org_id), &key).await?;
+    }
+    Ok(())
 }
 
 /// `PATCH /api/ui/orgs/{org}` (admins): its slug, its name and the settings new projects start with; fields left out stay as
@@ -384,6 +433,8 @@ pub async fn update(
         project_threshold: p.project_threshold,
         project_default_diff_options: p.project_default_diff_options,
         project_comment_when_unchanged: p.project_comment_when_unchanged,
+        billing_email: None,
+        changed_by: Some(user.name.clone()),
     };
     let org = self::change(org_id, change).await?;
     Ok(Json(json!({

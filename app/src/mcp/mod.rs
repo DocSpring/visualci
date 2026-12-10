@@ -7,6 +7,7 @@
 
 pub mod admin;
 pub mod args;
+pub mod args_org;
 mod arguments;
 mod client_name;
 pub mod context;
@@ -44,6 +45,7 @@ use serde_json::json;
 use tower::ServiceExt;
 
 use self::args::*;
+use self::args_org::UpdateOrgArgs;
 use self::instructions::INSTRUCTIONS;
 use crate::auth::{Principal, Role};
 use crate::domain::{self, build_settings::BuildSettings, builds::Invalid, comments, detail, snapshots as snaps};
@@ -440,6 +442,12 @@ impl VisualCi {
             "slug": org.slug, "name": org.name, "role": role, "usage": usage, "members": members,
             "invitations": pending, "billing_url": format!("{}/{}/billing", app_url(), org.slug), "projects": list,
             "usage_history": history, "setup": setup,
+            // What a new project starts with: a threshold, or (null) the defaults for each snapshot's kind
+            "project_defaults": {
+                "threshold": org.project_threshold, "default_diff_options": org.project_threshold.is_none(),
+                "comment_when_unchanged": org.project_comment_when_unchanged,
+            },
+            "billing_email": if admin { org.billing_email.clone() } else { None },
         });
         fit::organization(&mut answer);
         Ok(answer)

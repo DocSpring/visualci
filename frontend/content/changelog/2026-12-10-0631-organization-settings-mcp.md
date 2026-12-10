@@ -1,0 +1,1 @@
+Admins can change an organization's billing email and the settings its new projects start with over MCP (`update_organization`) and the API (`PATCH /api/v1/organizations/{org}`), as on its settings page. That includes `project_default_diff_options`, the defaults for each snapshot's kind. `get_organization` shows them as `project_defaults`.

@@ -75,6 +75,7 @@ mod not_carried;
 mod oauth;
 mod on_main;
 mod onboarding;
+mod org_billing_email;
 mod org_settings;
 mod organizations;
 mod orgs;

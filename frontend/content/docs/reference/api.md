@@ -153,13 +153,22 @@ snapshot's name, platform, state, path and pages (changed fraction, regions and 
 
 `GET /api/v1/organizations/{org}` returns the organization as MCP's `get_organization` does: its projects with each one's latest build, its plan and credits used this month, and (for a personal token) its members. A project token sees its own project and the plan and usage, not the members or the other projects.
 
-`PATCH /api/v1/organizations/{org}` changes its name or slug, with a personal access token (`vcu_...`) of one of its admins; a project token is refused (403).
+`PATCH /api/v1/organizations/{org}` changes what its settings page does, with a personal access token (`vcu_...`) of one of its admins; a project token is refused (403).
 
 ```json
-{ "name": "Acme Ltd", "slug": "acme-hq" }
+{ "name": "Acme Ltd", "slug": "acme-hq", "billing_email": "billing@acme.com", "project_default_diff_options": true }
 ```
 
-Both fields are optional, and one left out stays as it is. The answer is the organization, as the `GET` returns it. A new slug renames the organization, as its settings page does: the old slug keeps working, so links to its pages and galleries redirect to the new one, and the API, MCP and tokens accept project names with either. `{org}` may be the old slug too. Errors are the settings page's: 403 for a member who isn't an admin, 422 for a slug that isn't lowercase letters, digits and dashes or is a reserved word (such as `api`), or a name that isn't 1 to 100 characters, and 409 for a slug another organization has or had. MCP's `update_organization` does the same.
+| Field | What it changes |
+|---|---|
+| `name` | The display name, 1 to 100 characters. |
+| `slug` | The slug: a new one renames the organization (below). |
+| `billing_email` | Where billing emails go instead of the admins. An empty string sends them to the admins again. |
+| `project_threshold` | The threshold new projects start with, 0 to 1. |
+| `project_default_diff_options` | `true`: new projects start with the defaults for each snapshot's kind (a screenshot at 0.05 with anti-aliasing ignored, a PDF exactly) in place of one threshold. A `project_threshold` sent with it wins. |
+| `project_comment_when_unchanged` | Whether new projects comment on pull requests whose builds are all unchanged. |
+
+Every field is optional, and one left out stays as it is. The project settings apply to projects created from then on; existing projects keep their own. `GET` shows them as `project_defaults`, and the billing email (to admins) as `billing_email`. The answer is the organization, as the `GET` returns it. A new slug renames the organization, as its settings page does: the old slug keeps working, so links to its pages and galleries redirect to the new one, and the API, MCP and tokens accept project names with either. `{org}` may be the old slug too. Errors are the settings page's: 403 for a member who isn't an admin, 422 for a slug that isn't lowercase letters, digits and dashes or is a reserved word (such as `api`), a name that isn't 1 to 100 characters, a threshold outside 0 to 1 or a billing email that isn't an email address, and 409 for a slug another organization has or had. MCP's `update_organization` does the same.
 
 ## Feedback
 

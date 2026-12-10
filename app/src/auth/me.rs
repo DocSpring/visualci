@@ -11,7 +11,7 @@ use laravel::schedule::{self, Schedule};
 use serde_json::{Value, json};
 
 use super::Role;
-use super::invitations::{self, Invitee};
+use super::invitations;
 use crate::config::{HostUrls, Team};
 use crate::models::User;
 use crate::notify::{self, Kind, To};
@@ -234,15 +234,13 @@ pub async fn update_billing_email(
         Some(_) => return Err(laravel::abort_with(403, "only admins can change the billing email")),
         None => return Err(laravel::abort(404)),
     }
-    let email = p.billing_email.as_deref().unwrap_or("").trim();
-    if !email.is_empty() && !matches!(Invitee::parse(email), Ok(Invitee::Email(_))) {
-        return Err(laravel::abort_with(422, format!("{email:?} isn't an email address")));
-    }
-    let email = (!email.is_empty()).then(|| email.to_lowercase());
-    db::query!("UPDATE organizations SET billing_email = {email}, updated_at = now() WHERE id = {org_id}")
-        .update()
-        .await?;
-    Ok(Json(json!({ "billing_email": email })))
+    let change = super::orgs::Change {
+        billing_email: Some(p.billing_email.unwrap_or_default()),
+        changed_by: Some(user.name.clone()),
+        ..Default::default()
+    };
+    let org = super::orgs::change(org_id, change).await?;
+    Ok(Json(json!({ "billing_email": org.billing_email })))
 }
 
 /// How long after sign-up the team's email waits for "How did you hear".

@@ -1574,11 +1574,19 @@
         "readOnlyHint": false,
         "title": "Update organization"
       },
-      "description": "Change an organization's name or slug (admins, with a personal access token or an MCP client signed in as one; project tokens can't). Fields left out stay as they are. A new slug renames the organization: the old slug keeps working, so links to its pages and galleries redirect to the new one, and the API, MCP and project tokens accept project names with either. Returns the organization as get_organization does.",
+      "description": "Change an organization's name, slug, billing email or the settings new projects start with (admins, with a personal access token or an MCP client signed in as one). Fields left out stay as they are. A new slug renames the organization: the old slug keeps working, and links to its pages and galleries redirect. The `project_*` settings apply to projects created from now on; existing ones keep their own (`update_project`). Returns the organization as get_organization does.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "billing_email": {
+            "default": null,
+            "description": "Where billing emails go instead of the admins. An empty string sends them to the admins again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "default": null,
             "description": "A new display name. Leave it out to keep it.",
@@ -1590,6 +1598,31 @@
           "org": {
             "description": "The organization's slug (its current one, or one it had before).",
             "type": "string"
+          },
+          "project_comment_when_unchanged": {
+            "default": null,
+            "description": "Whether new projects comment on pull requests whose builds are all unchanged.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "project_default_diff_options": {
+            "default": null,
+            "description": "`true`: new projects start with VisualCI's defaults for each snapshot's kind (a screenshot at 0.05 with\nanti-aliasing ignored, a PDF exactly) in place of one threshold. A `project_threshold` sent with it wins.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "project_threshold": {
+            "default": null,
+            "description": "The diff threshold new projects start with, 0 to 1 (0 compares exactly). Existing projects keep their own.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "slug": {
             "default": null,
