@@ -100,3 +100,29 @@ fn sends_text_of_any_kind_and_skips_binaries_with_a_reason() {
     // A multi-byte character cut off at the end of the sample is still text.
     assert!(!looks_binary(&"✓".as_bytes()[..2]));
 }
+
+/// A symbolic link to a file outside the folder (`out/key.png -> ~/.ssh/id_ed25519`) is never sent, nor read as a
+/// framework's snapshot file; one to a file inside it is.
+#[cfg(unix)]
+#[test]
+fn a_link_out_of_the_folder_is_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir_all(out.join("nested")).unwrap();
+    std::fs::write(dir.path().join("secret.png"), b"\x89PNG private").unwrap();
+    std::fs::write(dir.path().join("secret.snap"), "exports[`a 1`] = `private`;\n").unwrap();
+    std::fs::write(out.join("home.png"), b"\x89PNG").unwrap();
+    std::os::unix::fs::symlink(dir.path().join("secret.png"), out.join("key.png")).unwrap();
+    std::os::unix::fs::symlink(dir.path(), out.join("nested/up")).unwrap();
+    std::os::unix::fs::symlink(dir.path().join("secret.snap"), out.join("leak.snap")).unwrap();
+    std::os::unix::fs::symlink(out.join("home.png"), out.join("alias.png")).unwrap();
+    let (found, skipped) = super::collect(std::slice::from_ref(&out), "", false).unwrap();
+    let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["alias", "home"], "a link inside the folder is fine");
+    let left: Vec<_> =
+        skipped.iter().map(|(p, why)| (p.file_name().unwrap().to_string_lossy().into_owned(), why)).collect();
+    assert!(left.iter().any(|(n, why)| n == "key.png" && why.contains("symbolic link")), "{left:?}");
+    assert!(left.iter().any(|(n, _)| n == "up"), "a linked folder outside too: {left:?}");
+    let snapshots = super::collect_framework_snapshots(std::slice::from_ref(&out), None, "").unwrap();
+    assert!(snapshots.is_empty(), "the linked .snap file isn't read");
+}

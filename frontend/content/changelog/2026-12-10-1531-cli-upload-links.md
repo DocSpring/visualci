@@ -1,0 +1,1 @@
+**Uploads leave out links to files elsewhere** (CLI 0.2.67). `visualci upload` and `visualci test` no longer send a symbolic link in your output folder that points outside it, such as `out/key.png -> ~/.ssh/id_ed25519`. It's listed with the skipped files, with the reason. A link to a file inside the folder is still sent.

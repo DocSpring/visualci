@@ -19,6 +19,16 @@ pub fn folder_prefix(prefix: &str) -> String {
     if prefix.is_empty() || prefix.ends_with(['/', '-', '_', '.']) { prefix } else { format!("{prefix}/") }
 }
 
+/// Whether `path` is a symbolic link to something outside `root`: a run never sends or copies it, so a link in a test
+/// folder (`out/x.png -> ~/.ssh/id_ed25519`) can't carry a private file into an upload or the references.
+fn links_outside(path: &Path, root: &Path) -> bool {
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return false;
+    }
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    path.canonicalize().map_or(true, |target| !target.starts_with(&root))
+}
+
 /// Snapshots from test frameworks' snapshot files under the given paths (`.snap`, `.ambr`), one per test. With
 /// `framework`, every file is read as that framework's; otherwise each file's own is detected.
 pub fn collect_framework_snapshots(
@@ -26,14 +36,17 @@ pub fn collect_framework_snapshots(
     framework: Option<Framework>,
     prefix: &str,
 ) -> Result<Vec<FrameworkSnapshot>> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
         let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
         entries.sort();
         for p in entries {
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if links_outside(&p, root) {
+                continue;
+            }
             if p.is_dir() {
                 if !matches!(name, "node_modules" | "target" | ".git") {
-                    walk(&p, out)?;
+                    walk(&p, root, out)?;
                 }
             } else if name.ends_with(".snap") || name.ends_with(".ambr") {
                 out.push(p);
@@ -46,7 +59,7 @@ pub fn collect_framework_snapshots(
     for root in paths {
         let files = if root.is_dir() {
             let mut f = Vec::new();
-            walk(root, &mut f)?;
+            walk(root, root, &mut f)?;
             f
         } else {
             vec![root.clone()]
@@ -97,7 +110,9 @@ pub fn collect(paths: &[PathBuf], prefix: &str, keep_extension: bool) -> Result<
         let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
         entries.sort();
         for p in entries {
-            if p.is_dir() {
+            if links_outside(&p, root) {
+                skipped.push((p, format!("a symbolic link to a file outside {}", root.display())));
+            } else if p.is_dir() {
                 walk(&p, root, out, skipped, prefix, keep_extension)?;
             } else if let Some(reason) = skip_reason(&p) {
                 skipped.push((p, reason));
