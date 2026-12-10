@@ -116,19 +116,18 @@ fn removed(n: u32) -> Page {
     page_of(n, PageResult { state: State::Removed, variant: None, diff: None })
 }
 
-fn compare_image(ctx: &Ctx, f: &Found, folder: &str, docs: &[Doc]) -> Result<Vec<Page>> {
+fn compare_image(ctx: &Ctx, f: &Found, folder: &str, docs: &[Doc], head: Option<&[u8]>) -> Result<Vec<Page>> {
     let ref_ext = ext(&f.reference);
     let first = docs.first().filter(|d| d.variant.is_none());
-    let Some(source) = &f.source else {
+    let (Some(source), Some(head)) = (&f.source, head) else {
         let mut page = removed(1);
         keep(ctx, folder, &mut page, None, first.map(|d| (d.bytes.as_slice(), ref_ext.as_str())), None)?;
         return Ok(vec![page]);
     };
-    let head = read_inside(ctx, source)?;
     let accepted: Vec<Accepted> = docs.iter().map(|d| Accepted { variant: d.variant, bytes: &d.bytes }).collect();
     let name = f.name();
     let (result, overlay) = local::compare_page(
-        &head,
+        head,
         &accepted,
         ctx.rules.options(name, Kind::Image),
         &ctx.rules.mask(name),
@@ -139,7 +138,7 @@ fn compare_image(ctx: &Ctx, f: &Found, folder: &str, docs: &[Doc]) -> Result<Vec
     let matched = docs.iter().find(|d| d.variant == result.variant).or(first);
     let mut page = page_of(1, result);
     let reference = matched.map(|d| (d.bytes.as_slice(), ref_ext.as_str()));
-    keep(ctx, folder, &mut page, Some((&head, &ext(source))), reference, overlay)?;
+    keep(ctx, folder, &mut page, Some((head, &ext(source))), reference, overlay)?;
     Ok(vec![page])
 }
 
@@ -218,11 +217,7 @@ fn pages(ctx: &mut Ctx, bytes: &[u8]) -> Result<Vec<Vec<u8>>> {
     Ok(out)
 }
 
-fn compare_pdf(ctx: &mut Ctx, f: &Found, folder: &str, docs: &[Doc]) -> Result<Vec<Page>> {
-    let head = match &f.source {
-        Some(source) => Some(read_inside(ctx, source)?),
-        None => None,
-    };
+fn compare_pdf(ctx: &mut Ctx, f: &Found, folder: &str, docs: &[Doc], head: Option<&[u8]>) -> Result<Vec<Page>> {
     // The same bytes as the reference: unchanged, with nothing to draw (unless every page is to be shown)
     if let (Some(head), Some(first)) = (&head, docs.first())
         && !ctx.keep_all
@@ -271,9 +266,11 @@ fn compare_pdf(ctx: &mut Ctx, f: &Found, folder: &str, docs: &[Doc]) -> Result<V
 pub fn snapshot(ctx: &mut Ctx, f: &Found, n: usize) -> Result<Snapshot> {
     let folder = format!("files/{n:04}");
     let docs = accepted(ctx, f)?;
+    // The new file is read once: what's compared, and what its hash says approving may write
+    let head = f.source.as_deref().map(|source| read_inside(ctx, source)).transpose()?;
     let pages = match f.kind {
-        Kind::Image => compare_image(ctx, f, &folder, &docs)?,
-        Kind::Pdf => compare_pdf(ctx, f, &folder, &docs)?,
+        Kind::Image => compare_image(ctx, f, &folder, &docs, head.as_deref())?,
+        Kind::Pdf => compare_pdf(ctx, f, &folder, &docs, head.as_deref())?,
     };
     let state = if f.source.is_none() {
         State::Removed
@@ -289,6 +286,7 @@ pub fn snapshot(ctx: &mut Ctx, f: &Found, n: usize) -> Result<Snapshot> {
         mapping: f.mapping,
         reference: f.reference.clone(),
         source: f.source.clone(),
+        source_sha256: head.as_deref().map(visualci_core::sha256_hex),
         pages,
     })
 }

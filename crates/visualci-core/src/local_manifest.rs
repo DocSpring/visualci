@@ -30,6 +30,13 @@ pub struct Manifest {
     pub snapshots: Vec<Snapshot>,
 }
 
+/// Whether a results folder's entry is one verify writes beside the results (its `.gitignore`), or an earlier CLI's
+/// write lock: neither makes a folder someone else's.
+#[must_use]
+pub fn is_bookkeeping(name: &std::ffi::OsStr) -> bool {
+    name == ".gitignore" || name == ".lock"
+}
+
 /// One snapshot: an image (one page) or a PDF (its pages).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -44,6 +51,10 @@ pub struct Snapshot {
     /// The file the tests wrote, relative to visualci.yml's folder; none when it was removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The SHA-256 of the new file's bytes as the comparison read them: approving writes a reference only when the
+    /// file still has these bytes, so what's approved is what was compared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_sha256: Option<String>,
     pub pages: Vec<Page>,
 }
 

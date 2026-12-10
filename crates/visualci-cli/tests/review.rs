@@ -5,9 +5,12 @@
 
 mod common;
 use common::{git, init, png};
+#[path = "common/repo.rs"]
+mod fixture;
+use fixture::{repo, staged};
 
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use reqwest::blocking::{Client, RequestBuilder};
@@ -84,22 +87,6 @@ impl Session<'_> {
     fn change(&self, method: reqwest::Method, path: &str, body: Value) -> reqwest::blocking::Response {
         self.client.request(method, self.url(path)).bearer_auth(&self.server.token).json(&body).send().unwrap()
     }
-}
-
-fn repo() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("my-app");
-    init(&root, "local:\n  snapshots:\n    - new: out/{path}\n      reference: refs/{path}\n");
-    png(&root.join("refs/home.png"), [255, 255, 255], 0);
-    png(&root.join("refs/same.png"), [0, 0, 255], 0);
-    png(&root.join("out/home.png"), [255, 255, 255], 9);
-    png(&root.join("out/same.png"), [0, 0, 255], 0);
-    png(&root.join("out/new.png"), [0, 255, 0], 0);
-    (dir, root)
-}
-
-fn staged(root: &Path) -> String {
-    git(root, &["diff", "--cached", "--name-only"])
 }
 
 /// The one build `visualci review` serves.

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 
-use crate::offline::{init, render, report, review, verify};
+use crate::offline::{init, mcp, render, report, review, verify};
 use crate::{fetch, stability};
 
 #[derive(Parser)]
@@ -232,6 +232,9 @@ pub(crate) enum Command {
     /// Compare as `verify` does, then review the results in your browser: approving stages the new references.
     #[command(hide = true)]
     Review(review::ReviewArgs),
+    /// An MCP server for coding agents on stdio: `--local` compares, shows and approves as `review` does.
+    #[command(hide = true)]
+    Mcp(mcp::McpArgs),
     /// Write verify's results as one HTML file anyone can open.
     ///
     /// Write the results folder's run as one HTML file (or a zip) anyone can open, read-only, with no server: for a CI

@@ -133,13 +133,23 @@ fn files(i: usize, base: &Path, skip: &[&Path], m: (&Pattern, &str, Option<&Patt
 /// # Errors
 /// When git can't start, or fails (its stderr).
 pub(crate) fn git<S: AsRef<std::ffi::OsStr>>(base: &Path, args: &[S]) -> Result<Vec<u8>> {
-    let output = Command::new("git")
-        .arg("--literal-pathspecs")
-        .arg("-C")
-        .arg(base)
-        .args(args)
-        .output()
-        .context("running git")?;
+    git_with(base, args, None)
+}
+
+/// [`git`] with `input` on its stdin.
+///
+/// # Errors
+/// When git can't start, or fails (its stderr).
+pub(crate) fn git_with<S: AsRef<std::ffi::OsStr>>(base: &Path, args: &[S], input: Option<&[u8]>) -> Result<Vec<u8>> {
+    let mut command = Command::new("git");
+    command.arg("--literal-pathspecs").arg("-C").arg(base).args(args);
+    command.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    command.stdin(if input.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() });
+    let mut child = command.spawn().context("running git")?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        std::io::Write::write_all(&mut stdin, input).context("writing to git")?;
+    }
+    let output = child.wait_with_output().context("running git")?;
     if !output.status.success() {
         let shown: Vec<String> = args.iter().map(|a| a.as_ref().to_string_lossy().into_owned()).collect();
         bail!("git {} failed: {}", shown.join(" "), String::from_utf8_lossy(&output.stderr).trim());

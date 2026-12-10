@@ -23,6 +23,9 @@ serde.workspace = true
 serde_json.workspace = true
 visualci-core = { workspace = true, features = ["bundle"] }
 reqwest = { workspace = true, features = ["blocking"] }
+# `visualci mcp --local`: an MCP server on stdio
+rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-io"] }
+schemars.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "rt"] }
 # `visualci fetch` reads GitHub Actions artifacts, which are zip files; `visualci report --format zip` writes one.
