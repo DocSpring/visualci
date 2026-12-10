@@ -250,16 +250,43 @@ impl Circle {
             names.push(format!("{top} (job {job}, container {node})"));
         }
         let vcs = |key: &str| pipeline.pointer(&format!("/vcs/{key}")).and_then(Value::as_str).map(str::to_owned);
-        let fork = matches!((vcs("origin_repository_url"), vcs("target_repository_url")), (Some(a), Some(b)) if a != b);
+        let trusted = own_repository(&pipeline);
         Ok(Fetched {
             run: url,
             commit: vcs("revision").unwrap_or_default(),
             artifacts: names,
             event: pipeline.pointer("/trigger/type").and_then(Value::as_str).map(str::to_owned),
             branch: vcs("branch"),
-            fork,
+            fork: !trusted,
+            trusted,
         })
     }
+}
+
+/// Whether a pipeline built its own repository's branch: only when CircleCI names both repositories and they're the
+/// same. A missing one may be a fork's.
+pub(super) fn own_repository(pipeline: &Value) -> bool {
+    let vcs = |key: &str| pipeline.pointer(&format!("/vcs/{key}")).and_then(Value::as_str).map(repository);
+    matches!((vcs("origin_repository_url"), vcs("target_repository_url")), (Some(a), Some(b)) if !a.is_empty() && a == b)
+}
+
+/// A repository URL as `host/owner/name`, lower case, whether it's written over https or ssh, with `.git` or without.
+fn repository(url: &str) -> String {
+    let url = url.trim().to_ascii_lowercase();
+    let rest = ["https://", "http://", "ssh://", "git://"].iter().find_map(|s| url.strip_prefix(s)).unwrap_or(&url);
+    let rest = rest.split_once('@').map_or(rest, |(_, r)| r);
+    // scp-like `host:owner/name`, and `host:22/owner/name` over ssh://
+    let rest = match rest.split_once(':') {
+        Some((host, path)) => {
+            let path = path
+                .split_once('/')
+                .filter(|(port, _)| port.bytes().all(|b| b.is_ascii_digit()))
+                .map_or(path, |(_, p)| p);
+            format!("{host}/{path}")
+        }
+        None => rest.to_string(),
+    };
+    rest.trim_end_matches('/').trim_end_matches(".git").to_string()
 }
 
 /// An object's `id`, which goes into an API path: a UUID's letters, digits and dashes only.

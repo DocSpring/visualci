@@ -12,11 +12,16 @@ fn a_report_reviews_nothing() {
 
 #[test]
 fn nothing_in_the_data_closes_its_script() {
-    let answers = BTreeMap::from([("/api/x".to_string(), json!({ "name": "</script><script>alert(1)</script>" }))]);
+    let name = "</script><script>alert(1)</script><!--<script";
+    let answers = BTreeMap::from([("/api/x".to_string(), json!({ "name": name }))]);
     let html = page("<my-app>", &answers).unwrap();
     // The data's script ends only where the page ends it: once for the theme, once for the data, once for the screens
     assert_eq!(html.matches("</script>").count(), 3);
-    assert!(html.contains(r#""<\/script><script>alert(1)<\/script>""#));
+    assert!(!html.contains("<!--"), "a comment opened in a script changes where it ends");
+    let data = html.split("type=\"application/json\">").nth(1).and_then(|d| d.split("</script>").next()).unwrap();
+    assert!(!data.contains('<'));
+    let back: BTreeMap<String, Value> = serde_json::from_str(data).unwrap();
+    assert_eq!(back["/api/x"]["name"], name, "the same text, read back");
     assert!(html.contains("<title>VisualCI report: &lt;my-app&gt;</title>"));
 }
 

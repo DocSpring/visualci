@@ -3,16 +3,18 @@
 //! the comparison found them), never from a results folder or a request. Approving writes each new file over its
 //! reference and stages it; "Also accept this version" writes it as the reference's next variant; rejecting a
 //! reference a test tool updated in place restores it from git. Approving refuses a new file that changed since the
-//! comparison read it.
+//! comparison read it. A results folder `visualci fetch` brought from CI is reviewed as it is, without comparing
+//! again: the new files are its copies, checked against the hashes CI's comparison recorded.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use visualci_core::local::manifest::{Manifest, Page, Snapshot as Entry};
 use visualci_core::local::{self, Compiled, State as Compared};
 
 use super::review_api::{self as api, Reviews, Run};
+use super::review_fetched::{self as fetched, Fetched};
 use super::verify::{self, Layout, report};
 pub use report::Staging;
 
@@ -31,6 +33,9 @@ pub struct Session {
     added: HashMap<String, (PathBuf, Vec<Page>, String)>,
     /// What approving wrote or deleted, by snapshot, for a later rejection to take back.
     approved: HashMap<String, Vec<PathBuf>>,
+    /// The CI run whose results these are, when `visualci fetch` brought them: no file here is the tests' own, so
+    /// every new file comes from the results folder and no reference was updated in place.
+    pub fetched: Option<Fetched>,
 }
 
 /// Why a review action was refused, which each front end says in its own way (`visualci review`'s server answers
@@ -66,12 +71,31 @@ fn git(base: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out).trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// Runs the comparison against `against` (for mappings with `against: git`) and starts a session over its results.
+/// Starts a session: over the results `visualci fetch` brought from a CI run, when the results folder holds them and
+/// `fresh` isn't asked for (compared here with this checkout's references, [`fetched::compare`]); else over a
+/// comparison it runs now against `against` (for mappings with `against: git`). `start` says how to review a fetched
+/// run.
 ///
 /// # Errors
-/// visualci.yml's and the comparison's errors, or a new file that can't be read.
-pub fn session(against: &str, token: String) -> Result<Session> {
-    let layout = verify::layout()?;
+/// visualci.yml's and the comparison's errors, a fetched run [`fetched::compare`] refuses, or a new file that can't be
+/// read.
+pub fn session(against: &str, token: String, fresh: bool, start: fetched::Start) -> Result<Session> {
+    let mut layout = verify::layout()?;
+    if !fresh && let Some(mut f) = fetched::read(&layout)? {
+        let manifest = fetched::compare(&mut layout, &mut f, start)?;
+        let run = fetched::ci_run(run_of(&layout, &manifest), &f);
+        return Ok(Session {
+            layout,
+            manifest,
+            run,
+            reviews: BTreeMap::new(),
+            token,
+            shown: HashMap::new(),
+            added: HashMap::new(),
+            approved: HashMap::new(),
+            fetched: Some(f),
+        });
+    }
     let manifest = verify::verify(&layout, against, true)?;
     let run = run_of(&layout, &manifest);
     // The hashes of the bytes the comparison read, not of the files now: the tests may have written them again since
@@ -86,7 +110,14 @@ pub fn session(against: &str, token: String) -> Result<Session> {
         shown,
         added: HashMap::new(),
         approved: HashMap::new(),
+        fetched: None,
     })
+}
+
+/// This checkout's commit, if git says.
+#[must_use]
+pub fn head(l: &Layout) -> Option<String> {
+    git(&l.base, &["rev-parse", "HEAD"])
 }
 
 /// The run as the screens show it: the repository's branch and commit, who ran it, and what it was compared with.
@@ -146,9 +177,21 @@ fn source(l: &Layout, e: &Entry) -> Option<PathBuf> {
     e.source.as_ref().map(|s| l.base.join(s))
 }
 
-/// Whether a snapshot's mapping updates its references in place, compared with git.
-fn in_place(l: &Layout, e: &Entry) -> bool {
-    matches!(l.mappings.get(e.mapping), Some(Compiled::Git { .. }))
+/// Whether a snapshot's reference was updated in place by its test tool, here: its mapping compares with git, and
+/// the run is this checkout's (a fetched run's tool updated CI's checkout, not this one).
+fn in_place(s: &Session, e: &Entry) -> bool {
+    s.fetched.is_none() && matches!(s.layout.mappings.get(e.mapping), Some(Compiled::Git { .. }))
+}
+
+/// A snapshot's new file, as the comparison read it: the file the tests wrote here, or for a fetched run the copy in
+/// its results folder that this machine compared; either checked against the hash of the bytes the comparison read.
+fn new_bytes(s: &Session, e: &Entry) -> Result<Vec<u8>> {
+    if s.fetched.is_none() {
+        return report::read_checked(&s.layout.base, e).map_err(stale);
+    }
+    let (Some(f), Some(sha)) = (&s.fetched, &e.source_sha256) else { bail!("{}: no new file to approve", e.name) };
+    let Some(copy) = f.copies.get(&e.name) else { bail!("{}: the run holds no new file for it", e.name) };
+    fetched::read_copy(&f.results, copy, sha)
 }
 
 fn hash(file: &Path) -> Result<String> {
@@ -160,9 +203,10 @@ fn unchanged<'a>(s: &Session, entries: impl IntoIterator<Item = &'a Entry>) -> R
     entries.into_iter().filter_map(|e| source(&s.layout, e)).try_for_each(|file| fresh(s, &file))
 }
 
-/// Refuses ([`Refused::Stale`]) when this new file isn't the one the comparison read.
+/// Refuses ([`Refused::Stale`]) when this new file isn't the one the comparison read. A fetched run's files aren't
+/// here: [`new_bytes`] checks its copies.
 fn fresh(s: &Session, file: &Path) -> Result<()> {
-    if s.shown.get(file).is_some_and(|before| hash(file).ok().as_ref() == Some(before)) {
+    if s.fetched.is_some() || s.shown.get(file).is_some_and(|before| hash(file).ok().as_ref() == Some(before)) {
         return Ok(());
     }
     Err(Refused::Stale(file.strip_prefix(&s.layout.base).unwrap_or(file).display().to_string()).into())
@@ -180,6 +224,8 @@ pub fn index_of(s: &Session, id: &str) -> Option<usize> {
 pub fn waiting(s: &Session, ids: Option<&[String]>, only: Option<&str>) -> Vec<String> {
     let wanted = |e: &Entry| {
         !e.state.passes()
+            // A run fetched from CI deletes references only when they're named, never with the rest
+            && (e.state != Compared::Removed || s.fetched.is_none() || ids.is_some())
             && ids.is_none_or(|ids| ids.contains(&api::id(&e.name)))
             && match only {
                 Some("added") => e.state == Compared::Added,
@@ -224,12 +270,12 @@ fn decide(s: &mut Session, names: &[String], approve: bool) -> Result<Staging> {
         if !names.contains(&e.name) {
             continue;
         }
-        let (l, name) = (&s.layout, e.name.clone());
+        let name = e.name.clone();
         if approve {
-            let wrote = report::accept(e, &l.base, in_place(l, e)).map_err(stale)?;
+            let wrote = accept(s, e)?;
             s.approved.entry(name).or_default().extend(wrote.iter().map(|(path, _)| path.clone()));
             touched.extend(wrote);
-        } else if in_place(l, e) {
+        } else if in_place(s, e) {
             if e.state != Compared::Added {
                 restore(s, &e.reference, None)?;
             } else if s.approved.contains_key(&name) {
@@ -250,6 +296,18 @@ fn decide(s: &mut Session, names: &[String], approve: bool) -> Result<Staging> {
         }
     }
     Ok(stage(&s.layout, &touched))
+}
+
+/// Approves one snapshot: its new file over its reference (a fetched run's from the results folder), or its reference
+/// and variants deleted when it was removed. Returns the paths written or deleted, each with the bytes to stage.
+fn accept(s: &Session, e: &Entry) -> Result<Vec<report::Staged>> {
+    let base = &s.layout.base;
+    if s.fetched.is_none() || e.source.is_none() {
+        return report::accept(e, base, in_place(s, e)).map_err(stale);
+    }
+    let (reference, bytes) = (base.join(&e.reference), new_bytes(s, e)?);
+    report::write(base, &reference, &bytes, false)?;
+    Ok(vec![(reference, Some(bytes))])
 }
 
 /// A write's error, with a new file that changed since the comparison as [`Refused::Stale`].
@@ -300,13 +358,13 @@ fn recompute(e: &mut Entry) {
 /// Returns the variant's path and its bytes.
 fn add_variant(s: &Session, e: &Entry) -> Result<(PathBuf, Vec<u8>)> {
     let l = &s.layout;
-    let bytes = report::read_checked(&l.base, e).map_err(stale)?;
+    let bytes = new_bytes(s, e)?;
     let reference = l.base.join(&e.reference);
     let next = local::next_variant(&local::variants(&reference))
         .ok_or_else(|| anyhow::anyhow!("{} has a variant numbered too high for another", e.reference))?;
     let to = local::variant_path(&reference, next);
     report::write(&l.base, &to, &bytes, true)?;
-    if in_place(l, e)
+    if in_place(s, e)
         && let Err(err) = restore(s, &e.reference, None)
     {
         std::fs::remove_file(&to).ok();
@@ -374,7 +432,7 @@ pub fn undo_variant(s: &mut Session, i: usize) -> Result<Staging> {
     }
     let reference = l.base.join(&e.reference);
     let mut items = vec![(file.clone(), None)];
-    if in_place(l, e) {
+    if in_place(s, e) {
         report::write(&l.base, &reference, &bytes, false)?;
         items.push((reference, Some(bytes)));
     }

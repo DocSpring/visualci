@@ -81,6 +81,7 @@ fn no_path_from_elsewhere_is_trusted() {
         ("/snapshots/0/reference", json!(".github/workflows/ci.png"), "doesn't give the reference"),
         ("/snapshots/2/reference", json!("src/x.png"), "doesn't give the reference"),
         ("/snapshots/0/mapping", json!(7), "no mapping 7"),
+        ("/snapshots/0/pages/0/page", json!(2), "an image has one page"),
     ];
     for (pointer, value, expected) in cases {
         let mut m = good();
@@ -101,4 +102,26 @@ fn no_path_from_elsewhere_is_trusted() {
     old["version"] = json!(2);
     std::fs::write(dir.path().join(MANIFEST), old.to_string()).unwrap();
     assert!(Manifest::read(dir.path(), &mappings()).unwrap_err().contains("version 2"));
+}
+
+#[test]
+fn a_documents_new_file_copy_is_only_ever_new_pdf_in_its_folder() {
+    let with = |kind: &str, result: &str| {
+        let mut m = good();
+        m["snapshots"][0]["kind"] = json!(kind);
+        m["snapshots"][0]["result"] = json!(result);
+        check(&m)
+    };
+    with("pdf", "files/0001/new.pdf").unwrap();
+    with("pdf", "shards/a-1/files/0001/new.pdf").unwrap();
+    for bad in
+        ["files/0001/new.png", "files/0001/../new.pdf", "/files/0001/new.pdf", "elsewhere/new.pdf", "files/x/new.pdf"]
+    {
+        assert!(with("pdf", bad).is_err(), "{bad}");
+    }
+    assert!(with("image", "files/0001/new.pdf").is_err(), "an image's copy is its page's");
+    let mut m: Manifest = serde_json::from_value(good()).unwrap();
+    m.snapshots[1].result = Some("files/0002/new.pdf".into());
+    m.prefix("2").unwrap();
+    assert_eq!(m.snapshots[1].result.as_deref(), Some("shards/2/files/0002/new.pdf"));
 }

@@ -30,6 +30,12 @@ pub struct ReviewArgs {
     /// The port on 127.0.0.1 (another is chosen when it's taken; 0 picks any).
     #[arg(long, default_value_t = 4417)]
     pub port: u16,
+    /// Compare the tests' files here, setting aside the CI run `visualci fetch` brought (the next `visualci verify`
+    /// deletes it).
+    #[arg(long)]
+    pub fresh: bool,
+    #[command(flatten)]
+    pub fetched: super::review_fetched::Start,
 }
 
 type Shared = Arc<Mutex<Session>>;
@@ -87,6 +93,8 @@ async fn info(State(s): State<Shared>) -> Json<Value> {
         "project": s.run.project,
         "references": s.run.references,
         "build": format!("/{}/{}/builds/{}", api::ORG, s.run.project, api::BUILD),
+        // A run fetched from CI: the page says whose files these are, and when this checkout isn't at its commit
+        "fetched": s.fetched.as_ref().map(|f| json!({ "run": f.run, "commit": f.commit, "fork": f.fork, "head": f.head })),
     }))
 }
 
@@ -174,7 +182,21 @@ fn bind(port: u16) -> Result<std::net::TcpListener> {
 /// The comparison's errors, or no port to listen on.
 pub fn run(args: &ReviewArgs) -> Result<i32> {
     let token = review_guard::random_token()?;
-    let session = ops::session(&args.against, token.clone())?;
+    let session = ops::session(&args.against, token.clone(), args.fresh, args.fetched)?;
+    if let Some(f) = &session.fetched {
+        let commit = f.commit.get(..12).unwrap_or(&f.commit);
+        eprintln!(
+            "visualci: reviewing the new files of CI's run {} (commit {commit}), compared here with this checkout's \
+             references; `--fresh` compares the tests' files here instead",
+            f.run
+        );
+        if f.fork {
+            eprintln!("visualci: this run may be from a fork's pull request: look at every change before approving it");
+        }
+        if let Some(head) = &f.head {
+            eprintln!("visualci: warning: this checkout is at {}, not {commit}", head.get(..12).unwrap_or(head));
+        }
+    }
     let listener = bind(args.port)?;
     let port = listener.local_addr()?.port();
     let guard = Guard { port, token };

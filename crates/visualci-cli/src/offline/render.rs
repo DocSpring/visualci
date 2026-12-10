@@ -59,6 +59,13 @@ pub(crate) fn command(engine: &str, dpi: u32, dir: &Path, pdf: &Path) -> Result<
 
 /// Draws every page into `out` as `<pdf's name>-page-<n>.png`, replacing files of those names.
 pub fn render(pdf: &Path, out: &Path, dpi: u32, engine: &str) -> Result<Rendered> {
+    render_capped(pdf, out, dpi, engine, None)
+}
+
+/// As [`render`]; `cap` (for a document from someone untrusted) has MuPDF draw no page side past that many pixels, in
+/// bands, a guard that doesn't depend on reading the page sizes right. Only MuPDF takes it: refuse such a document
+/// before drawing it with another engine.
+pub fn render_capped(pdf: &Path, out: &Path, dpi: u32, engine: &str, cap: Option<u32>) -> Result<Rendered> {
     if !(36..=600).contains(&dpi) {
         bail!("--dpi must be 36 to 600, as on the server");
     }
@@ -76,7 +83,13 @@ pub fn render(pdf: &Path, out: &Path, dpi: u32, engine: &str) -> Result<Rendered
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
     // A folder of its own for the engine, so only this run's pages are picked up.
     let scratch = tempfile::tempdir_in(out).with_context(|| format!("writing in {}", out.display()))?;
-    let (program, args) = command(engine, dpi, scratch.path(), pdf)?;
+    let (program, mut args) = command(engine, dpi, scratch.path(), pdf)?;
+    if let Some(side) = cap.filter(|_| engine == "mutool") {
+        // With -r, -w and -h are maximums, and -B draws 256 rows at a time; the document stays the last argument
+        let at = args.len() - 1;
+        let side = side.to_string();
+        args.splice(at..at, ["-w".into(), side.clone(), "-h".into(), side, "-B".into(), "256".into()]);
+    }
     let output = match limited(Command::new(&program).args(&args)) {
         Ok(Some(output)) => output,
         Ok(None) => bail!(
@@ -111,6 +124,8 @@ pub fn render(pdf: &Path, out: &Path, dpi: u32, engine: &str) -> Result<Rendered
     Ok(Rendered { pdf: pdf.to_path_buf(), engine: engine.to_string(), dpi, pages })
 }
 
+/// The most of an engine's output (each of stdout and stderr) that's kept.
+const OUTPUT_LIMIT: u64 = 64 * 1024;
 /// How long an engine may draw one PDF, as on the server.
 const TIME_LIMIT: Duration = Duration::from_secs(300);
 /// The memory an engine may map: a malformed PDF can't take the whole machine.
@@ -139,7 +154,9 @@ fn limited(cmd: &mut Command) -> std::io::Result<Option<Output>> {
         std::thread::spawn(move || {
             let mut out = Vec::new();
             if let Some(mut pipe) = pipe {
-                pipe.read_to_end(&mut out).ok();
+                // At most OUTPUT_LIMIT kept; the rest read and dropped, so the engine never blocks on a full pipe
+                std::io::Read::read_to_end(&mut std::io::Read::take(&mut pipe, OUTPUT_LIMIT), &mut out).ok();
+                std::io::copy(&mut pipe, &mut std::io::sink()).ok();
             }
             out
         })

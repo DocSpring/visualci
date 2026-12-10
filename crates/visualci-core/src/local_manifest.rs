@@ -55,6 +55,11 @@ pub struct Snapshot {
     /// file still has these bytes, so what's approved is what was compared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_sha256: Option<String>,
+    /// A document's new file as the tests wrote it, copied into the results folder (`files/<n>/new.pdf`) when it
+    /// needs approval, so a results folder fetched from CI can be approved where the file was never written. An image
+    /// has none: its page's new copy is the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
     pub pages: Vec<Page>,
 }
 
@@ -123,8 +128,9 @@ impl Manifest {
         if !shard_name(shard) {
             return Err(format!("shard {shard:?}: use letters, digits, `-` and `_`"));
         }
-        for page in self.snapshots.iter_mut().flat_map(|s| s.pages.iter_mut()) {
-            for file in [&mut page.new_file, &mut page.reference_file, &mut page.diff_file].into_iter().flatten() {
+        for s in &mut self.snapshots {
+            let pages = s.pages.iter_mut().flat_map(|p| [&mut p.new_file, &mut p.reference_file, &mut p.diff_file]);
+            for file in pages.chain([&mut s.result]).flatten() {
                 *file = format!("shards/{shard}/{file}");
             }
         }
@@ -156,25 +162,30 @@ fn shard_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// A copy in the results folder must be `[shards/<name>/]files/<digits>/<page>-<side>.<ext>`: what verify writes, or
-/// fetch after merging shards. Nothing else, so it can't name a file outside the folder.
-fn copy_ok(file: Option<&String>, page: u32, side: &str, png_only: bool) -> Result<(), String> {
-    let Some(file) = file else { return Ok(()) };
-    if !plain(file) {
-        return Err(format!("page {page}'s {side} copy {file:?} isn't a plain relative path"));
-    }
+/// A copy in the results folder must be `[shards/<name>/]files/<digits>/<name>`, with a name `name_ok` accepts: what
+/// verify writes, or fetch after merging shards. Nothing else, so it can't name a file outside the folder.
+fn in_files(file: &str, name_ok: impl Fn(&str) -> bool) -> bool {
     let parts: Vec<&str> = file.split('/').collect();
     let rest = match parts.as_slice() {
         ["shards", shard, "files", folder, name] if shard_name(shard) => Some((*folder, *name)),
         ["files", folder, name] => Some((*folder, *name)),
         _ => None,
     };
-    let ok = rest.is_some_and(|(folder, name)| {
-        !folder.is_empty()
-            && folder.bytes().all(|b| b.is_ascii_digit())
-            && name
-                .strip_prefix(&format!("{page}-{side}."))
-                .is_some_and(|ext| if png_only { ext == "png" } else { super::IMAGE_EXTENSIONS.contains(&ext) })
+    plain(file)
+        && rest.is_some_and(|(folder, name)| {
+            !folder.is_empty() && folder.bytes().all(|b| b.is_ascii_digit()) && name_ok(name)
+        })
+}
+
+/// A page's copy: `<page>-<side>.<ext>` in its snapshot's folder.
+fn copy_ok(file: Option<&String>, page: u32, side: &str, png_only: bool) -> Result<(), String> {
+    let Some(file) = file else { return Ok(()) };
+    if !plain(file) {
+        return Err(format!("page {page}'s {side} copy {file:?} isn't a plain relative path"));
+    }
+    let ok = in_files(file, |name| {
+        name.strip_prefix(&format!("{page}-{side}."))
+            .is_some_and(|ext| if png_only { ext == "png" } else { super::IMAGE_EXTENSIONS.contains(&ext) })
     });
     if ok { Ok(()) } else { Err(format!("page {page}'s {side} copy {file:?} isn't one verify writes")) }
 }
@@ -210,6 +221,14 @@ impl Snapshot {
                 "visualci.yml's mapping {} doesn't give the reference {:?}",
                 self.mapping, self.reference
             ));
+        }
+        if let Some(result) = &self.result
+            && (self.kind != Kind::Pdf || !in_files(result, |name| name == "new.pdf"))
+        {
+            return Err(format!("the new file's copy {result:?} isn't one verify writes"));
+        }
+        if self.kind == Kind::Image && (self.pages.len() > 1 || self.pages.iter().any(|p| p.page != 1)) {
+            return Err("an image has one page, page 1".into());
         }
         for p in &self.pages {
             copy_ok(p.new_file.as_ref(), p.page, "new", false)?;

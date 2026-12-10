@@ -40,6 +40,8 @@ pub struct ReportArgs {
     /// Where to write it. Default: report.html (or report.zip) in the results folder.
     #[arg(long)]
     pub out: Option<PathBuf>,
+    #[command(flatten)]
+    pub fetched: super::review_fetched::Start,
 }
 
 /// Writes the report and prints its path. Errors (no results, a manifest that doesn't fit the mappings, no screens in
@@ -48,25 +50,38 @@ pub struct ReportArgs {
 /// # Errors
 /// When there's nothing to report or the file can't be written.
 pub fn run(args: &ReportArgs) -> Result<()> {
-    let path = write(args.format, args.out.clone())?;
+    let path = write(args.format, args.out.clone(), args.fetched)?;
     println!("{}", path.display());
     Ok(())
 }
 
-/// Writes the report for the results folder, and returns where.
+/// Writes the report for the results folder, and returns where. A run `visualci fetch` brought from CI is compared
+/// here first, as `visualci review` compares it (`start` says how), and the report shows that comparison.
 ///
 /// # Errors
-/// As [`run`].
-pub fn write(format: Format, out: Option<PathBuf>) -> Result<PathBuf> {
+/// As [`run`], and what that comparison refuses.
+pub fn write(format: Format, out: Option<PathBuf>, start: super::review_fetched::Start) -> Result<PathBuf> {
     anyhow::ensure!(
         !REPORT_JS.is_empty(),
         "this visualci was built without its report screens (run `pnpm build:local` in frontend/, then build again)"
     );
-    let layout = verify::layout()?;
-    let manifest = Manifest::read(&layout.results, &layout.mappings)
-        .map_err(|e| anyhow::anyhow!("{e} (run `visualci verify` first)"))?;
-    let run = super::review::run_of(&layout, &manifest);
-    let mut answers = answers(&manifest, &run);
+    let mut layout = verify::layout()?;
+    let results = layout.results.clone();
+    // A run `visualci fetch` brought is CI's: its new files compared here, and its commit and branch, not this
+    // checkout's. `fetched` holds the comparison's folder until the report is written
+    let mut fetched = super::review_fetched::read(&layout)?;
+    let manifest = match fetched.as_mut() {
+        Some(f) => super::review_fetched::compare(&mut layout, f, start)?,
+        None => Manifest::read(&layout.results, &layout.mappings)
+            .map_err(|e| anyhow::anyhow!("{e} (run `visualci verify` first)"))?,
+    };
+    let run = match &fetched {
+        Some(f) => super::review_fetched::ci_run(super::review::run_of(&layout, &manifest), f),
+        None => super::review::run_of(&layout, &manifest),
+    };
+    // Made in a CI job (not here from a fetched run): its reader fetches the run before reviewing it
+    let in_ci = fetched.is_none() && std::env::var("CI").is_ok_and(|v| !v.is_empty() && v != "false");
+    let mut answers = answers(&manifest, &run, in_ci);
     let mut images = Images { results: &layout.results, manifest: &manifest, format, files: BTreeMap::new(), bytes: 0 };
     for answer in answers.values_mut() {
         read_only(answer);
@@ -80,7 +95,7 @@ pub fn write(format: Format, out: Option<PathBuf>) -> Result<PathBuf> {
     }
     let html = page(&run.project, &answers)?;
     let name = if format == Format::Html { "report.html" } else { "report.zip" };
-    let path = out.unwrap_or_else(|| layout.results.join(name));
+    let path = out.unwrap_or_else(|| results.join(name));
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
@@ -92,7 +107,7 @@ pub fn write(format: Format, out: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 /// Every answer the screens read, by API path: what `visualci review` serves for this run.
-fn answers(m: &Manifest, run: &api::Run) -> BTreeMap<String, Value> {
+fn answers(m: &Manifest, run: &api::Run, in_ci: bool) -> BTreeMap<String, Value> {
     const TOKEN: &str = "report";
     let reviews = Reviews::new();
     let project = format!("/api/ui/orgs/{}/projects/{}", api::ORG, run.project);
@@ -105,6 +120,7 @@ fn answers(m: &Manifest, run: &api::Run) -> BTreeMap<String, Value> {
                 "references": run.references,
                 "build": format!("/{}/{}/builds/{}", api::ORG, run.project, api::BUILD),
                 "report": true,
+                "ci": in_ci,
             }),
         ),
         ("/api/ui/me".to_string(), api::me(run)),
@@ -181,8 +197,8 @@ impl Images<'_> {
 /// The page: the screens' stylesheet, script and the answers, all inside it. A page opened from a file can't load
 /// module scripts beside it, so even the zip's index.html holds them.
 fn page(project: &str, answers: &BTreeMap<String, Value>) -> Result<String> {
-    // Nothing inside a <script> may close it: `</` is written `<\/` (the same text, in JSON and in JS)
-    let data = serde_json::to_string(answers)?.replace("</", "<\\/");
+    // Nothing inside a <script> may close it or open a comment: every `<` is written `\u003c` (the same text in JSON)
+    let data = serde_json::to_string(answers)?.replace('<', "\\u003c");
     let js = String::from_utf8_lossy(REPORT_JS).replace("</script", "<\\/script");
     let css = String::from_utf8_lossy(REPORT_CSS).replace("</style", "<\\/style");
     let title = html_escape(&format!("VisualCI report: {project}"));

@@ -6,6 +6,7 @@ import { Spinner } from '../components/ui'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Toaster } from '../components/Toast'
 import { REPORT } from '../lib/local'
+import { FetchedNotice } from './FetchedNotice'
 import { localInfoQuery } from './info'
 
 /** The local build's frame: the logo, where the references live, and the theme switch. No account, organizations or
@@ -30,11 +31,19 @@ export function LocalShell() {
         {REPORT && (
           <div className={`notice report-notice${onSnapshot ? '' : ' report-notice-column'}`}>
             <p>
-              A read-only report of this run. To approve its changes, run <code>visualci review</code> in the
-              repository.
+              A read-only report of this run. To approve its changes, run{' '}
+              {info.data?.ci ? (
+                <>
+                  <code>visualci fetch</code>, then <code>visualci review</code>
+                </>
+              ) : (
+                <code>visualci review</code>
+              )}{' '}
+              in the repository.
             </p>
           </div>
         )}
+        {!REPORT && info.data?.fetched && <FetchedNotice fetched={info.data.fetched} column={!onSnapshot} />}
         {info.error ? <SignedOut error={info.error} /> : <Outlet />}
       </main>
       <Toaster />

@@ -129,6 +129,7 @@ fn fetched(label: &str) -> Fetched {
         event: None,
         branch: None,
         fork: false,
+        trusted: true,
     }
 }
 
@@ -295,11 +296,11 @@ fn checkout() -> (tempfile::TempDir, PathBuf) {
 fn github_routes(storage: &str) -> Vec<Route> {
     let runs = json!({ "workflow_runs": [
         { "id": 5, "html_url": "https://github.com/o/r/actions/runs/5", "status": "completed", "head_sha": "abc",
-          "event": "push", "head_branch": "main", "head_repository": { "full_name": "o/r" } },
+          "event": "push", "head_branch": "main", "head_repository": { "id": 1 }, "repository": { "id": 1 } },
         { "id": 9, "html_url": "https://github.com/o/r/actions/runs/9", "status": "completed", "head_sha": "abc",
-          "event": "pull_request", "head_branch": "fix", "head_repository": { "full_name": "O/R" } },
+          "event": "pull_request", "head_branch": "fix", "head_repository": { "id": 1 }, "repository": { "id": 1 } },
         { "id": 12, "html_url": "https://github.com/o/r/actions/runs/12", "status": "completed", "head_sha": "abc",
-          "event": "pull_request", "head_branch": "fix", "head_repository": { "full_name": "someone/r" } },
+          "event": "pull_request", "head_branch": "fix", "head_repository": { "id": 2 }, "repository": { "id": 1 } },
     ]});
     let artifacts = json!({ "total_count": 3, "artifacts": [
         { "id": 1, "name": "visualci-results-b", "size_in_bytes": 10, "expired": false },
@@ -445,20 +446,44 @@ fn a_results_folder_under_a_symbolic_link_is_refused() {
 }
 
 #[test]
+fn a_documents_new_file_moves_with_its_shard() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut shards = Vec::new();
+    for (label, name) in [("one", "a"), ("two", "b")] {
+        let folder = dir.path().join(label);
+        std::fs::create_dir_all(folder.join("files/0001")).unwrap();
+        let m = json!({ "version": 1, "passed": false, "snapshots": [{
+            "name": format!("refs/{name}"), "kind": "pdf", "state": "changed", "mapping": 0,
+            "reference": format!("refs/{name}.pdf"), "source": format!("out/{name}.pdf"), "result": "files/0001/new.pdf",
+            "pages": [{ "page": 1, "state": "changed", "new_file": "files/0001/1-new.png" }] }] });
+        std::fs::write(folder.join("manifest.json"), m.to_string()).unwrap();
+        std::fs::write(folder.join("files/0001/new.pdf"), format!("%PDF {name}")).unwrap();
+        std::fs::write(folder.join("files/0001/1-new.png"), name).unwrap();
+        shards.push((label.to_string(), folder));
+    }
+    let into = dir.path().join("merged");
+    std::fs::create_dir(&into).unwrap();
+    let merged = merge::merge(&shards, &mappings(), &into).unwrap();
+    assert_eq!(merged.snapshots[1].result.as_deref(), Some("files/0002/new.pdf"));
+    assert_eq!(std::fs::read_to_string(into.join("files/0002/new.pdf")).unwrap(), "%PDF b");
+}
+
+#[test]
 fn shards_with_the_same_snapshot_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let mut shards = Vec::new();
-    for label in ["one", "two"] {
+    // Letter case aside: one file on macOS and Windows
+    for (label, name) in [("one", "a"), ("two", "A")] {
         let folder = dir.path().join(label);
         std::fs::create_dir(&folder).unwrap();
-        extract_zip(std::io::Cursor::new(shard(&["a"], &[b"A"], true)), &folder, &mut Budget::new(Limits::DEFAULT))
+        extract_zip(std::io::Cursor::new(shard(&[name], &[b"A"], true)), &folder, &mut Budget::new(Limits::DEFAULT))
             .unwrap();
         shards.push((label.to_string(), folder));
     }
     let into = dir.path().join("merged");
     std::fs::create_dir(&into).unwrap();
     let error = merge::merge(&shards, &mappings(), &into).unwrap_err();
-    assert!(error.to_string().contains("refs/a"), "{error}");
+    assert!(error.to_string().contains("refs/A"), "{error}");
 }
 
 #[test]
@@ -511,7 +536,7 @@ fn circleci_sends_its_token_only_to_its_own_hosts() {
     .unwrap();
     let about = (fetched.commit.as_str(), fetched.event.as_deref(), fetched.branch.as_deref());
     assert_eq!(about, ("abc", Some("webhook"), Some("feature/x")));
-    assert!(fetched.fork, "built from another repository");
+    assert!(fetched.fork && !fetched.trusted, "built from another repository");
     assert_eq!(merged.snapshots.len(), 1);
     assert_eq!(std::fs::read(results.join("files/0001/1-new.png")).unwrap(), b"X");
     let seen = seen.lock().unwrap();
@@ -617,4 +642,38 @@ fn a_folder_that_isnt_a_results_folder_is_left_alone() {
     .unwrap_err();
     assert!(error.to_string().contains("isn't a results folder"), "{error}");
     assert_eq!(std::fs::read(results.join("notes.txt")).unwrap(), b"mine");
+}
+
+/// A run is its repository's own only when the provider says so: a GitHub run whose head repository is missing (a
+/// fork since deleted), or a CircleCI pipeline missing either repository, may be a fork's. GitHub's word is by
+/// repository id, so a renamed repository's runs stay its own; CircleCI's URLs are compared however they're written.
+#[test]
+fn a_run_is_trusted_only_when_the_provider_says_it_built_this_repository() {
+    let run = |head: Value, repository: Value| -> github::Run {
+        serde_json::from_value(json!({ "id": 1, "html_url": "u", "status": "completed", "head_sha": "abc",
+                                       "head_repository": head, "repository": repository }))
+        .unwrap()
+    };
+    assert!(run(json!({ "id": 7, "full_name": "o/old-name" }), json!({ "id": 7, "full_name": "o/r" })).trusted());
+    assert!(!run(json!({ "id": 8, "full_name": "o/r" }), json!({ "id": 7, "full_name": "o/r" })).trusted(), "by id");
+    assert!(!run(Value::Null, json!({ "id": 7 })).trusted(), "a deleted fork's head repository is null");
+    assert!(!run(json!({ "id": 7 }), Value::Null).trusted());
+    assert!(!run(json!({}), json!({})).trusted(), "no ids, no trust");
+    let pipeline = |origin: Option<&str>, target: Option<&str>| {
+        circleci::own_repository(
+            &json!({ "vcs": { "origin_repository_url": origin, "target_repository_url": target } }),
+        )
+    };
+    let ours = Some("https://github.com/o/r");
+    assert!(pipeline(ours, ours));
+    for same in
+        ["git@github.com:O/R.git", "https://GitHub.com/o/r.git", "ssh://git@github.com/o/r", "https://github.com/o/r/"]
+    {
+        assert!(pipeline(Some(same), ours), "{same}");
+    }
+    assert!(!pipeline(Some("https://github.com/someone/r"), ours));
+    assert!(!pipeline(Some("https://gitlab.com/o/r"), ours), "another host");
+    assert!(!pipeline(None, ours), "a missing origin may be a fork's");
+    assert!(!pipeline(Some(""), Some("")));
+    assert!(!pipeline(None, None));
 }
