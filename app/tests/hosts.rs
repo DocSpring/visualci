@@ -175,7 +175,10 @@ async fn every_response_carries_the_security_headers(app: Application) {
         .assert_header("x-content-type-options", "nosniff")
         .assert_header("x-frame-options", "DENY")
         .assert_header("referrer-policy", "strict-origin-when-cross-origin")
-        .assert_header_contains("content-security-policy", "frame-ancestors 'none'");
+        .assert_header_contains("content-security-policy", "frame-ancestors 'none'")
+        .assert_header_missing("x-robots-tag");
+    // The app's pages stay out of search; its JSON doesn't need saying
+    app.get("/login").header("host", "app.visualci.test").await.assert_ok().assert_header("x-robots-tag", "noindex");
     // A 404 from the host check too
     app.get("/mcp")
         .header("host", "app.visualci.test")
