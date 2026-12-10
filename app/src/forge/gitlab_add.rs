@@ -61,19 +61,28 @@ fn on_our_gitlab(url: &str) -> Result<(Repository, Gitlab, String), &'static str
     Ok((repository, gitlab, base))
 }
 
+/// [`on_our_gitlab`], for someone signed in with that GitLab.
+async fn signed_in_for(url: &str, by: &User) -> laravel::Result<Result<(Repository, Gitlab, String), &'static str>> {
+    let found = match on_our_gitlab(url) {
+        Ok(found) => found,
+        Err(why) => return Ok(Err(why)),
+    };
+    if identity_of(by.id, ForgeKind::Gitlab, gitlab::site_of(&found.2)).await?.is_none() {
+        return Ok(Err(SIGNED_OUT));
+    }
+    Ok(Ok(found))
+}
+
 /// Add the GitLab project at `url` to the organization, for `by` (an admin of it). A project this organization is
 /// already waiting on comes back as it is.
 ///
 /// # Errors
 /// Forge and database errors, and `link_repository`'s 400s (linked in another project, say).
 pub async fn add(organization_id: i64, by: &User, url: &str) -> laravel::Result<Result<Added, &'static str>> {
-    let (repository, gitlab, base) = match on_our_gitlab(url) {
+    let (repository, gitlab, base) = match signed_in_for(url, by).await? {
         Ok(found) => found,
         Err(why) => return Ok(Err(why)),
     };
-    if identity_of(by.id, ForgeKind::Gitlab, gitlab::site_of(&base)).await?.is_none() {
-        return Ok(Err(SIGNED_OUT));
-    }
     let wanted = repository.url.to_lowercase();
     let waiting: Option<i64> = db::query!(
         "SELECT id FROM projects WHERE organization_id = {organization_id} AND deleted_at IS NULL \
@@ -122,13 +131,10 @@ pub async fn check(project: Project, by: &User) -> laravel::Result<Result<Added,
     let Some(url) = pending_url(project.id).await? else {
         return Err(laravel::abort_with(400, "This project isn't waiting for VisualCI's bot"));
     };
-    let (repository, gitlab, base) = match on_our_gitlab(&url) {
+    let (repository, gitlab, base) = match signed_in_for(&url, by).await? {
         Ok(found) => found,
         Err(why) => return Ok(Err(why)),
     };
-    if identity_of(by.id, ForgeKind::Gitlab, gitlab::site_of(&base)).await?.is_none() {
-        return Ok(Err(SIGNED_OUT));
-    }
     let Some(reachable) = reached(reach(&gitlab, &base, &repository, by).await) else { return Ok(Err(GITLAB_DOWN)) };
     match reachable {
         None => Ok(Ok(Added::Waiting { project, url })),
