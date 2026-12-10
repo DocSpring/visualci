@@ -9,4 +9,4 @@ export const isForge = (s: string): s is ForgeName => s in FORGE_LABELS
 
 /** The forges the production site offers. The site is static, so this list is the build's: add a forge here once
  * production has its sign-in configured. */
-export const PRODUCTION_FORGES: ForgeName[] = ['github']
+export const PRODUCTION_FORGES: ForgeName[] = ['github', 'gitlab']

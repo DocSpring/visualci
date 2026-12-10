@@ -21,7 +21,7 @@ use laravel::session::Session;
 
 use crate::config::{DevLogin, SignUps};
 use crate::forge::{self, ForgeKind, Identity, Permission, Repository};
-use crate::http::panel::Panel;
+use crate::http::panel::{Forge, Panel};
 use crate::models::User;
 
 /// Someone signed up: a new account. The domain side gives it its own organization and project.
@@ -121,9 +121,13 @@ fn remember_return(session: &Session, to: Option<&str>) {
 /// and where they come back from afterwards (sign-in returns to the page they were sent from). One line per forge.
 #[laravel::auth::page(login)]
 pub async fn login_page(social: laravel::config::Section<Social>) -> laravel::http::Response {
-    let mut page = Panel::new("Sign in").heading("Sign in to VisualCI").action("/auth/github", "Sign in with GitHub");
+    let mut page = Panel::new("Sign in").heading("Sign in to VisualCI").choice(
+        "/auth/github",
+        "Sign in with GitHub",
+        Forge::Github,
+    );
     if forges(&social).contains(&"gitlab") {
-        page = page.action("/auth/gitlab", "Sign in with GitLab");
+        page = page.choice("/auth/gitlab", "Sign in with GitLab", Forge::Gitlab);
     }
     page.response()
 }
