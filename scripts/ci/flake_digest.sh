@@ -40,10 +40,10 @@ while [[ ! $day > $today ]]; do
   day=$(date -u -d "$day + 1 day" +%F 2>/dev/null || date -u -j -v+1d -f %F "$day" +%F)
 done
 
-# Jobs that fail when a job they need failed (ci.yml's visual: "Nothing to send" when app or visual-capture didn't
-# pass): "<workflow / job>" and the jobs it needs. Such a failure is counted once, against the job it needs, and listed
+# Jobs that fail when a job they need failed (ci.yml's visual: "Nothing to send" when app, visual-capture or
+# visual-gallery didn't pass): "<workflow / job>" and the jobs it needs. Such a failure is counted once, against the job it needs, and listed
 # apart, so the budget points at the cause.
-declare -A needs=(["CI / visual"]="app visual-capture")
+declare -A needs=(["CI / visual"]="app visual-capture visual-gallery")
 
 # One line per job that failed in an earlier attempt of a run that ended green: "<run>\t<workflow / job>\t<branch>\t<url>".
 # A failure that followed from a needed job's, in the same attempt, goes to cascades.tsv instead.
