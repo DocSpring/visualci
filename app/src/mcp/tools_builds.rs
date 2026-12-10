@@ -273,6 +273,16 @@ impl VisualCi {
             out["already_on_main"] = json!(line);
         }
         out["warnings"] = json!(domain::build_settings::warnings_of(&project, &build));
+        // Snapshots that failed in VisualCI, not in the test: an outage's may pass when compared again (sc-12161)
+        let retryable = domain::retries::retryable(&build).await.map_err(internal)?;
+        if retryable > 0 {
+            out["retry"] = json!(format!(
+                "{retryable} {} failed in VisualCI, not in the test. If the error may pass (an HTTP 500, a render that \
+                 failed during an outage), retry_failed compares them again without a new CI run. A real failure (a \
+                 PDF that can't be drawn) fails again: fix the test instead.",
+                if retryable == 1 { "snapshot" } else { "snapshots" }
+            ));
+        }
         // The CLI found its checkout shallow: the history it sent stops at the clone's edge.
         let id = build.id;
         let shallow: Option<bool> = laravel::db::query!("SELECT history_shallow FROM builds WHERE id = {id}")

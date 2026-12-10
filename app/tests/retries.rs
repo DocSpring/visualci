@@ -1,6 +1,7 @@
 //! Retrying a completed build's failed snapshots (`POST /api/v1/builds/{pid}/retry`, `domain::retries`): a failure
 //! that may pass (the store answering 500, 7 Dec 2026) is compared again without a new CI run.
 
+use crate::mcp_uploads::call;
 use app::models::{Build, Snapshot};
 use app::testing::fixtures;
 use laravel::db;
@@ -246,5 +247,30 @@ async fn a_retry_draws_a_failed_render_again(app: Application) -> laravel::Resul
     assert_eq!((a.state.as_str(), a.render_id, a.error), ("pending", None, None));
     assert_eq!(Build::find_or_fail(id).await?.state, "processing");
     drop(jobs);
+    Ok(())
+}
+
+/// get_build names retry_failed when a snapshot failed in VisualCI (an outage's failure may pass when compared again),
+/// and not for a failure the test sent itself, which a retry can't change (sc-12161).
+#[laravel::test]
+async fn get_build_names_retry_failed_for_failures_in_visualci(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let clean = run(&app, &token, "c1", Value::Null, &[("a.png", [255, 0, 0]), ("b.png", [0, 200, 0])]).await;
+    let (_, answer) = call(&app, &token, "get_build", json!({ "build": clean.number })).await;
+    assert!(answer["retry"].is_null(), "a build with no failures: {}", answer["retry"]);
+
+    let two = run(&app, &token, "c2", Value::Null, &[("a.png", [0, 0, 255]), ("b.png", [0, 200, 0])]).await;
+    fail(&two, "a.png").await?;
+    let (_, answer) = call(&app, &token, "get_build", json!({ "build": two.number })).await;
+    let retry = answer["retry"].as_str().unwrap_or_default();
+    assert!(retry.starts_with("1 snapshot failed in VisualCI, not in the test."), "{answer}");
+    assert!(retry.contains("retry_failed compares them again without a new CI run"), "{retry}");
+
+    // The test's own failure (it sent no file) isn't VisualCI's to retry
+    let id = two.id;
+    db::query!("UPDATE snapshots SET source_blob = NULL WHERE build_id = {id} AND name = 'a.png'").update().await?;
+    let (_, answer) = call(&app, &token, "get_build", json!({ "build": two.number })).await;
+    assert!(answer["retry"].is_null(), "a failure the test sent: {}", answer["retry"]);
     Ok(())
 }

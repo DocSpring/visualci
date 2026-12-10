@@ -22,6 +22,24 @@ pub(super) fn config_review_key(build_id: i64) -> String {
     format!("builds.retry.config_review:{build_id}")
 }
 
+/// How many of a completed build's snapshots failed in VisualCI (not in the test), which `retry_failed` would compare
+/// again: what get_build names it for. Zero for a build still running.
+///
+/// # Errors
+/// On a database error.
+pub async fn retryable(build: &Build) -> laravel::Result<i64> {
+    if build.state != "completed" {
+        return Ok(0);
+    }
+    let id = build.id;
+    Ok(db::query!(
+        "SELECT COUNT(*) FROM snapshots WHERE build_id = {id} AND state = 'failed' AND source_blob IS NOT NULL"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0))
+}
+
 /// Retry `build`'s failed snapshots: the build goes back to processing and `ProcessBuild` is queued. `Err` says why it
 /// can't be retried: it isn't completed, it shows another build's result, a newer build of its suite is on its branch
 /// (a re-run compares with the branch's current baselines), none of its snapshots failed, it has approved changes, it

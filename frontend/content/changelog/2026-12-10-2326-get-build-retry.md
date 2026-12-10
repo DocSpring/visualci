@@ -1,0 +1,1 @@
+The MCP server's `get_build` says when snapshots failed inside VisualCI rather than in your test, and that `retry_failed` compares them again without a new CI run. A failure your test reported itself isn't offered a retry, since comparing it again can't change it.
