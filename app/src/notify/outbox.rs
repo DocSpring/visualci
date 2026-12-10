@@ -168,7 +168,10 @@ impl DeliverEmails {
         postmark: laravel::config::Section<Postmark>,
         hosts: laravel::config::Section<crate::config::HostUrls>,
     ) -> laravel::Result<()> {
+        // A newcomer's next step (first_build) goes out with this run
+        let due = super::first_build::queue_due().await;
         let delivered = deliver(&postmark, hosts.app_url()).await;
+        let delivered = due.and(delivered);
         // The heartbeat checks the work, not just the run: an email waiting more than half an hour fails it
         let health = match &delivered {
             Err(e) => Err(e.to_string()),

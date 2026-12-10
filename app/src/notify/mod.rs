@@ -6,6 +6,7 @@
 //! else its admins; security emails go to the person concerned. People can turn off low-credit warnings and
 //! receipt-style emails; security, billing problems and running out can't be.
 
+pub mod first_build;
 pub mod outbox;
 pub mod postmark;
 pub mod render;

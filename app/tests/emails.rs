@@ -150,3 +150,76 @@ async fn claims_are_per_email_and_attempts_end_at_five(_app: Application) -> lar
     assert_eq!(state("in-flight").await?.as_deref(), Some("pending"));
     Ok(())
 }
+
+/// An organization of Ada's, with a project made `hours` ago (and a build when `built`).
+async fn linked(ada: i64, slug: &str, hours: i32, built: bool) -> laravel::Result<i64> {
+    let org: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {slug}, {slug}, now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .expect("an id");
+    db::query!(
+        "INSERT INTO memberships (organization_id, user_id, role, source, created_at, updated_at) \
+         VALUES ({org}, {ada}, 'admin', 'created', now(), now())"
+    )
+    .insert()
+    .await?;
+    let project: i64 = db::query!(
+        "INSERT INTO projects (pid, organization_id, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {org}, 'web', 'Web', now() - make_interval(hours => {hours}::int), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .expect("an id");
+    if built {
+        db::query!(
+            "INSERT INTO builds (pid, project_id, number, mode, branch, commit_sha, state, created_at, updated_at) \
+             VALUES (gen_random_uuid(), {project}, 1, 'ci', 'main', 'c1', 'completed', now(), now())"
+        )
+        .insert()
+        .await?;
+    }
+    Ok(org)
+}
+
+#[laravel::test(app = postmark)]
+async fn a_day_after_linking_projects_with_no_build_the_admins_get_the_next_step_once(
+    _app: Application,
+) -> laravel::Result<()> {
+    let postmark = client::fake().with("api.postmarkapp.com/*", json!({ "MessageID": "x" }));
+    let (acme, ada, _bea) = org_with_admins().await?;
+    for (slug, hours) in [("web", 26), ("api", 25)] {
+        db::query!(
+            "INSERT INTO projects (pid, organization_id, slug, name, created_at, updated_at) \
+             VALUES (gen_random_uuid(), {acme}, {slug}, {slug}, now() - make_interval(hours => {hours}::int), now())"
+        )
+        .insert()
+        .await?;
+    }
+    // Not yet (an hour old), not any more (a week old), and not with a build
+    linked(ada.id, "fresh", 1, false).await?;
+    linked(ada.id, "old", 24 * 7, false).await?;
+    linked(ada.id, "built", 25, true).await?;
+
+    assert_eq!(notify::first_build::queue_due().await?, 2, "Acme's two admins");
+    assert_eq!(notify::first_build::queue_due().await?, 0, "once per organization");
+    postmark.assert_sent_count(2);
+    let kinds: Vec<String> = db::query!("SELECT DISTINCT kind FROM emails")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get::<String>("kind").unwrap_or_default())
+        .collect();
+    assert_eq!(kinds, ["first_build_waiting"]);
+
+    let about = notify::About { org_name: "Acme", org_slug: "acme", app_url: "https://app.visualci.com" };
+    let kind = Kind::FirstBuildWaiting { projects: vec!["web".into(), "api".into()], more: 0 };
+    let email = notify::render(&kind, &about);
+    assert_eq!(email.subject, "Next step for Acme: a first build in CI");
+    assert!(email.text.contains("You linked web and api to VisualCI"), "{}", email.text);
+    assert!(email.text.contains(notify::render::AGENT_PROMPT), "{}", email.text);
+    assert!(email.text.contains("Open Acme: https://app.visualci.com/acme"), "{}", email.text);
+    Ok(())
+}
