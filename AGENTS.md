@@ -154,7 +154,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   `scripts/on-dev test` runs the crates' tests. app/'s (`cargo test -p visualci-app`) need Postgres and a blob store:
   run them with `scripts/on-dev run` naming `VISUALCI_APP_TEST_DATABASE_URL=postgres://...@127.0.0.1:55433/visualci_app_test_<story>`.
   On docspring-dev that's its own Postgres (a database of your own per story). On a pool box the run starts its own
-  Postgres and RustFS in Docker, points the command at them, and removes them when it ends. Every on-dev command
+  Postgres and RustFS in Docker, points the command at them, and removes them when it ends. When a story merges, drop
+  its databases on docspring-dev (`visualci_app_test_<story>` and its `_<n>` and `_contention` copies); the hourly
+  cleanup drops any test database left idle for 3 days. Every on-dev command
   outside a lease takes a build slot first: the `build` pool's when `.dev-host` says `pool build` or a checkout has no
   `.dev-host`, otherwise the slot its host's line names. Inside a pool lease it builds on the box it was lent
   (`scripts/on-dev host` prints which). Only `ON_DEV_HOST` builds with no slot.

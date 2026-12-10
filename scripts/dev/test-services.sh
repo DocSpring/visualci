@@ -18,14 +18,17 @@
 #
 # Postgres runs with max_locks_per_transaction=256 (the default 64 ran out with every test dropping ~70 tables at once:
 # "out of shared memory", 7 Dec 2026); a container running with less is run again on its own volume. Once an hour, the
-# databases VisualCI's runs leave behind are dropped, up to 100 at a time: test copies (visualci_app_…_<n>, which a test
-# run makes again) and previews' (visualci_preview_…) whose containers are gone, when nobody is connected and their newest
-# file is over 6 hours old. Other projects' databases, and VisualCI's development ones, are never touched.
+# databases VisualCI's runs leave behind are dropped, up to 100 at a time, when nobody is connected: test copies
+# (visualci_app_…_<n>, which a test run makes again) and previews' (visualci_preview_…) whose containers are gone, once
+# their newest file is over 6 hours old; and every other test database (visualci_app_test and visualci_app_test_…: a
+# story's base, the contention tests' _contention) once it's over 3 days old, since a run makes its bases again. Other
+# projects' databases, and VisualCI's development ones, are never touched.
 #
 # Laravel's test pool makes only the numbered copies (visualci_app_test_1, …), but tests that boot a production app
 # (app/tests/hosts.rs) connect to the base database itself: visualci_app_test, and every base a run names as its
 # arguments (scripts/on-dev passes the ones its command's URL names, visualci_app_test_<story>), is made when missing.
-# A base is never dropped: a name ending in _<number> is a copy's, so a story's base must not (visualci_app_test_sc123).
+# A base is dropped only once it's idle for 3 days. A name ending in _<number> is a copy's, which goes after 6 hours, so
+# a story's base must not (visualci_app_test_sc123).
 set -euo pipefail
 state_dir=${VISUALCI_TEST_SERVICES_STATE:-$HOME/.config/visualci-test-services}
 say() { echo "test services: $*" >&2; }
@@ -191,6 +194,13 @@ ours() {
   return 1
 }
 
+# Whether a database left idle for 3 days may be dropped, by its name alone: any test database, visualci_app_test or
+# visualci_app_test_<anything> (a story's base, the contention tests' visualci_app_test_…_contention), never a
+# development one. Plain names only. scripts/dev/test_test_services.py tests it.
+idle() {
+  [[ $1 =~ ^visualci_app_test(_[abcdefghijklmnopqrstuvwxyz0123456789_]+)?$ ]]
+}
+
 # Whether a name is a base test database this may make: visualci_app_test or visualci_app_test_<story>, never a name
 # the cleanup would drop, and at most 63 bytes (Postgres cuts a longer name, which could then end in _<number>).
 # scripts/dev/test_test_services.py tests it.
@@ -226,20 +236,25 @@ prune() {
   # Every container of a preview counts: vci-preview-<name> and its -app, -worker, -renderer and -server.
   live=$(docker ps -a --format '{{.Names}}' | sed -n 's/^vci-preview-\(.*\)$/\1/p' |
     sed -E 's/-(app|worker|renderer|server)$//' | tr -c 'a-z0-9\n' _ | sort -u | paste -sd' ' -)
-  while read -r db; do
-    ours "$db" "$live" || continue
+  local days
+  while IFS='|' read -r db days; do
+    ours "$db" "$live" || { [ "$days" -ge 3 ] && idle "$db"; } || continue
     # A few at a time: each DROP checkpoints, and other runs wait on this script's lock.
     [ "$dropped" -lt 100 ] || break
     # Without FORCE: one someone connected to since the list was made stays.
     superuser_sql "$1" <<<"DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 && dropped=$((dropped + 1))
   done < <(superuser_sql "$1" <<'SQL' || say "couldn't list the leftover databases in $1: nothing dropped this hour"
-SELECT d.datname FROM pg_database d
+-- Each database with the whole days since its newest file changed (a run writes to every database it uses)
+SELECT d.datname || '|' || extract(day FROM now() - newest)::int FROM pg_database d
+CROSS JOIN LATERAL (
+  -- Missing files are skipped: a dropped table's or database's can go between the listing and the look.
+  SELECT max((pg_stat_file('base/' || d.oid || '/' || f, true)).modification) AS newest
+  FROM pg_ls_dir('base/' || d.oid, true, false) f
+) files
 WHERE (d.datname LIKE 'visualci\_app\_%' OR d.datname LIKE 'visualci\_preview\_%')
   AND NOT d.datistemplate
   AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datid = d.oid)
-  -- Missing files are skipped: a dropped table's or database's can go between the listing and the look.
-  AND (SELECT max((pg_stat_file('base/' || d.oid || '/' || f, true)).modification)
-    FROM pg_ls_dir('base/' || d.oid, true, false) f) < now() - interval '6 hours'
+  AND newest < now() - interval '6 hours'
 ORDER BY 1;
 SQL
   )
