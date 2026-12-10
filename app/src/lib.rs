@@ -97,6 +97,8 @@ pub fn configure() -> ApplicationBuilder {
             // Before a web pod listens: its assets for pages of the build before or after it (`http::assets`)
             if startup::serving(std::env::args_os()) {
                 http::assets::publish().await;
+                // The renderers' own port, which believes no forwarded address (`http::renderer_port`)
+                http::renderer_port::listen(config.section::<config::Renderer>().port, config.server.port);
             }
             Ok(())
         })

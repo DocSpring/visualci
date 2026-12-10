@@ -9,6 +9,7 @@ pub mod hosts;
 pub mod live;
 pub mod panel;
 pub mod renderer;
+pub mod renderer_port;
 pub mod status;
 pub mod ui;
 

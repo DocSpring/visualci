@@ -5,7 +5,7 @@ app/database/migrations/0001_01_01_000000_initial_schema.rs 1400
 app/src/auth/invitations.rs 600
 app/src/auth/oauth.rs 600
 app/src/auth/sign_in.rs 600
-app/src/config.rs 769
+app/src/config.rs 741
 app/src/domain/baselines.rs 849
 app/src/domain/builds.rs 600
 app/src/domain/bundles.rs 594
