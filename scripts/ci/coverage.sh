@@ -34,6 +34,37 @@ fi
 # A toolchain installed before rust-toolchain.toml listed llvm-tools gets it without a question (cargo-llvm-cov asks
 # outside CI, and on-dev's output hides a prompt with no newline).
 export CARGO_LLVM_COV_SETUP=yes
+# app/'s own test binaries (app/Cargo.toml's [[test]] other than `app`, tests/all.rs) each run in a process of their own,
+# most of them a memory test whose allocator counts the whole process, and nearly all on one thread. cargo runs test
+# binaries one after another, which left 3 of the runner's 4 CPUs idle for their 3.6 minutes after tests/all.rs (9 Dec
+# 2026, sc-11988): they run beside it instead, and one report covers every run. With test arguments (one test, a
+# filter) everything runs in one cargo run, as before.
+if [ "$suite" = app ] && [ $# -eq 0 ]; then
+  cov=(cargo llvm-cov --no-report --locked "${packages[@]}")
+  cargo llvm-cov clean --workspace
+  # Every test target built in one cargo run: listing their tests runs none
+  "${cov[@]}" --tests -- --list >/dev/null
+  logs=$(mktemp -d)
+  trap 'rm -rf "$logs"' EXIT
+  own=$(sed -n '/^\[\[test\]\]/,/^name/s/^name = "\(.*\)"$/\1/p' app/Cargo.toml | grep -vx app)
+  pids=() names=()
+  for test in $own; do
+    "${cov[@]}" --test "$test" >"$logs/$test.log" 2>&1 &
+    pids+=($!) names+=("$test")
+  done
+  failed=()
+  "${cov[@]}" --lib --bins --test app || failed+=(app)
+  for i in "${!pids[@]}"; do
+    wait "${pids[$i]}" || failed+=("${names[$i]}")
+    cat "$logs/${names[$i]}.log"
+  done
+  if [ ${#failed[@]} -gt 0 ]; then
+    echo "coverage.sh: failed: ${failed[*]}" >&2
+    exit 1
+  fi
+  cargo llvm-cov report "${packages[@]}" --fail-under-lines "$floor"
+  exit 0
+fi
 cargo llvm-cov --locked "${packages[@]}" --fail-under-lines "$floor" "$@"
 if [ "$suite" = crates ]; then
   cargo test --locked --doc "${packages[@]}"
