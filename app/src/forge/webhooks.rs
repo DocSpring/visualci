@@ -719,14 +719,14 @@ pub async fn receive(
     if declared.is_some_and(|n| n > MAX_BODY) {
         return Err(laravel::abort_with(413, "a delivery is at most 25 MB"));
     }
-    let outside = !from_github(request.ip()).await;
+    let outside = if from_github(request.ip()).await { None } else { Some(request.ip()) };
     let busy =
         || Ok(laravel::http::Response::new("busy: try again shortly").with_status(503).with_header("retry-after", "5"));
     // Each delivery's arrival and how long its body took, so a slow body can be told from a slow handler (headers from
     // an unverified caller: clipped)
     let clip = |s: &str| s.chars().take(64).collect::<String>();
     let (kind_log, delivery_log) = (clip(&kind), clip(&delivery));
-    tracing::info!(forge = "github", kind = kind_log, delivery = delivery_log, content_length = ?declared, outside, "webhook received");
+    tracing::info!(forge = "github", kind = kind_log, delivery = delivery_log, content_length = ?declared, outside = outside.is_some(), "webhook received");
     let started = std::time::Instant::now();
     let read = read_body(request.into_http().into_body(), declared, outside).await;
     let body_ms = started.elapsed().as_millis();

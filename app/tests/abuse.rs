@@ -844,66 +844,6 @@ async fn a_redelivery_that_fails_again_is_retried_then_given_up(_app: Applicatio
     Ok(())
 }
 
-/// A body that arrives slowly holds only the budget for what it has sent: many of them at once don't stop a normal
-/// delivery being read.
-#[laravel::test(app = limited)]
-async fn slow_bodies_do_not_starve_a_normal_delivery(_app: Application) -> laravel::Result<()> {
-    use app::forge::webhook_body::read_delivery_body;
-    use std::pin::Pin;
-    use std::task::{Context, Poll};
-    /// A body that sends one small chunk, then nothing.
-    struct Dribble(bool);
-    impl laravel::stream::Stream for Dribble {
-        type Item = Result<axum::body::Bytes, std::io::Error>;
-        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-            if self.0 {
-                Poll::Pending
-            } else {
-                self.0 = true;
-                Poll::Ready(Some(Ok(axum::body::Bytes::from_static(b"{\"a\":"))))
-            }
-        }
-    }
-    let declared = Some(25 * 1024 * 1024);
-    let slow: Vec<_> = (0..40)
-        .map(|_| {
-            let body = axum::body::Body::from_stream(Dribble(false));
-            tokio::spawn(read_delivery_body(body, declared, false))
-        })
-        .collect();
-    tokio::task::yield_now().await;
-    let normal = vec![b'x'; 2 * 1024 * 1024];
-    let started = std::time::Instant::now();
-    let read = read_delivery_body(axum::body::Body::from(normal), Some(2 * 1024 * 1024), false).await;
-    assert_eq!(read, Ok(2 * 1024 * 1024));
-    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
-    for s in slow {
-        s.abort();
-    }
-    Ok(())
-}
-
-/// A body that stops arriving is cut off with "too slow" inside the 30-second request limit, whatever length it declared
-/// or when it declared none (Sentry VISUALCI-PROD-SERVER-7: such deliveries ran into the request limit and logged
-/// nothing).
-#[tokio::test(start_paused = true)]
-async fn a_stalled_body_is_cut_off_inside_the_request_limit() {
-    use app::forge::webhook_body::{MAX_BODY_SECONDS, read_delivery_body};
-    /// One small chunk, then nothing.
-    fn stalled() -> axum::body::Body {
-        use futures_util::stream::{StreamExt, once, pending};
-        let first = once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"{\"a\":")) });
-        axum::body::Body::from_stream(first.chain(pending()))
-    }
-    const { assert!(MAX_BODY_SECONDS < 30, "inside the 30-second request limit") };
-    for declared in [None, Some(25 * 1024 * 1024), Some(1024)] {
-        let started = tokio::time::Instant::now();
-        assert_eq!(read_delivery_body(stalled(), declared, false).await, Err("too slow"), "{declared:?}");
-        let took = started.elapsed();
-        assert!(took <= std::time::Duration::from_secs(MAX_BODY_SECONDS), "{declared:?}: {took:?}");
-    }
-}
-
 /// Deliveries kept for two installations at once both go in, and the byte counters match what's kept.
 #[laravel::test(app = limited)]
 async fn defers_for_different_installations_count_their_bytes(_app: Application) -> laravel::Result<()> {

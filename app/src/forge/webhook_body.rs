@@ -11,6 +11,11 @@ pub const MAX_BODY: usize = 25 * 1024 * 1024;
 /// request that waits more than [`BODY_WAIT_SECONDS`] for room gets a 503.
 pub const IN_FLIGHT_BODY_MB: u32 = 100;
 pub const OUTSIDE_GITHUB_BODY_MB: u32 = 8;
+/// The most of the outside budget one sender's requests hold at once, in megabytes: an IPv4 address, or an IPv6 /64
+/// (one host's usual allocation). Without it, anyone could send a few stalled requests with a well-formed signature
+/// and hold the whole outside budget, so every other request from outside GitHub's addresses got a 503. A request
+/// past its sender's share gets a 503 at once.
+pub const OUTSIDE_PER_SENDER_MB: u32 = 2;
 const BODY_WAIT_SECONDS: u64 = 5;
 
 /// Bodies must arrive at least this fast (bytes a second) once started, after a few seconds' grace: a request that
@@ -35,6 +40,62 @@ fn body_budget(outside: bool) -> &'static tokio::sync::Semaphore {
     }
 }
 
+/// Who sent a request, for its share of the outside budget: its IPv4 address, or its IPv6 address's /64.
+fn sender(ip: std::net::IpAddr) -> std::net::IpAddr {
+    match ip.to_canonical() {
+        std::net::IpAddr::V6(v6) => std::net::IpAddr::V6((u128::from(v6) & (u128::MAX << 64)).into()),
+        v4 => v4,
+    }
+}
+
+/// Megabytes of the outside budget each sender's requests hold now.
+fn shares() -> &'static std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, u32>> {
+    static SHARES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, u32>>> =
+        std::sync::OnceLock::new();
+    SHARES.get_or_init(Default::default)
+}
+
+/// One request's part of its sender's share, given back when dropped.
+struct Share {
+    sender: std::net::IpAddr,
+    mb: u32,
+}
+
+impl Share {
+    /// Take one more megabyte of the sender's share, unless the sender holds [`OUTSIDE_PER_SENDER_MB`] already.
+    fn grow(&mut self) -> bool {
+        let mut shares = shares().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held = shares.entry(self.sender).or_default();
+        if *held >= OUTSIDE_PER_SENDER_MB {
+            return false;
+        }
+        *held += 1;
+        self.mb += 1;
+        true
+    }
+}
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        if self.mb == 0 {
+            return;
+        }
+        let mut shares = shares().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(held) = shares.get_mut(&self.sender) {
+            *held = held.saturating_sub(self.mb);
+            if *held == 0 {
+                shares.remove(&self.sender);
+            }
+        }
+    }
+}
+
+/// What a request holds of the budget while its body is checked: given back when dropped.
+pub(super) struct Held {
+    _permits: Vec<tokio::sync::SemaphorePermit<'static>>,
+    _share: Option<Share>,
+}
+
 /// Why a body couldn't be read.
 pub(super) enum BodyError {
     TooLarge,
@@ -43,18 +104,20 @@ pub(super) enum BodyError {
 }
 
 /// Read a delivery's body, taking a megabyte of the budget for each megabyte as it arrives, within a deadline from its
-/// declared size at [`MIN_BODY_RATE`], at most [`MAX_BODY_SECONDS`]. The budget is given back when the returned permits
-/// are dropped.
+/// declared size at [`MIN_BODY_RATE`], at most [`MAX_BODY_SECONDS`]. `outside` is the sender's address when it isn't
+/// one of GitHub's: such a request takes the outside budget, within its sender's share. The budget is given back when
+/// the returned [`Held`] is dropped.
 pub(super) async fn read_body(
     body: axum::body::Body,
     declared: Option<usize>,
-    outside: bool,
-) -> Result<(Vec<u8>, Vec<tokio::sync::SemaphorePermit<'static>>), BodyError> {
+    outside: Option<std::net::IpAddr>,
+) -> Result<(Vec<u8>, Held), BodyError> {
     use laravel::stream::StreamExt;
     use std::time::Duration;
     use tokio::time::Instant;
     const MB_BYTES: usize = 1024 * 1024;
-    let budget = body_budget(outside);
+    let budget = body_budget(outside.is_some());
+    let mut share = outside.map(|ip| Share { sender: sender(ip), mb: 0 });
     let size = declared.unwrap_or(MAX_BODY);
     let seconds = (BODY_GRACE_SECONDS + (size / MIN_BODY_RATE) as u64).min(MAX_BODY_SECONDS);
     let deadline = Instant::now() + Duration::from_secs(seconds);
@@ -74,6 +137,9 @@ pub(super) async fn read_body(
         }
         buf.extend_from_slice(&chunk);
         while held.len() < buf.len().div_ceil(MB_BYTES) {
+            if share.as_mut().is_some_and(|share| !share.grow()) {
+                return Err(BodyError::Busy);
+            }
             let wait = Duration::from_secs(BODY_WAIT_SECONDS).min(deadline.saturating_duration_since(Instant::now()));
             match tokio::time::timeout(wait, budget.acquire()).await {
                 Ok(Ok(permit)) => held.push(permit),
@@ -81,7 +147,7 @@ pub(super) async fn read_body(
             }
         }
     }
-    Ok((buf, held))
+    Ok((buf, Held { _permits: held, _share: share }))
 }
 
 /// [`read_body`] for tests: the body's length, or why it couldn't be read (`too large`, `too slow`, `busy`).
@@ -91,7 +157,7 @@ pub(super) async fn read_body(
 pub async fn read_delivery_body(
     body: axum::body::Body,
     declared: Option<usize>,
-    outside: bool,
+    outside: Option<std::net::IpAddr>,
 ) -> Result<usize, &'static str> {
     match read_body(body, declared, outside).await {
         Ok((body, _)) => Ok(body.len()),
