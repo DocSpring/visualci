@@ -12,7 +12,7 @@ import { chromium } from 'playwright'
 
 import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
-import { CHANGELOG_UNTIL, NOW, pages, signInEmail } from './pages.mjs'
+import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
 import { paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
@@ -294,8 +294,7 @@ async function main() {
     list
       .filter(([name]) => !opts.only || name.includes(opts.only))
       .flatMap(([name, target, signedIn, variants, shot = {}]) => {
-        const scales = name.startsWith('app/') ? [1, 2] : [1]
-        return variants.flatMap((v) => scales.map((scale) => ({ name, target, signedIn, variant: v, scale, shot })))
+        return variants.flatMap((v) => scalesOf(name).map((scale) => ({ name, target, signedIn, variant: v, scale, shot })))
       })
   // The app's pages first, all of them: the site's figures show this run's screenshots of them (the gallery route
   // above). Within each group, CAPTURE_WORKERS pages at once, each in its own tab: 3 by default, which takes CI's

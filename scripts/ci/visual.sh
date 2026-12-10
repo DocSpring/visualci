@@ -107,6 +107,8 @@ EOF
     sleep 1
   done
   curl -fsS "http://127.0.0.1:$port/up" >/dev/null || { tail -50 "$out/server.log"; exit 1; }
+  # A new state folder with no gallery title fails here, in seconds, not after the capture and the upload
+  VISUALCI_CLI=$cli "$root/scripts/ci/gallery_titles.sh"
   (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"})
   (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
   # `visualci report`'s page, opened from the file the CLI writes (no server)

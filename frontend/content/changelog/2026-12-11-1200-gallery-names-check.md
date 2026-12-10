@@ -1,0 +1,1 @@
+`visualci config check --names <file>` checks the snapshot names a suite will send against visualci.yml's gallery before any build: with `gallery.strict` on, it exits 1 when a screenshot the gallery publishes has no title in `gallery.entries`, as the build would fail, and names the globs to add. [CLI](/docs/reference/cli/)

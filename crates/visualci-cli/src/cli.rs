@@ -422,7 +422,13 @@ pub(crate) enum Command {
 pub(crate) enum ConfigCommand {
     /// Check visualci.yml (the nearest one from here up, or the file given) and print what it sets. Exits 1 when it's
     /// invalid.
-    Check { file: Option<PathBuf> },
+    Check {
+        file: Option<PathBuf>,
+        /// Also check these snapshot names (one a line, `-` for stdin) against the gallery: under `gallery.strict`,
+        /// exit 1 when any the gallery publishes has no title in `gallery.entries`, as the build would fail.
+        #[arg(long, value_name = "FILE")]
+        names: Option<PathBuf>,
+    },
     /// Print the JSON Schema for visualci.yml.
     Schema,
 }
