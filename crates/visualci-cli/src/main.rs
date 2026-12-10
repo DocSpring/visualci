@@ -9,6 +9,7 @@ mod client;
 mod compare;
 mod config_file;
 mod credentials;
+mod fetch;
 mod http;
 mod login;
 mod manifest;
@@ -24,7 +25,6 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use serde_json::json;
-use visualci_core::diff::{DiffOptions, diff};
 
 use crate::builds::{
     KeepAlive, closing_on_error, create_build, create_build_from, outside_git, print_build, publish_environment,
@@ -32,10 +32,10 @@ use crate::builds::{
 };
 use crate::cli::{
     BuildCommand, BuildDownloadArgs, BuildOptions, BuildSnapshotArgs, Cli, Command, CompareArgs, ConfigCommand,
-    DiffArgs, FailArgs, TestArgs,
+    FailArgs, TestArgs,
 };
 use crate::client::{Client, Snapshot};
-use crate::compare::{compare_runs, fingerprint, truncate_bytes};
+use crate::compare::{compare_runs, diff_images, fingerprint, truncate_bytes};
 use crate::login::login;
 use crate::tool_output::{download_summary, print_tool_result, without_nulls};
 use crate::uploads::{build_id, configured_uploads, describe_paths, snapshots_for, warn_unmatched_rules};
@@ -60,19 +60,8 @@ fn run() -> Result<()> {
                 println!("{}", serde_json::to_string(&json!({ "file": file, "fingerprint": value }))?);
             }
         }
-        Command::Diff(DiffArgs { base, head, threshold, ignore_anti_aliasing, overlay }) => {
-            let base = image::open(&base).with_context(|| format!("reading {}", base.display()))?.to_rgba8();
-            let head = image::open(&head).with_context(|| format!("reading {}", head.display()))?.to_rgba8();
-            let (result, overlay_image) = diff(&base, &head, DiffOptions { threshold, ignore_anti_aliasing });
-            if let Some(path) = overlay {
-                overlay_image.save(&path).with_context(|| format!("writing {}", path.display()))?;
-            }
-            println!("{}", serde_json::to_string_pretty(&result)?);
-            // Exits 0 when the images are the same, 1 when they differ (as `diff` and `cmp` do), 2 on an error.
-            if !result.is_identical() {
-                std::process::exit(1);
-            }
-        }
+        Command::Diff(args) => diff_images(args)?,
+        Command::Fetch(args) => fetch::run(&args)?,
         Command::Render(args) => offline::render::run(&args)?,
         Command::Review(args) => offline::review::run(&args)?,
         Command::Verify(args) => std::process::exit(offline::verify::run(&args)?),

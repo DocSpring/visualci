@@ -25,6 +25,8 @@ visualci-core = { workspace = true, features = ["bundle"] }
 reqwest = { workspace = true, features = ["blocking"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "rt"] }
+# `visualci fetch` reads GitHub Actions artifacts, which are zip files.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # macOS keeps `visualci login`'s token in the Keychain; elsewhere a 0600 file (the static Linux builds can't link D-Bus
 # for the Secret Service).
