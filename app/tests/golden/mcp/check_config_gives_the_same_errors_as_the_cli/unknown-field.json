@@ -6,13 +6,13 @@
   "result": {
     "content": [
       {
-        "text": "{\"error\":\"unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `anti_aliasing`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "text": "{\"error\":\"unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `anti_aliasing`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`, `local`\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
         "type": "text"
       }
     ],
     "isError": false,
     "structuredContent": {
-      "error": "unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `anti_aliasing`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`",
+      "error": "unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `anti_aliasing`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`, `local`",
       "path": "ci/visualci.yml",
       "valid": false
     }

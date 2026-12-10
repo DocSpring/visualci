@@ -5,7 +5,7 @@
   "pdf-dpi": "pdf.dpi must be 36 to 600",
   "project-without-org": "project must be organization/project, not \"web\"",
   "threshold-out-of-range": "threshold for \"screenshots/**\" must be between 0 and 1",
-  "unknown-field": "unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `anti_aliasing`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`",
+  "unknown-field": "unknown field `colour` at line 1, expected one of `project`, `ignore`, `threshold`, `anti_aliasing`, `max_changed`, `pdf`, `ci_mode`, `group_depth`, `uploads`, `gallery`, `derived`, `local`",
   "upload-outside-repo": "uploads[0]: path \"../outside\" must be relative and stay inside the repository",
   "wrong-type": "uploads: invalid type: string \"screenshots\", expected a sequence at line 1 column 10"
 }

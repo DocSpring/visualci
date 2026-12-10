@@ -70,6 +70,9 @@ pub struct Config {
     /// settles once the snapshots it shows are approved, when every changed pixel lies inside where they're drawn.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub derived: Vec<crate::derived::Derived>,
+    /// Local VisualCI: where the committed reference files and `visualci verify`'s results live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<crate::local::LocalConfig>,
 }
 
 /// At most this many gallery groups.
@@ -635,6 +638,9 @@ impl Config {
             gallery.validate()?;
         }
         crate::derived::validate(&self.derived)?;
+        if let Some(local) = &self.local {
+            local.validate()?;
+        }
         for (i, u) in self.uploads.iter().enumerate() {
             if u.path.trim().is_empty() {
                 return Err(format!("uploads[{i}]: path is required"));
