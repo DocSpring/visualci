@@ -74,7 +74,11 @@ jobs:
           mode: local
 ```
 
-It never runs the fork's code. [`visualci fetch`](/docs/local/fetch/) downloads the artifact and checks every path in it against your repository's visualci.yml before anything is written, and the comment is built from those results.
+Keep it a job of its own, with only the permissions above, and check out only your repository's own commit, as here: never the pull request's head, and never run anything from it.
+
+The action doesn't run the fork's code either: [`visualci fetch`](/docs/local/fetch/) downloads the artifact and checks every path in it against your repository's visualci.yml before anything is written, and the comment is built from those results, with every image decoded and drawn again. A run that stopped before VisualCI's step (its tests crashed) uploaded nothing, so the workflow notes that and passes.
+
+A fork's comment shows what the fork's run reported, so it's not a sign the change is safe or passed: anyone who opens a pull request controls that run. Your review, and checks that run in your repository, decide what merges.
 
 ## Inputs
 
