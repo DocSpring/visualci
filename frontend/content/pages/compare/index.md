@@ -30,7 +30,7 @@ does more, the page says so.
 ## What sets VisualCI apart
 
 - **PDFs.** VisualCI renders every page in one pinned environment, matches pages by content, and gives each page a
-  text diff. Of the products above, only Applitools also checks PDFs.
+  text diff. Of the products above, Applitools and Percy also check PDFs, each page as an image, with no text diff.
 - **Snapshot files.** Existing Jest, Vitest, insta, syrupy and rspec-snapshot files upload as they are.
 - **No AI on our side.** VisualCI runs no AI models. Your own agent reviews, so your files never reach an AI provider
   through VisualCI.
