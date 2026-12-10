@@ -36,6 +36,26 @@ async fn an_error_the_app_logs_reaches_sentry(app: Application) -> laravel::Resu
     Ok(())
 }
 
+/// VISUALCI-PROD-SERVER-P: rmcp logs an error when an MCP client has gone away with a response still owed to it (a
+/// listening client that exited). Nothing failed on the server, so it stays in the log; rmcp's other errors, and the
+/// same words from anywhere else, still reach Sentry.
+#[laravel::test(app = app::testing::create_without_test_logs)]
+async fn an_mcp_client_leaving_mid_response_isnt_reported(app: Application) -> laravel::Result<()> {
+    install_logging(&app);
+    let events = sentry::test::with_captured_events(|| {
+        tracing::error!(target: "rmcp::service", error = "channel closed", "failed to send pending response during drain");
+        tracing::error!(target: "rmcp::service", error = "boom", "response send task failed during drain");
+        tracing::error!("failed to send pending response during drain");
+    });
+    let messages: Vec<String> = events.iter().map(message).collect();
+    assert_eq!(
+        messages,
+        ["response send task failed during drain", "failed to send pending response during drain"],
+        "{events:?}"
+    );
+    Ok(())
+}
+
 /// A hub that keeps the events it would send, for a test that awaits (`with_captured_events` takes a closure).
 fn capturing_hub() -> (Arc<sentry::Hub>, Arc<sentry::test::TestTransport>) {
     let transport = sentry::test::TestTransport::new();

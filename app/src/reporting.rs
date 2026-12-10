@@ -12,6 +12,11 @@
 //! keeps them, and [`layer`] tags the event `http.method` and `http.route` (the route's pattern, like
 //! `/api/v1/builds/{build}`, so one route's failures group together whatever the ids) and adds a "Request" context with
 //! the method, the path (never the query string) and the request's id. Never headers, tokens, queries or bodies.
+//!
+//! One error line stays in the log only: rmcp's "failed to send pending response during drain" ([`client_gone`]),
+//! which it logs when an MCP client has gone away with a response still owed to it (VISUALCI-PROD-SERVER-P: a
+//! `subscriptions/listen` stream whose client closed it, as every listening client does when it exits). The response
+//! has no one to go to, and nothing on the server failed.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -235,9 +240,31 @@ pub fn job_of<S: Subscriber + for<'a> LookupSpan<'a>>(event: &tracing::Event<'_>
 /// and sent inside [`ErrorLayer`]'s `on_event`, on this thread's hub, which runs the processor on it.
 struct Named(ErrorLayer);
 
+/// rmcp's line for a response it couldn't send because the client's connection had closed: the client left.
+const CLIENT_GONE: &str = "failed to send pending response during drain";
+
+/// Whether an error line is rmcp's [`CLIENT_GONE`], which isn't a failure of ours.
+fn client_gone(event: &tracing::Event<'_>) -> bool {
+    struct Message(bool);
+    impl Visit for Message {
+        fn record_str(&mut self, field: &Field, value: &str) {
+            self.0 |= field.name() == "message" && value == CLIENT_GONE;
+        }
+        fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+            self.0 |= field.name() == "message" && format!("{value:?}") == CLIENT_GONE;
+        }
+    }
+    if !event.metadata().target().starts_with("rmcp::") {
+        return false;
+    }
+    let mut message = Message(false);
+    event.record(&mut message);
+    message.0
+}
+
 impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Named {
     fn on_event(&self, event: &tracing::Event<'_>, ctx: Context<'_, S>) {
-        if *event.metadata().level() != Level::ERROR {
+        if *event.metadata().level() != Level::ERROR || client_gone(event) {
             return;
         }
         let job = job_of(event, &ctx);
