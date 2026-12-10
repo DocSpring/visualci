@@ -8,14 +8,14 @@ use axum::extract::{Path as UrlPath, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
-use visualci_core::local::manifest::{self, Snapshot as Entry};
+use visualci_core::local::manifest::{self, Manifest, Snapshot as Entry};
 use visualci_core::local::{self, State as Compared};
 
 use super::{Session, Shared, failed, in_place, lock, not_found, restore, source};
 use crate::offline::review_api as api;
 use crate::offline::verify::report;
 
-fn content_type(file: &str) -> &'static str {
+pub(crate) fn content_type(file: &str) -> &'static str {
     match file.rsplit_once('.').map(|(_, e)| e) {
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("webp") => "image/webp",
@@ -27,6 +27,19 @@ fn index_of(s: &Session, id: &str) -> Option<usize> {
     s.manifest.snapshots.iter().position(|e| api::id(&e.name) == id)
 }
 
+/// The results folder's copy (as the manifest names it) of a snapshot's page: its new image (`head`), what it was
+/// compared with (`base`), or the diff (`overlay`).
+pub(crate) fn image_file<'a>(m: &'a Manifest, id: &str, position: u32, side: &str) -> Option<&'a String> {
+    let e = m.snapshots.iter().find(|e| api::id(&e.name) == id)?;
+    let page = e.pages.iter().find(|p| p.page == position + 1)?;
+    match side {
+        "head" => page.new_file.as_ref(),
+        "base" => page.reference_file.as_ref(),
+        "overlay" => page.diff_file.as_ref(),
+        _ => None,
+    }
+}
+
 /// `GET /api/local/images/{id}/{position}/{side}`: a page's new image (`head`), what it was compared with (`base`),
 /// or the diff between them with the changes in red (`overlay`): the copies verify wrote in the results folder.
 pub async fn image(
@@ -34,15 +47,7 @@ pub async fn image(
     UrlPath((id, position, side)): UrlPath<(String, u32, String)>,
 ) -> Response {
     let s = lock(&shared);
-    let Some(e) = index_of(&s, &id).map(|i| &s.manifest.snapshots[i]) else { return not_found("That snapshot") };
-    let Some(page) = e.pages.iter().find(|p| p.page == position + 1) else { return not_found("That page") };
-    let file = match side.as_str() {
-        "head" => page.new_file.as_ref(),
-        "base" => page.reference_file.as_ref(),
-        "overlay" => page.diff_file.as_ref(),
-        _ => None,
-    };
-    let Some(file) = file else { return not_found("That image") };
+    let Some(file) = image_file(&s.manifest, &id, position, &side) else { return not_found("That image") };
     match std::fs::read(manifest::copy_path(&s.layout.results, file)) {
         Ok(bytes) => ([(header::CONTENT_TYPE, content_type(file))], bytes).into_response(),
         Err(_) => not_found("That image"),

@@ -12,7 +12,7 @@ import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
-import { draw, SCREENS } from './local-app-screens.mjs'
+import { draw, imagesLoaded, SCREENS } from './local-app-screens.mjs'
 
 const { values } = parseArgs({
   options: {
@@ -55,22 +55,6 @@ async function repository(browser) {
   git('-c', 'user.name=Journey', '-c', 'user.email=journey@example.com', 'add', 'visualci.yml', 'screenshots')
   git('-c', 'user.name=Journey', '-c', 'user.email=journey@example.com', 'commit', '-qm', 'references')
   return { root, git }
-}
-
-/** Waits until the page shows at least `count` images, every one of them loaded. Lazy images below the fold load
- * too, since the screenshots are of the whole page, and each is decoded, so the screenshot shows it. */
-async function imagesLoaded(page, count) {
-  await page.evaluate(() => document.querySelectorAll('img[loading="lazy"]').forEach((i) => (i.loading = 'eager')))
-  await page.waitForFunction(
-    (n) => {
-      const imgs = [...document.querySelectorAll('main img')]
-      return imgs.length >= n && imgs.every((i) => i.complete && i.naturalWidth > 0)
-    },
-    count,
-    { timeout: 15_000 },
-  )
-  // decoding="async": loaded isn't yet painted, so decode each before the screenshot
-  await page.evaluate(() => Promise.all([...document.querySelectorAll('main img')].map((i) => i.decode().catch(() => {}))))
 }
 
 /** Starts `visualci review` and resolves with its link once it prints it. */

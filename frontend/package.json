@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "node scripts/wasm.mjs && tsc -b && vite build && vite build --ssr --outDir dist-ssr && node scripts/prerender.mjs",
-    "build:local": "vite build --mode review",
+    "build:local": "vite build --mode review && vite build --mode report",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "cd .. && oxlint --deny-warnings .",

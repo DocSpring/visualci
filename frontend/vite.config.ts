@@ -20,7 +20,11 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
 
   // `vite build --mode review`: `visualci review`'s screens (local.html, sc-12046), built into dist-local/ for the CLI to
   // embed. No analytics, error reporting, service worker or source maps: it runs offline on 127.0.0.1.
-  const local = mode === 'review'
+  const local = mode === 'review' || mode === 'report'
+  // `vite build --mode report` (after review's, in `pnpm build:local`): the same screens for `visualci report`, in
+  // dist-local/report/ as one script and one stylesheet with the fonts inside, which the CLI puts into a single HTML file
+  // (or a zip). No public files: a report needs none.
+  const report = mode === 'report'
   return {
     plugins: local ? [react(), iconWeights()] : [react(), analytics(env.VISUALCI_ANALYTICS === '1'), iconWeights(), setupPreload()],
     define: {
@@ -38,7 +42,19 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
     // Three pages: the app (index.html), the landing page (landing.html) and the docs template (docs.html), which
     // scripts/prerender.mjs fills with server-rendered HTML. The SSR build (`vite build --ssr`) has one entry for each
     // prerendered page.
-    build: local ? { outDir: 'dist-local', emptyOutDir: true, sourcemap: false, rollupOptions: { input: { local: 'local.html' } } } : {
+    ...(report ? { publicDir: false as const } : {}),
+    build: report
+      ? {
+          outDir: 'dist-local/report',
+          emptyOutDir: true,
+          sourcemap: false,
+          cssCodeSplit: false,
+          assetsInlineLimit: 100_000_000,
+          // One script on purpose: a page opened from a file can't load others
+          chunkSizeWarningLimit: 2_000,
+          rollupOptions: { input: { local: 'local.html' }, output: { inlineDynamicImports: true } },
+        }
+      : local ? { outDir: 'dist-local', emptyOutDir: true, sourcemap: false, rollupOptions: { input: { local: 'local.html' } } } : {
       ...(isSsrBuild ? {} : { outDir: 'dist' }),
       // Source maps next to the bundles, for Sentry to read a browser error's stack from (the repository is public)
       sourcemap: !isSsrBuild,

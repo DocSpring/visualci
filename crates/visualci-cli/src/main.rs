@@ -64,6 +64,7 @@ fn run() -> Result<()> {
         Command::Fetch(args) => fetch::run(&args)?,
         Command::Render(args) => offline::render::run(&args)?,
         Command::Review(args) => std::process::exit(offline::review::run(&args)?),
+        Command::Report(args) => offline::report::run(&args)?,
         Command::Verify(args) => std::process::exit(offline::verify::run(&args)?),
         Command::CompareRuns { first, second } => {
             if !compare_runs(&first, &second)? {
