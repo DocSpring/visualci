@@ -8,6 +8,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildModel, render, screenshot, type Manifest, type Options } from "visualci-gallery/render";
+import { SHOTS } from "../../js/test/shots.js";
 
 const site = join(import.meta.dirname, "../examples/next");
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
@@ -86,10 +87,6 @@ describe("examples/next", () => {
   });
 
   it("app/shots/[[...group]]/page.tsx: a page per group, with its tab showing, its title, description and canonical URL", () => {
-    const groups = {
-      Web: { pageTitle: "Acme on the web: screenshots", description: "Every screen of Acme's web app." },
-      iPhone: { pageTitle: "Acme for iPhone: screenshots", description: "Acme's iPhone app, screen by screen." },
-    };
     const cases: [string, string, string, string][] = [
       ["shots", "Web", "Acme on the web: screenshots", "/shots/web"],
       ["shots/web", "Web", "Acme on the web: screenshots", "/shots/web"],
@@ -97,7 +94,7 @@ describe("examples/next", () => {
     ];
     for (const [name, group, title, canonical] of cases) {
       const html = page(name);
-      expect(html, name).toContain(markup({ tabPaths: "/shots", groups, group }));
+      expect(html, name).toContain(markup({ ...SHOTS, group }));
       expect(html, name).toContain(`<title>${title}</title>`);
       expect(html, name).toContain(`<link rel="canonical" href="https://acme.example${canonical}"/>`);
     }

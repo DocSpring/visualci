@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildModel, render, screenshot, type Manifest, type Options } from "visualci-gallery/render";
+import { head as readHead, SHOTS } from "../../js/test/shots.js";
 
 const site = join(import.meta.dirname, "../examples/site");
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
@@ -40,14 +41,7 @@ const markup = (options: Options) =>
 
 describe("examples/site", () => {
   it("docusaurus.config.js pages: a page per group, each with its title, description and canonical URL", () => {
-    const head = (path: string) => {
-      const html = page(path);
-      return {
-        title: /<title[^>]*>([^<]*)<\/title>/.exec(html)?.[1],
-        description: /<meta[^>]*name="description"[^>]*content="([^"]*)"/.exec(html)?.[1] ?? null,
-        canonical: [...html.matchAll(/<link[^>]*rel="canonical"[^>]*href="([^"]*)"/g)].map((m) => m[1]),
-      };
-    };
+    const head = (name: string) => readHead(page(name));
     expect(head("shots/iphone")).toEqual({
       title: "Acme for iPhone: screenshots",
       description: "Acme&#x27;s iPhone app, screen by screen.",
@@ -55,15 +49,8 @@ describe("examples/site", () => {
     });
     // The bare path shows the first group, its canonical URL the first group's page.
     expect(head("shots")).toEqual({ ...head("shots/web"), canonical: ["https://acme.example/shots/web"] });
-    const options = {
-      groups: {
-        Web: { pageTitle: "Acme on the web: screenshots", description: "Every screen of Acme's web app." },
-        iPhone: { pageTitle: "Acme for iPhone: screenshots", description: "Acme's iPhone app, screen by screen." },
-      },
-      tabPaths: "/shots",
-    };
-    expect(page("shots/iphone")).toContain(markup({ ...options, group: "iPhone" }));
-    expect(page("shots")).toContain(markup({ ...options, group: "Web" }));
+    expect(page("shots/iphone")).toContain(markup({ ...SHOTS, group: "iPhone" }));
+    expect(page("shots")).toContain(markup({ ...SHOTS, group: "Web" }));
   });
 
   it("docs/screenshots.mdx: the gallery is in the page's HTML, with the stylesheet", () => {
