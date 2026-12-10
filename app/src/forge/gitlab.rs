@@ -281,3 +281,89 @@ pub async fn merged_commit(base: &str, token: &str, reference: &str, iid: i64) -
     let mr = get(base, token, &format!("/projects/{}/merge_requests/{iid}", project_id(reference))).await?;
     Ok(mr.and_then(|m| m["merged_commit_sha"].as_str().filter(|s| !s.is_empty()).map(str::to_string)))
 }
+
+/// The most pages (100 items each) the hourly sync reads of one list, so a run makes a bounded number of calls.
+pub const SYNC_PAGES: u32 = 20;
+
+/// The items of a paged API list, 100 a page, up to [`SYNC_PAGES`] pages; `None` on 404, and with `true` when the list
+/// went on past them.
+async fn pages(base: &str, token: &str, path: &str) -> laravel::Result<Option<(Vec<Value>, bool)>> {
+    let mut items = Vec::new();
+    let sep = if path.contains('?') { '&' } else { '?' };
+    for page in 1..=SYNC_PAGES {
+        let Some(batch) = get(base, token, &format!("{path}{sep}per_page=100&page={page}")).await? else {
+            return Ok(None);
+        };
+        let batch = batch.as_array().cloned().unwrap_or_default();
+        let done = batch.len() < 100;
+        items.extend(batch);
+        if done {
+            return Ok(Some((items, false)));
+        }
+    }
+    Ok(Some((items, true)))
+}
+
+/// The bot's own GitLab user ID, from its token.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn user_id(base: &str, token: &str) -> laravel::Result<String> {
+    let user = get(base, token, "/user").await?.unwrap_or_default();
+    user["id"].as_i64().map(|i| i.to_string()).ok_or_else(|| laravel::Error::msg("GitLab /user named no ID"))
+}
+
+/// Everyone with access to a project (`reference`: its ID or path), inherited and invited groups' members included, as
+/// GitLab user ID and access level. `None` when the token can't see the project.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses, or the list is longer than the sync reads.
+pub async fn members(base: &str, token: &str, reference: &str) -> laravel::Result<Option<Vec<(String, i64)>>> {
+    let Some((list, more)) = pages(base, token, &format!("/projects/{}/members/all", project_id(reference))).await?
+    else {
+        return Ok(None);
+    };
+    if more {
+        // A list cut short would take access from whoever is past its end
+        return Err(laravel::Error::msg(format!("GitLab project {reference} has over {} members", SYNC_PAGES * 100)));
+    }
+    Ok(Some(list.iter().filter_map(|m| Some((m["id"].as_i64()?.to_string(), m["access_level"].as_i64()?))).collect()))
+}
+
+/// A project's merge requests merged and updated after `after` (RFC 3339), oldest update first. `None` when the token
+/// can't see the project.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses.
+pub async fn merged_since(
+    base: &str,
+    token: &str,
+    reference: &str,
+    after: &str,
+) -> laravel::Result<Option<Vec<Value>>> {
+    let after: String = url::form_urlencoded::byte_serialize(after.as_bytes()).collect();
+    let path = format!(
+        "/projects/{}/merge_requests?state=merged&updated_after={after}&order_by=updated_at&sort=asc",
+        project_id(reference)
+    );
+    Ok(pages(base, token, &path).await?.map(|(list, _)| list))
+}
+
+/// Whether a project (`reference`), which the token can see, has a branch.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses.
+pub async fn branch_exists(base: &str, token: &str, reference: &str, branch: &str) -> laravel::Result<bool> {
+    let branch: String = branch
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    let path = format!("/projects/{}/repository/branches/{branch}", project_id(reference));
+    Ok(get(base, token, &path).await?.is_some())
+}

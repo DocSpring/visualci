@@ -118,8 +118,9 @@ A project linked to a GitLab repository works the same way, with GitLab's roles:
 | Reporter | Read |
 | Guest, Planner or Minimal access | No access |
 
-GitLab doesn't tell VisualCI when someone's access changes, so a GitLab member's role is updated each time they sign in
-to VisualCI with GitLab.
+GitLab doesn't tell VisualCI when someone's access changes, so VisualCI checks every linked GitLab project's members
+each hour, and each time someone signs in with GitLab. Access removed in GitLab is gone from VisualCI within the hour.
+A project whose linker is no longer a Maintainer, or whose VisualCI bot was removed, is unlinked.
 
 ## Synced and invited members
 

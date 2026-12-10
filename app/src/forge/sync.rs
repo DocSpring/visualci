@@ -263,14 +263,24 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
     lost.dedup();
     for &id in &lost {
         tracing::info!(project_id = id, "unlinked: its linker lost access, or the App can't see the repository");
-        db::query!(
-            "UPDATE projects SET forge_installation = NULL, forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, \
-               linked_by = NULL, updated_at = now() WHERE id = {id}"
-        )
-        .update()
-        .await?;
+        unlink(id).await?;
     }
     Ok(lost.len())
+}
+
+/// Unlink a project whose linker lost access, or whose repository the forge's app or bot can no longer reach: it posts
+/// nothing more, and its organization's people stop getting roles through it.
+///
+/// # Errors
+/// On a database error.
+pub async fn unlink(id: i64) -> laravel::Result<()> {
+    db::query!(
+        "UPDATE projects SET forge_installation = NULL, forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, \
+           linked_by = NULL, updated_at = now() WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    Ok(())
 }
 
 /// Ask GitHub about up to `limit` branches with CI builds waiting for review (not a fork's, not asked in the last
