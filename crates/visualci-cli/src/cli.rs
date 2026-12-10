@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 
-use crate::offline::{init, mcp, render, report, review, verify};
+use crate::offline::{comment, init, mcp, render, report, review, verify};
 use crate::{fetch, stability};
 
 #[derive(Parser)]
@@ -232,6 +232,10 @@ pub(crate) enum Command {
     /// Compare as `verify` does, then review the results in your browser: approving stages the new references.
     #[command(hide = true)]
     Review(review::ReviewArgs),
+    /// Write the pull request comment for `visualci verify`'s results, as VisualCI posts it, with its images: for
+    /// Local VisualCI's GitHub Action, which posts it.
+    #[command(hide = true)]
+    Comment(comment::CommentArgs),
     /// An MCP server for coding agents on stdio: `--local` compares, shows and approves as `review` does.
     #[command(hide = true)]
     Mcp(mcp::McpArgs),

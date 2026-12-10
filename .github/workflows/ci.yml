@@ -245,6 +245,21 @@ jobs:
           name: action-${{ runner.os }}
           upload: ${{ runner.temp }}/empty
           allow-empty: "true"
+      # Local mode (sc-12046), with no VisualCI token: an image that matches its reference passes, and the results
+      # are uploaded as the visualci-results-local-<os> artifact
+      - run: |
+          d=$RUNNER_TEMP/local
+          mkdir -p "$d/refs" "$d/out"
+          cp src/frontend/public/favicon-96x96.png "$d/refs/icon.png"
+          cp src/frontend/public/favicon-96x96.png "$d/out/icon.png"
+          printf 'local:\n  snapshots:\n    - new: out/{path}\n      reference: refs/{path}\n      complete: true\n' > "$d/visualci.yml"
+      - uses: ./src/clients/github-action
+        with:
+          mode: local
+          cli: ${{ steps.install.outputs.cli }}
+          name: local-${{ runner.os }}
+          working-directory: ${{ runner.temp }}/local
+          comment: "false"
 
   # The GitHub Action's installer (clients/github-action/install-cli.sh) on each runner OS, as a user's workflow runs it:
   # the newest release, downloaded and checked against its attestation, with a token that has no permissions at all.

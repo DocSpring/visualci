@@ -60,6 +60,7 @@ fn run() -> Result<()> {
             }
         }
         Command::Diff(args) => diff_images(args)?,
+        Command::Comment(args) => offline::comment::run(&args)?,
         Command::Fetch(args) => fetch::run(&args)?,
         Command::Init(args) => offline::init::run(&args)?,
         Command::Mcp(args) => offline::mcp::run(&args)?,
