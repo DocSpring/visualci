@@ -10,9 +10,12 @@ visualci verify
 visualci report
 ```
 
-<!-- output: report -->
+```console
+$ visualci report
+/home/me/my-app/.visualci/report.html
+```
 
-<!-- shot: report -->
+![visualci report's page for the same run, read-only: the changed, added and unchanged snapshots](/docs/local/report.png)
 
 It prints the path it wrote: `report.html` in the results folder, or `--out <file>`. `--format zip` writes the page and its images apart (`index.html` and `images/`), for a run with many large images. It exits 0 when it wrote the report and 2 when it couldn't.
 

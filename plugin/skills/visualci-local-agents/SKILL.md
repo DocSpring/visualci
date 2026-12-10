@@ -30,7 +30,29 @@ Other agents take the same command in their MCP settings: `visualci` with the ar
 | `accept_variant` | Makes a changed page's new file its reference's next variant (`home.v2.png`), staged. |
 | `undo_variant` | Takes back the variant `accept_variant` added. |
 
-<!-- output: agents -->
+`verify` answers with the comparison, as `list_snapshots` does (two of the three snapshots left out here):
+
+```json
+{
+  "branch": "change-card",
+  "passed": false,
+  "snapshots": [
+    {
+      "changed_pages": 1,
+      "id": "02bad0ff1672a379",
+      "kind": "image",
+      "name": "references/card",
+      "pages": 1,
+      "reference": "references/card.png",
+      "review": null,
+      "source": "screenshots/card.png",
+      "state": "changed"
+    }
+  ],
+  "staged": [],
+  "waiting": ["references/card", "references/home", "references/pricing"]
+}
+```
 
 `approve` and `reject` need the snapshots by name or id, `only: added` or `only: changed`, or `all: true`, so nothing is approved by accident. Approving stages files and never commits: the commit stays yours. The server tells the agent to fix regressions in the code and approve only the changes you asked for.
 
