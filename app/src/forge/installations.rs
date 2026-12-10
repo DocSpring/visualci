@@ -1024,7 +1024,7 @@ pub fn project_slug(name: &str) -> String {
 }
 
 /// A project named after a repository, slug from its name (`-2`, `-3`… when taken).
-async fn new_project(organization_id: i64, name: &str) -> laravel::Result<Option<Project>> {
+pub(crate) async fn new_project(organization_id: i64, name: &str) -> laravel::Result<Option<Project>> {
     let base = project_slug(name);
     for n in 1..=20 {
         let slug = if n == 1 { base.clone() } else { format!("{base}-{n}") };

@@ -12,6 +12,7 @@ pub mod build_page;
 pub mod builds;
 pub mod comments;
 pub mod downloads;
+pub mod gitlab_projects;
 pub mod page_exceptions;
 pub mod projects;
 
@@ -26,6 +27,7 @@ use crate::models::{Organization, Project, User};
 
 pub fn routes(route: &mut Router) {
     projects::routes(route);
+    gitlab_projects::routes(route);
     builds::routes(route);
     comments::routes(route);
     downloads::routes(route);

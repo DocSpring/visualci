@@ -12,6 +12,7 @@ pub mod events;
 pub mod github;
 pub mod github_app;
 pub mod gitlab;
+pub mod gitlab_add;
 pub mod gitlab_webhook;
 pub mod gnu_notice;
 pub mod installations;

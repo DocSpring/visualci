@@ -55,7 +55,7 @@ pub async fn link_repository(
     if url.trim().is_empty() {
         db::query!(
             "UPDATE projects SET forge = NULL, repository_url = NULL, repository_id = NULL, forge_installation = NULL, \
-               forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, updated_at = now() WHERE id = {id}"
+               forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, updated_at = now() WHERE id = {id}"
         )
         .update()
         .await?;
@@ -144,7 +144,7 @@ pub async fn link_repository(
         (repository.forge.as_str(), repository.url.clone(), reached.repository_id, reached.installation, by.id);
     let linked = db::query!(
         "UPDATE projects SET forge = {forge}, repository_url = {repo_url}, repository_id = {repo_id}, \
-           forge_installation = {installation}, forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, \
+           forge_installation = {installation}, forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, \
            linked_by = {user_id}, updated_at = now() WHERE id = {id}"
     )
     .update()
@@ -173,7 +173,7 @@ fn signed_out(label: &str, repository: &Repository) -> laravel::Error {
 }
 
 /// The person's permanent user ID on a forge (`site` is '' for github.com and gitlab.com).
-async fn identity_of(user_id: i64, forge: ForgeKind, site: String) -> laravel::Result<Option<String>> {
+pub(crate) async fn identity_of(user_id: i64, forge: ForgeKind, site: String) -> laravel::Result<Option<String>> {
     let forge = forge.as_str();
     db::query!(
         "SELECT forge_user_id FROM identities WHERE user_id = {user_id} AND forge = {forge} AND site = {site} \
@@ -290,7 +290,7 @@ async fn move_links_here(
         );
         db::query!(
             "UPDATE projects SET forge = NULL, repository_url = NULL, repository_id = NULL, forge_installation = NULL, \
-               forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, linked_by = NULL, notice = {notice}, \
+               forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, linked_by = NULL, notice = {notice}, \
                updated_at = now() WHERE id = {id}"
         )
         .update()

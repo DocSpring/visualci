@@ -1,0 +1,141 @@
+//! Adding a GitLab project from the web app (sc-11968): one URL makes a project and links it, or waits for
+//! VisualCI's bot to be invited; refusals say why in a few words, and a refused link leaves no project behind.
+
+use app::forge::gitlab_add::{NOT_GITLAB, NOT_MAINTAINER, OTHER_GITLAB, SIGNED_OUT};
+use app::models::{Project, User};
+use app::testing::fixtures;
+use laravel::db;
+use laravel::http::client;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+fn gitlab() -> Application {
+    app::testing::configure().with_env("VISUALCI_GITLAB_BOT_TOKEN", "bot-token").create()
+}
+
+const PROJECT: &str = "gitlab.com/api/v4/projects/acme%2Fweb";
+const ADA_THERE: &str = "gitlab.com/api/v4/projects/acme%2Fweb/members/all/2002";
+
+/// Ada, admin of `acme` and signed in with GitLab when `signed_in`, and Bob, a member.
+async fn people(signed_in: bool) -> laravel::Result<(User, User)> {
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let bob = create!(User { pid: laravel::str::uuid7(), name: "Bob", email: "bob@example.com", staff: false }).await?;
+    let org = fixtures::organization("acme").await?;
+    fixtures::member(&org, &ada, "admin").await?;
+    fixtures::member(&org, &bob, "member").await?;
+    if signed_in {
+        let id = ada.id;
+        db::query!(
+            "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+             VALUES ({id}, 'gitlab', '', '2002', 'ada', now(), now())"
+        )
+        .insert()
+        .await?;
+    }
+    Ok((ada, bob))
+}
+
+/// GitLab as the bot sees acme/web: unreachable (`None`), or reached as a Developer with Ada at `ada_level`.
+fn gitlab_says(ada_level: Option<i64>) -> client::HttpFake {
+    match ada_level {
+        None => client::fake()
+            .with(PROJECT, client::response().status(404).json(json!({ "message": "404 Project Not Found" }))),
+        Some(level) => client::fake()
+            .with(PROJECT, json!({ "id": 9, "permissions": { "project_access": { "access_level": 30 } } }))
+            .with(ADA_THERE, json!({ "access_level": level })),
+    }
+}
+
+async fn projects() -> laravel::Result<Vec<String>> {
+    let rows = db::query!("SELECT slug FROM projects WHERE deleted_at IS NULL ORDER BY id").select().await?;
+    rows.iter().map(|r| r.try_get("slug")).collect()
+}
+
+#[laravel::test(app = gitlab)]
+async fn a_project_waits_for_the_bot_then_links_once_it_and_its_maintainer_are_found(
+    app: Application,
+) -> laravel::Result<()> {
+    let (ada, bob) = people(true).await?;
+    let add = "/api/ui/orgs/acme/gitlab-projects";
+    let url = json!({ "url": "https://gitlab.com/acme/web" });
+    app.post(add).acting_as(&bob).json(url.clone()).await.assert_status(403);
+
+    let unreachable = gitlab_says(None);
+    let waiting = app.post(add).acting_as(&ada).json(url.clone()).await;
+    waiting.assert_ok().assert_json_path("state", "waiting").assert_json_path("project", "web");
+    waiting.assert_json_path("url", "https://gitlab.com/acme/web");
+    let web = Project::query().filter(Project::slug.eq("web")).first().await?.expect("web");
+    assert_eq!((web.forge.as_deref(), web.repository_url.as_deref()), (None, None), "nothing linked before the bot");
+    let settings = app.get("/api/ui/orgs/acme/projects/web").acting_as(&ada).await.assert_ok().json().clone();
+    assert_eq!(settings["project"]["gitlab_pending_url"], "https://gitlab.com/acme/web", "{settings}");
+    // Adding it again comes back to the same project; checking before the invitation still waits
+    app.post(add)
+        .acting_as(&ada)
+        .json(json!({ "url": "https://gitlab.com/acme/web/" }))
+        .await
+        .assert_json_path("project", "web");
+    let check = "/api/ui/orgs/acme/projects/web/gitlab-check";
+    app.post(check).acting_as(&ada).json(json!({})).await.assert_ok().assert_json_path("state", "waiting");
+    app.post(check).acting_as(&bob).json(json!({})).await.assert_status(403);
+    drop(unreachable);
+
+    // The bot is in, but Ada is a Developer: refused, and still waiting
+    let developer = gitlab_says(Some(30));
+    app.post(check)
+        .acting_as(&ada)
+        .json(json!({}))
+        .await
+        .assert_status(400)
+        .assert_json_path("description", NOT_MAINTAINER);
+    assert!(app::forge::gitlab_add::pending_url(web.id).await?.is_some());
+    drop(developer);
+
+    let _maintainer = gitlab_says(Some(40));
+    app.post(check).acting_as(&ada).json(json!({})).await.assert_ok().assert_json_path("state", "linked");
+    let web = Project::find_or_fail(web.id).await?;
+    assert_eq!(web.forge.as_deref(), Some("gitlab"));
+    assert_eq!(web.forge_installation.as_deref(), Some("bot"));
+    assert_eq!(app::forge::gitlab_add::pending_url(web.id).await?, None);
+    assert_eq!(projects().await?, ["web"]);
+    Ok(())
+}
+
+#[laravel::test(app = gitlab)]
+async fn a_reachable_project_links_at_once_and_a_refusal_leaves_no_project(app: Application) -> laravel::Result<()> {
+    let (ada, _) = people(true).await?;
+    let add = "/api/ui/orgs/acme/gitlab-projects";
+    let developer = gitlab_says(Some(30));
+    let refused = app.post(add).acting_as(&ada).json(json!({ "url": "https://gitlab.com/acme/web" })).await;
+    refused.assert_status(400).assert_json_path("description", NOT_MAINTAINER);
+    assert!(projects().await?.is_empty(), "a refusal makes no project");
+    drop(developer);
+
+    let _maintainer = gitlab_says(Some(40));
+    let linked = app.post(add).acting_as(&ada).json(json!({ "url": "https://gitlab.com/acme/web" })).await;
+    linked.assert_ok().assert_json_path("state", "linked").assert_json_path("project", "web");
+    // Linked already: link_repository's refusal comes back, and the project made for it goes
+    let again = app.post(add).acting_as(&ada).json(json!({ "url": "https://gitlab.com/acme/web" })).await;
+    again.assert_status(400);
+    assert!(again.text().contains("already linked to the project acme/web"), "{}", again.text());
+    assert_eq!(projects().await?, ["web"]);
+    Ok(())
+}
+
+#[laravel::test(app = gitlab)]
+async fn a_url_it_cant_add_says_why_in_a_few_words(app: Application) -> laravel::Result<()> {
+    let (ada, _) = people(false).await?;
+    let add = "/api/ui/orgs/acme/gitlab-projects";
+    for (url, why) in [
+        ("https://github.com/acme/web", NOT_GITLAB),
+        ("acme web", NOT_GITLAB),
+        ("https://gitlab.com/acme", NOT_GITLAB),
+        ("https://gitlab.acme.test/acme/web", OTHER_GITLAB),
+        ("https://gitlab.com/acme/web", SIGNED_OUT),
+    ] {
+        let refused = app.post(add).acting_as(&ada).json(json!({ "url": url })).await;
+        refused.assert_status(400);
+        assert_eq!(refused.json()["description"], why, "{url}");
+    }
+    assert!(projects().await?.is_empty());
+    Ok(())
+}

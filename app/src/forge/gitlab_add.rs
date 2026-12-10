@@ -1,0 +1,143 @@
+//! Adding a GitLab project from the web app (sc-11968): one URL makes a project and links it, or, when VisualCI's
+//! bot can't reach the project yet, makes the project and waits for the bot's invitation (`gitlab_pending_url`).
+//! [`check`] tries the link again; the page calls it on "Check again" and when its tab regains focus.
+//!
+//! The person's Maintainer role is checked through the bot, so it can't be checked before the bot is invited: a
+//! waiting project links nothing until [`check`] finds both.
+
+use laravel::db;
+
+use super::link::{identity_of, link_repository};
+use super::{ForgeKind, Permission, Repository, gitlab};
+use crate::config::Gitlab;
+use crate::models::{Project, User};
+
+/// Where an added project stands.
+pub enum Added {
+    Linked(Project),
+    /// The bot can't reach `url` yet: invite it as a Developer, then [`check`].
+    Waiting {
+        project: Project,
+        url: String,
+    },
+}
+
+/// Why it can't be added, in the reader's words.
+pub const NOT_GITLAB: &str = "Not a GitLab project URL";
+pub const NOT_MAINTAINER: &str = "You need Maintainer access to add it";
+pub const OTHER_GITLAB: &str = "Only gitlab.com for now";
+pub const SIGNED_OUT: &str = "Sign in with GitLab to add it";
+
+/// The GitLab that `url` names, if it's a project on the GitLab VisualCI's bot is on.
+fn on_our_gitlab(url: &str) -> Result<(Repository, Gitlab, String), &'static str> {
+    let Some(repository) = Repository::parse(url) else {
+        // A project URL on a host VisualCI doesn't know is most likely a self-managed GitLab's
+        let web = url.trim().strip_prefix("https://").or_else(|| url.trim().strip_prefix("http://"));
+        let on_another_host =
+            web.and_then(|w| w.split_once('/')).is_some_and(|(host, path)| host.contains('.') && path.contains('/'));
+        return Err(if on_another_host { OTHER_GITLAB } else { NOT_GITLAB });
+    };
+    if repository.forge != ForgeKind::Gitlab {
+        return Err(NOT_GITLAB);
+    }
+    let gitlab = laravel::config().get::<Gitlab>().cloned().ok_or(OTHER_GITLAB)?;
+    let base = gitlab.url.trim_end_matches('/').to_string();
+    if !repository.site_url().eq_ignore_ascii_case(&base) || gitlab.bot_token.is_none() {
+        return Err(OTHER_GITLAB);
+    }
+    Ok((repository, gitlab, base))
+}
+
+/// Add the GitLab project at `url` to the organization, for `by` (an admin of it). A project this organization is
+/// already waiting on comes back as it is.
+///
+/// # Errors
+/// Forge and database errors, and `link_repository`'s 400s (linked in another project, say).
+pub async fn add(organization_id: i64, by: &User, url: &str) -> laravel::Result<Result<Added, &'static str>> {
+    let (repository, gitlab, base) = match on_our_gitlab(url) {
+        Ok(found) => found,
+        Err(why) => return Ok(Err(why)),
+    };
+    if identity_of(by.id, ForgeKind::Gitlab, gitlab::site_of(&base)).await?.is_none() {
+        return Ok(Err(SIGNED_OUT));
+    }
+    let wanted = repository.url.to_lowercase();
+    let waiting: Option<i64> = db::query!(
+        "SELECT id FROM projects WHERE organization_id = {organization_id} AND deleted_at IS NULL \
+           AND lower(gitlab_pending_url) = {wanted} ORDER BY id LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    if let Some(project) = match waiting {
+        Some(id) => Project::find(id).await?,
+        None => None,
+    } {
+        return Ok(Ok(Added::Waiting { project, url: repository.url }));
+    }
+    let name = repository.path.rsplit('/').next().unwrap_or(&repository.path).to_string();
+    let reachable = reach(&gitlab, &base, &repository, by).await?;
+    if reachable == Some(false) {
+        return Ok(Err(NOT_MAINTAINER));
+    }
+    let Some(project) = super::installations::new_project(organization_id, &name).await? else {
+        return Err(laravel::abort_with(
+            400,
+            format!("Every project name from {name} to {name}-20 is taken: rename one, then add it"),
+        ));
+    };
+    if reachable.is_none() {
+        let (id, pending) = (project.id, repository.url.clone());
+        db::query!("UPDATE projects SET gitlab_pending_url = {pending} WHERE id = {id}").update().await?;
+        return Ok(Ok(Added::Waiting { project, url: repository.url }));
+    }
+    let id = project.id;
+    match link_repository(project, by, &repository.url, None, false).await {
+        Ok(linked) => Ok(Ok(Added::Linked(linked))),
+        Err(e) => {
+            // Made a moment ago for this link, with nothing in it: it goes with the refusal
+            db::query!("DELETE FROM projects WHERE id = {id}").delete().await?;
+            Err(e)
+        }
+    }
+}
+
+/// Try a waiting project's link again: linked once the bot reaches it and `by` maintains it there.
+///
+/// # Errors
+/// As [`add`]; a project that isn't waiting is a 400.
+pub async fn check(project: Project, by: &User) -> laravel::Result<Result<Added, &'static str>> {
+    let Some(url) = pending_url(project.id).await? else {
+        return Err(laravel::abort_with(400, "This project isn't waiting for VisualCI's bot"));
+    };
+    let (repository, gitlab, base) = match on_our_gitlab(&url) {
+        Ok(found) => found,
+        Err(why) => return Ok(Err(why)),
+    };
+    match reach(&gitlab, &base, &repository, by).await? {
+        None => Ok(Ok(Added::Waiting { project, url })),
+        Some(false) => Ok(Err(NOT_MAINTAINER)),
+        // link_repository clears gitlab_pending_url
+        Some(true) => Ok(Ok(Added::Linked(link_repository(project, by, &url, None, false).await?))),
+    }
+}
+
+/// `None` when the bot can't reach the project yet; else whether `by` is its Maintainer or Owner.
+async fn reach(gitlab: &Gitlab, base: &str, repository: &Repository, by: &User) -> laravel::Result<Option<bool>> {
+    let token = gitlab.bot_token.as_deref().unwrap_or_default();
+    if gitlab::installation_for(base, token, &repository.path).await?.is_none() {
+        return Ok(None);
+    }
+    let Some(forge_user) = identity_of(by.id, ForgeKind::Gitlab, gitlab::site_of(base)).await? else {
+        return Ok(Some(false));
+    };
+    let permission = gitlab::permission(base, token, &repository.path, &forge_user).await?;
+    Ok(Some(permission.is_some_and(|p| p >= Permission::Maintain)))
+}
+
+/// The GitLab project a project is waiting on, if it is.
+///
+/// # Errors
+/// On a database error.
+pub async fn pending_url(project_id: i64) -> laravel::Result<Option<String>> {
+    Ok(db::query!("SELECT gitlab_pending_url FROM projects WHERE id = {project_id}").scalar().await?.flatten())
+}
