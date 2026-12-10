@@ -125,12 +125,14 @@ async fn cached() -> laravel::Result<Value> {
     Ok(body)
 }
 
-/// Numbers read from the cache store (reused with the database's for [`REUSE_SECONDS`]): GitHub's hook addresses' age, OAuth registrations refused in the
+/// Numbers read from the cache store (reused with the database's for [`REUSE_SECONDS`]): GitHub's hook addresses' age,
+/// the forges whose webhook addresses look changed (`webhook_addresses_suspect`), OAuth registrations refused in the
 /// last hour (any limit: an alert means a flood, or a platform outgrowing its allowance), how much of each known
-/// platform's pool for unverified addresses is used today, and how old OpenAI's published egress ranges are (`-1`
-/// when never read).
+/// platform's pool for unverified addresses is used today, and how old OpenAI's published egress ranges are (`-1` when
+/// never read).
 async fn add_oauth_numbers(body: &mut Value) {
     body["github_hook_addresses_seconds"] = json!(hook_addresses_age().await);
+    body["webhook_addresses_suspect"] = json!(crate::forge::webhook_senders::suspect().await);
     body["oauth_registrations_refused_last_hour"] = json!(crate::auth::oauth::refused_last_hour().await);
     if let Some(limits) = laravel::config().get::<crate::config::Limits>() {
         body["oauth_platform_unverified_used_today"] =

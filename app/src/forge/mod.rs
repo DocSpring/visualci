@@ -39,6 +39,7 @@ pub mod sign_in_sync;
 pub mod spdx_notice;
 pub mod sync;
 pub mod webhook_body;
+pub mod webhook_senders;
 pub mod webhooks;
 
 use crate::auth::Role;

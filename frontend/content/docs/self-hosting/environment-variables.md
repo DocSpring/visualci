@@ -91,6 +91,7 @@ GitLab, on gitlab.com or a GitLab of your own. Sign-in is its OAuth application,
 | `VISUALCI_GITLAB_URL` | string | `https://gitlab.com` | The GitLab VisualCI's OAuth application and bot are on. |
 | `VISUALCI_GITLAB_BOT_TOKEN` | string |  | Secret. The bot's personal access token, with the `api` scope: access checks, commit statuses and merge request notes. |
 | `VISUALCI_GITLAB_BOT_USERNAME` | string | `visualci` | The bot's username, for telling people whom to invite. |
+| `VISUALCI_GITLAB_HOOK_ADDRESSES` | comma-separated list | `34.74.90.64/28,34.74.226.0/24` | The addresses gitlab.com sends webhooks from (docs.gitlab.com/user/gitlab_com/, "IP range"). On gitlab.com, a delivery from anywhere else is refused (`forge::webhook_senders`). GitLab publishes no list to read, so when `/status` names `gitlab` in `webhook_addresses_suspect`, compare this with that page and update it. |
 | `VISUALCI_FORGE_PRIVATE_ADDRESSES` | boolean | `false` | Lets requests to an organization's server reach private addresses. Development only, for a local GitLab. |
 
 ## Email

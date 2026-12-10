@@ -53,7 +53,7 @@ app reads is in `app/src/config.rs`, and the generated reference is
 | `APP_KEY` | random, generated in the cluster |
 | `APP_URL`, `VISUALCI_SITE_URL`, `VISUALCI_APP_URL`, `VISUALCI_API_URL`, `VISUALCI_MCP_URL` | `https://app.visualci.com`, then each host's address |
 | `OAUTH_ISSUER`, `OAUTH_AUTHORIZATION_ENDPOINT` | `https://mcp.visualci.com` and `https://app.visualci.com/oauth/authorize` (production refuses to boot without them) |
-| `VISUALCI_TRUSTED_PROXIES` | the pod ranges of the nodes running Envoy (production: `10.42.0.0/24,10.42.1.0/24`), never the untrusted render node's: a pod in a trusted range can set `X-Forwarded-For` to any address, a GitHub one included |
+| `VISUALCI_TRUSTED_PROXIES` | the pod ranges of the nodes running Envoy (production: `10.42.0.0/24,10.42.1.0/24`), never the untrusted render node's: a pod in a trusted range can set `X-Forwarded-For` to any address, a GitHub one included. A proxy missing from it makes webhook deliveries arrive from a private address: never refused, but each logs an error naming the proxy (Sentry) and counts in `visualci_webhooks_untrusted_proxy_total` |
 | `VISUALCI_RENDERER_TOKEN` | random, generated in the cluster (Secret `visualci-renderer-token`); the renderer reads the same variable |
 | `VISUALCI_MCP_CONCURRENCY` | optional, 8 by default: MCP tool calls one web process runs at once. A call that finds no free slot within 3 seconds is answered busy without starting, and a read-only call still running at its 25-second deadline is stopped, so this times the heaviest call bounds what MCP calls take of a web pod's memory (5 Dec 2026: retried calls OOM-killed both web pods; the build page isn't covered). The admin endpoint has 2 slots of its own, so staff tools still answer when these are full |
 | `VISUALCI_FINISH_RUNS_WITHIN_SECONDS` | the workers: 240. After `SIGTERM`, a build's run has this long to finish before it stops and queues its build again for another worker (`domain::shutdown`); 0 (the default) stops at once. The workers' `terminationGracePeriodSeconds` must be longer: 300 |
@@ -73,7 +73,9 @@ app reads is in `app/src/config.rs`, and the generated reference is
 The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI_RENDERER_TOKEN`.
 
 GitLab is parked in app/: production sets none of its variables (`GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET`,
-`VISUALCI_GITLAB_BOT_TOKEN`).
+`VISUALCI_GITLAB_BOT_TOKEN`). `VISUALCI_GITLAB_HOOK_ADDRESSES` (default `34.74.90.64/28,34.74.226.0/24`, from
+docs.gitlab.com/user/gitlab_com/, "IP range") are the addresses gitlab.com sends webhooks from: deliveries for
+gitlab.com projects from anywhere else are refused.
 
 ## Network
 
@@ -208,6 +210,12 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
 - `github_hook_addresses_seconds >= 0` and `< 7200`: GitHub's webhook source addresses weren't refreshed for two
   hours (`-1`: never read), so new GitHub addresses would be refused. The five-minute refresh is failing: check the
   scheduler's logs for `RefreshGithubHookAddresses` and that `api.github.com/meta` answers.
+- `webhook_addresses_suspect` is empty (`len([BODY].webhook_addresses_suspect) == 0`): in the last full hour, a
+  forge's deliveries that looked real (for this App, or with a project's secret) were all refused for coming from
+  outside its webhook addresses, and none was accepted, so it probably sends from somewhere new. For `gitlab`: compare
+  `VISUALCI_GITLAB_HOOK_ADDRESSES` with docs.gitlab.com/user/gitlab_com/ ("IP range"), update it and restart web. For
+  `github`: check `github_hook_addresses_seconds` and that `api.github.com/meta`'s `hooks` hold the senders in the
+  `webhook refused` log lines. Refusals are counted in `visualci_webhooks_refused_total{forge}`.
 - `platform_addresses_seconds >= 0` and `< 172800`: OpenAI's published egress ranges weren't refreshed for two days
   (`-1`: never read), so agent platforms' address checks run on old ranges. The hourly refresh is failing: check its
   heartbeat ("Platform addresses") and the scheduler's logs.

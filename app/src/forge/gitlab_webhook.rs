@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::events::{BranchClosed, BranchReopened, PullRequestMerged};
+use super::webhook_senders::{Forge, Sender};
 use crate::config::Gitlab;
 use crate::models::Project;
 
@@ -273,10 +274,11 @@ fn body_budget() -> &'static tokio::sync::Semaphore {
     BUDGET.get_or_init(|| tokio::sync::Semaphore::new(BODY_BUDGET_MB))
 }
 
-/// `POST /webhooks/gitlab/{project}`. The project and its secret are checked from the path and headers before the
-/// body is read; then the body ([`read_delivery`]): at most [`MAX_BODY`], within GitLab's own budget, the project's
-/// share of it, and a deadline. A delivery is acted on once per project: keyed on GitLab's `Idempotency-Key` (the same on a retry
-/// and a "Resend request"), else its `X-Gitlab-Event-UUID`. One about another repository than the link is ignored.
+/// `POST /webhooks/gitlab/{project}`. The project and its secret are checked from the path and headers before the body
+/// is read, then where it comes from (gitlab.com's addresses: [`super::webhook_senders`]); then the body
+/// ([`read_delivery`]): at most [`MAX_BODY`], within GitLab's own budget, the project's share of it, and a deadline. A
+/// delivery is acted on once per project: keyed on GitLab's `Idempotency-Key` (the same on a retry and a "Resend
+/// request"), else its `X-Gitlab-Event-UUID`. One about another repository than the link is ignored.
 pub async fn receive(Params(pid): Params<String>, request: axum::extract::Request) -> laravel::Result<Json<Value>> {
     let headers = request.headers().clone();
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
@@ -291,6 +293,19 @@ pub async fn receive(Params(pid): Params<String>, request: axum::extract::Reques
     let Some(expected) = sealed.and_then(|s| laravel::crypt::decrypt_string(&s).ok()) else { return Err(refused()) };
     if !same_secret(&expected, &header("x-gitlab-token")) {
         return Err(refused());
+    }
+    // Only after the secret, so every refusal is a real delivery: from GitLab's new addresses, or a project's own
+    // secret sent from elsewhere (super::webhook_senders)
+    let request = laravel::http::Request::from_http(request);
+    let ip = request.ip();
+    let request = request.into_http();
+    match super::webhook_senders::gitlab(ip, project.repository_url.as_deref()) {
+        Sender::Refused => {
+            super::webhook_senders::refused(Forge::Gitlab, ip, true).await;
+            return Err(laravel::abort_with(403, "not from GitLab's webhook addresses"));
+        }
+        Sender::Forge => super::webhook_senders::accepted(Forge::Gitlab).await,
+        Sender::Outside => {}
     }
     let too_large = || laravel::abort_with(413, "a GitLab delivery is at most 2 MB");
     let declared = header("content-length").parse::<usize>().ok();

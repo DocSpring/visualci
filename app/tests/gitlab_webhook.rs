@@ -100,7 +100,22 @@ async fn deliver(
     kind: &str,
     body: &serde_json::Value,
 ) -> TestResponse {
+    deliver_from(app, GITLAB, project, token, kind, body).await
+}
+
+/// One of gitlab.com's webhook addresses (`VISUALCI_GITLAB_HOOK_ADDRESSES`'s default).
+const GITLAB: [u8; 4] = [34, 74, 226, 1];
+
+async fn deliver_from(
+    app: &Application,
+    ip: [u8; 4],
+    project: &Project,
+    token: &str,
+    kind: &str,
+    body: &serde_json::Value,
+) -> TestResponse {
     app.post(format!("/webhooks/gitlab/{}", project.pid))
+        .with_ip(ip)
         .header("x-gitlab-event", kind)
         .header("x-gitlab-token", token)
         .header("content-type", "application/json")
@@ -147,6 +162,7 @@ async fn a_merged_merge_request_carries_its_approvals_once_its_secret_matches(ap
     deliver(&app, &web, &secret, "Merge Request Hook", &merged).await.assert_status(401);
     let unknown = app
         .post(format!("/webhooks/gitlab/{}", laravel::str::uuid7()))
+        .with_ip(GITLAB)
         .header("x-gitlab-token", secret.as_str())
         .body("{}")
         .await;
@@ -176,6 +192,7 @@ async fn only_the_linked_repository_s_deliveries_count_once_each(app: Applicatio
 
     let once = |uuid: &'static str| {
         app.post(format!("/webhooks/gitlab/{}", web.pid))
+            .with_ip(GITLAB)
             .header("x-gitlab-event", "Merge Request Hook")
             .header("x-gitlab-token", secret.as_str())
             .header("x-gitlab-event-uuid", uuid)
@@ -310,6 +327,7 @@ async fn fast_forwards_retries_and_large_bodies(app: Application) -> laravel::Re
     let ff = |iid: i64| mr("merge", json!({ "merge_commit_sha": null, "squash_commit_sha": null, "iid": iid }));
     let send = |body: serde_json::Value, key: &'static str, uuid: &'static str| {
         app.post(format!("/webhooks/gitlab/{}", web.pid))
+            .with_ip(GITLAB)
             .header("x-gitlab-event", "Merge Request Hook")
             .header("x-gitlab-token", secret.as_str())
             .header("idempotency-key", key)
@@ -339,6 +357,7 @@ async fn fast_forwards_retries_and_large_bodies(app: Application) -> laravel::Re
     for token in ["wrong", secret.as_str()] {
         let large = app
             .post(format!("/webhooks/gitlab/{}", web.pid))
+            .with_ip(GITLAB)
             .header("x-gitlab-event", "Push Hook")
             .header("x-gitlab-token", token)
             .body(big.clone())
@@ -407,5 +426,42 @@ async fn a_streamed_body_is_capped_and_one_project_cannot_hold_the_budget(_app: 
     for s in stalled {
         s.abort();
     }
+    Ok(())
+}
+
+/// Whether the current hour has a mark of `kind` ("refused" or "accepted") for GitLab (`forge::webhook_senders`).
+async fn marked(kind: &str) -> bool {
+    let hour = laravel::now().timestamp().as_second().div_euclid(3600);
+    laravel::cache::get::<bool>(&format!("webhooks:gitlab:{kind}:{hour}")).await.ok().flatten() == Some(true)
+}
+
+/// A project's own secret sent from outside gitlab.com's webhook addresses is refused before its body is read, and
+/// marks the hour for the alert on changed addresses. A wrong secret from outside is refused as before and marks
+/// nothing, so a scanner never fires the alert. Through a proxy that isn't trusted (a private address) nothing is
+/// refused, whatever the address.
+#[laravel::test(app = gitlab)]
+async fn a_delivery_from_outside_gitlab_com_s_addresses_is_refused(app: Application) -> laravel::Result<()> {
+    let (_, _, web) = linked().await?;
+    let secret = app::forge::gitlab_webhook::secret(&web).await?;
+    let push = json!({ "ref": "refs/heads/main", "after": "abc", "project": { "id": 9 } });
+    let stranger = [203, 0, 113, 9];
+    deliver_from(&app, stranger, &web, "wrong", "Push Hook", &push).await.assert_status(401);
+    assert!(!marked("refused").await, "a wrong secret marks nothing");
+    deliver_from(&app, stranger, &web, &secret, "Push Hook", &push).await.assert_status(403);
+    assert!(marked("refused").await);
+    let id = web.id;
+    let seen: Option<bool> =
+        db::query!("SELECT forge_webhook_at IS NOT NULL FROM projects WHERE id = {id}").scalar().await?;
+    assert_eq!(seen, Some(false), "a refused delivery isn't read");
+    // An untrusted proxy in front: read, never refused
+    deliver_from(&app, [10, 42, 4, 7], &web, &secret, "Push Hook", &push).await.assert_ok();
+    assert!(!marked("accepted").await, "only gitlab.com's own addresses count as accepted");
+    deliver(&app, &web, &secret, "Push Hook", &push).await.assert_ok();
+    assert!(marked("accepted").await);
+    // A repository on another GitLab: it sends from wherever it runs, so nothing is refused
+    db::query!("UPDATE projects SET repository_url = 'https://gitlab.example.com/acme/web' WHERE id = {id}")
+        .update()
+        .await?;
+    deliver_from(&app, stranger, &web, &secret, "Push Hook", &push).await.assert_ok();
     Ok(())
 }

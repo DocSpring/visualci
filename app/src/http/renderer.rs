@@ -488,13 +488,13 @@ async fn metrics_text() -> laravel::Result<String> {
         out.push_str(&format!("visualci_mcp_tool_busy_total{{tool=\"{tool}\"}} {n}\n"));
     }
     out.push_str(&renders::claim_metrics()); // This pod's claims: their times, and renders handed out by organization
-    // This pod's own counts: assets it didn't have, served from the store or missing there too (`http::assets`)
-    let (missing, from_store) = crate::http::assets::counts();
+    let (missing, from_store) = crate::http::assets::counts(); // assets this pod lacked: from the store, or missing
     out.push_str(&format!(
         "# TYPE visualci_assets_missing_total counter\nvisualci_assets_missing_total {missing}\n\
          # TYPE visualci_assets_from_store_total counter\nvisualci_assets_from_store_total {from_store}\n\
-         # TYPE visualci_gallery_computes_total counter\nvisualci_gallery_computes_total {}\n",
-        crate::domain::gallery::computes()
+         # TYPE visualci_gallery_computes_total counter\nvisualci_gallery_computes_total {}\n{}",
+        crate::domain::gallery::computes(),
+        crate::forge::webhook_senders::metrics()
     ));
     Ok(out)
 }
