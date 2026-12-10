@@ -78,10 +78,8 @@ async fn titles(app: Application) -> laravel::Result<()> {
     let pid: laravel::str::Uuid = done["id"].as_str().unwrap().parse().unwrap();
     let a = Build::query().filter(Build::pid.eq(pid)).first().await?.unwrap();
     let warnings = app::domain::build_settings::warnings_of(&project, &a);
-    let untitled: Vec<&String> = warnings.iter().filter(|w| w.contains("gallery.entries")).collect();
-    assert_eq!(untitled.len(), 1, "{warnings:?}");
-    assert!(untitled[0].starts_with("1 screenshot the gallery publishes has no title"), "{}", untitled[0]);
-    assert!(untitled[0].contains("`web/newSession`") && !untitled[0].contains("private/x"), "{}", untitled[0]);
+    let untitled: Vec<&String> = warnings.iter().filter(|w| w.starts_with("Untitled in the gallery:")).collect();
+    assert_eq!(untitled, ["Untitled in the gallery: web/newSession"], "{warnings:?}");
 
     let m: Value = app.get(format!("/g/{}/web/gallery.json", org.slug)).await.json().clone();
     let items = m["groups"][0]["items"].as_array().unwrap();
@@ -96,7 +94,7 @@ async fn titles(app: Application) -> laravel::Result<()> {
     let failed = build(&app, &token, "B", gallery(true), &names).await;
     assert_eq!(failed["state"], "failed", "{failed}");
     assert_eq!(failed["error_code"], "gallery_untitled", "{failed}");
-    assert!(failed["error"].as_str().unwrap().contains("`web/newSession`"), "{failed}");
+    assert!(failed["error"].as_str().unwrap().ends_with("gallery.entries: web/newSession."), "{failed}");
 
     // Every screenshot titled: strict passes, with no warning.
     let mut all = gallery(true);
