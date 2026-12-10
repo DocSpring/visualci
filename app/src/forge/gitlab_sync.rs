@@ -16,7 +16,9 @@
 //! everyone's access through it. GitLab answers members in one call per 100, so a run is a few calls per project;
 //! the steps start nothing past their deadlines ([`MEMBERS_UNTIL`] and the rest), so a run ends inside the job's
 //! minute however many projects there are, and the next carries on. Self-managed GitLab instances aren't linked yet.
-//! `VISUALCI_GITLAB_SYNC_HEARTBEAT` fails when GitLab or the database can't answer, or the bot isn't configured.
+//! `VISUALCI_GITLAB_SYNC_HEARTBEAT` fails when GitLab or the database can't answer, or the bot isn't configured, and
+//! from [`BOT_TOKEN_WARN_DAYS`] before the bot's token expires (GitLab caps a personal access token at a year, and an
+//! expired one stops every status and note): `docs/deploy.md` says how to make a new one.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -36,6 +38,9 @@ pub const MEMBERS_UNTIL: Duration = Duration::from_secs(30);
 pub const MERGES_UNTIL: Duration = Duration::from_secs(38);
 /// How far into a run another branch may still be asked about.
 pub const BRANCHES_UNTIL: Duration = Duration::from_secs(44);
+
+/// How many days before the bot's token expires the heartbeat starts failing.
+pub const BOT_TOKEN_WARN_DAYS: i64 = 30;
 
 /// What a run did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -287,6 +292,26 @@ async fn close_deleted_branches(
     Ok(closed)
 }
 
+/// What's wrong with the bot's token, for the heartbeat: it expires within [`BOT_TOKEN_WARN_DAYS`], or GitLab says
+/// it's revoked, expired or unknown. `None` when it's fine.
+///
+/// # Errors
+/// On a database error.
+pub async fn bot_token_problem(base: &str, token: &str) -> laravel::Result<Option<String>> {
+    let expires = match gitlab::token_expires_at(base.trim_end_matches('/'), token).await {
+        Ok(Some(expires)) => expires,
+        Ok(None) => return Ok(None),
+        Err(e) => return Ok(Some(format!("the GitLab bot's token: {e}"))),
+    };
+    let days: Option<i32> = db::query!("SELECT {expires}::date - current_date").scalar().await?;
+    Ok(days.filter(|d| i64::from(*d) < BOT_TOKEN_WARN_DAYS).map(|d| {
+        format!(
+            "the GitLab bot's token expires on {expires} (in {d} days): make a new one (docs/deploy.md, \"Rotating the \
+             GitLab bot's token\")"
+        )
+    }))
+}
+
 /// The hourly run.
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SyncGitlab;
@@ -302,6 +327,7 @@ impl SyncGitlab {
             return Ok(());
         };
         let result = super::calls::in_job("SyncGitlab", sync(&gitlab.url, token)).await;
+        let expiring = bot_token_problem(&gitlab.url, token).await.unwrap_or_else(|e| Some(e.to_string()));
         let health = match &result {
             Err(e) => Err(e.to_string()),
             Ok(s) => {
@@ -315,6 +341,12 @@ impl SyncGitlab {
                 );
                 Ok(())
             }
+        };
+        // A token about to expire fails the heartbeat even when the run went well: that's the month to replace it in
+        let health = match (health, expiring) {
+            (Ok(()), Some(problem)) => Err(problem),
+            (Err(e), Some(problem)) => Err(format!("{e}; {problem}")),
+            (health, None) => health,
         };
         crate::heartbeat::push(heartbeat, health).await;
         result.map(|_| ())

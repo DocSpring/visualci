@@ -252,7 +252,8 @@ Fields with no alert, and why:
   - hourly, the GitLab sync (`GITLAB_SYNC`, "VisualCI / GitLab sync", `forge::gitlab_sync`): recomputes every
     GitLab-derived membership from each bot-linked project's members, unlinks projects whose bot or linker lost access,
     dispatches merges whose webhook was missed and closes deleted branches. It changes nobody's access unless every
-    project answered, and fails when GitLab or the database can't answer or `VISUALCI_GITLAB_BOT_TOKEN` is unset;
+    project answered, and fails when GitLab or the database can't answer or `VISUALCI_GITLAB_BOT_TOKEN` is unset, and
+    from 30 days before the bot's token expires (see [Rotating the GitLab bot's token](#rotating-the-gitlab-bots-token));
   - every ten minutes, webhook redelivery (`WEBHOOK_REDELIVERY`, "VisualCI / Webhook redelivery"): asks GitHub to
     deliver again what it failed to deliver; hourly, the platform addresses refresh (`PLATFORM_ADDRESSES`,
     "VisualCI / Platform addresses"): reads OpenAI's published egress ranges;
@@ -281,6 +282,21 @@ Fields with no alert, and why:
 - What's deployed: `curl -s https://api.visualci.com/status` gives the app's `commit`,
   and `curl -s https://visualci.com/version.txt` the static site's.
 - Renderer liveness restarts a renderer that stopped polling.
+
+## Rotating the GitLab bot's token
+
+VisualCI's GitLab bot (`visualci` on gitlab.com) posts commit statuses and merge request notes, adds webhooks and runs
+the hourly GitLab sync with a personal access token, `VISUALCI_GITLAB_BOT_TOKEN`. GitLab caps those at a year (the
+first was made on 10 Dec 2026, sc-8634). From 30 days before it expires, the "VisualCI / GitLab sync" heartbeat fails
+with the date. When it has expired, every GitLab project stops getting statuses and notes. To replace it:
+
+1. Sign in to gitlab.com as the bot (1Password `visualci-gitlab-bot-login` in the `visualci` vault).
+2. **Edit profile → Access tokens → Add new token**: name `VisualCI production <year>`, the latest expiry allowed,
+   scope `api` only.
+3. Paste it into 1Password `visualci-gitlab-bot-token` → `credential`, and note the expiry date in the item.
+4. Ask talira infra to roll it out: the secret reaches the web pods, every worker, the scheduler and migrate, which
+   need a restart to read it.
+5. Once the next hourly run's heartbeat passes, revoke the old token on the same GitLab page.
 
 ## Commands
 
