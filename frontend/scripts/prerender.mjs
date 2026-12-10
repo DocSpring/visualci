@@ -11,6 +11,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Marked } from 'marked'
+import { highlight } from './highlight.mjs'
 import { fillCliVersion, latestCliSha256, latestCliVersion } from './cli-version.mjs'
 import { SITE, absoluteLinks, pageSlugs, parsePage, readPage as readSource, root } from './docs-source.mjs'
 
@@ -92,6 +93,10 @@ const marked = new Marked({
       const inner = this.parser.parseInline(tokens)
       const id = headingId(inner)
       return `<h${depth} id="${id}"><a class="docs-anchor" href="#${id}">${inner}</a></h${depth}>\n`
+    },
+    // Coloured at build time (highlight.mjs)
+    code({ text, lang }) {
+      return highlight(text, lang)
     },
   },
 })

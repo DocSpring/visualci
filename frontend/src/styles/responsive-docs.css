@@ -209,6 +209,30 @@
   font-size: inherit;
 }
 
+/* Syntax colours, from scripts/highlight.mjs's classes */
+.docs-content .tk-keyword,
+.docs-content .tk-link {
+  color: var(--color-code-keyword);
+}
+.docs-content .tk-string,
+.docs-content .tk-string-expression {
+  color: var(--color-code-string);
+}
+.docs-content .tk-constant {
+  color: var(--color-code-constant);
+}
+.docs-content .tk-function,
+.docs-content .tk-parameter {
+  color: var(--color-code-function);
+}
+.docs-content .tk-punctuation {
+  color: var(--color-code-punctuation);
+}
+.docs-content .tk-comment {
+  color: var(--color-code-comment);
+  font-style: italic;
+}
+
 .docs-content table {
   width: 100%;
   margin: 0 0 var(--space-5);
