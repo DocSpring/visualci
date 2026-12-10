@@ -320,6 +320,10 @@ pub struct SyncGitlab;
 impl SyncGitlab {
     async fn handle(self, gitlab: laravel::config::Section<Gitlab>) -> laravel::Result<()> {
         let heartbeat = crate::heartbeat::Heartbeat::GitlabSync;
+        // Projects on organizations' own GitLabs need no bot: their admins hear before a project's token expires
+        if let Err(e) = super::gitlab_access::warn_expiring().await {
+            tracing::warn!(error = %e, "warning of expiring GitLab project tokens");
+        }
         let Some(token) = gitlab.bot_token.as_deref().filter(|t| !t.is_empty()) else {
             let health =
                 Err("GitLab's bot isn't configured (VISUALCI_GITLAB_BOT_TOKEN), so nobody's access is rechecked");

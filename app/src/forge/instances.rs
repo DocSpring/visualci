@@ -180,14 +180,30 @@ pub async fn list(
 }
 
 /// `DELETE /api/ui/orgs/{org}/gitlab-instances/{id}`: remove an instance (admins). Accounts linked there stay, and
-/// sign in there no more.
+/// sign in there no more; the organization's projects on it are unlinked, their tokens forgotten.
 pub async fn remove(
     Authenticated(user): Authenticated<User>,
     Params((org, id)): Params<(String, String)>,
 ) -> laravel::Result<Json<Value>> {
     let (org_id, _) = crate::auth::invitations::admin_org(&user, &org, "remove a GitLab").await?;
     let pid = laravel::str::Uuid::parse_str(&id).map_err(|_| laravel::abort(404))?.to_string();
-    db::query!("DELETE FROM gitlab_instances WHERE organization_id = {org_id} AND pid = {pid}::uuid").delete().await?;
+    let base: Option<String> = db::query!(
+        "DELETE FROM gitlab_instances WHERE organization_id = {org_id} AND pid = {pid}::uuid RETURNING base_url"
+    )
+    .scalar()
+    .await?;
+    if let Some(base) = base {
+        let (token, prefix) = (super::gitlab_access::TOKEN, format!("{base}/"));
+        let linked = db::query!(
+            "SELECT id FROM projects WHERE organization_id = {org_id} AND forge_installation = {token} \
+               AND starts_with(lower(repository_url), {prefix})"
+        )
+        .select()
+        .await?;
+        for row in linked {
+            super::sync::unlink(row.try_get("id")?).await?;
+        }
+    }
     Ok(Json(json!({ "gitlab_instances": json_for(org_id).await? })))
 }
 

@@ -11,6 +11,8 @@ export type ProjectSettings = {
   forge_app_installed: boolean
   /** The GitLab project it was added for, while VisualCI's bot waits to be invited (left out otherwise). */
   gitlab_pending_url?: string
+  /** When the project's own GitLab access token expires (`2027-12-01`); left out without one. The token is never sent. */
+  forge_token_expires_on?: string
   /** When the forge's webhook last delivered a verified event, or VisualCI added it (GitLab). */
   forge_webhook_at: string | null
   /** Whether the screenshots visualci.yml's `gallery` names are public. */

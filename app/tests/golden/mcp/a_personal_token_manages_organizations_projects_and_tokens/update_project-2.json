@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "\"https://example.com/a/b\" isn't a repository URL VisualCI knows: https://github.com/owner/name, https://gitlab.com/group/project, or a project on a GitLab instance this organization added",
+        "text": "\"https://example.com/a/b\" isn't a repository URL VisualCI knows: https://github.com/owner/name, https://gitlab.com/group/project, or a project on a GitLab this organization added",
         "type": "text"
       }
     ],

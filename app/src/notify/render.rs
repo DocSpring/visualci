@@ -65,6 +65,14 @@ pub enum Kind {
         to_org: String,
         by: String,
     },
+    /// The access token a project on the organization's own GitLab links with expires soon (`days` from now): a new
+    /// one keeps its statuses and notes going.
+    ForgeTokenExpiring {
+        project: String,
+        repository: String,
+        expires_on: String,
+        days: i64,
+    },
     Welcome {
         name: String,
     },
@@ -128,6 +136,7 @@ impl Kind {
             Self::OpenSourceLost { .. } => "open_source_lost",
             Self::MadePrivate { .. } => "made_private",
             Self::RepositoryMoved { .. } => "repository_moved",
+            Self::ForgeTokenExpiring { .. } => "forge_token_expiring",
             Self::Welcome { .. } => "welcome",
             Self::FirstBuildWaiting { .. } => "first_build_waiting",
             Self::Invited { .. } => "invited",
@@ -391,6 +400,20 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
                     "If that's wrong, a maintainer of {repository} can link it to {project} again from the project's \
                      settings, which moves it back."
                 ),
+            ],
+            ("Project settings".into(), format!("{}/{}/{project}?tab=settings", about.app_url, about.org_slug)),
+        ),
+        Kind::ForgeTokenExpiring { project, repository, expires_on, days } => (
+            format!("{project}'s GitLab access token expires on {expires_on}"),
+            vec![
+                format!(
+                    "{project} is linked to {repository} with an access token, which expires on {expires_on} (in \
+                     {days} {}). After that, its builds post no more statuses or notes there.",
+                    if *days == 1 { "day" } else { "days" }
+                ),
+                "Make a new project or group access token in your GitLab, with the api scope and the Developer role \
+                 (Maintainer lets VisualCI manage its webhook), and paste it into the project's settings."
+                    .to_string(),
             ],
             ("Project settings".into(), format!("{}/{}/{project}?tab=settings", about.app_url, about.org_slug)),
         ),

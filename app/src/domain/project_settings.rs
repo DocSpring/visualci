@@ -19,6 +19,10 @@ pub struct Settings {
     /// Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gitlab_pending_url: Option<String>,
+    /// When the project's own GitLab access token expires (`2027-12-01`), for a project linked with one; its members
+    /// see only this, never the token. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forge_token_expires_on: Option<String>,
     /// When the forge's webhook last delivered a verified event, or VisualCI added it (GitLab).
     pub forge_webhook_at: Option<String>,
     /// Whether the screenshots visualci.yml's `gallery` names are public.
@@ -79,6 +83,7 @@ impl From<&Project> for Settings {
             repository_url: p.repository_url.clone(),
             forge_app_installed: p.forge_installation.is_some(),
             gitlab_pending_url: None,
+            forge_token_expires_on: None,
             forge_webhook_at: p.forge_webhook_at.map(|d| d.to_string()),
             gallery_enabled: p.gallery_enabled,
             tokens_can_approve: p.tokens_can_approve,
@@ -127,7 +132,14 @@ impl Settings {
         let names = |v: Vec<super::approvers::Entry>| v.into_iter().map(|e| e.name).collect();
         let webhook = super::project_webhooks::settings(p).await?;
         let gitlab_pending_url = crate::forge::gitlab_add::pending_url(p.id).await?;
+        let id = p.id;
+        let expires: Option<String> =
+            laravel::db::query!("SELECT COALESCE(forge_token_expires_on::text, '') FROM projects WHERE id = {id}")
+                .scalar()
+                .await?;
+        let forge_token_expires_on = expires.filter(|d| !d.is_empty());
         Ok(Self {
+            forge_token_expires_on,
             cant_approve: names(rules.blocked),
             approvers: names(rules.approvers),
             webhook,

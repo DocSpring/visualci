@@ -275,7 +275,7 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
 /// On a database error.
 pub async fn unlink(id: i64) -> laravel::Result<()> {
     db::query!(
-        "UPDATE projects SET forge_installation = NULL, forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, \
+        "UPDATE projects SET forge_installation = NULL, forge_token_enc = NULL, forge_token_expires_on = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, \
            linked_by = NULL, updated_at = now() WHERE id = {id}"
     )
     .update()

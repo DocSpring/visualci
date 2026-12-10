@@ -6,11 +6,9 @@ use laravel::http::client;
 use serde_json::{Value, json};
 
 use super::github_app;
-use super::gitlab;
 use super::outbound::{self, Reply};
 use super::{ForgeKind, Repository};
 use crate::config::GithubApp;
-use crate::config::Gitlab;
 use crate::models::Project;
 
 fn github() -> String {
@@ -60,16 +58,11 @@ pub async fn target(project: &Project) -> laravel::Result<Option<(Target, Reposi
     Ok(Some((Target::Github { app, installation }, repository.with_id(project.repository_id.clone()))))
 }
 
-/// A GitLab project's target: VisualCI's own GitLab, as its bot (organizations' instances come with sc-8634).
+/// A GitLab project's target: VisualCI's own GitLab as its bot, or an organization's GitLab with the project's own
+/// token (`gitlab_access`).
 fn gitlab_target(project: &Project) -> Option<(Target, Repository)> {
-    let repository =
-        Repository::parse(project.repository_url.as_deref()?).map(|r| r.with_id(project.repository_id.clone()))?;
-    let config = laravel::config();
-    let gitlab = config.get::<Gitlab>()?;
-    let base = gitlab.url.trim_end_matches('/').to_string();
-    let token = gitlab.bot_token.clone()?;
-    (project.forge_installation.as_deref() == Some(gitlab::BOT) && repository.site_url().eq_ignore_ascii_case(&base))
-        .then_some((Target::Gitlab { base, token }, repository))
+    let access = super::gitlab_access::access(project)?;
+    Some((Target::Gitlab { base: access.base, token: access.token }, access.repository))
 }
 
 fn err(what: &str, status: u16, body: &str) -> laravel::Error {

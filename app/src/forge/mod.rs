@@ -11,6 +11,7 @@ pub mod fork_uploads;
 pub mod github;
 pub mod github_app;
 pub mod gitlab;
+pub mod gitlab_access;
 pub mod gitlab_add;
 pub mod gitlab_sync;
 pub mod gitlab_webhook;
