@@ -41,6 +41,9 @@ export default defineComponent({
     // New options render new HTML: the old gallery's listeners go, and the new markup is hydrated once it's in.
     watch(html, () => queueMicrotask(start), { flush: "post" });
     onBeforeUnmount(() => gallery?.destroy());
-    return () => h("div", { ref: el, innerHTML: html.value });
+    // `vp-raw`: VitePress's router leaves the gallery's links alone. Its click listener runs first (on the window, in
+    // the capture phase) and would load a tab's page itself, as /shots/web.html, beside the gallery's own pushState:
+    // two history entries for one click, so Back stopped on the tab it had just left.
+    return () => h("div", { ref: el, class: "vp-raw", innerHTML: html.value });
   },
 });
