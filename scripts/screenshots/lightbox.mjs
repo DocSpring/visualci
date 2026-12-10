@@ -40,7 +40,9 @@ export async function checkLightbox(browser, base) {
       })
     const cardInfo = (i) =>
       cards.nth(i).evaluate((c) => ({ title: c.querySelector('.vg-card-title')?.textContent, href: c.querySelector('a.vg-thumb')?.getAttribute('href') }))
-    const of = (href) => (url) => url.replace(/-2x\.png$/, '.png') === href
+    // Gallery image URLs carry their version (?v=): compare paths, so a screen's 1x and 2x images both count as its own.
+    const path = (url) => new URL(url, 'http://gallery.invalid').pathname
+    const of = (href) => (url) => path(url).replace(/-2x\.png$/, '.png') === path(href)
 
     // Open the first screen and let its 2x image load, then close it.
     const first = await cardInfo(0)
@@ -48,7 +50,7 @@ export async function checkLightbox(browser, base) {
     await page
       .waitForFunction(() => {
         const img = document.querySelector('dialog.vg-box .vg-box-view img')
-        return img && img.complete && img.currentSrc.endsWith('-2x.png')
+        return img && img.complete && new URL(img.currentSrc, location.href).pathname.endsWith('-2x.png')
       }, null, { timeout: SLOW_MS + 5000 })
       .catch(async () => {
         throw new Error(`lightbox: opening "${first.title}": its image never showed (${JSON.stringify(await shown())})`)
