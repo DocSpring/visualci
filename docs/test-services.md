@@ -19,7 +19,9 @@ still name its own database in `VISUALCI_APP_TEST_DATABASE_URL` (AGENTS.md). The
 when they're missing: `visualci_app_test`, and the one a `scripts/on-dev run` command's URL names. The test pool only
 makes numbered copies, but `app/tests/hosts.rs` connects to the base itself. Name a story's base so it doesn't end in a
 number (`visualci_app_test_sc10697`, not `visualci_app_test_10697`): a name ending in `_<number>` is a copy's, which the
-hourly cleanup drops.
+hourly cleanup drops once it's 6 hours idle. Every other test database (a story's base, `visualci_app_test` itself, the
+contention tests' `…_contention`) goes once it's 3 days idle, judged by its newest file; a later run makes its base
+again. More than 300 VisualCI databases makes every run warn that the cleanup isn't keeping up.
 
 ## When they stop
 

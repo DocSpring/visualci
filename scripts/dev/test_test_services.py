@@ -1,6 +1,8 @@
 """Tests of scripts/dev/test-services.sh's name filters. `ours` decides which databases on docspring-dev's shared test
-Postgres may be dropped, so it must pass VisualCI's leftovers only, never another project's, a live preview's or a base
-test database. `base` decides which base test databases it makes, so it must never pass one the cleanup would drop."""
+Postgres may be dropped after 6 hours, so it must pass VisualCI's leftovers only, never another project's, a live
+preview's or a base test database. `idle` decides which may be dropped after 3 days idle: every test database, bases
+included, never a development one. `base` decides which base test databases it makes, so it must never pass one the
+6-hour cleanup would drop."""
 
 import os
 import subprocess
@@ -16,6 +18,10 @@ def ours(name, live=""):
 
 def base(name):
     return call("base", name, "")
+
+
+def idle(name):
+    return call("idle", name, "")
 
 
 def call(function, name, live):
@@ -62,6 +68,34 @@ class Ours(unittest.TestCase):
         self.assertTrue(ours("visualci_preview_old_one", "max_changed boxes"))
         self.assertFalse(ours("visualci_preview_max_changed", "max_changed boxes"))
         self.assertFalse(ours("visualci_preview_", ""))
+
+
+class Idle(unittest.TestCase):
+    def test_every_test_database_may_go_after_3_days(self):
+        for name in [
+            "visualci_app_test",
+            "visualci_app_test_sc10697",
+            "visualci_app_test_sc10697_3",
+            "visualci_app_test_sc10697_contention",
+            "visualci_app_test_contention",
+        ]:
+            self.assertTrue(idle(name), name)
+
+    def test_a_development_or_other_database_never_does(self):
+        for name in [
+            "visualci_app_development",
+            "visualci_app_tests",
+            "visualci_app_test_",
+            "visualci_app_x_1",
+            "visualci_preview_x",
+            "visualci",
+            "postgres",
+            "my_visualci_app_test",
+            'visualci_app_test_x"; DROP DATABASE postgres; --',
+            "visualci_app_test_X",
+            "visualci_app_test_é",
+        ]:
+            self.assertFalse(idle(name), name)
 
 
 class Base(unittest.TestCase):
