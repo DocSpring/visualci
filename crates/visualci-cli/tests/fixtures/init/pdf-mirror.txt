@@ -1,0 +1,24 @@
+# A PDF suite: the specs write tmp/pdfs, and the expected PDFs are committed in spec/fixtures/expected
+--- Gemfile
+source 'https://rubygems.org'
+gem 'rspec'
+--- .gitignore
+/tmp
+--- spec/invoice_spec.rb
+it('renders') { Invoice.new.render_to('tmp/pdfs/invoice.pdf') }
+--- spec/fixtures/expected/invoice.pdf
+--- spec/fixtures/expected/receipts/receipt.pdf
+--- spec/fixtures/expected/credit_note.pdf
+--- spec/fixtures/logo.png
+--- tmp/pdfs/invoice.pdf
+--- tmp/pdfs/receipts/receipt.pdf
+--- tmp/pdfs/credit_note.pdf
+--- tmp/cache/assets/logo.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # tmp/pdfs/
+    - new: "tmp/pdfs/{path}"
+      reference: "spec/fixtures/expected/{path}"
+      complete: true

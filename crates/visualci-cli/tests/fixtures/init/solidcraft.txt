@@ -1,0 +1,57 @@
+# SolidCraft (visualcihq/solidcraft): renders/ from solidcraft-cli snapshot, no references anywhere yet, no test-tool config
+--- Cargo.toml
+[workspace]
+members = ["apps/*", "crates/*"]
+--- .gitignore
+/target*/
+/dist/
+.DS_Store
+--- visualci/rib-tub.json
+{"in": "examples/rib-tub.solidcraft", "views": ["iso", "front"], "width": 800, "height": 500}
+--- crates/doc/assets/sheet-metal/flange.png
+--- apps/solidcraft-cli/tests/corpus/components-arm.solidcraft
+{}
++++ renders/corpus/components-arm.png
+--- apps/solidcraft-cli/tests/corpus/issue-489-stacked-join.solidcraft
+{}
++++ renders/corpus/issue-489-stacked-join.png
+--- apps/solidcraft-cli/tests/corpus/issue-616-lid-ribs.solidcraft
+{}
++++ renders/corpus/issue-616-lid-ribs.png
+--- apps/solidcraft-cli/tests/corpus/joints-hinge.solidcraft
+{}
++++ renders/corpus/joints-hinge.png
+--- apps/solidcraft-cli/tests/corpus/m0-box-fillet-hole.solidcraft
+{}
++++ renders/corpus/m0-box-fillet-hole.png
+--- apps/solidcraft-cli/tests/corpus/m0-revolve-primitives.solidcraft
+{}
++++ renders/corpus/m0-revolve-primitives.png
+--- apps/solidcraft-cli/tests/corpus/modern-path-pattern.solidcraft
+{}
++++ renders/corpus/modern-path-pattern.png
+--- apps/solidcraft-cli/tests/corpus/modern-plastic.solidcraft
+{}
++++ renders/corpus/modern-plastic.png
+--- apps/solidcraft-cli/tests/corpus/modern-sheet-metal.solidcraft
+{}
++++ renders/corpus/modern-sheet-metal.png
+--- apps/solidcraft-cli/tests/corpus/move-bodies.solidcraft
+{}
++++ renders/corpus/move-bodies.png
+--- apps/solidcraft-cli/tests/corpus/naming-split-pieces.solidcraft
+{}
++++ renders/corpus/naming-split-pieces.png
+--- apps/solidcraft-cli/tests/corpus/split-body-pieces.solidcraft
+{}
++++ renders/corpus/split-body-pieces.png
++++ renders/rib-tub-iso.png
++++ renders/rib-tub-front.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # renders/
+    - new: "renders/{path}"
+      reference: "visualci/references/{path}"
+      complete: true

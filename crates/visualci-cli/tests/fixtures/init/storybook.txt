@@ -1,0 +1,32 @@
+# Storybook's test runner with jest-image-snapshot, snapshots in customSnapshotsDir (Storybook's docs' example)
+--- package.json
+{"devDependencies": {"@storybook/test-runner": "^0.24.0", "jest-image-snapshot": "^6.5.0", "storybook": "^9.1.0"}}
+--- .storybook/main.ts
+export default { stories: ['../src/**/*.stories.tsx'], framework: '@storybook/react-vite' }
+--- .storybook/test-runner.ts
+import { toMatchImageSnapshot } from 'jest-image-snapshot'
+const customSnapshotsDir = `${process.cwd()}/__snapshots__`
+export default {
+  setup() { expect.extend({ toMatchImageSnapshot }) },
+  async postVisit(page, context) {
+    expect(await page.screenshot()).toMatchImageSnapshot({ customSnapshotsDir, customSnapshotIdentifier: context.id })
+  },
+}
+--- .gitignore
+node_modules/
+storybook-static/
+__diff_output__/
+--- src/Button.stories.tsx
+export const Primary = { args: { primary: true, label: 'Button' } }
+--- src/assets/avatar.png
+--- __snapshots__/example-button--primary-snap.png
+--- __snapshots__/example-button--secondary-snap.png
+--- __snapshots__/__diff_output__/example-button--primary-diff.png
+--- storybook-static/favicon.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # Storybook test runner (jest-image-snapshot): npx test-storybook -u
+    - references: "__snapshots__/**/*-snap.png"
+      against: git

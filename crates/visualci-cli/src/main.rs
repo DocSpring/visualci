@@ -23,7 +23,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use clap::Parser;
 use serde_json::json;
 
 use crate::builds::{
@@ -51,7 +50,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = Cli::parse_args();
     client::set_verbose(cli.verbose);
     match cli.command {
         Command::Fingerprint { files } => {
@@ -62,6 +61,7 @@ fn run() -> Result<()> {
         }
         Command::Diff(args) => diff_images(args)?,
         Command::Fetch(args) => fetch::run(&args)?,
+        Command::Init(args) => offline::init::run(&args)?,
         Command::Render(args) => offline::render::run(&args)?,
         Command::Review(args) => std::process::exit(offline::review::run(&args)?),
         Command::Report(args) => offline::report::run(&args)?,

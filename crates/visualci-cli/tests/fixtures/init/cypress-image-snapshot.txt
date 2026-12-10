@@ -1,0 +1,23 @@
+# Cypress with @simonsmith/cypress-image-snapshot: cypress/snapshots/<spec>/<name>.snap.png
+--- package.json
+{"devDependencies": {"cypress": "^14.0.0", "@simonsmith/cypress-image-snapshot": "^9.1.0"}}
+--- cypress.config.js
+const { addMatchImageSnapshotPlugin } = require('@simonsmith/cypress-image-snapshot/plugin')
+module.exports = { e2e: { setupNodeEvents(on) { addMatchImageSnapshotPlugin(on) } } }
+--- .gitignore
+node_modules/
+cypress/screenshots/
+cypress/videos/
+__diff_output__/
+--- cypress/e2e/home.cy.js
+it('home', () => { cy.visit('/'); cy.matchImageSnapshot('home-page') })
+--- cypress/snapshots/home.cy.js/home-page.snap.png
+--- cypress/snapshots/home.cy.js/__diff_output__/home-page.diff.png
+--- cypress/screenshots/home.cy.js/home-page.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # cypress-image-snapshot: npx cypress run --env updateSnapshots=true
+    - references: "cypress/snapshots/**/*.snap.png"
+      against: git

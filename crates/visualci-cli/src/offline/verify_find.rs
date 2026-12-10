@@ -57,6 +57,11 @@ fn is_variant(path: &str) -> bool {
 /// Every plain file under `base/root`, relative to `base`, with `/`. Symbolic links, hidden files and folders,
 /// `node_modules` and the folders in `skip` are left out.
 fn walk(base: &Path, root: &str, skip: &[&Path]) -> Result<Vec<String>> {
+    walk_pruned(base, root, skip, &["node_modules"])
+}
+
+/// [`walk`], leaving out every folder named in `prune` as well (`visualci init` skips build output and dependencies).
+pub(crate) fn walk_pruned(base: &Path, root: &str, skip: &[&Path], prune: &[&str]) -> Result<Vec<String>> {
     let mut out = Vec::new();
     let start = if root.is_empty() { base.to_path_buf() } else { base.join(root) };
     if !std::fs::symlink_metadata(&start).is_ok_and(|m| m.is_dir()) {
@@ -74,7 +79,7 @@ fn walk(base: &Path, root: &str, skip: &[&Path]) -> Result<Vec<String>> {
                 continue;
             }
             if kind.is_dir() {
-                if name != "node_modules" {
+                if !prune.contains(&&*name) {
                     stack.push(path);
                 }
             } else if kind.is_file()

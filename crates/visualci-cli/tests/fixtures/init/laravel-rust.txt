@@ -1,0 +1,26 @@
+# Laravel Rust's snapshot-testing-laravel: tests/__screenshots__/<name>.<platform>.png, updated with UPDATE_SNAPSHOTS=1
+--- Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2024"
+
+[dev-dependencies]
+snapshot-testing-laravel = "0.1"
+--- .gitignore
+/target
+--- tests/pages.rs
+#[laravel::test]
+async fn pricing(app: Application) -> laravel::Result<()> { Ok(()) }
+--- tests/__screenshots__/pricing/desktop.chromium-linux.png
+--- tests/__screenshots__/pricing/mobile.chromium-linux.png
+--- tests/__snapshots__/api/users/show.json
+{"id": 1}
+--- target/debug/screenshot.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # snapshot-testing-laravel: UPDATE_SNAPSHOTS=1 cargo test
+    - references: "tests/__screenshots__/**/*.png"
+      against: git

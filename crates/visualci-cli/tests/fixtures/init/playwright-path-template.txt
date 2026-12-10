@@ -1,0 +1,25 @@
+# Playwright with expect.toHaveScreenshot.pathTemplate, which comes before snapshotPathTemplate
+--- package.json
+{"devDependencies": {"@playwright/test": "^1.57.0"}}
+--- playwright.config.ts
+import { defineConfig } from '@playwright/test'
+
+export default defineConfig({
+  // testDir: './old-tests',
+  testDir: './tests',
+  snapshotPathTemplate: '{testDir}/__snapshots__/{testFilePath}/{arg}{ext}',
+  expect: { toHaveScreenshot: { pathTemplate: '{testDir}/__screenshots__/{projectName}/{arg}{ext}' } },
+})
+--- .gitignore
+node_modules/
+test-results/
+--- tests/home.spec.ts
+test('home', async ({ page }) => { await expect(page).toHaveScreenshot('home.png') })
+--- tests/__screenshots__/chromium/home.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # Playwright: npx playwright test --update-snapshots=changed
+    - references: "tests/__screenshots__/**/*.png"
+      against: git

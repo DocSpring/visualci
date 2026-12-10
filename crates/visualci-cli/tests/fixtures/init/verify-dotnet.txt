@@ -1,0 +1,23 @@
+# .NET with Verify: <name>.received.<ext> written beside <name>.verified.<ext> when it differs
+--- Invoices.sln
+Microsoft Visual Studio Solution File, Format Version 12.00
+--- .gitignore
+bin/
+obj/
+*.received.*
+--- tests/Invoices.Tests/Invoices.Tests.csproj
+<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Verify.Xunit" Version="30.0.0" /></ItemGroup></Project>
+--- tests/Invoices.Tests/InvoiceTests.cs
+public class InvoiceTests { [Fact] public Task Renders() => VerifyFile("invoice.pdf"); }
+--- tests/Invoices.Tests/InvoiceTests.Renders.verified.pdf
+--- tests/Invoices.Tests/Snapshots/ChartTests.Draws.verified.png
+--- tests/Invoices.Tests/Snapshots/ChartTests.Draws.verified.txt
+width: 800, height: 500
+--- tests/Invoices.Tests/InvoiceTests.Renders.received.pdf
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # Verify
+    - new: "tests/Invoices.Tests/**/{name}.received.{ext}"
+      reference: "{dir}/{name}.verified.{ext}"
