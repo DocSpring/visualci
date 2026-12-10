@@ -85,10 +85,12 @@ async fn a_maintainer_links_a_github_repository(_app: Application) -> laravel::R
     assert_eq!(linked.forge_installation.as_deref(), Some("7"));
     assert_eq!(linked.linked_by, Some(ada.id));
     assert!(linked.repository_public, "linking checks the repository at once, by its ID");
+    assert!(linked.public, "a public repository's project is public as soon as it's linked (sc-12351)");
     let urls: Vec<String> = github.sent().iter().map(|r| r.url().to_string()).collect();
     assert!(urls.iter().any(|u| u == "https://api.github.com/repositories/42"), "{urls:?}");
 
     let unlinked = link_repository(linked, &ada, "", None, false).await?;
+    assert!(!unlinked.public, "a project with no repository is private");
     assert_eq!((unlinked.forge, unlinked.repository_url, unlinked.forge_installation), (None, None, None));
     Ok(())
 }
@@ -339,13 +341,14 @@ async fn a_maintainer_links_a_gitlab_project_through_the_bot(_app: Application) 
     let _gitlab = client::fake()
         .with(
             "gitlab.com/api/v4/projects/acme%2Fweb",
-            json!({ "id": 9, "permissions": { "project_access": { "access_level": 30 } } }),
+            json!({ "id": 9, "visibility": "public", "permissions": { "project_access": { "access_level": 30 } } }),
         )
         .with("gitlab.com/api/v4/projects/acme%2Fweb/members/all/2002", json!({ "access_level": 40 }));
     let linked = link_repository(web, &ada, "https://gitlab.com/acme/web", None, false).await?;
     assert_eq!(linked.forge.as_deref(), Some("gitlab"));
     assert_eq!(linked.forge_installation.as_deref(), Some("bot"));
     assert_eq!(linked.repository_id.as_deref(), Some("9"));
+    assert!(linked.public && linked.repository_public, "a public GitLab project's project is public once linked");
     Ok(())
 }
 
@@ -422,6 +425,12 @@ async fn a_staff_grant_counts_a_licence_written_as_prose(_app: Application) -> l
     app::forge::open_source::refresh(&github_app, linked.id).await?;
     let private = Project::find_or_fail(linked.id).await?;
     assert!(!private.open_source && !private.repository_public, "{:?}", private.open_source_note);
+    assert!(!private.public, "a private repository's project is private");
+
+    // GitHub says it's public again: the project follows at once (the webhook queues a check)
+    let _public_again = licence_file_github(zint, false);
+    app::forge::events::RepositoryVisibilityChanged { project_id: linked.id, private: false }.dispatch().await?;
+    assert!(Project::find_or_fail(linked.id).await?.public, "a repository made public makes its project public");
     Ok(())
 }
 

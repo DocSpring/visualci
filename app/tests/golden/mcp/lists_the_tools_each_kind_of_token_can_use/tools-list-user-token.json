@@ -1891,13 +1891,6 @@
               "null"
             ]
           },
-          "public": {
-            "description": "`true` lets anyone, signed in or not, read the project's builds and diffs (for open source projects);\nsettings, tokens and reviewing stay with its members. Only a project linked to a public repository can be\npublic. `false` makes it private again.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "receive_timeout_minutes": {
             "description": "How many minutes a CI build may go without an upload before VisualCI closes it as timed out, 10 to 360 (60 by\ndefault). Raise it for a suite whose jobs go quiet for longer between uploads.",
             "format": "int32",

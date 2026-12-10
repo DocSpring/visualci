@@ -7,6 +7,8 @@
 //!   person's next sign-in;
 //! - unlinks a project whose bot is gone or below Developer, or whose linker is below Maintainer, as the GitHub sync
 //!   unlinks one whose linker lost Maintain;
+//! - reads each project's visibility, which its VisualCI project follows: public exactly when GitLab says it is
+//!   (sc-12351, `visibility::follow_repository`);
 //! - lists the merge requests merged since its last run, so a merge whose delivery was missed still carries its
 //!   approvals (`PullRequestMerged`, safe to receive twice);
 //! - asks, once a day, whether each branch with builds waiting for review still exists, and closes the deleted ones'
@@ -215,6 +217,17 @@ async fn sync_site(
         if run.elapsed() >= MERGES_UNTIL {
             tracing::info!("gitlab sync: out of time for merges; the next run carries on");
             break;
+        }
+        // The project follows its repository's visibility (sc-12351): public exactly when GitLab says it is.
+        match gitlab::project_facts(base, &p.token, &p.reference).await {
+            Ok(Some(facts)) => {
+                super::visibility::follow_repository(p.id, facts.public).await?;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!(project_id = p.id, error = %e, "gitlab sync: couldn't read a project's visibility");
+                failed.get_or_insert(e);
+            }
         }
         match gitlab::merged_since(base, &p.token, &p.reference, &p.merged_after).await {
             Ok(list) => {
