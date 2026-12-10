@@ -101,6 +101,24 @@ pub async fn check_for(build: &Build, project: &Project, org: &Organization) -> 
         Some(id) => Build::find(id).await?,
         None => None,
     };
+    let empty = match earlier {
+        Some(_) => None,
+        None => completed_before_it(build).await?,
+    };
+    if let Some(done) = &empty {
+        // sc-12195: a build that never received a snapshot (another branch's run at the same commit, superseded and
+        // timed out) shows the completed build's check, never a failure over it
+        let mut check = Box::pin(own_check(done, project, org)).await?;
+        check.title = format!("{} (build #{})", check.title, done.number).chars().take(120).collect();
+        check.summary = format!(
+            "Build #{} received no snapshots, and build #{} already completed this suite for this commit, so this \
+             check shows its result.\n\n{}",
+            build.number, done.number, check.summary
+        );
+        check.name = check_name(&build.name);
+        check.head_sha.clone_from(&build.commit_sha);
+        return Ok(check);
+    }
     let shown = earlier.as_ref().unwrap_or(build);
     let mut check = Box::pin(own_check(shown, project, org)).await?;
     if let Some(earlier) = &earlier {
@@ -124,6 +142,31 @@ pub async fn check_for(build: &Build, project: &Project, org: &Organization) -> 
     check.name = check_name(&build.name);
     check.head_sha.clone_from(&build.commit_sha);
     Ok(check)
+}
+
+/// The newest completed CI build of the same suite at the same commit, for a build still waiting for snapshots or failed
+/// before it received any: its check stands for this one's.
+async fn completed_before_it(build: &Build) -> laravel::Result<Option<Build>> {
+    if !matches!(build.state.as_str(), "receiving" | "failed") {
+        return Ok(None);
+    }
+    let (id, project_id, commit, name) = (build.id, build.project_id, build.commit_sha.clone(), build.name.clone());
+    let received: i64 =
+        laravel::db::query!("SELECT COUNT(*) FROM snapshots WHERE build_id = {id}").scalar().await?.unwrap_or(0);
+    if received > 0 {
+        return Ok(None);
+    }
+    let done: Option<i64> = laravel::db::query!(
+        "SELECT id FROM builds WHERE project_id = {project_id} AND commit_sha = {commit} AND name = {name} \
+           AND mode = 'ci' AND id <> {id} AND state = 'completed' AND covered_by_build_id IS NULL \
+         ORDER BY id DESC LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    match done {
+        Some(done) => Build::find(done).await,
+        None => Ok(None),
+    }
 }
 
 async fn own_check(build: &Build, project: &Project, org: &Organization) -> laravel::Result<Check> {
