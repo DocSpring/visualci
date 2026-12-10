@@ -6,12 +6,14 @@ use crate::models::Build;
 use super::reviews::{Via, review};
 
 /// What a reviewer asked for: the action (`approve` or `reject`), the snapshots (all the build's changes when
-/// `None`), their note, and whether to resolve the branch's open review notes first (only with `approve`).
+/// `None`), their note, whether to resolve the branch's open review notes first (only with `approve`), and the
+/// rejection's reason (`flaky`, only with `reject`: [`super::rejections`]).
 pub struct Request<'a> {
     pub action: &'a str,
     pub snapshot_ids: Option<Vec<i64>>,
     pub note: Option<&'a str>,
     pub resolve: bool,
+    pub reason: Option<&'a str>,
 }
 
 /// Review a build under its lock, first resolving its branch's open review notes when the request says so, as
@@ -26,9 +28,12 @@ pub async fn review_resolving(
     agent: Option<&str>,
     r: Request<'_>,
 ) -> laravel::Result<Result<Build, String>> {
-    let Request { action, snapshot_ids, note, resolve } = r;
+    let Request { action, snapshot_ids, note, resolve, reason } = r;
     if resolve && action != "approve" {
         return Ok(Err("`resolve` goes with `approve`: it resolves the build's open review note first".into()));
+    }
+    if let Some(refused) = super::rejections::refused(action, reason) {
+        return Ok(Err(refused));
     }
     let refused = std::sync::Mutex::new(None::<String>);
     let reviewed = laravel::db::transaction(async |_| {
@@ -42,6 +47,9 @@ pub async fn review_resolving(
         if let (true, Err(message)) = (resolve, &reviewed) {
             *refused.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(message.clone());
             return Err(laravel::Error::msg("refused"));
+        }
+        if let Ok(build) = &reviewed {
+            super::rejections::record(build.id, reason).await?;
         }
         Ok(reviewed)
     })

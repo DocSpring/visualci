@@ -9,7 +9,7 @@ use crate::domain::review_notes::Request;
 #[tool_router(router = reviews_tools, vis = "pub(super)")]
 impl VisualCi {
     #[tool(
-        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\".",
+        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\". Reject a flaky change with `reason: \"flaky\"` (`rejected` says how to clear it).",
         annotations(title = "Review build", read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn review(
@@ -55,6 +55,7 @@ impl VisualCi {
                 snapshot_ids: ids.clone(),
                 note: args.note.as_deref(),
                 resolve: args.resolve,
+                reason: args.reason.as_deref(),
             },
         )
         .await;

@@ -157,6 +157,8 @@ pub async fn show_build(
             summary["inherited"] = json!(inherited.as_ref().map(domain::inherited::Inherited::json));
             // A large suite's groups (sc-8868): how many matched their baselines and were carried forward.
             summary["groups"] = json!(domain::groups::summary(&build).await?);
+            // Rejected: how to clear it, and where a carried rejection came from (sc-10003)
+            summary["rejected"] = json!(domain::rejections::of_build(&build).await?.as_ref().map(|h| h.json()));
             let mut out = json!({
                 "build": summary, "snapshots": rows, "reviews": reviews_of(build.id).await?,
                 "can_review": can_review(role),

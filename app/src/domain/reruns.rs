@@ -441,15 +441,17 @@ async fn unreviewed_rows(
         .collect())
 }
 
-/// The carried rows whose previous version was rejected stay rejected while they're still a change.
+/// The carried rows whose previous version was rejected stay rejected while they're still a change, with the
+/// rejection's reason (`rejections`).
 ///
 /// # Errors
 /// On a database error.
 pub async fn keep_rejections(build_id: i64, carried: &UnreviewedCarry) -> laravel::Result<()> {
-    for (name, platform) in carried.rows.iter().filter(|(_, s)| s.review.as_deref() == Some("rejected")).map(|(k, _)| k)
-    {
+    for ((name, platform), s) in carried.rows.iter().filter(|(_, s)| s.review.as_deref() == Some("rejected")) {
+        let from = s.id;
         db::query!(
-            "UPDATE snapshots SET review = 'rejected', updated_at = now() WHERE build_id = {build_id} \
+            "UPDATE snapshots SET review = 'rejected', updated_at = now(), \
+               rejected_reason = (SELECT rejected_reason FROM snapshots WHERE id = {from}) WHERE build_id = {build_id} \
                AND name = {name} AND platform = {platform} AND (carried_forward OR state = 'removed') \
                AND state IN ('changed', 'added', 'removed')"
         )

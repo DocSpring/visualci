@@ -685,6 +685,10 @@ impl VisualCi {
                 g["unchanged_group_keys"], "files_changed": g["changed_groups"], "snapshots_carried":
                 g["unchanged_snapshots"], "base_build": g["same_as_build"] });
         }
+        // Rejected: how to clear it (push a fix, or re-capture a flaky change), and where a carried rejection came from
+        if let Some(hint) = domain::rejections::of_build(build).await.map_err(internal)? {
+            v["rejected"] = hint.json();
+        }
         // Closed because nothing arrived for the project's receive timeout (`error_code` says so too).
         if domain::builds::shown_state(build) == "timed_out" {
             v["timed_out"] = json!(true);

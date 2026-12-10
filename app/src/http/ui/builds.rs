@@ -280,7 +280,13 @@ pub async fn review(
                 Some(user.id),
                 &via,
                 None,
-                Request { action: &p.action, snapshot_ids: ids, note: p.note.as_deref(), resolve: p.resolve },
+                Request {
+                    action: &p.action,
+                    snapshot_ids: ids,
+                    note: p.note.as_deref(),
+                    resolve: p.resolve,
+                    reason: None,
+                },
             )
             .await;
             let build = reviewed?.map_err(UiError::bad_request)?;

@@ -1203,7 +1203,7 @@
         "readOnlyHint": false,
         "title": "Review build"
       },
-      "description": "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\".",
+      "description": "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\". Reject a flaky change with `reason: \"flaky\"` (`rejected` says how to clear it).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1249,6 +1249,13 @@
           },
           "project": {
             "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "With `reject`: `flaky`, for a change that differs between runs, not in the code. Re-capture to clear it.",
             "type": [
               "string",
               "null"

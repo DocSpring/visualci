@@ -111,6 +111,11 @@ export function pages() {
     ['app/build/left-out', buildOnBranch('web', 'pricing-copy'), true, ALL],
     // A rejection's note on the whole build (sc-11779): one thread above the snapshots, and Approve resolves it
     ['app/build/review-note', buildOnBranch('web', 'receipt-totals'), true, ALL],
+    // Rejected builds say how to clear them (sc-10003): rejected, rejected as flaky, and a rejection a partial build
+    // carries from the branch's earlier build
+    ['app/build/rejected', buildOnBranch('web', 'signup-button'), true, ALL],
+    ['app/build/rejected-flaky', buildOnBranch('web', 'chart-legend'), true, ALL],
+    ['app/build/rejected-carried', buildOnBranch('web', 'footer-copy'), true, ALL],
     ['app/snapshot/image', snapshot('web', 3, 'dashboard/1440-light'), true, ALL],
     ['app/snapshot/pdf', snapshot('web', 3, 'receipt.pdf'), true, ALL],
     // The receipt's masked print time with its hint open (opened by keyboard, so the page has scrolled to it): the

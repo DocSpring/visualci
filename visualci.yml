@@ -56,6 +56,15 @@ gallery:
     "screenshots/app/build/review-note/*":
       title: "Review note"
       description: "A note on the whole build."
+    "screenshots/app/build/rejected/*":
+      title: "Build, rejected"
+      description: "How to clear a rejection."
+    "screenshots/app/build/rejected-carried/*":
+      title: "Build, rejection carried"
+      description: "A rejection kept from the branch's last build."
+    "screenshots/app/build/rejected-flaky/*":
+      title: "Build, rejected as flaky"
+      description: "Re-capture to clear it."
     "screenshots/app/device/approved/*":
       title: "CLI sign-in, approved"
       description: "visualci login, approved."

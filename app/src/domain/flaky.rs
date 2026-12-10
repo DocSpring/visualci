@@ -112,7 +112,8 @@ pub async fn versions_in(
 /// - another build of the suite at the same commit (a rerun, or the commit built on another branch) had other
 ///   content for it, in the same environment; or
 /// - over the newest builds of its suite up to this one ([`FLAKY_WINDOW`]), on its own branch or on the default
-///   branch, its content came back to a version it had before without a newer baseline bringing it back ([`flips`]).
+///   branch, its content came back to a version it had before without a newer baseline bringing it back ([`flips`]); or
+/// - a reviewer rejected it as flaky (`review` with `reason: "flaky"`: [`super::rejections`]).
 ///
 /// # Errors
 /// On a database error.
@@ -183,6 +184,12 @@ pub async fn hints_of(build: &Build, only: Option<&crate::models::Snapshot>) -> 
     .filter_map(|r| r.try_get("id").ok())
     .collect();
 
+    // Changes a reviewer rejected as flaky are flaky, whatever their history says
+    let marked: HashSet<(String, String)> = super::rejections::flaky_of(id)
+        .await?
+        .into_iter()
+        .filter(|k| only.is_none_or(|o| o.name == k.0 && o.platform == k.1))
+        .collect();
     // Only this build's changes get the hint (an unchanged snapshot has nothing to review), and only up to
     // [`FLAKY_MAX_CHANGES`] of them.
     let mine: HashSet<(String, String)> =
@@ -193,7 +200,7 @@ pub async fn hints_of(build: &Build, only: Option<&crate::models::Snapshot>) -> 
             .filter_map(|r| Some((r.try_get("name").ok()?, r.try_get("platform").ok()?)))
             .collect();
     if !hints_flaky(mine.len()) {
-        return Ok(Hints::default());
+        return Ok(Hints { flaky: marked, ..Hints::default() });
     }
     // The cap is the build's, so one snapshot's answer is the build page's.
     let mine: HashSet<(String, String)> =
@@ -222,6 +229,8 @@ pub async fn hints_of(build: &Build, only: Option<&crate::models::Snapshot>) -> 
             same_as.insert(key, earlier);
         }
     }
+    same_as.retain(|k, _| !marked.contains(k));
+    flaky.extend(marked);
     let ids: Vec<i64> = same_as.values().copied().collect();
     let mut numbers: HashMap<i64, i32> = HashMap::new();
     if !ids.is_empty() {

@@ -9,7 +9,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-async fn project_token() -> laravel::Result<String> {
+pub(crate) async fn project_token() -> laravel::Result<String> {
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
     let token = format!("vci_{}", laravel::str::uuid7().simple());
@@ -31,11 +31,11 @@ fn png(rgb: [u8; 3]) -> Vec<u8> {
 }
 
 /// Which CI run a build comes from: its suite, commit, branch and nonce (the workflow).
-struct Run<'a> {
-    name: &'a str,
-    commit: &'a str,
-    branch: &'a str,
-    nonce: &'a str,
+pub(crate) struct Run<'a> {
+    pub name: &'a str,
+    pub commit: &'a str,
+    pub branch: &'a str,
+    pub nonce: &'a str,
 }
 
 /// Create the run's build and send it these screenshots (uploading new files), without finalizing it. Returns its id.
@@ -93,20 +93,20 @@ async fn finalize(app: &Application, token: &str, id: &str, allow_empty: bool) -
     done.json().clone()
 }
 
-async fn run(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str, [u8; 3])]) -> Value {
+pub(crate) async fn run(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str, [u8; 3])]) -> Value {
     let id = send(app, token, run, shots).await;
     finalize(app, token, &id, false).await
 }
 
 /// The build as the API answers it now.
-async fn fetch(app: &Application, token: &str, id: &Value) -> Value {
+pub(crate) async fn fetch(app: &Application, token: &str, id: &Value) -> Value {
     let id = id.as_str().unwrap();
     let got = app.get(format!("/api/v1/builds/{id}")).header("authorization", format!("Bearer {token}")).await;
     got.assert_ok();
     got.json().clone()
 }
 
-async fn build(number: i64) -> laravel::Result<Build> {
+pub(crate) async fn build(number: i64) -> laravel::Result<Build> {
     let number = i32::try_from(number).unwrap();
     Ok(Build::query().filter(Build::number.eq(number)).first().await?.expect("the build"))
 }
@@ -125,8 +125,8 @@ fn warnings(build: &Value) -> Vec<String> {
     serde_json::from_value(build["warnings"].clone()).unwrap_or_default()
 }
 
-const RED: [u8; 3] = [255, 0, 0];
-const BLUE: [u8; 3] = [0, 0, 255];
+pub(crate) const RED: [u8; 3] = [255, 0, 0];
+pub(crate) const BLUE: [u8; 3] = [0, 0, 255];
 
 #[laravel::test]
 async fn an_empty_rerun_shows_the_result_of_the_build_that_covers_its_commit(app: Application) -> laravel::Result<()> {
@@ -493,7 +493,7 @@ async fn quiet(id: i64) -> laravel::Result<()> {
 }
 
 /// A CI run that skipped the suite's jobs, their inputs unchanged: a subset build finished empty on purpose.
-async fn skip(app: &Application, token: &str, run: &Run<'_>) -> Value {
+pub(crate) async fn skip(app: &Application, token: &str, run: &Run<'_>) -> Value {
     skip_with(app, token, run, json!({})).await
 }
 
@@ -511,13 +511,13 @@ async fn skip_with(app: &Application, token: &str, run: &Run<'_>, extra: Value) 
 }
 
 /// A subset build that sent these screenshots and skipped the rest.
-async fn subset(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str, [u8; 3])]) -> Value {
+pub(crate) async fn subset(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str, [u8; 3])]) -> Value {
     let id = send_with(app, token, run, shots, json!({ "subset": true })).await;
     finalize(app, token, &id, false).await
 }
 
 /// Approve or reject build #number, and let what follows it take the result (as the review routes do).
-async fn review(number: i64, action: &str) -> laravel::Result<Build> {
+pub(crate) async fn review(number: i64, action: &str) -> laravel::Result<Build> {
     let via = app::domain::reviews::Via::default();
     let reviewed = app::domain::reviews::review(build(number).await?, None, &via, action, None, None).await?;
     let reviewed = reviewed.expect("reviewed");
