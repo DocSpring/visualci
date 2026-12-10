@@ -1,0 +1,1 @@
+A build that times out before receiving any snapshots no longer shows a failing check over the passed check of the same suite at that commit (another branch's run at the same commit, say). It shows the passed build's result.
