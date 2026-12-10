@@ -70,31 +70,25 @@ pub fn validate(entries: &Entries) -> Result<(), String> {
 }
 
 /// How many names a warning or an error lists before "and N more".
-const LISTED: usize = 10;
+const LISTED: usize = 5;
 
 /// The names, listed: the first few, then how many more.
 fn listed(names: &[&str]) -> String {
-    let shown: Vec<String> = names.iter().take(LISTED).map(|n| format!("`{n}`")).collect();
+    let shown = names.iter().take(LISTED).copied().collect::<Vec<_>>().join(", ");
     match names.len().saturating_sub(LISTED) {
-        0 => shown.join(", "),
-        more => format!("{} and {more} more", shown.join(", ")),
+        0 => shown,
+        more => format!("{shown} +{more} more"),
     }
 }
 
-/// The build's warning about untitled screenshots the gallery publishes, if any.
+/// How the build's warning about untitled screenshots starts: the build page adds its (?) to it.
+pub const UNTITLED_PREFIX: &str = "Untitled in the gallery:";
+
+/// The build's warning about untitled screenshots the gallery publishes, if any: one line, a label and the names (the
+/// first few, then how many more). What to do about it is in the build page's (?) and the docs.
 #[must_use]
 pub fn untitled_warning(names: &[&str]) -> Option<String> {
-    (!names.is_empty()).then(|| {
-        format!(
-            "{} {} the gallery publishes {} no title in visualci.yml's gallery.entries, so the gallery makes one from \
-             the name: {}. Give each a title (and a description) there, or set gallery.strict: true to fail the build \
-             instead.",
-            names.len(),
-            if names.len() == 1 { "screenshot" } else { "screenshots" },
-            if names.len() == 1 { "has" } else { "have" },
-            listed(names)
-        )
-    })
+    (!names.is_empty()).then(|| format!("{UNTITLED_PREFIX} {}", listed(names)))
 }
 
 /// The error a build fails with under `gallery.strict` when screenshots the gallery publishes have no title.
@@ -146,8 +140,8 @@ mod tests {
         let names: Vec<String> = (0..12).map(|i| format!("web/{i}")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let warning = untitled_warning(&names).unwrap();
-        assert!(warning.starts_with("12 screenshots the gallery publishes have no title"), "{warning}");
-        assert!(warning.contains("`web/9` and 2 more."), "{warning}");
+        assert_eq!(warning, "Untitled in the gallery: web/0, web/1, web/2, web/3, web/4 +7 more");
+        assert_eq!(untitled_warning(&["home"]).unwrap(), "Untitled in the gallery: home");
         assert!(untitled_warning(&[]).is_none());
         assert!(untitled_error(&["web/a"]).contains("1 screenshot the gallery publishes has no title"));
     }
