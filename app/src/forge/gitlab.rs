@@ -115,12 +115,13 @@ async fn all_pages(base: &str, token: &str, path: &str) -> laravel::Result<Vec<V
     let mut items = Vec::new();
     for page in 1..=SIGN_IN_PAGES {
         let sep = if path.contains('?') { '&' } else { '?' };
-        let response =
-            client::get(format!("{base}/api/v4{path}{sep}per_page=100&page={page}")).token(token).accept_json().await?;
-        if !response.successful() {
-            return Err(laravel::Error::msg(format!("GitLab {path}: HTTP {}", response.status())));
+        let request =
+            client::get(format!("{base}/api/v4{path}{sep}per_page=100&page={page}")).token(token).accept_json();
+        let (status, batch) = super::outbound::send_json(request, base).await?;
+        if !(200..300).contains(&status) {
+            return Err(laravel::Error::msg(format!("GitLab {path}: HTTP {status}")));
         }
-        let batch: Vec<Value> = response.json()?;
+        let batch: Vec<Value> = serde_json::from_value(batch).map_err(|e| laravel::Error::msg(e.to_string()))?;
         let done = batch.len() < 100;
         items.extend(batch);
         if done {
@@ -162,17 +163,18 @@ fn project_id(path: &str) -> String {
     url::form_urlencoded::byte_serialize(path.as_bytes()).collect()
 }
 
-/// GET an API path (`/projects/...`) as JSON; `None` on 404.
+/// GET an API path (`/projects/...`) as JSON, through `forge::outbound` (an organization's instance is guarded); `None`
+/// on 404.
 async fn get(base: &str, token: &str, path: &str) -> laravel::Result<Option<Value>> {
     let base = base.trim_end_matches('/');
-    let response = client::get(format!("{base}/api/v4{path}")).token(token).accept_json().await?;
-    if response.status() == 404 {
+    let (status, body) = super::outbound::get_json(base, token, &format!("/api/v4{path}")).await?;
+    if status == 404 {
         return Ok(None);
     }
-    if !response.successful() {
-        return Err(laravel::Error::msg(format!("GitLab GET {path}: HTTP {}", response.status())));
+    if !(200..300).contains(&status) {
+        return Err(laravel::Error::msg(format!("GitLab GET {path}: HTTP {status}")));
     }
-    Ok(Some(response.json()?))
+    Ok(Some(body))
 }
 
 /// The bot's access level on a project (`group/sub/project`), when it's a member.

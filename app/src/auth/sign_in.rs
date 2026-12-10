@@ -138,10 +138,15 @@ pub async fn start(
     Query(q): Query<StartQuery>,
     session: Session,
 ) -> laravel::Result<Redirect> {
-    let provider = provider(&forge)?;
+    let instance = forge::instances::named(&forge).await?;
+    let provider = if instance.is_some() { None } else { Some(provider(&forge)?) };
     remember_return(&session, q.return_to.as_deref());
     let _: Option<bool> = session.pull(LINKING);
-    social::redirect(provider)
+    match (instance, provider) {
+        (Some(instance), _) => Ok(Redirect::to(super::instance_sign_in::redirect(&instance, &forge, &session))),
+        (None, Some(provider)) => social::redirect(provider),
+        (None, None) => Err(laravel::abort(404)),
+    }
 }
 
 #[laravel::input]
@@ -159,9 +164,12 @@ pub async fn link(
     session: Session,
     Valid(p): Valid<LinkInput>,
 ) -> laravel::Result<Json<serde_json::Value>> {
-    let provider = provider(&forge)?;
     remember_return(&session, p.return_to.as_deref());
     session.put(LINKING, true);
+    if let Some(instance) = forge::instances::named(&forge).await? {
+        return Ok(Json(serde_json::json!({ "url": super::instance_sign_in::redirect(&instance, &forge, &session) })));
+    }
+    let provider = provider(&forge)?;
     let redirect = laravel::http::Response::new(social::redirect(provider)?).into_http();
     let url = redirect.headers().get(axum::http::header::LOCATION).and_then(|v| v.to_str().ok()).unwrap_or_default();
     Ok(Json(serde_json::json!({ "url": url })))
@@ -175,25 +183,34 @@ pub async fn callback(
     gitlab: laravel::config::Section<crate::config::Gitlab>,
     hosts: laravel::config::Section<crate::config::HostUrls>,
     session: Session,
+    Query(q): Query<super::instance_sign_in::CallbackQuery>,
 ) -> laravel::Result<laravel::http::Response> {
     // From GitHub's redirect to ours, the code exchange and `/user` included
     let started = std::time::Instant::now();
-    let provider = provider(&forge)?;
+    let instance = forge::instances::named(&forge).await?;
     let return_to: Option<String> = session.pull(RETURN_TO);
     let linking: bool = session.pull(LINKING).unwrap_or(false);
-    let profile = match social::user(provider).await {
-        Ok(profile) => profile,
-        Err(social::Error::Denied) => {
-            return Ok(laravel::http::Response::new(Redirect::to(return_to.as_deref().unwrap_or("/"))));
-        }
-        Err(e) => return Err(e.into()),
+    let cancelled = || Ok(laravel::http::Response::new(Redirect::to(return_to.as_deref().unwrap_or("/"))));
+    let profile = match &instance {
+        Some(i) => match super::instance_sign_in::profile(i, &forge, &session, &q).await? {
+            Some(profile) => profile,
+            None => return cancelled(),
+        },
+        None => match social::user(provider(&forge)?).await {
+            Ok(profile) => profile,
+            Err(social::Error::Denied) => return cancelled(),
+            Err(e) => return Err(e.into()),
+        },
     };
-    let kind = ForgeKind::parse(&forge).unwrap_or(ForgeKind::Github);
+    let kind =
+        if instance.is_some() { ForgeKind::Gitlab } else { ForgeKind::parse(&forge).unwrap_or(ForgeKind::Github) };
+    // An instance's identity names its site, so its addresses never match an account (`Identity::trusted_emails`)
+    let gitlab_base = instance.as_ref().map_or(gitlab.url.as_str(), |i| i.base_url.as_str());
     // Who they are. A GitHub sign-in reads nothing more here (their verified addresses only when no account has this
     // GitHub account yet): what it can reach is listed after it, by a queued job (`forge::sign_in_sync`)
     let (identity, gitlab_repositories) = match kind {
         ForgeKind::Gitlab => {
-            let sign_in = forge::gitlab::sign_in(&gitlab.url, &profile).await?;
+            let sign_in = forge::gitlab::sign_in(gitlab_base, &profile).await?;
             (sign_in.identity, Some(sign_in.repositories))
         }
         ForgeKind::Github => {

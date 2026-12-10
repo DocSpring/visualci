@@ -16,6 +16,7 @@ pub mod gitlab_sync;
 pub mod gitlab_webhook;
 pub mod gnu_notice;
 pub mod installations;
+pub mod instances;
 pub mod licence_bundled;
 pub mod licence_choice;
 pub mod licence_either;
