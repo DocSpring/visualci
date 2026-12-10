@@ -95,6 +95,9 @@ gallery:
     "screenshots/app/org/settings/*":
       title: "Organization settings"
       description: "General settings, GitHub and project defaults."
+    "screenshots/app/org/settings/gitlab-add/*":
+      title: "Add your GitLab"
+      description: "Its address and OAuth application."
     "screenshots/app/org/settings/member/*":
       title: "Organization settings, member"
       description: "Read-only, for a member."
@@ -137,6 +140,9 @@ gallery:
     "screenshots/app/repositories/gitlab-error/*":
       title: "GitLab project URL"
       description: "When a URL isn't a GitLab project."
+    "screenshots/app/repositories/gitlab-other/*":
+      title: "GitLab not added yet"
+      description: "Add it from the project URL."
     "screenshots/app/repositories/gitlab-waiting/*":
       title: "GitLab, waiting for the bot"
       description: "Add VisualCI's bot to the project."
