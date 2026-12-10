@@ -80,3 +80,46 @@ fn only_a_solid_block_of_at_least_four_tiles_counts() {
     let (exact, _) = diff(&base, &block(32, 32, 249), DiffOptions::EXACT);
     assert!(exact.faint.is_empty() && exact.changed_pixels == 32 * 32);
 }
+
+/// White, `height` tall, with grey bars of different widths, 12 px apart from `top` (each bar 8 px), and the faint
+/// block's square at (16, 16) in grey `grey`.
+fn bars(height: u32, top: u32, grey: u8) -> RgbaImage {
+    let mut img = block(32, 32, grey);
+    img = image::imageops::crop_imm(&img, 0, 0, 128, 64).to_image();
+    let mut page = RgbaImage::from_pixel(128, height, Rgba([255, 255, 255, 255]));
+    image::imageops::replace(&mut page, &img, 0, 0);
+    for n in 0..4u32 {
+        let y = top + n * 12;
+        for yy in y..y + 8 {
+            for xx in 8..8 + 30 + n * 23 {
+                page.put_pixel(xx, yy, Rgba([60, 60, 60 + u8::try_from(n * 20).unwrap(), 255]));
+            }
+        }
+    }
+    page
+}
+
+fn png(img: &RgbaImage) -> Vec<u8> {
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgba8(img.clone())
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .expect("a PNG");
+    out
+}
+
+#[test]
+fn a_block_that_moved_past_the_baselines_end_beside_a_faint_area() {
+    // VISUALCI-PROD-SERVER-M: the head grew and its lines moved down past the baseline's last row, compared with the
+    // rows they came from, while a faint area was elsewhere: looking those rows up in the faint tiles (sized to the
+    // rows both images have) ran off the end
+    let base = bars(112, 64, 255);
+    let head = bars(144, 96, 249);
+    let options = DiffOptions::SCREENSHOT;
+    let (r, _) = diff(&base, &head, options);
+    assert!(!r.faint.is_empty(), "the faint square: {r:?}");
+    assert!(r.moved.iter().any(|m| m.y + m.height > 112), "lines moved past the baseline's end: {:?}", r.moved);
+    let mask = crate::config::ImageMask::default();
+    let (streamed, _) =
+        crate::diff::tests::stream_only(|| diff_files(&png(&base), &png(&head), options, &mask).expect("a diff"));
+    assert_eq!(serde_json::to_value(&r).unwrap(), serde_json::to_value(&streamed).unwrap());
+}

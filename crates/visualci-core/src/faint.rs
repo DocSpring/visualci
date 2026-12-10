@@ -34,9 +34,14 @@ impl Faint {
         Self { columns: 0, tiles: Vec::new(), areas: Vec::new() }
     }
 
-    /// Whether the pixel (x, y) is in a faint area.
+    /// Whether the pixel (x, y) is in a faint area. The tiles cover only the rows and columns both images have, and a
+    /// moved block's rows can go past them (compared with the baseline rows they came from): those are never faint
+    /// (VISUALCI-PROD-SERVER-M).
     pub(crate) fn at(&self, x: u32, y: u32) -> bool {
-        !self.areas.is_empty() && self.tiles[((y / TILE) * self.columns + x / TILE) as usize]
+        let (column, row) = (x / TILE, y / TILE);
+        !self.areas.is_empty()
+            && column < self.columns
+            && self.tiles.get((row * self.columns + column) as usize).copied().unwrap_or(false)
     }
 }
 
