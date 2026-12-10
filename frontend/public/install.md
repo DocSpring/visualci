@@ -10,6 +10,11 @@ committed to the repository, follow https://visualci.com/docs/local.md instead: 
 
 ## 1. Install the GitHub App
 
+On gitlab.com instead: ask the person to sign in at https://app.visualci.com with GitLab, invite `@visualci` to the
+project as a Developer (a Maintainer if VisualCI should add the webhook), then choose **Add a GitLab project** and paste
+the project's address. They need the Maintainer role on it. https://visualci.com/docs/ci/gitlab.md has the details and
+the webhook. Then go on to step 2.
+
 Ask the person to open https://app.visualci.com/github/install. It signs them in to VisualCI with GitHub (that creates
 their account), installs the VisualCI GitHub App on the account or organization that owns this repository (installing on
 an organization takes one of its owners), and lets them pick the repositories to test. Each one they pick becomes a
@@ -87,8 +92,9 @@ its changes wait for review, on the default branch too: a changed image, and an 
 Once they're approved, they're the new baseline. A pull request's build also waits for review while the default branch
 has no approved build yet.
 
-Check that `get_project` shows `forge_app_installed: true`: then each push gets a `VisualCI` check. If it's false, the
-App isn't on this repository yet: send the person back to step 1's link.
+Check that `get_project` shows `forge_app_installed: true`: then each push gets a `VisualCI` check (a commit status on
+GitLab). If it's false, the App isn't on this repository yet, or VisualCI's bot isn't in the GitLab project: send the
+person back to step 1.
 
 ## 8. Make the check block merges
 
@@ -96,8 +102,9 @@ A pending check only holds up a merge when the repository requires it. Skip this
 pushed straight to the default branch (requiring the check would refuse those pushes): its agents review each push's
 build instead (step 9). On GitHub, once a pull request has run
 VisualCI, ask the person (a repository admin) to require the `VisualCI` check on the default branch, or run the
-`gh api` command at https://visualci.com/docs/agents/#make-the-check-block-merges with their go-ahead. Other
-providers: set `ci_mode: wait` or `strict` in visualci.yml.
+`gh api` command at https://visualci.com/docs/agents/#make-the-check-block-merges with their go-ahead. On GitLab, ask
+them to turn on **Pipelines must succeed** (Settings → Merge requests). Other providers, and GitLab without the bot:
+set `ci_mode: wait` or `strict` in visualci.yml.
 
 ## 9. Tell the next agent
 
