@@ -1,0 +1,1 @@
+A screenshot that grew taller, with content moved down past where the baseline ended and a faint change elsewhere on it, no longer fails its comparison. CLI 0.2.70 has the same fix for `visualci diff`.
