@@ -139,7 +139,7 @@ pub async fn find_or_compute(
         })
     })
     .await
-    .map_err(|e| laravel::Error::msg(e.to_string()))?
+    .map_err(|e| laravel::Error::msg(format!("diffing {base_image} and {head_image}: {e}")))?
     .map_err(|e| laravel::Error::msg(format!("diffing {base_image} and {head_image}: {e}")))?;
 
     // A call stopped here (an MCP read past its deadline) leaves the overlay's blob with no diff row naming it:

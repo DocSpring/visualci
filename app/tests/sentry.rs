@@ -162,6 +162,6 @@ async fn a_blocking_diff_s_reports_name_its_build_and_images(app: Application) -
         assert_eq!(event.tags.get("diff.build_id").map(String::as_str), Some("13004"), "{:?}", event.tags);
         assert_eq!(event.tags.get("diff.head_image").map(String::as_str), Some("abc"), "{:?}", event.tags);
     }
-    assert!(!events[2].tags.contains_key("diff.build_id"), "the tags stay inside: {:?}", events[2].tags);
+    assert!(!events[2].tags.keys().any(|k| k.starts_with("diff.")), "the tags stay inside: {:?}", events[2].tags);
     Ok(())
 }
