@@ -3,7 +3,6 @@
 
 use app::models::{Build, Organization};
 use app::testing::fixtures;
-use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -60,14 +59,7 @@ async fn titles(app: Application) -> laravel::Result<()> {
     let org: Organization =
         fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
-    let token = format!("vci_{}", laravel::str::uuid7().simple());
-    let (hash, project_id) = (app::models::token_hash(&token), project.id);
-    db::query!(
-        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
-         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
-    )
-    .insert()
-    .await?;
+    let token = fixtures::project_token(&project).await?;
     let gallery = |strict: bool| {
         json!({
             "groups": [{ "name": "Web", "include": ["web/**"] }],

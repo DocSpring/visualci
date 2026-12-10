@@ -187,20 +187,7 @@ async fn locked_thumbs(project_id: i64) -> laravel::Result<HashMap<String, Optio
     )
     .select()
     .await?;
-    let mut out = HashMap::with_capacity(rows.len());
-    for r in rows {
-        let thumb = match r.try_get::<Option<String>>("thumb_sha256")? {
-            Some(sha256) => Some(Thumb {
-                sha256,
-                width: r.try_get::<Option<i32>>("width")?.unwrap_or_default(),
-                height: r.try_get::<Option<i32>>("height")?.unwrap_or_default(),
-                bytes: r.try_get::<Option<i64>>("bytes")?.unwrap_or_default(),
-            }),
-            None => None,
-        };
-        out.insert(r.try_get::<String>("source_sha256")?, thumb);
-    }
-    Ok(out)
+    super::gallery::thumb_rows(rows)
 }
 
 async fn insert_item(

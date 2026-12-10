@@ -424,6 +424,12 @@ pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Option<T
     )
     .select()
     .await?;
+    thumb_rows(rows)
+}
+
+/// `gallery_thumbnails` rows (source_sha256, thumb_sha256, width, height, bytes) by source image: its thumbnail, or
+/// `None` where none will be made.
+pub(crate) fn thumb_rows(rows: Vec<db::AnyRow>) -> laravel::Result<HashMap<String, Option<Thumb>>> {
     let mut out = HashMap::with_capacity(rows.len());
     for r in rows {
         let thumb = match r.try_get::<Option<String>>("thumb_sha256")? {
