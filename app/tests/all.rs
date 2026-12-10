@@ -15,6 +15,7 @@
 
 mod github_key;
 mod golden;
+mod mcp_listen;
 mod oauth_client;
 
 mod abuse;
