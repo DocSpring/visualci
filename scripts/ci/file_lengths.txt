@@ -5,7 +5,7 @@ app/database/migrations/0001_01_01_000000_initial_schema.rs 1400
 app/src/auth/invitations.rs 600
 app/src/auth/oauth.rs 600
 app/src/auth/sign_in.rs 600
-app/src/config.rs 900
+app/src/config.rs 769
 app/src/domain/baselines.rs 849
 app/src/domain/builds.rs 600
 app/src/domain/bundles.rs 594
@@ -20,7 +20,7 @@ app/src/forge/deliveries.rs 800
 app/src/forge/github_app.rs 578
 app/src/forge/installations.rs 1100
 app/src/forge/open_source.rs 665
-app/src/forge/webhooks.rs 1072
+app/src/forge/webhooks.rs 1064
 app/src/http/api/builds.rs 600
 app/src/mcp/admin.rs 1000
 app/src/mcp/args.rs 600

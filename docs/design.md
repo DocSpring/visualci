@@ -571,8 +571,16 @@ organization's page or its settings (`organizations.setup_shown`: `NULL` until a
 must stay cheap when strangers' installations flood it. `/webhooks/github` refuses a missing or malformed
 `X-Hub-Signature-256` before reading the body and a wrong one before parsing it, so neither touches the database; a
 body holds a megabyte of a 100 MB per-process budget for each megabyte as it arrives, must arrive at 1 MB/s after 5
-seconds' grace, and requests from outside GitHub's hook addresses (`GET /meta`, read within five minutes of starting and hourly after; `/status` reports
-`github_hook_addresses_seconds`) share an 8 MB budget of their own. A delivery's installation is
+seconds' grace. A request from outside GitHub's hook addresses (`GET /meta`, read within five minutes of starting and
+hourly after; `/status` reports `github_hook_addresses_seconds`) is refused (403) before its body is read, so a client
+of an attacker's own can't stall the budget, as is one with two `X-Forwarded-For` lines; only when the list is missing
+or over a day old, or a proxy in front isn't trusted (a private or loopback `request.ip()`, which logs an error), is it
+read instead, within an 8 MB budget of its own and at most 2 MB a sender. gitlab.com's deliveries are held to its
+published addresses the same way (`VISUALCI_GITLAB_HOOK_ADDRESSES`), after the project's secret is checked; another
+GitLab's never are. A forge whose last full hour refused five deliveries that looked real (this App's id, a UUID
+delivery id and an event it receives, or a project's secret) from one /24 or /48 and accepted none has probably moved
+its addresses: `/status` names it in `webhook_addresses_suspect` (`forge::webhook_senders`). A
+delivery's installation is
 *unclaimed*, *free* (set up for an organization on the free plan, which anyone can make, or only linked to projects) or
 *paid* (set up for an organization on a paid plan: only that organization decides). Deliveries are counted in the cache store (`VISUALCI_GITHUB_WEBHOOKS_*`): a paid installation against its own
 count only (600 a minute), a free one against its own (120) and the shared total, an unclaimed one against its own (60),

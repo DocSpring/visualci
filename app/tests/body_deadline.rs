@@ -77,7 +77,11 @@ fn with_webhook_secret() -> Application {
 /// grace and inside its 13 s, reaches the handler (which refuses its made-up signature).
 #[laravel::test(app = with_webhook_secret)]
 async fn a_big_body_within_the_rate_goes_through(app: Application) -> laravel::Result<()> {
+    use laravel::time::ToSpan;
     const MB: usize = 1024 * 1024;
+    // From GitHub's hook addresses, as current: GitHub's budget (outside them, a sender has 2 MB)
+    laravel::cache::put("github:hook-addresses", vec!["10.0.0.0/24".to_string()], 7.days()).await?;
+    laravel::cache::put("github:hook-addresses-at", laravel::now().timestamp().as_second(), 7.days()).await?;
     // Valid JSON: `{}`, then spaces
     let chunks = futures_util::stream::iter(0..16).then(|i| async move {
         tokio::time::sleep(Duration::from_millis(400)).await;

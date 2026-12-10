@@ -7,8 +7,8 @@ pub const MAX_BODY: usize = 25 * 1024 * 1024;
 
 /// The most delivery bytes one process holds before checking their signatures, in megabytes: a request takes a
 /// megabyte of it for each megabyte of body as it arrives, not for what it declares, so a request that sends slowly
-/// holds only what it has sent. Requests from outside GitHub's hook addresses
-/// ([`from_github`](super::webhooks::from_github)) share a small budget of their own, so they can't use up GitHub's. A
+/// holds only what it has sent. Requests from outside GitHub's hook addresses that aren't refused
+/// ([`super::webhook_senders`]) share a small budget of their own, so they can't use up GitHub's. A
 /// request that waits more than [`BODY_WAIT_SECONDS`] for room gets a 503.
 pub const IN_FLIGHT_BODY_MB: u32 = 100;
 pub const OUTSIDE_GITHUB_BODY_MB: u32 = 8;

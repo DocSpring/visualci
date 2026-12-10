@@ -26,6 +26,7 @@ use super::Repository;
 use super::events::{BranchClosed, BranchReopened, PullRequestMerged, RepositoryVisibilityChanged};
 use super::github_app;
 use super::webhook_body::{BodyError, MAX_BODY, read_body};
+use super::webhook_senders::{Forge, Sender};
 use crate::config::{GithubApp, Limits};
 
 /// One delivery, as VisualCI acts on it.
@@ -319,24 +320,9 @@ async fn linked_any(repositories: &[Repository]) -> laravel::Result<Vec<Linked>>
 }
 
 /// The cache key of GitHub's webhook source addresses (`hooks` in `GET /meta`), refreshed hourly
-/// ([`RefreshGithubHookAddresses`]).
-const HOOK_ADDRESSES: &str = "github:hook-addresses";
-
-/// Whether an address is one of GitHub's webhook sources. `true` while the list isn't known yet (a new server, a
-/// development one), so nothing is refused for want of it; `false` when the cache store can't be read. The address is the request's as the trusted proxies resolve
-/// it (`VISUALCI_TRUSTED_PROXIES`: behind Cloudflare's tunnel and Envoy, the client Cloudflare names), which a client
-/// can't choose by sending headers.
-pub async fn from_github(ip: std::net::IpAddr) -> bool {
-    match laravel::cache::get::<Vec<String>>(HOOK_ADDRESSES).await {
-        Ok(Some(ranges)) => ranges.is_empty() || ranges.iter().any(|r| in_range(ip, r)),
-        Ok(None) => true,
-        // The cache store failing: the small budget, not GitHub's
-        Err(e) => {
-            tracing::warn!(error = %e, "GitHub's hook addresses couldn't be read: treating the request as from outside");
-            false
-        }
-    }
-}
+/// ([`RefreshGithubHookAddresses`]), and of when they were read (Unix seconds).
+pub(super) const HOOK_ADDRESSES: &str = "github:hook-addresses";
+pub(super) const HOOK_ADDRESSES_AT: &str = "github:hook-addresses-at";
 
 /// Whether `ip` is in a CIDR range (`192.30.252.0/22`, `2a0a:a440::/29`).
 #[must_use]
@@ -359,7 +345,7 @@ pub fn in_range(ip: std::net::IpAddr, range: &str) -> bool {
     }
 }
 
-/// Read GitHub's webhook source addresses (`GET /meta`, `hooks`) into the cache store for [`from_github`], with when
+/// Read GitHub's webhook source addresses (`GET /meta`, `hooks`) into the cache store for [`super::webhook_senders`], with when
 /// they were read (`/status` reports `github_hook_addresses_seconds`, so a refresh that keeps failing alerts). Scheduled
 /// every five minutes, it reads them when they're missing (a new server: within five minutes of starting) or an hour
 /// old.
@@ -370,7 +356,7 @@ pub struct RefreshGithubHookAddresses;
 impl RefreshGithubHookAddresses {
     async fn handle(self) -> laravel::Result<()> {
         use laravel::time::ToSpan;
-        let read_at: Option<i64> = laravel::cache::get("github:hook-addresses-at").await.ok().flatten();
+        let read_at: Option<i64> = laravel::cache::get(HOOK_ADDRESSES_AT).await.ok().flatten();
         let fresh = read_at.is_some_and(|at| laravel::now().timestamp().as_second() - at < 3600);
         if fresh && laravel::cache::get::<Vec<String>>(HOOK_ADDRESSES).await.ok().flatten().is_some() {
             return Ok(());
@@ -394,7 +380,7 @@ impl RefreshGithubHookAddresses {
             return Err(laravel::Error::msg("GitHub /meta lists no hook addresses"));
         }
         laravel::cache::put(HOOK_ADDRESSES, hooks, 7.days()).await?;
-        laravel::cache::put("github:hook-addresses-at", laravel::now().timestamp().as_second(), 7.days()).await?;
+        laravel::cache::put(HOOK_ADDRESSES_AT, laravel::now().timestamp().as_second(), 7.days()).await?;
         Ok(())
     }
 }
@@ -705,6 +691,7 @@ pub async fn receive(
     limits: &Limits,
     request: axum::extract::Request,
 ) -> laravel::Result<laravel::http::Response> {
+    let forwarded_twice = super::webhook_senders::forwarded_twice(request.headers());
     let request = laravel::http::Request::from_http(request);
     let Some(secret) = app.webhook_secret.clone().filter(|s| !s.is_empty()) else {
         return Err(laravel::abort(404));
@@ -719,7 +706,21 @@ pub async fn receive(
     if declared.is_some_and(|n| n > MAX_BODY) {
         return Err(laravel::abort_with(413, "a delivery is at most 25 MB"));
     }
-    let outside = if from_github(request.ip()).await { None } else { Some(request.ip()) };
+    let ip = request.ip();
+    let outside = match super::webhook_senders::github(ip, forwarded_twice).await {
+        Sender::Forge => {
+            super::webhook_senders::accepted(Forge::Github).await;
+            None
+        }
+        Sender::Outside => Some(ip),
+        Sender::Refused => {
+            let target = header("x-github-hook-installation-target-id");
+            let looks_real =
+                super::webhook_senders::github_looks_real(app.app_id.as_deref(), &target, &delivery, &kind);
+            super::webhook_senders::refused(Forge::Github, ip, looks_real).await;
+            return Err(laravel::abort_with(403, "not from GitHub's webhook addresses"));
+        }
+    };
     let busy =
         || Ok(laravel::http::Response::new("busy: try again shortly").with_status(503).with_header("retry-after", "5"));
     // Each delivery's arrival and how long its body took, so a slow body can be told from a slow handler (headers from
