@@ -253,10 +253,16 @@ async function checkTabPages(page, at, fail) {
   if ((await shown()) !== '/shots/iphone') fail(`${at}/iphone shows the tab ${await shown()}`)
   if ((await page.title()) !== 'Acme for iPhone: screenshots') fail(`${at}/iphone's title is ${await page.title()}`)
   await page.evaluate(() => (window.__vgTabs = true))
+  const entries = () => page.evaluate(() => history.length)
+  const before = await entries()
   await page.click('section.vg a[role="tab"][href="/shots/web"]')
   await page.waitForFunction(() => location.pathname.replace(/\/$/, '') === '/shots/web', null, { timeout: 5000 }).catch(() => fail('a click on the Web tab left the URL at ' + page.url()))
   if (!(await page.evaluate(() => window.__vgTabs))) fail('a click on a tab loaded its page instead of switching in place')
   if ((await shown()) !== '/shots/web' || (await page.title()) !== 'Acme on the web: screenshots') fail(`after a click on Web: tab ${await shown()}, title ${await page.title()}`)
+  // One click, one history entry: a framework's router that also navigates (VitePress's, to /shots/web.html) adds a
+  // second, and Back then stops on the tab it left. Checked after the page has settled, so a late push counts.
+  await page.waitForLoadState('networkidle')
+  if ((await entries()) !== before + 1) fail(`a click on the Web tab added ${(await entries()) - before} history entries, at ${await path()}`)
   await page.goBack()
   await page.waitForFunction(() => document.querySelector('section.vg [role="tab"][aria-selected="true"]')?.getAttribute('href') === '/shots/iphone', null, { timeout: 5000 }).catch(async () => fail(`Back left the tab ${await shown()} at ${await path()}`))
   await page.goto(`${at}/web`)
