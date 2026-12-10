@@ -1,0 +1,5 @@
+{{- /* A page per group of the gallery in data/shots.json (path mode): /shots/web/, /shots/iphone/, … The section's own
+page, /shots/, shows the first group (layouts/shots/section.html). */ -}}
+{{- range partial "visualci-gallery-pages.html" hugo.Data.shots -}}
+  {{- $.AddPage (dict "path" .slug "title" .title "kind" "page" "params" (dict "group" .group)) -}}
+{{- end -}}

@@ -353,16 +353,24 @@ function grid(model: Model, id: string, choice: Choice, gh: string, ch: string, 
   const tabs = model.groups.length > 1;
   if (tabs) {
     out.push(`<div class="vg-tabs" role="tablist" aria-label="${escapeHtml(model.label)}">`);
-    model.groups.forEach((g, i) => {
+    for (const g of model.groups) {
+      const on = g.slug === model.group;
+      const ids =
+        ` id="${id}-tab-${g.slug}" aria-controls="${id}-panel-${g.slug}"` +
+        ` aria-selected="${on}" tabindex="${on ? 0 : -1}"`;
       out.push(
-        `<button type="button" role="tab" id="${id}-tab-${g.slug}" aria-controls="${id}-panel-${g.slug}"` +
-          ` aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${escapeHtml(g.name)}</button>`,
+        model.tabPaths === null
+          ? `<button type="button" role="tab"${ids}>${escapeHtml(g.name)}</button>`
+          : `<a role="tab" href="${escapeHtml(model.tabPaths)}/${g.slug}"${ids}` +
+              (g.pageTitle === null ? "" : ` data-vg-page-title="${escapeHtml(g.pageTitle)}"`) +
+              (g.description === null ? "" : ` data-vg-page-description="${escapeHtml(g.description)}"`) +
+              `>${escapeHtml(g.name)}</a>`,
       );
-    });
+    }
     out.push("</div>");
   }
   const small = narrowSize(model);
-  model.groups.forEach((g, i) => {
+  model.groups.forEach((g) => {
     const start = groupChoice(model, g, choice);
     const narrow =
       small !== null && g.values.size.includes(small) && start.size !== small ? { ...start, size: small } : null;
@@ -370,7 +378,7 @@ function grid(model: Model, id: string, choice: Choice, gh: string, ch: string, 
       `<div class="vg-panel" id="${id}-panel-${g.slug}" data-vg-shape="${shapeOf(model, start.size)}"` +
         (narrow ? " data-vg-narrow" : "") +
         (tabs ? ` role="tabpanel" aria-labelledby="${id}-tab-${g.slug}"` : "") +
-        (i > 0 ? " hidden" : "") +
+        (g.slug !== model.group ? " hidden" : "") +
         ">",
     );
     const controls = switches(model, g.values, `panel-${g.slug}`, start, id);

@@ -13,6 +13,8 @@ import { buildModel, type Manifest, type Options, type PreloadCaps } from "./mod
 import { render } from "./render.js";
 import { browserEnv, canOpen, listOf, lowData, preloadCaps, reducedMotion, toArray, watch } from "./browser.js";
 import { loadManifest } from "./load.js";
+import { combos } from "./combo.js";
+import { hashFor, moveTo, parseHash, pathOf, showPage, trimPath } from "./links.js";
 import {
   Preloader,
   estimateBytes,
@@ -62,6 +64,8 @@ interface Carry {
 const hydrated = new WeakMap<HTMLElement, Gallery>();
 /** The version each gallery's markup was rendered with, kept across the versions shown in its place. */
 const startVersions = new WeakMap<HTMLElement, string>();
+/** Each gallery's first choice and tab, before the URL or the reader changed them: what an empty hash goes back to. */
+const starts = new WeakMap<HTMLElement, { choice: Record<string, string>; tab: string | undefined }>();
 /** Versions' manifests, read once per page. */
 const manifests = new Map<string, Promise<Manifest>>();
 
@@ -87,7 +91,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   const view = box.querySelector<HTMLElement>(".vg-box-view")!;
   const boxTitle = box.querySelector<HTMLElement>(".vg-box-title")!;
   const all = <T extends HTMLElement = HTMLElement>(selector: string) => toArray(root.querySelectorAll<T>(selector));
-  const tabs = all<HTMLButtonElement>('[role="tab"]');
+  const tabs = all<HTMLElement>('[role="tab"]');
   const track = root.querySelector<HTMLElement>(".vg-track");
   const followsPage = root.getAttribute("data-vg-theme-source") === "page";
   let current: HTMLElement | null = null;
@@ -173,8 +177,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   }
 
   const panel = () => root.querySelector<HTMLElement>(".vg-panel:not([hidden])");
-  const panelOf = (t: HTMLButtonElement) =>
-    all(".vg-panel").find((p) => p.id === t.getAttribute("aria-controls")) ?? null;
+  const panelOf = (t: HTMLElement) => all(".vg-panel").find((p) => p.id === t.getAttribute("aria-controls")) ?? null;
   const cardOf = (key: string, within: HTMLElement) =>
     toArray(within.querySelectorAll<HTMLElement>("[data-vg-screen]")).find(
       (c) => c.getAttribute("data-vg-screen") === key,
@@ -245,9 +248,14 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   }
 
   let selecting = false;
-  function select(tab: HTMLButtonElement, focus = false) {
+  /** Whether the URL's next change is the reader's choice of a tab: a history entry of its own. */
+  let pushing = false;
+  /** `byReader`: a click or the keys chose it, so the URL moves to it in a new history entry. */
+  function select(tab: HTMLElement, focus = false, byReader = false) {
     const changed = tab.getAttribute("aria-selected") !== "true";
     selecting = true;
+    pushing = byReader && changed;
+    if (changed) showPage(tab);
     for (const t of tabs) {
       const on = t === tab;
       t.setAttribute("aria-selected", String(on));
@@ -258,6 +266,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     if (focus) tab.focus();
     sync();
     selecting = false;
+    pushing = false;
     // A tab the reader opened loads first, at high priority: its fold, then the rest. Then the queue is planned
     // again from the new tab.
     if (preloader && changed) {
@@ -464,8 +473,8 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   function filter() {
     if (!searchBox) return;
     const words = fold(searchBox.value).split(/\s+/).filter(Boolean);
-    let shown: HTMLButtonElement | null = null;
-    let first: HTMLButtonElement | null = null;
+    let shown: HTMLElement | null = null;
+    let first: HTMLElement | null = null;
     let any = false;
     for (const p of all(".vg-panel")) {
       let hits = 0;
@@ -531,68 +540,77 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     transition: () => currentTransition(transitions),
   });
 
-  // --- Deep links (data-vg-links): `#<id>[/<tab>][/<screen>][?<dimension>=<value>&…]` names the shown tab, the open
-  // screen and the chosen values. Written with replaceState once the reader changes something, read on load and
-  // when the hash changes. Anything it doesn't know is ignored.
+  // --- Deep links (data-vg-links) and tab URLs (tabs that are links): the URL names the shown tab, the open screen and
+  // the values chosen (links.ts). Written once the reader changes something, read on load, on hashchange and on
+  // popstate. Anything it doesn't know is ignored.
   const links = root.hasAttribute("data-vg-links");
+  const paths = tabs.some((t) => pathOf(t) !== null);
   const prefix = boxTitle.id.slice(0, -"-box-title".length);
   let linking = false;
-  const tabSlug = (t: HTMLButtonElement) => t.id.slice(`${prefix}-tab-`.length);
+  const tabSlug = (t: HTMLElement) => t.id.slice(`${prefix}-tab-`.length);
+  const shownTab = () => tabs.find((t) => t.getAttribute("aria-selected") === "true");
+  const begun = () => starts.get(root) ?? { choice: {} as Record<string, string>, tab: undefined };
   function writeLink(open: HTMLElement | null = box.open ? current : null) {
-    if (!links || !linking) return;
-    let hash = prefix + (shownVersion !== null && shownVersion !== startVersion ? "@" + shownVersion : "");
-    const tab = tabs.find((t) => t.getAttribute("aria-selected") === "true");
-    if (tab) hash += "/" + tabSlug(tab);
-    const key = open?.getAttribute("data-vg-screen");
-    if (key) hash += "/" + encodeURIComponent(key).replace(/%2F/g, "/");
-    const query = dims
-      .filter((d) => (everything[d.key] ?? []).length > 1 && !(d.key === "theme" && followsPage))
-      .map((d) => `${d.key}=${encodeURIComponent(choice[d.key])}`)
-      .join("&");
-    if (query) hash += "?" + query;
-    if (location.hash !== "#" + hash) history.replaceState(history.state, "", "#" + hash);
+    if (!linking || (!links && !paths)) return;
+    const tab = shownTab();
+    const hash = links
+      ? hashFor(
+          prefix,
+          shownVersion !== null && shownVersion !== startVersion ? shownVersion : null,
+          tab && !paths ? tabSlug(tab) : null,
+          open?.getAttribute("data-vg-screen") ?? null,
+          dims
+            .filter((d) => (everything[d.key] ?? []).length > 1 && !(d.key === "theme" && followsPage))
+            .filter((d) => choice[d.key] !== begun().choice[d.key])
+            .map((d) => [d.key, choice[d.key]]),
+        )
+      : location.hash.slice(1);
+    moveTo(tab && paths ? pathOf(tab) : null, hash, pushing);
   }
-  /** Shows what the URL's hash names, when it names this gallery. */
-  function readLink(scroll: boolean) {
-    const decode = (s: string) => {
-      try {
-        return decodeURIComponent(s);
-      } catch {
-        return "";
-      }
-    };
-    const [path, query = ""] = location.hash.slice(1).split("?", 2);
-    const parts = path.split("/").map(decode);
-    const [named, version] = (parts.shift() ?? "").split("@", 2);
-    if (named !== prefix) return;
+  /** Shows what the URL names: the tab its path names (path mode), and what the hash names when it names this
+   * gallery or one of its tabs. `nav`: back or forward, or the hash changed, so an empty hash goes back to the start. */
+  function readLink(scroll: boolean, nav = false) {
+    const was = linking;
+    linking = false;
+    const here = trimPath(location.pathname);
+    const pathTab = paths ? tabs.find((t) => pathOf(t) === here) : undefined;
+    const { named, version, parts, pairs } = parseHash(location.hash);
+    const tabOnly = !paths && parts.length === 0 && pairs.length === 0 && version === undefined;
+    const slugTab = tabOnly ? tabs.find((t) => tabSlug(t) === named) : undefined;
+    const ours = links && (named === prefix || slugTab !== undefined);
+    if (!ours && !(links && nav && location.hash.length <= 1)) {
+      if (pathTab) select(pathTab);
+      linking = was;
+      return;
+    }
     // Another version first: its gallery reads the link again once it's shown.
     if (shownVersion !== null) {
-      const want = version ?? startVersion;
+      const want = (ours ? version : undefined) ?? startVersion ?? shownVersion;
       if (want !== shownVersion && versionOption(want)) {
+        linking = was;
         showVersion(want, true);
         return;
       }
     }
-    const was = linking;
-    linking = false;
-    for (const pair of query.split("&")) {
-      const [key, value] = pair.split("=", 2).map(decode);
+    if (!ours) Object.assign(choice, begun().choice);
+    for (const [key, value] of pairs) {
       const d = dims.find((x) => x.key === key);
       if (d && value !== undefined && d.values.indexOf(value) !== -1 && !(key === "theme" && followsPage))
         choice[key] = value;
     }
-    const tab = tabs.length > 0 ? tabs.find((t) => tabSlug(t) === parts[0]) : undefined;
-    if (tab) parts.shift();
+    const hashTab = slugTab ?? (!paths && tabs.length > 0 ? tabs.find((t) => tabSlug(t) === parts[0]) : undefined);
+    if (hashTab && !slugTab) parts.shift();
+    const tab = pathTab ?? hashTab ?? (ours ? undefined : tabs.find((t) => tabSlug(t) === begun().tab));
     if (tab) select(tab);
     else sync();
     const p = panel();
-    const card = p ? cardOf(parts.join("/"), p) : null;
+    const card = ours && p ? cardOf(parts.join("/"), p) : null;
     if (card && !card.hasAttribute("data-vg-off") && canOpen()) open(card);
     else if (box.open) box.close();
     else if (scroll) root.scrollIntoView?.();
     linking = was;
   }
-  const onHash = () => readLink(false);
+  const onHash = () => readLink(false, true);
 
   // --- Versions (.vg-versions): another version's manifest, built with the same options, in place of this gallery.
   const versionSwitch = root.querySelector<HTMLElement>('.vg-versions [data-vg-dim="@version"]');
@@ -761,7 +779,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     );
   }
   const onIntent = (e: Event) => {
-    const tab = (e.target as Element).closest?.<HTMLButtonElement>('[role="tab"]');
+    const tab = (e.target as Element).closest?.<HTMLElement>('[role="tab"]');
     if (!preloader || light() || !tab || !root.contains(tab) || tab.getAttribute("aria-selected") === "true") return;
     const t = planTabs();
     const i = tabs.indexOf(tab);
@@ -786,6 +804,14 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       open(link.closest<HTMLElement>(".vg-card")!);
       return;
     }
+    const tabLink = target.closest<HTMLAnchorElement>('a[role="tab"]');
+    if (tabLink && root.contains(tabLink)) {
+      // A tab that's a link (path mode) switches in place; a middle click or a modifier key opens its page.
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      select(tabLink, false, true);
+      return;
+    }
     const option = target.closest<HTMLElement>('[role="option"]');
     if (option && root.contains(option)) {
       choose(option);
@@ -803,100 +829,10 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     else if (scroll && track) {
       track.scrollBy({ left: Number(scroll) * track.clientWidth * 0.9, behavior: reducedMotion() ? "auto" : "smooth" });
     } else if (b.hasAttribute("data-vg-close")) box.close();
-    else if (b.getAttribute("role") === "tab") select(b);
+    else if (b.getAttribute("role") === "tab") select(b, false, true);
   };
-  // --- The combobox (WAI-ARIA APG select-only): a button that opens a listbox of the values. ---
-  let openCombo: HTMLElement | null = null;
-  let typed = "";
-  let typedAt = 0;
-  const listOf2 = (button: Element) => button.parentElement!.querySelector<HTMLElement>(".vg-combo-list")!;
-  const optionsOf = (button: Element) =>
-    toArray(listOf2(button).querySelectorAll<HTMLElement>('[role="option"]')).filter((o) => !o.hidden);
-  function activate(button: HTMLElement, option: HTMLElement | undefined) {
-    if (!option) return;
-    for (const o of optionsOf(button)) o.classList.toggle("vg-active", o === option);
-    button.setAttribute("aria-activedescendant", option.id);
-    option.scrollIntoView?.({ block: "nearest" });
-  }
-  const activeOf = (button: Element) => optionsOf(button).find((o) => o.classList.contains("vg-active"));
-  function openList(button: HTMLElement, at: "chosen" | "first" | "last" = "chosen") {
-    closeCombo();
-    const list = listOf2(button);
-    list.hidden = false;
-    button.setAttribute("aria-expanded", "true");
-    openCombo = button;
-    const opts = optionsOf(button);
-    const chosenOpt = opts.find((o) => o.getAttribute("aria-selected") === "true");
-    activate(button, at === "first" ? opts[0] : at === "last" ? opts[opts.length - 1] : (chosenOpt ?? opts[0]));
-  }
-  function closeCombo() {
-    if (!openCombo) return;
-    listOf2(openCombo).hidden = true;
-    openCombo.setAttribute("aria-expanded", "false");
-    openCombo.removeAttribute("aria-activedescendant");
-    openCombo = null;
-  }
-  function toggleCombo(button: HTMLElement) {
-    if (openCombo === button) closeCombo();
-    else openList(button);
-  }
-  function choose(option: HTMLElement) {
-    const dim = option.closest("[data-vg-dim]")?.getAttribute("data-vg-dim");
-    const value = option.getAttribute("data-vg-set");
-    const button = option.closest(".vg-combo")?.querySelector<HTMLElement>(".vg-combo-button");
-    closeCombo();
-    if (dim && value) set(dim, value);
-    button?.focus();
-  }
-  function comboKey(e: KeyboardEvent, button: HTMLElement): boolean {
-    const isOpen = openCombo === button;
-    const opts = optionsOf(button);
-    const active = activeOf(button);
-    const i = active ? opts.indexOf(active) : -1;
-    if (!isOpen) {
-      if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") openList(button);
-      else if (e.key === "ArrowUp") openList(button, "first");
-      else if (e.key === "Home") openList(button, "first");
-      else if (e.key === "End") openList(button, "last");
-      else return false;
-      return true;
-    }
-    if (e.key === "ArrowDown") activate(button, opts[Math.min(i + 1, opts.length - 1)]);
-    else if (e.key === "ArrowUp") activate(button, opts[Math.max(i - 1, 0)]);
-    else if (e.key === "Home") activate(button, opts[0]);
-    else if (e.key === "End") activate(button, opts[opts.length - 1]);
-    else if (e.key === "Enter" || e.key === " ") {
-      if (active) choose(active);
-    } else if (e.key === "Escape") closeCombo();
-    else if (e.key === "Tab") {
-      if (active) {
-        const dim = active.closest("[data-vg-dim]")?.getAttribute("data-vg-dim");
-        const value = active.getAttribute("data-vg-set");
-        closeCombo();
-        if (dim && value) set(dim, value);
-      }
-      return false;
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      // Typing goes to the next option whose label starts with what was typed (within half a second).
-      const now = Date.now();
-      typed = now - typedAt > 500 ? e.key.toLowerCase() : typed + e.key.toLowerCase();
-      typedAt = now;
-      const from = typed.length === 1 ? i + 1 : Math.max(i, 0);
-      const order = opts.slice(from).concat(opts.slice(0, from));
-      activate(
-        button,
-        order.find((o) => (o.textContent ?? "").toLowerCase().startsWith(typed)),
-      );
-    } else return false;
-    return true;
-  }
-  // A <button> clicks on Space's keyup in some browsers, which would toggle the list straight back.
-  const onKeyUp = (e: KeyboardEvent) => {
-    if (e.key === " " && (e.target as HTMLElement).classList?.contains("vg-combo-button")) e.preventDefault();
-  };
-  const onOutside = (e: Event) => {
-    if (openCombo && !openCombo.parentElement!.contains(e.target as Node)) closeCombo();
-  };
+  // --- The combobox (combo.ts): a button that opens a listbox of the values. ---
+  const { toggleCombo, closeCombo, choose, comboKey, onKeyUp, onOutside } = combos(set);
 
   const onKey = (e: KeyboardEvent) => {
     const target = e.target as HTMLElement;
@@ -917,7 +853,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     if (target.getAttribute("role") !== "tab") return;
     // Only the tabs the search leaves: a hidden one has nothing to show.
     const shownTabs = tabs.filter((t) => !t.hidden);
-    const i = shownTabs.indexOf(target as HTMLButtonElement);
+    const i = shownTabs.indexOf(target as HTMLElement);
     const next =
       e.key === "ArrowRight"
         ? i + 1
@@ -930,7 +866,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
               : null;
     if (next === null || i === -1) return;
     e.preventDefault();
-    select(shownTabs[(next + shownTabs.length) % shownTabs.length], true);
+    select(shownTabs[(next + shownTabs.length) % shownTabs.length], true, true);
   };
   // Quick taps on the view's header and buttons step, never zoom the page: touch-action: manipulation (gallery.css)
   // rules out the browser's double-tap zoom, and where a browser zooms anyway, a second tap within 350 ms is cancelled
@@ -1017,10 +953,12 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   }
   sync();
   edges();
-  if (links) {
-    if (!carry) readLink(true);
+  if (!starts.has(root)) starts.set(root, { choice: { ...choice }, tab: shownTab() && tabSlug(shownTab()!) });
+  if (links || paths) {
+    if (!carry) readLink(location.hash.length > 1);
     else if (carry.fromLink) readLink(false);
     addEventListener("hashchange", onHash);
+    addEventListener("popstate", onHash);
     linking = true;
     if (carry && !carry.fromLink) writeLink();
   }
@@ -1047,6 +985,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     destroy: () => {
       linking = false;
       removeEventListener("hashchange", onHash);
+      removeEventListener("popstate", onHash);
       closeCombo();
       if (box.open) box.close();
       unlock?.();

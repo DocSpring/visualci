@@ -32,6 +32,7 @@ export type {
   Theme,
 } from "./model.js";
 export { render, escapeHtml } from "./render.js";
+export { tabPages, type TabPage } from "./pages.js";
 export { screenshot, screenshotMarkdown, type ScreenshotOptions } from "./screenshot.js";
 export { hydrate, type Gallery, type HydrateOptions } from "./hydrate.js";
 export { load, loadManifest, manifestUrl, type LoadOptions, type ManifestSource } from "./load.js";

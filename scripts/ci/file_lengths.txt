@@ -30,10 +30,10 @@ app/tests/abuse.rs 1400
 app/tests/renderer.rs 1200
 app/tests/reruns.rs 1199
 clients/gallery/js/src/gallery.css 600
-clients/gallery/js/src/hydrate.ts 1100
-clients/gallery/js/src/model.ts 1000
+clients/gallery/js/src/hydrate.ts 1021
+clients/gallery/js/src/model.ts 956
 clients/gallery/python/src/visualci_gallery/_model.py 900
-clients/gallery/ruby/lib/visualci/gallery.rb 696
+clients/gallery/ruby/lib/visualci/gallery.rb 580
 clients/gallery/rust/src/model.rs 1100
 crates/envschema/src/lib.rs 900
 crates/snapshot-diff/src/lib.rs 1000

@@ -15,7 +15,7 @@ use crate::view::{PerDevice, transitions};
 mod options;
 pub use options::{Options, options_json};
 pub(crate) use options::{check_dimensions, resolve_dimensions};
-use options::{group_options, text_or_null, texts};
+use options::{group_options, groups_named, tab_path, text_or_null, texts};
 
 /// The gallery's own words by key, with their defaults (contract/SPEC.md, "Text"), in the model's order.
 pub const TEXT_DEFAULTS: [(&str, &str); 15] = [
@@ -217,6 +217,9 @@ pub struct Group {
     pub title: String,
     pub slug: String,
     pub fit: String,
+    #[serde(rename = "pageTitle")]
+    pub page_title: Option<String>,
+    pub description: Option<String>,
     /// The value keys the group has, per dimension, in each dimension's order.
     pub values: BTreeMap<String, Vec<String>>,
     pub screens: Vec<Screen>,
@@ -297,6 +300,10 @@ pub struct Model {
     /// None: preloading with the defaults.
     pub preload: Option<Preload>,
     pub deep_links: bool,
+    /// Path mode's base, without a trailing `/`; None: the tabs are buttons.
+    pub tab_paths: Option<String>,
+    /// The slug of the group whose tab shows first.
+    pub group: String,
     pub text: Text,
     /// Whether the grid shows its search box.
     pub search: bool,
@@ -740,7 +747,7 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             && matches!(v.get("text"), None | Some(Value::Null) | Some(Value::String(_)))
     })?;
     let preload = preload_model(options.get("preload", preload_valid)?);
-    let deep_links = options.get("deepLinks", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(false);
+    let deep_links = options.get("deepLinks", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(true);
     let text_opt = options.get("text", |v| {
         v.as_object().is_some_and(|m| {
             m.iter().all(|(k, x)| TEXT_DEFAULTS.iter().any(|(d, _)| d == k) && (x.is_null() || x.is_string()))
@@ -758,6 +765,8 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         Some(v) => integral(v).map(|n| n as u64),
     };
     let versions_on = options.get("versions", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(false);
+    let tab_paths = options.get("tabPaths", |v| v.as_str().is_some_and(tab_path))?.and_then(Value::as_str);
+    let shown = options.get("group", Value::is_string)?.and_then(Value::as_str);
     let rank_of = |v: &Variant| -> Vec<usize> {
         dimensions.iter().map(|d| d.values.iter().position(|x| x.key == v.values[&d.key]).unwrap()).collect()
     };
@@ -938,13 +947,21 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             .unwrap_or(gname)
             .to_string();
         let fit = text_of(groups_opt, gname, "fit").unwrap_or("cover").to_string();
-        groups.push(Group { name: gname.into(), title, slug, fit, values, screens: list });
+        let page_title = text_of(groups_opt, gname, "pageTitle").map(str::to_string);
+        let description = text_of(groups_opt, gname, "description").map(str::to_string);
+        groups.push(Group { name: gname.into(), title, slug, fit, page_title, description, values, screens: list });
     }
     if groups.is_empty() {
         return fail("the gallery manifest has no screenshots to show");
     }
     // Named groups first; the rest keep the manifest's order (the sort is stable).
     groups.sort_by_key(|g| rank(&group_order, &g.name));
+    // The group shown first, by name or by slug (a route's last segment).
+    let first = shown.and_then(|s| groups.iter().find(|g| g.name == s).or_else(|| groups.iter().find(|g| g.slug == s)));
+    if shown.is_some_and(|s| first.is_none() && !groups_named(manifest, s)) {
+        return fail("gallery option group is invalid");
+    }
+    let group = first.unwrap_or(&groups[0]).slug.clone();
     let screen_count = groups.iter().map(|g| g.screens.len() as u64).sum::<u64>();
     let search = layout == "grid"
         && match search_opt {
@@ -965,6 +982,8 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         credit,
         preload,
         deep_links,
+        tab_paths: tab_paths.map(|p| p.trim_end_matches('/').to_string()),
+        group,
         text,
         search,
         zoom,

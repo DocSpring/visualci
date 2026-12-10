@@ -72,14 +72,16 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 | `dimensions` | `dimensions` | `.dimension(…)` | `[]` | The ways a screen's shots differ over the built-in theme and size ([above](#dimensions)). |
 | `screens` | `screens` | `.screen(key, title, caption)` | `{}` | A title and a caption for each screen, by key: `{"screenshots/app/billing": {"title": "Billing", "caption": "Plans and credits."}}`. Without a title, the key becomes one: among other `screenshots/app/…` keys, `screenshots/app/billing/free` becomes "Billing, free". |
 | `order` | `order` | `.order(&[…])` | `[]` | Screen keys in the order they show. The rest follow, by key. |
-| `groups` | `groups` | `.group(name, title, size, fit)` | `{}` | Per group, by name: `title` (over the manifest's), `size` (a size value, `"desktop"` or `"phone"` by default, for shots whose names give no width or size) and `fit` (`"cover"`, the default, fills the card and crops at the bottom; `"contain"` shows the whole image, centred, for an app's windows). |
+| `groups` | `groups` | `.group(name, title, size, fit)`, `.group_page(name, page_title, description)` | `{}` | Per group, by name: `title` (over the manifest's), `size` (a size value, `"desktop"` or `"phone"` by default, for shots whose names give no width or size), `fit` (`"cover"`, the default, fills the card and crops at the bottom; `"contain"` shows the whole image, centred, for an app's windows), and with `tabPaths`, `pageTitle` and `description`: the page's title and meta description while that group's tab shows ([below](#a-page-per-tab)). |
 | `groupOrder` | `group_order` | `.group_order(&[…])` | `[]` | Group names in the order their tabs show. The rest follow in the manifest's order. |
 | `credit` | `credit` | `.credit(true)` | `false` | A "Screenshots by VisualCI" line under the gallery, when true. |
 | `layout` | `layout` | `.layout("strip")` | `"grid"` | `"grid"` shows a tab per group and a grid of cards. `"strip"` shows every screen at one size in a single row that scrolls sideways, for a band on a homepage. |
 | `themeSwitch` | `theme_switch` | `.theme_switch(false)` | `true` | The theme's switch. Without it the gallery follows the page (below). The strip never has one. |
 | `seeAll` | `see_all` | `.see_all(href, text)` | none | A link under the gallery, `{"href": "/screenshots/", "text": "See all screenshots"}`. `text` is optional. Use it on a strip, to link to the full page. |
 | `preload` | `preload` | `.preload(false)`, `.preload_caps(fold, count, bytes, parallel)` | `true` | Preloading the images a reader is likely to look at next ([below](#preloading)). `false` turns it off. `{"count": 200, "bytes": 20000000}` sets your own limits: `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults. |
-| `deepLinks` | `deep_links` | `.deep_links(true)` | `false` | The page's URL names the open tab, screen and values, so a link opens them ([below](#deep-links)). Off, the gallery never changes the URL. |
+| `deepLinks` | `deep_links` | `.deep_links(false)` | `true` | The page's URL names the open tab, screen and values, so a link opens them ([below](#links-to-tabs-and-screens)): `#iphone`. `false`: the gallery never changes the URL. |
+| `tabPaths` | `tab_paths` | `.tab_paths("/screenshots")` | none | A page of its own for each tab, at `/screenshots/iphone` and the like ([below](#a-page-per-tab)). Without it the tabs are buttons. |
+| `group` | `group` | `.shown_group("iPhone")` | the first | The group whose tab shows when the page loads: with `tabPaths`, the group of the page being built. |
 | `text` | `text` | `.text("close", "Fermer")` | `{}` | The gallery's own words, for another language ([below](#your-own-words)). |
 | `search` | `search` | `.search(true)`, `.search_from(20)` | `40` | A search box over the grid ([below](#search)). A number shows it once the gallery has that many screens; `true` always, `false` never. The strip has none. |
 | `zoom` | `zoom` | `.zoom(false)` | `true` | Zoom in the full-size view, by pinching, double-tapping, ctrl-scrolling, double-clicking and the + and - keys ([below](#zoom)). No buttons. |
@@ -198,14 +200,60 @@ The JS library's `hydrate()` (the Astro component and the server libraries inclu
 - The full-size view, a native `<dialog>`: the same switches (only the values the screen has), previous and next (buttons and arrow keys, going round from the last screen to the first unless `wrap` is false, and hidden when the tab has one screen), Escape or a click outside to close, and focus back on the card. A screen reader hears each screen's title as previous and next change it. Every image opens whole, fitted to the view; zoom in to read a tall capture. The page behind it doesn't scroll.
 - An image that can't load shows its description in its place.
 
-## Deep links
+## Links to tabs and screens
 
-With `deepLinks` on, the page's URL says what the reader is looking at, so they can copy it and send it on. Opening
-the link shows the same tab, values and screen: in
-`https://example.com/screenshots/#vg/iphone/ios/approval?theme=dark&size=phone`, that's the gallery's `id`, the tab, the screen open in the full-size view, then the values. The gallery changes the
-URL in place as the reader goes (the back button still leaves the page), and only once they choose something: a page
-that loads doesn't get a hash it didn't have. A link to something the gallery doesn't have opens what it can and
-ignores the rest. It's off by default because your page may use the hash itself, for headings or a router.
+The page's URL says what the reader is looking at, so they can copy it and send it on, and a link opens the same tab,
+screen and values. Choosing a tab puts its name in the URL (`https://example.com/screenshots/#iphone`), as its own step
+in the browser's history, so Back goes to the tab before. Opening a screen or changing a switch adds to it in place:
+`#vg/iphone/ios/approval?theme=dark` is the gallery's `id`, the tab, the screen open in the full-size view, then the
+values the reader changed. A page that loads doesn't get a hash it didn't have, and a link to something the gallery
+doesn't have opens what it can and ignores the rest. Moving through the tabs never scrolls the page. If your page
+uses the hash for something else (a router), `"deepLinks": false` leaves the URL alone.
+
+## A page per tab
+
+With `tabPaths`, each tab is a page of its own: `"tabPaths": "/screenshots"` puts the iPhone tab at
+`/screenshots/iphone`, the Web tab at `/screenshots/web`, and so on, the last part being the group's name in lower
+case with hyphens. Each page has the gallery with its own tab showing (`group`), and its own title, description and
+canonical URL, so a search engine finds each group on its own. Give them in `groups`. These are the options of the
+gallery contract's `tab-paths` example, for the page of the iPhone tab:
+
+<!-- example: clients/gallery/contract/fixtures/tab-paths/options.json -->
+```json
+{
+  "title": null,
+  "tabPaths": "/screenshots/",
+  "group": "iPhone",
+  "groups": {
+    "Web": {"pageTitle": "Fleetlayer on the web: screenshots", "description": "Every screen of Fleetlayer's web app."},
+    "iPhone": {"pageTitle": "Fleetlayer for iPhone: screenshots", "description": "Approve your agents' requests from your phone & \"see\" every session."},
+    "Mac approver": {"size": "desktop", "fit": "contain", "pageTitle": "Fleetlayer's Mac approver"}
+  }
+}
+```
+
+The tabs are links, so they work without JavaScript. With it, a click switches the tab at once, without loading the
+page, and moves the URL to the tab's page along with the page's title, its meta description and its canonical link.
+Back and forward go through the tabs, and a reload or a shared link lands on the same tab. `/screenshots` itself shows
+the first group, with the first group's page as its canonical URL.
+
+[Astro](/docs/gallery/astro/#a-page-per-tab), [Next.js](/docs/gallery/react/#a-page-per-tab), [Docusaurus](/docs/gallery/docusaurus/#a-page-per-tab),
+[VitePress](/docs/gallery/vitepress/#a-page-per-tab) and [Hugo](/docs/gallery/hugo/#a-page-per-tab) build the pages for
+you. On a server (Rails, Django, Flask, a Rust app), route `/screenshots` and `/screenshots/{group}` to one view that
+passes the group's name as `group` and writes the head. A one-page site can serve the same page at every tab's path
+instead: the gallery reads the path and shows that tab. On Cloudflare Pages that's a rewrite in `_redirects`:
+
+```text
+/screenshots/*  /screenshots/index.html  200
+```
+
+and in nginx:
+
+```text
+location /screenshots/ {
+    try_files $uri $uri/ /screenshots/index.html;
+}
+```
 
 Without JavaScript, each card is a link to its image, in the theme the reader's system prefers.
 

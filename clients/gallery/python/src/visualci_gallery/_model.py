@@ -66,6 +66,8 @@ _ABSOLUTE = re.compile(r"[hH][tT][tT][pP][sS]?://[^\x00-\x20\x7f]+")
 _CONTROL = re.compile(r"[\x00-\x20\x7f]")
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+# Path mode\'s base: a path from the root, with nothing a browser would drop or read as a query or fragment.
+_TAB_PATHS = re.compile(r"/[^\x00-\x20\x7f?#\\]*")
 
 
 class GalleryError(Exception):
@@ -305,6 +307,8 @@ def _is_group_options(v: Any, size_keys: list[str]) -> bool:
             return x is None or x in size_keys
         if k == "fit":
             return x is None or x in ("cover", "contain")
+        if k in ("pageTitle", "description"):
+            return x is None or isinstance(x, str)
         return False
 
     return isinstance(v, dict) and all(
@@ -412,6 +416,8 @@ OPTION_KEYS = (
     "transitionDuration",
     "newBadges",
     "versions",
+    "tabPaths",
+    "group",
 )
 _JSON_ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
 _JSON_SPECIAL = re.compile(r'["\\\x00-\x1f]')
@@ -614,6 +620,8 @@ def build_model(
     transition_duration: Any = None,
     new_badges: Any = None,
     versions: Any = None,
+    tab_paths: Any = None,
+    group: Any = None,
 ) -> dict[str, Any]:
     """The manifest as the gallery shows it (contract/SPEC.md), as a dict with the keys of the fixtures' model.json.
     Raises GalleryError when it or the options are invalid, or nothing in it can be shown."""
@@ -641,6 +649,8 @@ def build_model(
         "transitionDuration": transition_duration,
         "newBadges": new_badges,
         "versions": versions,
+        "tabPaths": tab_paths,
+        "group": group,
     }
     if title is _UNSET:
         del options_given["title"]
@@ -669,7 +679,7 @@ def build_model(
     )
     preload = _opt(preload, _is_preload, "preload")
     deep_links = _opt(deep_links, lambda v: isinstance(v, bool), "deepLinks")
-    deep_links = False if deep_links is None else deep_links
+    deep_links = True if deep_links is None else deep_links
     text_opt = (
         _opt(
             text,
@@ -699,6 +709,8 @@ def build_model(
     new_badges = _opt(new_badges, lambda v: isinstance(v, bool) or (_integral(v) and 1 <= v <= 3650), "newBadges")
     new_badges = False if new_badges is None else new_badges
     versions = _opt(versions, lambda v: isinstance(v, bool), "versions") or False
+    tab_paths = _opt(tab_paths, lambda v: isinstance(v, str) and bool(_TAB_PATHS.fullmatch(v)), "tabPaths")
+    group = _opt(group, lambda v: isinstance(v, str), "group")
     slugs: set[str] = set()
 
     def rank_of(v: dict[str, Any]) -> list[int]:
@@ -827,6 +839,8 @@ def build_model(
                 "title": group_title,
                 "slug": slug,
                 "fit": group_set.get("fit") or "cover",
+                "pageTitle": group_set.get("pageTitle"),
+                "description": group_set.get("description"),
                 "values": group_values,
                 "screens": listed,
             }
@@ -838,6 +852,10 @@ def build_model(
     # Named groups first; the rest keep the manifest's order (the sort is stable).
     group_rank = _rank_by(group_order)
     built.sort(key=lambda g: group_rank(g["name"]))
+    # The group shown first, by name or by slug (a route's last segment).
+    shown = next((g for g in built if g["name"] == group), None) or next((g for g in built if g["slug"] == group), None)
+    if group is not None and shown is None and not any(g["name"] == group for g in manifest["groups"]):
+        _fail("gallery option group is invalid")
 
     return {
         "layout": layout,
@@ -854,6 +872,8 @@ def build_model(
         "credit": credit,
         "preload": _preload_model(preload),
         "deepLinks": deep_links,
+        "tabPaths": None if tab_paths is None else tab_paths.rstrip("/"),
+        "group": (shown or built[0])["slug"],
         "text": words,
         "search": layout == "grid" and (search is True or (search is not False and screen_count >= search)),
         "zoom": zoom,

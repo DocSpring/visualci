@@ -54,6 +54,29 @@ const VIEWS = [
   { name: 'grid', fixture: 'fleetlayer' },
   { name: 'grid-phone-tab', fixture: 'fleetlayer', act: (p) => p.click('[role="tab"] >> nth=1') },
   { name: 'titled', fixture: 'visualci' },
+  // Tab URLs, served at a real address (every path gets the same page, as a one-page site's rewrite does): a link
+  // naming a tab by its hash opens it, and in path mode a click moves to the tab's own page and title.
+  {
+    name: 'tabs-hash-link',
+    fixture: 'fleetlayer',
+    url: '/screenshots/#mac-approver',
+    check: async (p) => {
+      const shown = await p.getAttribute('[role="tab"][aria-selected="true"]', 'id')
+      if (shown !== 'vg-tab-mac-approver') throw new Error(`#mac-approver opened ${shown}`)
+    },
+  },
+  {
+    name: 'tab-paths',
+    fixture: 'tab-paths',
+    url: '/screenshots/iphone',
+    act: (p) => p.click('#vg-tab-web'),
+    check: async (p) => {
+      const at = await p.evaluate(() => [location.pathname, document.title])
+      if (at[0] !== '/screenshots/web' || at[1] !== 'Fleetlayer on the web: screenshots') {
+        throw new Error(`path mode: a click on Web left ${JSON.stringify(at)}`)
+      }
+    },
+  },
   { name: 'strip', fixture: 'strip' },
   // A site's own dimensions: three themes and sizes as buttons, four languages as a combobox, its list open.
   { name: 'dimensions', fixture: 'dimensions' },
@@ -155,14 +178,18 @@ async function main() {
             route.fulfill({ status: 200, contentType: 'image/svg+xml', body: picture(route.request().url(), sizes) }),
           )
           const page = await ctx.newPage()
-          await page.setContent(
-            `<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8">` +
-              `<meta name="viewport" content="width=device-width"><style>${css}${PAGE_CSS}</style></head>` +
-              `<body><main>${markup}</main></body></html>`,
-          )
+          const html =
+            `<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8"><title>Screenshots</title>` +
+            `<meta name="viewport" content="width=device-width"><style>${css}${PAGE_CSS}</style></head>` +
+            `<body><main>${markup}</main></body></html>`
+          if (view.url) {
+            await ctx.route('https://gallery.test/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }))
+            await page.goto(`https://gallery.test${view.url}`)
+          } else await page.setContent(html)
           await page.addScriptTag({ path: iife })
           await page.evaluate(() => window.VisualCIGallery.hydrate(document.querySelector('main')))
           if (view.act) await view.act(page)
+          if (view.check) await view.check(page)
           // Every image the shot shows, loaded.
           await page.evaluate(async () => {
             for (const img of document.images) img.loading = 'eager'

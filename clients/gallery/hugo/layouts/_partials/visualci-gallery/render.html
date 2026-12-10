@@ -94,8 +94,19 @@ has (the strip). */ -}}
   {{- $tabs := gt (len $model.groups) 1 -}}
   {{- if $tabs -}}
     {{- $out = $out | append (printf `<div class="vg-tabs" role="tablist" aria-label="%s">` $label) -}}
-    {{- range $i, $g := $model.groups -}}
-      {{- $out = $out | append (printf `<button type="button" role="tab" id="%s-tab-%s" aria-controls="%s-panel-%s" aria-selected="%s" tabindex="%s">%s</button>` $gid $g.slug $gid $g.slug (cond (eq $i 0) "true" "false") (cond (eq $i 0) "0" "-1") (partial "visualci-gallery/escape.html" $g.name)) -}}
+    {{- range $g := $model.groups -}}
+      {{- $on := eq $g.slug $model.group -}}
+      {{- $ids := printf ` id="%s-tab-%s" aria-controls="%s-panel-%s" aria-selected="%s" tabindex="%s"` $gid $g.slug $gid $g.slug (cond $on "true" "false") (cond $on "0" "-1") -}}
+      {{- $name := partial "visualci-gallery/escape.html" $g.name -}}
+      {{- if eq $model.tabPaths nil -}}
+        {{- $out = $out | append (printf `<button type="button" role="tab"%s>%s</button>` $ids $name) -}}
+      {{- else -}}
+        {{- /* Path mode (contract/SPEC.md, "Tab URLs"): a link to the group's page. */ -}}
+        {{- $tab := printf `<a role="tab" href="%s/%s"%s` (partial "visualci-gallery/escape.html" $model.tabPaths) $g.slug $ids -}}
+        {{- if ne $g.pageTitle nil }}{{ $tab = printf `%s data-vg-page-title="%s"` $tab (partial "visualci-gallery/escape.html" $g.pageTitle) }}{{ end -}}
+        {{- if ne $g.description nil }}{{ $tab = printf `%s data-vg-page-description="%s"` $tab (partial "visualci-gallery/escape.html" $g.description) }}{{ end -}}
+        {{- $out = $out | append (printf `%s>%s</a>` $tab $name) -}}
+      {{- end -}}
     {{- end -}}
     {{- $out = $out | append "</div>" -}}
   {{- end -}}
@@ -112,7 +123,7 @@ has (the strip). */ -}}
     {{- $panel := printf `<div class="vg-panel" id="%s-panel-%s" data-vg-shape="%s"` $gid $g.slug (index $shapes (index $start "size")) -}}
     {{- if $narrow }}{{ $panel = printf "%s data-vg-narrow" $panel }}{{ end -}}
     {{- if $tabs }}{{ $panel = printf `%s role="tabpanel" aria-labelledby="%s-tab-%s"` $panel $gid $g.slug }}{{ end -}}
-    {{- if gt $i 0 }}{{ $panel = printf "%s hidden" $panel }}{{ end -}}
+    {{- if ne $g.slug $model.group }}{{ $panel = printf "%s hidden" $panel }}{{ end -}}
     {{- $out = $out | append (printf "%s>" $panel) -}}
     {{- $controls := partial "visualci-gallery/switches.html" (dict "model" $model "values" $g.values "place" (printf "panel-%s" $g.slug) "current" $start "gid" $gid) -}}
     {{- $bar := printf `<div class="vg-bar"><%s class="vg-group-title">%s</%s>` $hb (partial "visualci-gallery/escape.html" $g.title) $hb -}}

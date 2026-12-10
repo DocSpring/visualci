@@ -39,6 +39,8 @@ afterEach(() => {
 
 /** A fixture's markup in a <main>, hydrated. */
 export function page(name: string) {
+  // Galleries read the URL (deep links): each page starts from one that names nothing.
+  history.replaceState(null, "", "/page");
   document.body.innerHTML = `<main>${golden(name)}</main>`;
   return hydrate(document.querySelector("main")!);
 }

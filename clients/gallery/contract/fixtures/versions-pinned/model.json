@@ -8,7 +8,9 @@
   "id": "vg",
   "credit": false,
   "preload": null,
-  "deepLinks": false,
+  "deepLinks": true,
+  "tabPaths": null,
+  "group": "app",
   "text": {
     "label": "Screenshots",
     "open": "{title}: view full size",
@@ -86,6 +88,8 @@
       "title": "The app",
       "slug": "app",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",

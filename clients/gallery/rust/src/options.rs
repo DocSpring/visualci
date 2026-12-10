@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::*;
 /// The options' names, in the contract's order: what the Version switch carries to the browser.
-const OPTION_KEYS: [&str; 22] = [
+const OPTION_KEYS: [&str; 24] = [
     "title",
     "headingLevel",
     "id",
@@ -30,6 +30,8 @@ const OPTION_KEYS: [&str; 22] = [
     "transitionDuration",
     "newBadges",
     "versions",
+    "tabPaths",
+    "group",
 ];
 
 /// A JSON string as the contract writes it: `"`, `\` and U+0000 to U+001F escaped, nothing else.
@@ -230,10 +232,30 @@ impl Options {
             ]),
         )
     }
-    /// The URL's hash names the shown tab, the open screen and the chosen values, so a link opens them. Off by
-    /// default: the gallery leaves the page's URL alone.
+    /// The URL's hash names the shown tab, the open screen and the values chosen, so a link opens them (`#iphone`).
+    /// On by default; `false` leaves the page's URL alone.
     pub fn deep_links(self, on: bool) -> Self {
         self.set("deepLinks", on.into())
+    }
+    /// Path mode (contract/SPEC.md, "Tab URLs"): each tab links to `{base}/{slug}` (`"/screenshots"` gives
+    /// `/screenshots/iphone`), a page of its own, and the script switches tabs in place.
+    pub fn tab_paths(self, base: &str) -> Self {
+        self.set("tabPaths", base.into())
+    }
+    /// The group whose tab shows when the page loads, by name: in path mode, the group of the page being built.
+    pub fn shown_group(self, name: &str) -> Self {
+        self.set("group", name.into())
+    }
+    /// In path mode, the page's `<title>` and meta description while a group's tab shows, beside its other options.
+    pub fn group_page(mut self, name: &str, page_title: Option<&str>, description: Option<&str>) -> Self {
+        let groups = self.raw.entry("groups").or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(m) = groups {
+            if let Value::Object(entry) = m.entry(name).or_insert_with(|| Value::Object(Map::new())) {
+                entry.insert("pageTitle".into(), page_title.into());
+                entry.insert("description".into(), description.into());
+            }
+        }
+        self
     }
     /// The grid's search box, which filters the cards by title and caption across tabs: `true` always shows it,
     /// `false` never. By default it shows once the gallery has 40 screens; the strip never has one.
@@ -297,8 +319,8 @@ pub(super) fn group_options(sizes: &[DimensionValue]) -> impl Fn(&Value) -> bool
             m.values().all(|entry| {
                 entry.as_object().is_some_and(|e| {
                     e.iter().all(|(k, x)| match (k.as_str(), x) {
-                        ("title" | "size" | "fit", Value::Null) => true,
-                        ("title", Value::String(_)) => true,
+                        ("title" | "size" | "fit" | "pageTitle" | "description", Value::Null) => true,
+                        ("title" | "pageTitle" | "description", Value::String(_)) => true,
                         ("size", Value::String(s)) => sizes.iter().any(|v| &v.key == s),
                         ("fit", Value::String(f)) => f == "cover" || f == "contain",
                         _ => false,
@@ -307,6 +329,16 @@ pub(super) fn group_options(sizes: &[DimensionValue]) -> impl Fn(&Value) -> bool
             })
         })
     }
+}
+
+/// Path mode's base: a path from the root, with nothing a browser would drop or read as a query or fragment.
+pub(super) fn tab_path(value: &str) -> bool {
+    value.starts_with('/') && !value.chars().any(|c| c <= ' ' || matches!(c, '\x7f' | '?' | '#' | '\\'))
+}
+
+/// Whether the manifest has a group of that name.
+pub(super) fn groups_named(manifest: &Value, name: &str) -> bool {
+    manifest["groups"].as_array().is_some_and(|gs| gs.iter().any(|g| g["name"].as_str() == Some(name)))
 }
 
 /// Absent, null or a string.

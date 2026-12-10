@@ -299,14 +299,24 @@ def _grid(model: dict[str, Any], gid: str, choice: Choice, gh: str, ch: str, out
     tabs = len(model["groups"]) > 1
     if tabs:
         out.append(f'<div class="vg-tabs" role="tablist" aria-label="{escape(model["label"])}">')
-        for i, g in enumerate(model["groups"]):
-            out.append(
-                f'<button type="button" role="tab" id="{gid}-tab-{g["slug"]}" aria-controls="{gid}-panel-{g["slug"]}"'
-                f' aria-selected="{"true" if i == 0 else "false"}" tabindex="{0 if i == 0 else -1}">{escape(g["name"])}</button>'
+        for g in model["groups"]:
+            on = g["slug"] == model["group"]
+            ids = (
+                f' id="{gid}-tab-{g["slug"]}" aria-controls="{gid}-panel-{g["slug"]}"'
+                f' aria-selected="{"true" if on else "false"}" tabindex="{0 if on else -1}"'
             )
+            if model["tabPaths"] is None:
+                out.append(f'<button type="button" role="tab"{ids}>{escape(g["name"])}</button>')
+            else:
+                out.append(
+                    f'<a role="tab" href="{escape(model["tabPaths"])}/{g["slug"]}"{ids}'
+                    + ("" if g["pageTitle"] is None else f' data-vg-page-title="{escape(g["pageTitle"])}"')
+                    + ("" if g["description"] is None else f' data-vg-page-description="{escape(g["description"])}"')
+                    + f">{escape(g['name'])}</a>"
+                )
         out.append("</div>")
     small = _narrow_size(model)
-    for i, g in enumerate(model["groups"]):
+    for g in model["groups"]:
         start = _group_choice(model, g, choice)
         narrow = (
             {**start, "size": small}
@@ -317,7 +327,7 @@ def _grid(model: dict[str, Any], gid: str, choice: Choice, gh: str, ch: str, out
             f'<div class="vg-panel" id="{gid}-panel-{g["slug"]}" data-vg-shape="{_shape_of(model, start["size"])}"'
             + (" data-vg-narrow" if narrow is not None else "")
             + (f' role="tabpanel" aria-labelledby="{gid}-tab-{g["slug"]}"' if tabs else "")
-            + (" hidden" if i > 0 else "")
+            + (" hidden" if g["slug"] != model["group"] else "")
             + ">"
         )
         controls = _switches(model, g["values"], f"panel-{g['slug']}", start, gid)

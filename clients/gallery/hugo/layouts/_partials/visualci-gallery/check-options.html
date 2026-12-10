@@ -4,7 +4,7 @@ invalid one's message, or "". .o is the options. */ -}}
 {{- $sizeKeys := slice -}}
 {{- range .dims }}{{ if eq .key "size" }}{{ range .values }}{{ $sizeKeys = $sizeKeys | append .key }}{{ end }}{{ end }}{{ end -}}
 {{- $bad := "" -}}
-{{- range $name := slice "screens" "groups" "order" "groupOrder" "credit" "themeSwitch" "layout" "seeAll" "preload" "deepLinks" "text" "search" "zoom" "wrap" "transition" "transitionDuration" "newBadges" "versions" -}}
+{{- range $name := slice "screens" "groups" "order" "groupOrder" "credit" "themeSwitch" "layout" "seeAll" "preload" "deepLinks" "text" "search" "zoom" "wrap" "transition" "transitionDuration" "newBadges" "versions" "tabPaths" "group" -}}
   {{- $v := index $o $name -}}
   {{- if eq $v nil }}{{ continue }}{{ end -}}
   {{- $kind := partial "visualci-gallery/kind.html" $v -}}
@@ -17,7 +17,7 @@ invalid one's message, or "". .o is the options. */ -}}
         {{- range $k, $x := $entry -}}
           {{- if eq $name "screens" -}}
             {{- if not (and (in (slice "title" "caption") $k) (in (slice "null" "string") (partial "visualci-gallery/kind.html" $x))) }}{{ $ok = false }}{{ end -}}
-          {{- else if eq $k "title" -}}
+          {{- else if in (slice "title" "pageTitle" "description") $k -}}
             {{- if not (in (slice "null" "string") (partial "visualci-gallery/kind.html" $x)) }}{{ $ok = false }}{{ end -}}
           {{- else if eq $k "size" -}}
             {{- if not (or (eq $x nil) (and (eq (printf "%T" $x) "string") (in $sizeKeys $x))) }}{{ $ok = false }}{{ end -}}
@@ -59,6 +59,11 @@ invalid one's message, or "". .o is the options. */ -}}
     {{- end -}}
   {{- else if eq $name "newBadges" -}}
     {{- $ok = or (eq $kind "bool") (and (partial "visualci-gallery/whole.html" $v) (ge $v 1) (le $v 3650)) -}}
+  {{- else if eq $name "tabPaths" -}}
+    {{- $ok = and (eq $kind "string") (strings.HasPrefix $v "/") (not (findRE `[\x00-\x20\x7f?#\\]` $v 1)) -}}
+  {{- else if eq $name "group" -}}
+    {{- /* The name of a group, or the slug of one the gallery shows: checked once the groups are built (model.html). */ -}}
+    {{- $ok = eq $kind "string" -}}
   {{- else if eq $name "layout" -}}
     {{- $ok = and (eq $kind "string") (in (slice "grid" "strip") $v) -}}
   {{- else if eq $name "seeAll" -}}

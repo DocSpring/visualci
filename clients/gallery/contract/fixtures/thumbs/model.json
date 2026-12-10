@@ -13,7 +13,9 @@
     "bytes": 20000000,
     "parallel": 4
   },
-  "deepLinks": false,
+  "deepLinks": true,
+  "tabPaths": null,
+  "group": "app",
   "text": {
     "label": "Screenshots",
     "open": "{title}: view full size",
@@ -91,6 +93,8 @@
       "title": "App",
       "slug": "app",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",

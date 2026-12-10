@@ -8,7 +8,9 @@
   "id": "vg",
   "credit": false,
   "preload": null,
-  "deepLinks": false,
+  "deepLinks": true,
+  "tabPaths": null,
+  "group": "web-mobile",
   "text": {
     "label": "Screenshots",
     "open": "{title}: view full size",
@@ -86,6 +88,8 @@
       "title": "\"Quotes\" & 'apostrophes' <b>",
       "slug": "web-mobile",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",
@@ -142,6 +146,8 @@
       "title": "Web  Mobile",
       "slug": "web-mobile-2",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",
@@ -198,6 +204,8 @@
       "title": "!!!",
       "slug": "group",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",

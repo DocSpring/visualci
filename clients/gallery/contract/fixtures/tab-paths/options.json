@@ -1,0 +1,10 @@
+{
+  "title": null,
+  "tabPaths": "/screenshots/",
+  "group": "iPhone",
+  "groups": {
+    "Web": {"pageTitle": "Fleetlayer on the web: screenshots", "description": "Every screen of Fleetlayer's web app."},
+    "iPhone": {"pageTitle": "Fleetlayer for iPhone: screenshots", "description": "Approve your agents' requests from your phone & \"see\" every session."},
+    "Mac approver": {"size": "desktop", "fit": "contain", "pageTitle": "Fleetlayer's Mac approver"}
+  }
+}

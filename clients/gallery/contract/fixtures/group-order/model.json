@@ -8,7 +8,9 @@
   "id": "vg",
   "credit": false,
   "preload": null,
-  "deepLinks": false,
+  "deepLinks": true,
+  "tabPaths": null,
+  "group": "ios",
   "text": {
     "label": "Screenshots",
     "open": "{title}: view full size",
@@ -86,6 +88,8 @@
       "title": "iOS",
       "slug": "ios",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",
@@ -142,6 +146,8 @@
       "title": "On the web",
       "slug": "web",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",
@@ -198,6 +204,8 @@
       "title": "Android phones",
       "slug": "android",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",

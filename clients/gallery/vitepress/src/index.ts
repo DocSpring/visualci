@@ -56,3 +56,4 @@ export function visualciGallery(options: PluginOptions): Plugin {
 }
 
 export default visualciGallery;
+export { galleryPageData, galleryPaths, type GalleryParams } from "./paths.js";

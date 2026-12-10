@@ -8,7 +8,9 @@
   "id": "vg",
   "credit": false,
   "preload": null,
-  "deepLinks": false,
+  "deepLinks": true,
+  "tabPaths": null,
+  "group": "web",
   "text": {
     "label": "Screenshots",
     "open": "{title}: view full size",
@@ -86,6 +88,8 @@
       "title": "The dashboard",
       "slug": "web",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",
@@ -329,6 +333,8 @@
       "title": "The iPhone app",
       "slug": "iphone",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",
@@ -424,6 +430,8 @@
       "title": "The Mac approver",
       "slug": "mac-approver",
       "fit": "contain",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",

@@ -42,6 +42,8 @@ let runs = 0;
 const page = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
 const q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const qa = (s: string) => [...document.querySelectorAll<HTMLElement>(s)];
+const click = (el: Element) =>
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
 
 /** Puts a built page in the document and runs its scripts as a browser would: the module files, then inline ones. */
 async function open(path: string) {
@@ -134,6 +136,34 @@ describe("examples/site", () => {
     const html = page("app");
     expect(html).toContain(".vg{--vg-ink:var(--color-text)");
     expect(html).toContain("--vg-accent:var(--color-brand)");
+  });
+
+  it("shots/[...group].astro: a page per group, each with its title, description and canonical URL", async () => {
+    const head = (path: string) => {
+      const doc = new DOMParser().parseFromString(page(path), "text/html");
+      return {
+        title: doc.title,
+        description: doc.querySelector('meta[name="description"]')?.getAttribute("content") ?? null,
+        canonical: doc.querySelector('link[rel="canonical"]')!.getAttribute("href"),
+        shown: doc.querySelector('[role="tab"][aria-selected="true"]')!.getAttribute("href"),
+      };
+    };
+    expect(head("shots/iphone")).toEqual({
+      title: "Acme for iPhone: screenshots",
+      description: "Acme's iPhone app, screen by screen.",
+      canonical: "https://example.com/shots/iphone",
+      shown: "/shots/iphone",
+    });
+    // The bare path shows the first group, its canonical URL the first group's page.
+    expect(head("shots")).toEqual({ ...head("shots/web"), canonical: "https://example.com/shots/web" });
+    expect(head("shots/mac-approver")).toMatchObject({ title: "The Mac approver", description: null });
+
+    history.replaceState(null, "", "/shots/iphone");
+    await open("shots/iphone");
+    click(q('[role="tab"][href="/shots/web"]'));
+    expect(q("#vg-panel-web").hidden).toBe(false);
+    expect(location.pathname).toBe("/shots/web");
+    history.replaceState(null, "", "/");
   });
 
   it("fails the build, naming the manifest, when it can't be read", () => {

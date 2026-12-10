@@ -62,6 +62,8 @@ module VisualCI
     CONTROL = /[\x00-\x20\x7f]/
     SCHEME = /\A[A-Za-z][A-Za-z0-9+.-]*:/
     ID = /\A[A-Za-z][A-Za-z0-9_-]*\z/
+    # Path mode's base: a path from the root, with nothing a browser would drop or read as a query or fragment.
+    TAB_PATHS = %r{\A/[^\x00-\x20\x7f?#\\]*\z}
     UNSET = Object.new.freeze
     private_constant :UNSET
     # The options' names in the contract's spelling (SPEC.md, "Options"), by their Ruby keyword: what the Version
@@ -71,7 +73,8 @@ module VisualCI
       order: 'order', groups: 'groups', group_order: 'groupOrder', credit: 'credit', layout: 'layout',
       theme_switch: 'themeSwitch', see_all: 'seeAll', preload: 'preload', deep_links: 'deepLinks', text: 'text',
       search: 'search', zoom: 'zoom', wrap: 'wrap', transition: 'transition',
-      transition_duration: 'transitionDuration', new_badges: 'newBadges', versions: 'versions'
+      transition_duration: 'transitionDuration', new_badges: 'newBadges', versions: 'versions',
+      tab_paths: 'tabPaths', group: 'group'
     }.freeze
     private_constant :OPTION_NAMES
 
@@ -131,7 +134,7 @@ module VisualCI
     def model(manifest, title: UNSET, heading_level: nil, id: nil, dimensions: nil, screens: nil, order: nil,
               groups: nil, group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil, preload: nil,
               deep_links: nil, text: nil, search: nil, zoom: nil, wrap: nil, transition: nil, transition_duration: nil,
-              new_badges: nil, versions: nil)
+              new_badges: nil, versions: nil, tab_paths: nil, group: nil)
       check_manifest(manifest)
       # The options as given, for the Version switch: those set, and a nil title.
       given_options = OPTION_NAMES.filter_map do |name, contract|
@@ -163,6 +166,8 @@ module VisualCI
       kinds, durations = transition_model(transition, transition_duration)
       new_badges = opt(new_badges, 'newBadges') { |v| boolean?(v) || (integral?(v) && v >= 1 && v <= 3650) }
       versions = opt(versions, 'versions') { |v| boolean?(v) }
+      tab_paths = opt(tab_paths, 'tabPaths') { |v| v.is_a?(String) && TAB_PATHS.match?(v) }
+      group = opt(group, 'group') { |v| v.is_a?(String) }
       title = text['label'] if title.equal?(UNSET)
       built = build_groups(manifest, dims, screens_opt, groups_opt, order, group_order)
       raise Error, 'the gallery manifest has no screenshots to show' if built.empty?
@@ -179,7 +184,9 @@ module VisualCI
         'id' => id,
         'credit' => credit.nil? ? false : credit,
         'preload' => preload_model(preload),
-        'deepLinks' => deep_links.nil? ? false : deep_links,
+        'deepLinks' => deep_links.nil? ? true : deep_links,
+        'tabPaths' => tab_paths&.sub(%r{/+\z}, ''),
+        'group' => shown_group(manifest, built, group)['slug'],
         'text' => text,
         'search' => layout == 'grid' && (search == true || (search != false && screen_count >= search)),
         'zoom' => zoom.nil? ? true : zoom,
@@ -193,22 +200,6 @@ module VisualCI
         'dimensions' => with_shapes(dims, built),
         'groups' => built,
         'versions' => versions_model(manifest, given_options, versions == true && layout == 'grid')
-      }
-    end
-
-    # The Version switch's model (SPEC.md, "The model"): the listed versions, the one shown and Latest's manifest.
-    def versions_model(manifest, given_options, on)
-      listed = manifest['versions'] || []
-      return nil if !on || listed.empty?
-
-      list = listed.map { |v| { 'key' => v['key'], 'label' => v['label'], 'manifest' => v['manifest'] } }
-      key = manifest['version'].is_a?(Hash) ? manifest['version']['key'] : nil
-      first = list[0]
-      {
-        'current' => key.is_a?(String) && list.any? { |v| v['key'] == key } ? key : 'latest',
-        'latest' => "#{first['manifest'].delete_suffix("@#{first['key']}.json")}.json",
-        'options' => canonical_json(given_options),
-        'list' => list
       }
     end
 
@@ -411,7 +402,8 @@ module VisualCI
         end
         slugs[slug] = true
         { 'name' => g['name'], 'title' => set['title'] || g['title'] || g['name'],
-          'slug' => slug, 'fit' => set['fit'] || 'cover', 'values' => values, 'screens' => list }
+          'slug' => slug, 'fit' => set['fit'] || 'cover', 'pageTitle' => set['pageTitle'],
+          'description' => set['description'], 'values' => values, 'screens' => list }
       end
       groups.each_with_index.sort_by { |g, i| [rank(group_order, g['name']), i] }.map(&:first)
     end
@@ -441,87 +433,6 @@ module VisualCI
           v.merge('shape' => tall > at.length - tall ? 'portrait' : 'landscape')
         end)
       end
-    end
-
-    # A dimension entry or value with string keys (a Ruby caller may use symbols), and its key and missing as strings.
-    def dimension_entry(entry)
-      return entry unless entry.is_a?(Hash)
-
-      entry = entry.to_h { |k, x| [k.to_s, x] }
-      %w[key missing].each { |k| entry[k] = entry[k].to_s if entry[k].is_a?(Symbol) }
-      entry['values'] = entry['values'].map { |v| dimension_entry(v) } if entry['values'].is_a?(Array)
-      entry
-    end
-
-    # The `dimensions` option's shape (SPEC.md, "Validation").
-    def dimensions?(list)
-      return false unless list.is_a?(Array)
-
-      list = list.map { |d| dimension_entry(d) }
-      keys = {}
-      value_keys = {}
-      # Not only digits (a width), and not ending in "2x" (a name's last "2x" marks a high-density copy).
-      value_key = ->(k) { k.is_a?(String) && KEY.match?(k) && !DIGITS.match?(k) && !/(\A|-)2x\z/.match?(k) }
-      list.each do |d|
-        return false unless d.is_a?(Hash) && d.keys.all? { |k| %w[key label missing values].include?(k) }
-        return false unless d['key'].is_a?(String) && KEY.match?(d['key']) && !keys[d['key']]
-
-        keys[d['key']] = true
-        built_in = %w[theme size].include?(d['key'])
-        return false unless d['label'].nil? || d['label'].is_a?(String)
-        return false unless d['missing'].nil? || MISSING.include?(d['missing'])
-
-        if d['values'].nil?
-          return false unless built_in
-
-          next
-        end
-        return false unless d['values'].is_a?(Array) && !d['values'].empty?
-
-        d['values'].each do |v|
-          return false unless v.is_a?(Hash) && v.keys.all? { |k| %w[key label below].include?(k) }
-          return false unless value_key.call(v['key']) && !value_keys[v['key']]
-
-          value_keys[v['key']] = true
-          return false unless v['label'].nil? || v['label'].is_a?(String)
-          return false unless v['below'].nil? || (d['key'] == 'size' && positive_integral?(v['below']))
-        end
-        return false if d['key'] == 'size' && d['values'].none? { |v| v['below'].nil? }
-      end
-      # The built-in values a dimension doesn't replace still count.
-      DEFAULT_DIMENSIONS.each do |d|
-        next if list.any? { |x| x['key'] == d['key'] && x['values'].is_a?(Array) }
-
-        d['values'].each do |v|
-          return false if value_keys[v['key']]
-
-          value_keys[v['key']] = true
-        end
-      end
-      true
-    end
-
-    # The built-in dimensions with the option's changes, then the option's own.
-    def resolve_dimensions(given)
-      given ||= []
-      resolve = lambda do |d, base|
-        { 'key' => d['key'],
-          'label' => d['label'] || base&.dig('label') || d['key'],
-          'missing' => d['missing'] || base&.dig('missing') || 'first',
-          'values' => if d['values']
-                        d['values'].map do |v|
-                          { 'key' => v['key'], 'label' => v['label'] || v['key'], 'below' => v['below']&.to_i, 'shape' => nil }
-                        end
-                      else
-                        base['values'].map(&:dup)
-                      end }
-      end
-      out = DEFAULT_DIMENSIONS.map do |base|
-        d = given.find { |x| x['key'] == base['key'] }
-        d ? resolve.call(d, base) : base.merge('values' => base['values'].map(&:dup))
-      end
-      given.each { |d| out << resolve.call(d, nil) unless DEFAULT_DIMENSIONS.any? { |base| base['key'] == d['key'] } }
-      out
     end
 
     def common_folder(keys)
@@ -563,20 +474,6 @@ module VisualCI
         end
       end
       raise Error, "the gallery manifest's versions are invalid" unless versions?(manifest['versions'], manifest['version'])
-    end
-
-    # The manifest's `versions` and `version` (SPEC.md, "Validation"): each listed version with a key no other has
-    # (not `latest`), a label and its own manifest's URL; `version` with a key that's nil or a string.
-    def versions?(versions, version)
-      seen = {}
-      (versions.nil? || (versions.is_a?(Array) && versions.all? do |v|
-        next false unless v.is_a?(Hash) && v['key'].is_a?(String) && KEY.match?(v['key']) && v['key'] != 'latest'
-        next false if seen[v['key']]
-
-        seen[v['key']] = true
-        v['label'].is_a?(String) && v['label'] != '' && v['manifest'].is_a?(String) &&
-          ABSOLUTE.match?(v['manifest']) && v['manifest'].end_with?("@#{v['key']}.json")
-      end)) && (version.nil? || (version.is_a?(Hash) && (version['key'].nil? || version['key'].is_a?(String))))
     end
 
     # An integer, or a float with no fraction (JSON can't tell 1440 from 1440.0 in JavaScript).
@@ -644,20 +541,6 @@ module VisualCI
       opt(value, name) { |v| v.is_a?(Array) && v.all?(String) } || []
     end
 
-    # groups: {name => {title, size, fit}}; size (one of `sizes`) and fit take their words as strings or symbols.
-    def group_options(value, sizes)
-      words = { 'size' => sizes, 'fit' => %w[cover contain] }
-      opt(value, 'groups') do |v|
-        v.is_a?(Hash) && v.values.all? do |entry|
-          entry.is_a?(Hash) && entry.all? do |k, x|
-            k = k.to_s
-            (k == 'title' && (x.nil? || x.is_a?(String))) ||
-              (words.key?(k) && (x.nil? || ((x.is_a?(String) || x.is_a?(Symbol)) && words[k].include?(x.to_s))))
-          end
-        end
-      end.to_h { |k, entry| [k.to_s, entry.to_h { |ek, ev| [ek.to_s, ev.is_a?(Symbol) ? ev.to_s : ev] }] }
-    end
-
     def texts(value, name, keys)
       opt(value, name) do |v|
         v.is_a?(Hash) && v.values.all? do |entry|
@@ -682,15 +565,16 @@ module VisualCI
       ABSOLUTE.match?(value) || (value != '' && !CONTROL.match?(value) && !SCHEME.match?(value))
     end
 
-    private_class_method :build_groups, :get, :size_of, :combinations, :values_of, :with_shapes, :dimension_entry,
-                         :dimensions?, :resolve_dimensions, :common_folder, :rank, :check_manifest, :integral?,
-                         :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :text?, :text_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?, :versions?, :versions_model,
+    private_class_method :build_groups, :get, :size_of, :combinations, :values_of, :with_shapes, :common_folder, :rank, :check_manifest, :integral?,
+                         :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :text?, :text_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?,
                          :canonical_json, :json_string
   end
 end
 
 require_relative 'gallery/renderer'
 require_relative 'gallery/transition'
+require_relative 'gallery/dimensions'
+require_relative 'gallery/groups'
 require_relative 'gallery/item'
 require_relative 'gallery/screenshot'
 require_relative 'gallery/engine' if defined?(Rails::Engine)

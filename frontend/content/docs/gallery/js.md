@@ -154,6 +154,8 @@ Run `node build.mjs` when your site builds, and serve `dist/`. `hydrate()` adds 
 
 The image URLs always serve the approved version, so a changed screenshot shows on your site without a rebuild. A new screenshot, or one whose size changed, shows after the next build.
 
+For [a page per tab](/docs/gallery/options/#a-page-per-tab), `tabPages(model)` lists the pages of a model built with `tabPaths`: each group's `path`, `title` and `description` for the page's head, and its name, which the page passes to `buildModel` as `group`. The bare `tabPaths` shows the first group.
+
 ## Options
 
 `mount()` and `load()` take the gallery's options next to `manifest`. In this example, the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
