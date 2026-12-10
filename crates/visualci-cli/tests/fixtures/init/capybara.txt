@@ -9,6 +9,7 @@ end
 /tmp
 *.base.png
 *.diff.png
+*.attempt_*.png
 --- test/system/home_test.rb
 class HomeTest < ApplicationSystemTestCase
   test 'home' do visit root_path; screenshot 'index' end

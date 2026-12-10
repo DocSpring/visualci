@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 
 use crate::offline::{init, render, report, review, verify};
 use crate::{fetch, stability};
@@ -15,6 +15,30 @@ pub(crate) struct Cli {
     pub(crate) verbose: bool,
     #[command(subcommand)]
     pub(crate) command: Command,
+}
+
+/// The commands `visualci --help` lists, so it fits one 80x24 screen. `visualci help all` lists the others too.
+const EVERYDAY: &[&str] = &["verify", "review", "init", "report", "upload", "test", "check", "login"];
+
+impl Cli {
+    /// Parses the command line, with every command but [`EVERYDAY`]'s left out of `--help`. `visualci help all` prints
+    /// them all, and exits.
+    pub(crate) fn parse_args() -> Self {
+        if std::env::args().skip(1).eq(["help", "all"]) {
+            let _ = Self::command().print_help();
+            std::process::exit(0);
+        }
+        let mut command = Self::command().after_help("Run `visualci help all` for every command.");
+        let others: Vec<String> = command
+            .get_subcommands()
+            .map(|c| c.get_name().to_string())
+            .filter(|name| !EVERYDAY.contains(&name.as_str()))
+            .collect();
+        for name in others {
+            command = command.mut_subcommand(name, |c| c.hide(true));
+        }
+        Self::from_arg_matches(&command.get_matches()).unwrap_or_else(|e| e.exit())
+    }
 }
 
 #[derive(Args, Clone)]
@@ -172,21 +196,34 @@ pub(crate) struct CompareArgs {
 pub(crate) enum Command {
     /// Print the fingerprint of each PDF or image as JSON.
     Fingerprint { files: Vec<PathBuf> },
+    /// Compare two images on this machine.
+    ///
     /// Compare two images locally and print the result as JSON. Exits 0 when they're the same, 1 when they differ,
     /// 2 on an error.
     Diff(DiffArgs),
+    /// Check that two runs' PDFs have the same fingerprints.
+    ///
     /// Check that PDF fingerprints are stable: compare same-named PDFs in two directories (two runs of the same
     /// tests). Exits 1 when any fingerprint differs.
     CompareRuns { first: PathBuf, second: PathBuf },
+    /// Draw a PDF's pages as PNGs on this machine.
+    ///
     /// Draw each page of a PDF as a PNG on this machine, with the engine VisualCI's renderer uses, to compare pages
     /// offline with `visualci diff`. Writes `<name>-page-<n>.png` into --out and prints the pages as JSON.
     Render(render::RenderArgs),
+    /// Download a CI run's `visualci verify` results to review here.
+    ///
     /// Download what `visualci verify` wrote in a CI run (its `visualci-results*` artifacts, from GitHub Actions or
     /// CircleCI) into visualci/results, to look at and approve here. Default: the newest run for this commit.
     Fetch(fetch::FetchArgs),
+    /// Find your tests' screenshots and PDFs, and write visualci.yml.
+    ///
     /// Find where your tests write screenshots and PDFs and their references, and write visualci.yml's
     /// `local.snapshots` for `visualci verify`. Changes nothing else.
+    #[command(hide = true)]
     Init(init::InitArgs),
+    /// Compare your tests' screenshots and PDFs with your references.
+    ///
     /// Compare the screenshots and PDFs your tests wrote with the references your repository keeps, where
     /// visualci.yml's `local.snapshots` says, with no hosted service. Exits 0 when everything matches, 1 when
     /// something changed, is new or was removed, 2 on an error. `--update` makes the new files the references and
@@ -195,10 +232,14 @@ pub(crate) enum Command {
     /// Compare as `verify` does, then review the results in your browser: approving stages the new references.
     #[command(hide = true)]
     Review(review::ReviewArgs),
+    /// Write verify's results as one HTML file anyone can open.
+    ///
     /// Write the results folder's run as one HTML file (or a zip) anyone can open, read-only, with no server: for a CI
     /// artifact. Prints the path it wrote. Exits 0 when it wrote the report, 2 when it couldn't.
     #[command(hide = true)]
     Report(report::ReportArgs),
+    /// Sign in from this machine.
+    ///
     /// Sign in from this machine: prints a code to approve in the browser, then keeps a personal access token (in
     /// the macOS Keychain, else a file only you can read). Commands use it when VISUALCI_TOKEN isn't set.
     Login {
@@ -219,6 +260,8 @@ pub(crate) enum Command {
     /// The repository's visualci.yml.
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Add files or folders of them to a build.
+    ///
     /// Add files (PDFs, images, text, JSON, HTML) or directories of them to a build. Snapshot names come from file
     /// paths. With `--from`, test frameworks' snapshot files (Jest, Vitest, insta, syrupy, rspec-snapshot) are split
     /// into one snapshot per test. With no paths and no manifest, sends the `uploads` listed in visualci.yml.
@@ -243,6 +286,8 @@ pub(crate) enum Command {
         #[command(flatten)]
         connection: Connection,
     },
+    /// Report that a test crashed before it wrote its snapshot.
+    ///
     /// Report that a test crashed before it wrote a snapshot's file: the build shows the snapshot as failed under its
     /// own name, with this message beside the last approved version, instead of "removed". The build fails, as it does
     /// for a file that never arrived.
@@ -260,10 +305,14 @@ pub(crate) enum Command {
         #[command(flatten)]
         connection: Connection,
     },
+    /// Compare some of a build's snapshots before it's finalized.
+    ///
     /// Compare some snapshots of a build now, before it's finalized: a local run checks each test's snapshots as the
     /// test makes them. Prints each changed or new snapshot with its link and exits 1 when there's any; with --wait,
     /// asks again while PDFs render (exit 3 when it times out).
     Compare(CompareArgs),
+    /// Run your tests inside one build, then print what changed.
+    ///
     /// Run a test command inside one build: create the build, run the command with VISUALCI_BUILD_ID and
     /// VISUALCI_MODE (`local` or `ci`) set (so every
     /// test, process or worker that sends snapshots adds them to this build), then finalize it when the command ends,
@@ -274,6 +323,8 @@ pub(crate) enum Command {
     ///   visualci test -- cargo test
     ///   visualci test --upload -- npx jest -u
     Test(TestArgs),
+    /// Run your tests more than once and list what comes out different.
+    ///
     /// Run a test command more than once and list the snapshots that come out differently between runs, sending
     /// nothing: images compared by their pixels, PDFs by what they draw, text after its ignore rules. With `--upload`,
     /// each run starts from an empty output folder. Exits 1 when any snapshot differs, else with the command's status.
@@ -295,6 +346,8 @@ pub(crate) enum Command {
         #[command(flatten)]
         connection: Connection,
     },
+    /// Record a gallery version.
+    ///
     /// Record a gallery version: keep what the project's gallery published at this commit, for good, at its own URLs
     /// (`/g/<org>/<project>@<key>.json`), listed in every manifest. Run it where a release is made, after the commit's
     /// default-branch build is approved: in a release or tag workflow, or by hand. Without a version, it uses the tag
@@ -309,6 +362,8 @@ pub(crate) enum Command {
         #[command(flatten)]
         connection: Connection,
     },
+    /// Publish a full set of screenshots for a project's gallery.
+    ///
     /// Publish a full set of screenshots from any machine, for a project's gallery: a CI-mode build of everything in the
     /// paths (what it doesn't send is removed), on the current branch and commit (outside git: the project's default
     /// branch, and a commit made from the files), in the gallery's environment (visualci.yml's `gallery.environment`,
@@ -335,6 +390,8 @@ pub(crate) enum Command {
         #[command(flatten)]
         connection: Connection,
     },
+    /// One-shot local check: upload, wait, and print what changed.
+    ///
     /// One-shot local check: create a local build, upload, wait, and print what changed. Renders happen on the
     /// server, so a laptop gets the same pixels as CI.
     Check {

@@ -1,6 +1,8 @@
 //! `visualci init`'s detectors for test tools that keep references in the repository: from their config files and
 //! dependencies, and from the references they wrote. Each proposes one mapping per place the tool keeps them.
 
+use std::collections::BTreeSet;
+
 use visualci_core::local::Mapping;
 
 use super::Proposal;
@@ -25,7 +27,8 @@ fn js_string(text: &str, key: &str) -> Option<String> {
     while let Some(at) = text[from..].find(key).map(|i| i + from) {
         from = at + key.len();
         let before = text[..at].chars().next_back();
-        if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+        let line = text[..at].rsplit('\n').next().unwrap_or_default().trim_start();
+        if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') || line.starts_with("//") {
             continue;
         }
         let rest = text[from..].trim_start().strip_prefix(':').map(str::trim_start);
@@ -36,6 +39,18 @@ fn js_string(text: &str, key: &str) -> Option<String> {
         return value.find(quote).map(|end| value[..end].to_string());
     }
     None
+}
+
+/// Whether git ignores `path` (relative to `base`), whether or not it exists. `check-ignore` refuses verify's
+/// `--literal-pathspecs`, so it runs on its own here.
+fn ignored(base: &std::path::Path, path: &str) -> bool {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(base)
+        .args(["check-ignore", "-q", "--no-index", "--", path])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// The tracked files whose name ends with `suffix`.
@@ -54,8 +69,8 @@ fn before<'a>(paths: impl Iterator<Item = &'a str>, is_it: impl Fn(&str) -> bool
         .collect()
 }
 
-/// Playwright's `toHaveScreenshot`: references beside each spec in `<spec>-snapshots` folders, or where
-/// `snapshotPathTemplate` puts them, updated in place with `--update-snapshots=changed`.
+/// Playwright's `toHaveScreenshot`: references beside each spec in `<spec>-snapshots` folders, or where its
+/// `pathTemplate` or the config's `snapshotPathTemplate` puts them, updated in place with `--update-snapshots=changed`.
 fn playwright(repo: &Repo) -> Vec<Proposal> {
     repo.tool_files("playwright.config.")
         .into_iter()
@@ -63,7 +78,9 @@ fn playwright(repo: &Repo) -> Vec<Proposal> {
             let dir = dir_of(&path);
             let test_dir = js_string(&text, "testDir").unwrap_or_default();
             let snapshot_dir = js_string(&text, "snapshotDir").unwrap_or_else(|| test_dir.clone());
-            let references = match js_string(&text, "snapshotPathTemplate") {
+            // `expect: { toHaveScreenshot: { pathTemplate } }` comes before the config's own template.
+            let template = js_string(&text, "pathTemplate").or_else(|| js_string(&text, "snapshotPathTemplate"));
+            let references = match template {
                 Some(template) => {
                     let template = template.replace("{testDir}", &test_dir).replace("{snapshotDir}", &snapshot_dir);
                     let fixed = dir_of(template.split('{').next().unwrap_or_default());
@@ -104,25 +121,26 @@ fn jest_image_snapshot(repo: &Repo) -> Vec<Proposal> {
 }
 
 /// cypress-image-snapshot (and @simonsmith's fork): `cypress/snapshots/<spec>/<name>.snap.png`, updated in place with
-/// `--env updateSnapshots=true`.
+/// `--env updateSnapshots=true`. One proposal per snapshots folder.
 fn cypress_image_snapshot(repo: &Repo) -> Vec<Proposal> {
-    let mut roots: Vec<String> = repo
+    let mut roots: BTreeSet<String> = repo
         .depends_on("package.json", "cypress-image-snapshot\"")
         .iter()
         .map(|dir| join(&[dir, "cypress/snapshots"]))
         .collect();
     let found = before(tracked_ending(repo, ".snap.png"), |p| p == "snapshots");
     roots.extend(found.iter().map(|dir| join(&[dir, "snapshots"])));
-    if roots.is_empty() {
-        return Vec::new();
-    }
-    let root = common_dir(roots.iter().map(String::as_str));
-    // The plugin takes each shot with cy.screenshot, which leaves a copy in Cypress's screenshots folder.
-    let screenshots = join(&[root.strip_suffix("snapshots").unwrap_or_default(), "screenshots/**"]);
-    let mut proposal = Proposal::new("cypress-image-snapshot", in_git(join(&[&root, "**/*.snap.png"])))
-        .run("npx cypress run --env updateSnapshots=true");
-    proposal.output = vec![screenshots];
-    vec![proposal]
+    roots
+        .iter()
+        .map(|root| {
+            // The plugin takes each shot with cy.screenshot, which leaves a copy in Cypress's screenshots folder.
+            let screenshots = join(&[dir_of(root).as_str(), "screenshots/**"]);
+            let mut proposal = Proposal::new("cypress-image-snapshot", in_git(join(&[root, "**/*.snap.png"])))
+                .run("npx cypress run --env updateSnapshots=true");
+            proposal.output = vec![screenshots];
+            proposal
+        })
+        .collect()
 }
 
 /// Laravel Rust's snapshot-testing-laravel: `tests/__screenshots__/<name>.<platform>.png`, updated in place with
@@ -144,7 +162,10 @@ fn spatie(repo: &Repo) -> Vec<Proposal> {
     let pest = repo.depends_on("composer.json", "spatie/pest-plugin-snapshots");
     let mut dirs = repo.depends_on("composer.json", "spatie/phpunit-snapshot-assertions");
     dirs.extend(pest.iter().cloned());
-    let found = before(repo.files.iter().filter(|(_, t)| *t).map(|(p, _)| p.as_str()), |p| p == "__snapshots__");
+    // Its files are named after the test and method: `InvoiceTest__test_it_draws__1.png`.
+    let named = |p: &str| p.rsplit('/').next().is_some_and(|f| f.matches("__").count() >= 2);
+    let found =
+        before(repo.files.iter().filter(|(p, t)| *t && named(p)).map(|(p, _)| p.as_str()), |p| p == "__snapshots__");
     let found: Vec<&String> = found.iter().filter(|f| dirs.iter().any(|d| f.starts_with(d.as_str()))).collect();
     if found.is_empty() {
         return Vec::new();
@@ -156,12 +177,29 @@ fn spatie(repo: &Repo) -> Vec<Proposal> {
 }
 
 /// capybara-screenshot-diff: `doc/screenshots`, where each run writes a changed screenshot over the committed one.
+/// Its own files beside them (`.base.png`, `.diff.png`, `.attempt_1.png`) must be ignored by git, or verify reads them
+/// as new snapshots: init says so when they aren't.
 fn capybara(repo: &Repo) -> Vec<Proposal> {
     repo.depends_on("Gemfile", "capybara-screenshot-diff")
         .into_iter()
         .map(|dir| {
-            Proposal::new("capybara-screenshot-diff", in_git(join(&[&dir, "doc/screenshots/**/*.png"])))
-                .note("Run your tests as they are: each changed screenshot is written over its reference".into())
+            let root = join(&[&dir, "doc/screenshots"]);
+            let unignored: Vec<&str> = ["*.base.png", "*.diff.png", "*.attempt_*.png"]
+                .into_iter()
+                .filter(|glob| {
+                    let sample = join(&[&root, &glob.replace('*', "x")]);
+                    !ignored(&repo.base, &sample)
+                })
+                .collect();
+            let note = if unignored.is_empty() {
+                "Run your tests as they are: each changed screenshot is written over its reference".to_string()
+            } else {
+                format!(
+                    "Add {} to .gitignore: verify reads every file in {root}/ that git doesn't ignore",
+                    unignored.join(", ")
+                )
+            };
+            Proposal::new("capybara-screenshot-diff", in_git(join(&[&root, "**/*.png"]))).note(note)
         })
         .collect()
 }
@@ -214,5 +252,7 @@ mod tests {
         assert_eq!(js_string(text, "outputDir").as_deref(), Some("out"));
         assert_eq!(js_string("const testDir = dir; x.testDir: 'no'", "testDir"), None);
         assert_eq!(js_string("{ snapshotDir: path.join(a, b) }", "snapshotDir"), None);
+        assert_eq!(js_string("  // testDir: './old',\n  testDir: 'e2e',", "testDir").as_deref(), Some("e2e"));
+        assert_eq!(js_string("snapshotPathTemplate: 'a/{arg}{ext}'", "pathTemplate"), None);
     }
 }

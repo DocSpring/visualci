@@ -1,7 +1,6 @@
 //! The commands that work with no VisualCI service: `visualci render` (a PDF's pages on this machine) and `visualci
 //! init`, `visualci verify`, `visualci review` and `visualci report` (Local VisualCI: finding, checking, approving and
-//! sharing against references
-//! committed to the repository, sc-12046).
+//! sharing against references committed to the repository, sc-12046).
 
 pub mod init;
 pub mod render;

@@ -82,7 +82,7 @@ fn each_fixture_gets_its_mappings_and_nothing_else_changes() {
         .filter(|n| n.ends_with(".txt"))
         .collect();
     names.sort();
-    assert!(names.len() >= 13, "{names:?}");
+    assert!(names.len() >= 16, "{names:?}");
     for name in names {
         let f = fixture(&name);
         let before = status(&f.root);
@@ -141,6 +141,16 @@ fn an_existing_visualci_yml_keeps_what_it_has() {
     assert!(text(&o).contains("visualci.yml already has `local:`"), "{}", text(&o));
     assert!(String::from_utf8_lossy(&o.stdout).contains(block), "{}", text(&o));
     assert_eq!(std::fs::read_to_string(f.root.join("visualci.yml")).unwrap(), written);
+}
+
+#[test]
+fn capybara_says_which_of_its_files_git_should_ignore() {
+    let f = fixture("capybara-no-gitignore.txt");
+    let out = text(&visualci(&f.root, &["init", "--print"]));
+    assert!(out.contains("Add *.base.png, *.diff.png, *.attempt_*.png to .gitignore"), "{out}");
+    let f = fixture("capybara.txt");
+    let out = text(&visualci(&f.root, &["init", "--print"]));
+    assert!(out.contains("Run your tests as they are"), "{out}");
 }
 
 #[test]

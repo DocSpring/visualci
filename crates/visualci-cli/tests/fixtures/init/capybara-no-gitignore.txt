@@ -1,0 +1,22 @@
+# capybara-screenshot-diff with no .gitignore lines for its own files (init says to add them)
+--- Gemfile
+source 'https://rubygems.org'
+gem 'rails', '~> 8.0'
+group :test do
+  gem 'capybara-screenshot-diff'
+end
+--- .gitignore
+/tmp
+--- test/system/home_test.rb
+class HomeTest < ApplicationSystemTestCase
+  test 'home' do visit root_path; screenshot 'index' end
+end
+--- doc/screenshots/chrome/macos/home_test/index.png
+--- app/assets/images/logo.png
+=== visualci.yml
+# Local VisualCI: where your tests write screenshots and PDFs, and their references
+local:
+  snapshots:
+    # capybara-screenshot-diff
+    - references: "doc/screenshots/**/*.png"
+      against: git

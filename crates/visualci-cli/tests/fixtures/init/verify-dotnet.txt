@@ -11,6 +11,8 @@ obj/
 public class InvoiceTests { [Fact] public Task Renders() => VerifyFile("invoice.pdf"); }
 --- tests/Invoices.Tests/InvoiceTests.Renders.verified.pdf
 --- tests/Invoices.Tests/Snapshots/ChartTests.Draws.verified.png
+--- tests/Invoices.Tests/Snapshots/ChartTests.Draws.verified.txt
+width: 800, height: 500
 --- tests/Invoices.Tests/InvoiceTests.Renders.received.pdf
 === visualci.yml
 # Local VisualCI: where your tests write screenshots and PDFs, and their references
