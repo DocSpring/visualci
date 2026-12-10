@@ -20,7 +20,7 @@ Add the plugin to `.vitepress/config.ts` with the manifests your galleries show:
 <!-- example: clients/gallery/vitepress/examples/site/.vitepress/config.ts -->
 ```ts
 import { defineConfig } from "vitepress";
-import { visualciGallery } from "visualci-gallery-vitepress";
+import { galleryPageData, visualciGallery } from "visualci-gallery-vitepress";
 
 // The plugin reads each manifest when the site builds; the Gallery component renders one of them.
 export default defineConfig({
@@ -33,6 +33,8 @@ export default defineConfig({
       { text: "The app", link: "/app" },
     ],
   },
+  // The gallery's pages (shots/[group].md): each one's title, description and canonical URL.
+  transformPageData: (pageData) => galleryPageData(pageData, "https://acme.example"),
   vite: {
     plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] })],
   },
@@ -128,6 +130,39 @@ The gallery follows VitePress's own light and dark toggle.
 
 <Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" :title="null" :theme-switch="false" />
 ```
+
+## A page per tab
+
+`galleryPaths` gives a gallery a page per group, through VitePress's dynamic routes: `/shots/web`, `/shots/iphone` and the rest, and `/shots` itself showing the first group. Each page has its own title, meta description and canonical URL, and the tabs are links between them that switch in place, without loading the page ([A page per tab](/docs/gallery/options/#a-page-per-tab)). The example site's `shots/[group].paths.ts` lists them:
+
+<!-- example: clients/gallery/vitepress/examples/site/shots/[group].paths.ts -->
+```ts
+import { galleryPaths } from "visualci-gallery-vitepress";
+
+export default {
+  paths: () =>
+    galleryPaths({
+      manifest: "https://app.visualci.com/g/acme/web/gallery.json",
+      tabPaths: "/shots",
+      groups: {
+        Web: { pageTitle: "Acme on the web: screenshots", description: "Every screen of Acme's web app." },
+        iPhone: { pageTitle: "Acme for iPhone: screenshots", description: "Acme's iPhone app, screen by screen." },
+      },
+    }),
+};
+```
+
+and `shots/[group].md` shows the gallery each one names:
+
+<!-- example: clients/gallery/vitepress/examples/site/shots/[group].md -->
+```md
+<!-- A page per group of the gallery (path mode): /shots/web, /shots/iphone, …, and /shots itself showing the first,
+listed by [group].paths.ts. Each page's title, description and canonical URL come from transformPageData in the config. -->
+
+<Gallery v-bind="$params.gallery" />
+```
+
+`galleryPageData` in the config's `transformPageData` gives each page its title, description and canonical URL, from your site's address ([the config above](#the-plugin-and-the-theme)).
 
 ## When the manifest can't be read
 

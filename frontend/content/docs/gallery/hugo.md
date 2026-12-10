@@ -138,6 +138,63 @@ themeSwitch: false
 the version's manifest (its URL ends in `@v1-0-0.json`) in place of the main manifest. `versions: true` adds a Version switch over the grid, so readers
 can move between Latest and every release ([Versions](/docs/gallery/options/#versions)).
 
+## A page per tab
+
+`visualci-gallery-pages.html` gives a gallery a page per group, through a content adapter: `/shots/web/`, `/shots/iphone/` and the rest, and `/shots/` itself showing the first group. Each page has its own title, meta description and canonical URL, and the tabs are links between them that switch in place, without loading the page ([A page per tab](/docs/gallery/options/#a-page-per-tab)). It takes what `visualci-gallery.html` takes and returns each group's name, slug, path, title and description. The example site keeps the gallery's options in `data/shots.json`:
+
+<!-- example: clients/gallery/hugo/examples/site/data/shots.json -->
+```json
+{
+  "manifest": "https://app.visualci.com/g/acme/web/gallery.json",
+  "tabPaths": "/shots",
+  "groups": {
+    "Web": { "pageTitle": "Acme on the web: screenshots", "description": "Every screen of Acme's web app." },
+    "iPhone": { "pageTitle": "Acme for iPhone: screenshots", "description": "Acme's iPhone app, screen by screen." }
+  }
+}
+```
+
+`content/shots/_content.gotmpl` adds the pages:
+
+<!-- example: clients/gallery/hugo/examples/site/content/shots/_content.gotmpl -->
+```go-html-template
+{{- /* A page per group of the gallery in data/shots.json (path mode): /shots/web/, /shots/iphone/, … The section's own
+page, /shots/, shows the first group (layouts/shots/section.html). */ -}}
+{{- range partial "visualci-gallery-pages.html" hugo.Data.shots -}}
+  {{- $.AddPage (dict "path" .slug "title" .title "kind" "page" "params" (dict "group" .group)) -}}
+{{- end -}}
+```
+
+and `layouts/shots/page.html` (and `section.html`, the same, for `/shots/`) writes each page's head and its gallery, with its group's tab showing:
+
+<!-- example: clients/gallery/hugo/examples/site/layouts/shots/page.html -->
+```go-html-template
+{{ define "head" }}
+{{- $p := partial "shots-page.html" . }}
+  <title>{{ $p.title }}</title>
+  {{- with $p.description }}
+  <meta name="description" content="{{ . }}">
+  {{- end }}
+  <link rel="canonical" href="{{ $p.path | absURL }}">
+{{ end }}
+{{ define "main" }}
+{{ partial "visualci-gallery.html" (merge hugo.Data.shots (dict "page" . "group" (partial "shots-page.html" .).group "title" nil)) }}
+{{ end }}
+```
+
+`layouts/_partials/shots-page.html` finds the page's entry, the first group's on `/shots/`:
+
+<!-- example: clients/gallery/hugo/examples/site/layouts/_partials/shots-page.html -->
+```go-html-template
+{{- /* The gallery page this is: its group's, or on the section's own page the first group's. */ -}}
+{{- $pages := partial "visualci-gallery-pages.html" hugo.Data.shots -}}
+{{- $page := index $pages 0 -}}
+{{- range $pages }}{{ if eq .group $.Params.group }}{{ $page = . }}{{ end }}{{ end -}}
+{{- return $page -}}
+```
+
+The base layout's `<title>` is in a `head` block, which these pages replace.
+
 ## When the manifest can't be read
 
 When VisualCI answers with a temporary error (a 5xx, 408 or 429), Hugo tries again until the site's `timeout`. Then the build fails with an error that names the page and the URL. It also fails when the manifest has nothing to show, an option is invalid or misspelled, or the YAML inside the shortcode doesn't parse. The site you have keeps serving its last build until VisualCI answers again.

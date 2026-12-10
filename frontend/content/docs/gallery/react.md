@@ -44,6 +44,9 @@ import "visualci-gallery/gallery.css";
 import "./site.css";
 import { ThemeToggle } from "./theme-toggle";
 
+// The site's address: the canonical URLs of the gallery's pages (app/shots) are paths against it.
+export const metadata = { metadataBase: new URL("https://acme.example") };
+
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
@@ -201,6 +204,38 @@ export function ThemeToggle() {
   );
 }
 ```
+
+## A page per tab
+
+`galleryParams` and `galleryMetadata` give a gallery a page per group in the app router, through an optional catch-all route: `/shots/web`, `/shots/iphone` and the rest, and `/shots` itself showing the first group. Each page has its own title, meta description and canonical URL, and the tabs are links between them that switch in place, without loading the page ([A page per tab](/docs/gallery/options/#a-page-per-tab)). The example site's `app/shots/[[...group]]/page.tsx`:
+
+<!-- example: clients/gallery/react/examples/next/app/shots/[[...group]]/page.tsx -->
+```tsx
+// A page per group of the gallery (path mode): /shots/web, /shots/iphone, …, and /shots itself showing the first. Each
+// has its own title, description and canonical URL, and the tabs are links between them that the gallery's script
+// follows in place.
+import { Gallery, galleryMetadata, galleryParams } from "visualci-gallery-react";
+
+const gallery = {
+  manifest: "https://app.visualci.com/g/acme/web/gallery.json",
+  tabPaths: "/shots",
+  groups: {
+    Web: { pageTitle: "Acme on the web: screenshots", description: "Every screen of Acme's web app." },
+    iPhone: { pageTitle: "Acme for iPhone: screenshots", description: "Acme's iPhone app, screen by screen." },
+  },
+};
+type Props = { params: Promise<{ group?: string[] }> };
+
+export const dynamicParams = false;
+export const generateStaticParams = () => galleryParams(gallery);
+export const generateMetadata = async ({ params }: Props) => galleryMetadata(gallery, (await params).group?.[0]);
+
+export default async function Shots({ params }: Props) {
+  return <Gallery {...gallery} group={(await params).group?.[0]} />;
+}
+```
+
+`group` takes the path's last segment, the group's slug. The canonical URLs are paths, so the root layout sets `metadataBase` to your site's address.
 
 ## When the manifest can't be read
 

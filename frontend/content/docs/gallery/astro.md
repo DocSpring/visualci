@@ -164,6 +164,45 @@ const { title } = Astro.props;
 </html>
 ```
 
+## A page per tab
+
+`galleryPaths` gives a gallery a page per group: `/shots/web`, `/shots/iphone` and the rest, and `/shots` itself showing the first group. Each page has its own title, meta description and canonical URL, and the tabs are links between them that switch in place, without loading the page ([A page per tab](/docs/gallery/options/#a-page-per-tab)). Each page's props carry its title, description and path, and the gallery's props for it. The example site's `src/pages/shots/[...group].astro`:
+
+<!-- example: clients/gallery/astro/examples/site/src/pages/shots/[...group].astro -->
+```astro
+---
+// One page per group of the gallery (path mode): /shots/web, /shots/iphone, …, and /shots itself showing the first.
+// Each has its own title, description and canonical URL, so search engines index the groups separately, and the tabs
+// are links between them that the gallery's script follows in place.
+import Gallery, { galleryPaths, type GalleryPage } from "visualci-astro-gallery";
+
+export const getStaticPaths = () =>
+  galleryPaths({
+    manifest: "https://app.visualci.com/g/acme/web/gallery.json",
+    tabPaths: "/shots",
+    groups: {
+      Web: { pageTitle: "Acme on the web: screenshots", description: "Every screen of Acme's web app." },
+      iPhone: { pageTitle: "Acme for iPhone: screenshots", description: "Acme's iPhone app, screen by screen." },
+    },
+  });
+const page = Astro.props as GalleryPage;
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>{page.title}</title>
+    {page.description && <meta name="description" content={page.description} />}
+    <link rel="canonical" href={new URL(page.path, Astro.site)} />
+  </head>
+  <body>
+    <Gallery {...page.gallery} />
+  </body>
+</html>
+```
+
+The canonical URL needs `site` in `astro.config.mjs`.
+
 ## When the manifest can't be read
 
 The component tries three times, 20 seconds each, then fails the build with an error that names the URL. It also fails the build when the manifest has nothing to show or a prop is invalid. The site you have keeps serving its last build until VisualCI answers again.

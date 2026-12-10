@@ -100,7 +100,7 @@ const SITES = {
     dir: join(gallery, 'react/examples/next'),
     build: (dir) => run(join(dir, 'node_modules/.bin/next'), ['build'], dir),
     start: (dir, port) => spawn(join(dir, 'node_modules/.bin/next'), ['start', '-p', String(port)], { cwd: dir, stdio: 'ignore' }),
-    pages: { gallery: '/screenshots', tour: '/tour', app: '/app', screenshot: '/overview' },
+    pages: { gallery: '/screenshots', tour: '/tour', app: '/app', screenshot: '/overview', tabs: '/shots' },
     toggle: '#theme-toggle',
   },
   docusaurus: {

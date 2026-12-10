@@ -35,7 +35,28 @@ export default {
       },
     ],
   ],
-  plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] }]],
+  plugins: [
+    [
+      "visualci-gallery-docusaurus",
+      {
+        manifests: ["https://app.visualci.com/g/acme/web/gallery.json"],
+        // A page per group: /shots/web, /shots/iphone, …, and /shots itself showing the first.
+        pages: [
+          {
+            path: "/shots",
+            manifest: "https://app.visualci.com/g/acme/web/gallery.json",
+            groups: {
+              Web: { pageTitle: "Acme on the web: screenshots", description: "Every screen of Acme's web app." },
+              iPhone: {
+                pageTitle: "Acme for iPhone: screenshots",
+                description: "Acme's iPhone app, screen by screen.",
+              },
+            },
+          },
+        ],
+      },
+    ],
+  ],
   themeConfig: {
     colorMode: { respectPrefersColorScheme: true },
     navbar: {
@@ -137,6 +158,10 @@ The gallery follows the site's own light and dark toggle.
 
 <Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" title={null} themeSwitch={false} />
 ```
+
+## A page per tab
+
+The plugin's `pages` option gives a gallery a page per group: `{path: "/shots", manifest, ...options}` adds `/shots/web`, `/shots/iphone` and the rest, and `/shots` itself showing the first group, with the gallery's options beside `path` and `manifest` ([the config above](#the-plugin)). Each page has its own title, meta description and canonical URL, and the tabs are links between them that switch in place, without loading the page ([A page per tab](/docs/gallery/options/#a-page-per-tab)). The pages use the site's layout, with the gallery under the group's title.
 
 ## When the manifest can't be read
 

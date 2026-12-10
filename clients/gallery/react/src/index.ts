@@ -4,3 +4,4 @@
 export { Gallery, type GalleryProps } from "./gallery.js";
 export { GalleryMarkup, type GalleryMarkupProps } from "./gallery-markup.js";
 export { Screenshot, type ScreenshotProps } from "./screenshot.js";
+export { galleryParams, galleryMetadata, type GalleryPagesOptions } from "./pages.js";

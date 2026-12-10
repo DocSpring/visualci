@@ -237,7 +237,7 @@ page, and moves the URL to the tab's page along with the page's title, its meta 
 Back and forward go through the tabs, and a reload or a shared link lands on the same tab. `/screenshots` itself shows
 the first group, with the first group's page as its canonical URL.
 
-[Astro](/docs/gallery/astro/#a-page-per-tab), [Docusaurus](/docs/gallery/docusaurus/#a-page-per-tab),
+[Astro](/docs/gallery/astro/#a-page-per-tab), [Next.js](/docs/gallery/react/#a-page-per-tab), [Docusaurus](/docs/gallery/docusaurus/#a-page-per-tab),
 [VitePress](/docs/gallery/vitepress/#a-page-per-tab) and [Hugo](/docs/gallery/hugo/#a-page-per-tab) build the pages for
 you. On a server (Rails, Django, Flask, a Rust app), route `/screenshots` and `/screenshots/{group}` to one view that
 passes the group's name as `group` and writes the head. A one-page site can serve the same page at every tab's path
