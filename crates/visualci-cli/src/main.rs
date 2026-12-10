@@ -10,6 +10,7 @@ mod compare;
 mod config_file;
 mod credentials;
 mod fetch;
+mod gallery_check;
 mod http;
 mod login;
 mod manifest;
@@ -113,7 +114,7 @@ fn run() -> Result<()> {
                 });
             }
         }
-        Command::Config(ConfigCommand::Check { file }) => {
+        Command::Config(ConfigCommand::Check { file, names }) => {
             let path = match file.or_else(|| std::env::var_os("VISUALCI_CONFIG").map(PathBuf::from)) {
                 Some(f) => f,
                 None => config_file::find(&std::env::current_dir()?)
@@ -123,7 +124,11 @@ fn run() -> Result<()> {
                 Ok(config) => {
                     eprintln!("{} is valid", path.display());
                     println!("{}", serde_json::to_string_pretty(&config)?);
+                    let titled = names.map_or(Ok(true), |n| gallery_check::check(&config, &n))?;
                     warn_unmatched_rules(&config_file::Found { path, config });
+                    if !titled {
+                        std::process::exit(1);
+                    }
                 }
                 Err(e) => {
                     eprintln!("visualci: {e:#}");

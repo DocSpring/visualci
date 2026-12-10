@@ -35,11 +35,11 @@ run = "typos -w"
 # VISUALCI_APP_TEST_DATABASE_URL, AGENTS.md), the clients, the site, the images and the visual builds.
 [tasks.ci]
 description = "CI's jobs that need no services: security, migrations, orb, cli-version, the frontend, lint and test"
-depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:frontend", "ci:lint", "ci:test"]
+depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:frontend", "ci:lint", "ci:test", "ci:gallery-titles"]
 
 [tasks."ci:quick"]
-description = "CI's service-free jobs but test: security, migrations, orb, cli-version, the frontend, and lint (clippy, every target)"
-depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:frontend", "ci:lint"]
+description = "CI's service-free jobs but test: security, migrations, orb, cli-version, the frontend, lint (clippy, every target) and the gallery's titles"
+depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:frontend", "ci:lint", "ci:gallery-titles"]
 
 [tasks."ci:frontend"]
 description = "The frontend's types (pnpm build's tsc -b) and its tests, and the screenshot scripts' tests: a type error fails CI's build, and with it every visual job"
@@ -61,6 +61,10 @@ run = "python3 scripts/ci/check_orb.py"
 [tasks."ci:cli-version"]
 description = "CI's cli-version job: a CLI change bumps the version, and the action's and orb's defaults follow it"
 run = "scripts/ci/cli_version.sh"
+
+[tasks."ci:gallery-titles"]
+description = "Every screenshot state the public gallery publishes has a title in visualci.yml's gallery.entries (the hosted build fails without one under gallery.strict), on the build machine where the CLI is built"
+run = "scripts/ci/build_machine.sh run scripts/ci/gallery_titles.sh"
 
 [tasks."ci:lint"]
 description = "CI's lint job: clippy and cargo-shear, on the build machine with a build slot"

@@ -106,6 +106,8 @@ gallery:
 
 A screenshot's exact name wins, then the longest glob that matches it. Without a title, the gallery makes one from the name (`newSession` becomes "New session", `APIKeys` "API keys"), and each build's warnings list the screenshots that have none. `strict: true` fails the build instead, so a new screen can't be published without a title. A title is at most 200 characters, a description 1,000.
 
+To find out before CI runs, give `visualci config check --names` the names the gallery's environment will send (one a line, `-` for stdin). It fails the same way, and names the globs to add.
+
 ## What's served
 
 Always the approved version on the default branch: what the next build there would compare with. A pull request's change, a pending change or a rejected one never reaches the public URL. Approving the change is what publishes it.
