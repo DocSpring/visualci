@@ -88,6 +88,13 @@ pub struct Gallery {
     /// with `visualci publish --environment <name>`. Lowercase letters, digits and dashes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<String>,
+    /// A title and a description for the screenshots it publishes, by a snapshot's name or a glob over names (an exact
+    /// name wins, then the longest glob): `web/billing-*: { title: Billing, description: Plans and credits. }`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub entries: crate::gallery_entries::Entries,
+    /// Fail a build that sends a screenshot the gallery publishes with no title in `entries`, instead of warning.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict: bool,
 }
 
 /// One group of the gallery: the screenshots whose names match its globs.
@@ -156,7 +163,7 @@ impl Gallery {
                 glob(pattern).map_err(|e| format!("gallery.groups[{i}]: {e}"))?;
             }
         }
-        Ok(())
+        crate::gallery_entries::validate(&self.entries)
     }
 }
 

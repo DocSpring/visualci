@@ -99,6 +99,13 @@
       "additionalProperties": false,
       "description": "The public gallery: named groups of screenshots.",
       "properties": {
+        "entries": {
+          "additionalProperties": {
+            "$ref": "#/$defs/GalleryEntry"
+          },
+          "description": "A title and a description for the screenshots it publishes, by a snapshot's name or a glob over names (an exact\nname wins, then the longest glob): `web/billing-*: { title: Billing, description: Plans and credits. }`.",
+          "type": "object"
+        },
         "environment": {
           "description": "The environment whose screenshots it publishes: `ci` (the default), or the one a laptop or other machine pushes\nwith `visualci publish --environment <name>`. Lowercase letters, digits and dashes.",
           "type": [
@@ -112,11 +119,36 @@
             "$ref": "#/$defs/GalleryGroup"
           },
           "type": "array"
+        },
+        "strict": {
+          "description": "Fail a build that sends a screenshot the gallery publishes with no title in `entries`, instead of warning.",
+          "type": "boolean"
         }
       },
       "required": [
         "groups"
       ],
+      "type": "object"
+    },
+    "GalleryEntry": {
+      "additionalProperties": false,
+      "description": "One entry: what the gallery shows for the screenshots its key names.",
+      "properties": {
+        "description": {
+          "description": "A sentence or two under the title.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "The screen's title: its card's heading and its images' alt text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "GalleryGroup": {

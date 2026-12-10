@@ -245,7 +245,7 @@ export type BuildSummary = {
   state: BuildState
   review_state: ReviewState
   conclusion: Conclusion
-  /** Why it failed: `timed_out` (nothing arrived in time), `aborted` (its CI job closed it), `out_of_credits`, `config_invalid`, `bundle_refused`. */
+  /** Why it failed: `timed_out` (nothing arrived in time), `aborted` (its CI job closed it), `out_of_credits`, `config_invalid`, `bundle_refused`, `gallery_untitled`. */
   error_code?: string | null
   stats: Stats
   created_at: string

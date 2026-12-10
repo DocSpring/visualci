@@ -240,15 +240,15 @@ async fn fail_for_config(mut build: Build, invalid: &ConfigInvalid) -> laravel::
 /// The error code on a build whose bundle upload was refused.
 pub const BUNDLE_REFUSED: &str = "bundle_refused";
 
-/// A bundle upload of the build was refused (`domain::bundles`): the build fails with the reason, and nothing it sent
-/// in that bundle was stored.
-async fn fail_for_bundle(mut build: Build, error: String) -> laravel::Result<()> {
+/// The build fails as a whole with an error code and its reason: a bundle upload was refused (`domain::bundles`, and
+/// nothing it sent in that bundle was stored), or `gallery.strict` found untitled screenshots (`gallery_titles`).
+async fn fail_with(mut build: Build, code: &str, error: String) -> laravel::Result<()> {
     let completed_at = Some(laravel::now().timestamp());
     update!(build {
         state: "failed",
         conclusion: Some("failed".to_string()),
         review_state: "none",
-        error_code: Some(BUNDLE_REFUSED.to_string()),
+        error_code: Some(code.to_string()),
         error: Some(error),
         completed_at,
     })
@@ -469,6 +469,10 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     let Some(Confirmed { snapshots, started, fingerprints_ms }) = boxed(|| confirm(cx)).await? else {
         return Ok(false);
     };
+    if let Some(error) = super::gallery_titles::error(&project, &build, &snapshots) {
+        boxed(|| fail_with(build.clone(), super::gallery_titles::GALLERY_UNTITLED, error)).await?;
+        return Ok(true);
+    }
     let Some(mut bases) = boxed(|| find_bases(cx, &snapshots)).await? else {
         return Ok(false);
     };
@@ -519,7 +523,7 @@ async fn prepare(cx: &Steps<'_>) -> laravel::Result<Option<bool>> {
         super::bundles::Readiness::Ready => {}
         super::bundles::Readiness::Waiting => return Ok(Some(false)),
         super::bundles::Readiness::Refused(error) => {
-            fail_for_bundle(build.clone(), error).await?;
+            fail_with(build.clone(), BUNDLE_REFUSED, error).await?;
             return Ok(Some(true));
         }
     }
@@ -887,6 +891,7 @@ async fn warnings_of(
         warnings.push(held.warning());
     }
     let rows = super::snapshots::of_build(id).await?;
+    warnings.extend(super::gallery_titles::warning(project, build, &rows));
     // What the merged pull requests brought that comes out as a change here, by the build it came from.
     for pr_build in &merge.builds {
         let n = rows

@@ -225,11 +225,14 @@ async fn insert_item(
         item.content_type.clone(),
     );
     let (width, height, bytes, since) = (item.width, item.height, item.bytes, item.since.clone());
+    let (title, description) = (item.title.clone(), item.description.clone());
     db::query!(
         "INSERT INTO gallery_version_items (version_id, position, group_name, name, platform, path, sha256, \
-           content_type, width, height, bytes, since, thumb_wanted, thumb_sha256, thumb_width, thumb_height, thumb_bytes) \
+           content_type, width, height, bytes, since, thumb_wanted, thumb_sha256, thumb_width, thumb_height, thumb_bytes, \
+           title, description) \
          VALUES ({version_id}, {position}, {group}, {name}, {platform}, {path}, {sha}, {content_type}, {width}, \
-           {height}, {bytes}, {since}, {thumb_wanted}, {thumb_sha}, {thumb_width}, {thumb_height}, {thumb_bytes})"
+           {height}, {bytes}, {since}, {thumb_wanted}, {thumb_sha}, {thumb_width}, {thumb_height}, {thumb_bytes}, \
+           {title}, {description})"
     )
     .insert()
     .await?;
@@ -357,6 +360,8 @@ pub async fn frozen(version: &Version) -> laravel::Result<Frozen> {
             snapshot: None,
             color: super::blobs::preview(r.try_get::<Option<String>>("preview_color")?.as_deref()),
             thumbhash: super::blobs::preview(r.try_get::<Option<String>>("preview_thumbhash")?.as_deref()),
+            title: r.try_get("title")?,
+            description: r.try_get("description")?,
         });
     }
     Ok(Frozen { published: Published { groups, items }, thumbs, complete })
