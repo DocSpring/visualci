@@ -2046,7 +2046,7 @@
         "readOnlyHint": true,
         "title": "Who am I"
       },
-      "description": "Who this token belongs to and how it reached VisualCI (`via`); the organizations it can reach, each with its project count, up to 20 project names and its setup checklist (`setup`: when `next` is `install_github_app`, send the person to `install_url`); the person's GitHub App installations; and up to 10 builds waiting for a review. Pass `repository` (`owner/name`) to learn its project, or how to add it.",
+      "description": "Who this token belongs to and how it reached VisualCI (`via`); the organizations it can reach, each with its project count, up to 20 project names and its setup checklist (`setup`: when `next` is `install_github_app`, send the person to `install_url`); the person's GitHub App installations; up to 10 builds waiting for a review; and `server_tools`. Pass `repository` (`owner/name`) for its project, or how to add it, and `tools` (your client's VisualCI tool names) to learn which newer tools it lacks.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -2056,6 +2056,17 @@
             "description": "The repository you're working in, as `owner/name` or its URL: the answer says which project it is, or how to\nadd it.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "tools": {
+            "default": null,
+            "description": "The VisualCI tool names your MCP client lists (bare or prefixed, like `mcp__visualci__get_build`): the answer\nnames any the server has that your list lacks.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
               "null"
             ]
           }

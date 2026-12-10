@@ -16,12 +16,16 @@ pub struct WhoamiArgs {
     /// add it.
     #[serde(default)]
     pub repository: Option<String>,
+    /// The VisualCI tool names your MCP client lists (bare or prefixed, like `mcp__visualci__get_build`): the answer
+    /// names any the server has that your list lacks.
+    #[serde(default)]
+    pub tools: Option<Vec<String>>,
 }
 
 #[tool_router(router = whoami_tools, vis = "pub(super)")]
 impl VisualCi {
     #[tool(
-        description = "Who this token belongs to and how it reached VisualCI (`via`); the organizations it can reach, each with its project count, up to 20 project names and its setup checklist (`setup`: when `next` is `install_github_app`, send the person to `install_url`); the person's GitHub App installations; and up to 10 builds waiting for a review. Pass `repository` (`owner/name`) to learn its project, or how to add it.",
+        description = "Who this token belongs to and how it reached VisualCI (`via`); the organizations it can reach, each with its project count, up to 20 project names and its setup checklist (`setup`: when `next` is `install_github_app`, send the person to `install_url`); the person's GitHub App installations; up to 10 builds waiting for a review; and `server_tools`. Pass `repository` (`owner/name`) for its project, or how to add it, and `tools` (your client's VisualCI tool names) to learn which newer tools it lacks.",
         annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(
@@ -30,6 +34,7 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let via = Self::via_json(&rc);
+        let server_tools = super::tool_dates::report(args.tools.as_deref());
         match principal_of(&rc) {
             Some(Principal::User { user, .. }) => {
                 let mut orgs = Vec::new();
@@ -77,7 +82,7 @@ impl VisualCi {
                 let mut out = json!({
                     "kind": "user", "name": user.name, "email": user.email, "identities": identities,
                     "organizations": organizations, "installations": installations.unwrap_or_else(|| json!([])),
-                    "waiting_for_review": waiting, "via": via,
+                    "waiting_for_review": waiting, "via": via, "server_tools": server_tools,
                 });
                 if let Some(repository) = repository {
                     out["repository"] = repository;
@@ -103,7 +108,7 @@ impl VisualCi {
                     .map_err(internal)?;
                 Ok(structured(json!({
                     "kind": "project", "project": format!("{}/{}", org.slug, p.slug), "waiting_for_review": waiting,
-                    "open_comment_threads": threads, "blocked": blocked, "via": via,
+                    "open_comment_threads": threads, "blocked": blocked, "via": via, "server_tools": server_tools,
                 })))
             }
             None => Ok(tool_error("missing token")),

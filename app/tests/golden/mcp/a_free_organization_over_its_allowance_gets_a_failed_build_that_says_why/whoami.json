@@ -3,7 +3,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"blocked\":{\"billing_url\":\"https://app.visualci.test/<org:1>/billing\",\"credits_limit\":25000,\"credits_used\":25000,\"fixes\":[{\"action\":\"upgrade\",\"label\":\"Upgrade to Team\",\"url\":\"https://app.visualci.test/<org:1>/billing\"}],\"message\":\"Org is out of VisualCI credits until 1 January 2027: it has used all 25,000 credits on the Free plan, so builds aren't compared. An admin can upgrade to Team at https://app.visualci.test/<org:1>/billing\",\"pack_credits\":0,\"plan\":\"Free\",\"reason\":\"out_of_credits\",\"renews_at\":\"<time:1>\"},\"kind\":\"project\",\"open_comment_threads\":[],\"project\":\"<org:1>/pdfs\",\"via\":{\"source\":\"project_token\",\"token_name\":\"ci\"},\"waiting_for_review\":[]}",
+        "text": "{\"blocked\":{\"billing_url\":\"https://app.visualci.test/<org:1>/billing\",\"credits_limit\":25000,\"credits_used\":25000,\"fixes\":[{\"action\":\"upgrade\",\"label\":\"Upgrade to Team\",\"url\":\"https://app.visualci.test/<org:1>/billing\"}],\"message\":\"Org is out of VisualCI credits until 1 January 2027: it has used all 25,000 credits on the Free plan, so builds aren't compared. An admin can upgrade to Team at https://app.visualci.test/<org:1>/billing\",\"pack_credits\":0,\"plan\":\"Free\",\"reason\":\"out_of_credits\",\"renews_at\":\"<time:1>\"},\"kind\":\"project\",\"open_comment_threads\":[],\"project\":\"<org:1>/pdfs\",\"server_tools\":{\"count\":35,\"newest\":[{\"added\":\"2026-12-09\",\"name\":\"check_config\"},{\"added\":\"2026-12-08\",\"name\":\"retry_failed\"},{\"added\":\"2026-12-08\",\"name\":\"remove_page_exception\"},{\"added\":\"2026-12-08\",\"name\":\"list_page_exceptions\"},{\"added\":\"2026-12-06\",\"name\":\"update_organization\"}],\"note\":\"If your tool list lacks any of `newest`, your MCP client fetched it before they were added: reconnect the VisualCI MCP server (Claude Code: /mcp, then Reconnect). Pass `tools` to have them named.\"},\"via\":{\"source\":\"project_token\",\"token_name\":\"ci\"},\"waiting_for_review\":[]}",
         "type": "text"
       }
     ],
@@ -29,6 +29,32 @@
       "kind": "project",
       "open_comment_threads": [],
       "project": "<org:1>/pdfs",
+      "server_tools": {
+        "count": 35,
+        "newest": [
+          {
+            "added": "2026-12-09",
+            "name": "check_config"
+          },
+          {
+            "added": "2026-12-08",
+            "name": "retry_failed"
+          },
+          {
+            "added": "2026-12-08",
+            "name": "remove_page_exception"
+          },
+          {
+            "added": "2026-12-08",
+            "name": "list_page_exceptions"
+          },
+          {
+            "added": "2026-12-06",
+            "name": "update_organization"
+          }
+        ],
+        "note": "If your tool list lacks any of `newest`, your MCP client fetched it before they were added: reconnect the VisualCI MCP server (Claude Code: /mcp, then Reconnect). Pass `tools` to have them named."
+      },
       "via": {
         "source": "project_token",
         "token_name": "ci"
