@@ -4,3 +4,4 @@
 crates/visualci-cli
 crates/visualci-core
 crates/snapshot-diff
+crates/visualci-report

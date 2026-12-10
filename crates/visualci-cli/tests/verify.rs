@@ -33,9 +33,14 @@ const FOLDERS: &str =
     "local:\n  snapshots:\n    - new: out/{path}\n      reference: refs/{path}\n      complete: true\n";
 
 fn verify(r: &Repo, args: &[&str], env: &[(&str, &str)]) -> Output {
+    visualci(r, "verify", args, env)
+}
+
+/// Runs `visualci <command>` in the repository, with the fake mutool on PATH.
+fn visualci(r: &Repo, command: &str, args: &[&str], env: &[(&str, &str)]) -> Output {
     let path = format!("{}:/usr/bin:/bin", r.bin.display());
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_visualci"));
-    cmd.arg("verify")
+    cmd.arg(command)
         .args(args)
         .current_dir(&r.root)
         .env("PATH", path)
@@ -362,4 +367,86 @@ fn git_lfs_references_are_compared_as_their_images() {
     let o = verify(&r, &[], &[]);
     assert_eq!(o.status.code(), Some(1), "{}", out(&o));
     assert!(out(&o).contains("changed  shots/home (7 pixels"), "compared with the image, not its pointer: {}", out(&o));
+}
+
+/// `visualci comment`: the pull request comment for verify's results, its images written beside it under names it
+/// chooses, and URLs built from `--images-url`.
+#[test]
+fn the_comment_shows_what_verify_found_with_its_images() {
+    let r = repo(FOLDERS);
+    let root = r.root.as_path();
+    png(&root.join("refs/home.png"), [200, 200, 200], 0);
+    png(&root.join("out/home.png"), [200, 200, 200], 12);
+    png(&root.join("refs/gone.png"), [200, 200, 200], 0);
+    png(&root.join("out/brand new.png"), [200, 200, 200], 0);
+    png(&root.join("refs/same.png"), [200, 200, 200], 0);
+    png(&root.join("out/same.png"), [200, 200, 200], 0);
+    assert_eq!(verify(&r, &[], &[]).status.code(), Some(1));
+
+    let base = "https://github.com/o/r/raw/visualci-images/pr-5";
+    let out = visualci(
+        &r,
+        "comment",
+        &[
+            "--out",
+            "c",
+            "--images-url",
+            base,
+            "--project",
+            "o/r",
+            "--number",
+            "7",
+            "--run-url",
+            "https://github.com/o/r/actions/runs/9",
+        ],
+        &[],
+    );
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let body = std::fs::read_to_string(root.join("c/comment.md")).unwrap();
+    assert!(body.starts_with("<!-- visualci:pr-comment -->"), "{body}");
+    assert!(body.contains("**o/r** · [build #7](https://github.com/o/r/actions/runs/9) · 1 changed, 1 added, 1 removed, 1 unchanged · waiting for review"), "{body}");
+    assert!(body.contains("Removed: `refs/gone`"), "{body}");
+    assert!(body.trim_end().ends_with("<code>visualci mcp --local</code>.</sub>"), "how to approve, locally: {body}");
+    // refs/home (the third in the manifest) changed: its page boxed, a close-up, and links to the full images, each under the URL given
+    assert!(body.contains(&format!("<img src=\"{base}/0003/1-boxed.png\"")), "{body}");
+    assert!(body.contains(&format!("[before]({base}/0003/1-before.png) · [after]({base}/0003/1-after.png)")), "{body}");
+    for f in
+        ["0003/1-boxed.png", "0003/1-before.png", "0003/1-after.png", "0003/1-closeup-before.png", "0001/1-after.png"]
+    {
+        assert!(image::open(root.join("c/images").join(f)).is_ok(), "{f}");
+    }
+    // An added snapshot shows its image, its name escaped and its URL encoded
+    assert!(body.contains("`refs/brand new` (added)"), "{body}");
+    assert!(body.contains(&format!("[image]({base}/0001/1-after.png)")), "{body}");
+
+    // Every image is one the CLI encoded: a results copy with bytes after its image (a fork wrote the results) is
+    // pushed without them, and one that isn't an image at all isn't pushed
+    let home = &manifest(&r)["snapshots"][2]["pages"][0];
+    let (new_copy, reference_copy) = (home["new_file"].as_str().unwrap(), home["reference_file"].as_str().unwrap());
+    let results = root.join(".visualci");
+    let mut tampered = std::fs::read(results.join(new_copy)).unwrap();
+    tampered.extend_from_slice(b"<html>not an image</html>");
+    std::fs::write(results.join(new_copy), &tampered).unwrap();
+    std::fs::write(results.join(reference_copy), b"<html>not an image either</html>").unwrap();
+    // and the outcome comes from the snapshots' states, never the manifest's own `passed`
+    let mut m = manifest(&r);
+    m["passed"] = serde_json::json!(true);
+    std::fs::write(results.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+    let again = visualci(&r, "comment", &["--out", "t", "--images-url", base], &[]);
+    assert!(again.status.success(), "{}", String::from_utf8_lossy(&again.stderr));
+    let after = std::fs::read(root.join("t/images/0003/1-after.png")).unwrap();
+    assert!(image::load_from_memory(&after).is_ok() && !after.windows(6).any(|w| w == b"<html>"));
+    assert!(!root.join("t/images/0003/1-before.png").exists(), "a copy that won't decode isn't pushed");
+    let body = std::fs::read_to_string(root.join("t/comment.md")).unwrap();
+    assert!(!body.contains("1-before.png"), "{body}");
+    assert!(body.contains("waiting for review"), "{body}");
+
+    // A second comment into the same folder is refused, not mixed with the first
+    let again = visualci(&r, "comment", &["--out", "c"], &[]);
+    assert_eq!(again.status.code(), Some(2), "{}", String::from_utf8_lossy(&again.stderr));
+    // Without --images-url, no images
+    let plain = visualci(&r, "comment", &["--out", "plain"], &[]);
+    assert!(plain.status.success());
+    let body = std::fs::read_to_string(root.join("plain/comment.md")).unwrap();
+    assert!(!body.contains("<img") && body.contains("`refs/home` (changed)"), "{body}");
 }

@@ -140,12 +140,8 @@ async fn make_images(
     let rendered = tokio::task::spawn_blocking(move || {
         // It decodes the overlay whole: one whole-image decode at a time in the process (VISUALCI-PROD-SERVER-6).
         let _whole = visualci_core::image_hash::lock_whole_decodes();
-        // A change to the whole image shows its before and after side by side, with no boxes or close-up (sc-11293)
-        if let Some(pair) = visualci_report::whole::render(base.as_deref(), head.as_deref(), &regions) {
-            return Some((pair, None, Shown { moved: false, rows: None, whole: true }));
-        }
-        let images = visualci_report::images::render(&shown, base.as_deref(), head.as_deref(), &regions)?;
-        Some((images.boxed, images.closeup, Shown { moved: images.moved, rows: images.rows, whole: false }))
+        let i = visualci_report::page(&shown, base.as_deref(), head.as_deref(), &regions)?;
+        Some((i.boxed, i.closeup, Shown { moved: i.moved, rows: i.rows, whole: i.whole }))
     })
     .await
     .map_err(|e| laravel::Error::msg(format!("rendering a comment's images stopped: {e}")))?;

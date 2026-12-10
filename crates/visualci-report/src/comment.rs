@@ -129,9 +129,19 @@ fn counts(stats: &Stats) -> String {
 /// [`MAX_BODY`]: removed names give way first, then changed rows, each counted in the row that says how many more.
 #[must_use]
 pub fn render(suites: &[Suite], request: &str) -> String {
+    render_with(suites, request, FOOTER)
+}
+
+/// The hosted service's last line.
+pub const FOOTER: &str = "Updated as builds change. Agents can review with VisualCI's MCP tools.";
+
+/// [`render`], ending with `footer`, a fixed line of the caller's (never escaped): Local VisualCI's says how to approve
+/// on your machine.
+#[must_use]
+pub fn render_with(suites: &[Suite], request: &str, footer: &str) -> String {
     let mut suites = suites.to_vec();
     loop {
-        let body = render_all(&suites, request);
+        let body = render_all(&suites, request, footer);
         if body.len() <= MAX_BODY {
             return body;
         }
@@ -151,7 +161,7 @@ pub fn render(suites: &[Suite], request: &str) -> String {
     }
 }
 
-fn render_all(suites: &[Suite], request: &str) -> String {
+fn render_all(suites: &[Suite], request: &str, footer: &str) -> String {
     let mut out = vec![MARKER.to_string(), "### VisualCI".to_string(), String::new()];
     for s in suites {
         let suite = if s.name == "default" { String::new() } else { format!(" · {}", text(&s.name)) };
@@ -199,7 +209,7 @@ fn render_all(suites: &[Suite], request: &str) -> String {
             out.push(String::new());
         }
     }
-    out.push("<sub>Updated as builds change. Agents can review with VisualCI's MCP tools.</sub>".to_string());
+    out.push(format!("<sub>{footer}</sub>"));
     out.join("\n")
 }
 
