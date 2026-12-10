@@ -104,3 +104,18 @@ async fn the_renderers_port_is_off_by_default_and_never_takes_the_main_port() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(tokio::net::TcpListener::bind(("127.0.0.1", port)).await.is_ok(), "the main port is still free");
 }
+
+/// A main port that isn't listening (the server starting, or stopping as a deploy replaces its pod): the renderer is
+/// told to try again (503, `Retry-After`), which it does, and nothing reports an error.
+#[tokio::test]
+async fn a_main_port_that_isnt_listening_asks_the_renderer_to_try_again() {
+    // A port that was free a moment ago, now with nothing on it
+    let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { serve(listener, upstream).await.unwrap() });
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let answer = client.post(format!("http://{address}/internal/renderer/claim")).body("{}").send().await.unwrap();
+    assert_eq!(answer.status(), 503);
+    assert_eq!(answer.headers().get("retry-after").and_then(|v| v.to_str().ok()), Some("1"));
+}

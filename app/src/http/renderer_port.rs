@@ -107,6 +107,13 @@ async fn pass(client: &reqwest::Client, upstream: u16, request: Request) -> Resp
     let sent = client.request(parts.method, url).headers(headers).body(body).send().await;
     let answer = match sent {
         Ok(answer) => answer,
+        // Nothing listening on the main port: the server is starting, or stopping as a deploy replaces its pod
+        // (VISUALCI-PROD-SERVER-Q, 10 Dec 2026). A renderer tries again after a 503; the pod's health check on the main
+        // port catches one that stays down, so this is no error.
+        Err(e) if e.is_connect() => {
+            tracing::warn!(error = %e, "the main port isn't listening: the renderer is asked to try again");
+            return unavailable();
+        }
         Err(e) => {
             tracing::error!(error = %e, "the renderers' port couldn't reach the main port");
             return StatusCode::BAD_GATEWAY.into_response();
@@ -120,6 +127,11 @@ async fn pass(client: &reqwest::Client, upstream: u16, request: Request) -> Resp
     *response.status_mut() = status;
     *response.headers_mut() = headers;
     response
+}
+
+/// 503 with `Retry-After: 1`: the main port will be back in a moment, or another pod answers.
+fn unavailable() -> Response {
+    (StatusCode::SERVICE_UNAVAILABLE, [(axum::http::header::RETRY_AFTER, "1")]).into_response()
 }
 
 /// `headers` without the [`DROPPED`] ones.
