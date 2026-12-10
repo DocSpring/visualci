@@ -26,7 +26,7 @@ async fn project_token() -> laravel::Result<String> {
 }
 
 /// Call an MCP tool: (is_error, structured content or the first text block).
-async fn call(app: &Application, token: &str, tool: &str, args: Value) -> (bool, Value) {
+pub(crate) async fn call(app: &Application, token: &str, tool: &str, args: Value) -> (bool, Value) {
     let response = app
         .post("/mcp")
         .header("authorization", format!("Bearer {token}"))
