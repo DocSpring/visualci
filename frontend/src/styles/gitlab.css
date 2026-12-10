@@ -166,9 +166,7 @@
   margin-top: var(--space-1);
 }
 
-/* Held for "not yet" and errors, so the buttons above never move */
 .gitlab-waiting-status {
-  min-height: 1.5em;
   font-size: var(--text-sm);
 }
 

@@ -58,16 +58,17 @@ export function GitlabWaiting({ org, project, url }: { org: string; project: str
         <Button loading={check.isPending} onClick={run}>
           Check again
         </Button>
+        {/* After the buttons in their row, so a message never moves them */}
+        <span className="gitlab-waiting-status" aria-live="polite">
+          {check.error ? (
+            <span className="field-error" role="alert">
+              {errorMessage(check.error)}
+            </span>
+          ) : check.data?.state === 'waiting' ? (
+            <span className="muted">@visualci isn’t on the project yet.</span>
+          ) : null}
+        </span>
       </div>
-      <p className="gitlab-waiting-status" aria-live="polite">
-        {check.error ? (
-          <span className="field-error" role="alert">
-            {errorMessage(check.error)}
-          </span>
-        ) : check.data?.state === 'waiting' ? (
-          <span className="muted">@visualci isn’t on the project yet.</span>
-        ) : null}
-      </p>
     </div>
   )
 }
