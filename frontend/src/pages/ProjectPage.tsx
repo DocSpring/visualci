@@ -376,7 +376,7 @@ function GitlabWebhook({
           )}
         </dd>
         <dt>Trigger</dt>
-        <dd>Merge request events</dd>
+        <dd>Merge request events and push events</dd>
       </dl>
       {canEdit && (
         <p className="hint">

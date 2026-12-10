@@ -1,0 +1,1 @@
+GitLab projects get a webhook of their own: merged merge requests carry their approvals to the target branch, closed ones and deleted branches stop their builds waiting, and an admin can have VisualCI's GitLab bot add the hook when it's a Maintainer.

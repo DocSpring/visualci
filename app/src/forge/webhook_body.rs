@@ -1,5 +1,6 @@
-//! Reading a GitHub webhook delivery's body for [`super::webhooks::github`]: within a share of the process's budget
-//! and a deadline, so slow or oversized bodies can't hold the web process.
+//! Reading a webhook delivery's body, for GitHub's [`super::webhooks::github`] and GitLab's
+//! [`super::gitlab_webhook::receive`]: within a share of the process's budget and a deadline, so slow or oversized
+//! bodies can't hold the web process.
 
 /// GitHub sends deliveries of up to 25 MB.
 pub const MAX_BODY: usize = 25 * 1024 * 1024;
@@ -61,7 +62,7 @@ fn shares() -> &'static std::sync::Mutex<std::collections::HashMap<std::net::IpA
 }
 
 /// One request's part of its sender's share, given back when dropped.
-struct Share {
+pub(super) struct Share {
     sender: std::net::IpAddr,
     mb: u32,
 }
@@ -117,13 +118,25 @@ pub(super) async fn read_body(
     declared: Option<usize>,
     outside: Option<std::net::IpAddr>,
 ) -> Result<(Vec<u8>, Held), BodyError> {
+    let share = outside.map(|ip| Share { sender: sender(ip), mb: 0 });
+    read_body_in(body, declared, body_budget(outside.is_some()), share, MAX_BODY).await
+}
+
+/// [`read_body`] against a budget of the caller's, within `share` when there is one, and at most `max` bytes, checked
+/// as the body arrives: GitLab's deliveries have their own budget (`gitlab_webhook::BODY_BUDGET_MB`), limit and
+/// per-project places, and no sender's share.
+pub(super) async fn read_body_in(
+    body: axum::body::Body,
+    declared: Option<usize>,
+    budget: &'static tokio::sync::Semaphore,
+    mut share: Option<Share>,
+    max: usize,
+) -> Result<(Vec<u8>, Held), BodyError> {
     use laravel::stream::StreamExt;
     use std::time::Duration;
     use tokio::time::Instant;
     const MB_BYTES: usize = 1024 * 1024;
-    let budget = body_budget(outside.is_some());
-    let mut share = outside.map(|ip| Share { sender: sender(ip), mb: 0 });
-    let size = declared.unwrap_or(MAX_BODY);
+    let size = declared.unwrap_or(max);
     let seconds = (BODY_GRACE_SECONDS + (size / MIN_BODY_RATE) as u64).min(MAX_BODY_SECONDS);
     let deadline = Instant::now() + Duration::from_secs(seconds);
     let mut buf: Vec<u8> = Vec::with_capacity(size.min(MB_BYTES));
@@ -137,7 +150,7 @@ pub(super) async fn read_body(
             Ok(Some(Err(_))) => return Err(BodyError::TooLarge),
             Ok(Some(Ok(chunk))) => chunk,
         };
-        if buf.len() + chunk.len() > MAX_BODY {
+        if buf.len() + chunk.len() > max {
             return Err(BodyError::TooLarge);
         }
         buf.extend_from_slice(&chunk);

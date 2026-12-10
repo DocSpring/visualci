@@ -218,3 +218,66 @@ pub fn install_hint(base: &str, bot: &str, path: &str) -> String {
     let base = base.trim_end_matches('/');
     format!("invite @{bot} to {path} as a Developer ({base}/{path}/-/project_members), then link it")
 }
+
+/// Add the project's webhook for VisualCI (`url`, `secret`), or set the secret on the hook with that URL it already
+/// has. Returns the hook's ID (when GitLab names it), or the HTTP status GitLab refused it with (400, 403, 422: a
+/// setting or a rule of the project's). Its token failing (401), a rate limit (429) and the rest are errors.
+///
+/// # Errors
+/// When GitLab can't be reached or fails.
+pub async fn ensure_hook(
+    base: &str,
+    token: &str,
+    path: &str,
+    url: &str,
+    secret: &str,
+) -> laravel::Result<Result<Option<i64>, u16>> {
+    let base = base.trim_end_matches('/');
+    let hooks = format!("/projects/{}/hooks", project_id(path));
+    let existing = get(base, token, &format!("{hooks}?per_page=100"))
+        .await?
+        .and_then(|list| list.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .find(|h| h["url"].as_str() == Some(url))
+        .and_then(|h| h["id"].as_i64());
+    let body = serde_json::json!({
+        "url": url, "token": secret, "merge_requests_events": true, "push_events": true,
+        "enable_ssl_verification": true,
+    });
+    let response = match existing {
+        Some(hook) => client::put(format!("{base}/api/v4{hooks}/{hook}")).token(token).json(&body).await?,
+        None => client::post(format!("{base}/api/v4{hooks}")).token(token).json(&body).await?,
+    };
+    let status = response.status().as_u16();
+    if matches!(status, 400 | 403 | 422) {
+        return Ok(Err(status));
+    }
+    if !response.successful() {
+        return Err(laravel::Error::msg(format!("GitLab {hooks}: HTTP {status}")));
+    }
+    let made: Value = response.json()?;
+    Ok(Ok(existing.or_else(|| made["id"].as_i64())))
+}
+
+/// Ask GitLab to send the hook a test push delivery, so `gitlab_webhook::receive` records that it works. A project
+/// without commits can't send one; that's only logged.
+pub async fn test_hook(base: &str, token: &str, path: &str, hook: i64) {
+    let base = base.trim_end_matches('/');
+    let test = format!("{base}/api/v4/projects/{}/hooks/{hook}/test/push_events", project_id(path));
+    match client::post(test).token(token).await {
+        Ok(r) if r.successful() => {}
+        Ok(r) => tracing::info!(path, status = r.status().as_u16(), "GitLab sent no test delivery"),
+        Err(e) => tracing::info!(path, error = %e, "GitLab sent no test delivery"),
+    }
+}
+
+/// The commit a merged merge request (`iid`, in the project `reference`: its ID or path) merged as: GitLab's
+/// `merged_commit_sha`, which a fast-forward merge sets and its webhook doesn't carry.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the bot's token.
+pub async fn merged_commit(base: &str, token: &str, reference: &str, iid: i64) -> laravel::Result<Option<String>> {
+    let mr = get(base, token, &format!("/projects/{}/merge_requests/{iid}", project_id(reference))).await?;
+    Ok(mr.and_then(|m| m["merged_commit_sha"].as_str().filter(|s| !s.is_empty()).map(str::to_string)))
+}

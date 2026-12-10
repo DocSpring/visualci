@@ -55,7 +55,7 @@ pub async fn link_repository(
     if url.trim().is_empty() {
         db::query!(
             "UPDATE projects SET forge = NULL, repository_url = NULL, repository_id = NULL, forge_installation = NULL, \
-               forge_token_enc = NULL, forge_webhook_at = NULL, updated_at = now() WHERE id = {id}"
+               forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, updated_at = now() WHERE id = {id}"
         )
         .update()
         .await?;
@@ -144,7 +144,7 @@ pub async fn link_repository(
         (repository.forge.as_str(), repository.url.clone(), reached.repository_id, reached.installation, by.id);
     let linked = db::query!(
         "UPDATE projects SET forge = {forge}, repository_url = {repo_url}, repository_id = {repo_id}, \
-           forge_installation = {installation}, forge_token_enc = NULL, forge_webhook_at = NULL, \
+           forge_installation = {installation}, forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, \
            linked_by = {user_id}, updated_at = now() WHERE id = {id}"
     )
     .update()
@@ -290,7 +290,7 @@ async fn move_links_here(
         );
         db::query!(
             "UPDATE projects SET forge = NULL, repository_url = NULL, repository_id = NULL, forge_installation = NULL, \
-               forge_token_enc = NULL, forge_webhook_at = NULL, linked_by = NULL, notice = {notice}, \
+               forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, linked_by = NULL, notice = {notice}, \
                updated_at = now() WHERE id = {id}"
         )
         .update()

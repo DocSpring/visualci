@@ -50,6 +50,7 @@ mod forge_reports;
 mod forge_sync;
 mod gallery;
 mod github_calls;
+mod gitlab_webhook;
 mod groups;
 mod hosts;
 mod installations;

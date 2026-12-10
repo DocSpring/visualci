@@ -143,6 +143,10 @@ pub fn configure() -> ApplicationBuilder {
                 .api(http::api::routes)
                 .routes(|route| {
                     route.post("/webhooks/stripe", billing::webhook::handle);
+                    // A GitLab project's own webhook (its secret is the project's)
+                    route
+                        .post("/webhooks/gitlab/{project}", forge::gitlab_webhook::receive)
+                        .middleware(laravel::http::middleware::LimitBody::megabytes(2));
                     route.get("/status", http::status::status);
                     // MCP clients: a person's OAuth token (the guard joins with the OAuth server, #57) or a personal
                     // or project token.

@@ -20,6 +20,7 @@ pub fn routes(route: &mut Router) {
     route.get("/api/ui/orgs/{org}/projects/{project}", show_project);
     route.patch("/api/ui/orgs/{org}/projects/{project}", update_project);
     route.delete("/api/ui/orgs/{org}/projects/{project}", delete_project);
+    route.post("/api/ui/orgs/{org}/projects/{project}/gitlab-webhook", add_gitlab_webhook);
 }
 
 /// A build in a project's list, as a member or anyone else reading a public project sees it.
@@ -112,10 +113,20 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
                 Vec::new()
             };
             let seen_in_ci = if member { projects::repository_seen_in_ci(project).await? } else { None };
-            // A GitLab project's webhook: GitLab is parked in the rebuild, so only its URL, without the secret.
-            let gitlab_webhook = (project.forge.as_deref() == Some("gitlab")).then(
-                || json!({ "url": format!("{}/webhooks/gitlab/{}", api_url(), project.pid), "secret": Value::Null }),
-            );
+            // A GitLab project's webhook: its URL, and its secret for admins (made the first time one looks)
+            let gitlab_webhook = if project.forge.as_deref() == Some("gitlab") {
+                let secret =
+                    if role == Role::Admin { Some(crate::forge::gitlab_webhook::secret(project).await?) } else { None };
+                Some(json!({ "url": crate::forge::gitlab_webhook::url(project), "secret": secret }))
+            } else {
+                None
+            };
+            // Read again when a secret was just made or replaced (replacing one clears `forge_webhook_at`)
+            let reread = match &gitlab_webhook {
+                Some(_) if role == Role::Admin => Some(Project::find_or_fail(project.id).await?),
+                _ => None,
+            };
+            let project = reread.as_ref().unwrap_or(project);
             Ok(json!({
                 "project": Settings::shown_to(project, member).await?, "builds": builds, "tokens": tokens, "role": role,
                 "member": member, "public": project.public,
@@ -130,10 +141,18 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
 }
 
 /// The API host's URL (`VISUALCI_API_URL`), else the app's.
-fn api_url() -> String {
+pub(crate) fn api_url() -> String {
     let settings = laravel::config();
     let hosts = settings.section::<crate::config::HostUrls>();
     hosts.api.as_deref().map_or_else(app_url, |u| u.trim_end_matches('/').to_string())
+}
+
+/// The signed-in user and the project, when they're its organization's admin (`what` they may do, for the 403).
+async fn as_admin(auth: &Auth<User>, org: &str, project: &str, what: &str) -> Result<(User, Project)> {
+    let user = required(auth).await?;
+    let (_, project, role) = member_project(&user, org, project).await?;
+    need(role, Role::Admin, what)?;
+    Ok((user, project))
 }
 
 /// `PATCH /api/ui/orgs/{org}/projects/{project}` (admins): change its settings, linking (or unlinking) its repository
@@ -145,9 +164,7 @@ pub async fn update_project(
 ) -> Response {
     respond(
         async {
-            let user = required(&auth).await?;
-            let (_, project, role) = member_project(&user, &org, &project).await?;
-            need(role, Role::Admin, "change a project's settings")?;
+            let (user, project) = as_admin(&auth, &org, &project, "change a project's settings").await?;
             let mut p = p;
             let mut project = project;
             if let Some(url) = p.repository_url.take()
@@ -192,14 +209,26 @@ pub async fn delete_project(
 ) -> Response {
     respond(
         async {
-            let user = required(&auth).await?;
-            let (_, project, role) = member_project(&user, &org, &project).await?;
-            need(role, Role::Admin, "delete a project")?;
+            let (user, project) = as_admin(&auth, &org, &project, "delete a project").await?;
             if p.confirm.trim() != project.name.trim() {
                 return Err(UiError::bad_request("type the project's name to delete it"));
             }
             crate::domain::project_deletion::delete(&project, &user).await?;
             Ok(json!({ "deleted": project.slug }))
+        }
+        .await,
+    )
+}
+
+/// `POST /api/ui/orgs/{org}/projects/{project}/gitlab-webhook` (admins): VisualCI's GitLab bot adds the project's
+/// webhook, or updates its secret, when it's a Maintainer there; a 400 says what to do otherwise.
+pub async fn add_gitlab_webhook(auth: Auth<User>, Params((org, project)): Params<(String, String)>) -> Response {
+    respond(
+        async {
+            let (_, project) = as_admin(&auth, &org, &project, "set up a project's webhook").await?;
+            crate::forge::gitlab_webhook::add_hook(&project).await?.map_err(UiError::bad_request)?;
+            let project = Project::find_or_fail(project.id).await?;
+            Ok(serde_json::to_value(Settings::of(&project).await?).unwrap_or_default())
         }
         .await,
     )
