@@ -63,7 +63,7 @@ pub async fn of_build(build: &Build, project: &Project) -> laravel::Result<Optio
         Some(id) => Build::find(id).await?,
         None => None,
     } {
-        let anchor = super::baselines::observed(&anchor).await?;
+        let anchor = Box::pin(super::baselines::observed(&anchor)).await?;
         let history = super::baselines::ancestry(build);
         let at = |sha: &str| history.iter().position(|c| c == sha).unwrap_or(usize::MAX);
         let (pending_at, anchor_at) = (at(&base.commit_sha), at(&anchor.commit_sha));

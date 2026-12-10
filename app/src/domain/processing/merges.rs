@@ -103,7 +103,7 @@ async fn base_still_processing(
     // Only commits nearer than the anchor's (the build it copied from, if it sent nothing): an older one's build
     // couldn't change what it's compared with
     let observed = match anchor {
-        Some(a) => Some(baselines::observed(a).await?),
+        Some(a) => Some(Box::pin(baselines::observed(a)).await?),
         None => None,
     };
     let nearer = observed.and_then(|a| commits.iter().position(|c| *c == a.commit_sha)).unwrap_or(commits.len());
