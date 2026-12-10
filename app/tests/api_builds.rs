@@ -74,6 +74,39 @@ async fn a_snapshot_sent_twice_with_other_content_is_a_conflict(app: Application
     Ok(())
 }
 
+/// A registration's rows go in by name and platform, whatever order the request lists them in, so two overlapping
+/// registrations for one build take their rows' locks in the same order and can't deadlock (sc-11754).
+#[laravel::test]
+async fn a_registration_writes_its_rows_by_name_whatever_the_request_order(app: Application) -> laravel::Result<()> {
+    let (token, project_id) = project_token("pdfs").await?;
+    let auth = format!("Bearer {token}");
+    let build = app.post("/api/v1/builds").header("authorization", &auth).json(build_params(None)).await.json().clone();
+    let id = build["id"].as_str().unwrap().to_string();
+    let snapshot = |name: &str, platform: &str, sha: char| {
+        json!({ "name": name, "platform": platform, "kind": "image", "fingerprint": "b".repeat(64),
+            "sha256": sha.to_string().repeat(64), "size": 10, "content_type": "image/png" })
+    };
+    let body = json!({ "snapshots": [
+        snapshot("zeta", "chrome", 'a'), snapshot("alpha", "firefox", 'b'), snapshot("mid", "chrome", 'c'),
+        snapshot("alpha", "chrome", 'd'),
+    ]});
+    app.post(format!("/api/v1/builds/{id}/snapshots")).header("authorization", &auth).json(body).await.assert_ok();
+    let rows = db::query!(
+        "SELECT s.name, s.platform FROM snapshots s JOIN builds b ON b.id = s.build_id \
+         WHERE b.project_id = {project_id} ORDER BY s.id"
+    )
+    .select()
+    .await?;
+    let written: Vec<(String, String)> =
+        rows.iter().map(|r| Ok((r.try_get("name")?, r.try_get("platform")?))).collect::<laravel::Result<_>>()?;
+    let pair = |n: &str, p: &str| (n.to_string(), p.to_string());
+    assert_eq!(
+        written,
+        [pair("alpha", "chrome"), pair("alpha", "firefox"), pair("mid", "chrome"), pair("zeta", "chrome")]
+    );
+    Ok(())
+}
+
 #[laravel::test]
 async fn registers_snapshots_and_asks_for_new_files(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;

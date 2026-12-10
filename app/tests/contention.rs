@@ -176,6 +176,11 @@ async fn a_deadlock_runs_the_work_again_and_never_fails_the_snapshot() {
     let message = compare::failure_message(&laravel::Error::from(broken).context("storing pages"));
     assert!(message.starts_with("VisualCI's server failed to compare this snapshot, not your test: "), "{message}");
     assert!(compare::failure_message(&laravel::Error::msg("no such file")).starts_with("comparison failed: "));
+    // A build that fails as a whole says the same (sc-11754)
+    let broken = sqlx::query("SELECT 1 / 0").execute(&pool(1).await).await.expect_err("division by zero");
+    let message = outage::build_failure_message(&laravel::Error::from(broken).context("settling the build"));
+    assert!(message.starts_with("VisualCI's server failed to process this build, not your test: "), "{message}");
+    assert_eq!(outage::build_failure_message(&laravel::Error::msg("no such file")), "no such file");
 
     // Cancelled once, then it succeeds.
     let calls = AtomicU32::new(0);

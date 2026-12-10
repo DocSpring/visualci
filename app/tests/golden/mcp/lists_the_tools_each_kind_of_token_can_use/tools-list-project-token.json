@@ -1169,7 +1169,7 @@
         "readOnlyHint": false,
         "title": "Retry failed snapshots"
       },
-      "description": "Compare a completed build's failed snapshots again: for a failure that may pass (\"comparison failed: … HTTP 500\", a render that failed during an outage), without a new CI run. The failed snapshots go back to pending and the whole build is processed again (diffs are reused, and credits charge only what's new); poll get_build until it's completed. Only the branch's newest build of its suite, once a minute. A snapshot that failed for a real reason (a file never uploaded, a PDF that can't be drawn) fails again: fix the test instead.",
+      "description": "Compare a completed build's failed snapshots again: for a failure that may pass (a render that timed out or crashed, \"VisualCI's server failed …\"), without a new CI run. The failed snapshots go back to pending and the whole build is processed again (diffs are reused, and credits charge only what's new); poll get_build until it's completed. Only the branch's newest build of its suite, once a minute. A snapshot that failed for a real reason (a file never uploaded, a PDF that can't be drawn) fails again: fix the test instead.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,

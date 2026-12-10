@@ -174,11 +174,15 @@ pub async fn confirm_uploads(store: &BlobStore, hashes: &[String]) -> laravel::R
     let mut updates: Vec<(String, i64)> = confirmed.iter().map(|(sha, size)| (sha.clone(), *size)).collect();
     updates.sort_unstable(); // in hash order, as `register_many`'s upsert
     for chunk in updates.chunks(5_000) {
-        db::query!(
-            "UPDATE blobs b SET uploaded_at = {now}, size = v.size, updated_at = {now} \
-             FROM (VALUES {...chunk(0, 1)}) AS v (sha256, size) WHERE b.sha256 = v.sha256"
-        )
-        .update()
+        // An UPDATE ... FROM VALUES locks rows in its plan's order, which a hash join makes the table's: run again
+        // if two writers met (sc-11754)
+        super::outage::retry_contended(|| {
+            db::query!(
+                "UPDATE blobs b SET uploaded_at = {now}, size = v.size, updated_at = {now} \
+                 FROM (VALUES {...chunk(0, 1)}) AS v (sha256, size) WHERE b.sha256 = v.sha256"
+            )
+            .update()
+        })
         .await?;
     }
     let missing = hashes
@@ -446,14 +450,18 @@ async fn read_files(
     rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     unreadable.sort_unstable();
     for chunk in rows.chunks(5_000) {
-        db::query!(
-            "UPDATE blobs b SET pixel_fingerprint = COALESCE(b.pixel_fingerprint, v.fingerprint), width = v.width, \
-               height = v.height, color = COALESCE(NULLIF(b.color, ''), v.color), \
-               thumbhash = COALESCE(NULLIF(b.thumbhash, ''), v.thumbhash), updated_at = now() \
-             FROM (VALUES {...chunk(0, 1, 2, 3, 4, 5)}) AS v (sha256, fingerprint, width, height, color, thumbhash) \
-             WHERE b.sha256 = v.sha256"
-        )
-        .update()
+        // Run again if two writers met (as `confirm_uploads`)
+        super::outage::retry_contended(|| {
+            db::query!(
+                "UPDATE blobs b SET pixel_fingerprint = COALESCE(b.pixel_fingerprint, v.fingerprint), width = v.width, \
+                   height = v.height, color = COALESCE(NULLIF(b.color, ''), v.color), \
+                   thumbhash = COALESCE(NULLIF(b.thumbhash, ''), v.thumbhash), updated_at = now() \
+                 FROM (VALUES {...chunk(0, 1, 2, 3, 4, 5)}) AS v (sha256, fingerprint, width, height, color, \
+                   thumbhash) \
+                 WHERE b.sha256 = v.sha256"
+            )
+            .update()
+        })
         .await?;
     }
     for chunk in unreadable.chunks(10_000) {

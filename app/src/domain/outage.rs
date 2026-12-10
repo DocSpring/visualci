@@ -60,6 +60,17 @@ pub fn out_of_reach(e: &laravel::Error) -> bool {
     database_unavailable(e) || store_unavailable(e) || contended(e)
 }
 
+/// Why a build failed as a whole, as the build says it: a database error is VisualCI's, as [`super::compare::failure_message`] says
+/// for a snapshot.
+#[must_use]
+pub fn build_failure_message(e: &laravel::Error) -> String {
+    if e.chain().any(|c| c.is::<laravel::db::sqlx::Error>()) {
+        format!("VisualCI's server failed to process this build, not your test: {e}")
+    } else {
+        e.to_string()
+    }
+}
+
 /// How many times [`retry_contended`] runs its work, counting the first.
 pub const CONTENDED_ATTEMPTS: u32 = 5;
 
