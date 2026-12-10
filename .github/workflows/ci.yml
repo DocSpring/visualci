@@ -667,7 +667,6 @@ jobs:
           manifest-key: visualci-dev-bins
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
-      - run: cargo build --locked -p visualci-cli
       - run: cargo build --locked -p visualci-app --bin visualci-app
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
@@ -675,11 +674,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24"
-      # The site and the app's page, built for the .test hosts (scripts/hosts.mjs reads VISUALCI_*_URL)
-      - run: pnpm install --frozen-lockfile && pnpm build && node scripts/site.mjs
+      # The site and the app's page, built for the .test hosts (scripts/hosts.mjs reads VISUALCI_*_URL), and
+      # `visualci review`'s screens (dist-local), which the CLI below embeds
+      - run: pnpm install --frozen-lockfile && pnpm build && node scripts/site.mjs && pnpm build:local
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - run: cargo build --locked -p visualci-cli
+        env:
+          VISUALCI_REQUIRE_UI: "1"
       - uses: ./.github/actions/playwright
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -691,6 +694,9 @@ jobs:
           # free-port.sh asks whether a leftover Caddy's run has finished before it removes it
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: postgres://loco:loco@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_journeys
+      # The same screens as the CLI serves them: `visualci review` in a repository with committed references
+      # (Local VisualCI, sc-12046). The page that failed is in tmp/journeys/local.
+      - run: node scripts/screenshots/journeys-local.mjs --cli target/debug/visualci --out tmp/journeys/local
       # The screenshots go up even when a journey failed. A failed journey goes up as a failed snapshot with its error
       # (journey name and page), which fails the build; the page it stopped on is in the artifact (failed/).
       - if: ${{ !cancelled() }}

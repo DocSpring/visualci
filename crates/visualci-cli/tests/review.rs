@@ -17,17 +17,29 @@ use serde_json::Value;
 /// writes what it ran).
 struct Server {
     child: Child,
+    out: BufReader<std::process::ChildStdout>,
     base: String,
     token: String,
 }
 
-impl Drop for Server {
-    fn drop(&mut self) {
+impl Server {
+    /// Stops it as Ctrl-C does: its exit status and what it printed after the link.
+    fn stop(&mut self) -> (Option<i32>, String) {
         let stopped = Command::new("kill").args(["-INT", &self.child.id().to_string()]).status();
         if !stopped.is_ok_and(|s| s.success()) {
             self.child.kill().ok();
         }
-        self.child.wait().ok();
+        let mut rest = String::new();
+        std::io::Read::read_to_string(&mut self.out, &mut rest).ok();
+        (self.child.wait().ok().and_then(|s| s.code()), rest)
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if self.child.try_wait().ok().flatten().is_none() {
+            self.stop();
+        }
     }
 }
 
@@ -39,11 +51,12 @@ fn serve(root: &Path) -> Server {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    out.read_line(&mut line).unwrap();
     let link = line.trim().rsplit(' ').next().unwrap().to_string();
     let (base, token) = link.split_once("/#t=").unwrap_or_else(|| panic!("no link in {line:?}"));
-    Server { child, base: base.into(), token: token.into() }
+    Server { child, out, base: base.into(), token: token.into() }
 }
 
 /// What the page does with the link: keeps the token and sends it in a header.
@@ -131,7 +144,7 @@ fn refuses_anyone_without_the_link() {
 #[test]
 fn approving_refuses_files_that_changed_since_the_comparison() {
     let (_dir, root) = repo();
-    let server = serve(&root);
+    let mut server = serve(&root);
     let s = sign_in(&server);
     let build = s.json(BUILD_PATH);
     let home = build["snapshots"].as_array().unwrap().iter().find(|r| r["name"] == "refs/home").unwrap()["id"]
@@ -158,12 +171,16 @@ fn approving_refuses_files_that_changed_since_the_comparison() {
     let ignore = format!("{BUILD_PATH}/snapshots/{home}/pages/0/ignore");
     assert_eq!(s.change(reqwest::Method::POST, &ignore, Value::Null).status().as_u16(), 404);
     assert_eq!(s.get(&format!("{BUILD_PATH}/snapshots/nope")).send().unwrap().status().as_u16(), 404);
+    drop(s);
+    let (code, said) = server.stop();
+    assert_eq!(code, Some(1), "a rejected snapshot fails the run: {said}");
+    assert!(said.contains("Rejected 1 to fix:\n  refs/new\n") && !said.contains("Approved"), "{said}");
 }
 
 #[test]
 fn review_variants_and_approval() {
     let (_dir, root) = repo();
-    let server = serve(&root);
+    let mut server = serve(&root);
     let s = sign_in(&server);
 
     let project = s.json("/api/ui/orgs/local/projects/my-app");
@@ -209,6 +226,13 @@ fn review_variants_and_approval() {
     assert!(root.join("refs/new.png").is_file());
     let staged = staged(&root);
     assert!(staged.contains("refs/home.png") && staged.contains("refs/new.png"), "{staged}");
+    let local = &s.json(BUILD_PATH)["build"]["local"];
+    assert_eq!(local["references"], "refs");
+    assert_eq!(local["staged"], serde_json::json!(["refs/home.png", "refs/new.png"]));
+    drop(s);
+    let (code, said) = server.stop();
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("Approved 2 snapshots: the new references are staged."), "{said}");
 }
 
 #[test]

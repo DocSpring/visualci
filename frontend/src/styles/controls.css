@@ -150,14 +150,14 @@
 }
 
 .btn-approve {
-  background: var(--color-added);
-  border-color: var(--color-added);
-  color: var(--color-surface);
+  background: var(--color-button-approve);
+  border-color: var(--color-button-approve);
+  color: var(--color-accent-ink);
 }
 
 .btn-approve:hover {
   filter: brightness(1.08);
-  background: var(--color-added);
+  background: var(--color-button-approve);
 }
 
 .icon-btn {

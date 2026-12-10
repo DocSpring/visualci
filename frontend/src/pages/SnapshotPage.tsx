@@ -26,7 +26,7 @@ import { MovedHint } from '../components/MovedBlocks'
 import { OneSide, RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
 import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
-import { OldSide, PageImages } from '../components/PageImages'
+import { NEW, OLD, OldSide, PageImages } from '../components/PageImages'
 import { SourceRectsContext, sourceRectsOf } from '../components/SourceRects'
 import { SNAPSHOT_MODES, type SnapshotMode, oneSided, showsComparison, showsViewer } from '../lib/snapshotModes'
 import { useModeHighlight } from '../lib/highlightPrefs'
@@ -41,8 +41,8 @@ const modeLabel: Record<Mode, string> = {
   side: 'Side by side',
   diff: 'Diff',
   slider: 'Slider',
-  base: 'Baseline',
-  head: 'This build',
+  base: OLD,
+  head: NEW,
 }
 const modeHint: Record<Mode, string> = {
   side: 'The baseline and this build next to each other, with the changes marked on both.',
@@ -306,7 +306,7 @@ export function SnapshotPage() {
       canComment={q.data.can_review !== false}
       canResolve={q.data.can_review !== false}
     >
-    <OldSide.Provider value={comparedPrevious ? `Build #${previous.build}` : 'Baseline'}>
+    <OldSide.Provider value={comparedPrevious ? `Build #${previous.build}` : OLD}>
     <ZoomContext.Provider value={zoomValue}>
     <SourceRectsContext.Provider value={sourceRectsOf(snapshot, current?.derived?.state === 'moved')}>
     <div className="review">
@@ -324,7 +324,7 @@ export function SnapshotPage() {
               <ReviewPill review={snapshot.review} />
               <SnapshotHints s={snapshot} />
               {snapshot.platform && <span className="mono muted">{snapshot.platform}</span>}
-              {!isText && pages.length > 0 && (
+              {!isText && snapshot.kind !== 'image' && pages.length > 0 && (
                 <span className="muted">
                   {pageCount(pages)}
                 </span>
@@ -404,7 +404,7 @@ export function SnapshotPage() {
           </Tooltip>
           {build && becameBaseline(build, snapshot) && <BaselinePill />}
           {canReview && (
-            <>
+            <span className="review-decide">
               <ReviewNoteButton note={note} />
               <Tooltip content={<>This change is a mistake: the build fails its check until a new build fixes it. <Kbd>r</Kbd></>}>
                 <Button
@@ -428,7 +428,7 @@ export function SnapshotPage() {
                   <CheckIcon size={14} weight="bold" /> <SteadyLabel text={snapshot.review === 'approved' ? 'Approved' : 'Approve'} reserve={['Approved']} />
                 </Button>
               </Tooltip>
-            </>
+            </span>
           )}
         </div>
         {canReview && <ReviewNoteField note={note} />}

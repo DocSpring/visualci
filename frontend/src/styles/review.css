@@ -58,6 +58,13 @@
   margin-left: auto;
 }
 
+/* Reject and Approve (and the review note): always side by side, never split across rows */
+.review-decide {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .pager {
   display: inline-flex;
   align-items: center;

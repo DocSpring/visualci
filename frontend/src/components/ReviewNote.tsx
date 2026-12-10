@@ -2,6 +2,7 @@ import { NotePencilIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Button } from './ui'
 import { Tooltip } from './Tooltip'
+import { LOCAL } from '../lib/local'
 
 /** A review's optional note: why, shown wherever the review appears (sc-8799). */
 export function useReviewNote() {
@@ -25,6 +26,8 @@ export function useReviewNote() {
 /** "Add note": opens the field ([`ReviewNoteField`]) on a row of its own. It stays where it is while the field is open
  * (pressed, and a click goes to the field), so the review buttons beside it never move (sc-11140). */
 export function ReviewNoteButton({ note }: { note: ReturnType<typeof useReviewNote> }) {
+  // A local review has no one else to read a note: git's commit message is where the why goes.
+  if (LOCAL) return null
   return (
     // On a phone, the pencil alone: the label would push the review buttons onto another row.
     <Tooltip content="Say why you approve or reject. The note is saved with your review, for everyone to read on the build.">

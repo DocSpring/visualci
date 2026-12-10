@@ -3,6 +3,7 @@ import { ArrowsInLineVerticalIcon, ArrowsOutLineVerticalIcon } from '@phosphor-i
 import type { PathChange, SnapshotData, TextLine } from '../api/types'
 import { Button, Pill } from './ui'
 import { n, plural } from '../lib/format'
+import { NEW, OLD } from './PageImages'
 
 /** A run of diff lines with no unchanged lines left out inside it, and how many were left out before it. */
 export type Hunk = { lines: TextLine[]; gapBefore: number }
@@ -88,7 +89,7 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
           <span className="seg seg-sm text-snap-views" role="radiogroup" aria-label="View">
             {views.map((v) => (
               <button key={v} type="button" role="radio" aria-checked={view === v} className="seg-btn" onClick={() => setView(v)}>
-                {v === 'diff' ? 'Diff' : v === 'head' ? 'This build' : 'Baseline'}
+                {v === 'diff' ? 'Diff' : v === 'head' ? NEW : OLD}
               </button>
             ))}
           </span>
@@ -121,7 +122,7 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
                 : 'Baseline at that time'
               : noChanges
                 ? undefined
-                : 'This build'
+                : NEW
           }
         />
       ) : (

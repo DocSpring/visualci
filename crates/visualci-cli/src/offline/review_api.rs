@@ -45,6 +45,13 @@ pub struct Run {
     pub created_at: String,
     pub user: String,
     pub config: Option<Value>,
+    /// Where the references are, as the screens name them.
+    pub references: String,
+    /// What the run is compared with, for "against …": the reference folders, or the git revision for an in-place
+    /// mapping.
+    pub against: String,
+    /// Whether the working tree had uncommitted changes when the review started: then the run isn't the commit's.
+    pub dirty: bool,
 }
 
 /// The review each snapshot has had in this session, by name: `approved` or `rejected`.
@@ -145,11 +152,14 @@ fn row(token: &str, e: &Entry, reviews: &Reviews) -> Value {
     })
 }
 
-pub fn build(token: &str, m: &Manifest, run: &Run, reviews: &Reviews) -> Value {
+/// The build, its rows, and `local`: where the references are, whether the tree was dirty, and what approving has
+/// staged (`staged`, from git).
+pub fn build(token: &str, m: &Manifest, run: &Run, reviews: &Reviews, staged: Vec<String>) -> Value {
     let mut build = summary(m, run, reviews);
     let detail = json!({
         "forge": null, "notes": null, "base_build_number": null, "ci_mode": "review", "error": null,
         "config": run.config, "warnings": [], "review_notes": [],
+        "local": { "references": run.references, "against": run.against, "dirty": run.dirty, "staged": staged },
     });
     if let (Some(b), Some(d)) = (build.as_object_mut(), detail.as_object()) {
         b.extend(d.clone());

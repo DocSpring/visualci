@@ -190,6 +190,12 @@
     margin-left: 0;
   }
 
+  /* Highlight and the pager on one row, Reject then Approve together on the next, at the right */
+  .review-decide {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+
   .review-bar-end .check-inline span,
   .review-bar-end .highlight-pick > span {
     display: none;

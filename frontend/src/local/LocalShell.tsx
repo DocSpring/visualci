@@ -1,0 +1,47 @@
+import { useQuery } from '@tanstack/react-query'
+import { Navigate, Outlet } from '@tanstack/react-router'
+import { ApiError } from '../api/client'
+import { Logo } from '../components/Logo'
+import { Spinner } from '../components/ui'
+import { ThemeToggle } from '../components/ThemeToggle'
+import { Toaster } from '../components/Toast'
+import { localInfoQuery } from './info'
+
+/** The local build's frame: the logo, where the references live, and the theme switch. No account, organizations or
+ * billing: `visualci review` serves one build to the person who ran it. */
+export function LocalShell() {
+  const info = useQuery(localInfoQuery)
+  return (
+    <div className="app">
+      <header className="topbar">
+        <Logo />
+        <span className="muted">Local{info.data ? ` · ${info.data.project}` : ''}</span>
+        <div className="topbar-end">
+          <ThemeToggle />
+        </div>
+      </header>
+      <main className="app-main">{info.error ? <SignedOut error={info.error} /> : <Outlet />}</main>
+      <Toaster />
+    </div>
+  )
+}
+
+/** Any address but a build's or a snapshot's: the one build this server has. */
+export function ToBuild() {
+  const info = useQuery(localInfoQuery)
+  if (info.error) return <SignedOut error={info.error} />
+  if (!info.data) return <Spinner />
+  return <Navigate to="/$org/$project/builds/$number" params={{ org: 'local', project: info.data.project, number: 1 }} replace />
+}
+
+function SignedOut({ error }: { error: Error }) {
+  const unauthorized = error instanceof ApiError && error.status === 401
+  return (
+    <div className="page narrow">
+      <h1>{unauthorized ? 'Open the link from your terminal' : 'The review server stopped'}</h1>
+      <p className="muted">
+        Run <code>visualci review</code> in your repository and open the link it prints.
+      </p>
+    </div>
+  )
+}

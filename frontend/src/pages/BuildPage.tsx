@@ -26,6 +26,8 @@ import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
 import { baselineBuild, environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
 import { BranchName } from '../components/BranchName'
 import { changeRequestWords } from '../lib/forges'
+import { LOCAL } from '../lib/local'
+import { LOCAL_APPROVE_HELP, LocalMeta, LocalTitle, StagedNotice } from '../local/LocalBuild'
 
 // Notices only some builds show (a build's warnings, with their links and (?), and its unchanged groups) are kept out
 // of every page's script (js-budget). Their module starts loading with this one, long before a build's data arrives,
@@ -106,8 +108,8 @@ export function BuildPage() {
       <div className="page-head build-head">
         <div className="build-title">
           <h1>
-            Build <span className="mono">#{build.number}</span>
-            {build.name !== 'default' && <span className="mono muted build-name"> {build.name}</span>}
+            {LOCAL ? <LocalTitle build={build} /> : <>Build <span className="mono">#{build.number}</span></>}
+            {build.name !== 'default' && !LOCAL && <span className="mono muted build-name"> {build.name}</span>}
           </h1>
           <BuildResult build={build} />
         </div>
@@ -128,7 +130,7 @@ export function BuildPage() {
             >
               <CheckIcon size={15} weight="bold" /> {noted ? 'Resolve and approve' : 'Approve all'}
             </Button>
-            <Help>Approved snapshots become the baseline for later builds on {build.branch}.</Help>
+            <Help>{LOCAL ? LOCAL_APPROVE_HELP : `Approved snapshots become the baseline for later builds on ${build.branch}.`}</Help>
           </div>
         )}
         {canReviewBuild && <ReviewNoteField note={note} />}
@@ -136,7 +138,8 @@ export function BuildPage() {
         {build.review_state === 'pending' && q.data.review_refused && <p className="muted review-refused">{q.data.review_refused}</p>}
       </div>
 
-      <BuildMeta org={org} project={project} build={build} />
+      {LOCAL ? <LocalMeta build={build} /> : <BuildMeta org={org} project={project} build={build} />}
+      {LOCAL && <StagedNotice build={build} />}
       {baselineBuild(build) && (
         <p className="muted baseline-note">The first build on {build.branch}: these become the baseline, with nothing to review.</p>
       )}
@@ -259,7 +262,7 @@ export function BuildPage() {
                     </Button>
                   </Tooltip>
                 )}
-                {g.state === 'changed' && projectQ.data?.member !== false && (
+                {g.state === 'changed' && projectQ.data?.member !== false && !LOCAL && (
                   <DownloadChanged org={org} project={project} number={shown} count={list.length} />
                 )}
               </div>

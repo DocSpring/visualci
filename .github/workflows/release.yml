@@ -140,8 +140,36 @@ jobs:
           echo "::error::The CLI changed on main after $TAG was released, under that version. Pull request #$pr bumps it to $next, with auto-merge on."
           exit 1
 
-  build:
+  # `visualci review`'s screens, built once: every platform's CLI embeds the same files.
+  ui:
     needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: frontend/package.json
+      # No dependency cache, as for the binaries: what the CLI embeds is built from a clean install
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile && pnpm build:local
+        working-directory: frontend
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: review-ui
+          path: frontend/dist-local
+
+  build:
+    needs: [version, ui]
     if: needs.version.outputs.release == 'true'
     strategy:
       matrix:
@@ -172,12 +200,18 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: review-ui
+          path: review-ui
       # No build cache: the binaries users download are built from a clean target/, so a poisoned cache entry can't
-      # reach them.
+      # reach them. build.rs embeds review-ui/, and fails without it.
       - run: cargo build --release --locked -p visualci-cli --target "$TARGET"
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
+          VISUALCI_UI_DIR: ${{ github.workspace }}/review-ui
+          VISUALCI_REQUIRE_UI: "1"
       - name: Package
         id: package
         shell: bash

@@ -1,3 +1,5 @@
+import { LOCAL, localToken } from '../lib/local'
+
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** A non-2xx answer. `message` is the server's `description` when it sent one. */
@@ -39,6 +41,13 @@ export function requestHeaders(method: HttpMethod, hasBody: boolean, cookies: st
   // Accept: the app answers errors as JSON (with their description) only to a request that asks for it
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (hasBody) headers['Content-Type'] = 'application/json'
+  if (LOCAL) {
+    // `visualci review`'s server takes the link's token in a header, never a cookie, and no cookie from another
+    // server on 127.0.0.1 goes with it
+    const token = localToken()
+    if (token) headers.Authorization = `Bearer ${token}`
+    return headers
+  }
   if (method !== 'GET') {
     const token = cookieValue(cookies, 'XSRF-TOKEN')
     if (token) headers['X-XSRF-TOKEN'] = token

@@ -5518,7 +5518,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-cli"
-version = "0.2.72"
+version = "0.2.73"
 dependencies = [
  "anyhow",
  "axum",
@@ -5533,6 +5533,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_norway",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "visualci-core",
@@ -5541,7 +5542,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-core"
-version = "0.2.72"
+version = "0.2.73"
 dependencies = [
  "crc32fast",
  "fdeflate",
@@ -5566,7 +5567,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-renderer"
-version = "0.2.72"
+version = "0.2.73"
 dependencies = [
  "anyhow",
  "image",
@@ -5581,7 +5582,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-report"
-version = "0.2.72"
+version = "0.2.73"
 dependencies = [
  "hex",
  "image",
@@ -5596,7 +5597,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-wasm"
-version = "0.2.72"
+version = "0.2.73"
 dependencies = [
  "image",
  "serde",
