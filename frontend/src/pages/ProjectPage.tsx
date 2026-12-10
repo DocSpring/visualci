@@ -22,6 +22,7 @@ import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
 import { BranchName } from '../components/BranchName'
 import '../components/build-rows.css'
 import { ProjectWebhook } from '../components/ProjectWebhook'
+import { ReadmeBadges } from '../components/ReadmeBadges'
 import { DiffOptionsFields } from '../components/DiffOptionsFields'
 import { describeDiffOptions, diffOptionsChange } from '../lib/diffOptions'
 import { changeRequestWords } from '../lib/forges'
@@ -753,6 +754,8 @@ function Settings({
         </label>
         <PublicList gallery={gallery} />
       </fieldset>
+
+      {settings.public && <ReadmeBadges org={org} project={settings.slug} />}
 
       <fieldset className="settings-group" disabled={!canEdit}>
         <legend>

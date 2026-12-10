@@ -207,7 +207,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository) and its tokens (names and prefixes; a token itself is shown only when it's created).",
+        description = "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository), its tokens (names and prefixes; a token itself is shown only when it's created), and for a public project the Markdown for its README badges.",
         annotations(title = "Get project", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_project(
@@ -247,6 +247,8 @@ impl VisualCi {
             // What's public: the gallery's manifest and each published screenshot's URL (visualci.yml's `gallery`).
             "gallery": domain::gallery::public_list(&app_url(), &org, &project).await.map_err(internal)?,
             "tokens": tokens,
+            // A public project's README badges, as Markdown to paste: `null` while it's private.
+            "badges": project.public.then(|| domain::badges::markdown(&app_url(), &org, &project.slug)),
         });
         super::fit::gallery(&mut answer);
         Ok(structured(answer))

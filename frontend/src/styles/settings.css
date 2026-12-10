@@ -455,3 +455,11 @@ textarea.input {
 .page-head p.page-intro-wide {
   max-width: none;
 }
+
+/* A public project's README badges, as a README shows them: side by side at their own size. */
+.readme-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+}

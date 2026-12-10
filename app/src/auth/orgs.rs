@@ -289,6 +289,19 @@ pub async fn rename(org_id: i64, slug: &str) -> laravel::Result<Organization> {
         Err(e) => return Err(laravel::abort_with(422, e)),
     };
     if renamed.slug != old {
+        // README badges under the old slug: cached for a day, and now a redirect.
+        let public: Vec<String> =
+            db::query!("SELECT slug FROM projects WHERE organization_id = {org_id} AND deleted_at IS NULL AND public")
+                .select()
+                .await?
+                .iter()
+                .map(|r| r.try_get("slug"))
+                .collect::<Result<_, _>>()?;
+        for slug in public {
+            if let Err(e) = crate::domain::badges::purge(&old, &slug).await {
+                tracing::error!(project = slug, error = %e, "purging a renamed organization's badges failed");
+            }
+        }
         let projects: Vec<i64> = db::query!(
             "SELECT id FROM projects WHERE organization_id = {org_id} AND deleted_at IS NULL AND gallery_enabled"
         )

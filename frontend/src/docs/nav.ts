@@ -31,7 +31,7 @@ export const docsSections: DocsSection[] = [
   { title: 'Local VisualCI', slugs: ['local', 'local/review', 'local/fetch', 'local/github-actions', 'local/report', 'local/agents'] },
   {
     title: 'Public gallery',
-    slugs: ['gallery', 'gallery/js', 'gallery/astro', 'gallery/react', 'gallery/docusaurus', 'gallery/vitepress', 'gallery/mkdocs', 'gallery/hugo', 'gallery/ruby', 'gallery/python', 'gallery/rust', 'gallery/screenshot', 'gallery/options', 'gallery/without-ci', 'gallery/versions'],
+    slugs: ['gallery', 'gallery/js', 'gallery/astro', 'gallery/react', 'gallery/docusaurus', 'gallery/vitepress', 'gallery/mkdocs', 'gallery/hugo', 'gallery/ruby', 'gallery/python', 'gallery/rust', 'gallery/screenshot', 'gallery/options', 'gallery/without-ci', 'gallery/versions', 'badges'],
   },
   { title: 'Reference', slugs: ['reference/cli', 'reference/config', 'reference/api', 'reference/access', 'reference/webhooks', 'reference/credits', 'self-hosting', 'self-hosting/environment-variables', 'support'] },
 ]

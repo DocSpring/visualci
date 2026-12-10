@@ -4,6 +4,7 @@
 pub mod approver_lists;
 pub mod approvers;
 pub mod arrivals;
+pub mod badges;
 pub mod baselines;
 pub mod blob_previews;
 pub mod blobs;

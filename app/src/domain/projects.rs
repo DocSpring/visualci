@@ -426,6 +426,7 @@ pub async fn change_settings(
     let comment_when_unchanged = p.comment_when_unchanged.unwrap_or(project.comment_when_unchanged);
     let receive_timeout_minutes = p.receive_timeout_minutes.unwrap_or(project.receive_timeout_minutes);
     let gallery_enabled = p.gallery_enabled.unwrap_or(project.gallery_enabled);
+    let branch_changed = p.default_branch.as_ref().is_some_and(|b| *b != project.default_branch);
     let notice = if p.dismiss_notice == Some(true) { None } else { project.notice.clone() };
     let default_branch = p.default_branch.unwrap_or_else(|| project.default_branch.clone());
     let ci_mode = p.ci_mode.unwrap_or_else(|| project.ci_mode.clone());
@@ -458,6 +459,15 @@ pub async fn change_settings(
         ignore_rules,
     })
     .await?;
+    // Its README badges read its default branch. After a rename, under the old slug too (a public badge there was
+    // cached for a day). A change of visibility purges them where it happens (`forge::visibility`).
+    if branch_changed || renamed_from.is_some() {
+        let org = crate::models::Organization::find_or_fail(project.organization_id).await?;
+        super::badges::purge(&org.slug, &project.slug).await?;
+        if let Some(old) = &renamed_from {
+            super::badges::purge(&org.slug, old).await?;
+        }
+    }
     // Its gallery's URLs under the old slug, which Cloudflare would serve for a day: a manifest cached there before the
     // rename could still link to builds made private since.
     if let Some(old) = &renamed_from {

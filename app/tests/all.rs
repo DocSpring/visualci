@@ -27,6 +27,7 @@ mod approvers;
 mod assets;
 mod auth;
 mod automatic_packs;
+mod badges;
 mod baselines;
 mod billing;
 mod billing_branches;
@@ -34,6 +35,8 @@ mod body_deadline;
 mod branches;
 mod build_forge_links;
 mod bundle_uploads;
+#[path = "support/ci_builds.rs"]
+mod ci_builds;
 mod composition;
 mod composition_text;
 mod config_carry;

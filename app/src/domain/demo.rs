@@ -169,6 +169,9 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     .insert()
     .await?;
     let blog = seed_project(&side, "blog", "Blog").await?;
+    // Public, like the open source project it stands for: its Settings show the README badges (sc-8901)
+    let blog_id = blog.id;
+    db::query!("UPDATE projects SET public = true WHERE id = {blog_id}").update().await?;
     newcomer::seed().await?;
     spent::seed(grace.id).await?;
     setup::seed_repository_picker(ada.id, acme_id, side_id).await?;

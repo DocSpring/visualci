@@ -78,6 +78,8 @@ export function pages() {
     // Local VisualCI's pages: code blocks, and the review screen's screenshots in a page
     ['docs/local', '/docs/local/', false, ALL],
     ['docs/local-review', '/docs/local/review/', false, ALL],
+    // README badges: every state and style, from the SVGs a test checks are the server's (sc-8901)
+    ['docs/badges', '/docs/badges/', false, ALL],
     // The blog's list (newest first: the order Nathan checks) and a post. Only a post has its title on a row of its
     // own; the list and the docs keep the buttons on the title row.
     ['blog/index', '/blog/', false, ALL],
@@ -87,6 +89,8 @@ export function pages() {
     ['app/org', '/acme', true, ALL],
     ['app/project/builds', '/acme/web', true, ALL],
     ['app/project/settings', '/acme/web?tab=settings', true, ALL],
+    // A public project's README badges, as the server draws them for it (sc-8901)
+    ['app/project/settings/badges', '/side-project/blog?tab=settings', true, ALL],
     // Linking to GitLab, nothing saved: gitlab.com's hint, and a self-managed GitLab's access token and its hint
     ['app/project/settings/gitlab', '/acme/web?tab=settings', true, ALL, { fill: { Repository: 'https://gitlab.com/acme/web' }, hint: 'About repository' }],
     ['app/project/settings/gitlab-token', '/acme/web?tab=settings', true, ALL, { fill: { Repository: 'https://gitlab.acme.test/acme/web' }, hint: 'About access token' }],
