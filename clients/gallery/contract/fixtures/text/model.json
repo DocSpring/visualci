@@ -9,6 +9,8 @@
   "credit": true,
   "preload": null,
   "deepLinks": true,
+  "tabPaths": null,
+  "group": "web",
   "text": {
     "label": "Captures d'écran",
     "open": "Agrandir « {title} »",
@@ -86,6 +88,8 @@
       "title": "Web",
       "slug": "web",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",
@@ -181,6 +185,8 @@
       "title": "iOS",
       "slug": "ios",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",

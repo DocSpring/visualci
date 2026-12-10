@@ -1,0 +1,29 @@
+---
+// One page per group of the gallery (path mode): /shots/web, /shots/iphone, …, and /shots itself showing the first.
+// Each has its own title, description and canonical URL, so search engines index the groups separately, and the tabs
+// are links between them that the gallery's script follows in place.
+import Gallery, { galleryPaths, type GalleryPage } from "visualci-astro-gallery";
+
+export const getStaticPaths = () =>
+  galleryPaths({
+    manifest: "https://app.visualci.com/g/acme/web/gallery.json",
+    tabPaths: "/shots",
+    groups: {
+      Web: { pageTitle: "Acme on the web: screenshots", description: "Every screen of Acme's web app." },
+      iPhone: { pageTitle: "Acme for iPhone: screenshots", description: "Acme's iPhone app, screen by screen." },
+    },
+  });
+const page = Astro.props as GalleryPage;
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>{page.title}</title>
+    {page.description && <meta name="description" content={page.description} />}
+    <link rel="canonical" href={new URL(page.path, Astro.site)} />
+  </head>
+  <body>
+    <Gallery {...page.gallery} />
+  </body>
+</html>

@@ -11,7 +11,9 @@
   "id": "vg",
   "credit": false,
   "preload": null,
-  "deepLinks": false,
+  "deepLinks": true,
+  "tabPaths": null,
+  "group": "app",
   "text": {
     "label": "Screenshots",
     "open": "{title}: view full size",
@@ -89,6 +91,8 @@
       "title": "The web app",
       "slug": "app",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",
@@ -223,6 +227,8 @@
       "title": "The web app on a phone",
       "slug": "phone",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",

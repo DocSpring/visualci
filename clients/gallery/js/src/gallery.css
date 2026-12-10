@@ -103,6 +103,7 @@
   padding: 0.5rem 1rem;
   margin-bottom: calc(-1 * var(--vg-rule-width));
   cursor: pointer;
+  text-decoration: none; /* a tab that's a link (tab URLs) */
 }
 .vg-tabs [role="tab"]:hover {
   color: var(--vg-ink);

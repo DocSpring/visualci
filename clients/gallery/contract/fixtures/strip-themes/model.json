@@ -8,7 +8,9 @@
   "id": "vg",
   "credit": false,
   "preload": null,
-  "deepLinks": false,
+  "deepLinks": true,
+  "tabPaths": null,
+  "group": "web",
   "text": {
     "label": "Screenshots",
     "open": "{title}: view full size",
@@ -105,6 +107,8 @@
       "title": "Web",
       "slug": "web",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",
@@ -166,6 +170,8 @@
       "title": "Mac",
       "slug": "mac",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "dark"
@@ -210,6 +216,8 @@
       "title": "Docs",
       "slug": "docs",
       "fit": "cover",
+      "pageTitle": null,
+      "description": null,
       "values": {
         "theme": [
           "light",

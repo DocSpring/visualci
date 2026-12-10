@@ -40,14 +40,16 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `dimensions` | `[]` | The ways a screen's shots differ, over the two built in (Dimensions, below): `[{key, label?, missing?, values?: [{key, label?, below?}]}]`. |
    | `screens` | `{}` | `{"<screen key>": {title?, caption?}}`. |
    | `order` | `[]` | Screen keys in the order they show. |
-   | `groups` | `{}` | `{"<group name>": {title?, size?, fit?}}`: a title over the manifest's; `size` (a value of the `size` dimension: `"desktop"` or `"phone"` by default), the size of the group's shots whose names give none, over the image's shape; `fit`, `"cover"` (the default: the image fills its card, cropped at the bottom) or `"contain"` (shown whole and centred, for a Mac app's windows). |
+   | `groups` | `{}` | `{"<group name>": {title?, size?, fit?, pageTitle?, description?}}`: a title over the manifest's; `size` (a value of the `size` dimension: `"desktop"` or `"phone"` by default), the size of the group's shots whose names give none, over the image's shape; `fit`, `"cover"` (the default: the image fills its card, cropped at the bottom) or `"contain"` (shown whole and centred, for a Mac app's windows); with `tabPaths`, `pageTitle` and `description`, the page's `<title>` and meta description while the group's tab shows (Tab URLs). |
    | `groupOrder` | `[]` | Group names in the order they show. |
    | `credit` | `false` | The "Screenshots by VisualCI" line; true adds it. |
    | `layout` | `"grid"` | `"grid"` or `"strip"`. |
    | `themeSwitch` | `true` | The theme's switch. Always false for the strip. Without it the gallery follows the page. |
    | `seeAll` | `null` | `{href, text?}`: a link under the gallery; `text` defaults to "See all screenshots". |
    | `preload` | `true` | Predictive preloading (Behaviour). `false` turns it off; `{fold?, count?, bytes?, parallel?}` sets its caps, the rest keeping their defaults (250, 500, 50000000, 4). |
-   | `deepLinks` | `false` | The URL's hash names the shown tab, the open screen and the chosen values, so a link opens them (Deep links). Off, the gallery never changes the page's URL. |
+   | `deepLinks` | `true` | The URL's hash names the shown tab, the open screen and the values chosen, so a link opens them (Deep links): `#iphone` for a tab. `false`: the gallery never changes the page's URL. |
+   | `tabPaths` | `null` | Path mode (Tab URLs): each tab is a link to `{tabPaths}/{slug}` (`"/screenshots"` gives `/screenshots/iphone`), and the script switches tabs in place and moves the URL there. `null`: the tabs are buttons. |
+   | `group` | the first | The name of the group whose tab shows when the page loads: with `tabPaths`, the group the page's path names. A group the manifest has but that has no screens shows the first. |
    | `text` | `{}` | The gallery's own words, for another language or another tone (Text, below): any of its keys, each a string. |
    | `search` | `40` | The grid's search box, which filters the cards by title and caption across tabs (Search). A number: shown once the gallery has that many screens (in every group); `true`, always; `false`, never. The strip never has one. |
    | `zoom` | `true` | Zoom in the full-size view, by gestures and keys only (Zoom). `false` turns it off. |
@@ -144,19 +146,21 @@ word for word, in every language. An invalid option's message names it in the co
   keeps at least one value with no `below`. A group's `size` option must be one of the `size` dimension's values.
 - Options: `title` absent, null or a string; `headingLevel` an integer (then clamped to 1–4); `id` matching
   `^[A-Za-z][A-Za-z0-9_-]*$`; `screens` an object whose values are objects with only `title` and `caption`, each null
-  or a string; `groups` the same with only `title` (null or a string), `size` (null or a string, a size value as above) and
-  `fit` (null, `"cover"` or `"contain"`); `order` and `groupOrder` arrays of strings; `credit` and
+  or a string; `groups` the same with only `title` (null or a string), `size` (null or a string, a size value as above),
+  `fit` (null, `"cover"` or `"contain"`), `pageTitle` and `description` (each null or a string); `order` and `groupOrder` arrays of strings; `credit` and
   `themeSwitch` booleans; `layout` `"grid"` or `"strip"`; `seeAll` an object with a string `href` and a `text` that's
   absent, null or a string; `preload` a boolean or an object with only `fold`, `count` and `bytes` (null or a whole
   number from 0 to 10^12) and `parallel` (null or a whole number from 1 to 8); `deepLinks` a boolean; `text` an object
   with only the keys of Text, each null or a string; `search` a boolean or a whole number from 0 to 1000000; `zoom` a
   boolean; `wrap` a boolean; `transition` one of `"none"`, `"slide"`, `"crossfade"`, or an object
   with only the keys `mobile`, `tablet` and `desktop`, each null or one of those; `transitionDuration` a whole number
-  from 0 to 5000, or such an object of null or those numbers; `newBadges` a boolean or a whole number from 1 to 3650; `versions` a boolean. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
+  from 0 to 5000, or such an object of null or those numbers; `newBadges` a boolean or a whole number from 1 to 3650; `versions` a boolean; `tabPaths` a string
+  starting with `/`, with no character from U+0000 to U+0020 or U+007F and no `?`, `#` or `\`; `group` a string, the
+  name of one of the manifest's groups. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
   U+0000 to U+0020 or U+007F, and not starting with a scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`).
 - The manifest is checked first, then the options in this order, and the first problem is the error: `headingLevel`,
   `title`, `id`, `dimensions`, `screens`, `groups`, `order`, `groupOrder`, `credit`, `themeSwitch`, `layout`, `seeAll`, `preload`, `deepLinks`, `text`, `search`,
-  `zoom`, `wrap`, `transition`, `transitionDuration`, `newBadges`, `versions`.
+  `zoom`, `wrap`, `transition`, `transitionDuration`, `newBadges`, `versions`, `tabPaths`, `group`.
 - Other fields, in the manifest or the options, are ignored.
 
 ## Reading the manifest
@@ -185,12 +189,12 @@ order below, a newline at the end). Renderers in other languages compare it as d
 
 ```
 {layout, themeSwitch, seeAll: {href, text} | null, title: string | null, label, headingLevel, id, credit,
- preload: null | "off" | {fold, count, bytes, parallel}, deepLinks,
+ preload: null | "off" | {fold, count, bytes, parallel}, deepLinks, tabPaths: string | null, group,
  text: {label, open, previous, next, close, back, forward, credit, and, search, empty, new, change, version, latest},
  search: boolean, zoom: boolean, wrap: boolean,
  transition: {mobile, tablet, desktop}, transitionDuration: {mobile, tablet, desktop}, newBadges: number | null,
  dimensions: [{key, label, missing, values: [{key, label, below | null, shape: "landscape" | "portrait" | null}]}],
- groups: [{name, title, slug, fit, values: {"<dimension key>": ["<value key>", …], …}, screens: [{key, title,
+ groups: [{name, title, slug, fit, pageTitle | null, description | null, values: {"<dimension key>": ["<value key>", …], …}, screens: [{key, title,
    caption | null, since | null, change | null, variants: [{values: {"<dimension key>": "<value key>", …}, url, url2x | null, width, height,
      bytes | null, bytes2x | null, thumb: {url, width, height, bytes | null} | null, color | null, thumbhash | null}]}]}],
  versions: null | {current, latest, options, list: [{key, label, manifest}]}}
@@ -285,7 +289,9 @@ For each manifest group, in order:
 `text` has every key of Text, filled in from the defaults. `title` is the option (`text.label` when absent), `label`
 is the title or `text.label` when it's null,
 `layout`, `themeSwitch` (`layout == "grid"` and the option isn't false), `seeAll` (`null`, or `{href, text}` with
-the default text), `headingLevel`, `id`, `credit`, `deepLinks` as above. `preload`: `null` when the option is absent, null or
+the default text), `headingLevel`, `id`, `credit`, `deepLinks` (true when absent or null) as above. `tabPaths` is the option with its
+trailing `/`s removed (`"/"` gives `""`), else null. `group` is the slug of the group the option names when it's kept,
+else of the first group (in order). Each group's `pageTitle` and `description` are its options', else null. `preload`: `null` when the option is absent, null or
 true; `"off"` when false; else the caps with every key filled in from the defaults. `search` is true when the layout
 is `grid` and the option is true, or a number no greater than the number of screens in every group (absent or null:
 40); else false. `zoom` and `wrap` are the options, true when absent or null.
@@ -321,7 +327,7 @@ entry. Then:
   everywhere it appears, by what it stands for: the escaped screen title, or
   `<a href="https://visualci.com">VisualCI</a>`. Other braces are kept as they are.
 - `h(n)` is the heading element `h<min(headingLevel + n, 6)>`. `B` is 0 when `title` is null, else 1.
-- The starting choice `C`, one value per dimension: for the grid, the first group's first value of each; for the
+- The starting choice `C`, one value per dimension: for the grid, the first group's first value of each (whichever group shows); for the
   strip, the first value of each dimension, in its order, that any group has. A group starts at `C(g)`: `C`'s value
   of each dimension when the group has it, else the group's first.
 - A card's combination for a choice: the choice's value of each dimension, except each dimension other than a `hide`
@@ -391,14 +397,20 @@ With more than one group, the tabs:
 
 ```
 <div class="vg-tabs" role="tablist" aria-label="{label}">
-<button type="button" role="tab" id="{id}-tab-{slug}" aria-controls="{id}-panel-{slug}" aria-selected="{true for the first, else false}" tabindex="{0 for the first, else -1}">{name}</button>   (one line per group)
+<button type="button" role="tab" id="{id}-tab-{slug}" aria-controls="{id}-panel-{slug}" aria-selected="{true for group, else false}" tabindex="{0 for group, else -1}">{name}</button>   (one line per group)
 </div>
+```
+
+`group` is the model's: the group whose tab shows. With `tabPaths`, each tab is a link instead of a button:
+
+```
+<a role="tab" href="{tabPaths}/{slug}" id="{id}-tab-{slug}" aria-controls="{id}-panel-{slug}" aria-selected="{true for group, else false}" tabindex="{0 for group, else -1}"[ data-vg-page-title="{pageTitle}" when not null][ data-vg-page-description="{description}" when not null]>{name}</a>
 ```
 
 Then for each group, `i` its index:
 
 ```
-<div class="vg-panel" id="{id}-panel-{slug}" data-vg-shape="{the shape of C(g)'s size}"[ data-vg-narrow when N(g)][ role="tabpanel" aria-labelledby="{id}-tab-{slug}" with tabs][ hidden when i > 0]>
+<div class="vg-panel" id="{id}-panel-{slug}" data-vg-shape="{the shape of C(g)'s size}"[ data-vg-narrow when N(g)][ role="tabpanel" aria-labelledby="{id}-tab-{slug}" with tabs][ hidden unless its slug is group]>
 <div class="vg-bar"><h(B) class="vg-group-title">{group title}</h(B)>[<div class="vg-controls">{SWITCHES(the group's values, panel-{slug}, C(g))}</div> when not empty]</div>
 <ul class="vg-grid">
 {CARD(screen, C(g), every variant, h(B + 1), with caption, N(g))}   (one line per screen)
@@ -562,7 +574,8 @@ punctuation character (`!` to `/`, `:` to `@`, `[` to `` ` ``, `{` to `~`) gets 
   it and closes, Escape closes without choosing, and Tab chooses it and moves on; a click on an option chooses it, a
   click outside closes. The button shows the chosen value's label, and the chosen option has `aria-selected="true"`.
 - Tabs follow the WAI-ARIA tabs pattern: one panel at a time, arrow keys, Home and End, roving tabindex. The keys
-  move only through the tabs the search leaves.
+  move only through the tabs the search leaves. A tab that's a link (`tabPaths`) works without the script; with it,
+  Tab URLs below.
 - Until an image loads, a card shows its placeholder: `data-vg-color` as the image's background colour and, over it,
   a blur drawn from `data-vg-thumbhash` (soft gradients of the colours the ThumbHash gives over the part of the image
   the card shows), both cleared when the image loads or fails. They're set through the DOM (`element.style`), never a
@@ -654,20 +667,41 @@ any other.
 With `data-vg-links` (the `deepLinks` option), the page's URL hash names what the gallery shows:
 `#{id}[@{version key}][/{tab slug}][/{screen key}][?{dimension key}={value key}&…]`, each part percent-encoded (a
 screen key keeps its `/`). The version is there while the gallery shows a version other than the one its markup was
-rendered with (`latest` for Latest, on a page pinned to a version). The tab is there when the gallery has tabs; the screen while the full-size view is open; the values for every
-dimension the gallery has two or more values of, in the dimensions' order, except the theme when the gallery follows
-the page (`#vg/iphone/ios/approval?theme=dark&size=phone`).
+rendered with (`latest` for Latest, on a page pinned to a version). The tab is there when the gallery has tabs that
+are buttons (with `tabPaths` the path names it: Tab URLs); the screen while the full-size view is open; a value for each dimension the gallery has two
+or more values of, in the dimensions' order, when it isn't the value the gallery started with (the markup's, or the
+page's theme; never the theme when the gallery follows the page): `#vg/iphone/ios/approval?theme=dark`. When the hash
+would name only a tab, it's that tab's slug alone: `#iphone`.
 
-- **Written** with `history.replaceState` (no new history entry, no `hashchange`) when the reader changes something:
-  a tab, a switch, the full-size view opening, stepping or closing. Never on load, and never because the page's theme
-  changed.
-- **Read** on load and on `hashchange`, when the hash's first part is the gallery's `id` (another gallery's, or a
-  heading's, is left alone): its values are chosen, its tab is shown, and its screen opened in the full-size view
-  (closed when the hash names none). A version the switch lists that isn't the one shown is loaded first (Versions),
+- **Written** when the reader changes something: a tab, a switch, the full-size view opening, stepping or closing.
+  Choosing a tab adds a history entry (`history.pushState`), so Back goes to the tab before, except within a second of
+  the last tab chosen (arrow keys running through the tabs), which replaces it; everything else replaces the entry
+  (`history.replaceState`). Neither scrolls the page or fires `hashchange`. Never written on load, and never because
+  the page's theme changed.
+- **Read** on load, on `hashchange` and on `popstate`, when the hash's first part is the gallery's `id` (another
+  gallery's, or a heading's, is left alone) or the hash is just one of its tab slugs: its values are chosen, its tab
+  is shown, and its screen opened in the full-size view (closed when the hash names none). An empty hash, on
+  `hashchange` or `popstate`, goes back to the tab, values and version the gallery started with. A version the switch lists that isn't the one shown is loaded first (Versions),
   then the rest applied to it; a hash with no version, on a gallery showing another version than its markup's, goes
   back to the markup's. A version, tab, screen, dimension or value the gallery doesn't have is ignored, as is
-  a screen that's off for the choice. On load, a hash that names the gallery but no screen scrolls the gallery into
-  view.
+  a screen that's off for the choice. On load, a hash that names the gallery or one of its tabs but no screen scrolls
+  the gallery into view.
+
+### Tab URLs
+
+With `tabPaths`, each tab is a link to its own page, `{tabPaths}/{slug}`, which a site builds as a page of its own
+(each with the gallery's `group` set to that tab's group, and its own title, description and canonical URL), so a
+link, a reload or a search engine lands on that tab. Without the script the links simply go there. With it:
+
+- A click on a tab (the main button, no modifier key) or the keys choosing one switches to it in place, as any tab,
+  and moves the URL to the tab's `href` with `history.pushState` (a second after the last, `replaceState`, as above),
+  keeping the hash only when it names a screen. The page's `<title>` becomes the tab's `data-vg-page-title` and its
+  `<meta name="description">` the tab's `data-vg-page-description`, when the tab has them, and its
+  `<link rel="canonical">`, when the page has one, the tab's URL. A middle click or one with a modifier key opens
+  the link as a link.
+- On `popstate`, a path that's one of the tabs' `href`s shows that tab, with its title, description and canonical.
+- On load, when the path (without a trailing `/`) is one of the tabs' `href`s and isn't the shown tab's, that tab
+  shows: a one-page site can serve every tab's path with the same page (a rewrite) instead of a page for each.
 
 ### Preloading
 

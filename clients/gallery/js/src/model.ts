@@ -1,6 +1,7 @@
 // The manifest, grouped and paired: the step every renderer shares (contract/SPEC.md, "The model"). Pure: no DOM, no
 // network, so it runs in the browser, at build time and in tests alike.
 
+import { dimensionsOption } from "./dimensions.js";
 import { colorOf, thumbhashOf } from "./item.js";
 
 /** A dimension's value key, such as `light`, `phone` or `fr`. */
@@ -59,6 +60,9 @@ export interface GroupOptions {
   /** "cover" (default): the image fills its card, cropped at the bottom. "contain": shown whole and centred, for
    * windows. */
   fit?: Fit;
+  /** With `tabPaths`: the page's `<title>` and meta description while this group's tab shows. */
+  pageTitle?: string;
+  description?: string;
 }
 
 export type Fit = "cover" | "contain";
@@ -121,9 +125,13 @@ export interface Options {
   /** Predictive preloading of the images a reader is likely to look at next. Default true; false turns it off; an
    * object sets its own caps (the rest keep their defaults). */
   preload?: boolean | PreloadCaps;
-  /** The URL's hash names the shown tab, the open screen and the chosen values, so a link opens them. Default false:
-   * the gallery leaves the page's URL alone. */
+  /** The URL's hash names the shown tab, the open screen and the values chosen, so a link opens them (`#iphone`).
+   * Default true; false leaves the page's URL alone. */
   deepLinks?: boolean;
+  /** Path mode: each tab links to `{tabPaths}/{slug}`, a page of its own, and the script switches in place. */
+  tabPaths?: string | null;
+  /** The name of the group whose tab shows when the page loads (with `tabPaths`, the one its path names). */
+  group?: string | null;
   /** The gallery's own words, for another language or another tone: any of TEXT_DEFAULTS' keys. */
   text?: Partial<Text> | null;
   /** The search box over the grid, which filters cards by title and caption across tabs. A number (default 40): shown
@@ -189,6 +197,8 @@ const OPTION_KEYS = [
   "transitionDuration",
   "newBadges",
   "versions",
+  "tabPaths",
+  "group",
 ];
 
 /** The gallery's own words. `{title}` in `open` and `change` is the screen's title; `{link}` in `credit` is the link to
@@ -287,6 +297,8 @@ export interface Group {
   title: string;
   slug: string;
   fit: Fit;
+  pageTitle: string | null;
+  description: string | null;
   /** The value keys the group has, per dimension. */
   values: Record<string, string[]>;
   screens: Screen[];
@@ -303,6 +315,10 @@ export interface Model {
   /** null: preloading with the defaults. "off": none. Else the caps, every one filled in. */
   preload: null | "off" | Required<PreloadCaps>;
   deepLinks: boolean;
+  /** Path mode's base, without a trailing `/`, or null: the tabs are buttons. */
+  tabPaths: string | null;
+  /** The slug of the group whose tab shows first. */
+  group: string;
   text: Text;
   /** Whether the grid shows its search box. */
   search: boolean;
@@ -352,8 +368,8 @@ export const DEFAULT_DIMENSIONS: Dimension[] = [
 // Whole-string matches, ASCII digits only, so every language's regex engine agrees (contract/SPEC.md, "A shot's
 // name").
 const EXTENSION = /\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$/;
-const KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const DIGITS = /^[0-9]+$/;
+export const KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const DIGITS = /^[0-9]+$/;
 
 export const SEE_ALL_TEXT = "See all screenshots";
 
@@ -492,17 +508,18 @@ const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 function fail(message: string): never {
   throw new Error(message);
 }
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 /** A width or height: a whole number from 1 to MAX_SIZE, so the density maths stays exact in every language. */
 export const MAX_SIZE = 1_000_000;
-const isSize = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= MAX_SIZE;
+export const isSize = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= MAX_SIZE;
 /** An option's value, with null meaning absent. */
-function opt<T>(value: T | null | undefined, check: (v: T) => boolean, what: string): T | undefined {
+export function opt<T>(value: T | null | undefined, check: (v: T) => boolean, what: string): T | undefined {
   if (value === null || value === undefined) return undefined;
   if (!check(value)) fail(`gallery option ${what} is invalid`);
   return value;
 }
-const isString = (v: unknown) => typeof v === "string";
+export const isString = (v: unknown) => typeof v === "string";
 /** A size in bytes: a whole number up to 10^12, exact in every language. */
 const isBytes = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1_000_000_000_000;
 const isStrings = (v: unknown) => Array.isArray(v) && v.every(isString);
@@ -617,7 +634,8 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
               ([k, x]) =>
                 (k === "title" && (x === null || isString(x))) ||
                 (k === "size" && (x === null || sizeValues.some((v) => v.key === x))) ||
-                (k === "fit" && (x === null || x === "cover" || x === "contain")),
+                (k === "fit" && (x === null || x === "cover" || x === "contain")) ||
+                ((k === "pageTitle" || k === "description") && (x === null || isString(x))),
             ),
         ),
       "groups",
@@ -663,7 +681,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
             bytes: (preloadOpt as PreloadCaps).bytes ?? PRELOAD_DEFAULTS.bytes,
             parallel: (preloadOpt as PreloadCaps).parallel ?? PRELOAD_DEFAULTS.parallel,
           };
-  const deepLinks = opt<boolean>(o.deepLinks, (v) => typeof v === "boolean", "deepLinks") ?? false;
+  const deepLinks = opt<boolean>(o.deepLinks, (v) => typeof v === "boolean", "deepLinks") ?? true;
   const textOpt =
     opt<Partial<Text>>(
       o.text,
@@ -706,6 +724,8 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       "newBadges",
     ) ?? false;
   const versionsOpt = opt<boolean>(o.versions, (v) => typeof v === "boolean", "versions") ?? false;
+  const tabPaths = opt<string>(o.tabPaths, (v) => isString(v) && /^\/[^\x00-\x20\x7f?#\\]*$/.test(v), "tabPaths");
+  const groupOpt = opt<string>(o.group, (v) => isString(v) && manifest.groups.some((g) => g.name === v), "group");
   const slugs = new Set<string>();
 
   const groups: Group[] = [];
@@ -843,6 +863,8 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       title: groupSet?.title ?? g.title ?? g.name,
       slug,
       fit: groupSet?.fit ?? "cover",
+      pageTitle: groupSet?.pageTitle ?? null,
+      description: groupSet?.description ?? null,
       values,
       screens: list,
     });
@@ -865,6 +887,8 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     credit,
     preload,
     deepLinks,
+    tabPaths: tabPaths === undefined ? null : tabPaths.replace(/\/+$/, ""),
+    group: (groups.find((g) => g.name === groupOpt) ?? groups[0]).slug,
     text,
     search: layout === "grid" && (searchOpt === true || (typeof searchOpt === "number" && screenCount >= searchOpt)),
     zoom,
@@ -925,68 +949,4 @@ function withShapes(dimensions: Dimension[], groups: Group[]): Dimension[] {
   );
 }
 
-const MISSING: Missing[] = ["error", "hide", "first"];
-/** The `dimensions` option's shape (contract/SPEC.md, "Validation"). */
-function checkDimensions(list: unknown): boolean {
-  if (!Array.isArray(list)) return false;
-  const keys = new Set<string>();
-  const valueKeys = new Set<string>();
-  // Not only digits (a width), and not ending in "2x" (a name's last "2x" marks a high-density copy).
-  const valueKey = (k: unknown) =>
-    isString(k) && KEY.test(k as string) && !DIGITS.test(k as string) && !/(^|-)2x$/.test(k as string);
-  for (const d of list) {
-    if (!isObject(d) || !Object.keys(d).every((k) => ["key", "label", "missing", "values"].includes(k))) return false;
-    if (!isString(d.key) || !KEY.test(d.key as string) || keys.has(d.key as string)) return false;
-    keys.add(d.key as string);
-    const builtIn = d.key === "theme" || d.key === "size";
-    if (d.label !== undefined && d.label !== null && !isString(d.label)) return false;
-    if (d.missing !== undefined && d.missing !== null && !MISSING.includes(d.missing as Missing)) return false;
-    if (d.values === undefined || d.values === null) {
-      if (!builtIn) return false;
-      continue;
-    }
-    if (!Array.isArray(d.values) || d.values.length === 0) return false;
-    for (const v of d.values) {
-      if (!isObject(v) || !Object.keys(v).every((k) => ["key", "label", "below"].includes(k))) return false;
-      if (!valueKey(v.key) || valueKeys.has(v.key as string)) return false;
-      valueKeys.add(v.key as string);
-      if (v.label !== undefined && v.label !== null && !isString(v.label)) return false;
-      if (v.below !== undefined && v.below !== null && (d.key !== "size" || !isSize(v.below))) return false;
-    }
-    if (d.key === "size" && !d.values.some((v) => !isObject(v) || v.below === undefined || v.below === null))
-      return false;
-  }
-  // The built-in values a dimension doesn't replace still count.
-  for (const d of DEFAULT_DIMENSIONS) {
-    if (list.some((x) => isObject(x) && x.key === d.key && Array.isArray(x.values))) continue;
-    for (const v of d.values) {
-      if (valueKeys.has(v.key)) return false;
-      valueKeys.add(v.key);
-    }
-  }
-  return true;
-}
-
-/** The `dimensions` option, checked and resolved: the built-in dimensions with its changes, then its own. */
-export function dimensionsOption(value: unknown): Dimension[] {
-  return resolveDimensions(opt<DimensionOptions[]>(value as DimensionOptions[], checkDimensions, "dimensions"));
-}
-
-/** The built-in dimensions with the option's changes, then the option's own. */
-function resolveDimensions(list: DimensionOptions[] | undefined): Dimension[] {
-  const given = list ?? [];
-  const resolve = (d: DimensionOptions, base: Dimension | undefined): Dimension => ({
-    key: d.key,
-    label: d.label ?? base?.label ?? d.key,
-    missing: d.missing ?? base?.missing ?? "first",
-    values: d.values
-      ? d.values.map((v) => ({ key: v.key, label: v.label ?? v.key, below: v.below ?? null, shape: null }))
-      : base!.values.map((v) => ({ ...v })),
-  });
-  const out = DEFAULT_DIMENSIONS.map((base) => {
-    const d = given.find((x) => x.key === base.key);
-    return d ? resolve(d, base) : { ...base, values: base.values.map((v) => ({ ...v })) };
-  });
-  for (const d of given) if (!DEFAULT_DIMENSIONS.some((base) => base.key === d.key)) out.push(resolve(d, undefined));
-  return out;
-}
+export { dimensionsOption };
