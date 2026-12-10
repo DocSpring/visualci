@@ -45,14 +45,15 @@ sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
-# Each download gets four tries, 2 s apart, as in install.sh (which says why)
+# Each download gets six tries over about a minute, as in install.sh (which says why)
 fetch() {
   n=1
-  until curl -fsSL -o "$2" "$1"; do
-    [ $n -lt 4 ] || return 1
-    echo "visualci: downloading $1 failed (try $n of 4); trying again" >&2
-    n=$((n + 1)) && sleep 2
+  for wait in 2 4 8 16 30; do
+    curl -fsSL -o "$2" "$1" && return 0
+    echo "visualci: downloading $1 failed (try $n of 6); trying again in ${wait}s" >&2
+    n=$((n + 1)) && sleep "$wait"
   done
+  curl -fsSL -o "$2" "$1"
 }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
