@@ -58,6 +58,7 @@ function SiteLinks() {
       <a href="#agents">Agents</a>
       <a href="#snapshots">Snapshot tests</a>
       <a href="#pages">Page diffs</a>
+      <a href="#local">Local</a>
       <a href="#pricing">Pricing</a>
       <a href="https://github.com/DocSpring/visualci">GitHub</a>
     </>
@@ -339,6 +340,44 @@ export function Landing() {
           </div>
         </section>
 
+        <section className="lp-section" id="local">
+          <div className="lp-wrap lp-split">
+            <div className="lp-stack">
+              <h2>Local VisualCI: references in your repository</h2>
+              <p>
+                References in git? The CLI compares your screenshots and PDFs with them, on your machine and in your
+                CI. No account, nothing uploaded.
+              </p>
+              <p>
+                Approve changes in your browser with <code>visualci review</code>, or let your agent approve them over{' '}
+                <code>visualci mcp --local</code>.
+              </p>
+              <pre className="lp-quote lp-code mono">{'visualci init && visualci verify'}</pre>
+              <p>
+                <a href={siteUrl('/docs/local/')}>Set up Local VisualCI</a>
+              </p>
+            </div>
+            <dl className="lp-specs">
+              <div>
+                <dt>References</dt>
+                <dd>Committed next to your tests. Approving a change stages the new file in git</dd>
+              </div>
+              <div>
+                <dt>Review</dt>
+                <dd>A review screen on localhost, an HTML report, and MCP tools for coding agents</dd>
+              </div>
+              <div>
+                <dt>CI</dt>
+                <dd>The GitHub Action's local mode, with a comment on pull requests from forks too</dd>
+              </div>
+              <div>
+                <dt>Price</dt>
+                <dd>Free. It runs in the open source CLI</dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+
         <section className="lp-section" id="review">
           <div className="lp-wrap lp-split">
             <div className="lp-stack">
@@ -381,6 +420,10 @@ export function Landing() {
               <p>
                 Free for open source: <a href={siteUrl('/docs/reference/credits/#open-source-projects')}>1,000,000 credits a month</a> for public open
                 source projects.
+              </p>
+              <p>
+                <a href={siteUrl('/docs/local/')}>Local VisualCI</a> is free: it runs in the CLI, with no account and no
+                credits.
               </p>
             </div>
           </div>

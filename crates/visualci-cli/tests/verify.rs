@@ -59,6 +59,19 @@ fn manifest(r: &Repo) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(r.root.join(".visualci/manifest.json")).unwrap()).unwrap()
 }
 
+/// One snapshot's lines agree with their count: "1 reference: commit it", "1 snapshot matches its reference".
+#[test]
+fn one_snapshot_is_counted_in_words_that_agree() {
+    let r = repo(FOLDERS);
+    png(&r.root.join("out/home.png"), [255, 255, 255], 0);
+    let o = verify(&r, &["--update"], &[]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert!(out(&o).contains("Updated and staged 1 reference: commit it."), "{}", out(&o));
+    let o = verify(&r, &[], &[]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert!(out(&o).contains("visualci verify: 1 snapshot matches its reference."), "{}", out(&o));
+}
+
 #[test]
 fn two_folders_new_then_update_then_match_then_removed() {
     let r = repo(FOLDERS);
@@ -67,7 +80,7 @@ fn two_folders_new_then_update_then_match_then_removed() {
 
     let o = verify(&r, &[], &[]);
     assert_eq!(o.status.code(), Some(1), "{}", out(&o));
-    assert!(out(&o).contains("2 snapshots, 2 new") && out(&o).contains("new      refs/nav/menu"), "{}", out(&o));
+    assert!(out(&o).contains("2 snapshots, 2 added") && out(&o).contains("added    refs/nav/menu"), "{}", out(&o));
     let m = manifest(&r);
     assert_eq!(m["snapshots"][0]["reference"], "refs/home.png");
     assert_eq!(m["snapshots"][0]["source"], "out/home.png");
@@ -148,7 +161,7 @@ fn in_place_against_git() {
     for line in [
         "removed  tests/home.spec.ts-snapshots/gone",
         "changed  tests/home.spec.ts-snapshots/hero (7 pixels",
-        "new      tests/home.spec.ts-snapshots/new",
+        "added    tests/home.spec.ts-snapshots/new",
     ] {
         assert!(text.contains(line), "{line}: {text}");
     }

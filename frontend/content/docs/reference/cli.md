@@ -3,7 +3,7 @@ title: CLI reference
 description: Every visualci command and option, and the environment variables the CLI reads.
 ---
 
-Install it on Linux, macOS or Windows (in Git Bash) with `curl -fsSL https://visualci.com/install.sh | sh` (set `VISUALCI_VERSION={{cli_version}}` to pin a release, `VISUALCI_SHA256` to pin its download's checksum (the `.sha256` file published with each release), and `VISUALCI_INSTALL_DIR` for somewhere other than `/usr/local/bin`), or anywhere with Rust with `cargo install --git https://github.com/DocSpring/visualci visualci-cli`. `visualci --help` and `visualci <command> --help` print the same options.
+Install it on Linux, macOS or Windows (in Git Bash) with `curl -fsSL https://visualci.com/install.sh | sh` (set `VISUALCI_VERSION={{cli_version}}` to pin a release, `VISUALCI_SHA256` to pin its download's checksum (the `.sha256` file published with each release), and `VISUALCI_INSTALL_DIR` for somewhere other than `/usr/local/bin`), or anywhere with Rust with `cargo install --git https://github.com/DocSpring/visualci visualci-cli`. `visualci --help` and `visualci <command> --help` print the same options. Built with `cargo install`, the CLI has no screens for [`visualci review`](/docs/local/review/) and [`visualci report`](/docs/local/report/), which Local VisualCI uses: install a release for those.
 
 Every command that talks to the server takes `--token` (default `$VISUALCI_TOKEN`, a project token, else the token `visualci login` kept) and `--api-url` (default `$VISUALCI_API_URL`, else `https://api.visualci.com`). With a personal token, it also needs the project: `--project org/project`, `$VISUALCI_PROJECT`, or `project:` in visualci.yml. Errors exit with status 2. `--verbose` prints how long each step takes: hashing the files, each call to the server, and the uploads.
 
@@ -150,9 +150,21 @@ The MCP server's review tools, for agents and scripts without it. They use the t
 
 A refused call (an unknown build, an open comment thread) prints why and exits 1.
 
-## Local tools
+## Local VisualCI
 
-These don't need a token.
+These compare with references your repository commits, with no token ([Local VisualCI](/docs/local/)).
+
+- `visualci init [--print]` finds where your tests write screenshots and PDFs and their references, and writes visualci.yml's `local.snapshots` (with `--print`, prints them instead).
+- `visualci verify [--against <commit>] [--update] [--json] [--report html|zip]` compares the tests' files with their references. It exits 0 when everything matches, 1 when something changed, was added or was removed, and 2 on an error. `--update` makes the new files the references and stages them.
+- `visualci review [--against <commit>] [--port <n>] [--fresh] [--no-open] [--any-commit] [--trust-fork]` compares, then opens the results in your browser (`--no-open` only prints the link), where approving stages the new references ([review](/docs/local/review/)).
+- `visualci fetch [--run <link>] [--suite <name>]` downloads a CI run's results to review here ([fetch](/docs/local/fetch/)).
+- `visualci report [--format html|zip] [--out <file>] [--any-commit] [--trust-fork]` writes the results as one page anyone can open: `report.html` (or `report.zip`) in the results folder unless `--out` names a file ([the report](/docs/local/report/)).
+- `visualci mcp --local` serves Local VisualCI's tools to a coding agent over stdio ([for agents](/docs/local/agents/)). Its `verify` tool takes the commit to compare with (`against`).
+- `visualci comment --out <dir> [--images-url <url>] [--project <name>] [--name <suite>] [--number <n>] [--run-url <url>] [--request <word>]` writes the pull request comment for verify's results and its images, for the [GitHub Action](/docs/local/github-actions/) to post. `--request` is what the comment calls the request (default `PR`; `MR` on GitLab). Use it to post the comment from another CI.
+
+## Offline tools
+
+These work on files on your machine and don't need a token. They're separate from Local VisualCI, above.
 
 - `visualci fingerprint <files>` prints each PDF's or image's fingerprint as JSON.
 - `visualci diff <base> <head>` compares two images and prints the result as JSON. Options: `--threshold`, `--ignore-anti-aliasing`, and `--overlay <file>` to write the changes in red. It exits 0 when the images are the same, 1 when they differ (a change of size counts), and 2 on an error, such as a file it can't read.

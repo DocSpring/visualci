@@ -92,7 +92,7 @@ fn review(ci: &Ci, args: &[&str]) -> Server {
 /// What `visualci review` says when it refuses to start.
 fn refused(ci: &Ci, args: &[&str]) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_visualci"))
-        .args(["review", "--port", "0"])
+        .args(["review", "--port", "0", "--no-open"])
         .args(args)
         .current_dir(&ci.root)
         .env("PATH", &ci.path)
@@ -347,5 +347,6 @@ fn another_engine_refuses_a_forks_documents() {
     let head = git(&ci.root, &["rev-parse", "HEAD"]);
     fetched(&ci.root, &json!({ "run": "r", "commit": head.trim(), "fork": true }));
     let said = refused(&ci, &[]);
-    assert!(said.contains("draws them without size limits") && said.contains("--trust-fork"), "{said}");
+    assert!(said.contains("its 1 new document wasn't drawn here: anyone may have made it,"), "{said}");
+    assert!(said.contains("PDF engine draws without size limits") && said.contains("--trust-fork"), "{said}");
 }

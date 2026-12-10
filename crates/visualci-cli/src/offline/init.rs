@@ -144,7 +144,8 @@ fn target(cwd: &Path) -> Result<(PathBuf, Option<PathBuf>)> {
 pub fn run(args: &InitArgs) -> Result<()> {
     let cwd = std::env::current_dir().context("reading the current folder")?;
     let (base, existing) = target(&cwd)?;
-    let proposals = propose(&base)?;
+    let proposals =
+        crate::client::timed(|| "looked through the repository's images and PDFs".into(), || propose(&base))?;
     if proposals.is_empty() {
         bail!(
             "found no screenshots or PDFs from tests, and no test tool that keeps references: run your tests so they \

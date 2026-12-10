@@ -15,7 +15,7 @@ pub const DEFAULT_API_URL: &str = "https://api.visualci.com";
 
 static VERBOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// `--verbose`: print how long hashing, each API call and the uploads take.
+/// `--verbose`: print how long each step takes.
 pub fn set_verbose(on: bool) {
     VERBOSE.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -26,12 +26,17 @@ fn verbose() -> bool {
 
 /// Run `f`, and with `--verbose` print how long it took.
 pub fn timed<T>(label: impl FnOnce() -> String, f: impl FnOnce() -> T) -> T {
+    timed_with(f, |_| label())
+}
+
+/// Run `f`, and with `--verbose` print how long it took, with a label made from what it returned.
+pub fn timed_with<T>(f: impl FnOnce() -> T, label: impl FnOnce(&T) -> String) -> T {
     if !verbose() {
         return f();
     }
     let start = Instant::now();
     let out = f();
-    eprintln!("visualci: {} ({} ms)", label(), start.elapsed().as_millis());
+    eprintln!("visualci: {} ({} ms)", label(&out), start.elapsed().as_millis());
     out
 }
 

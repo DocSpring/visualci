@@ -14,7 +14,10 @@ use crate::cli::DiffArgs;
 pub(crate) fn diff_images(DiffArgs { base, head, threshold, ignore_anti_aliasing, overlay }: DiffArgs) -> Result<()> {
     let base = image::open(&base).with_context(|| format!("reading {}", base.display()))?.to_rgba8();
     let head = image::open(&head).with_context(|| format!("reading {}", head.display()))?.to_rgba8();
-    let (result, overlay_image) = diff(&base, &head, DiffOptions { threshold, ignore_anti_aliasing });
+    let (result, overlay_image) = crate::client::timed(
+        || format!("compared {}x{} pixels", head.width(), head.height()),
+        || diff(&base, &head, DiffOptions { threshold, ignore_anti_aliasing }),
+    );
     if let Some(path) = overlay {
         overlay_image.save(&path).with_context(|| format!("writing {}", path.display()))?;
     }
@@ -27,6 +30,10 @@ pub(crate) fn diff_images(DiffArgs { base, head, threshold, ignore_anti_aliasing
 }
 
 pub(crate) fn fingerprint(file: &Path) -> Result<serde_json::Value> {
+    crate::client::timed(|| format!("fingerprinted {}", file.display()), || fingerprint_of(file))
+}
+
+fn fingerprint_of(file: &Path) -> Result<serde_json::Value> {
     let bytes = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
     if bytes.starts_with(b"%PDF") {
         Ok(serde_json::to_value(pdf::fingerprint_bytes(&bytes))?)
@@ -56,8 +63,10 @@ pub(crate) fn compare_runs(first: &Path, second: &Path) -> Result<bool> {
             println!("only in {}: {name}", first.display());
             continue;
         };
-        let fa = pdf::fingerprint_file(path_a)?;
-        let fb = pdf::fingerprint_file(path_b)?;
+        let (fa, fb) = crate::client::timed(
+            || format!("fingerprinted both runs' {name}"),
+            || -> Result<_> { Ok((pdf::fingerprint_file(path_a)?, pdf::fingerprint_file(path_b)?)) },
+        )?;
         if fa.method == Method::Bytes || fb.method == Method::Bytes {
             unparsed.push(format!("{name}: {}", fa.error.or(fb.error).unwrap_or_default()));
         }

@@ -28,6 +28,7 @@ export const docsSections: DocsSection[] = [
     title: 'Visual tests',
     slugs: ['screenshots', 'screenshots/playwright', 'screenshots/cypress', 'screenshots/rspec', 'screenshots/mobile', 'screenshots/deterministic', 'pdfs', 'local-runs'],
   },
+  { title: 'Local VisualCI', slugs: ['local', 'local/review', 'local/fetch', 'local/github-actions', 'local/report', 'local/agents'] },
   {
     title: 'Public gallery',
     slugs: ['gallery', 'gallery/js', 'gallery/astro', 'gallery/react', 'gallery/docusaurus', 'gallery/vitepress', 'gallery/mkdocs', 'gallery/hugo', 'gallery/ruby', 'gallery/python', 'gallery/rust', 'gallery/screenshot', 'gallery/options', 'gallery/without-ci', 'gallery/versions'],

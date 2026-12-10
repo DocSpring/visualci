@@ -268,9 +268,17 @@ pub fn run(args: &FetchArgs) -> Result<()> {
     let ctx = Ctx { env: &env, gh_token: &github::gh_auth_token, branch, suite: args.suite.clone() };
     let mut errors = Vec::new();
     for source in &sources {
-        let fetched = fetch_into(&layout.base, &layout.results, &layout.mappings, Limits::DEFAULT, |dir, budget| {
-            download(source, sha.as_deref(), &ctx, dir, budget)
-        });
+        let fetched = crate::client::timed(
+            || "downloaded and merged the run's results".into(),
+            || {
+                fetch_into(&layout.base, &layout.results, &layout.mappings, Limits::DEFAULT, |dir, budget| {
+                    crate::client::timed(
+                        || "downloaded the run's artifacts".into(),
+                        || download(source, sha.as_deref(), &ctx, dir, budget),
+                    )
+                })
+            },
+        );
         match fetched {
             Ok((fetched, manifest)) => {
                 summary(&fetched, &manifest, &layout.base, &layout.results, sha.as_deref());

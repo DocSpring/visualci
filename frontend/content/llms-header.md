@@ -38,6 +38,15 @@ A changed snapshot doesn't fail CI: the GitHub check waits until the change is a
 - Ruby: `expect_json_to_match_snapshot(name, hash)`, `expect_html_to_match_snapshot`, `expect_text_to_match_snapshot` from `visualci/rspec`.
 - Credits: 1 per snapshot checked (or 1 per unchanged group of snapshots in runs of 500 or more), 5 per text diff (a text, JSON or HTML snapshot that changed), 10 per image diff (a changed page or screenshot) and 20 per PDF page drawn. Work done before is never charged again. Details: https://visualci.com/docs/reference/credits/
 
+## Local VisualCI: references in the repository, no account
+
+When the references (approved screenshots and PDFs) are committed to the repository, the CLI compares the tests' files with them on the machine and in CI, with no account, token or upload. It's free.
+
+- `visualci init` writes visualci.yml's `local.snapshots` (where tests write files, and where their references are); `visualci verify` compares them (exit 0 everything matches, 1 something changed, is new or was removed, 2 an error). `visualci verify --update` approves every change; `visualci review` opens a review screen on localhost; `visualci report` writes one HTML file.
+- Agents: `visualci mcp --local` serves `verify`, `list_snapshots`, `get_snapshot`, `approve`, `reject`, `accept_variant` and `undo_variant` over stdio. Approving stages the new file in git; it never commits.
+- CI: the GitHub Action with `mode: local` runs verify, uploads the results and comments on the pull request; pull requests from forks get their comment from a workflow_run workflow. `visualci fetch --run <url>` downloads a CI run's results, so `visualci review` approves them in a checkout.
+- Docs: https://visualci.com/docs/local.md, https://visualci.com/docs/local/review.md, https://visualci.com/docs/local/fetch.md, https://visualci.com/docs/local/github-actions.md, https://visualci.com/docs/local/report.md, https://visualci.com/docs/local/agents.md
+
 ## Support for agents (Standard Support, level 1)
 
 VisualCI implements [Standard Support](https://standardsupport.dev) level 1: one-way feedback from agents about VisualCI itself.

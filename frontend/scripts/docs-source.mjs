@@ -12,7 +12,7 @@ export const contentDir = join(root, 'content/docs')
 export const markdownPath = (slug) => `/docs/${slug}.md`
 
 /** `---` front matter with `key: value` lines, then the body. A page that's also an agent skill has `skill` (its
- * name) and `skill_description`. */
+ * name) and `skill_description`; `nav_title` names it in the sidebar when its title is longer. */
 export function parsePage(slug, source) {
   const match = source.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
   if (!match) throw new Error(`content/docs/${slug}.md has no front matter`)
@@ -28,6 +28,8 @@ export function parsePage(slug, source) {
   return {
     slug,
     title: meta.title,
+    // The sidebar's shorter name, where the page's title is longer or a command
+    navTitle: meta.nav_title || meta.title,
     description: meta.description,
     skill: meta.skill ? { name: meta.skill, description: meta.skill_description } : null,
     body: match[2].trim(),
@@ -47,10 +49,12 @@ export async function pageSlugs(dir = contentDir) {
 
 export const readPage = async (slug) => parsePage(slug, await readFile(join(contentDir, `${slug}.md`), 'utf8'))
 
-/** Links to other pages become full URLs of their Markdown copies, so an agent can follow them. */
+/** Links to other pages become full URLs of their Markdown copies, so an agent can follow them. A file the docs
+ * show (an image: its name has an extension) is the file's own full URL. */
 export const absoluteLinks = (body) =>
   body
-    .replace(/\]\(\/docs\/([^)#]*?)\/?(#[^)]*)?\)/g, (_, path, hash = '') => {
+    .replace(/\]\(\/docs\/([^)#]*?)\/?(#[^)]*)?\)/g, (link, path, hash = '') => {
+      if (/\.[a-z0-9]+$/i.test(path)) return `](${SITE}/docs/${path}${hash})`
       const slug = path === '' ? 'index' : path
       return `](${SITE}${markdownPath(slug)}${hash})`
     })

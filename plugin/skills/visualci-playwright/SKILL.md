@@ -87,6 +87,6 @@ snapshot. Run the tests as usual, with
 retries, and send the committed snapshot of each test that passed and the `-actual.png` from `test-results/` of each
 test that failed in the end (the JSON reporter's final `status` says which).
 
-Run the tests in CI's browsers, not on a laptop: see [Platforms](https://visualci.com/docs/screenshots.md#platforms) and [Local runs](https://visualci.com/docs/local-runs.md).
+Run the tests in CI's browsers, not on a laptop: see [Platforms](https://visualci.com/docs/screenshots.md#platforms) and [Local runs on the hosted service](https://visualci.com/docs/local-runs.md).
 
 This skill is the page https://visualci.com/docs/screenshots/playwright.md. All of VisualCI's documentation: https://visualci.com/llms.txt

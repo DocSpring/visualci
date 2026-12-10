@@ -74,7 +74,7 @@ const pages = await Promise.all(
 const bySlug = new Map(pages.map((p) => [p.slug, p]))
 const nav = docsSections.map((s) => ({
   title: s.title,
-  pages: s.slugs.map((slug) => ({ slug, title: bySlug.get(slug).title })),
+  pages: s.slugs.map((slug) => ({ slug, title: bySlug.get(slug).navTitle })),
 }))
 
 // Headings get ids (from their text), so a section can be linked: /docs/agents/#the-review-loop.

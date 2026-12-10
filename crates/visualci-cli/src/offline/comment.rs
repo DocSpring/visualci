@@ -61,7 +61,10 @@ pub fn run(args: &CommentArgs) -> Result<()> {
         Some(p) => p.clone(),
         None => layout.base.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
     };
-    let body = write(&layout.results, &manifest, args, &project)?;
+    let body = crate::client::timed(
+        || "wrote the comment and its images".into(),
+        || write(&layout.results, &manifest, args, &project),
+    )?;
     eprintln!("visualci comment: {} ({} bytes)", args.out.join(COMMENT).display(), body.len());
     Ok(())
 }

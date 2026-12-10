@@ -98,6 +98,11 @@ Load the one for the user's CI provider and test tools:
 - `visualci-jenkins`: Send VisualCI builds from a Jenkins pipeline. The CLI reads the commit, branch and pull request from the Git plugin and multibranch pipelines.
 - `visualci-jest`: Send Jest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build.
 - `visualci-laravel-rust`: Screenshot and snapshot tests for Laravel Rust apps with snapshot-testing-laravel, reviewed on VisualCI instead of committed as files.
+- `visualci-local`: Compare your tests' screenshots and PDFs with references your repository commits, on your machine and in CI, with no account and no hosted service.
+- `visualci-local-agents`: Give a coding agent Local VisualCI's tools over MCP - compare, look at the changed pages and approve.
+- `visualci-local-fetch`: Download what visualci verify found in CI, look at each change on your own machine, and approve it into your references without running the tests again.
+- `visualci-local-github-actions`: Compare screenshots and PDFs with the references your repository commits in GitHub Actions, and comment on each pull request with what changed, including pull requests from forks.
+- `visualci-local-review`: Look at what visualci verify found in your browser, on your own machine, and approve each change into your references with one click.
 - `visualci-local-runs`: Run your tests on a laptop against VisualCI's baselines, fail each test once with every snapshot it changed, and approve local changes so CI matches them.
 - `visualci-mobile`: Send iOS, Android, React Native and Flutter screenshots to VisualCI, from XCUITest, swift-snapshot-testing, Espresso, Paparazzi, Maestro, Detox and Flutter golden tests.
 - `visualci-pdfs`: How VisualCI renders, fingerprints and compares PDFs, page by page, in one pinned environment.

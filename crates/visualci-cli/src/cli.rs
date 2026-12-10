@@ -10,7 +10,7 @@ use crate::{fetch, stability};
 #[derive(Parser)]
 #[command(name = "visualci", version, about = "Visual regression testing for documents, browsers and apps")]
 pub(crate) struct Cli {
-    /// Print how long hashing, each API call and the uploads take.
+    /// Print how long each step takes.
     #[arg(long, global = true)]
     pub(crate) verbose: bool,
     #[command(subcommand)]
@@ -18,7 +18,7 @@ pub(crate) struct Cli {
 }
 
 /// The commands `visualci --help` lists, so it fits one 80x24 screen. `visualci help all` lists the others too.
-const EVERYDAY: &[&str] = &["verify", "review", "init", "report", "upload", "test", "check", "login"];
+const EVERYDAY: &[&str] = &["verify", "review", "fetch", "init", "report", "upload", "test", "check", "login"];
 
 impl Cli {
     /// Parses the command line, with every command but [`EVERYDAY`]'s left out of `--help`. `visualci help all` prints
@@ -214,13 +214,13 @@ pub(crate) enum Command {
     /// Download a CI run's `visualci verify` results to review here.
     ///
     /// Download what `visualci verify` wrote in a CI run (its `visualci-results*` artifacts, from GitHub Actions or
-    /// CircleCI) into visualci/results, to look at and approve here. Default: the newest run for this commit.
+    /// CircleCI) into the results folder (`.visualci`, or visualci.yml's `local.results`), to look at and approve here.
+    /// Default: the newest run for this commit.
     Fetch(fetch::FetchArgs),
     /// Find your tests' screenshots and PDFs, and write visualci.yml.
     ///
     /// Find where your tests write screenshots and PDFs and their references, and write visualci.yml's
     /// `local.snapshots` for `visualci verify`. Changes nothing else.
-    #[command(hide = true)]
     Init(init::InitArgs),
     /// Compare your tests' screenshots and PDFs with your references.
     ///
@@ -229,21 +229,25 @@ pub(crate) enum Command {
     /// something changed, is new or was removed, 2 on an error. `--update` makes the new files the references and
     /// stages them in git.
     Verify(verify::VerifyArgs),
-    /// Compare as `verify` does, then review the results in your browser: approving stages the new references.
-    #[command(hide = true)]
+    /// Look at verify's changes in your browser, and approve them.
+    ///
+    /// Compare as `verify` does, then open the results in your browser on 127.0.0.1: approving writes each new file
+    /// over its reference and stages it in git. Exits 0 when nothing was rejected, 1 when something was, 2 on an
+    /// error.
     Review(review::ReviewArgs),
+    /// Write the pull request comment for verify's results.
+    ///
     /// Write the pull request comment for `visualci verify`'s results, as VisualCI posts it, with its images: for
-    /// Local VisualCI's GitHub Action, which posts it.
-    #[command(hide = true)]
+    /// Local VisualCI's GitHub Action, which posts it, or for another CI to post.
     Comment(comment::CommentArgs),
+    /// Serve Local VisualCI's tools to a coding agent over MCP.
+    ///
     /// An MCP server for coding agents on stdio: `--local` compares, shows and approves as `review` does.
-    #[command(hide = true)]
     Mcp(mcp::McpArgs),
     /// Write verify's results as one HTML file anyone can open.
     ///
     /// Write the results folder's run as one HTML file (or a zip) anyone can open, read-only, with no server: for a CI
     /// artifact. Prints the path it wrote. Exits 0 when it wrote the report, 2 when it couldn't.
-    #[command(hide = true)]
     Report(report::ReportArgs),
     /// Sign in from this machine.
     ///

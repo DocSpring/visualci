@@ -1,0 +1,1 @@
+Local VisualCI: review visual changes on your machine and in your own CI, with references kept in git and no account. Start with [Local VisualCI](/docs/local/), then [review](/docs/local/review/), [GitHub Actions](/docs/local/github-actions/) and [agents](/docs/local/agents/).

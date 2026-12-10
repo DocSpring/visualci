@@ -19,6 +19,16 @@ Volatile values (timestamps, generated IDs) are ignored per project with JSON pa
 `$.items[*].id`, `$..request_id`) and regular expressions, on the project's Settings tab or with the MCP server's
 `update_project`. Agents read the diffs over MCP: `get_snapshot` returns the changes by JSON path and a unified diff.
 
+Local VisualCI needs no account: when the references are committed to the repository, the CLI compares the tests'
+files with them on your machine and in CI, `visualci review` approves changes in your browser, and the GitHub Action
+comments on pull requests. See https://visualci.com/docs/local/.
+
+```sh
+visualci init        # finds where tests write screenshots and PDFs, and their references
+visualci verify      # compares them: exit 1 when something changed
+visualci review      # approve each change into the references
+```
+
 Status: live at https://visualci.com (the app is at https://app.visualci.com, the API at https://api.visualci.com and the MCP server at https://mcp.visualci.com/mcp), used by DocSpring. The design is in [docs/design.md](docs/design.md).
 
 ## Agent skills and plugin

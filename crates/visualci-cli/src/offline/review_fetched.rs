@@ -5,7 +5,7 @@
 //! their own. The screens show that comparison, and approving writes the bytes it read.
 
 use std::collections::{BTreeSet, HashMap};
-use std::io::IsTerminal;
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -33,8 +33,8 @@ const MAX_PIXELS: u64 = 80_000_000;
 /// How to review a fetched run, for `visualci review` and `visualci report`.
 #[derive(clap::Args, Clone, Copy, Debug, Default)]
 pub struct Start {
-    /// Review a fetched CI run in a checkout that isn't at the run's commit: its new files are compared with, and
-    /// approved over, these references.
+    /// Use a fetched CI run in a checkout that isn't at the run's commit: its new files are compared with the
+    /// references here.
     #[arg(long)]
     pub any_commit: bool,
     /// Draw the PDFs of a run from a fork's pull request without asking (anyone may have made them, and they're
@@ -151,10 +151,11 @@ pub fn compare(l: &mut Layout, f: &mut Fetched, start: Start) -> Result<Manifest
     if f.fork && documents > 0 && !start.trust_fork {
         // Only MuPDF is drawn within limits that don't depend on reading the pages right
         if verify::pdf_settings(l).0 != "mutool" {
+            let (these, were, them) = new_documents(documents);
             bail!(
-                "this run may be from a fork's pull request, and its {documents} new documents weren't drawn: anyone \
-                 may have made them, and visualci.yml's PDF engine draws them without size limits. A person must \
-                 decide to draw them on this machine: have that person pass `--trust-fork` themselves"
+                "this run may be from a fork's pull request, so its {these} {were} drawn here: anyone may have made \
+                 {them}, and visualci.yml's PDF engine draws without size limits. A person must decide to draw {them} \
+                 on this machine: have that person pass `--trust-fork` themselves"
             );
         }
         confirm(documents)?;
@@ -175,7 +176,8 @@ pub fn compare(l: &mut Layout, f: &mut Fetched, start: Start) -> Result<Manifest
         if began.elapsed() > MAX_TIME {
             bail!("comparing the run here took more than {} minutes, so it was stopped", MAX_TIME.as_secs() / 60);
         }
-        snapshots.push(verify::compare::snapshot_of(&mut ctx, &found, i + 1, bytes)?);
+        let compared = || verify::compare::snapshot_of(&mut ctx, &found, i + 1, bytes);
+        snapshots.push(crate::client::timed(|| format!("compared {}", found.reference), compared)?);
         if let Some(copy) = copy {
             f.copies.insert(found.name().to_string(), copy);
         }
@@ -301,20 +303,35 @@ fn fits(name: &str, bytes: &[u8]) -> Result<()> {
 
 /// Asks the person whether to draw a fork's documents here, in a terminal; refuses anywhere else.
 fn confirm(documents: usize) -> Result<()> {
-    let refuse = || {
-        anyhow::anyhow!(
-            "this run may be from a fork's pull request, and its {documents} new documents weren't drawn: anyone may \
-             have made them. A person must decide to draw them on this machine: run this in a terminal and answer \
-             its question, or have that person pass `--trust-fork` themselves"
-        )
-    };
-    if !(std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
-        return Err(refuse());
+    let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    ask(documents, terminal, &mut std::io::stdin().lock(), &mut std::io::stderr())
+}
+
+/// [`confirm`] with its terminal, for tests: asks on `question`, reads the answer from `answer`.
+fn ask(documents: usize, terminal: bool, answer: &mut dyn BufRead, question: &mut dyn Write) -> Result<()> {
+    let (these, were, them) = new_documents(documents);
+    if !terminal {
+        bail!(
+            "this run may be from a fork's pull request, so its {these} {were} drawn here: anyone may have made \
+             {them}. A person must decide to draw {them} on this machine: run this in a terminal and answer its \
+             question, or have that person pass `--trust-fork` themselves"
+        );
     }
-    eprint!("This run may be from a fork's pull request. Draw its {documents} new documents on this machine? [y/N] ");
-    let mut answer = String::new();
-    std::io::stdin().read_line(&mut answer)?;
-    if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") { Ok(()) } else { Err(refuse()) }
+    write!(question, "This run may be from a fork's pull request. Draw its {these} on this machine? [y/N] ")?;
+    question.flush()?;
+    let mut line = String::new();
+    answer.read_line(&mut line)?;
+    if matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        Ok(())
+    } else {
+        bail!("you answered no, so the run's {these} {were} drawn and there's nothing to review")
+    }
+}
+
+/// `1 new document`, with the words that agree with it: `wasn't`, `it`.
+fn new_documents(n: usize) -> (String, &'static str, &'static str) {
+    let (noun, were, them) = if n == 1 { ("document", "wasn't", "it") } else { ("documents", "weren't", "them") };
+    (format!("{n} new {noun}"), were, them)
 }
 
 /// A new folder in `parent` (made if needed, never through a link) for one review's comparison.
@@ -329,3 +346,7 @@ fn own_folder(parent: &Path) -> Result<tempfile::TempDir> {
         .tempdir_in(parent)
         .with_context(|| format!("writing in {}", parent.display()))
 }
+
+#[cfg(test)]
+#[path = "review_fetched_tests.rs"]
+mod tests;

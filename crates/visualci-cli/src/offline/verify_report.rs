@@ -12,7 +12,7 @@ use super::Layout;
 fn label(state: State) -> &'static str {
     match state {
         State::Changed => "changed",
-        State::Added => "new",
+        State::Added => "added",
         State::Removed => "removed",
         _ => "",
     }
@@ -33,7 +33,7 @@ fn detail(e: &Snapshot) -> String {
         (Kind::Pdf, State::Changed, _) => {
             let pages = |s: State| e.pages.iter().filter(move |p| p.state == s).map(|p| p.page.to_string());
             let mut parts = Vec::new();
-            for (s, word) in [(State::Changed, "changed"), (State::Added, "new"), (State::Removed, "removed")] {
+            for (s, word) in [(State::Changed, "changed"), (State::Added, "added"), (State::Removed, "removed")] {
                 let list: Vec<String> = pages(s).collect();
                 if !list.is_empty() {
                     let noun = if list.len() == 1 { "page" } else { "pages" };
@@ -64,12 +64,13 @@ pub fn summary(m: &Manifest, l: &Layout, update: bool) {
         if total == 0 {
             println!("visualci verify: no new screenshots or PDFs, so nothing changed.");
         } else {
-            println!("visualci verify: {total} {noun} match their references{also}.");
+            let matches = if total == 1 { "matches its reference" } else { "match their references" };
+            println!("visualci verify: {total} {noun} {matches}{also}.");
         }
         return;
     }
     let mut parts = Vec::new();
-    for (n, word) in [(changed, "changed"), (added, "new"), (removed, "removed")] {
+    for (n, word) in [(changed, "changed"), (added, "added"), (removed, "removed")] {
         if n > 0 {
             parts.push(format!("{n} {word}"));
         }
@@ -315,7 +316,7 @@ pub fn update(m: &Manifest, l: &Layout) -> Result<()> {
         eprintln!("visualci: {path} changed again while it was updated: the staged copy is the one compared.");
     }
     if staging.ok {
-        println!("Updated and staged {n} {noun}: commit them.");
+        println!("Updated and staged {n} {noun}: commit {}.", if n == 1 { "it" } else { "them" });
     } else {
         println!("Updated {n} {noun} (not staged: this isn't a git repository).");
     }

@@ -82,4 +82,4 @@ snapshot. Run the tests as usual, with
 retries, and send the committed snapshot of each test that passed and the `-actual.png` from `test-results/` of each
 test that failed in the end (the JSON reporter's final `status` says which).
 
-Run the tests in CI's browsers, not on a laptop: see [Platforms](/docs/screenshots/#platforms) and [Local runs](/docs/local-runs/).
+Run the tests in CI's browsers, not on a laptop: see [Platforms](/docs/screenshots/#platforms) and [Local runs on the hosted service](/docs/local-runs/).

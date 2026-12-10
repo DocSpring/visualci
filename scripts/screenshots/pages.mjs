@@ -75,6 +75,9 @@ export function pages() {
     ['install-md', '/install.md', false, ALL, { text: true }],
     ['docs/index', '/docs/', false, ALL],
     ['docs/page', '/docs/quick-start/', false, ALL],
+    // Local VisualCI's pages: code blocks, and the review screen's screenshots in a page
+    ['docs/local', '/docs/local/', false, ALL],
+    ['docs/local-review', '/docs/local/review/', false, ALL],
     // The blog's list (newest first: the order Nathan checks) and a post. Only a post has its title on a row of its
     // own; the list and the docs keep the buttons on the title row.
     ['blog/index', '/blog/', false, ALL],
