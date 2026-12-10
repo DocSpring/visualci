@@ -18,7 +18,7 @@ on:
     branches: [main] # and one per merge to main: the baselines
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04 # fixed release: a new ubuntu-latest changes fonts, and every screenshot with it
     steps:
       - uses: actions/checkout@v7
         with:

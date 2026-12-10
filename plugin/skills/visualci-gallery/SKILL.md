@@ -49,7 +49,7 @@ A page rendered at build time shows the manifest as it was when the site built. 
 ```yaml
 jobs:
   screenshots:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # fixed release: a new ubuntu-latest changes fonts, and every screenshot with it
     steps:
       # … take the screenshots
       - uses: DocSpring/visualci-action@v1
