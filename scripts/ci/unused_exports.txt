@@ -2,6 +2,6 @@
 # only goes down. A new unused export fails CI; when one goes, lower its count here to match (CI says so).
 # package              exports  types
 frontend                    19     19
-clients/gallery              8      8
+clients/gallery              7      6
 scripts/screenshots          2      0
 scripts/brand                0      0
