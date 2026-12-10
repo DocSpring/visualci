@@ -81,7 +81,9 @@ Finalizing the build compares everything again.
 
 ## visualci config
 
-`visualci config check [file]` checks `visualci.yml` (the nearest one from the working directory up, `$VISUALCI_CONFIG`, or the file given) and prints what it sets. It exits 1 when the file is invalid. With `--names <file>` (one snapshot name a line, `-` for stdin) it also checks those names against the [gallery](/docs/gallery/): with `strict: true`, it exits 1 when any screenshot a group publishes has no title in `entries`, as the build would fail, and names the globs to add. `visualci config schema` prints the file's JSON Schema. See [visualci.yml](/docs/reference/config/).
+`visualci config check [file]` checks `visualci.yml` (the nearest one from the working directory up, `$VISUALCI_CONFIG`, or the file given) and prints what it sets. It exits 1 when the file is invalid. `visualci config schema` prints the file's JSON Schema. See [visualci.yml](/docs/reference/config/).
+
+`visualci config check --names <file>` (one snapshot name a line, `-` for stdin) also checks those names against the [gallery](/docs/gallery/). With `strict: true`, it exits 1 when a screenshot a group publishes has no title in `entries`, as the build would fail, and names the globs to add. It doesn't filter by `gallery.environment`: give it the names that environment's suite sends.
 
 ## visualci build finalize
 

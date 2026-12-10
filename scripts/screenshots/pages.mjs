@@ -222,9 +222,6 @@ export function pages() {
   ])
 }
 
-/** The pages, refused when one has a width in only one theme: the public gallery shows each screen in the reader's
- * theme, and a page taken light only showed light screenshots in dark mode (4 Dec 2026, "Org, personal" and
- * "Repositories, search" on visualci.com/screenshots/). */
 /** The scales each page is taken at: the app's, which the public gallery publishes, at 1x and again at 2x (`<variant>-2x`)
  * for high-density screens; every other page at 1x. */
 export const scalesOf = (name) => (name.startsWith('app/') ? [1, 2] : [1])
@@ -237,6 +234,9 @@ export function snapshotNames(list = pages()) {
   )
 }
 
+/** The pages, refused when one has a width in only one theme: the public gallery shows each screen in the reader's
+ * theme, and a page taken light only showed light screenshots in dark mode (4 Dec 2026, "Org, personal" and
+ * "Repositories, search" on visualci.com/screenshots/). */
 export function bothThemes(list) {
   const missing = list.flatMap(([name, , , variants]) =>
     [...new Set(variants.map((v) => v.split('-')[0]))].flatMap((width) =>

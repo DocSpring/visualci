@@ -52,6 +52,9 @@ make_bucket() {
 }
 
 capture() {
+  # A new state folder with no gallery title fails here, in seconds, not after the capture and the upload. Not with
+  # CAPTURE_ONLY: a one-page capture is often a new page taken to look at before it has its title.
+  [ -n "${CAPTURE_ONLY-}" ] || VISUALCI_CLI=$cli "$root/scripts/ci/gallery_titles.sh"
   rm -rf "$out" "$run"
   mkdir -p "$out" "$run/storage/app" "$run/storage/framework" "$run/storage/logs"
   # The app serves the built React app and the site from its public folder.
@@ -107,8 +110,6 @@ EOF
     sleep 1
   done
   curl -fsS "http://127.0.0.1:$port/up" >/dev/null || { tail -50 "$out/server.log"; exit 1; }
-  # A new state folder with no gallery title fails here, in seconds, not after the capture and the upload
-  VISUALCI_CLI=$cli "$root/scripts/ci/gallery_titles.sh"
   (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"})
   (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
   # `visualci report`'s page, opened from the file the CLI writes (no server)
