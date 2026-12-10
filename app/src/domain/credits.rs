@@ -282,26 +282,36 @@ pub async fn out_of_credits_for(org: &crate::models::Organization, spender: Spen
 /// strangers start them, so they can't use up the pool the project's own builds draw on.
 pub const FORK_POOL_SHARE: i64 = OPEN_SOURCE_POOL / 4;
 
-/// One fork (a pull request's head repository) takes at most this much of the forks' share a month, so a stranger's
-/// few pull requests can't use it up for everyone else's.
+/// One fork (a pull request's head repository) takes at most this much of the forks' share a month, and so does one
+/// pull request author, so a stranger's few pull requests can't use it up for everyone else's.
 pub const FORK_SHARE_PER_FORK: i64 = FORK_POOL_SHARE / 5;
 
 /// What a fork pull request's build may still take from the pool this month: the pool's rest, within the forks' share
 /// and its own fork's part of it.
 async fn pool_left_for_forks(organization_id: i64, build_id: Option<i64>) -> laravel::Result<i64> {
     let since = period_at(crate::billing::FREE.id, None, now()).start;
-    // The build's fork, as GitHub named it when the build was made (`http::api::fork_builds`)
-    let head = match build_id {
-        Some(id) => db::query!("SELECT environment_info->>'head_repository' FROM builds WHERE id = {id}")
-            .scalar::<Option<String>>()
-            .await?
-            .flatten(),
+    // The build's fork and author, by the ids GitHub gave when the build was made (`http::api::fork_builds`)
+    let who = match build_id {
+        Some(id) => db::query!(
+            "SELECT environment_info->>'head_repository_id' AS head, environment_info->>'pull_request_author_id' AS author \
+             FROM builds WHERE id = {id}"
+        )
+        .select()
+        .await?
+        .into_iter()
+        .next(),
         None => None,
+    };
+    let (head, author): (Option<String>, Option<String>) = match who {
+        Some(r) => (r.try_get("head")?, r.try_get("author")?),
+        None => (None, None),
     };
     let row = db::query!(
         "SELECT (COALESCE(SUM(t.open_source_credits), 0))::BIGINT AS forks, \
-           (COALESCE(SUM(t.open_source_credits) FILTER (WHERE b.environment_info->>'head_repository' = {head}), 0))::BIGINT \
-             AS this_fork \
+           (COALESCE(SUM(t.open_source_credits) FILTER (WHERE b.environment_info->>'head_repository_id' = {head}), 0)) \
+             ::BIGINT AS this_fork, \
+           (COALESCE(SUM(t.open_source_credits) \
+             FILTER (WHERE b.environment_info->>'pull_request_author_id' = {author}), 0))::BIGINT AS this_author \
          FROM credit_transactions t JOIN builds b ON b.id = t.build_id \
          WHERE t.organization_id = {organization_id} AND t.created_at >= {since} AND b.from_fork"
     )
@@ -309,12 +319,13 @@ async fn pool_left_for_forks(organization_id: i64, build_id: Option<i64>) -> lar
     .await?
     .into_iter()
     .next();
-    let (forks, this_fork) = match row {
-        Some(r) => (r.try_get::<i64>("forks")?, r.try_get::<i64>("this_fork")?),
-        None => (0, 0),
+    let (forks, this_fork, this_author) = match row {
+        Some(r) => (r.try_get::<i64>("forks")?, r.try_get::<i64>("this_fork")?, r.try_get::<i64>("this_author")?),
+        None => (0, 0, 0),
     };
     let pool = OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await?;
-    Ok(pool.min(FORK_POOL_SHARE - forks).min(FORK_SHARE_PER_FORK - this_fork).max(0))
+    let one = FORK_SHARE_PER_FORK - this_fork.max(this_author);
+    Ok(pool.min(FORK_POOL_SHARE - forks).min(one).max(0))
 }
 
 /// Why an organization's builds can't be compared now, for an agent to act on: `None` while it has credits. `spender`

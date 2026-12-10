@@ -116,7 +116,8 @@ async fn builds_this_month(project_id: i64, pr: i32) -> laravel::Result<i64> {
 /// How often a proof may be tried with one challenge: the CLI tries 12 times while GitHub lists the artifact.
 const PROOF_TRIES: i64 = 20;
 
-/// Fork builds one organization's projects made in the last 30 days: all of them, one fork's and one author's.
+/// Fork builds one organization's projects made in the last 30 days: all of them, one fork's and one author's (by
+/// GitHub's ids, which renames keep).
 struct Made {
     all: i64,
     this_fork: i64,
@@ -126,8 +127,8 @@ struct Made {
 async fn org_builds_this_month(organization_id: i64, head: &str, author: &str) -> laravel::Result<Made> {
     let row = db::query!(
         "SELECT COUNT(*)::BIGINT AS all_builds, \
-           (COUNT(*) FILTER (WHERE b.environment_info->>'head_repository' = {head}))::BIGINT AS this_fork, \
-           (COUNT(*) FILTER (WHERE b.environment_info->>'pull_request_author' = {author}))::BIGINT AS this_author \
+           (COUNT(*) FILTER (WHERE b.environment_info->>'head_repository_id' = {head}))::BIGINT AS this_fork, \
+           (COUNT(*) FILTER (WHERE b.environment_info->>'pull_request_author_id' = {author}))::BIGINT AS this_author \
          FROM builds b JOIN projects p ON p.id = b.project_id \
          WHERE p.organization_id = {organization_id} AND b.from_fork AND b.created_at > now() - interval '30 days'"
     )
@@ -185,17 +186,32 @@ pub async fn create(
                 }
             };
             let gate = match claim.proof.as_deref() {
-                // A first claim: GitHub is asked for each repository and installation only so often
+                // A first claim: GitHub is asked for each repository and installation only so often, once a run (its
+                // suites and retries share it), and one address takes at most a tenth of either
                 None => {
-                    if !within(&format!("checks:{repository}"), limits.checks_per_repository).await? {
-                        Err(too_many("checked for this repository"))
-                    } else if !within(&format!("installation:{}", prepared.installation), limits.checks_per_installation)
+                    use laravel::time::ToSpan;
+                    let run = format!("fork-first:{repository}:{}", claim.run_id);
+                    let installation = format!("installation:{}", prepared.installation);
+                    let share = |limit: u32| limit.div_ceil(10);
+                    let limited = if !laravel::cache::add(&run, 1, 1.hours()).await? {
+                        Ok(())
+                    } else if !within(&format!("checks:{repository}:{address}"), share(limits.checks_per_repository))
                         .await?
+                        || !within(&format!("{installation}:{address}"), share(limits.checks_per_installation)).await?
                     {
+                        Err(too_many("checked from this address"))
+                    } else if !within(&format!("checks:{repository}"), limits.checks_per_repository).await? {
+                        Err(too_many("checked for this repository"))
+                    } else if !within(&installation, limits.checks_per_installation).await? {
                         Err(too_many("checked for this repository's GitHub App installation"))
                     } else {
                         Ok(())
+                    };
+                    // A refused claim leaves the run uncounted, so its next claim is counted
+                    if limited.is_err() {
+                        laravel::cache::forget(&run).await?;
                     }
+                    limited
                 }
                 // A proof: only for a challenge VisualCI gave, and only so many tries each
                 Some(challenge) => {
@@ -283,7 +299,8 @@ pub async fn create(
             }
             // The organization's fork builds, and one fork's and one author's part of them, so a stranger's few pull
             // requests can't use them up for everyone else's
-            let made = org_builds_this_month(project.organization_id, &verified.head_repository, &verified.author).await?;
+            let made =
+                org_builds_this_month(project.organization_id, &verified.head_repository_id, &verified.author_id).await?;
             let whose = if made.all >= i64::from(limits.per_organization_month) {
                 Some("this organization's projects have")
             } else if made.this_fork >= i64::from(limits.per_organization_month / 5) {
@@ -306,6 +323,7 @@ pub async fn create(
             let environment_info = serde_json::json!({
                 "provider": "github", "repository_url": format!("https://github.com/{repository}"),
                 "head_repository": verified.head_repository, "pull_request_author": verified.author,
+                "head_repository_id": verified.head_repository_id, "pull_request_author_id": verified.author_id,
                 "job_url": verified.run_url,
             });
             let params = CreateParams {

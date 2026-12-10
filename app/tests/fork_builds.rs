@@ -49,8 +49,8 @@ fn github_with(artifacts: &[&str], run: impl FnOnce(&mut Value)) -> HttpFake {
             "api.github.com/repositories/42/pulls/7",
             json!({
                 "state": "open",
-                "user": { "login": "someone" },
-                "head": { "sha": SHA, "label": "someone:setup", "repo": { "full_name": "someone/L7" } },
+                "user": { "login": "someone", "id": 555 },
+                "head": { "sha": SHA, "label": "someone:setup", "repo": { "full_name": "someone/L7", "id": 777 } },
                 "base": { "ref": "master" },
             }),
         )
@@ -334,7 +334,7 @@ async fn fork_builds_spend_only_their_share_of_the_open_source_pool(app: Applica
     // organization has credits of its own
     let org: i64 = db::query!("SELECT organization_id FROM projects WHERE id = {project_id}").scalar().await?.unwrap();
     let share = app::domain::credits::FORK_SHARE_PER_FORK;
-    let info = json!({ "head_repository": "someone/l7" });
+    let info = json!({ "head_repository": "someone/l7", "head_repository_id": "777" });
     let earlier: i64 = db::query!(
         "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, \
            from_fork, environment_info, created_at, updated_at) \
@@ -447,9 +447,10 @@ async fn a_pull_request_s_fork_builds_are_limited(app: Application) -> laravel::
     Ok(())
 }
 
-/// `count` earlier fork builds in the project, from `head` by `author`.
-async fn earlier_fork_builds(project_id: i64, count: i32, head: &str, author: &str) -> laravel::Result<()> {
-    let info = json!({ "head_repository": head, "pull_request_author": author });
+/// `count` earlier fork builds in the project, from the head repository with GitHub id `head` (named `name` then) by
+/// the author with id `author`.
+async fn earlier_fork_builds(project_id: i64, count: i32, head: &str, name: &str, author: &str) -> laravel::Result<()> {
+    let info = json!({ "head_repository": name, "head_repository_id": head, "pull_request_author_id": author });
     for n in 0..count {
         let number = 500 + n;
         db::query!(
@@ -474,32 +475,48 @@ async fn prove(app: &Application, attempt: u64) -> TestResponse {
 #[laravel::test(app = with_github)]
 async fn one_fork_or_author_cant_use_up_an_organization_s_fork_builds(app: Application) -> laravel::Result<()> {
     let project_id = project(true).await?;
-    // A fifth of the organization's 15 a month for one fork: someone/L7 has made 3
-    earlier_fork_builds(project_id, 3, "someone/l7", "another").await?;
+    // A fifth of the organization's 15 a month for one fork: the fork (GitHub's 777) made 3 before it was renamed
+    earlier_fork_builds(project_id, 3, "777", "renamed/l7", "111").await?;
     let refused = prove(&app, 1).await;
     refused.assert_status(429);
     assert!(refused.text().contains("this fork has had"), "{}", refused.text());
     // 4 a month for one author, from whichever fork
     db::query!("DELETE FROM builds WHERE project_id = {project_id} AND from_fork").delete().await?;
-    earlier_fork_builds(project_id, 4, "elsewhere/l7", "someone").await?;
+    earlier_fork_builds(project_id, 4, "888", "elsewhere/l7", "555").await?;
     let refused = prove(&app, 2).await;
     refused.assert_status(429);
     assert!(refused.text().contains("this pull request's author has had"), "{}", refused.text());
     Ok(())
 }
 
+/// A first claim for run `run` of `repository`, from 10.0.0.`host`.
+async fn first_claim(app: &Application, repository: &str, run: u32, host: u8) -> TestResponse {
+    let mut claim = request(None);
+    claim["fork"]["repository"] = json!(repository);
+    claim["fork"]["run_id"] = json!(run.to_string());
+    app.post("/api/v1/builds/fork").with_ip([10, 0, 0, host]).json(claim).await
+}
+
 #[laravel::test(app = with_github)]
 async fn first_claims_are_limited_before_github_is_asked(app: Application) -> laravel::Result<()> {
     project(true).await?;
-    // Six first claims an hour for the repository, then none: GitHub isn't asked (nothing here would answer)
-    for attempt in 1..=6 {
-        challenge(&app, attempt).await;
+    // GitHub answers none of these (no such runs): only the limits before it are at stake
+    let _github = github(|_| {});
+    let not_limited = |r: &TestResponse| assert_ne!(r.status(), 429, "{}", r.text());
+    // One address takes a tenth of the repository's six an hour (one), and a run counts once, however often it's claimed
+    not_limited(&first_claim(&app, "antvis/L7", 1, 1).await);
+    not_limited(&first_claim(&app, "antvis/L7", 1, 1).await);
+    let limited = first_claim(&app, "antvis/L7", 2, 1).await;
+    limited.assert_status(429);
+    assert!(limited.text().contains("checked from this address"), "{}", limited.text());
+    // Five more addresses reach the repository's six; a seventh is refused
+    for host in 2..=6 {
+        not_limited(&first_claim(&app, "antvis/L7", u32::from(host) + 10, host).await);
     }
-    let _nothing = laravel::http::client::fake().prevent_stray_requests();
-    let limited = app.post("/api/v1/builds/fork").json(request(None)).await;
+    let limited = first_claim(&app, "antvis/L7", 20, 7).await;
     limited.assert_status(429);
     assert!(limited.text().contains("checked for this repository"), "{}", limited.text());
-    // Two more for another repository on the same installation reach its limit of eight
+    // Another repository on the same installation: two more reach the installation's eight
     let org = fixtures::organization("antvis-g2").await?;
     let other = fixtures::project(&org, "g2").await?.id;
     db::query!(
@@ -508,15 +525,72 @@ async fn first_claims_are_limited_before_github_is_asked(app: Application) -> la
     )
     .update()
     .await?;
-    let mut g2 = request(None);
-    g2["fork"]["repository"] = json!("antvis/G2");
-    for _ in 0..2 {
-        let asked = app.post("/api/v1/builds/fork").json(g2.clone()).await;
-        assert_ne!(asked.status(), 429, "{}", asked.text());
-    }
-    let limited = app.post("/api/v1/builds/fork").json(g2).await;
+    not_limited(&first_claim(&app, "antvis/G2", 30, 8).await);
+    not_limited(&first_claim(&app, "antvis/G2", 31, 9).await);
+    let limited = first_claim(&app, "antvis/G2", 32, 10).await;
     limited.assert_status(429);
     assert!(limited.text().contains("installation"), "{}", limited.text());
+    Ok(())
+}
+
+#[laravel::test(app = with_github)]
+async fn a_run_github_doesnt_have_is_remembered(app: Application) -> laravel::Result<()> {
+    project(true).await?;
+    {
+        let missing = laravel::http::client::response().status(404).json(json!({ "message": "Not Found" }));
+        let _github = github(|_| {}).with("api.github.com/repositories/42/actions/runs/4242", missing);
+        first_claim(&app, "antvis/L7", 4242, 1).await.assert_status(403);
+    }
+    // Asked again within minutes: refused without GitHub (nothing here would answer)
+    let _nothing = laravel::http::client::fake().prevent_stray_requests();
+    let again = first_claim(&app, "antvis/L7", 4242, 2).await;
+    again.assert_status(403);
+    assert!(again.text().contains("no run 4242"), "{}", again.text());
+    Ok(())
+}
+
+/// A from_fork build's snapshot cap set to 1500.
+fn with_a_large_cap() -> Application {
+    app::testing::configure().with_envs([("VISUALCI_FORK_BUILD_SNAPSHOTS", "1500")]).create()
+}
+
+fn params(prefix: &str, n: usize) -> Vec<app::domain::snapshots::SnapshotParams> {
+    let list: Vec<Value> = (0..n)
+        .map(|i| {
+            json!({
+                "name": format!("{prefix}/{i}"), "platform": "chrome", "kind": "image", "fingerprint": "b".repeat(64),
+                "sha256": "a".repeat(64), "size": 10, "content_type": "image/png",
+            })
+        })
+        .collect();
+    serde_json::from_value(Value::Array(list)).expect("snapshot params")
+}
+
+#[laravel::test(app = with_a_large_cap)]
+async fn copies_of_a_batch_sent_at_once_are_counted_once(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    let project_id = project(true).await?;
+    let id: i64 = db::query!(
+        "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, \
+           from_fork, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {project_id}, 1, 'default', {SHA}, 'x:y', 'ci', 1, 'ci', true, now(), now()) \
+         RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let build = Build::find_or_fail(id).await?;
+    let reserve = app::forge::fork_uploads::reserve_snapshots;
+    // 400 of the 1500 are taken, so one 1,000-snapshot batch fits; 20 copies of it are sent at once
+    assert!(reserve(&build, &params("earlier", 400)).await?.is_ok());
+    let batch = params("web", 1000);
+    let answers = futures_util::future::join_all((0..20).map(|_| Box::pin(reserve(&build, &batch)))).await;
+    let let_through = answers.into_iter().filter(|a| matches!(a, Ok(Ok(())))).count();
+    assert!(let_through >= 1, "the batch fits once");
+    let reserved: Option<i64> = laravel::cache::get(&format!("fork-snapshots:{id}")).await?;
+    assert_eq!(reserved, Some(1400), "every copy after the first is counted once, as one batch");
+    // Nothing more fits
+    assert!(reserve(&build, &params("more", 101)).await?.is_err());
     Ok(())
 }
 

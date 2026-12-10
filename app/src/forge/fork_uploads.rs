@@ -110,7 +110,10 @@ pub struct Verified {
     pub run_url: String,
     /// Which attempt of the run it is (a re-run keeps the run's id).
     pub run_attempt: u64,
-    /// The pull request's head repository (the fork), lowercased, and its author's login.
+    /// The pull request's head repository (the fork) and its author, by GitHub's ids, which a rename keeps; with the
+    /// names they had, for people to read.
+    pub head_repository_id: String,
+    pub author_id: String,
     pub head_repository: String,
     pub author: String,
     /// The run uploaded the artifact the claim's `proof` names: proof the request comes from the run itself.
@@ -211,15 +214,23 @@ async fn remembered(token: &str, path: &str) -> laravel::Result<Option<Value>> {
 /// # Errors
 /// When GitHub can't be reached or refuses.
 pub async fn confirm(app: &GithubApp, claim: &Claim, prepared: Prepared) -> laravel::Result<Result<Verified, Refused>> {
+    use laravel::time::ToSpan;
     let Prepared { project, installation, repo_api } = prepared;
+    // A run GitHub said it doesn't have, asked about again within minutes: no calls
+    let missing = format!("fork-no-run:{repo_api}:{}", claim.run_id);
+    if laravel::cache::get::<i64>(&missing).await?.is_some() {
+        return Ok(refused(format!("GitHub has no run {} on the repository", claim.run_id)));
+    }
     let token = github_app::installation_token(app, &installation).await?;
     let Some(repo) = remembered(&token, &repo_api).await? else {
         return Ok(refused("GitHub doesn't show the repository to VisualCI's App"));
     };
     let pr = remembered(&token, &format!("{repo_api}/pulls/{}", claim.pr_number)).await?.unwrap_or(Value::Null);
     // The run, fresh: a re-run keeps its id, and only GitHub's answer now names its attempt
-    let run =
-        github_app::get(&token, &format!("{repo_api}/actions/runs/{}", claim.run_id)).await?.unwrap_or(Value::Null);
+    let Some(run) = github_app::get(&token, &format!("{repo_api}/actions/runs/{}", claim.run_id)).await? else {
+        laravel::cache::put(&missing, 1, 5.minutes()).await?;
+        return Ok(refused(format!("GitHub has no run {} on the repository", claim.run_id)));
+    };
     let run_url =
         run["html_url"].as_str().filter(|u| u.starts_with("https://github.com/")).unwrap_or_default().to_string();
     let run_attempt = run["run_attempt"].as_u64().unwrap_or(1);
@@ -239,9 +250,22 @@ pub async fn confirm(app: &GithubApp, claim: &Claim, prepared: Prepared) -> lara
         }
         None => false,
     };
+    let id_of = |v: &Value| v.as_u64().map(|id| id.to_string()).unwrap_or_default();
+    let (head_repository_id, author_id) = (id_of(&pr["head"]["repo"]["id"]), id_of(&pr["user"]["id"]));
     let head_repository = pr["head"]["repo"]["full_name"].as_str().unwrap_or_default().to_lowercase();
     let author = pr["user"]["login"].as_str().unwrap_or_default().to_lowercase();
-    Ok(Ok(Verified { project, branch, base_branch, run_url, run_attempt, head_repository, author, proven }))
+    Ok(Ok(Verified {
+        project,
+        branch,
+        base_branch,
+        run_url,
+        run_attempt,
+        head_repository_id,
+        author_id,
+        head_repository,
+        author,
+        proven,
+    }))
 }
 
 /// The claim against GitHub's answers: the pull request's `owner:branch` and base branch, or why it's refused.
@@ -338,6 +362,7 @@ pub fn may_use(build: &crate::models::Build, method: &axum::http::Method) -> Res
 /// Reserve a place for each snapshot of a fork pull request build's batch, before any is written: in the cache store
 /// every web process shares, all at once, so batches sent together can't pass the cap between them. The same batch
 /// sent again (a retry) is counted once, and a batch refused gives its places back. Other builds take any number.
+/// Near the cap, a copy sent at the same moment as the first may be refused: the client sends it again.
 ///
 /// # Errors
 /// When the cache store can't be reached.
@@ -358,12 +383,18 @@ pub async fn reserve_snapshots(
     }
     let hex: String = hash.finalize().iter().take(16).map(|b| format!("{b:02x}")).collect();
     let (key, sent) = (format!("fork-snapshots:{}", build.id), format!("fork-batch:{}:{hex}", build.id));
-    if laravel::cache::add(&sent, 1, 7.hours()).await?
-        && laravel::cache::increment_or_add(&key, batch, 7.hours()).await? > cap
-    {
+    // A batch already counted (a retry) passes as it is
+    if laravel::cache::get::<i64>(&sent).await?.is_some() {
+        return Ok(Ok(()));
+    }
+    // Counted first, then marked as sent: two copies at once can't both pass uncounted, and a copy already counted
+    // gives its places back
+    if laravel::cache::increment_or_add(&key, batch, 7.hours()).await? > cap {
         laravel::cache::increment_or_add(&key, -batch, 7.hours()).await?;
-        laravel::cache::forget(&sent).await?;
         return Ok(Err(format!("a fork pull request's build takes at most {cap} snapshots")));
+    }
+    if !laravel::cache::add(&sent, 1, 7.hours()).await? {
+        laravel::cache::increment_or_add(&key, -batch, 7.hours()).await?;
     }
     Ok(Ok(()))
 }
