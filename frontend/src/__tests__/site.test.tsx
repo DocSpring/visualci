@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CiStrip } from '../components/CiStrip'
+import { Integrations } from '../components/Integrations'
 import { Logo, Mark } from '../components/Logo'
 import { DocsPage, type DocsPageData } from '../pages/DocsPage'
 import { renderStatic } from './render'
@@ -22,8 +22,8 @@ const page: DocsPageData = {
 }
 
 describe('site', () => {
-  it('CI strip', () => {
-    expect(renderStatic(<CiStrip />)).toMatchSnapshot()
+  it('integrations', () => {
+    expect(renderStatic(<Integrations />)).toMatchSnapshot()
   })
   it('logo', () => {
     // The linked logo needs the router; the plain one is what the landing page and docs show.
