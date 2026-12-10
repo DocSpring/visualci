@@ -168,6 +168,11 @@ class GalleryOptionsTest < Minitest::Test
     assert_equal({ key: 'shots/app/billing', values: { 'theme' => 'dark' }, x2: true, css_width: 1440 },
                  VisualCI::Gallery.parse_shot('shots/app/billing/1440-dark-2x'))
     assert_equal 'SSig', VisualCI::Gallery.humanize(['ßig'])
+    assert_equal 'New session', VisualCI::Gallery.humanize(['newSession'])
+    assert_equal 'API keys', VisualCI::Gallery.humanize(['APIKeys'])
+    assert_equal 'iOS settings', VisualCI::Gallery.humanize(['iOSSettings'])
+    assert_equal 'Settings, profile', VisualCI::Gallery.humanize(['Settings', 'Profile'])
+    assert_equal 'iPhone home', VisualCI::Gallery.humanize(['iPhone-home'])
     assert_equal 'os', VisualCI::Gallery.slugify('İOS')
   end
 

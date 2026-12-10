@@ -24,6 +24,7 @@ mod model;
 mod render;
 mod screenshot;
 mod switch;
+mod titles;
 mod view;
 
 use std::fmt;
@@ -31,10 +32,11 @@ use std::fmt;
 pub use model::{
     Dimension, DimensionValue, Group, Missing, Model, NEW_DAYS, Options, Preload, PreloadCaps, SEARCH_FROM,
     SEE_ALL_TEXT, Screen, SeeAll, Shape, Shot, TEXT_DEFAULTS, Text, Thumb, Values, Variant, Version, Versions,
-    build_model, default_dimensions, humanize, options_json, parse_shot, slugify,
+    build_model, default_dimensions, options_json, parse_shot, slugify,
 };
 pub use render::{escape, render_model};
 pub use screenshot::{ScreenshotOptions, screenshot, screenshot_markdown};
+pub use titles::humanize;
 pub use view::{DEVICES, PerDevice, TRANSITION_DEFAULTS, TRANSITION_MS};
 
 /// Why a gallery can't be shown.

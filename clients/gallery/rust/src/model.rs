@@ -9,6 +9,7 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 use crate::Error;
+use crate::titles::humanize;
 use crate::view::{PerDevice, transitions};
 
 #[path = "options.rs"]
@@ -435,18 +436,6 @@ fn size_of_shot(shot: &Shot, sizes: &[DimensionValue], width: u64, height: u64, 
         return g.to_string();
     }
     if height > width && !bounded.is_empty() { bounded[0].key.clone() } else { open.clone() }
-}
-
-/// `["billing", "free"]` → "Billing, free".
-pub fn humanize(segments: &[&str]) -> String {
-    static RUNS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[-_]+").unwrap());
-    let text =
-        segments.iter().map(|s| RUNS.replace_all(s, " ").trim_matches(' ').to_string()).collect::<Vec<_>>().join(", ");
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => text,
-    }
 }
 
 /// A group's name as an id: ASCII lower case, runs of anything else as one hyphen.
@@ -916,16 +905,23 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             }
         }
         let prefix = common_folder(&kept.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>());
+        let words = crate::titles::screen_words(items.iter().zip(shots.iter().map(|s| s.key.as_str())));
         let mut list: Vec<Screen> = kept
             .into_iter()
             .map(|(key, variants)| {
                 let set = screens_opt.and_then(|m| m.get(&key));
-                let title =
-                    set.and_then(|s| s.get("title")).and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| {
-                        let parts: Vec<&str> = key.split('/').skip(prefix).collect();
-                        humanize(&parts)
-                    });
-                let caption = set.and_then(|s| s.get("caption")).and_then(Value::as_str).map(str::to_string);
+                let own = words.get(&key);
+                let title = set
+                    .and_then(|s| s.get("title"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .or_else(|| own.and_then(|w| w.title.clone()))
+                    .unwrap_or_else(|| humanize(&key.split('/').skip(prefix).collect::<Vec<_>>()));
+                let caption = set
+                    .and_then(|s| s.get("caption"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .or_else(|| own.and_then(|w| w.caption.clone()));
                 let since = sinces.get(&key).cloned();
                 let change = changes.get(&key).cloned().flatten();
                 Screen { key, title, caption, since, change, variants }

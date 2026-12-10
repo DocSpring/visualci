@@ -1,0 +1,109 @@
+{
+ "project": "acme/web",
+ "groups": [
+  {
+   "name": "Web",
+   "items": [
+    {
+     "name": "app/billing-light-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/billing-light-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/billing-light-1440",
+     "since": "2026-12-01T09:00:00+00:00",
+     "title": "Billing",
+     "description": "Plans, credits and invoices."
+    },
+    {
+     "name": "app/billing-dark-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/billing-dark-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/billing-dark-1440",
+     "since": "2026-12-01T09:00:00+00:00",
+     "title": "Billing, dark",
+     "description": "Ignored: the light one comes first."
+    },
+    {
+     "name": "app/newSession-light-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/newSession-light-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/newSession-light-1440",
+     "since": "2026-12-01T09:00:00+00:00"
+    },
+    {
+     "name": "app/newSession-dark-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/newSession-dark-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/newSession-dark-1440",
+     "since": "2026-12-01T09:00:00+00:00"
+    },
+    {
+     "name": "app/APIKeys-light-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/APIKeys-light-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/APIKeys-light-1440",
+     "since": "2026-12-01T09:00:00+00:00",
+     "title": ""
+    },
+    {
+     "name": "app/APIKeys-dark-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/APIKeys-dark-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/APIKeys-dark-1440",
+     "since": "2026-12-01T09:00:00+00:00",
+     "title": 7,
+     "description": "Keys for the API."
+    },
+    {
+     "name": "app/iOSSettings-light-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/iOSSettings-light-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/iOSSettings-light-1440",
+     "since": "2026-12-01T09:00:00+00:00"
+    },
+    {
+     "name": "app/iOSSettings-dark-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/iOSSettings-dark-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/iOSSettings-dark-1440",
+     "since": "2026-12-01T09:00:00+00:00"
+    },
+    {
+     "name": "app/overview-light-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/overview-light-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/overview-light-1440",
+     "since": "2026-12-01T09:00:00+00:00",
+     "title": "Overview from the manifest",
+     "description": "Not shown: the option's caption wins."
+    },
+    {
+     "name": "app/overview-dark-1440",
+     "platform": "",
+     "url": "https://app.visualci.com/g/acme/web/app/overview-dark-1440.png?v=0123456789ab",
+     "width": 1440,
+     "height": 900,
+     "sha256": "app/overview-dark-1440",
+     "since": "2026-12-01T09:00:00+00:00"
+    }
+   ]
+  }
+ ]
+}

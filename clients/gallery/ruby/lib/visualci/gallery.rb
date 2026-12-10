@@ -292,14 +292,6 @@ module VisualCI
       height > width && !bounded.empty? ? bounded[0]['key'] : open
     end
 
-    # `billing/free` → "Billing, free".
-    def humanize(segments)
-      text = segments.map { |s| s.gsub(/[-_]+/, ' ').gsub(/\A +| +\z/, '') }.join(', ')
-      return text if text.empty?
-
-      text[0].upcase + text[1..]
-    end
-
     # A group's name as an id: ASCII lower case, runs of anything else as one hyphen.
     def slugify(name)
       slug = name.gsub(/[A-Z]/, &:downcase).gsub(/[^a-z0-9]+/, '-').gsub(/\A-+|-+\z/, '')
@@ -386,10 +378,11 @@ module VisualCI
         end
 
         prefix = common_folder(kept.map(&:first)).length
+        words = screen_words(shots)
         list = kept.map do |key, variants|
           screen = screens_opt[key] || {}
-          { 'key' => key, 'title' => screen['title'] || humanize(key.split('/', -1).drop(prefix)),
-            'caption' => screen['caption'], 'since' => sinces[key], 'change' => changes[key],
+          { 'key' => key, 'title' => screen['title'] || words[key]['title'] || humanize(key.split('/', -1).drop(prefix)),
+            'caption' => screen['caption'] || words[key]['caption'], 'since' => sinces[key], 'change' => changes[key],
             'variants' => variants }
         end
         list = list.each_with_index.sort_by { |sc, i| [rank(order, sc['key']), sc['key'], i] }.map(&:first)
@@ -575,6 +568,7 @@ require_relative 'gallery/renderer'
 require_relative 'gallery/transition'
 require_relative 'gallery/dimensions'
 require_relative 'gallery/groups'
+require_relative 'gallery/titles'
 require_relative 'gallery/item'
 require_relative 'gallery/screenshot'
 require_relative 'gallery/engine' if defined?(Rails::Engine)

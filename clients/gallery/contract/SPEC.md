@@ -12,8 +12,10 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
 
 1. **The manifest**, `https://app.visualci.com/g/<org>/<project>/gallery.json` (https://visualci.com/docs/gallery/):
    `{project, groups: [{name, title?, items: [{name, platform, url, width, height, sha256, since, snapshot?, bytes?,
-   thumb?, color?, thumbhash?}]}]}`. Only `name`, `title`, `items`, and each item's `name`, `url`, `width`, `height`,
-   `bytes`, `thumb`, `since`, `snapshot`, `color` and `thumbhash` are read. `since` is when that picture first appeared, an RFC 3339 time in UTC (it changes
+   thumb?, color?, thumbhash?, title?, description?}]}]}`. Only `name`, `title`, `items`, and each item's `name`, `url`,
+   `width`, `height`, `bytes`, `thumb`, `since`, `snapshot`, `color`, `thumbhash`, `title` and `description` are read.
+   An item's `title` and `description` come from visualci.yml's `gallery.entries`: the screen's title (so its alt text)
+   and caption (Screens). One that isn't a non-empty string is ignored, never an error. `since` is when that picture first appeared, an RFC 3339 time in UTC (it changes
    only when the image does); one that isn't a string is ignored, never an error. `snapshot` is the page in VisualCI
    that shows where the picture came from, in a public project's manifest only; one that isn't an absolute http or
    https URL (as an item's `url`, below) is ignored, never an error.
@@ -259,12 +261,25 @@ For each manifest group, in order:
 
 ### Screens
 
-- **Title:** `options.screens[key].title`, else made from the key: drop the longest run of leading folder parts that
-  every kept screen key in the group shares (screens dropped above don't count) (folder parts are every part but the last), then for each remaining part
-  replace each run of `-` and `_` with one space and trim spaces, join the parts with `, `, and upper-case the first
-  character (`screenshots/app/billing/free` among `screenshots/app/…` keys: "Billing, free"). Upper-casing uses the
-  language's Unicode-aware upper case of that one character.
-- **Caption:** `options.screens[key].caption`, else `null`.
+- **Title:** `options.screens[key].title`, else the `title` of the first manifest item (in the group's order, 2x
+  copies included) whose name gives the screen's key and has one, else made from the key: drop the longest run of
+  leading folder parts that every kept screen key in the group shares (screens dropped above don't count) (folder parts
+  are every part but the last), then make each remaining part's words, in order:
+  1. Mark a lone lower-case letter before a capital: each match of `(^|[^A-Za-z0-9])([a-z])([A-Z])` becomes the three
+     groups with U+001F between the second and third (so `iOS` and `iPhone` stay whole).
+  2. Split camelCase: each match of `([a-z0-9])([A-Z])` gets a space between its groups (`newSession`).
+  3. Split an acronym from the word after it: each match of `([A-Z])([A-Z][a-z])` gets a space between its groups
+     (`APIKeys`).
+  4. Remove every U+001F, replace each run of `-`, `_` and spaces with one space, and trim spaces.
+
+  Each step replaces its matches left to right, without overlapping, as a regular expression's replace-all does. Then
+  every word after the title's first (split on spaces, across parts) that matches `^[A-Z][a-z0-9]+$` is lower-cased
+  (ASCII), join the parts with `, `, and upper-case the first character unless the first word has a capital after its
+  first character (`screenshots/app/billing/free` among `screenshots/app/…` keys: "Billing, free"; `newSession`: "New
+  session"; `APIKeys`: "API keys"; `iOSSettings`: "iOS settings"). Upper-casing uses the language's Unicode-aware
+  upper case of that one character. A title made from a key is a last resort: give screens titles in visualci.yml.
+- **Caption:** `options.screens[key].caption`, else the `description` of the first item, as for the title, that has
+  one, else `null`.
 - **Since:** the greatest `since`, comparing strings by code point, of the manifest items whose name gives the
   screen's key (2x copies included); items whose `since` is absent, not a string or empty don't count. `null` when
   none has one.

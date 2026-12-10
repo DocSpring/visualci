@@ -82,6 +82,8 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
     {{- $s.Set "ids" dict -}}
     {{- $s.Set "since" dict -}}
     {{- $s.Set "change" dict -}}
+    {{- /* Each screen's title and caption from its items: the first non-empty string title and description. */ -}}
+    {{- $s.Set "words" dict -}}
     {{- $screenKeys := slice -}}
     {{- range $shot := $shots -}}
       {{- $item := $shot.item -}}
@@ -91,6 +93,12 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       3339 form, in UTC); one that isn't a string, or is empty, doesn't count. Compared with a letter in front, as in
       ordered.html. */ -}}
       {{- /* Its change: the snapshot page of an item with that since, the first that has one ("" for none yet). */ -}}
+      {{- $words := index ($s.Get "words") $shot.key | default dict -}}
+      {{- range $field, $source := dict "title" "title" "caption" "description" -}}
+        {{- $text := index $item $source -}}
+        {{- if and (eq (index $words $field) nil) (eq (printf "%T" $text) "string") (ne $text "") }}{{ $words = merge $words (dict $field $text) }}{{ end -}}
+      {{- end -}}
+      {{- $s.SetInMap "words" $shot.key $words -}}
       {{- $since := index $item "since" -}}
       {{- $snapshot := "" -}}
       {{- if partial "visualci-gallery/absolute.html" (index $item "snapshot") }}{{ $snapshot = index $item "snapshot" }}{{ end -}}
@@ -202,11 +210,15 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
     {{- $listed := slice -}}
     {{- range $sc := $kept -}}
       {{- $screen := index $screensOpt $sc.key | default dict -}}
+      {{- $words := index ($s.Get "words") $sc.key | default dict -}}
       {{- $stitle := index $screen "title" -}}
+      {{- if eq $stitle nil }}{{ $stitle = index $words "title" }}{{ end -}}
       {{- if eq $stitle nil }}{{ $stitle = partial "visualci-gallery/humanize.html" (after $prefix (split $sc.key "/")) }}{{ end -}}
+      {{- $caption := index $screen "caption" -}}
+      {{- if eq $caption nil }}{{ $caption = index $words "caption" }}{{ end -}}
       {{- $rank := len $order -}}
       {{- range $i, $k := $order }}{{ if and (eq $k $sc.key) (eq $rank (len $order)) }}{{ $rank = $i }}{{ end }}{{ end -}}
-      {{- $listed = $listed | append (dict "rank" $rank "key" $sc.key "item" (dict "key" $sc.key "title" $stitle "caption" (index $screen "caption") "since" (index ($s.Get "since") $sc.key) "change" (cond (eq (index ($s.Get "change") $sc.key | default "") "") nil (index ($s.Get "change") $sc.key)) "variants" $sc.variants)) -}}
+      {{- $listed = $listed | append (dict "rank" $rank "key" $sc.key "item" (dict "key" $sc.key "title" $stitle "caption" $caption "since" (index ($s.Get "since") $sc.key) "change" (cond (eq (index ($s.Get "change") $sc.key | default "") "") nil (index ($s.Get "change") $sc.key)) "variants" $sc.variants)) -}}
     {{- end -}}
     {{- $slugBase := partial "visualci-gallery/slugify.html" $g.name -}}
     {{- $slug := $slugBase -}}
