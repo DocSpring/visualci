@@ -181,6 +181,13 @@ commands:
         type: boolean
         default: false
         description: The build may have no snapshots on purpose. Without it, a build that was sent none fails.
+      skip-reason:
+        type: string
+        default: ""
+        description: >
+          For the job a CI skipper runs instead of the ones that upload (their inputs unchanged since a run that
+          passed): why, like "inputs unchanged since 1a2b3c4". The build sends nothing and is finished with this reason,
+          so its check posts. Set it only when the skipper decided to skip.
       wait:
         type: boolean
         default: false
@@ -208,6 +215,9 @@ commands:
             finish=()
             <<# parameters.allow-empty >>finish+=(--allow-empty)<</ parameters.allow-empty >>
             <<# parameters.wait >>finish+=(--wait)<</ parameters.wait >>
+            # A skipped suite: a subset build that sends nothing, finished with the skipper's reason
+            reason="<< parameters.skip-reason >>"
+            if [ -n "$reason" ]; then args+=(--subset); finish+=(--empty-reason "$reason"); fi
             set +e
             id=$(visualci build create --name "<< parameters.build-name >>" --nonce "$CIRCLE_WORKFLOW_ID-<< parameters.build-name >>" "${args[@]}") &&
               visualci build finalize --build "$id" "${finish[@]}"
@@ -236,6 +246,13 @@ jobs:
       subset:
         type: boolean
         default: false
+      skip-reason:
+        type: string
+        default: ""
+        description: >
+          For the job a CI skipper runs instead of the ones that upload (their inputs unchanged since a run that
+          passed): why, like "inputs unchanged since 1a2b3c4". The build sends nothing and is finished with this reason,
+          so its check posts. Set it only when the skipper decided to skip.
       version:
         type: string
         default: "0.2.81"
@@ -254,8 +271,11 @@ jobs:
             for name in << parameters.names >>; do
               args=()
               <<# parameters.subset >>args+=(--subset)<</ parameters.subset >>
+              finish=()
+              reason="<< parameters.skip-reason >>"
+              if [ -n "$reason" ]; then args+=(--subset); finish+=(--empty-reason "$reason"); fi
               id=$(visualci build create --name "$name" --nonce "$CIRCLE_WORKFLOW_ID-$name" "${args[@]}") &&
-                visualci build finalize --build "$id" || echo "VisualCI: finishing $name failed."
+                visualci build finalize --build "$id" "${finish[@]}" || echo "VisualCI: finishing $name failed."
             done
 
 examples:

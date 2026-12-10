@@ -245,6 +245,14 @@ jobs:
           name: action-${{ runner.os }}
           upload: ${{ runner.temp }}/empty
           allow-empty: "true"
+      # A CI skipper's job in place of the one that uploads (sc-10234): a subset build that sends nothing, finished with
+      # the skipper's reason
+      - uses: ./src/clients/github-action
+        with:
+          token: ${{ secrets.VISUALCI_SMOKE_TOKEN }}
+          cli: ${{ steps.install.outputs.cli }}
+          name: action-skip-${{ runner.os }}
+          skip-reason: inputs unchanged (the action's smoke test)
       # Local mode (sc-12046), with no VisualCI token: an image that matches its reference passes, and the results
       # are uploaded as the visualci-results-local-<os> artifact
       - run: |
