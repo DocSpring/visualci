@@ -18,7 +18,12 @@ export const vscode: Mark = {
   path: 'M17 16.47V7.39l-6 4.54M2.22 9.19a.86.86 0 0 1-.02-1.15l1.2-1.11c.2-.18.69-.26 1.05 0l3.42 2.61l7.93-7.25c.32-.32.87-.45 1.5-.12l4 1.91c.36.21.7.54.7 1.15v13.5c0 .4-.29.83-.6 1l-4.4 2.1c-.32.13-.92.01-1.13-.2l-8.02-7.3l-3.4 2.6c-.38.26-.85.19-1.05 0l-1.2-1.1c-.32-.33-.28-.87.05-1.2l3-2.7',
 }
 
-export const blacksmith: Mark = { viewBox: '0 0 144 96', path: 'M144 0H0V48C26.5097 48 48 69.4903 48 96H144V0Z' }
+// Blacksmith's mark on a square tile, as its own favicon draws it (blacksmith.sh/icon.svg), with the mark cut out: alone,
+// the wide mark read as a broken grey slab beside the other logos.
+export const blacksmith: Mark = {
+  viewBox: '0 0 32 32',
+  path: 'M0 0H32V32H0ZM24.875 10.084H7.125V16.001C10.393 16.001 13.042 18.65 13.042 21.917H24.875Z',
+}
 
 export const depot: Mark = {
   viewBox: '0 0 512 512',

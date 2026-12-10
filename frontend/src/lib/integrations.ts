@@ -31,7 +31,7 @@ const ciLogos: Logo[] = [
   si('GitHub Actions', 'githubactions', '/docs/ci/github-actions/'),
   si('CircleCI', 'circleci', '/docs/ci/circleci/'),
   si('Buildkite', 'buildkite', '/docs/ci/buildkite/'),
-  own('Blacksmith', 'blacksmith', '0 0 144 96', RUNNERS),
+  own('Blacksmith', 'blacksmith', '0 0 32 32', RUNNERS),
   own('Depot', 'depot', '0 0 512 512', RUNNERS),
   si('GitLab CI', 'gitlab', '/docs/ci/gitlab/'),
   si('Jenkins', 'jenkins', '/docs/ci/jenkins/'),
