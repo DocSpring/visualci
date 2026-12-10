@@ -24,6 +24,8 @@ pub struct Ctx<'a> {
     pub renderer: Option<String>,
     /// Copy every page, not only those that need approval (`visualci review` shows them all).
     pub keep_all: bool,
+    /// Documents from someone untrusted (a run fetched from CI): drawn within the engine's own size limits too.
+    pub untrusted: bool,
 }
 
 /// One accepted file's bytes, with the variant it is.
@@ -196,7 +198,8 @@ fn pages(ctx: &mut Ctx, bytes: &[u8]) -> Result<Vec<Vec<u8>>> {
     let scratch = tempfile::tempdir().context("creating a folder for a PDF")?;
     let pdf = scratch.path().join("document.pdf");
     std::fs::write(&pdf, bytes)?;
-    let drawn = super::super::render::render(&pdf, &scratch.path().join("pages"), ctx.dpi, ctx.engine)?;
+    let drawn =
+        super::super::render::render_capped(&pdf, &scratch.path().join("pages"), ctx.dpi, ctx.engine, cap(ctx, bytes))?;
     let out: Vec<Vec<u8>> = drawn.pages.iter().map(|p| std::fs::read(&p.file)).collect::<std::io::Result<_>>()?;
     if let Some(dir) = dir {
         // A cache that can't be written is only slower
@@ -215,6 +218,18 @@ fn pages(ctx: &mut Ctx, bytes: &[u8]) -> Result<Vec<Vec<u8>>> {
         }
     }
     Ok(out)
+}
+
+/// For an untrusted run, the longest side any page of `bytes` has at the run's resolution, plus 2%: what MuPDF may
+/// draw. A fetched document's pages were read strictly before it got here.
+fn cap(ctx: &Ctx, bytes: &[u8]) -> Option<u32> {
+    if !ctx.untrusted {
+        return None;
+    }
+    let sizes = visualci_core::pdf_budget::page_sizes(bytes).ok()?;
+    let longest = sizes.iter().map(|(w, h)| w.max(*h)).fold(0.0, f64::max);
+    let pixels = (longest * f64::from(ctx.dpi) / 72.0 * 1.02).ceil();
+    (pixels >= 1.0).then(|| pixels.min(f64::from(u32::MAX)) as u32)
 }
 
 fn compare_pdf(ctx: &mut Ctx, f: &Found, folder: &str, docs: &[Doc], head: Option<&[u8]>) -> Result<Vec<Page>> {
@@ -264,10 +279,19 @@ fn compare_pdf(ctx: &mut Ctx, f: &Found, folder: &str, docs: &[Doc], head: Optio
 /// # Errors
 /// A file that can't be read or written, an image that doesn't decode, or a PDF that can't be drawn.
 pub fn snapshot(ctx: &mut Ctx, f: &Found, n: usize) -> Result<Snapshot> {
-    let folder = format!("files/{n:04}");
-    let docs = accepted(ctx, f)?;
     // The new file is read once: what's compared, and what its hash says approving may write
     let head = f.source.as_deref().map(|source| read_inside(ctx, source)).transpose()?;
+    snapshot_of(ctx, f, n, head)
+}
+
+/// Compares one snapshot whose new file is `head` (none when it was removed), read from elsewhere: a results folder
+/// fetched from CI.
+///
+/// # Errors
+/// As [`snapshot`].
+pub fn snapshot_of(ctx: &mut Ctx, f: &Found, n: usize, head: Option<Vec<u8>>) -> Result<Snapshot> {
+    let folder = format!("files/{n:04}");
+    let docs = accepted(ctx, f)?;
     let pages = match f.kind {
         Kind::Image => compare_image(ctx, f, &folder, &docs, head.as_deref())?,
         Kind::Pdf => compare_pdf(ctx, f, &folder, &docs, head.as_deref())?,
@@ -279,6 +303,13 @@ pub fn snapshot(ctx: &mut Ctx, f: &Found, n: usize) -> Result<Snapshot> {
     } else {
         local::snapshot_state(&pages.iter().map(|p| p.state).collect::<Vec<_>>())
     };
+    // A document to approve: the file itself too, so a results folder fetched from CI can be approved
+    let result = match &head {
+        Some(bytes) if f.kind == Kind::Pdf && (!state.passes() || ctx.keep_all) => {
+            Some(put(ctx, &folder, "new.pdf", bytes)?)
+        }
+        _ => None,
+    };
     Ok(Snapshot {
         name: f.name().to_string(),
         kind: f.kind,
@@ -287,6 +318,7 @@ pub fn snapshot(ctx: &mut Ctx, f: &Found, n: usize) -> Result<Snapshot> {
         reference: f.reference.clone(),
         source: f.source.clone(),
         source_sha256: head.as_deref().map(visualci_core::sha256_hex),
+        result,
         pages,
     })
 }

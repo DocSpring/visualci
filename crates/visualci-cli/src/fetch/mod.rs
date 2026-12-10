@@ -72,9 +72,13 @@ pub struct Fetched {
     /// The branch it built.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
-    /// Whether it built a fork's branch.
+    /// Whether it may have built a fork's branch: whenever the provider didn't say it was this repository's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub fork: bool,
+    /// Whether the provider said it built this repository's own branch. Review and report treat a run without it as
+    /// a fork's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub trusted: bool,
 }
 
 impl Fetched {

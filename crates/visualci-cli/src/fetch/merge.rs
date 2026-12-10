@@ -35,7 +35,8 @@ pub fn merge(shards: &[(String, PathBuf)], mappings: &[Compiled], into: &Path) -
             }
         }
         for (i, mut s) in m.snapshots.into_iter().enumerate() {
-            if !names.insert(s.name.clone()) {
+            // Letter case aside: on macOS and Windows refs/A.png and refs/a.png are one file
+            if !names.insert(s.name.to_lowercase()) {
                 bail!(
                     "the snapshot {:?} is in more than one of the run's results folders ({label} too): if they're \
                      separate suites, fetch one with `--suite <name>`",
@@ -45,8 +46,9 @@ pub fn merge(shards: &[(String, PathBuf)], mappings: &[Compiled], into: &Path) -
             let (old, new) = (files_of(i + 1), files_of(merged.snapshots.len() + 1));
             // Only the copies the manifest names move, one by one: anything else an artifact put beside them
             // (security review F12) stays in the staging folder and is deleted with it.
-            for p in &mut s.pages {
-                for file in [&mut p.new_file, &mut p.reference_file, &mut p.diff_file].into_iter().flatten() {
+            let pages = s.pages.iter_mut().flat_map(|p| [&mut p.new_file, &mut p.reference_file, &mut p.diff_file]);
+            {
+                for file in pages.chain([&mut s.result]).flatten() {
                     let Some(rest) = file.strip_prefix(&format!("{old}/")) else {
                         bail!("{label}'s manifest names {file}, which isn't in snapshot {}'s folder {old}", i + 1);
                     };

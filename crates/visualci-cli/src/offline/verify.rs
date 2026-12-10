@@ -16,7 +16,7 @@ use visualci_core::local::{self, Compiled, Rules};
 use crate::config_file;
 
 #[path = "verify_compare.rs"]
-mod compare;
+pub(crate) mod compare;
 #[path = "verify_find.rs"]
 pub(crate) mod find;
 #[path = "verify_report.rs"]
@@ -127,6 +127,29 @@ pub(crate) fn renderer(engine: &str, dpi: u32) -> String {
     }
 }
 
+/// What draws PDF pages, and at what resolution, from visualci.yml's `pdf:`.
+pub(crate) fn pdf_settings(l: &Layout) -> (&str, u32) {
+    let dpi = l.config.pdf.as_ref().and_then(|p| p.dpi).and_then(|d| u32::try_from(d).ok()).unwrap_or(140);
+    let engine = l.config.pdf.as_ref().and_then(|p| p.engine.as_ref()).map_or("mutool", |e| e.as_str());
+    (engine, dpi)
+}
+
+/// What a comparison into `results` needs, from visualci.yml.
+pub(crate) fn compare_ctx<'a>(l: &'a Layout, results: &'a Path, keep_all: bool) -> compare::Ctx<'a> {
+    let (engine, dpi) = pdf_settings(l);
+    compare::Ctx {
+        base: &l.base,
+        results,
+        rules: Rules { config: Some(&l.config) },
+        engine,
+        dpi,
+        cached: BTreeSet::new(),
+        renderer: None,
+        keep_all,
+        untrusted: false,
+    }
+}
+
 /// Runs the comparison and writes the results folder; `keep_all` copies every page, not only those that need approval.
 ///
 /// # Errors
@@ -134,19 +157,7 @@ pub(crate) fn renderer(engine: &str, dpi: u32) -> String {
 pub fn verify(l: &Layout, against: &str, keep_all: bool) -> Result<Manifest> {
     let (found, commit) = find::all(&l.base, &l.mappings, against, &[l.results.as_path()])?;
     clear_results(&l.results)?;
-    let pdf = l.config.pdf.clone().unwrap_or_default();
-    let engine = pdf.engine.map_or("mutool", |e| e.as_str());
-    let dpi = pdf.dpi.and_then(|d| u32::try_from(d).ok()).unwrap_or(140);
-    let mut ctx = compare::Ctx {
-        base: &l.base,
-        results: &l.results,
-        rules: Rules { config: Some(&l.config) },
-        engine,
-        dpi,
-        cached: BTreeSet::new(),
-        renderer: None,
-        keep_all,
-    };
+    let mut ctx = compare_ctx(l, &l.results, keep_all);
     let mut snapshots = Vec::with_capacity(found.len());
     for (i, f) in found.iter().enumerate() {
         snapshots.push(compare::snapshot(&mut ctx, f, i + 1)?);
@@ -179,7 +190,7 @@ pub fn run(args: &VerifyArgs) -> Result<i32> {
         report::summary(&manifest, &l, args.update);
     }
     if let Some(format) = args.report {
-        match crate::offline::report::write(format, None) {
+        match crate::offline::report::write(format, None, Default::default()) {
             Ok(path) => eprintln!("visualci: wrote the report, {}", path.display()),
             Err(e) => eprintln!("visualci: warning: couldn't write the report: {e:#}"),
         }

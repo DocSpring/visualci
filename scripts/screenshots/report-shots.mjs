@@ -1,7 +1,10 @@
 // `visualci report`'s page (Local VisualCI, sc-12046), opened from the file the CLI writes, as people open it from a
-// CI artifact: the build list with the read-only banner, a changed image (side by side, diff, slider), a PDF's page,
-// and a run with no changes. Taken at 1440 and 390 px wide, light and dark, as `local-report/<page>/<width>-<theme>.png`
-// under --out, beside capture.mjs's shots. It fails when the page shows an error or offers to review.
+// CI artifact: the build list with the read-only banner (and as a CI job makes it, whose banner says to fetch the run
+// first), a changed image (side by side, diff, slider), a PDF's page, and a run with no changes. Taken at 1440 and 390
+// px wide, light and dark, as `local-report/<page>/<width>-<theme>.png` under --out, beside capture.mjs's shots. It
+// fails when the page shows an error or offers to review. And `visualci review` of the same run fetched from CI, as
+// `local-review/fetched/…`, `fetched-fork/…` (a fork's run, reviewed at a later commit) and `fetched-other-commit/…`
+// (the repository's own run, reviewed at a later commit).
 //
 //   node report-shots.mjs --cli <path to visualci> [--out out/shots]
 //
@@ -13,7 +16,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { draw, imagesLoaded, SCREENS } from './local-app-screens.mjs'
+import { draw, imagesLoaded, review, SCREENS } from './local-app-screens.mjs'
 import { chromium } from 'playwright'
 import { STEADY_RASTER } from './raster.mjs'
 
@@ -29,15 +32,14 @@ const MAPPING = 'local:\n  snapshots:\n    - new: out/{path}\n      reference: s
 const NO_MOTION = `html:root *, html:root *::before, html:root *::after {
   animation: none !important; transition: none !important; caret-color: transparent !important; }`
 
-/** A stand-in `mutool`: `-v` prints a version; `draw` copies each image the "PDF" lists, one path a line, to
+/** A stand-in `mutool`: `-v` prints a version; `draw` copies each image the PDF names on a `%page <path>` line to
  * `page-<n>.png` where `-o` says. */
 const MUTOOL = `#!/bin/sh
 if [ "$1" = "-v" ]; then echo "mutool version 1.0.0" >&2; exit 0; fi
 prev=""; for a in "$@"; do [ "$prev" = "-o" ] && dir=$(dirname "$a"); prev="$a"; last="$a"; done
-n=0; while IFS= read -r line; do case "$line" in %*) continue;; esac; n=$((n+1)); cp "$line" "$dir/page-$n.png"; done < "$last"
+n=0; while IFS= read -r line; do case "$line" in "%page "*) n=$((n+1)); cp "\${line#%page }" "$dir/page-$n.png";; esac; done < "$last"
 `
 
-/** An invoice page, 850x1100, with `total` as its amount due: the PDF's pages. */
 /** Every image on the page loaded and decoded, and the fonts ready: a thumbnail still decoding paints late. */
 async function settled(page) {
   await page.evaluate(() => document.querySelectorAll('img[loading="lazy"]').forEach((i) => (i.loading = 'eager')))
@@ -46,6 +48,7 @@ async function settled(page) {
   await page.evaluate(() => document.fonts.ready)
 }
 
+/** An invoice page, 850x1100, with `total` as its amount due: the PDF's pages. */
 async function invoice(browser, { page, total }) {
   const tab = await browser.newPage({ viewport: { width: 850, height: 1100 } })
   const row = (item, amount) => `<tr><td>${item}</td><td>${amount}</td></tr>`
@@ -62,17 +65,9 @@ async function invoice(browser, { page, total }) {
   return bytes
 }
 
-/** A repository whose tests wrote `files` (path under out/ → bytes) against the committed `references`, verified with
- * `--report`: returns report.html's path. */
-function run(name, references, files, bin) {
-  const root = join(mkdtempSync(join(tmpdir(), 'visualci-report-')), name)
-  const write = (path, bytes) => {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    writeFileSync(join(root, path), bytes)
-  }
-  write('visualci.yml', MAPPING)
-  for (const [path, bytes] of Object.entries(references)) write(`screenshots/${path}`, bytes)
-  for (const [path, bytes] of Object.entries(files)) write(`out/${path}`, bytes)
+/** What the CLI and git run with in a test repository: fixed authors and dates (so its commits are the same every
+ * run), the stand-in mutool, and CI set only when `ci`. */
+function environment(root, bin, ci = false) {
   const date = '2026-11-20T15:00:00Z'
   const env = {
     ...process.env,
@@ -81,6 +76,44 @@ function run(name, references, files, bin) {
     PATH: `${bin}:${process.env.PATH}`,
     VISUALCI_CACHE_DIR: join(root, '..', 'cache'),
   }
+  delete env.CI
+  if (ci) env.CI = 'true'
+  return env
+}
+
+/** A run's results as `visualci fetch` leaves them, from the repository of `report` (see `run`): the tests' files
+ * gone, `fetched.json` beside the manifest. `fork` makes the run a fork's pull request's, and `moved` adds a commit
+ * after the run's, so the review needs `--any-commit`. Starts `visualci review` there: its child and link. */
+function fetched(report, bin, { fork = false, moved = false } = {}) {
+  const root = dirname(dirname(report))
+  const env = environment(root, bin)
+  const git = (...args) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' })
+  rmSync(join(root, 'out'), { recursive: true, force: true })
+  const commit = git('rev-parse', 'HEAD').trim()
+  const run = 'https://github.com/acme/my-app/actions/runs/12345678'
+  const branch = fork ? 'fix-invoice-total' : 'main'
+  writeFileSync(join(root, '.visualci', 'fetched.json'), JSON.stringify({ run, commit, artifacts: ['visualci-results'], branch, fork, trusted: !fork }))
+  if (moved) {
+    writeFileSync(join(root, 'NOTES.md'), 'Later work\n')
+    git('add', 'NOTES.md')
+    git('commit', '-qm', 'later work')
+  }
+  return review(cli, root, [...(moved ? ['--any-commit'] : []), ...(fork ? ['--trust-fork'] : [])], env)
+}
+
+/** A repository whose tests wrote `files` (path under out/ → bytes) against the committed `references`, verified with
+ * `--report`: returns report.html's path. `ci` makes it as a CI job does (CI=true), whose banner says to fetch the run
+ * first; otherwise CI is unset, so a run of this script in CI shoots the local wording too. */
+function run(name, references, files, bin, ci = false) {
+  const root = join(mkdtempSync(join(tmpdir(), 'visualci-report-')), name)
+  const write = (path, bytes) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), bytes)
+  }
+  write('visualci.yml', MAPPING)
+  for (const [path, bytes] of Object.entries(references)) write(`screenshots/${path}`, bytes)
+  for (const [path, bytes] of Object.entries(files)) write(`out/${path}`, bytes)
+  const env = environment(root, bin, ci)
   const git = (...args) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' })
   git('init', '-q', '-b', 'main')
   git('add', 'visualci.yml', 'screenshots')
@@ -92,7 +125,8 @@ function run(name, references, files, bin) {
   return report
 }
 
-/** A PDF for the stand-in mutool: its pages are these images, written beside it. */
+/** A PDF for the stand-in mutool: its pages are these images, written beside it. A real PDF (PDF readers find its
+ * letter-size pages), naming each page's image on a `%page <path>` comment line. */
 function pdf(dir, name, pages) {
   mkdirSync(dir, { recursive: true })
   const paths = pages.map((bytes, i) => {
@@ -100,12 +134,29 @@ function pdf(dir, name, pages) {
     writeFileSync(path, bytes)
     return path
   })
-  return Buffer.from(`%PDF-1.4\n${paths.join('\n')}\n`)
+  let out = `%PDF-1.4\n${paths.map((p) => `%page ${p}\n`).join('')}`
+  const kids = paths.map((_, i) => `${i + 3} 0 R`).join(' ')
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${paths.length} >>`,
+    ...paths.map(() => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>'),
+  ]
+  const offsets = objects.map((object, i) => {
+    const at = Buffer.byteLength(out)
+    out += `${i + 1} 0 obj\n${object}\nendobj\n`
+    return at
+  })
+  const xref = Buffer.byteLength(out)
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  out += offsets.map((at) => `${String(at).padStart(10, '0')} 00000 n \n`).join('')
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(out)
 }
 
 // Software raster on one thread: with the GPU, the cards' and thumbnails' rounded corners came out a shade different
 // from run to run (10 Dec 2026, 51 pixels on local-report/build at 1440).
 const browser = await chromium.launch({ args: STEADY_RASTER })
+const servers = []
 try {
   // A fixed folder, not a fresh one: the stand-in PDFs list their pages by path, and a PDF's bytes are in the commit
   // the page shows
@@ -121,18 +172,22 @@ try {
   const pages = join(scratch, 'pages')
   const page1 = await invoice(browser, { page: 1, total: '$5,280.00' })
   const page2 = await invoice(browser, { page: 2, total: '$5,280.00' })
-  const changed = run(
-    'my-app',
-    { 'home.png': home, 'settings.png': settings, 'invoice.pdf': pdf(pages, 'was', [page1, page2]) },
-    {
-      'home.png': await draw(browser, SCREENS.homeChanged),
-      'settings.png': settings,
-      'signup.png': await draw(browser, SCREENS.signup),
-      'invoice.pdf': pdf(pages, 'now', [page1, await invoice(browser, { page: 2, total: '$5,820.00' })]),
-    },
-    bin,
-  )
+  const references = { 'home.png': home, 'settings.png': settings, 'invoice.pdf': pdf(pages, 'was', [page1, page2]) }
+  const files = {
+    'home.png': await draw(browser, SCREENS.homeChanged),
+    'settings.png': settings,
+    'signup.png': await draw(browser, SCREENS.signup),
+    'invoice.pdf': pdf(pages, 'now', [page1, await invoice(browser, { page: 2, total: '$5,820.00' })]),
+  }
+  const changed = run('my-app', references, files, bin)
+  // The same run made by a CI job, as its artifact's reader opens it
+  const fromCi = run('my-app', references, files, bin, true)
   const empty = run('my-site', { 'home.png': home }, { 'home.png': home }, bin)
+  // `visualci review` of that run fetched from CI: at its commit, and a fork's at another
+  servers.push(await fetched(run('my-app', references, files, bin), bin))
+  servers.push(await fetched(run('my-app', references, files, bin), bin, { fork: true, moved: true }))
+  servers.push(await fetched(run('my-app', references, files, bin), bin, { moved: true }))
+  const [plain, fork, otherCommit] = servers
 
   for (const theme of ['light', 'dark']) {
     for (const width of [1440, 390]) {
@@ -178,6 +233,25 @@ try {
         await shot(`image-${mode}`)
       }
 
+      await open(fromCi)
+      await page.getByText('visualci fetch', { exact: true }).waitFor({ timeout: 15_000 })
+      await imagesLoaded(page, 3)
+      await shot('ci-build')
+
+      // The review page of a fetched run: its notice, plain and amber
+      const states = [['fetched', plain], ['fetched-fork', fork], ['fetched-other-commit', otherCommit]]
+      for (const [name, server] of states) {
+        await page.goto(server.link)
+        await page.getByText('CI run 12345678', { exact: true }).first().waitFor({ timeout: 15_000 })
+        await page.getByText('screenshots/home', { exact: true }).first().waitFor({ timeout: 15_000 })
+        await imagesLoaded(page, 3)
+        await page.addStyleTag({ content: NO_MOTION })
+        await settled(page)
+        const path = join(out, 'local-review', name, `${width}-${theme}.png`)
+        mkdirSync(dirname(path), { recursive: true })
+        await page.screenshot({ path, fullPage: true })
+      }
+
       await open(empty)
       await page.getByText('screenshots/home', { exact: true }).first().waitFor({ state: 'attached', timeout: 15_000 })
       await imagesLoaded(page, 0)
@@ -188,5 +262,6 @@ try {
   }
   console.log(`report-shots: ${out}/local-report`)
 } finally {
+  for (const server of servers) server.child.kill()
   await browser.close()
 }

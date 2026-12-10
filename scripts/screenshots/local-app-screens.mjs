@@ -1,5 +1,7 @@
 // Realistic app screens for the local review journey (journeys-local.mjs) and the report's shots (report-shots.mjs): a small product's pages, drawn at
 // 1280x800 by the browser, so the review screens are shot with images the size real tests write.
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
 
 /** One screen's page: a top bar, a heading, a few cards and a call to action in `cta`'s colour. */
 function html({ title, lead, cards, cta, ctaText }) {
@@ -78,4 +80,18 @@ export async function imagesLoaded(page, count) {
   // decoding="async": loaded isn't yet painted, so decode each before the screenshot
   await page.evaluate(() => Promise.all([...document.querySelectorAll('main img')].map((i) => i.decode().catch(() => {}))))
   await page.evaluate(() => document.fonts.ready)
+}
+
+/** Starts `visualci review` (`cli`) in `root` with `args`, and resolves with its link once it prints it. */
+export function review(cli, root, args = [], env = process.env) {
+  const child = spawn(cli, ['review', '--port', '0', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'inherit'] })
+  return new Promise((resolve, reject) => {
+    child.on('error', reject)
+    child.on('exit', (code) => reject(new Error(`visualci review exited (${code}) before printing its link`)))
+    createInterface({ input: child.stdout }).once('line', (line) => {
+      const link = /http:\/\/127\.0\.0\.1:\d+\/#t=[0-9a-f]{64}/.exec(line)?.[0]
+      if (!link) reject(new Error(`no link in ${JSON.stringify(line)}`))
+      else resolve({ child, link })
+    })
+  })
 }

@@ -13,6 +13,7 @@ fn snapshot(sha_of: &[u8]) -> Snapshot {
         reference: "refs/home.png".into(),
         source: Some("out/home.png".into()),
         source_sha256: Some(visualci_core::sha256_hex(sha_of)),
+        result: None,
         pages: Vec::new(),
     }
 }

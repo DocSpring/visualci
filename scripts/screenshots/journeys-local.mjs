@@ -5,14 +5,13 @@
 //   - a tab without the link is told to open it, and gets no data; a link with a wrong token doesn't sign a tab out;
 //   - Approve all makes the new files the references and stages them in git.
 // Usage: node journeys-local.mjs --cli <path to visualci> --out <folder>
-import { spawn, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
-import { draw, imagesLoaded, SCREENS } from './local-app-screens.mjs'
+import { draw, imagesLoaded, review, SCREENS } from './local-app-screens.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
 const { values } = parseArgs({
@@ -58,23 +57,9 @@ async function repository(browser) {
   return { root, git }
 }
 
-/** Starts `visualci review` and resolves with its link once it prints it. */
-function review(root) {
-  const child = spawn(cli, ['review', '--port', '0'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] })
-  return new Promise((resolve, reject) => {
-    child.on('error', reject)
-    child.on('exit', (code) => reject(new Error(`visualci review exited (${code}) before printing its link`)))
-    createInterface({ input: child.stdout }).once('line', (line) => {
-      const link = /http:\/\/127\.0\.0\.1:\d+\/#t=[0-9a-f]{64}/.exec(line)?.[0]
-      if (!link) reject(new Error(`no link in ${JSON.stringify(line)}`))
-      else resolve({ child, link })
-    })
-  })
-}
-
 const browser = await chromium.launch({ args: STEADY_RASTER })
 const { root, git } = await repository(browser)
-const { child, link } = await review(root)
+const { child, link } = await review(cli, root)
 const base = link.split('/#')[0]
 try {
   for (const [scheme, width] of ['light', 'dark'].flatMap((scheme) => widths.map((w) => [scheme, w]))) {

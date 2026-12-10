@@ -8,6 +8,7 @@ pub mod render;
 pub mod report;
 pub mod review;
 pub(crate) mod review_api;
+pub(crate) mod review_fetched;
 mod review_guard;
 pub(crate) mod review_ops;
 pub mod verify;

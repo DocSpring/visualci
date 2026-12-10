@@ -332,7 +332,8 @@ impl Local {
     async fn verify(&self, Parameters(args): Parameters<VerifyArgs>) -> Result<CallToolResult, ErrorData> {
         self.with(move |state| {
             let session =
-                ops::session(args.against.as_deref().unwrap_or("HEAD"), String::new()).map_err(|e| format!("{e:#}"))?;
+                ops::session(args.against.as_deref().unwrap_or("HEAD"), String::new(), true, Default::default())
+                    .map_err(|e| format!("{e:#}"))?;
             let answer = text(&listing(&session));
             *state = Some(session);
             Ok(answer)

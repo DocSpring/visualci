@@ -12,21 +12,40 @@ pub const MAX_TOTAL_PIXELS: f64 = 2_500_000_000.0;
 /// The most pages a document may have.
 pub const MAX_PAGES: usize = 2_000;
 
-/// Each page's size in points, or why it couldn't be read.
+/// Each page's size in points, or why it couldn't be read. A page whose size can't be read is left out.
 pub fn page_sizes(bytes: &[u8]) -> Result<Vec<(f64, f64)>, String> {
+    sizes(bytes, false)
+}
+
+/// Each page's size in points, for a PDF from someone untrusted: every page must give a box of exactly four finite
+/// numbers, or the whole document is refused, so none goes unbudgeted.
+pub fn strict_page_sizes(bytes: &[u8]) -> Result<Vec<(f64, f64)>, String> {
+    sizes(bytes, true)
+}
+
+fn sizes(bytes: &[u8], strict: bool) -> Result<Vec<(f64, f64)>, String> {
     let mut doc = Document::load_mem(bytes).map_err(|e| e.to_string())?;
     if doc.is_encrypted() {
         doc.decrypt("").map_err(|e| format!("encrypted: {e}"))?;
     }
     let ids: Vec<_> = doc.get_pages().into_values().collect();
     let mut out = Vec::with_capacity(ids.len());
-    for id in ids {
-        let Ok(page) = doc.get_dictionary(id) else { continue };
-        let b = inherited(&doc, page, b"CropBox").or_else(|| inherited(&doc, page, b"MediaBox"));
-        let Some(rect) = b.and_then(|o| numbers(&doc, &o)) else { continue };
-        if rect.len() != 4 {
+    for (n, id) in ids.into_iter().enumerate() {
+        let unreadable = || format!("page {} has no page box of four numbers", n + 1);
+        let Ok(page) = doc.get_dictionary(id) else {
+            if strict {
+                return Err(unreadable());
+            }
             continue;
-        }
+        };
+        let b = inherited(&doc, page, b"CropBox").or_else(|| inherited(&doc, page, b"MediaBox"));
+        let rect = b.and_then(|o| numbers(&doc, &o)).filter(|r| r.len() == 4 && r.iter().all(|v| v.is_finite()));
+        let Some(rect) = rect else {
+            if strict {
+                return Err(unreadable());
+            }
+            continue;
+        };
         let unit = page.get(b"UserUnit").ok().and_then(|o| number(&doc, o)).unwrap_or(1.0).abs().max(f64::MIN_POSITIVE);
         out.push(((rect[2] - rect[0]).abs() * unit, (rect[3] - rect[1]).abs() * unit));
     }
@@ -145,5 +164,35 @@ mod tests {
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).unwrap();
         assert_eq!(page_sizes(&bytes).unwrap(), vec![(595.0, 842.0), (200.0, 100.0)]);
+    }
+
+    #[test]
+    fn strict_sizes_refuse_a_page_whose_box_isnt_four_numbers() {
+        use lopdf::dictionary;
+        let pdf = |boxes: Vec<Vec<Object>>| {
+            let mut doc = Document::with_version("1.5");
+            let pages_id = doc.new_object_id();
+            let kids: Vec<Object> = boxes
+                .into_iter()
+                .map(|b| doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages_id, "MediaBox" => b }).into())
+                .collect();
+            let count = i64::try_from(kids.len()).unwrap();
+            doc.objects.insert(
+                pages_id,
+                Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count }),
+            );
+            let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+            doc.trailer.set("Root", catalog);
+            let mut bytes = Vec::new();
+            doc.save_to(&mut bytes).unwrap();
+            bytes
+        };
+        let a4 = || vec![0.into(), 0.into(), 595.into(), 842.into()];
+        let huge = vec![0.into(), 0.into(), 100_000.into(), 100_000.into(), 0.into()];
+        let bytes = pdf(vec![a4(), huge]);
+        assert_eq!(page_sizes(&bytes).unwrap(), vec![(595.0, 842.0)], "the lenient reader skips it");
+        let e = strict_page_sizes(&bytes).unwrap_err();
+        assert!(e.contains("page 2"), "{e}");
+        assert_eq!(strict_page_sizes(&pdf(vec![a4(), a4()])).unwrap().len(), 2);
     }
 }

@@ -6,9 +6,11 @@
 
 mod common;
 use common::{git, init, png};
+#[path = "common/pdf.rs"]
+mod fake_pdf;
+use fake_pdf::{fake_mutool, pdf};
 
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 struct Repo {
@@ -29,30 +31,6 @@ fn repo(yml: &str) -> Repo {
 
 const FOLDERS: &str =
     "local:\n  snapshots:\n    - new: out/{path}\n      reference: refs/{path}\n      complete: true\n";
-
-/// A fake `mutool`: `-v` prints a version; `draw` copies each image the "PDF" lists, one path a line, to `page-<n>.png`
-/// where `-o` says, and logs a line to `$FAKE_LOG`.
-fn fake_mutool(bin: &Path) {
-    let script = r#"#!/bin/sh
-if [ "$1" = "-v" ]; then echo "mutool version 9.9.9" >&2; exit 0; fi
-prev=""; for a in "$@"; do [ "$prev" = "-o" ] && dir=$(dirname "$a"); prev="$a"; last="$a"; done
-[ -n "$FAKE_LOG" ] && echo draw >> "$FAKE_LOG"
-n=0; while IFS= read -r line; do case "$line" in %*) continue;; esac; n=$((n+1)); cp "$line" "$dir/page-$n.png"; done < "$last"
-"#;
-    let mut file =
-        std::fs::OpenOptions::new().create_new(true).write(true).mode(0o755).open(bin.join("mutool")).unwrap();
-    std::io::Write::write_all(&mut file, script.as_bytes()).unwrap();
-}
-
-/// A "PDF" for the fake mutool: its pages are these images.
-fn pdf(path: &Path, pages: &[&Path]) {
-    let mut text = String::from("%PDF-1.4\n");
-    for p in pages {
-        text.push_str(&format!("{}\n", p.display()));
-    }
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 fn verify(r: &Repo, args: &[&str], env: &[(&str, &str)]) -> Output {
     let path = format!("{}:/usr/bin:/bin", r.bin.display());

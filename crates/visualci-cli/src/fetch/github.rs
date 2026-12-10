@@ -32,25 +32,34 @@ pub struct Run {
     #[serde(default)]
     pub head_branch: Option<String>,
     #[serde(default)]
-    pub head_repository: Option<HeadRepository>,
+    pub head_repository: Option<RunRepository>,
+    /// The repository the run belongs to.
+    #[serde(default)]
+    pub repository: Option<RunRepository>,
 }
 
 #[derive(Deserialize)]
-pub struct HeadRepository {
-    pub full_name: String,
+pub struct RunRepository {
+    pub id: Option<u64>,
 }
 
 impl Run {
-    /// Whether it built a branch of another repository than `repo` (a pull request from a fork).
-    fn is_fork(&self, repo: &Repo) -> bool {
-        self.head_repository
-            .as_ref()
-            .is_some_and(|h| !h.full_name.eq_ignore_ascii_case(&format!("{}/{}", repo.owner, repo.name)))
+    /// Whether it built a branch of its own repository, by GitHub's word: its head repository's id is the run's
+    /// repository's (ids survive a rename, as names don't). A run whose head repository is missing (a fork since
+    /// deleted) isn't.
+    pub(super) fn trusted(&self) -> bool {
+        let id = |r: &Option<RunRepository>| r.as_ref().and_then(|r| r.id);
+        id(&self.head_repository).is_some_and(|head| id(&self.repository) == Some(head))
+    }
+
+    /// Whether it may have built another repository's branch (a pull request from a fork).
+    fn is_fork(&self) -> bool {
+        !self.trusted()
     }
 
     /// Whether it's this repository's run of `branch`.
-    fn ours(&self, repo: &Repo, branch: Option<&str>) -> bool {
-        !self.is_fork(repo) && branch.is_none_or(|b| self.head_branch.as_deref() == Some(b))
+    fn ours(&self, branch: Option<&str>) -> bool {
+        !self.is_fork() && branch.is_none_or(|b| self.head_branch.as_deref() == Some(b))
     }
 }
 
@@ -162,15 +171,15 @@ impl Github {
                 short(sha)
             );
         }
-        runs.sort_by_key(|r| (!r.ours(repo, branch), std::cmp::Reverse(r.id)));
+        runs.sort_by_key(|r| (!r.ours(branch), std::cmp::Reverse(r.id)));
         for run in runs {
             if !self.results(repo, run.id)?.is_empty() {
-                if !run.ours(repo, branch) {
+                if !run.ours(branch) {
                     eprintln!(
                         "visualci fetch: no run of {} on this branch has results; using {}{}",
                         short(sha),
                         run.html_url,
-                        if run.is_fork(repo) { ", from a fork" } else { "" }
+                        if run.is_fork() { ", from a fork" } else { "" }
                     );
                 }
                 return Ok(run);
@@ -236,7 +245,8 @@ impl Github {
             artifacts: names,
             event: run.event.clone(),
             branch: run.head_branch.clone(),
-            fork: run.is_fork(repo),
+            fork: run.is_fork(),
+            trusted: run.trusted(),
         })
     }
 
