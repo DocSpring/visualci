@@ -26,7 +26,7 @@ import { buildHosts, hostsMeta } from './hosts.mjs'
 import { changelogFeed, changelogHtml, changelogMarkdown, loadChangelog } from './changelog.mjs'
 import { atomFeed, blogDir, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postJsonLd, postMarkdown, postMetaHtml, postOgLine, postPath } from './blog.mjs'
 import { ogPng } from './og.mjs'
-import { GALLERY_END, GALLERY_MANIFEST, GALLERY_START, productionGallery } from './screenshots-gallery.mjs'
+import { GALLERY_END, GALLERY_MANIFEST, GALLERY_START, galleryMarkdown, productionGallery } from './screenshots-gallery.mjs'
 
 const dist = join(root, 'dist')
 
@@ -185,22 +185,10 @@ for (const page of standalone) {
     copy: absoluteLinks(page.body),
   })
 }
-// ---- /screenshots/: VisualCI's own public gallery, from production's manifest (scripts/screenshots-gallery.mjs).
+// ---- /screenshots/: VisualCI's own public gallery, from production's manifest (scripts/screenshots-gallery.mjs). On
+// main, CI draws it again once the same commit's VisualCI build has published (screenshots-refresh.mjs), since the
+// manifest read here is the previous build's.
 const gallery = await productionGallery()
-
-/** Desktop before phone, then light before dark, as the gallery's switches list them. */
-const variantsBySize = (variants) => {
-  const rank = (v) => ['desktop', 'phone'].indexOf(v.values.size) * 2 + ['light', 'dark'].indexOf(v.values.theme)
-  return [...variants].sort((a, b) => rank(a) - rank(b))
-}
-
-function galleryMarkdown() {
-  const head = `VisualCI's own screenshots of its web app, light and dark, on a desktop and on a phone, as approved on main, from its public gallery (${SITE}/docs/gallery.md). Each has a 2x copy for high-density screens (the same URL ending in -2x.png). The manifest: ${GALLERY_MANIFEST}`
-  const sections = gallery.model.groups.map(
-    (g) => `## ${g.title}\n\n` + g.screens.map((sc) => `- ${sc.title}: ${variantsBySize(sc.variants).map((v) => `[${v.values.size}, ${v.values.theme}](${v.url})`).join(', ')}`).join('\n'),
-  )
-  return [head, ...sections].join('\n\n')
-}
 
 await writeStandalone({
   slug: 'screenshots',
@@ -209,7 +197,7 @@ await writeStandalone({
   html:
     `<p class="gx-lede">Every screen of VisualCI's web app, light and dark, on a desktop and on a phone. This page is a VisualCI gallery: VisualCI's own tests take the screenshots, and each one changes here when its change is approved. <a href="/docs/gallery/">Publish a gallery of your own</a>, or read this one as JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>` +
     `<div id="screenshot-gallery" class="gx">${GALLERY_START}${gallery.html}${GALLERY_END}</div>`,
-  copy: galleryMarkdown(),
+  copy: galleryMarkdown(gallery.model),
 })
 console.log(`prerendered /screenshots/ (${gallery.shots} screenshots, ${gallery.keys.length} screens)`)
 

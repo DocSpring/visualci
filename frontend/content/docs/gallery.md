@@ -37,6 +37,28 @@ The steps, for any stack:
 3. Check the manifest, `https://app.visualci.com/g/<org>/<project>/gallery.json`, lists them. It answers 404 until a build on the default branch has published something.
 4. Add the page with your stack's library, pinned to a version, and set its `--vg-*` variables to your site's colours.
 
+### Build the site after the screenshots
+
+A page rendered at build time shows the manifest as it was when the site built. If the site builds in the same CI run that takes the screenshots, it reads the previous build's gallery: a new screen, title or description shows only after the next deploy. Build or deploy it after the screenshots step has finished, with the step waiting for VisualCI to process the build. In GitHub Actions:
+
+```yaml
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      # … take the screenshots
+      - uses: DocSpring/visualci-action@v1
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: screenshots --platform chromium-linux
+          wait: true
+  site:
+    needs: screenshots
+    # … build and deploy the site
+```
+
+Elsewhere, `visualci upload` then `visualci build finalize --wait` waits the same way. Under the project's default `review` mode it returns once the build is processed, without waiting for a review. A change that waits for a review is published when it's approved, and its pictures change at their URLs at once. To pick up a new screen or title approved later, build the site again, on a schedule or by hand. A page that loads the manifest in the browser ([JavaScript](/docs/gallery/js/) with a script tag) is always current.
+
 ## Choose what's public
 
 First turn the gallery on: a new project's gallery is off, so nothing it names is public until someone with admin rights switches it on in the project's **Settings** tab, or with `update_project` and `gallery_enabled: true` over MCP. While it's off, each build whose `visualci.yml` names a gallery says so in its warnings.
