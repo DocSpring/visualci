@@ -229,6 +229,8 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_BLOB_PREVIEWS_HEARTBEAT_TOKEN` | string |  | Secret. The image previews' token. |
 | `VISUALCI_PROJECT_WEBHOOKS_HEARTBEAT_URL` | string |  | Projects' webhook deliveries (every minute; fails when a delivery has been due for half an hour without an attempt, never because a team's endpoint is down). |
 | `VISUALCI_PROJECT_WEBHOOKS_HEARTBEAT_TOKEN` | string |  | Secret. The webhook deliveries' token. |
+| `VISUALCI_GITLAB_SYNC_HEARTBEAT_URL` | string |  | The hourly GitLab sync (fails when GitLab or the database can't answer, or the bot isn't configured). |
+| `VISUALCI_GITLAB_SYNC_HEARTBEAT_TOKEN` | string |  | Secret. The GitLab sync's token. |
 
 ## Build processing
 

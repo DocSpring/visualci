@@ -249,6 +249,10 @@ Fields with no alert, and why:
   - hourly, the forge sync (`FORGE_SYNC`, "VisualCI / Forge access sync"): rechecks every GitHub-derived membership,
     unlinks projects whose linker lost the repository and closes deleted branches; `oldest_forge_sync_seconds` on
     `/status` also catches a person left unchecked;
+  - hourly, the GitLab sync (`GITLAB_SYNC`, "VisualCI / GitLab sync", `forge::gitlab_sync`): recomputes every
+    GitLab-derived membership from each bot-linked project's members, unlinks projects whose bot or linker lost access,
+    dispatches merges whose webhook was missed and closes deleted branches. It changes nobody's access unless every
+    project answered, and fails when GitLab or the database can't answer or `VISUALCI_GITLAB_BOT_TOKEN` is unset;
   - every ten minutes, webhook redelivery (`WEBHOOK_REDELIVERY`, "VisualCI / Webhook redelivery"): asks GitHub to
     deliver again what it failed to deliver; hourly, the platform addresses refresh (`PLATFORM_ADDRESSES`,
     "VisualCI / Platform addresses"): reads OpenAI's published egress ranges;
