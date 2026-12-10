@@ -163,3 +163,85 @@ async fn the_admins_hear_before_a_projects_token_expires(_app: Application) -> l
     assert_eq!(told, Some(2), "to acme's admins");
     Ok(())
 }
+
+/// acme/web linked with its token, and Bob (GitLab user 88 there) a member of acme through it. Returns the project's
+/// ID and Bob's.
+async fn linked_with_bob() -> laravel::Result<(i64, i64)> {
+    let (ada, web) = ada_and_web().await?;
+    let id = {
+        let _gitlab = instance(json!(["api"]));
+        link_repository(web, &ada, URL, Some(TOKEN), false).await?.id
+    };
+    let bob = create!(User { pid: laravel::str::uuid7(), name: "Bob", email: "bob@example.com", staff: false }).await?;
+    let (bob_id, org) = (bob.id, Project::find_or_fail(id).await?.organization_id);
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({bob_id}, 'gitlab', {BASE}, '88', 'bob', now(), now())"
+    )
+    .insert()
+    .await?;
+    db::query!(
+        "INSERT INTO memberships (organization_id, user_id, role, source, synced_at, created_at, updated_at) \
+         VALUES ({org}, {bob_id}, 'member', 'gitlab', now(), now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok((id, bob_id))
+}
+
+/// Acme's GitLab, as the project's token (its bot user, 500) sees acme/web (5): these members, no merges.
+fn members(list: serde_json::Value) -> client::HttpFake {
+    client::fake()
+        .with("gitlab.example.com/api/v4/user", json!({ "id": 500, "username": "project_5_bot" }))
+        .with("gitlab.example.com/api/v4/projects/5/members/all*", list)
+        .with("gitlab.example.com/api/v4/projects/5/merge_requests*", json!([]))
+        .prevent_stray_requests()
+}
+
+async fn role_of(user_id: i64) -> laravel::Result<Option<String>> {
+    let rows = db::query!("SELECT role FROM memberships WHERE user_id = {user_id}").select().await?;
+    rows.first().map(|r| r.try_get("role")).transpose()
+}
+
+#[laravel::test(app = forges)]
+async fn the_hourly_run_follows_an_instance_projects_members(_app: Application) -> laravel::Result<()> {
+    use app::forge::gitlab_sync::sync_instances;
+    let (id, bob) = linked_with_bob().await?;
+    {
+        let _gitlab = members(json!([{ "id": 500, "access_level": 40 }, { "id": 77, "access_level": 40 },
+                                     { "id": 88, "access_level": 20 }]));
+        let synced = sync_instances().await?;
+        assert_eq!((synced.unlinked, synced.people), (0, 2), "{synced:?}");
+    }
+    assert_eq!(role_of(bob).await?.as_deref(), Some("read"), "Bob is a Reporter there now");
+    {
+        let _gitlab = members(json!([{ "id": 500, "access_level": 40 }, { "id": 77, "access_level": 40 }]));
+        sync_instances().await?;
+    }
+    assert_eq!(role_of(bob).await?, None, "Bob left the project there: his role through it goes");
+    // The token dropped to Reporter: it can't post statuses, so the project is unlinked
+    {
+        let _gitlab = members(json!([{ "id": 500, "access_level": 20 }, { "id": 77, "access_level": 40 }]));
+        assert_eq!(sync_instances().await?.unlinked, 1);
+    }
+    assert_eq!(Project::find_or_fail(id).await?.forge_installation, None);
+    Ok(())
+}
+
+#[laravel::test(app = forges)]
+async fn an_instance_that_doesnt_answer_changes_nothing(_app: Application) -> laravel::Result<()> {
+    use app::forge::gitlab_sync::sync_instances;
+    let (id, bob) = linked_with_bob().await?;
+    let _gitlab = client::fake()
+        .with("gitlab.example.com/api/v4/user", json!({ "id": 500 }))
+        .with(
+            "gitlab.example.com/api/v4/projects/5/members/all*",
+            client::response().status(502).json(json!({ "message": "502 Bad Gateway" })),
+        )
+        .prevent_stray_requests();
+    let synced = sync_instances().await.expect("the customer's GitLab failing isn't VisualCI's error");
+    assert_eq!(synced.unlinked, 0);
+    assert_eq!(role_of(bob).await?.as_deref(), Some("member"), "nobody's access changes");
+    assert_eq!(Project::find_or_fail(id).await?.forge_installation.as_deref(), Some("token"));
+    Ok(())
+}

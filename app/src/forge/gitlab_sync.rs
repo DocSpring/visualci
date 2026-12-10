@@ -1,5 +1,5 @@
 //! The hourly GitLab sync (sc-11969): what the GitHub sync (`forge::sync`) does, for projects linked through VisualCI's
-//! GitLab bot. Project hooks carry no member events and a delivery can be missed, so each run:
+//! GitLab bot, and (sc-12318) for those linked with their own token on an organization's GitLab. Project hooks carry no member events and a delivery can be missed, so each run:
 //!
 //! - lists everyone with access to each linked project (`/projects/:id/members/all`, inherited and invited groups'
 //!   members included) and recomputes the memberships of everyone who signed in with that GitLab from them, as a
@@ -15,7 +15,9 @@
 //! Nobody's access changes unless every linked project answered: a project missing from a run would take away
 //! everyone's access through it. GitLab answers members in one call per 100, so a run is a few calls per project;
 //! the steps start nothing past their deadlines ([`MEMBERS_UNTIL`] and the rest), so a run ends inside the job's
-//! minute however many projects there are, and the next carries on. Self-managed GitLab instances aren't linked yet.
+//! minute however many projects there are, and the next carries on. Projects on the GitLabs organizations added run in
+//! their own job ([`SyncGitlabInstances`], [`sync_instances`]), each with its own token, so a slow one never takes the
+//! minute gitlab.com's need.
 //! `VISUALCI_GITLAB_SYNC_HEARTBEAT` fails when GitLab or the database can't answer, or the bot isn't configured, and
 //! from [`BOT_TOKEN_WARN_DAYS`] before the bot's token expires (GitLab caps a personal access token at a year, and an
 //! expired one stops every status and note): `docs/deploy.md` says how to make a new one.
@@ -53,9 +55,13 @@ pub struct Synced {
     pub branches_closed: usize,
 }
 
-/// A project linked through the bot.
+/// A linked project, and how this run reaches it.
 struct Linked {
     id: i64,
+    /// The token VisualCI calls GitLab with for it: the bot's, or the project's own.
+    token: String,
+    /// The GitLab user that token acts as (`None`: GitLab didn't say, so the project counts as unanswered).
+    agent: Option<String>,
     repository: Repository,
     /// GitLab's project ID, else its path.
     reference: String,
@@ -76,20 +82,78 @@ fn took(step: &'static str, since: Instant) {
 pub async fn sync(base: &str, token: &str) -> laravel::Result<Synced> {
     let run = Instant::now();
     let base = base.trim_end_matches('/');
-    let site = gitlab::site_of(base);
     let started: Option<String> = db::query!("SELECT now()::text").scalar().await?;
-    let linked = linked(base).await?;
     let bot = gitlab::user_id(base, token).await?;
+    let mut linked = linked(gitlab::BOT).await?;
+    linked.retain(|p| p.repository.site_url().eq_ignore_ascii_case(base));
+    for p in &mut linked {
+        (p.token, p.agent) = (token.to_string(), Some(bot.clone()));
+    }
+    let (synced, failed) = sync_site(base, &linked, gitlab::BOT, run, started.as_deref()).await?;
+    failed.map_or(Ok(synced), Err)
+}
 
+/// Run the sync for each GitLab an organization added, with each project's own token. A GitLab that doesn't answer is
+/// its organization's to fix, not VisualCI's: it's logged, and nothing changes on it until it answers. Sites run in
+/// turn, each starting none of a step past its deadline, counted from the run's start.
+///
+/// # Errors
+/// On a database error.
+pub async fn sync_instances() -> laravel::Result<Synced> {
+    let run = Instant::now();
+    let started: Option<String> = db::query!("SELECT now()::text").scalar().await?;
+    let token = super::gitlab_access::TOKEN;
+    let mut sites: std::collections::BTreeMap<String, Vec<Linked>> = std::collections::BTreeMap::new();
+    for p in linked(token).await? {
+        sites.entry(p.repository.site_url().to_ascii_lowercase()).or_default().push(p);
+    }
+    let mut total = Synced::default();
+    for (base, mut projects) in sites {
+        for p in &mut projects {
+            p.agent = gitlab::user_id(&base, &p.token)
+                .await
+                .inspect_err(|e| tracing::info!(project_id = p.id, base, error = %e, "gitlab sync: whose token?"))
+                .ok();
+        }
+        let (s, failed) = sync_site(&base, &projects, token, run, started.as_deref()).await?;
+        if let Some(e) = failed {
+            tracing::warn!(base, error = %e, "gitlab sync: an organization's GitLab didn't answer for every project");
+        }
+        total.people += s.people;
+        total.changed += s.changed;
+        total.unlinked += s.unlinked;
+        total.merged += s.merged;
+        total.branches_closed += s.branches_closed;
+    }
+    Ok(total)
+}
+
+/// One GitLab's run: `linked` are its projects, reached as `installation`. Returns what it did, and the first error
+/// GitLab gave, if any.
+///
+/// # Errors
+/// On a database error.
+async fn sync_site(
+    base: &str,
+    linked: &[Linked],
+    installation: &str,
+    run: Instant,
+    started: Option<&str>,
+) -> laravel::Result<(Synced, Option<laravel::Error>)> {
+    let site = gitlab::site_of(base);
     let step = Instant::now();
     let mut failed: Option<laravel::Error> = None;
     let mut answers: HashMap<i64, Option<HashMap<String, i64>>> = HashMap::new();
-    for p in &linked {
+    for p in linked {
         if run.elapsed() >= MEMBERS_UNTIL {
-            tracing::info!("gitlab sync: out of time for members; nobody's access changes this run");
+            tracing::info!(base, "gitlab sync: out of time for members; nobody's access changes this run");
             break;
         }
-        match gitlab::members(base, token, &p.reference).await {
+        if p.agent.is_none() {
+            failed.get_or_insert_with(|| laravel::Error::msg("GitLab didn't say whose a project's token is"));
+            continue;
+        }
+        match gitlab::members(base, &p.token, &p.reference).await {
             Ok(members) => {
                 answers.insert(p.id, members.map(|m| m.into_iter().collect()));
             }
@@ -106,9 +170,9 @@ pub async fn sync(base: &str, token: &str) -> laravel::Result<Synced> {
     let (mut changed, mut unlinked) = (0, 0);
     let mut lost: HashSet<i64> = HashSet::new();
     if answers.len() == linked.len() {
-        for p in &linked {
+        for p in linked {
             let members = answers.get(&p.id).and_then(Option::as_ref);
-            let bot_level = members.and_then(|m| m.get(&bot)).copied().unwrap_or(0);
+            let bot_level = members.and_then(|m| p.agent.as_ref().and_then(|a| m.get(a))).copied().unwrap_or(0);
             let linker = p.linked_by.and_then(|u| people.iter().find(|(id, _)| *id == u)).map(|(_, g)| g);
             let linker_level = linker.and_then(|g| members.and_then(|m| m.get(g))).copied().unwrap_or(0);
             if bot_level < 30 || (p.linked_by.is_some() && linker_level < 40) {
@@ -152,7 +216,7 @@ pub async fn sync(base: &str, token: &str) -> laravel::Result<Synced> {
             tracing::info!("gitlab sync: out of time for merges; the next run carries on");
             break;
         }
-        match gitlab::merged_since(base, token, &p.reference, &p.merged_after).await {
+        match gitlab::merged_since(base, &p.token, &p.reference, &p.merged_after).await {
             Ok(list) => {
                 for event in list.iter().flatten().filter_map(|mr| merged_event(p.id, mr)) {
                     event.dispatch().await?;
@@ -172,7 +236,7 @@ pub async fn sync(base: &str, token: &str) -> laravel::Result<Synced> {
     took("merges", step);
 
     let step = Instant::now();
-    let branches_closed = match close_deleted_branches(base, token, &visible, run + BRANCHES_UNTIL).await {
+    let branches_closed = match close_deleted_branches(installation, &visible, run + BRANCHES_UNTIL).await {
         Ok(n) => n,
         Err(e) => {
             failed.get_or_insert(e);
@@ -180,20 +244,17 @@ pub async fn sync(base: &str, token: &str) -> laravel::Result<Synced> {
         }
     };
     took("branches", step);
-    match failed {
-        Some(e) => Err(e),
-        None => Ok(Synced { people: people.len(), changed, unlinked, merged, branches_closed }),
-    }
+    Ok((Synced { people: people.len(), changed, unlinked, merged, branches_closed }, failed))
 }
 
-/// The projects linked through the bot on `base`.
-async fn linked(base: &str) -> laravel::Result<Vec<Linked>> {
-    let bot = gitlab::BOT;
+/// The projects linked as `installation` (the bot, or each with its own token, unsealed here), on any GitLab. A token
+/// that doesn't open leaves its project out.
+async fn linked(installation: &str) -> laravel::Result<Vec<Linked>> {
     let rows = db::query!(
-        "SELECT id, repository_url, repository_id, linked_by, \
+        "SELECT id, repository_url, repository_id, linked_by, forge_token_enc, \
            to_char(COALESCE(gitlab_merges_checked_at - interval '10 minutes', now() - interval '1 day') \
              AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS merged_after \
-         FROM projects WHERE forge = 'gitlab' AND forge_installation = {bot} \
+         FROM projects WHERE forge = 'gitlab' AND forge_installation = {installation} \
            AND repository_url IS NOT NULL AND deleted_at IS NULL ORDER BY id"
     )
     .select()
@@ -202,12 +263,16 @@ async fn linked(base: &str) -> laravel::Result<Vec<Linked>> {
     for r in rows {
         let url: String = r.try_get("repository_url")?;
         let id: Option<String> = r.try_get("repository_id")?;
-        let Some(repository) = Repository::parse_gitlab(&url).filter(|r| r.site_url().eq_ignore_ascii_case(base))
-        else {
+        let Some(repository) = Repository::parse_gitlab(&url) else { continue };
+        let sealed: Option<String> = r.try_get("forge_token_enc")?;
+        let token = sealed.and_then(|t| laravel::crypt::decrypt_string(&t).ok()).unwrap_or_default();
+        if installation != gitlab::BOT && token.is_empty() {
             continue;
-        };
+        }
         linked.push(Linked {
             id: r.try_get("id")?,
+            token,
+            agent: None,
             reference: id.clone().unwrap_or_else(|| repository.path.clone()),
             repository: repository.with_id(id),
             linked_by: r.try_get("linked_by")?,
@@ -253,17 +318,15 @@ pub fn merged_event(project_id: i64, mr: &Value) -> Option<PullRequestMerged> {
 /// # Errors
 /// When GitLab can't answer, or on a database error.
 async fn close_deleted_branches(
-    base: &str,
-    token: &str,
+    installation: &str,
     visible: &HashMap<i64, &Linked>,
     until: Instant,
 ) -> laravel::Result<usize> {
-    let bot = gitlab::BOT;
     let rows = db::query!(
         "SELECT b.project_id, b.branch FROM builds b JOIN projects p ON p.id = b.project_id \
          LEFT JOIN branch_checks c ON c.project_id = b.project_id AND c.branch = b.branch \
          WHERE b.review_state = 'pending' AND b.mode = 'ci' AND b.branch <> '' AND position(':' in b.branch) = 0 \
-           AND p.forge = 'gitlab' AND p.forge_installation = {bot} AND p.deleted_at IS NULL \
+           AND p.forge = 'gitlab' AND p.forge_installation = {installation} AND p.deleted_at IS NULL \
            AND (c.checked_at IS NULL OR c.checked_at < now() - interval '1 day') \
          GROUP BY b.project_id, b.branch, c.checked_at \
          ORDER BY c.checked_at NULLS FIRST, b.project_id, b.branch LIMIT 500"
@@ -278,7 +341,8 @@ async fn close_deleted_branches(
             tracing::info!("gitlab sync: out of time for the deleted-branch check; the next run carries on");
             break;
         }
-        if !gitlab::branch_exists(base, token, &p.reference, &branch).await? {
+        let base = p.repository.site_url();
+        if !gitlab::branch_exists(base, &p.token, &p.reference, &branch).await? {
             BranchClosed { project_id, branch: branch.clone(), why: "branch_deleted".into() }.dispatch().await?;
             closed += 1;
         }
@@ -320,10 +384,6 @@ pub struct SyncGitlab;
 impl SyncGitlab {
     async fn handle(self, gitlab: laravel::config::Section<Gitlab>) -> laravel::Result<()> {
         let heartbeat = crate::heartbeat::Heartbeat::GitlabSync;
-        // Projects on organizations' own GitLabs need no bot: their admins hear before a project's token expires
-        if let Err(e) = super::gitlab_access::warn_expiring().await {
-            tracing::warn!(error = %e, "warning of expiring GitLab project tokens");
-        }
         let Some(token) = gitlab.bot_token.as_deref().filter(|t| !t.is_empty()) else {
             let health =
                 Err("GitLab's bot isn't configured (VISUALCI_GITLAB_BOT_TOKEN), so nobody's access is rechecked");
@@ -357,7 +417,38 @@ impl SyncGitlab {
     }
 }
 
+/// The hourly run for the GitLabs organizations added, and the warnings before a project's token expires. Its
+/// heartbeat fails on VisualCI's own errors (the database, the email queue), never because an organization's GitLab
+/// didn't answer.
+#[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct SyncGitlabInstances;
+
+#[job]
+impl SyncGitlabInstances {
+    async fn handle(self) -> laravel::Result<()> {
+        let warned = super::gitlab_access::warn_expiring().await;
+        let synced = super::calls::in_job("SyncGitlabInstances", sync_instances()).await;
+        if let Ok(s) = &synced {
+            tracing::info!(
+                people = s.people,
+                changed = s.changed,
+                unlinked = s.unlinked,
+                merged = s.merged,
+                branches_closed = s.branches_closed,
+                "gitlab instances sync"
+            );
+        }
+        let health = match (&warned, &synced) {
+            (Ok(_), Ok(_)) => Ok(()),
+            (Err(e), _) | (_, Err(e)) => Err(e.to_string()),
+        };
+        crate::heartbeat::push(crate::heartbeat::Heartbeat::GitlabInstancesSync, health).await;
+        warned.and(synced).map(|_| ())
+    }
+}
+
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
     schedule.job(SyncGitlab).hourly().without_overlapping().blocking();
+    schedule.job(SyncGitlabInstances).hourly_at(30).without_overlapping().blocking();
 }

@@ -254,6 +254,10 @@ Fields with no alert, and why:
     dispatches merges whose webhook was missed and closes deleted branches. It changes nobody's access unless every
     project answered, and fails when GitLab or the database can't answer or `VISUALCI_GITLAB_BOT_TOKEN` is unset, and
     from 30 days before the bot's token expires (see [Rotating the GitLab bot's token](#rotating-the-gitlab-bots-token));
+  - hourly at :30, the sync of organizations' own GitLabs (`GITLAB_INSTANCES_SYNC`, "VisualCI / GitLab instances sync",
+    `forge::gitlab_sync::sync_instances`): the same, for projects linked with their own access token, and the emails to
+    an organization's admins 14 and 2 days before a project's token expires. A GitLab that doesn't answer changes
+    nothing on it and is logged, never alerted: it's the organization's. Fails on the database or the email queue;
   - every ten minutes, webhook redelivery (`WEBHOOK_REDELIVERY`, "VisualCI / Webhook redelivery"): asks GitHub to
     deliver again what it failed to deliver; hourly, the platform addresses refresh (`PLATFORM_ADDRESSES`,
     "VisualCI / Platform addresses"): reads OpenAI's published egress ranges;

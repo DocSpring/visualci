@@ -58,7 +58,7 @@ async fn members_see_the_organizations_page(app: Application) -> laravel::Result
         .assert_json_path("projects.0.slug", "web")
         .assert_json_path("projects.0.last_build", json!(null))
         .assert_json_path("usage_by_project.0.project", "web")
-        .assert_json_path("gitlab_instances_enabled", false);
+        .assert_json_path("gitlab_instances_enabled", true);
     assert_eq!(page.json()["members"].as_array().map(Vec::len), Some(2));
     assert!(page.json()["usage"]["plan"]["name"].is_string(), "{}", page.json()["usage"]);
 
