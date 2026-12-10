@@ -2,7 +2,7 @@ import { GithubLogoIcon, GitlabLogoIcon } from '@phosphor-icons/react'
 import { PRODUCTION_FORGES } from '../lib/forges'
 import { useProviders } from '../api/hooks'
 import { ThemeToggle } from '../components/ThemeToggle'
-import { CiStrip } from '../components/CiStrip'
+import { Integrations } from '../components/Integrations'
 import { TrustedBy } from '../components/TrustedBy'
 import { Logo } from '../components/Logo'
 import { OpenAppButton, SignIn } from '../components/SignIn'
@@ -98,7 +98,7 @@ export function Landing() {
           <Terminal />
         </section>
 
-        <CiStrip />
+        <Integrations />
         <TrustedBy />
 
         <section className="lp-section" id="agents">
