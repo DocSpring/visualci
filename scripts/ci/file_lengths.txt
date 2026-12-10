@@ -38,8 +38,6 @@ clients/gallery/rust/src/model.rs 1100
 crates/envschema/src/lib.rs 900
 crates/snapshot-diff/src/lib.rs 1000
 crates/visualci-cli/src/ci.rs 600
-crates/visualci-cli/src/client.rs 1200
-crates/visualci-cli/src/main.rs 1800
 crates/visualci-core/src/config.rs 700
 crates/visualci-core/src/diff.rs 600
 crates/visualci-core/src/pdf.rs 700

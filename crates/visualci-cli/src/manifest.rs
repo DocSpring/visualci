@@ -88,3 +88,38 @@ pub fn read(path: &Path) -> Result<Vec<Snapshot>> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_manifest_entry_with_an_error_and_no_path_is_a_failure() {
+        let dir = std::env::temp_dir().join(format!("visualci-manifest-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = dir.join("manifest.jsonl");
+        std::fs::write(
+            &manifest,
+            "{\"name\": \"invoices/acme\", \"path\": \"acme.pdf\"}\n{\"name\": \"invoices/globex\", \"error\": \"boom\", \"kind\": \"document\"}\n",
+        )
+        .unwrap();
+        let snapshots = crate::manifest::read(&manifest).unwrap();
+        assert_eq!(snapshots[0].error, None);
+        assert_eq!(snapshots[0].path, PathBuf::from("acme.pdf"));
+        assert_eq!((snapshots[1].error.as_deref(), snapshots[1].kind.as_deref()), (Some("boom"), Some("document")));
+
+        std::fs::write(&manifest, "{\"name\": \"a\", \"path\": \"a.pdf\", \"error\": \"boom\"}\n").unwrap();
+        assert!(format!("{:#}", crate::manifest::read(&manifest).unwrap_err()).contains("not both"));
+        std::fs::write(&manifest, "{\"name\": \"a\"}\n").unwrap();
+        assert!(format!("{:#}", crate::manifest::read(&manifest).unwrap_err()).contains("give the file's path"));
+        // A derived snapshot's rectangles reach the registration as its `meta`
+        std::fs::write(
+            &manifest,
+            "{\"name\": \"landing\", \"path\": \"a.pdf\", \"meta\": {\"derived_rects\": [[1, 2, 3, 4]]}}\n",
+        )
+        .unwrap();
+        let meta = crate::manifest::read(&manifest).unwrap().remove(0).meta;
+        assert_eq!(meta, Some(serde_json::json!({ "derived_rects": [[1, 2, 3, 4]] })));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

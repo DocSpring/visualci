@@ -38,8 +38,8 @@ app/tests/baselines.rs #[allow(clippy::too_many_arguments) -- the baseline test 
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
-crates/visualci-cli/src/client_test.rs #[allow(clippy::type_complexity) -- a test helper's return type (the server's URL and request count, and the last bundle); a type alias for it would be used twice
-crates/visualci-cli/src/main.rs #[allow(clippy::cast_precision_loss) -- a download's byte count shown in MB; precision past 2^52 bytes doesn't matter there
+crates/visualci-cli/src/client_upload_tests.rs #[allow(clippy::type_complexity) -- a test helper's return type (the server's URL and request count, and the last bundle); a type alias for it would be used twice
+crates/visualci-cli/src/tool_output.rs #[allow(clippy::cast_precision_loss) -- a download's byte count shown in MB; precision past 2^52 bytes doesn't matter there
 crates/visualci-wasm/src/lib.rs #![allow(unsafe_code) -- the wasm exports hand the page raw pointers into linear memory; there is no safe form
 crates/visualci-wasm/src/lib.rs #[allow(clippy::too_many_arguments) -- a wasm export takes plain numbers and pointers, never a struct
 
