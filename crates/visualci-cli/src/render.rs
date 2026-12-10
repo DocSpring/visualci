@@ -9,6 +9,21 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use visualci_core::render_args;
 
+/// `visualci render`'s arguments (a struct of its own, as `DiffArgs` is in main.rs).
+#[derive(clap::Args)]
+pub struct RenderArgs {
+    pub pdf: PathBuf,
+    /// The folder for the PNGs (created if needed).
+    #[arg(long)]
+    pub out: PathBuf,
+    /// Resolution, 36 to 600 (the server's default is 140).
+    #[arg(long, default_value_t = 140)]
+    pub dpi: u32,
+    /// `mutool` (MuPDF) or `pdfbox` (VisualCI's PDFBox renderer, via PDFBOX_CMD).
+    #[arg(long, default_value = "mutool", value_parser = ["mutool", "pdfbox"])]
+    pub engine: String,
+}
+
 #[derive(Serialize)]
 pub struct Rendered {
     pub pdf: PathBuf,
