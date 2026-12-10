@@ -196,6 +196,13 @@ pub async fn review(
         .filter(|s| is_change(s) && !s.sourced)
         .filter(|s| snapshot_ids.as_ref().is_none_or(|ids| ids.contains(&s.id)))
         .collect();
+    // Nothing to reject: a rejection over no snapshots would read "Rejected" on a build that stays approved. A failed
+    // snapshot is something to reject: a build with only failures can still be rejected.
+    let failed =
+        snapshots.iter().any(|s| s.state == "failed" && snapshot_ids.as_ref().is_none_or(|ids| ids.contains(&s.id)));
+    if verdict == "rejected" && targets.is_empty() && !failed {
+        return Ok(Err(format!("build #{} has no changes to reject", build.number)));
+    }
     // An open comment thread blocks approving its snapshot, and an open build-level one every change on the branch:
     // someone asked something, and it needs an answer first. Rejecting still works.
     if verdict == "approved" {

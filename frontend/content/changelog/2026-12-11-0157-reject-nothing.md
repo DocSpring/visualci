@@ -1,0 +1,1 @@
+Rejecting a build that has nothing to reject (no changes and no failed snapshots) is refused with "build #N has no changes to reject", in the web app and over MCP. Before, it recorded a "Rejected" review on a build that stayed approved. A build with only failed snapshots can still be rejected.
