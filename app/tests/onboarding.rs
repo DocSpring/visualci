@@ -119,9 +119,25 @@ async fn someone_stuck_is_posted_once_and_a_refused_post_is_retried(_app: Applic
     db::query!("UPDATE projects SET created_at = now() - interval '3 hours' WHERE id = {site_id}").update().await?;
     let docs_id = docs.id;
 
+    // Signed up with GitLab an hour ago, no project: there's no GitHub App for them to install
+    let dee = person("Dee", "dee@example.com", false).await?;
+    let dee_id = dee.id;
+    db::query!("UPDATE users SET created_at = now() - interval '1 hour' WHERE id = {dee_id}").update().await?;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({dee_id}, 'gitlab', '', '77', 'dee', now(), now())"
+    )
+    .insert()
+    .await?;
+
     PostOnboardingEvents.dispatch().await?;
     let found = keys().await?;
     assert!(found.contains(&format!("stuck_no_project:{bo_id}")), "{found:?}");
+    let dee_key = format!("stuck_no_project:{dee_id}");
+    let dee_says: Option<String> =
+        db::query!("SELECT summary FROM onboarding_events WHERE key = {dee_key}").scalar().await?;
+    let dee_says = dee_says.expect("Dee is stuck too");
+    assert!(dee_says.contains("signed in with GitLab") && !dee_says.contains("GitHub App"), "{dee_says}");
     assert!(found.contains(&format!("stuck_no_build:org:{docs_id}")), "{found:?}");
     assert!(!found.iter().any(|k| k.starts_with("project_created:")), "older than the window: {found:?}");
     let errors: Vec<String> = db::query!("SELECT last_error FROM onboarding_events WHERE sent_at IS NULL")
