@@ -8,22 +8,23 @@ says so. Docs for every step: https://visualci.com/llms.txt.
 This sets up the hosted service. If the person wants no account, with the references (approved screenshots and PDFs)
 committed to the repository, follow https://visualci.com/docs/local.md instead: Local VisualCI, in the CLI.
 
-## 1. Install the GitHub App
+## 1. Connect the repository
 
-On gitlab.com instead: ask the person to sign in at https://app.visualci.com with GitLab, invite `@visualci` to the
-project as a Developer (a Maintainer if VisualCI should add the webhook), then choose **Add a GitLab project** and paste
-the project's address. They need the Maintainer role on it. https://visualci.com/docs/ci/gitlab.md has the details and
-the webhook. Then go on to step 2.
-
-Ask the person to open https://app.visualci.com/github/install. It signs them in to VisualCI with GitHub (that creates
-their account), installs the VisualCI GitHub App on the account or organization that owns this repository (installing on
-an organization takes one of its owners), and lets them pick the repositories to test. Each one they pick becomes a
-project, linked to its repository, so its pull requests get a `VisualCI` check. This is the only time you ask for the
-App. Already installed it on that account? Ask them instead to sign in at https://app.visualci.com and pick this
+On GitHub: ask the person to open https://app.visualci.com/github/install. It signs them in to VisualCI with GitHub
+(that creates their account), installs the VisualCI GitHub App on the account or organization that owns this repository
+(installing on an organization takes one of its owners), and lets them pick the repositories to test. Each one they pick
+becomes a project, linked to its repository, so its pull requests get a `VisualCI` check. This is the only time you ask
+for the App. Already installed it on that account? Ask them instead to sign in at https://app.visualci.com and pick this
 repository under **Add repositories**. If the App covers only the repositories they chose on GitHub and this one isn't
-listed, the page links to GitHub's settings for the App, where they add it: GitHub asks for their password there. Not on
-GitHub, or the person would rather not install it: they sign in at https://app.visualci.com, and you create the project
-in step 3.
+listed, the page links to GitHub's settings for the App, where they add it: GitHub asks for their password there.
+
+On gitlab.com: ask the person to sign in at https://app.visualci.com with GitLab, invite `@visualci` to the project
+as a Developer (a Maintainer if VisualCI should add the webhook), then choose **Add a GitLab project** and paste the
+project's address. They need the Maintainer role on it. https://visualci.com/docs/ci/gitlab.md has the details and the
+webhook.
+
+On another provider, or if the person would rather not connect the repository: they sign in at
+https://app.visualci.com, and you create the project in step 3.
 
 ## 2. Connect to VisualCI
 
