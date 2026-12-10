@@ -12,6 +12,7 @@ use laravel::model::create;
 
 mod content;
 mod derived;
+mod gallery;
 mod gitlab;
 mod left_out;
 mod newcomer;
@@ -209,18 +210,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
         ],
     ))
     .await?;
-    Box::pin(seeder.build(
-        &blog,
-        "1111111111111111111111111111111111111111",
-        "main",
-        None,
-        &[],
-        vec![
-            Item::Image { name: "home", png: screen(640, 400, Screen::default()) },
-            Item::Text { name: "feed.xml", content_type: "text/plain", text: feed(3) },
-        ],
-    ))
-    .await?;
+    Box::pin(seeder.blog_gallery(&blog)).await?;
     // Acme's marketing site, last so no other row's id moves: pictures of other snapshots (`demo::derived`)
     let site = seed_project(&acme, "site", "Marketing site").await?;
     Box::pin(seeder.derived_builds(&site, ada.id)).await?;
@@ -448,6 +438,17 @@ impl Seeder<'_> {
 
     /// Create a build and send its items, without finalizing it.
     async fn start(&self, project: &Project, at: &At<'_>, items: Vec<Item>) -> laravel::Result<Build> {
+        Box::pin(self.start_with(project, at, items, None)).await
+    }
+
+    /// [`Seeder::start`], with this visualci.yml (`config`).
+    async fn start_with(
+        &self,
+        project: &Project,
+        at: &At<'_>,
+        items: Vec<Item>,
+        config: Option<serde_json::Value>,
+    ) -> laravel::Result<Build> {
         let At { commit, branch, pr_number, parents } = *at;
         let params = CreateParams {
             commit: commit.to_string(),
@@ -461,7 +462,7 @@ impl Seeder<'_> {
             shard_total: 1,
             subset: false,
             nonce: None,
-            config: None,
+            config,
             environment: Some("ci".to_string()),
             environment_info: None,
         };
