@@ -31,17 +31,22 @@ function screenTitle(key) {
   return title.charAt(0).toUpperCase() + title.slice(1)
 }
 
-/** The page's gallery from a manifest: its model, its screens' keys, how many screenshots it shows, and its markup. */
+/** The page's gallery from a manifest: its model, its screens' keys, how many screenshots it shows, and its markup.
+ * Each screen's title and description are visualci.yml's (`gallery.entries`, in the manifest); [`screenTitle`] names
+ * only a screen that has none there. */
 function galleryOf(manifest) {
   const items = manifest.groups.filter((g) => g.name in GROUPS).flatMap((g) => g.items)
   const shown = { ...manifest, groups: [{ name: 'App', title: 'The web app', items }] }
   const keys = buildModel(shown).groups.flatMap((g) => g.screens.map((sc) => sc.key))
+  // A screen's own images only: `app/org`'s key must not take `app/org/settings`' title.
+  const entryTitle = (key) => items.find((i) => i.title && i.name.slice(0, i.name.lastIndexOf('/')) === key)?.title
+  const titleOf = (key) => entryTitle(key) ?? screenTitle(key)
   const model = buildModel(shown, {
     title: null,
     credit: false,
     newBadges: false,
-    screens: Object.fromEntries(keys.map((key) => [key, { title: screenTitle(key) }])),
-    order: [...keys].sort((a, b) => screenTitle(a).localeCompare(screenTitle(b))),
+    screens: Object.fromEntries(keys.filter((key) => !entryTitle(key)).map((key) => [key, { title: screenTitle(key) }])),
+    order: [...keys].sort((a, b) => titleOf(a).localeCompare(titleOf(b))),
   })
   return { model, keys, shots: items.length, html: render(model) }
 }
