@@ -68,13 +68,13 @@ async fn an_admin_adds_and_removes_a_gitlab(app: Application) -> laravel::Result
     assert!(!stored.contains("app-secret"), "sealed");
     assert_eq!(laravel::crypt::decrypt_string(&stored).ok().as_deref(), Some("app-secret"));
 
-    // The organization's page lists it (adding one there waits for projects on it to link)
+    // The organization's page lists it
     app.get("/api/ui/orgs/acme")
         .acting_as(&grace)
         .await
         .assert_ok()
         .assert_json_path("gitlab_instances.0.id", id.as_str())
-        .assert_json_path("gitlab_instances_enabled", false);
+        .assert_json_path("gitlab_instances_enabled", true);
 
     // Adding the same address again replaces its OAuth application
     add(

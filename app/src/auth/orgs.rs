@@ -228,8 +228,7 @@ pub async fn show(
             "threshold": org.project_threshold, "comment_when_unchanged": org.project_comment_when_unchanged,
         },
         "github_installations": installations(org_id).await?,
-        // Adding one stays hidden until projects on it can link (sc-12318's second part): sign-in alone gives no roles
-        "gitlab_instances": crate::forge::instances::json_for(org_id).await?, "gitlab_instances_enabled": false,
+        "gitlab_instances": crate::forge::instances::json_for(org_id).await?, "gitlab_instances_enabled": true,
     })))
 }
 

@@ -2,7 +2,7 @@
 title: GitLab CI
 description: Send VisualCI builds from GitLab CI, and get a VisualCI status and note on each merge request by inviting VisualCI's bot to the project.
 skill: visualci-gitlab
-skill_description: Sets up VisualCI for a GitLab project on gitlab.com. Covers inviting VisualCI's bot and linking the project, the webhook, and the commit status and merge request note it posts. Also covers .gitlab-ci.yml (the token as a masked variable, installing the CLI, creating the build, uploading snapshots and finalizing), making the status block merges, and the CI modes for setups without the bot. Use when the user wants visual or snapshot review on GitLab, or a project has .gitlab-ci.yml and VisualCI. Not for other CI providers, or for writing the tests themselves.
+skill_description: Sets up VisualCI for a GitLab project on gitlab.com or a self-managed GitLab. Covers inviting VisualCI's bot and linking the project, linking a self-managed GitLab's project with an access token, the webhook, and the commit status and merge request note it posts. Also covers .gitlab-ci.yml (the token as a masked variable, installing the CLI, creating the build, uploading snapshots and finalizing), making the status block merges, and the CI modes for setups without the bot. Use when the user wants visual or snapshot review on GitLab, or a project has .gitlab-ci.yml and VisualCI. Not for other CI providers, or for writing the tests themselves.
 ---
 
 A project on gitlab.com links to VisualCI through VisualCI's bot, `@visualci`. Once it's linked:
@@ -14,8 +14,7 @@ A project on gitlab.com links to VisualCI through VisualCI's bot, `@visualci`. O
 - people who signed in with GitLab get roles from their access to the project (see [Access](/docs/reference/access/)),
   checked every hour.
 
-Self-managed GitLab instances can't be linked yet: they send builds from CI as below, and review with a
-[CI mode](#without-the-bot).
+A project on a GitLab you run yourself links with an access token instead: see [Your own GitLab](#your-own-gitlab).
 
 ## Link the project
 
@@ -25,13 +24,36 @@ Self-managed GitLab instances can't be linked yet: they send builds from CI as b
 3. In your VisualCI organization, choose **Add a GitLab project** and paste the project's address. If the bot isn't in
    yet, the project waits for it, and links once the bot has been invited.
 
+## Your own GitLab
+
+A GitLab you run yourself (self-managed, or GitLab Dedicated) works the same way once an organization admin adds it.
+VisualCI's bot isn't on it, so each project links with an access token you make there.
+
+1. In your GitLab, create an application named VisualCI (**Admin area → Applications**, or a group's **Settings →
+   Applications**): confidential, with the scopes `read_user` and `read_api`.
+2. In your VisualCI organization's **Settings**, under **Your own GitLab**, choose **Add your GitLab**, and enter its
+   address and the application's ID and secret. VisualCI then shows the callback URL: set it as the application's
+   callback. (Pasting one of its projects into **Add a GitLab project** offers this too.)
+3. Choose **Link your account there**, and sign in with your account on it.
+4. In GitLab, make a project or group access token with the `api` scope alone and the Developer role (Maintainer lets
+   VisualCI add the webhook). VisualCI refuses a token with any scope it doesn't need.
+5. Choose **Add a GitLab project**, and paste the project's address and the token. You need the Maintainer or Owner
+   role on the project. (An existing VisualCI project links the same way from its **Settings** tab.)
+
+VisualCI stores the token encrypted and never shows it again; the **Settings** tab says when it expires, and the
+organization's admins get an email 14 days and 2 days before. Paste a new token there to replace it. Removing the
+GitLab from the organization unlinks its projects.
+
+VisualCI reaches your GitLab over the internet, from its public addresses: a GitLab only on a private network can't be
+linked.
+
 ## The webhook
 
 The webhook tells VisualCI when a merge request merges or closes, and when a branch is deleted. Without it, VisualCI
 still posts its status and note, and catches up with merges and deleted branches within the hour.
 
-On the project's **Settings** tab, VisualCI shows the webhook's URL and secret token. If the bot is a Maintainer, choose
-**Set it up for me**. Otherwise, in GitLab, open **Settings → Webhooks → Add new webhook** and fill in:
+On the project's **Settings** tab, VisualCI shows the webhook's URL and secret token. If the bot (or, on your own
+GitLab, the project's token) is a Maintainer, choose **Set it up for me**. Otherwise, in GitLab, open **Settings → Webhooks → Add new webhook** and fill in:
 
 - **URL**: the webhook URL from VisualCI;
 - **Secret token**: the secret token from VisualCI;
@@ -70,7 +92,7 @@ after they were rejected.
 
 ## Without the bot
 
-A project the bot isn't in, or on a self-managed GitLab, gets no status or note. Choose how the pipeline learns the
+A project that isn't linked gets no status or note. Choose how the pipeline learns the
 result with the project's CI mode (on its **Settings** tab, or `update_project` over MCP), and end the job with
 `visualci build finalize --wait`:
 

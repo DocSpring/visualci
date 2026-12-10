@@ -177,6 +177,12 @@ export function pages() {
       clicks: ['Add project'],
       answer: { '/api/ui/orgs/orbit/gitlab-projects': [400, { error: 'bad_request', description: 'Not a GitLab project URL' }] },
     }],
+    // A project URL on a GitLab the organization hasn't added: offered to add it, in place of an error (decided in the
+    // browser: nothing is sent)
+    ['app/repositories/gitlab-other', '/orbit/repositories', GITLAB_EMAIL, ALL, {
+      fill: { 'GitLab project URL': 'https://gitlab.orbit.test/orbit/rover' },
+      clicks: ['Add project'],
+    }],
     ['app/repositories/gitlab-waiting', '/orbit/repositories?source=gitlab&waiting=rover', GITLAB_EMAIL, ALL],
     ['app/project/gitlab-waiting', '/orbit/rover', GITLAB_EMAIL, ALL],
     ['app/project/settings/gitlab-webhook', '/orbit/lander?tab=settings', GITLAB_EMAIL, ALL],
@@ -195,6 +201,8 @@ export function pages() {
     // A field's hint, open: the slug's
     ['app/org/settings/slug-hint', '/acme/settings', true, ALL, { hint: 'About slug' }],
     ['app/org/settings/member', '/acme/settings', MEMBER_EMAIL, ALL],
+    // Your own GitLab's form, opened by Add this GitLab with the address filled in
+    ['app/org/settings/gitlab-add', '/acme/settings?gitlab=https://gitlab.acme.test', true, ALL],
     ['app/billing/team', '/acme/billing', true, ALL],
     ['app/billing/free', '/side-project/billing', true, ALL],
     // A Team organization with its month and its pack credits used up: the notice (Grace is Studio's admin)

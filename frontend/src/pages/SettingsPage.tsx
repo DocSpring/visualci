@@ -10,6 +10,7 @@ import { Button, CopyButton, Field, Help } from '../components/ui'
 import { BillingEmail } from './BillingPage'
 import { githubManageUrl, leaveRefusal, parseThreshold } from '../lib/orgSettings'
 import { ComparisonCards } from '../components/ComparisonCards'
+import { GitlabInstances } from '../components/GitlabInstances'
 import { n } from '../lib/format'
 
 const route = getRouteApi('/_app/$org/settings')
@@ -17,6 +18,7 @@ const route = getRouteApi('/_app/$org/settings')
 /** An organization's settings: every member reads them, its admins change them. */
 export function SettingsPage() {
   const { org } = route.useParams()
+  const { gitlab } = route.useSearch()
   const q = useOrg(org)
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const o = q.data
@@ -34,6 +36,12 @@ export function SettingsPage() {
         <GettingStarted org={o} admin={admin} />
         <Members org={org} members={o.members} invitations={o.invitations} isAdmin={admin} />
         <Github org={o} admin={admin} />
+        <GitlabInstances
+          org={org}
+          instances={o.gitlab_instances ?? []}
+          isAdmin={admin && o.gitlab_instances_enabled}
+          prefill={admin ? gitlab : undefined}
+        />
         <ProjectDefaults key={`defaults-${o.project_defaults.threshold}-${o.project_defaults.comment_when_unchanged}`} org={o} admin={admin} />
         {admin && <BillingEmail key={`billing-${o.billing_email ?? ''}`} org={o.slug} current={o.billing_email} />}
         <DangerZone org={o} />

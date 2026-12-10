@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GitlabLogoIcon, TrashIcon } from '@phosphor-icons/react'
 import { errorMessage } from '../api/client'
 import { useGitlabInstances } from '../api/hooks'
@@ -7,20 +7,37 @@ import { LinkForgeButton } from './LinkForgeButton'
 import { Button, CopyButton, Field, Help } from './ui'
 import { Tooltip } from './Tooltip'
 
-/** An organization's self-managed GitLab instances: everyone can link their account there; admins add and remove them. */
-export function GitlabInstances({ org, instances, isAdmin }: { org: string; instances: GitlabInstance[]; isAdmin: boolean }) {
+/**
+ * An organization's self-managed GitLab instances, in its settings: everyone can link their account there; admins add
+ * and remove them. `prefill`, a GitLab's address from Add a GitLab project, opens the form with it filled in.
+ */
+export function GitlabInstances({
+  org,
+  instances,
+  isAdmin,
+  prefill,
+}: {
+  org: string
+  instances: GitlabInstance[]
+  isAdmin: boolean
+  prefill?: string
+}) {
   const api = useGitlabInstances(org)
-  const [adding, setAdding] = useState(false)
-  const [form, setForm] = useState({ base_url: '', client_id: '', client_secret: '' })
+  const [adding, setAdding] = useState(!!prefill && isAdmin)
+  const [form, setForm] = useState({ base_url: prefill ?? '', client_id: '', client_secret: '' })
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (prefill) section.current?.scrollIntoView({ block: 'start' })
+  }, [prefill])
   if (!instances.length && !isAdmin) return null
   return (
-    <section className="gitlab-instances">
+    <section className="gitlab-instances" id="gitlab" aria-labelledby="gitlab-title" ref={section}>
       <div className="section-head">
-        <h2>
-          Your GitLab{' '}
+        <h2 id="gitlab-title">
+          Your own GitLab{' '}
           <Help label="About self-managed GitLab">
-            A GitLab you run yourself. People sign in with their account there, and their role on its projects sets
-            their access here.
+            A GitLab you run yourself; projects on gitlab.com need nothing here. People sign in with their account
+            there, and their role on its projects sets their access here.
           </Help>
         </h2>
         {isAdmin && !adding && (

@@ -25,6 +25,7 @@ pub enum Heartbeat {
     BlobPreviews,
     ProjectWebhooks,
     GitlabSync,
+    GitlabInstancesSync,
 }
 
 impl Heartbeats {
@@ -48,6 +49,7 @@ impl Heartbeats {
             Heartbeat::BlobPreviews => (&self.blob_previews_url, &self.blob_previews_token),
             Heartbeat::ProjectWebhooks => (&self.project_webhooks_url, &self.project_webhooks_token),
             Heartbeat::GitlabSync => (&self.gitlab_sync_url, &self.gitlab_sync_token),
+            Heartbeat::GitlabInstancesSync => (&self.gitlab_instances_sync_url, &self.gitlab_instances_sync_token),
         };
         (url.as_deref(), token.as_deref())
     }
@@ -221,4 +223,11 @@ pub struct Heartbeats {
     /// The GitLab sync's token.
     #[env("VISUALCI_GITLAB_SYNC_HEARTBEAT_TOKEN", secret)]
     pub gitlab_sync_token: Option<String>,
+    /// The hourly sync of organizations' own GitLabs, with the warnings before a project's token expires (fails on
+    /// the database or the email queue, never because an organization's GitLab didn't answer).
+    #[env("VISUALCI_GITLAB_INSTANCES_SYNC_HEARTBEAT_URL")]
+    pub gitlab_instances_sync_url: Option<String>,
+    /// Its token.
+    #[env("VISUALCI_GITLAB_INSTANCES_SYNC_HEARTBEAT_TOKEN", secret)]
+    pub gitlab_instances_sync_token: Option<String>,
 }

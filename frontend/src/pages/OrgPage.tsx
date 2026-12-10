@@ -5,7 +5,6 @@ import { useCreateProject, useMe, useOrg } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
 import { roleLabel } from '../components/roles'
-import { GitlabInstances } from '../components/GitlabInstances'
 import { eager, soon, useLoaded } from '../lib/eager'
 import { isSetUp, markSetUp, offersLinkHint } from '../lib/newcomer'
 import { QueryState } from '../components/QueryState'
@@ -245,9 +244,6 @@ export function OrgPage() {
         appInstalled &&
         o.projects.length === 0 && <HeardAboutCard options={me.data.heard_about_options} />}
 
-      {(o.gitlab_instances_enabled || (o.gitlab_instances ?? []).length > 0) && (
-        <GitlabInstances org={org} instances={o.gitlab_instances ?? []} isAdmin={o.role === 'admin' && o.gitlab_instances_enabled} />
-      )}
     </div>
   )
 }

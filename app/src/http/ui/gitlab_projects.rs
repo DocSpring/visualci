@@ -20,6 +20,9 @@ pub fn routes(route: &mut Router) {
 #[derive(Deserialize)]
 pub struct AddGitlabProject {
     url: String,
+    /// The project's access token, for a project on one of the organization's own GitLabs.
+    #[serde(default)]
+    token: Option<String>,
 }
 
 /// `POST /api/ui/orgs/{org}/gitlab-projects` (admins): `{state: "linked" | "waiting", project, url}`.
@@ -27,7 +30,7 @@ pub async fn add(auth: Auth<User>, Params(org): Params<String>, Body(p): Body<Ad
     respond(
         async {
             let (user, org) = super::org_admin(&auth, &org, "add projects").await?;
-            answer(gitlab_add::add(org.id, &user, &p.url).await)
+            answer(gitlab_add::add(org.id, &user, &p.url, p.token.as_deref()).await)
         }
         .await,
     )

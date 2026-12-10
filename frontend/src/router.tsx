@@ -77,7 +77,14 @@ const repositoriesRoute = createRoute({
 })
 
 // Every member reads the organization's settings; its admins change them
-const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/settings', component: SettingsPage })
+const settingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org/settings',
+  component: SettingsPage,
+  // `gitlab`: a GitLab's address to add, from Add a GitLab project (a project URL on a GitLab the organization lacks)
+  validateSearch: (search: Record<string, unknown>): { gitlab?: string } =>
+    typeof search.gitlab === 'string' && search.gitlab ? { gitlab: search.gitlab } : {},
+})
 const billingRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing', component: () => <BillingPage tab="plan" /> })
 const billingUsageRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing/usage', component: () => <BillingPage tab="usage" /> })
 const billingMethodsRoute = createRoute({

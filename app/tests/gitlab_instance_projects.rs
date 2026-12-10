@@ -163,3 +163,114 @@ async fn the_admins_hear_before_a_projects_token_expires(_app: Application) -> l
     assert_eq!(told, Some(2), "to acme's admins");
     Ok(())
 }
+
+/// acme/web linked with its token, and Bob (GitLab user 88 there) a member of acme through it. Returns the project's
+/// ID and Bob's.
+async fn linked_with_bob() -> laravel::Result<(i64, i64)> {
+    let (ada, web) = ada_and_web().await?;
+    let id = {
+        let _gitlab = instance(json!(["api"]));
+        link_repository(web, &ada, URL, Some(TOKEN), false).await?.id
+    };
+    let bob = create!(User { pid: laravel::str::uuid7(), name: "Bob", email: "bob@example.com", staff: false }).await?;
+    let (bob_id, org) = (bob.id, Project::find_or_fail(id).await?.organization_id);
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({bob_id}, 'gitlab', {BASE}, '88', 'bob', now(), now())"
+    )
+    .insert()
+    .await?;
+    db::query!(
+        "INSERT INTO memberships (organization_id, user_id, role, source, synced_at, created_at, updated_at) \
+         VALUES ({org}, {bob_id}, 'member', 'gitlab', now(), now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok((id, bob_id))
+}
+
+/// Acme's GitLab, as the project's token (its bot user, 500) sees acme/web (5): these members, no merges.
+fn members(list: serde_json::Value) -> client::HttpFake {
+    client::fake()
+        .with("gitlab.example.com/api/v4/user", json!({ "id": 500, "username": "project_5_bot" }))
+        .with("gitlab.example.com/api/v4/projects/5/members/all*", list)
+        .with("gitlab.example.com/api/v4/projects/5/merge_requests*", json!([]))
+        .prevent_stray_requests()
+}
+
+async fn role_of(user_id: i64) -> laravel::Result<Option<String>> {
+    let rows = db::query!("SELECT role FROM memberships WHERE user_id = {user_id}").select().await?;
+    rows.first().map(|r| r.try_get("role")).transpose()
+}
+
+#[laravel::test(app = forges)]
+async fn the_hourly_run_follows_an_instance_projects_members(_app: Application) -> laravel::Result<()> {
+    use app::forge::gitlab_sync::sync_instances;
+    let (id, bob) = linked_with_bob().await?;
+    {
+        let _gitlab = members(json!([{ "id": 500, "access_level": 40 }, { "id": 77, "access_level": 40 },
+                                     { "id": 88, "access_level": 20 }]));
+        let synced = sync_instances().await?;
+        assert_eq!((synced.unlinked, synced.people), (0, 2), "{synced:?}");
+    }
+    assert_eq!(role_of(bob).await?.as_deref(), Some("read"), "Bob is a Reporter there now");
+    {
+        let _gitlab = members(json!([{ "id": 500, "access_level": 40 }, { "id": 77, "access_level": 40 }]));
+        sync_instances().await?;
+    }
+    assert_eq!(role_of(bob).await?, None, "Bob left the project there: his role through it goes");
+    // The token dropped to Reporter: it can't post statuses, so the project is unlinked
+    {
+        let _gitlab = members(json!([{ "id": 500, "access_level": 20 }, { "id": 77, "access_level": 40 }]));
+        assert_eq!(sync_instances().await?.unlinked, 1);
+    }
+    assert_eq!(Project::find_or_fail(id).await?.forge_installation, None);
+    Ok(())
+}
+
+#[laravel::test(app = forges)]
+async fn an_instance_that_doesnt_answer_changes_nothing(_app: Application) -> laravel::Result<()> {
+    use app::forge::gitlab_sync::sync_instances;
+    let (id, bob) = linked_with_bob().await?;
+    let _gitlab = client::fake()
+        .with("gitlab.example.com/api/v4/user", json!({ "id": 500 }))
+        .with(
+            "gitlab.example.com/api/v4/projects/5/members/all*",
+            client::response().status(502).json(json!({ "message": "502 Bad Gateway" })),
+        )
+        .prevent_stray_requests();
+    let synced = sync_instances().await.expect("the customer's GitLab failing isn't VisualCI's error");
+    assert_eq!(synced.unlinked, 0);
+    assert_eq!(role_of(bob).await?.as_deref(), Some("member"), "nobody's access changes");
+    assert_eq!(Project::find_or_fail(id).await?.forge_installation.as_deref(), Some("token"));
+    Ok(())
+}
+
+#[laravel::test(app = forges)]
+async fn add_a_gitlab_project_links_one_on_the_organizations_gitlab_with_its_token(
+    app: Application,
+) -> laravel::Result<()> {
+    let (ada, _) = ada_and_web().await?;
+    let _gitlab = instance(json!(["api"]));
+    let add = |body: serde_json::Value| {
+        app.post("/api/ui/orgs/acme/gitlab-projects").acting_as(&ada).header("sec-fetch-site", "same-origin").json(body)
+    };
+    let asked = add(json!({ "url": format!("{URL}/-/merge_requests/3") })).await;
+    asked.assert_status(400);
+    assert!(asked.text().contains(app::forge::gitlab_add::NEEDS_TOKEN), "{}", asked.text());
+
+    let added = add(json!({ "url": URL, "token": TOKEN })).await;
+    added.assert_ok().assert_json_path("state", "linked");
+    let slug = added.json()["project"].as_str().unwrap().to_string();
+    let project = Project::first_where(Project::slug.eq(slug.as_str())).await?.expect("the new project");
+    assert_eq!(project.forge_installation.as_deref(), Some("token"));
+    assert_eq!(project.repository_url.as_deref(), Some(URL));
+
+    // A refused token takes the new project with it
+    let _sudo = instance(json!(["api", "sudo"]));
+    let before: Option<i64> = db::query!("SELECT count(*) FROM projects").scalar().await?;
+    add(json!({ "url": "https://gitlab.example.com/acme/docs", "token": TOKEN })).await.assert_status(400);
+    let after: Option<i64> = db::query!("SELECT count(*) FROM projects").scalar().await?;
+    assert_eq!(before, after);
+    Ok(())
+}

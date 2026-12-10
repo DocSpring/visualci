@@ -404,10 +404,10 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
             ("Project settings".into(), format!("{}/{}/{project}?tab=settings", about.app_url, about.org_slug)),
         ),
         Kind::ForgeTokenExpiring { project, repository, expires_on, days } => (
-            format!("{project}'s GitLab access token expires on {expires_on}"),
+            format!("The GitLab access token for {project} expires on {expires_on}"),
             vec![
                 format!(
-                    "{project} is linked to {repository} with an access token, which expires on {expires_on} (in \
+                    "{project} is linked to {repository} with an access token that expires on {expires_on} (in \
                      {days} {}). After that, its builds post no more statuses or notes there.",
                     if *days == 1 { "day" } else { "days" }
                 ),
