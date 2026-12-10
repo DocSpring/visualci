@@ -19,33 +19,7 @@ It uses VisualCI's own comparison: the same thresholds, anti-aliasing handling, 
 
 `visualci init` looks at every image and PDF in the repository, whether git tracks it, and the files that name test tools (`package.json`, `playwright.config.ts`, `Cargo.toml`, `composer.json`, `Gemfile`). It proposes one mapping for each place a test tool keeps references, then for folders of new files that mirror committed ones, then for folders of new files with no references yet. It writes them to visualci.yml's `local.snapshots` and changes nothing else: not your tests, their setup, or your CI.
 
-In a repository whose Playwright tests save screenshots into `screenshots/`, with references committed in `references/`:
-
-```console
-$ visualci init
-Found:
-  Playwright: none yet
-    Run the tests with: npx playwright test --update-snapshots=changed
-  screenshots/: 2 references, 3 new files
-    References committed in references/
-
-Wrote local.snapshots to visualci.yml. Next: run your tests, then `visualci verify`.
-```
-
-```yaml
-# Local VisualCI: where your tests write screenshots and PDFs, and their references
-local:
-  snapshots:
-    # Playwright: npx playwright test --update-snapshots=changed
-    - references: "tests/**/*-snapshots/**/*.png"
-      against: git
-    # screenshots/
-    - new: "screenshots/{path}"
-      reference: "references/{path}"
-      complete: true
-```
-
-Each mapping has a comment saying what it found. Delete the ones you don't need.
+<!-- output: init (from the visualcihq repository, once init's fix for test tools with no references is in) -->
 
 `visualci init --print` prints the mappings without writing anything. Run your tests once first, so there are new files for it to find.
 
