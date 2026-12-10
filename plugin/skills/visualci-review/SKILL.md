@@ -143,9 +143,11 @@ Two cases where a ruleset isn't the answer:
   push, since a commit's check only exists after it's pushed. Its agents review the build of each push instead (see
   [Repositories without pull requests](#repositories-without-pull-requests)).
 
-On GitLab and other providers, set `ci_mode: wait` or `strict` (see
-[Repositories without pull requests](#repositories-without-pull-requests)): the pipeline then waits, or fails, until
-the changes are reviewed, and a merge rule that needs the pipeline to pass holds up the merge.
+On GitLab with VisualCI's bot in the project, the `VisualCI` commit status joins the pipeline: turn on **Pipelines must
+succeed** (see [GitLab CI](https://visualci.com/docs/ci/gitlab.md#make-the-status-block-merges)). On other providers, and GitLab without the
+bot, set `ci_mode: wait` or `strict` (see [Repositories without pull requests](#repositories-without-pull-requests)):
+the pipeline then waits, or fails, until the changes are reviewed, and a merge rule that needs the pipeline to pass
+holds up the merge.
 
 ### When a merge is refused
 

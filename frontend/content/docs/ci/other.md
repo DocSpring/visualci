@@ -61,4 +61,4 @@ Use one VisualCI project per repository, and give each test suite a build name: 
 
 ## Waiting for the result
 
-`visualci build finalize --wait` waits until VisualCI has compared the build and prints what changed. It exits 0 when CI should pass, 1 when it should fail, and 3 when it timed out. Under the default `review` mode a build with changes still passes: the GitHub check holds the pull request instead. See [GitLab CI](/docs/ci/gitlab/#reviewing-without-a-github-check) for the other modes.
+`visualci build finalize --wait` waits until VisualCI has compared the build and prints what changed. It exits 0 when CI should pass, 1 when it should fail, and 3 when it timed out. Under the default `review` mode a build with changes still passes: the GitHub check holds the pull request instead. See [GitLab CI](/docs/ci/gitlab/#without-the-bot) for the other modes.

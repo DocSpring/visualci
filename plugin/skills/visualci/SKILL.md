@@ -93,7 +93,7 @@ Load the one for the user's CI provider and test tools:
 - `visualci-deterministic`: Make screenshots and rendered images the same on every run, so VisualCI shows only real changes, with recipes for Playwright, Cypress, Storybook, Vitest browser mode, jest-image-snapshot, pytest-mpl and pytest-playwright.
 - `visualci-gallery`: Publish approved screenshots at stable public URLs, with a JSON manifest, and show them on your own site as a screenshots page, with libraries for JS, Astro, Ruby, Python and Rust.
 - `visualci-github-actions`: Send VisualCI builds from GitHub Actions, including runners from Blacksmith and Depot, with the right commit and pull request.
-- `visualci-gitlab`: Send VisualCI builds from GitLab CI. The CLI reads the commit, branch and merge request from GitLab's variables.
+- `visualci-gitlab`: Send VisualCI builds from GitLab CI, and get a VisualCI status and note on each merge request by inviting VisualCI's bot to the project.
 - `visualci-insta`: Send insta snapshot files to VisualCI, so a changed snapshot waits for review instead of failing cargo test.
 - `visualci-jenkins`: Send VisualCI builds from a Jenkins pipeline. The CLI reads the commit, branch and pull request from the Git plugin and multibranch pipelines.
 - `visualci-jest`: Send Jest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build.
