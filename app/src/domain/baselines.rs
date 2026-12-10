@@ -571,6 +571,11 @@ pub async fn record_merge(
 /// same commit still copies its own, and an approval made after the merge (`reach_merges`) is copied then. An
 /// approval whose approver may no longer approve here (`approvers::still_approves`) isn't copied: the change waits
 /// for review on the base branch. Returns how many.
+///
+/// The later build's snapshots are read through a subquery the planner keeps (`OFFSET 0`), so `nb.id` reaches both
+/// arms of `effective_snapshots` as a parameter and each uses its index. Joined on it instead, the sourced-groups arm
+/// was built in full (every `build_groups` row with a source) for each of a branch's approvals: 30 s for a branch with
+/// 3,762 of them, and the merge's webhook timed out (Sentry VISUALCI-PROD-SERVER-7, 10 Dec 2026).
 async fn copy_merged_approvals(
     project_id: i64,
     head_branch: &str,
@@ -601,12 +606,13 @@ async fn copy_merged_approvals(
                        OR (ns.source_fingerprint = aps.source_fingerprint AND nbase.id IS NOT NULL \
                          AND nbase.source_fingerprint IS NOT DISTINCT FROM apb.source_fingerprint) \
                      ELSE ns.source_fingerprint = aps.source_fingerprint END \
-                   FROM builds nb JOIN effective_snapshots ns ON ns.build_id = nb.id \
+                   FROM builds nb CROSS JOIN LATERAL (SELECT * FROM effective_snapshots es \
+                     WHERE es.build_id = nb.id AND es.name = bl.name AND es.platform = bl.platform \
+                       AND es.environment = bl.environment OFFSET 0) ns \
                    LEFT JOIN snapshots nbase ON nbase.id = ns.base_snapshot_id \
                    WHERE nb.project_id = {project_id} AND nb.branch = {head_branch} AND nb.mode = 'ci' \
                      AND nb.name = bl.build_name AND nb.id > bl.build_id AND nb.id <= {upto} \
                      AND nb.state = 'completed' AND nb.covered_by_build_id IS NULL \
-                     AND ns.name = bl.name AND ns.platform = bl.platform AND ns.environment = bl.environment \
                      AND ns.source_fingerprint <> '' AND ns.state NOT IN ('removed', 'failed') \
                      AND CASE WHEN ns.sourced THEN NOT EXISTS (SELECT 1 FROM build_groups g \
                          WHERE g.build_id = nb.id AND g.key = ns.group_key AND g.skipped) \
