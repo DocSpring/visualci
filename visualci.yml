@@ -65,6 +65,9 @@ gallery:
     "screenshots/app/build/rejected-flaky/*":
       title: "Build, rejected as flaky"
       description: "Re-capture to clear it."
+    "screenshots/app/build/runner-os-changed/*":
+      title: "Build, runner OS changed"
+      description: "Expect font changes after a new Ubuntu."
     "screenshots/app/device/approved/*":
       title: "CLI sign-in, approved"
       description: "visualci login, approved."
