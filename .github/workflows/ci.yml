@@ -580,12 +580,12 @@ jobs:
         with:
           name: visual-capture
           path: tmp
-      - run: tar xzf tmp/visual-capture.tgz
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: visual-gallery
           path: tmp
-      - run: tar xzf tmp/visual-gallery.tgz
+      # Both halves into one tree, failing when either has no screenshots or both have the same file
+      - run: scripts/ci/unpack_visual.sh tmp/visual-capture.tgz tmp/visual-gallery.tgz
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: email-snapshots
