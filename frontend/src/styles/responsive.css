@@ -159,6 +159,14 @@
     justify-content: flex-start;
   }
 
+  /* No divider before the review buttons: they wrap to a line of their own after several pills, which the divider
+     would start. The gap after the pills separates them. */
+  .snap-review {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+
   .org-row {
     grid-template-columns: 36px minmax(0, 1fr) 16px;
   }
