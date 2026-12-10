@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { buildModel, load, render } from 'visualci-gallery/render'
 
+import { SITE } from './docs-source.mjs'
 import { GALLERY } from './gallery-url.mjs'
 
 // capture.mjs imports ownGallery from outside this package, where Knip doesn't look (an entry outside
@@ -63,6 +64,50 @@ export async function productionGallery() {
   }
   await load({ manifest: GALLERY_MANIFEST, fetch: keep })
   return galleryOf(manifest)
+}
+
+/** Desktop before phone, then light before dark, as the gallery's switches list them. */
+const variantsBySize = (variants) => {
+  const rank = (v) => ['desktop', 'phone'].indexOf(v.values.size) * 2 + ['light', 'dark'].indexOf(v.values.theme)
+  return [...variants].sort((a, b) => rank(a) - rank(b))
+}
+
+/** /screenshots.md's copy of the gallery: each screen's title, its description, and its pictures' URLs. */
+export function galleryMarkdown(model) {
+  const head = `VisualCI's own screenshots of its web app, light and dark, on a desktop and on a phone, as approved on main, from its public gallery (${SITE}/docs/gallery.md). Each has a 2x copy for high-density screens (the same URL ending in -2x.png). The manifest: ${GALLERY_MANIFEST}`
+  const line = (sc) =>
+    `- ${sc.title}${sc.caption ? ` (${sc.caption.replace(/\.$/, '')})` : ''}: ` +
+    variantsBySize(sc.variants)
+      .map((v) => `[${v.values.size}, ${v.values.theme}](${v.url})`)
+      .join(', ')
+  const sections = model.groups.map((g) => `## ${g.title}\n\n` + g.screens.map(line).join('\n'))
+  return [head, ...sections].join('\n\n')
+}
+
+/** Replaces what's between the gallery's markers in `text`, failing when they aren't there. */
+function between(text, inner, where) {
+  const start = text.indexOf(GALLERY_START)
+  const end = text.indexOf(GALLERY_END, start)
+  if (start < 0 || end < 0) throw new Error(`${where} has no ${GALLERY_START} … ${GALLERY_END}: is it /screenshots/?`)
+  return text.slice(0, start + GALLERY_START.length) + inner + text.slice(end)
+}
+
+/** A built /screenshots/ page (`html`, its index.html, and `markdown`, screenshots.md) with `gallery` in place of the
+ * one it was built with: the markup, the page data the browser navigates with (docs-data, where `<` is escaped), and
+ * the Markdown copy after its Source line. For CI, which draws the page again once the commit's own VisualCI build has
+ * published its manifest (screenshots-refresh.mjs). */
+export function refreshPage(html, markdown, gallery) {
+  let page = between(html, gallery.html, 'index.html')
+  const data = /(<script id="docs-data" type="application\/json">)([\s\S]*?)(<\/script>)/.exec(page)
+  if (!data) throw new Error('index.html has no docs-data')
+  const json = JSON.parse(data[2])
+  json.html = between(json.html, gallery.html, 'docs-data')
+  const escaped = JSON.stringify(json).replace(/</g, '\\u003c')
+  page = page.slice(0, data.index) + data[1] + escaped + data[3] + page.slice(data.index + data[0].length)
+  const source = /^Source: .*$/m.exec(markdown)
+  if (!source) throw new Error('screenshots.md has no Source line')
+  const copy = markdown.slice(0, source.index + source[0].length) + '\n\n' + galleryMarkdown(gallery.model) + '\n'
+  return { html: page, markdown: copy }
 }
 
 /** A PNG's width and height, from its IHDR chunk. */

@@ -12,10 +12,10 @@
     // runs an entry, which hides that script's unused exports, and report the other packages' `pnpm build` as unlisted.
     ".": { "entry": [], "project": [], "github-actions": false, "mise": false },
     "frontend": {
-      // Scripts run by name where Knip can't see: CI runs scripts/site.mjs, scripts/js-budget.mjs and
-      // `changelog-entry.mjs --check-new` (ci.yml), and agents make changelog entries with changelog-entry.mjs (AGENTS.md). Knip finds package.json's
+      // Scripts run by name where Knip can't see: CI runs scripts/site.mjs, scripts/js-budget.mjs,
+      // scripts/screenshots-refresh.mjs and `changelog-entry.mjs --check-new` (ci.yml), and agents make changelog entries with changelog-entry.mjs (AGENTS.md). Knip finds package.json's
       // scripts and the app's own entries (through Vite) itself, so an unused script is reported.
-      "entry": ["scripts/site.mjs", "scripts/changelog-entry.mjs", "scripts/js-budget.mjs"],
+      "entry": ["scripts/site.mjs", "scripts/changelog-entry.mjs", "scripts/js-budget.mjs", "scripts/screenshots-refresh.mjs"],
       // Type declarations for the .mjs scripts, which TypeScript reads beside each script.
       "ignore": ["scripts/*.d.mts"],
       // scripts/og.mjs loads its fonts with require.resolve on a computed path, which Knip can't follow.
