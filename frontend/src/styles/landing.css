@@ -186,12 +186,13 @@
   color: var(--color-muted);
 }
 
-/* One row, never wrapped: names drop out on narrower screens, then the last logos. */
+/* The integrations' rows (Integrations.tsx): each wraps rather than drop a logo, from the left beside its label, centred
+ * under it on narrower screens (integrations.css). */
 .lp-ci-logos {
   display: flex;
-  flex-wrap: nowrap;
-  justify-content: space-between;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: var(--space-4) var(--space-6);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -245,10 +246,6 @@
     text-align: center;
   }
 
-  .lp-ci-logos span {
-    display: none;
-  }
-
   .lp-ci-logos svg {
     height: 24px;
     max-width: 36px;
@@ -270,7 +267,7 @@
 .lp-used-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4) var(--space-8);
+  gap: var(--space-4) var(--space-6);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -326,24 +323,6 @@
 
   .lp-used-list {
     justify-content: center;
-  }
-}
-
-@media (max-width: 1240px) {
-  .lp-ci-logos li:nth-child(n + 11) {
-    display: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .lp-ci-logos li:nth-child(n + 9) {
-    display: none;
-  }
-}
-
-@media (max-width: 420px) {
-  .lp-ci-logos li:nth-child(n + 8) {
-    display: none;
   }
 }
 
