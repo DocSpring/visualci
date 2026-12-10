@@ -174,9 +174,10 @@ export function pages() {
     // below Projects (its one state: until the organization's first project)
     ['app/org/newcomer', '/katherine', NEWCOMER_EMAIL, ALL],
     // A GitLab newcomer's: a GitLab project first, never the GitHub App, and the line for someone who already uses
-    // VisualCI with another sign-in, closed and open
+    // VisualCI with another sign-in, closed and open. Opened by a click: on a phone the line is below the fold, and
+    // tabbing to it scrolls the page, which closes a hint as it opens
     ['app/org/gitlab-newcomer', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL],
-    ['app/org/gitlab-newcomer/link-hint', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL, { hint: 'Already use VisualCI with another sign-in?' }],
+    ['app/org/gitlab-newcomer/link-hint', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL, { clicks: ['Already use VisualCI with another sign-in?'] }],
     // The organization's settings, for its admin and (read-only) for a member whose access follows GitHub
     ['app/org/settings', '/acme/settings', true, ALL],
     // A field's hint, open: the slug's
