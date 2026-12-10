@@ -84,7 +84,7 @@ fn limits() -> Live {
     laravel::config().section::<Live>().clone()
 }
 
-fn lifetime(limits: &Live) -> Duration {
+pub(crate) fn lifetime(limits: &Live) -> Duration {
     Duration::from_secs(limits.stream_seconds.max(1))
 }
 
@@ -193,7 +193,7 @@ fn who(principal: Option<&Principal>, request: &Request) -> String {
     principal.map_or_else(|| format!("guest:{}", request.ip()), principal_key)
 }
 
-fn principal_key(principal: &Principal) -> String {
+pub(crate) fn principal_key(principal: &Principal) -> String {
     match principal {
         Principal::User { user, .. } => format!("user:{}", user.id),
         Principal::Project { token_id, .. } => format!("project-token:{token_id}"),
@@ -353,7 +353,9 @@ pub struct Refused {
 }
 
 impl Refused {
-    fn message(&self) -> String {
+    /// What a client is told: whose limit it reached, and to try again later.
+    #[must_use]
+    pub fn message(&self) -> String {
         let what = match self.limit {
             "principal" => "you already have",
             "build" => "this build already has",

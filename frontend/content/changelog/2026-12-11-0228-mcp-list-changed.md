@@ -1,0 +1,1 @@
+The MCP server tells a listening client when its tools change. A client that listens for changes (`subscriptions/listen`, as Claude Code does) fetches the tool list again after a deploy, so a long-running agent session gets new tools without reconnecting. [Agents](/docs/agents/)

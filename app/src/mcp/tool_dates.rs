@@ -1,6 +1,7 @@
 //! When each tool of `/mcp` arrived, for `whoami`. An MCP client fetches the tool list once, when it connects: an
-//! agent session that's been running for days doesn't see tools added since (sc-12161), and our stateless server has no
-//! stream to tell it. `whoami` names the newest tools, and those the agent's list lacks, so it can reconnect.
+//! agent session that's been running for days doesn't see tools added since (sc-12161). A client that listens
+//! (`subscriptions/listen`, `super::listen`) is told after a deploy; for one that doesn't, `whoami` names the newest
+//! tools, and those the agent's list lacks, so it can reconnect.
 //!
 //! A new tool goes at the end, with the day it merged: the test below fails until it's here.
 

@@ -17,6 +17,7 @@ mod guesses;
 pub mod images;
 mod instructions;
 mod legend;
+mod listen;
 pub mod schema;
 
 pub(crate) use arguments::{coerce_numbers, explain_arguments, unknown_arguments};
@@ -783,7 +784,8 @@ impl ServerHandler for VisualCi {
     }
 
     fn get_info(&self) -> ServerConfig {
-        let mut capabilities = ServerCapabilities::builder().enable_tools().build();
+        // listChanged: a listening client hears when a deploy changed the tools (`listen`)
+        let mut capabilities = ServerCapabilities::builder().enable_tools().enable_tool_list_changed().build();
         // Standard Support (standardsupport.dev): level 1, feedback only.
         let mut support = serde_json::Map::new();
         support.insert("level".into(), json!(1));
@@ -791,6 +793,17 @@ impl ServerHandler for VisualCi {
         ServerConfig::new(capabilities)
             .with_server_info(Implementation::new("visualci", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
+    }
+
+    fn accepted_subscription_filter(
+        &self,
+        _requested: &rmcp::model::SubscriptionFilter,
+    ) -> Option<rmcp::model::SubscriptionFilter> {
+        Some(listen::accepted())
+    }
+
+    async fn listen(&self, context: rmcp::service::SubscriptionContext) -> Result<(), ErrorData> {
+        listen::run(context).await
     }
 }
 
