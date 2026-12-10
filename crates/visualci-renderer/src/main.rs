@@ -4,7 +4,7 @@
 //! the pages back.
 //!
 //! Configuration (environment):
-//! - `VISUALCI_API_URL`: the app's renderer port (`VISUALCI_RENDERER_PORT`), e.g. `http://visualci-web:5151`.
+//! - `VISUALCI_API_URL`: the app's renderer port (`VISUALCI_RENDERER_PORT`), e.g. `http://web.visualci.svc:5151`.
 //! - `VISUALCI_RENDERER_TOKEN`: the shared renderer token.
 //! - `VISUALCI_RENDERER_VERSION`: this image's version (part of every render cache key).
 //! - `PDFBOX_CMD`: how to run VisualCI's PDFBox rasterizer, which takes `pdfbox render`'s options (default

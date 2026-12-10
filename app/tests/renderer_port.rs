@@ -88,3 +88,19 @@ fn the_renderers_routes_are_matched_exactly() {
         assert!(!serves(path), "{path}");
     }
 }
+
+/// Off unless set, and never on the main port itself: CI's journeys start the app on 5151, and a renderer port there
+/// took it first (#730's first run).
+#[tokio::test]
+async fn the_renderers_port_is_off_by_default_and_never_takes_the_main_port() {
+    let docs = app::config::docs_page();
+    let row = docs.lines().find(|l| l.contains("`VISUALCI_RENDERER_PORT`")).expect("the setting is documented");
+    assert!(row.contains("| `0` |") || row.contains("| 0 |"), "off by default: {row}");
+    let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    app::http::renderer_port::listen(port, port);
+    tokio::task::yield_now().await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(tokio::net::TcpListener::bind(("127.0.0.1", port)).await.is_ok(), "the main port is still free");
+}

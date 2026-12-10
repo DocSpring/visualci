@@ -1,4 +1,4 @@
-//! The renderers' own port (`VISUALCI_RENDERER_PORT`, 5151 by default; 0 turns it off): it serves only the renderer
+//! The renderers' own port (`VISUALCI_RENDERER_PORT`: production's 5151; off unless set): it serves only the renderer
 //! API's claim, upload and complete routes and `/up`, and passes each request to this server's main port over loopback,
 //! without its `X-Forwarded-*`, `Forwarded` and `X-Real-IP` headers.
 //!
@@ -42,7 +42,8 @@ const DROPPED: &[&str] = &[
 /// Start the renderers' port, passing requests to `upstream` (the main port, on loopback). Logs and gives up when the
 /// port can't be bound: the main port still serves the renderers until the network policy closes it to them.
 pub fn listen(port: u16, upstream: u16) {
-    if port == 0 {
+    // Off, or the main port itself: a server started on that port must still get it
+    if port == 0 || port == upstream {
         return;
     }
     tokio::spawn(async move {

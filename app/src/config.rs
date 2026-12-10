@@ -99,10 +99,10 @@ pub struct Renderer {
     /// endpoint off: no token matches it.
     #[env("VISUALCI_METRICS_TOKEN", default = "", secret)]
     pub metrics_token: String,
-    /// The renderers' own port: it serves only their claim, upload and complete routes and `/up`, and believes no
-    /// `X-Forwarded-For`, so the renderers (which run untrusted PDFs) needn't reach the main port, whose trusted proxies
-    /// then can be the whole pod network. Point the renderers' `VISUALCI_API_URL` at it. 0 turns it off.
-    #[env("VISUALCI_RENDERER_PORT", default = 5151)]
+    /// A port of the renderers' own (production: 5151), off by default: it serves only their routes and `/up`, and
+    /// believes no `X-Forwarded-For`, so the renderers (which run untrusted PDFs) needn't reach the main port, whose
+    /// trusted proxies then can be the whole pod network. Point the renderers' `VISUALCI_API_URL` at it.
+    #[env("VISUALCI_RENDERER_PORT", default = 0)]
     pub port: u16,
 }
 
