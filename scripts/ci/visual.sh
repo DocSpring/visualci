@@ -13,7 +13,8 @@
 # (pnpm install && pnpm build there), GALLERY_PYTHON (a Python with clients/gallery/python and its examples'
 # requirements installed, after its bin/assets), Hugo, frontend's packages and Playwright's Chromium and WebKit.
 # Settings: PORT (5151), DATABASE_URL (a database this script drops and recreates), VISUALCI_S3_ENDPOINT and
-# VISUALCI_S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON snapshots), VISUALCI_TOKEN.
+# VISUALCI_S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON snapshots), VISUALCI_TOKEN, and
+# CAPTURE_ONLY to take only the shots whose names contain it (one shot, on a build box).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -106,7 +107,7 @@ EOF
     sleep 1
   done
   curl -fsS "http://127.0.0.1:$port/up" >/dev/null || { tail -50 "$out/server.log"; exit 1; }
-  (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots")
+  (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"})
   (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
   # `visualci report`'s page, opened from the file the CLI writes (no server)
   (cd "$root/scripts/screenshots" && node report-shots.mjs --cli "$cli" --out "$out/screenshots")

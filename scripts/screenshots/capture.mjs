@@ -127,6 +127,8 @@ async function openHint(page, label) {
 async function tapHint(page, name) {
   const button = page.getByRole('button', { name, exact: true }).first()
   await button.scrollIntoViewIfNeeded()
+  // The scroll's event arrives a frame later, and a hint closes on scroll: tap once it has, as a person would
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   await button.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, bubbles: true })
   await button.dispatchEvent('click')
   await page.getByRole('tooltip').waitFor()
