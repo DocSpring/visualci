@@ -336,7 +336,7 @@ Its template, `templates/index.html`, links the copied files by relative path:
 
 ## Options
 
-`render` takes the gallery's options as keyword arguments, in snake case: `title`, `heading_level`, `id`, `screens`, `order`, `groups`, `group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `deep_links`, `text`, `search`, `zoom` and `new_badges`. `None` is the same as leaving an option out, except for `title`, where it means no heading. The Django view's options give two screens a title and a caption, put four screens first, and show the Mac app's windows whole:
+`render` takes the gallery's options as keyword arguments, in snake case: `title`, `heading_level`, `id`, `screens`, `order`, `groups`, `group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `deep_links`, `tab_paths`, `group`, `text`, `search`, `zoom` and `new_badges`. `None` is the same as leaving an option out, except for `title`, where it means no heading. The Django view's options give two screens a title and a caption, put four screens first, and show the Mac app's windows whole:
 
 <!-- example: clients/gallery/python/examples/django/screenshots/views.py#options -->
 ```python
@@ -357,7 +357,7 @@ An option that's wrong (an unknown `layout`, an `id` that isn't a valid id) rais
 
 After the page has loaded, the gallery preloads the images a reader is likely to look at next. `preload=False` turns that off, and `preload={"count": 200, "bytes": 20_000_000}` sets your own limits. It's on by default, and [Preloading](/docs/gallery/options/#preloading) says what it fetches and when.
 
-`deep_links=True` puts what the reader is looking at in the page's URL (the tab, the open screen, the values), so a copied link opens the same view; [Deep links](/docs/gallery/options/#deep-links) has the details. `text` changes the gallery's own words, for a site in another language: `text={"close": "Fermer", "open": "Agrandir « {title} »"}`. [Your own words](/docs/gallery/options/#your-own-words) lists every key and its default. `search=False` takes away the search box a gallery of 40 screens or more gets, `zoom=False` turns off zooming in the full-size view, and `new_badges=14` badges the screens that changed in the last 14 days ([Search](/docs/gallery/options/#search), [Zoom](/docs/gallery/options/#zoom), [New badges](/docs/gallery/options/#new-badges)).
+The page's URL says what the reader is looking at (the tab, the open screen, the values), so a copied link opens the same view; `deep_links=False` turns that off ([Links to tabs and screens](/docs/gallery/options/#links-to-tabs-and-screens)). `tab_paths="/screenshots"` gives each tab a page of its own; route `/screenshots/<group>` to your view and pass `group` ([A page per tab](/docs/gallery/options/#a-page-per-tab)). `text` changes the gallery's own words, for a site in another language: `text={"close": "Fermer", "open": "Agrandir « {title} »"}`. [Your own words](/docs/gallery/options/#your-own-words) lists every key and its default. `search=False` takes away the search box a gallery of 40 screens or more gets, `zoom=False` turns off zooming in the full-size view, and `new_badges=14` badges the screens that changed in the last 14 days ([Search](/docs/gallery/options/#search), [Zoom](/docs/gallery/options/#zoom), [New badges](/docs/gallery/options/#new-badges)).
 
 ## A band on the homepage
 

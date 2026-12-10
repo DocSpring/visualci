@@ -39,7 +39,7 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
   {{- end -}}
 {{- end -}}
 {{- if not $err -}}
-  {{- $err = partial "visualci-gallery/check-options.html" (dict "o" $o "dims" $dims "m" $m) -}}
+  {{- $err = partial "visualci-gallery/check-options.html" (dict "o" $o "dims" $dims) -}}
 {{- end -}}
 
 {{- $out := dict -}}
@@ -337,8 +337,17 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
     {{- /* Path mode's base without its trailing slashes, and the slug of the group that shows first. */ -}}
     {{- $tabPaths := index dict "none" -}}
     {{- if ne (index $o "tabPaths") nil }}{{ $tabPaths = replaceRE `/+\z` "" (index $o "tabPaths") }}{{ end -}}
-    {{- $shown := (index $built 0).slug -}}
-    {{- range $built }}{{ if eq .name (index $o "group") }}{{ $shown = .slug }}{{ break }}{{ end }}{{ end -}}
+    {{- /* The group shown first, by name or by slug (a route's last segment), else the first. */ -}}
+    {{- $want := index $o "group" -}}
+    {{- $shown := "" -}}
+    {{- range $built }}{{ if eq .name $want }}{{ $shown = .slug }}{{ break }}{{ end }}{{ end -}}
+    {{- if not $shown }}{{ range $built }}{{ if eq .slug $want }}{{ $shown = .slug }}{{ break }}{{ end }}{{ end }}{{ end -}}
+    {{- if and (ne $want nil) (not $shown) -}}
+      {{- $named := false -}}
+      {{- range $m.groups }}{{ if eq .name $want }}{{ $named = true }}{{ end }}{{ end -}}
+      {{- if not $named }}{{ $err = "gallery option group is invalid" }}{{ end -}}
+    {{- end -}}
+    {{- if not $shown }}{{ $shown = (index $built 0).slug }}{{ end -}}
     {{- $out = dict "model" (dict
       "layout" $layout
       "themeSwitch" (and (eq $layout "grid") (ne $switch false))

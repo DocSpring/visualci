@@ -725,7 +725,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     ) ?? false;
   const versionsOpt = opt<boolean>(o.versions, (v) => typeof v === "boolean", "versions") ?? false;
   const tabPaths = opt<string>(o.tabPaths, (v) => isString(v) && /^\/[^\x00-\x20\x7f?#\\]*$/.test(v), "tabPaths");
-  const groupOpt = opt<string>(o.group, (v) => isString(v) && manifest.groups.some((g) => g.name === v), "group");
+  const groupOpt = opt<string>(o.group, isString, "group");
   const slugs = new Set<string>();
 
   const groups: Group[] = [];
@@ -875,6 +875,10 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
   // Named groups first; the rest keep the manifest's order (the sort is stable).
   const groupRank = rankBy(groupOrder);
   groups.sort((a, b) => groupRank(a.name) - groupRank(b.name));
+  // The group shown first, by name or by slug (a route's last segment).
+  const shown = groups.find((g) => g.name === groupOpt) ?? groups.find((g) => g.slug === groupOpt);
+  if (groupOpt !== undefined && !shown && !manifest.groups.some((g) => g.name === groupOpt))
+    fail("gallery option group is invalid");
 
   return {
     layout,
@@ -888,7 +892,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     preload,
     deepLinks,
     tabPaths: tabPaths === undefined ? null : tabPaths.replace(/\/+$/, ""),
-    group: (groups.find((g) => g.name === groupOpt) ?? groups[0]).slug,
+    group: (shown ?? groups[0]).slug,
     text,
     search: layout === "grid" && (searchOpt === true || (typeof searchOpt === "number" && screenCount >= searchOpt)),
     zoom,

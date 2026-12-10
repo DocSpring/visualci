@@ -1,0 +1,528 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": "Screenshots",
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "shots",
+  "credit": false,
+  "preload": null,
+  "deepLinks": true,
+  "tabPaths": "",
+  "group": "mac-approver",
+  "text": {
+    "label": "Screenshots",
+    "open": "{title}: view full size",
+    "previous": "Previous screen",
+    "next": "Next screen",
+    "close": "Close",
+    "back": "Scroll back",
+    "forward": "Scroll forward",
+    "credit": "Screenshots by {link}",
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New",
+    "change": "New in {title}: see what changed",
+    "version": "Version",
+    "latest": "Latest"
+  },
+  "search": false,
+  "zoom": true,
+  "wrap": true,
+  "transition": {
+    "mobile": "slide",
+    "tablet": "slide",
+    "desktop": "none"
+  },
+  "transitionDuration": {
+    "mobile": 250,
+    "tablet": 250,
+    "desktop": 0
+  },
+  "newBadges": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "Web",
+      "title": "The dashboard",
+      "slug": "web",
+      "fit": "cover",
+      "pageTitle": null,
+      "description": null,
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop",
+          "phone"
+        ]
+      },
+      "screens": [
+        {
+          "key": "access",
+          "title": "Access",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/access-light-1440.png?v=8580b8d528dd",
+              "url2x": null,
+              "width": 1440,
+              "height": 1252,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/access-dark-1440.png?v=d52876528e03",
+              "url2x": null,
+              "width": 1440,
+              "height": 1252,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "logo",
+          "title": "Logo",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/logo.png?v=95b438d5464f",
+              "url2x": null,
+              "width": 1200,
+              "height": 630,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/logo.png?v=95b438d5464f",
+              "url2x": null,
+              "width": 1200,
+              "height": 630,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "overview",
+          "title": "Overview",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/overview-light-1440.png?v=1992a778811d",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/overview-light-390.png?v=399efac23228",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/overview-dark-1440.png?v=e7ca057db4c6",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/overview-dark-390.png?v=2fa78162e57c",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "pages-edit-preview",
+          "title": "Pages edit preview",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pages-edit-preview-light-390.png?v=1af5610309b2",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pages-edit-preview-dark-390.png?v=a5e5eeba3359",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "status",
+          "title": "Status",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/status-light-1440.png?v=8d231378fdb1",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/status-dark-1440.png?v=ea43075260d0",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "iPhone",
+      "title": "The iPhone app",
+      "slug": "iphone",
+      "fit": "cover",
+      "pageTitle": null,
+      "description": null,
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
+      "screens": [
+        {
+          "key": "ios/approval",
+          "title": "Approval",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/ios/approval-light.png?v=21ea11489230",
+              "url2x": null,
+              "width": 1206,
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/ios/approval-dark.png?v=d2adb61f87c4",
+              "url2x": null,
+              "width": 1206,
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "ios/sessions",
+          "title": "Sessions",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/ios/sessions-light.png?v=b54728bbb2a5",
+              "url2x": null,
+              "width": 1206,
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/ios/sessions-dark.png?v=6f5b1af1acaf",
+              "url2x": null,
+              "width": 1206,
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Mac approver",
+      "title": "The Mac approver",
+      "slug": "mac-approver",
+      "fit": "cover",
+      "pageTitle": null,
+      "description": null,
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop",
+          "phone"
+        ]
+      },
+      "screens": [
+        {
+          "key": "mac/approval",
+          "title": "Approval",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/mac/approval-light.png?v=90ea6659910b",
+              "url2x": null,
+              "width": 920,
+              "height": 752,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/mac/approval-dark.png?v=27dbf1a8b1d5",
+              "url2x": null,
+              "width": 920,
+              "height": 752,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        },
+        {
+          "key": "mac/proposal",
+          "title": "Proposal",
+          "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/mac/proposal-light.png?v=cac294b76fc3",
+              "url2x": null,
+              "width": 920,
+              "height": 992,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/mac/proposal-dark.png?v=a84f9027469e",
+              "url2x": null,
+              "width": 920,
+              "height": 992,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null,
+              "color": null,
+              "thumbhash": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "versions": null
+}

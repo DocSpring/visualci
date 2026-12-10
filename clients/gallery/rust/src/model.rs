@@ -766,8 +766,7 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
     };
     let versions_on = options.get("versions", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(false);
     let tab_paths = options.get("tabPaths", |v| v.as_str().is_some_and(tab_path))?.and_then(Value::as_str);
-    let shown =
-        options.get("group", |v| v.as_str().is_some_and(|n| groups_named(manifest, n)))?.and_then(Value::as_str);
+    let shown = options.get("group", Value::is_string)?.and_then(Value::as_str);
     let rank_of = |v: &Variant| -> Vec<usize> {
         dimensions.iter().map(|d| d.values.iter().position(|x| x.key == v.values[&d.key]).unwrap()).collect()
     };
@@ -957,6 +956,12 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
     }
     // Named groups first; the rest keep the manifest's order (the sort is stable).
     groups.sort_by_key(|g| rank(&group_order, &g.name));
+    // The group shown first, by name or by slug (a route's last segment).
+    let first = shown.and_then(|s| groups.iter().find(|g| g.name == s).or_else(|| groups.iter().find(|g| g.slug == s)));
+    if shown.is_some_and(|s| first.is_none() && !groups_named(manifest, s)) {
+        return fail("gallery option group is invalid");
+    }
+    let group = first.unwrap_or(&groups[0]).slug.clone();
     let screen_count = groups.iter().map(|g| g.screens.len() as u64).sum::<u64>();
     let search = layout == "grid"
         && match search_opt {
@@ -978,7 +983,7 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         preload,
         deep_links,
         tab_paths: tab_paths.map(|p| p.trim_end_matches('/').to_string()),
-        group: groups.iter().find(|g| Some(g.name.as_str()) == shown).unwrap_or(&groups[0]).slug.clone(),
+        group,
         text,
         search,
         zoom,

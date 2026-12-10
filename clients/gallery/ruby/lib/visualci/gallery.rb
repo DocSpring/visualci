@@ -167,7 +167,7 @@ module VisualCI
       new_badges = opt(new_badges, 'newBadges') { |v| boolean?(v) || (integral?(v) && v >= 1 && v <= 3650) }
       versions = opt(versions, 'versions') { |v| boolean?(v) }
       tab_paths = opt(tab_paths, 'tabPaths') { |v| v.is_a?(String) && TAB_PATHS.match?(v) }
-      group = opt(group, 'group') { |v| v.is_a?(String) && manifest['groups'].any? { |g| g['name'] == v } }
+      group = opt(group, 'group') { |v| v.is_a?(String) }
       title = text['label'] if title.equal?(UNSET)
       built = build_groups(manifest, dims, screens_opt, groups_opt, order, group_order)
       raise Error, 'the gallery manifest has no screenshots to show' if built.empty?
@@ -186,7 +186,7 @@ module VisualCI
         'preload' => preload_model(preload),
         'deepLinks' => deep_links.nil? ? true : deep_links,
         'tabPaths' => tab_paths&.sub(%r{/+\z}, ''),
-        'group' => (built.find { |g| g['name'] == group } || built.first)['slug'],
+        'group' => shown_group(manifest, built, group)['slug'],
         'text' => text,
         'search' => layout == 'grid' && (search == true || (search != false && screen_count >= search)),
         'zoom' => zoom.nil? ? true : zoom,
@@ -200,22 +200,6 @@ module VisualCI
         'dimensions' => with_shapes(dims, built),
         'groups' => built,
         'versions' => versions_model(manifest, given_options, versions == true && layout == 'grid')
-      }
-    end
-
-    # The Version switch's model (SPEC.md, "The model"): the listed versions, the one shown and Latest's manifest.
-    def versions_model(manifest, given_options, on)
-      listed = manifest['versions'] || []
-      return nil if !on || listed.empty?
-
-      list = listed.map { |v| { 'key' => v['key'], 'label' => v['label'], 'manifest' => v['manifest'] } }
-      key = manifest['version'].is_a?(Hash) ? manifest['version']['key'] : nil
-      first = list[0]
-      {
-        'current' => key.is_a?(String) && list.any? { |v| v['key'] == key } ? key : 'latest',
-        'latest' => "#{first['manifest'].delete_suffix("@#{first['key']}.json")}.json",
-        'options' => canonical_json(given_options),
-        'list' => list
       }
     end
 
@@ -492,20 +476,6 @@ module VisualCI
       raise Error, "the gallery manifest's versions are invalid" unless versions?(manifest['versions'], manifest['version'])
     end
 
-    # The manifest's `versions` and `version` (SPEC.md, "Validation"): each listed version with a key no other has
-    # (not `latest`), a label and its own manifest's URL; `version` with a key that's nil or a string.
-    def versions?(versions, version)
-      seen = {}
-      (versions.nil? || (versions.is_a?(Array) && versions.all? do |v|
-        next false unless v.is_a?(Hash) && v['key'].is_a?(String) && KEY.match?(v['key']) && v['key'] != 'latest'
-        next false if seen[v['key']]
-
-        seen[v['key']] = true
-        v['label'].is_a?(String) && v['label'] != '' && v['manifest'].is_a?(String) &&
-          ABSOLUTE.match?(v['manifest']) && v['manifest'].end_with?("@#{v['key']}.json")
-      end)) && (version.nil? || (version.is_a?(Hash) && (version['key'].nil? || version['key'].is_a?(String))))
-    end
-
     # An integer, or a float with no fraction (JSON can't tell 1440 from 1440.0 in JavaScript).
     # An integer as JSON has it, and as JavaScript reads it: one past a double's range is Infinity there, so not one.
     def integral?(value)
@@ -571,20 +541,6 @@ module VisualCI
       opt(value, name) { |v| v.is_a?(Array) && v.all?(String) } || []
     end
 
-    # groups: {name => {title, size, fit, pageTitle, description}}; size (one of `sizes`) and fit take their words as strings or symbols.
-    def group_options(value, sizes)
-      words = { 'size' => sizes, 'fit' => %w[cover contain] }
-      opt(value, 'groups') do |v|
-        v.is_a?(Hash) && v.values.all? do |entry|
-          entry.is_a?(Hash) && entry.all? do |k, x|
-            k = k.to_s
-            (%w[title pageTitle description].include?(k) && (x.nil? || x.is_a?(String))) ||
-              (words.key?(k) && (x.nil? || ((x.is_a?(String) || x.is_a?(Symbol)) && words[k].include?(x.to_s))))
-          end
-        end
-      end.to_h { |k, entry| [k.to_s, entry.to_h { |ek, ev| [ek.to_s, ev.is_a?(Symbol) ? ev.to_s : ev] }] }
-    end
-
     def texts(value, name, keys)
       opt(value, name) do |v|
         v.is_a?(Hash) && v.values.all? do |entry|
@@ -610,7 +566,7 @@ module VisualCI
     end
 
     private_class_method :build_groups, :get, :size_of, :combinations, :values_of, :with_shapes, :common_folder, :rank, :check_manifest, :integral?,
-                         :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :text?, :text_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?, :versions?, :versions_model,
+                         :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :text?, :text_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?,
                          :canonical_json, :json_string
   end
 end
@@ -618,6 +574,7 @@ end
 require_relative 'gallery/renderer'
 require_relative 'gallery/transition'
 require_relative 'gallery/dimensions'
+require_relative 'gallery/groups'
 require_relative 'gallery/item'
 require_relative 'gallery/screenshot'
 require_relative 'gallery/engine' if defined?(Rails::Engine)

@@ -710,7 +710,7 @@ def build_model(
     new_badges = False if new_badges is None else new_badges
     versions = _opt(versions, lambda v: isinstance(v, bool), "versions") or False
     tab_paths = _opt(tab_paths, lambda v: isinstance(v, str) and bool(_TAB_PATHS.fullmatch(v)), "tabPaths")
-    group = _opt(group, lambda v: isinstance(v, str) and any(g["name"] == v for g in manifest["groups"]), "group")
+    group = _opt(group, lambda v: isinstance(v, str), "group")
     slugs: set[str] = set()
 
     def rank_of(v: dict[str, Any]) -> list[int]:
@@ -852,6 +852,10 @@ def build_model(
     # Named groups first; the rest keep the manifest's order (the sort is stable).
     group_rank = _rank_by(group_order)
     built.sort(key=lambda g: group_rank(g["name"]))
+    # The group shown first, by name or by slug (a route's last segment).
+    shown = next((g for g in built if g["name"] == group), None) or next((g for g in built if g["slug"] == group), None)
+    if group is not None and shown is None and not any(g["name"] == group for g in manifest["groups"]):
+        _fail("gallery option group is invalid")
 
     return {
         "layout": layout,
@@ -869,7 +873,7 @@ def build_model(
         "preload": _preload_model(preload),
         "deepLinks": deep_links,
         "tabPaths": None if tab_paths is None else tab_paths.rstrip("/"),
-        "group": next((g for g in built if g["name"] == group), built[0])["slug"],
+        "group": (shown or built[0])["slug"],
         "text": words,
         "search": layout == "grid" and (search is True or (search is not False and screen_count >= search)),
         "zoom": zoom,

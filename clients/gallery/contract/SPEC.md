@@ -49,7 +49,7 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `preload` | `true` | Predictive preloading (Behaviour). `false` turns it off; `{fold?, count?, bytes?, parallel?}` sets its caps, the rest keeping their defaults (250, 500, 50000000, 4). |
    | `deepLinks` | `true` | The URL's hash names the shown tab, the open screen and the values chosen, so a link opens them (Deep links): `#iphone` for a tab. `false`: the gallery never changes the page's URL. |
    | `tabPaths` | `null` | Path mode (Tab URLs): each tab is a link to `{tabPaths}/{slug}` (`"/screenshots"` gives `/screenshots/iphone`), and the script switches tabs in place and moves the URL there. `null`: the tabs are buttons. |
-   | `group` | the first | The name of the group whose tab shows when the page loads: with `tabPaths`, the group the page's path names. A group the manifest has but that has no screens shows the first. |
+   | `group` | the first | The group whose tab shows when the page loads, by its name or its slug: with `tabPaths`, the group the page's path names. A group the manifest has but that has no screens shows the first. |
    | `text` | `{}` | The gallery's own words, for another language or another tone (Text, below): any of its keys, each a string. |
    | `search` | `40` | The grid's search box, which filters the cards by title and caption across tabs (Search). A number: shown once the gallery has that many screens (in every group); `true`, always; `false`, never. The strip never has one. |
    | `zoom` | `true` | Zoom in the full-size view, by gestures and keys only (Zoom). `false` turns it off. |
@@ -156,7 +156,7 @@ word for word, in every language. An invalid option's message names it in the co
   with only the keys `mobile`, `tablet` and `desktop`, each null or one of those; `transitionDuration` a whole number
   from 0 to 5000, or such an object of null or those numbers; `newBadges` a boolean or a whole number from 1 to 3650; `versions` a boolean; `tabPaths` a string
   starting with `/`, with no character from U+0000 to U+0020 or U+007F and no `?`, `#` or `\`; `group` a string, the
-  name of one of the manifest's groups. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
+  name of one of the manifest's groups or the slug of one the gallery shows (a route's last segment). `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
   U+0000 to U+0020 or U+007F, and not starting with a scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`).
 - The manifest is checked first, then the options in this order, and the first problem is the error: `headingLevel`,
   `title`, `id`, `dimensions`, `screens`, `groups`, `order`, `groupOrder`, `credit`, `themeSwitch`, `layout`, `seeAll`, `preload`, `deepLinks`, `text`, `search`,
@@ -290,7 +290,7 @@ For each manifest group, in order:
 is the title or `text.label` when it's null,
 `layout`, `themeSwitch` (`layout == "grid"` and the option isn't false), `seeAll` (`null`, or `{href, text}` with
 the default text), `headingLevel`, `id`, `credit`, `deepLinks` (true when absent or null) as above. `tabPaths` is the option with its
-trailing `/`s removed (`"/"` gives `""`), else null. `group` is the slug of the group the option names when it's kept,
+trailing `/`s removed (`"/"` gives `""`), else null. `group` is the slug of the group the option names (by name, else by slug) when it's kept,
 else of the first group (in order). Each group's `pageTitle` and `description` are its options', else null. `preload`: `null` when the option is absent, null or
 true; `"off"` when false; else the caps with every key filled in from the defaults. `search` is true when the layout
 is `grid` and the option is true, or a number no greater than the number of screens in every group (absent or null:
