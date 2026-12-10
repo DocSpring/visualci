@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { draw, imagesLoaded, SCREENS } from './local-app-screens.mjs'
 import { chromium } from 'playwright'
+import { STEADY_RASTER } from './raster.mjs'
 
 const { values } = parseArgs({ options: { cli: { type: 'string' }, out: { type: 'string', default: 'out/shots' } } })
 if (!values.cli) throw new Error('--cli <path to visualci> is required')
@@ -37,6 +38,14 @@ n=0; while IFS= read -r line; do case "$line" in %*) continue;; esac; n=$((n+1))
 `
 
 /** An invoice page, 850x1100, with `total` as its amount due: the PDF's pages. */
+/** Every image on the page loaded and decoded, and the fonts ready: a thumbnail still decoding paints late. */
+async function settled(page) {
+  await page.evaluate(() => document.querySelectorAll('img[loading="lazy"]').forEach((i) => (i.loading = 'eager')))
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 15_000 })
+  await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  await page.evaluate(() => document.fonts.ready)
+}
+
 async function invoice(browser, { page, total }) {
   const tab = await browser.newPage({ viewport: { width: 850, height: 1100 } })
   const row = (item, amount) => `<tr><td>${item}</td><td>${amount}</td></tr>`
@@ -94,7 +103,9 @@ function pdf(dir, name, pages) {
   return Buffer.from(`%PDF-1.4\n${paths.join('\n')}\n`)
 }
 
-const browser = await chromium.launch()
+// Software raster on one thread: with the GPU, the cards' and thumbnails' rounded corners came out a shade different
+// from run to run (10 Dec 2026, 51 pixels on local-report/build at 1440).
+const browser = await chromium.launch({ args: STEADY_RASTER })
 try {
   // A fixed folder, not a fresh one: the stand-in PDFs list their pages by path, and a PDF's bytes are in the commit
   // the page shows
@@ -135,6 +146,7 @@ try {
         if (await page.getByRole('button', { name: /^(Approve|Reject)/ }).count()) fail(`${name} offers to review`)
         const path = join(out, 'local-report', name, `${width}-${theme}.png`)
         mkdirSync(dirname(path), { recursive: true })
+        await settled(page)
         await page.screenshot({ path, fullPage: true })
       }
       const open = async (file, hash = '') => {

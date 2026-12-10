@@ -13,6 +13,7 @@ import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
 import { draw, imagesLoaded, SCREENS } from './local-app-screens.mjs'
+import { STEADY_RASTER } from './raster.mjs'
 
 const { values } = parseArgs({
   options: {
@@ -71,7 +72,7 @@ function review(root) {
   })
 }
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ args: STEADY_RASTER })
 const { root, git } = await repository(browser)
 const { child, link } = await review(root)
 const base = link.split('/#')[0]
