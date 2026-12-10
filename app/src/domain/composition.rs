@@ -15,6 +15,8 @@
 //! When the snapshot compares with an earlier entry of its group (approved, so the queue build's base), the changes
 //! of that entry and those ahead of it are in the base, not the diff: only the pull requests after it are asked for.
 //!
+//! A text snapshot (JSON, HTML, text) settles the same way by its hunks: [`super::composition_text`].
+//!
 //! [`mark`] finds them while the build compares (it reads images); [`apply`] approves them in the conclusion's
 //! transaction, checking again that each approval still stands. A settled snapshot is approved with a `carried`
 //! baseline (the first part's approver and review) and names its pull requests in `meta.composed_prs`, which the
@@ -32,6 +34,10 @@ use crate::storage::BlobStore;
 pub const FROM: &str = "composed_from";
 /// The pull requests whose approved changes they are, in its `meta`.
 pub const PRS: &str = "composed_prs";
+
+/// A branch's newest approval of a snapshot: its (name, platform, environment), pull request, baseline id and snapshot
+/// id.
+type Candidate = ((String, String, String), i32, i64, i64);
 
 /// An approved changed snapshot on one of the group's branches.
 struct Part {
@@ -178,7 +184,6 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         .filter(
             Snapshot::build_id.eq(build.id)
                 & Snapshot::state.eq("changed")
-                & Snapshot::kind.ne("text")
                 & Snapshot::platform.ne(super::snapshots::CONFIG_PLATFORM)
                 & Snapshot::review.is_null(),
         )
@@ -230,22 +235,31 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     for s in changed {
         let key = (s.name.clone(), s.platform.clone(), s.environment.clone());
         let done = in_base(&s).await?;
-        let mine: Vec<&(_, i32, i64, i64)> = candidates.iter().filter(|c| c.0 == key && !done.contains(&c.1)).collect();
-        if mine.is_empty() || !pages_match(s.id).await? {
+        let mine: Vec<&Candidate> = candidates.iter().filter(|c| c.0 == key && !done.contains(&c.1)).collect();
+        if mine.is_empty() {
             continue;
         }
-        images.clear();
-        let ours = page_changes(s.id).await?;
-        if ours.is_empty() {
-            continue;
-        }
-        let mut parts = Vec::new();
-        for &&(_, pr, baseline_id, snapshot_id) in &mine {
-            parts.push(Part { pr, baseline_id, pages: page_changes(snapshot_id).await? });
-        }
-        let Some(used) = compose(&mut images, &ours, &parts).await else { continue };
-        let from: Vec<i64> = used.iter().map(|p| p.baseline_id).collect();
-        let mut prs: Vec<i32> = used.iter().map(|p| p.pr).collect();
+        let used: Vec<(i32, i64)> = if s.kind == "text" {
+            let Some(used) = text_parts(store, &s, &mine).await? else { continue };
+            used
+        } else {
+            if !pages_match(s.id).await? {
+                continue;
+            }
+            images.clear();
+            let ours = page_changes(s.id).await?;
+            if ours.is_empty() {
+                continue;
+            }
+            let mut parts = Vec::new();
+            for &&(_, pr, baseline_id, snapshot_id) in &mine {
+                parts.push(Part { pr, baseline_id, pages: page_changes(snapshot_id).await? });
+            }
+            let Some(used) = compose(&mut images, &ours, &parts).await else { continue };
+            used.iter().map(|p| (p.pr, p.baseline_id)).collect()
+        };
+        let from: Vec<i64> = used.iter().map(|p| p.1).collect();
+        let mut prs: Vec<i32> = used.iter().map(|p| p.0).collect();
         prs.sort_unstable();
         prs.dedup();
         let (sid, from, prs) = (s.id, serde_json::json!(from), serde_json::json!(prs));
@@ -258,6 +272,31 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         marked += 1;
     }
     Ok(marked)
+}
+
+/// The parts (pull request, baseline id) a text snapshot's change is exactly made of ([`super::composition_text`]),
+/// compared as each was: its normalized base and head text.
+async fn text_parts(store: &BlobStore, s: &Snapshot, mine: &[&Candidate]) -> laravel::Result<Option<Vec<(i32, i64)>>> {
+    let texts = |pages: Vec<super::pages::Page>| match pages.as_slice() {
+        [page] => page.base_text.clone().zip(page.head_text.clone()),
+        _ => None,
+    };
+    let Some((base, head)) = texts(super::pages::of(store, s).await?) else { return Ok(None) };
+    let mut found = Vec::new();
+    for &&(_, pr, baseline_id, snapshot_id) in mine {
+        let Some(theirs) = Snapshot::find(snapshot_id).await? else { return Ok(None) };
+        let Some(texts) = texts(super::pages::of(store, &theirs).await?) else { return Ok(None) };
+        found.push((pr, baseline_id, texts));
+    }
+    let parts: Vec<_> =
+        found.iter().map(|(pr, _, (b, h))| super::composition_text::TextPart { pr: *pr, base: b, head: h }).collect();
+    let Some(used) = super::composition_text::compose(&base, &head, &parts) else { return Ok(None) };
+    Ok(Some(
+        used.iter()
+            .filter_map(|u| parts.iter().position(|p| std::ptr::eq(p, *u)))
+            .map(|i| (found[i].0, found[i].1))
+            .collect(),
+    ))
 }
 
 /// The pull requests whose changes the snapshot's base holds already: when it compares with an earlier entry of its
@@ -425,8 +464,8 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     let names: Vec<String> = prs.iter().map(|p| format!("PR #{p}")).collect();
     let changes = if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
     Ok(Some(format!(
-        "{changes} settled by composition: each changed region is one {} approved, with the same pixels before and \
-         after.",
+        "{changes} settled by composition: each changed region or hunk is one {} approved, with the same content \
+         before and after.",
         names.join(" or ")
     )))
 }

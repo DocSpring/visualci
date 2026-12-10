@@ -363,13 +363,18 @@ impl World {
         parents: &[&str],
         files: &[(&str, &str)],
     ) -> Build {
-        let auth = format!("Bearer {}", self.token);
         let mut body =
             json!({ "commit": commit, "branch": branch, "parent_commits": parents, "subset": true, "name": "jest" });
         if let Some(base) = base {
             body["base_branch"] = json!(base);
             body["pr_number"] = json!(7);
         }
+        Box::pin(self.texts(app, body, files)).await
+    }
+
+    /// A build of these text snapshots, created with `body` (`POST /api/v1/builds`), sent and finalized.
+    pub(crate) async fn texts(&self, app: &Application, body: serde_json::Value, files: &[(&str, &str)]) -> Build {
+        let auth = format!("Bearer {}", self.token);
         let created = app.post("/api/v1/builds").header("authorization", &auth).json(body).await;
         created.assert_ok();
         let id = created.json()["id"].as_str().unwrap().to_string();

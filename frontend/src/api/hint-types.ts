@@ -10,8 +10,8 @@ export type ApprovedElsewhere = {
   approved_at: string
 }
 
-/** A merge queue build's change that settled without a review: every changed region is one its pull requests (`prs`)
- * approved, with the same pixels before and after, and none of them overlap. "Settled: made of PR #5's and PR #6's
+/** A merge queue build's change that settled without a review: every changed region (a text snapshot's hunk) is one
+ * its pull requests (`prs`) approved, with the same content before and after, and none of them overlap. "Settled: made of PR #5's and PR #6's
  * approved changes". */
 export type Composed = { prs: number[]; label: string }
 
