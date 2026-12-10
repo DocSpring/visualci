@@ -1,5 +1,6 @@
 ---
 title: visualci review
+nav_title: Review changes
 description: Look at what visualci verify found in your browser, on your own machine, and approve each change into your references with one click.
 skill: visualci-local-review
 skill_description: Runs visualci review, which compares the tests' screenshots and PDFs with the references committed to the repository and opens the result in the browser on 127.0.0.1 - approving writes each new file over its reference and stages it in git, rejecting leaves it for a fix, and "Also accept this version" adds a variant. Covers what each kind of local.snapshots mapping writes, against git, a file that changes during the review, the exit statuses and the flags. Use when the user wants to look at or approve Local VisualCI changes by hand. Not for the hosted service's builds, or for coding agents (visualci mcp --local).

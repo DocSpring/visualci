@@ -1,5 +1,6 @@
 ---
 title: Local VisualCI in GitHub Actions
+nav_title: GitHub Actions
 description: Compare screenshots and PDFs with the references your repository commits in GitHub Actions, and comment on each pull request with what changed, including pull requests from forks.
 skill: visualci-local-github-actions
 skill_description: Sets up Local VisualCI in GitHub Actions with VisualCI's action in local mode (mode local) - visualci verify in the runner, the visualci-results artifact and its HTML report, the pull request comment and its images on the visualci-images branch, and a workflow_run workflow for pull requests from forks. Use when the user keeps references in git and wants visual checks or pull request comments in GitHub Actions without a VisualCI account. Not for the hosted service's builds (see visualci-github-actions).

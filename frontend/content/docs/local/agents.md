@@ -1,5 +1,6 @@
 ---
 title: Local VisualCI for agents
+nav_title: For agents
 description: Give a coding agent Local VisualCI's tools over MCP - compare, look at the changed pages and approve, with no account.
 skill: visualci-local-agents
 skill_description: Connects a coding agent to Local VisualCI with visualci mcp --local, an MCP server on stdio with the tools verify, list_snapshots, get_snapshot, approve, reject, accept_variant and undo_variant over the repository's visualci.yml, references and results. Use when the user wants an agent to check or approve the screenshots and PDFs a repository commits, or asks for VisualCI's MCP without an account. Not for the hosted service's MCP server.

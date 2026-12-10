@@ -8,7 +8,9 @@ metadata:
 
 <!-- Generated from frontend/content/docs/local-runs.md by frontend/scripts/skills.mjs. Edit the page. -->
 
-# Local runs
+# Local runs on the hosted service
+
+This page is for the hosted service, where VisualCI keeps the baselines. To compare with references your repository commits, with no account, see [Local VisualCI](https://visualci.com/docs/local.md).
 
 Snapshot files and expected images don't belong in git: VisualCI keeps the baselines. A test run on your laptop compares against them, as CI does.
 

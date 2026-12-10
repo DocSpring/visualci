@@ -12,7 +12,7 @@ export const contentDir = join(root, 'content/docs')
 export const markdownPath = (slug) => `/docs/${slug}.md`
 
 /** `---` front matter with `key: value` lines, then the body. A page that's also an agent skill has `skill` (its
- * name) and `skill_description`. */
+ * name) and `skill_description`; `nav_title` names it in the sidebar when its title is longer. */
 export function parsePage(slug, source) {
   const match = source.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
   if (!match) throw new Error(`content/docs/${slug}.md has no front matter`)
@@ -28,6 +28,8 @@ export function parsePage(slug, source) {
   return {
     slug,
     title: meta.title,
+    // The sidebar's shorter name, where the page's title is longer or a command
+    navTitle: meta.nav_title || meta.title,
     description: meta.description,
     skill: meta.skill ? { name: meta.skill, description: meta.skill_description } : null,
     body: match[2].trim(),

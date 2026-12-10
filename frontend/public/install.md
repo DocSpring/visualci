@@ -5,6 +5,9 @@ You're a coding agent, and the person you work for wants visual and snapshot rev
 instead of failing CI, and you review it over MCP. Work through these steps in order. Ask the person only where a step
 says so. Docs for every step: https://visualci.com/llms.txt.
 
+This sets up the hosted service. If the person wants no account, with the references (approved screenshots and PDFs)
+committed to the repository, follow https://visualci.com/docs/local.md instead: Local VisualCI, in the CLI.
+
 ## 1. Install the GitHub App
 
 Ask the person to open https://app.visualci.com/github/install. It signs them in to VisualCI with GitHub (that creates
