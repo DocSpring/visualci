@@ -99,14 +99,16 @@ fn playwright(repo: &Repo) -> Vec<Proposal> {
         .collect()
 }
 
-/// Whether a test under `root` compares screenshots with Playwright's references (`toHaveScreenshot`, or
-/// `toMatchSnapshot` on a screenshot).
+/// Whether a test under `root` compares screenshots with Playwright's references: `toHaveScreenshot`, or
+/// `toMatchSnapshot` in a file that imports `@playwright/test`. Jest's and Vitest's `toMatchSnapshot` saves text
+/// snapshots, so a repository that keeps those tests under Playwright's testDir isn't evidence (sc-12252).
 fn compares_screenshots(repo: &Repo, root: &str) -> bool {
     const SOURCES: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
     let Ok(paths) = walk_pruned(&repo.base, root, &[], PRUNE) else { return false };
     paths.iter().filter(|p| p.rsplit_once('.').is_some_and(|(_, ext)| SOURCES.contains(&ext))).any(|p| {
-        std::fs::read_to_string(repo.base.join(p))
-            .is_ok_and(|text| text.contains("toHaveScreenshot") || text.contains("toMatchSnapshot"))
+        std::fs::read_to_string(repo.base.join(p)).is_ok_and(|text| {
+            text.contains("toHaveScreenshot") || (text.contains("toMatchSnapshot") && text.contains("@playwright/test"))
+        })
     })
 }
 
