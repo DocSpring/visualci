@@ -33,6 +33,7 @@ The renderers' API (`/internal/renderer`): the renderers claim PDFs to draw with
 | `VISUALCI_RENDERER_TOKEN` | string |  | **Required.** Secret. The token every renderer sends: the same value as the renderers' own `VISUALCI_RENDERER_TOKEN`. |
 | `VISUALCI_RENDERER_VERSION` | string |  | **Required.** The renderer version documents are drawn with: part of every render's cache key, and what a renderer's claim must match exactly. The image sets it from `docker/renderer.version`; don't set it yourself. |
 | `VISUALCI_METRICS_TOKEN` | string | (empty) | Secret. The token for `/internal/renderer/metrics` (Prometheus). Never give it to the renderers. Empty turns the endpoint off: no token matches it. |
+| `VISUALCI_RENDERER_PORT` | integer | `5151` | The renderers' own port: it serves only their claim, upload and complete routes and `/up`, and believes no `X-Forwarded-For`, so the renderers (which run untrusted PDFs) needn't reach the main port, whose trusted proxies then can be the whole pod network. Point the renderers' `VISUALCI_API_URL` at it. 0 turns it off. |
 
 ## Hosts
 

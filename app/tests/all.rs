@@ -89,6 +89,7 @@ mod render_turns;
 mod renderer;
 mod renderer_empty;
 mod renderer_encrypted;
+mod renderer_port;
 mod renderer_redraws;
 mod repository_reach;
 mod reruns;
