@@ -1,0 +1,1 @@
+While a deploy replaces a server, the renderers' port answers a renderer 503 with Retry-After when the main port isn't listening yet or any more, and the renderer tries again, instead of reporting an error for every claim in those seconds.
