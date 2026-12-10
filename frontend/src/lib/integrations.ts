@@ -13,7 +13,7 @@ const own = (name: string, icon: string, viewBox: string, guide: string): Logo =
 const RUNNERS = '/docs/ci/github-actions/#blacksmith-depot-and-other-runners'
 const MOBILE = '/docs/screenshots/mobile/'
 
-export const frameworkLogos: Logo[] = [
+const frameworkLogos: Logo[] = [
   own('Playwright', 'playwright', '0 0 128 128', '/docs/screenshots/playwright/'),
   si('Cypress', 'cypress', '/docs/screenshots/cypress/'),
   si('RSpec', 'ruby', '/docs/screenshots/rspec/'),
@@ -27,7 +27,7 @@ export const frameworkLogos: Logo[] = [
   si('Flutter', 'flutter', `${MOBILE}#flutter-golden-tests`),
 ]
 
-export const ciLogos: Logo[] = [
+const ciLogos: Logo[] = [
   si('GitHub Actions', 'githubactions', '/docs/ci/github-actions/'),
   si('CircleCI', 'circleci', '/docs/ci/circleci/'),
   si('Buildkite', 'buildkite', '/docs/ci/buildkite/'),
@@ -42,7 +42,7 @@ export const ciLogos: Logo[] = [
   si('Travis CI', 'travisci', '/docs/ci/travis/'),
 ]
 
-export const agentLogos: Logo[] = [
+const agentLogos: Logo[] = [
   si('Claude Code', 'claude', '/docs/agents/#connect'),
   own('Codex', 'openai', '0 0 16 16', '/docs/agents/#connect'),
   si('Cursor', 'cursor', '/docs/skills/#the-plugin'),
