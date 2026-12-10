@@ -13,7 +13,7 @@ mod http;
 mod login;
 mod manifest;
 mod names;
-mod render;
+mod offline;
 mod stability;
 mod tool_output;
 mod uploads;
@@ -73,9 +73,10 @@ fn run() -> Result<()> {
                 std::process::exit(1);
             }
         }
-        Command::Render(render::RenderArgs { pdf, out, dpi, engine }) => {
-            println!("{}", serde_json::to_string_pretty(&render::render(&pdf, &out, dpi, &engine)?)?);
+        Command::Render(offline::render::RenderArgs { pdf, out, dpi, engine }) => {
+            println!("{}", serde_json::to_string_pretty(&offline::render::render(&pdf, &out, dpi, &engine)?)?);
         }
+        Command::Verify(args) => std::process::exit(offline::verify::run(&args)?),
         Command::CompareRuns { first, second } => {
             if !compare_runs(&first, &second)? {
                 std::process::exit(1);

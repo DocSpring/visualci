@@ -162,6 +162,66 @@
       ],
       "description": "One glob, or a list of them."
     },
+    "LocalConfig": {
+      "additionalProperties": false,
+      "description": "visualci.yml's `local:`.",
+      "properties": {
+        "results": {
+          "description": "Where `visualci verify` writes its manifest, diffs and copies, relative to this file. Default `.visualci`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "snapshots": {
+          "description": "Where the tests write new files, and where each one's reference lives. `visualci init` proposes them.",
+          "items": {
+            "$ref": "#/$defs/Mapping"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Mapping": {
+      "additionalProperties": false,
+      "description": "One mapping: either a pattern for new files and a template for their references (`new` and `reference`), or\nreferences a test tool updates in place, compared with git (`references` and `against: git`).",
+      "properties": {
+        "against": {
+          "description": "`git`: compare `references` in the working tree with the commit `visualci verify --against` names (HEAD).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "complete": {
+          "description": "The tests write every new file on each run (two folders that mirror each other), so a reference with no new\nfile was removed. Leave it out for tools that write a new file only when it differs.",
+          "type": "boolean"
+        },
+        "new": {
+          "description": "The files a test run writes: `tmp/screenshots/{path}`, `**/{name}.received.{ext}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reference": {
+          "description": "Each new file's reference: `spec/fixtures/screenshots/{path}`, `{dir}/{name}.verified.{ext}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "references": {
+          "description": "References a test tool rewrites when run with its update flag: `tests/**/*-snapshots/**/*.png`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "MaxChanged": {
       "description": "A pixel count (`200px`) or a percentage of the page (`0.5%`).",
       "examples": [
@@ -424,6 +484,17 @@
         "array",
         "null"
       ]
+    },
+    "local": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LocalConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Local VisualCI: where the committed reference files and `visualci verify`'s results live."
     },
     "max_changed": {
       "anyOf": [

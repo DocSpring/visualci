@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::{render, stability};
+use crate::offline::{render, verify};
+use crate::stability;
 
 #[derive(Parser)]
 #[command(name = "visualci", version, about = "Visual regression testing for documents, browsers and apps")]
@@ -180,6 +181,11 @@ pub(crate) enum Command {
     /// Draw each page of a PDF as a PNG on this machine, with the engine VisualCI's renderer uses, to compare pages
     /// offline with `visualci diff`. Writes `<name>-page-<n>.png` into --out and prints the pages as JSON.
     Render(render::RenderArgs),
+    /// Compare the screenshots and PDFs your tests wrote with the references your repository keeps, where
+    /// visualci.yml's `local.snapshots` says, with no hosted service. Exits 0 when everything matches, 1 when
+    /// something changed, is new or was removed, 2 on an error. `--update` makes the new files the references and
+    /// stages them in git.
+    Verify(verify::VerifyArgs),
     /// Sign in from this machine: prints a code to approve in the browser, then keeps a personal access token (in
     /// the macOS Keychain, else a file only you can read). Commands use it when VISUALCI_TOKEN isn't set.
     Login {

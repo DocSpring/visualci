@@ -108,14 +108,16 @@ fn pdfbox_runs_pdfbox_cmd_with_the_renderers_arguments() {
 #[test]
 fn a_missing_engine_says_how_to_install_it() {
     let s = setup(None);
-    let output = run(&s, &[], &[]);
+    // Only the empty folder on PATH, so a mutool this machine has installed isn't found either
+    let empty = s.bin.to_str().unwrap().to_string();
+    let output = run(&s, &[], &[("PATH", &empty)]);
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("MuPDF's mutool, which isn't installed"), "{stderr}");
     let install = if cfg!(target_os = "macos") { "brew install mupdf" } else { "sudo apt install mupdf-tools" };
     assert!(stderr.contains(install), "{stderr}");
 
-    let output = run(&s, &["--engine", "pdfbox"], &[]);
+    let output = run(&s, &["--engine", "pdfbox"], &[("PATH", &empty)]);
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("Set PDFBOX_CMD"));
 }

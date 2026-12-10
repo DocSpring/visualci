@@ -3,13 +3,14 @@
 //! diff`. A page matches the server's only when drawn by the same engine, at the same version and dpi.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use visualci_core::render_args;
 
-/// `visualci render`'s arguments (a struct of its own, as `DiffArgs` is in main.rs).
+/// `visualci render`'s arguments (a struct of its own, as `DiffArgs` is in cli.rs).
 #[derive(clap::Args)]
 pub struct RenderArgs {
     pub pdf: PathBuf,
@@ -64,12 +65,25 @@ pub fn render(pdf: &Path, out: &Path, dpi: u32, engine: &str) -> Result<Rendered
     if !pdf.is_file() {
         bail!("{} isn't a file", pdf.display());
     }
+    // Too many pixels for a page or the document: refused before the engine spends minutes on it, as the renderer
+    // does. A PDF whose pages can't be read here is left to the engine, and its time limit.
+    let bytes = std::fs::read(pdf).with_context(|| format!("reading {}", pdf.display()))?;
+    if let Ok(sizes) = visualci_core::pdf_budget::page_sizes(&bytes) {
+        visualci_core::pdf_budget::check(&sizes, dpi)
+            .map_err(anyhow::Error::msg)
+            .with_context(|| pdf.display().to_string())?;
+    }
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
     // A folder of its own for the engine, so only this run's pages are picked up.
     let scratch = tempfile::tempdir_in(out).with_context(|| format!("writing in {}", out.display()))?;
     let (program, args) = command(engine, dpi, scratch.path(), pdf)?;
-    let output = match Command::new(&program).args(&args).output() {
-        Ok(output) => output,
+    let output = match limited(Command::new(&program).args(&args)) {
+        Ok(Some(output)) => output,
+        Ok(None) => bail!(
+            "{program} took more than {} seconds to draw {}, so it was stopped",
+            TIME_LIMIT.as_secs(),
+            pdf.display()
+        ),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => bail!("{}", missing(engine, &program)),
         Err(e) => return Err(e).with_context(|| format!("running {program}")),
     };
@@ -97,6 +111,57 @@ pub fn render(pdf: &Path, out: &Path, dpi: u32, engine: &str) -> Result<Rendered
     Ok(Rendered { pdf: pdf.to_path_buf(), engine: engine.to_string(), dpi, pages })
 }
 
+/// How long an engine may draw one PDF, as on the server.
+const TIME_LIMIT: Duration = Duration::from_secs(300);
+/// The memory an engine may map: a malformed PDF can't take the whole machine.
+#[cfg(unix)]
+const MEMORY_LIMIT: u64 = 4 << 30;
+
+/// Runs the engine with its output collected, under the time limit (`None` when it ran out, and was killed) and, on
+/// Unix, the memory limit.
+fn limited(cmd: &mut Command) -> std::io::Result<Option<Output>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setrlimit is async-signal-safe, and only changes the child between fork and exec.
+        unsafe {
+            cmd.pre_exec(|| {
+                let limit =
+                    libc::rlimit { rlim_cur: MEMORY_LIMIT as libc::rlim_t, rlim_max: MEMORY_LIMIT as libc::rlim_t };
+                // macOS doesn't enforce RLIMIT_AS; failing to set it isn't a reason not to draw
+                libc::setrlimit(libc::RLIMIT_AS, &raw const limit);
+                Ok(())
+            });
+        }
+    }
+    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let read = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            if let Some(mut pipe) = pipe {
+                pipe.read_to_end(&mut out).ok();
+            }
+            out
+        })
+    };
+    let stdout = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
+    let stderr = read(child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if started.elapsed() > TIME_LIMIT {
+            child.kill().ok();
+            child.wait().ok();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let (stdout, stderr) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
+    Ok(status.map(|status| Output { status, stdout, stderr }))
+}
+
 /// What to do when the engine isn't installed, in the reader's words, with the install line for their system.
 fn missing(engine: &str, program: &str) -> String {
     if engine == "pdfbox" {
@@ -113,7 +178,7 @@ fn missing(engine: &str, program: &str) -> String {
         "sudo apt install mupdf-tools   (Fedora: sudo dnf install mupdf; Alpine: apk add mupdf-tools)"
     };
     format!(
-        "visualci render draws pages with MuPDF's mutool, which isn't installed (or isn't on your PATH). Install it:\n  \
+        "VisualCI draws PDF pages with MuPDF's mutool, which isn't installed (or isn't on your PATH). Install it:\n  \
          {install}\nthen run this again."
     )
 }

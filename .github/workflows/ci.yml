@@ -398,6 +398,9 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: aqua:taiki-e/cargo-llvm-cov
+      # verify's Git LFS test (crates/visualci-cli/tests/verify.rs) fails in CI without git-lfs. GitHub's runner image
+      # has it; a self-hosted runner may not.
+      - run: command -v git-lfs >/dev/null || { sudo apt-get update && sudo apt-get install -y git-lfs; }
       # The crates' tests under cargo-llvm-cov, failing below their coverage floor, then their doctests
       # (scripts/ci/coverage.sh)
       - run: scripts/ci/coverage.sh crates

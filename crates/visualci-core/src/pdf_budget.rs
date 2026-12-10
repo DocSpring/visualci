@@ -1,5 +1,6 @@
-//! A pixel budget, checked before rasterizing: a PDF can ask for a page a few metres wide, or thousands of pages, and
-//! drawing that at a high DPI would hold a renderer for minutes and fill its disk. Page sizes come from each page's
+//! A pixel budget, checked before rasterizing, by the renderer and by the CLI's local drawing: a PDF can ask for a page
+//! a few metres wide, or thousands of pages, and drawing that at a high DPI would hold a renderer (or a laptop) for
+//! minutes and fill its disk. Page sizes come from each page's
 //! CropBox (else MediaBox, inherited through the page tree) and UserUnit, in points (1/72 inch).
 
 use lopdf::{Dictionary, Document, Object};

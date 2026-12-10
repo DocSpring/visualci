@@ -24,7 +24,7 @@
 //! exits cleanly with no pages for a PDF that has some, an unknown engine, a killed engine and storage or API errors are
 //! transient, and the next build that needs the PDF draws it again (sc-10019).
 
-mod budget;
+use visualci_core::pdf_budget as budget;
 mod encrypted;
 mod engines;
 mod layout;
