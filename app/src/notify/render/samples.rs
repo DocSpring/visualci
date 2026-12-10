@@ -65,6 +65,15 @@ pub fn samples() -> Vec<(&'static str, Kind)> {
                 by: "Grace Hopper".into(),
             },
         ),
+        (
+            "GitLab access token expiring",
+            Kind::ForgeTokenExpiring {
+                project: "widgets".into(),
+                repository: "acme/widgets".into(),
+                expires_on: "2027-06-01".into(),
+                days: 14,
+            },
+        ),
         ("Welcome", Kind::Welcome { name: "Ada".into() }),
         ("First build waiting (one project)", Kind::FirstBuildWaiting { projects: vec!["widgets".into()], more: 0 }),
         ("First build waiting (several)", Kind::FirstBuildWaiting {

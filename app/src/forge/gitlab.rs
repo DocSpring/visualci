@@ -165,7 +165,7 @@ fn project_id(path: &str) -> String {
 
 /// GET an API path (`/projects/...`) as JSON, through `forge::outbound` (an organization's instance is guarded); `None`
 /// on 404.
-async fn get(base: &str, token: &str, path: &str) -> laravel::Result<Option<Value>> {
+pub(crate) async fn get(base: &str, token: &str, path: &str) -> laravel::Result<Option<Value>> {
     let base = base.trim_end_matches('/');
     let (status, body) = super::outbound::get_json(base, token, &format!("/api/v4{path}")).await?;
     if status == 404 {

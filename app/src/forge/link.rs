@@ -6,8 +6,9 @@
 //! maintainer can move it from another organization's project, whose admins are told.
 //!
 //! GitHub needs the VisualCI GitHub App installed on the repository; GitLab (gitlab.com, or the instance
-//! `VISUALCI_GITLAB_URL` names) needs VisualCI's bot as a Developer on the project. Self-managed instances that
-//! organizations add are a later port: until then their URLs are refused as unknown.
+//! `VISUALCI_GITLAB_URL` names) needs VisualCI's bot as a Developer on the project. A project on a GitLab the
+//! organization added (`forge::instances`) links with an access token its admin pastes, sealed, whose scopes GitLab
+//! must show to be no more than VisualCI needs (`forge::gitlab_access`).
 
 use laravel::db;
 
@@ -32,7 +33,7 @@ struct Reached {
 }
 
 /// Link `project` to the repository at `url` for `by`, or unlink it when `url` is empty. Returns the project as it is
-/// now. `token` is for self-managed GitLab projects (not ported yet) and is ignored. `move_link` moves a repository
+/// now. `token` is the access token for a project on one of the organization's GitLabs. `move_link` moves a repository
 /// linked in another organization here; without it that's refused, naming the organization.
 ///
 /// Errors are 400s that say what's missing: the forge isn't set up on this server, the URL isn't a repository
@@ -48,14 +49,13 @@ pub async fn link_repository(
     token: Option<&str>,
     move_link: bool,
 ) -> laravel::Result<Project> {
-    let _ = token;
     let config = laravel::config();
     let github = config.get::<GithubApp>().cloned().ok_or_else(|| laravel::Error::msg("no GitHub App config"))?;
     let id = project.id;
     if url.trim().is_empty() {
         db::query!(
             "UPDATE projects SET forge = NULL, repository_url = NULL, repository_id = NULL, forge_installation = NULL, \
-               forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, updated_at = now() WHERE id = {id}"
+               forge_token_enc = NULL, forge_token_expires_on = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, updated_at = now() WHERE id = {id}"
         )
         .update()
         .await?;
@@ -63,13 +63,28 @@ pub async fn link_repository(
         super::open_source::refresh(&github, id).await?;
         return reload(id).await;
     }
-    let repository = Repository::parse(url).ok_or_else(|| {
+    let unknown = || {
         bad(format!(
             "{url:?} isn't a repository URL VisualCI knows: https://github.com/owner/name, \
-             https://gitlab.com/group/project, or a project on a GitLab instance this organization added"
+             https://gitlab.com/group/project, or a project on a GitLab this organization added"
         ))
-    })?;
+    };
+    // A repository on GitHub or VisualCI's GitLab, else a project on one of the organization's GitLabs
+    let own_gitlab = config.get::<Gitlab>().map(|g| g.url.trim_end_matches('/').to_ascii_lowercase());
+    let (repository, instance) = match Repository::parse(url) {
+        Some(r)
+            if r.forge == ForgeKind::Github || own_gitlab.as_deref() == Some(&r.site_url().to_ascii_lowercase()) =>
+        {
+            (r, None)
+        }
+        parsed => {
+            let r = parsed.or_else(|| Repository::parse_gitlab(url)).ok_or_else(unknown)?;
+            let instance = super::instances::for_site(project.organization_id, r.site_url()).await?;
+            (r, Some(instance.ok_or_else(unknown)?))
+        }
+    };
     let label = repository.forge.label();
+    let mut sealed: Option<(String, Option<String>)> = None;
     let identity = |site: &str| identity_of(by.id, repository.forge, site.to_string());
     let reached = match repository.forge {
         ForgeKind::Github => {
@@ -91,6 +106,11 @@ pub async fn link_repository(
                 None
             });
             Reached { installation, permission, repository_id }
+        }
+        ForgeKind::Gitlab if let Some(instance) = &instance => {
+            let (reached, token) = by_token(instance, &repository, token, by.id).await?;
+            sealed = Some(token);
+            reached
         }
         ForgeKind::Gitlab => {
             let Some(gitlab) = config.get::<Gitlab>() else {
@@ -142,9 +162,11 @@ pub async fn link_repository(
     }
     let (forge, repo_url, repo_id, installation, user_id) =
         (repository.forge.as_str(), repository.url.clone(), reached.repository_id, reached.installation, by.id);
+    let (token_enc, expires_on) = sealed.map_or((None, None), |(t, e)| (Some(t), e));
     let linked = db::query!(
         "UPDATE projects SET forge = {forge}, repository_url = {repo_url}, repository_id = {repo_id}, \
-           forge_installation = {installation}, forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, \
+           forge_installation = {installation}, forge_token_enc = {token_enc}, \
+           forge_token_expires_on = {expires_on}::date, forge_token_warned_on = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, \
            linked_by = {user_id}, updated_at = now() WHERE id = {id}"
     )
     .update()
@@ -170,6 +192,44 @@ async fn reload(id: i64) -> laravel::Result<Project> {
 
 fn signed_out(label: &str, repository: &Repository) -> laravel::Error {
     bad(format!("sign in with {label} first, to show you can manage {}", repository.path))
+}
+
+/// A project on one of the organization's GitLabs, reached with the access token its admin pasted: GitLab must show
+/// the token is live, has the `api` scope and nothing VisualCI doesn't need, and reaches the project as a Developer or
+/// more; and the person must have signed in with that GitLab. Returns what linking learned, and the token sealed with
+/// its expiry date.
+async fn by_token(
+    instance: &super::instances::Instance,
+    repository: &Repository,
+    token: Option<&str>,
+    user_id: i64,
+) -> laravel::Result<(Reached, (String, Option<String>))> {
+    let base = instance.base_url.as_str();
+    let token = token.map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| {
+        bad(format!(
+            "add an access token for {} (a project or group access token with the api scope and the Developer role, \
+             or Maintainer to let VisualCI add its webhook)",
+            repository.path
+        ))
+    })?;
+    let checked = super::gitlab_access::check_token(base, token).await?.map_err(bad)?;
+    if !gitlab::bot_level(base, token, &repository.path).await?.is_some_and(|l| l >= 30) {
+        return Err(bad(format!(
+            "VisualCI can't reach {} on {base} with that token: it needs at least the Developer role on the project",
+            repository.path
+        )));
+    }
+    let forge_user = identity_of(user_id, ForgeKind::Gitlab, gitlab::site_of(base))
+        .await?
+        .ok_or_else(|| bad(format!("sign in with {base} first, to show you can manage {}", repository.path)))?;
+    let permission = gitlab::permission(base, token, &repository.path, &forge_user).await?;
+    let repository_id = gitlab::repository_id(base, token, &repository.path).await.unwrap_or_else(|e| {
+        tracing::warn!(repo = repository.path, error = %e, "reading the repository's ID");
+        None
+    });
+    let sealed = laravel::crypt::encrypt_string(token).map_err(|e| laravel::Error::msg(e.to_string()))?;
+    let reached = Reached { installation: super::gitlab_access::TOKEN.to_string(), permission, repository_id };
+    Ok((reached, (sealed, checked.expires_on)))
 }
 
 /// The person's permanent user ID on a forge (`site` is '' for github.com and gitlab.com).
@@ -290,7 +350,7 @@ async fn move_links_here(
         );
         db::query!(
             "UPDATE projects SET forge = NULL, repository_url = NULL, repository_id = NULL, forge_installation = NULL, \
-               forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, linked_by = NULL, notice = {notice}, \
+               forge_token_enc = NULL, forge_token_expires_on = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, linked_by = NULL, notice = {notice}, \
                updated_at = now() WHERE id = {id}"
         )
         .update()

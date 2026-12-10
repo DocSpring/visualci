@@ -20,7 +20,6 @@ use sha2::{Digest, Sha256};
 
 use super::events::{BranchClosed, BranchReopened, PullRequestMerged};
 use super::webhook_senders::{Forge, Sender};
-use crate::config::Gitlab;
 use crate::models::Project;
 
 /// What one delivery means for its project.
@@ -378,23 +377,14 @@ async fn act(project: &Project, kind: &str, event: &Value) -> laravel::Result<Va
     })
 }
 
-/// The commit a fast-forwarded merge request merged as, from GitLab's API, when the bot can ask.
-/// Asked for at most [`MERGED_COMMIT_SECONDS`], and only from the GitLab that VisualCI's bot is on, for a project linked
-/// through it (as `report` posts statuses). `None`, logged, when it can't say.
+/// The commit a fast-forwarded merge request merged as, from GitLab's API, as VisualCI reaches the project
+/// (`gitlab_access`, as `report` posts statuses). Asked for at most [`MERGED_COMMIT_SECONDS`]. `None`, logged, when it
+/// can't say.
 async fn merged_as(project: &Project, iid: i64) -> Option<String> {
     let asked = async {
-        let config = laravel::config();
-        let gitlab = config.get::<Gitlab>().ok_or("GitLab isn't configured")?;
-        let token = gitlab.bot_token.as_deref().ok_or("no bot token")?;
-        let base = gitlab.url.trim_end_matches('/');
-        let repository = project.repository_url.as_deref().and_then(super::Repository::parse_gitlab);
-        let repository =
-            repository.filter(|r| r.site_url().eq_ignore_ascii_case(base)).ok_or("not on the bot's GitLab")?;
-        if project.forge_installation.as_deref() != Some(super::gitlab::BOT) {
-            return Err("not linked through the bot");
-        }
-        let reference = project.repository_id.clone().unwrap_or(repository.path);
-        let asked = super::gitlab::merged_commit(base, token, &reference, iid).await;
+        let access = super::gitlab_access::access(project).ok_or("VisualCI doesn't reach the project")?;
+        let reference = access.repository.id.clone().unwrap_or(access.repository.path);
+        let asked = super::gitlab::merged_commit(&access.base, &access.token, &reference, iid).await;
         asked.map_err(|_| "GitLab's API failed")?.ok_or("GitLab named no merged commit, or has no such merge request")
     };
     let wait = std::time::Duration::from_secs(MERGED_COMMIT_SECONDS);
@@ -407,27 +397,21 @@ async fn merged_as(project: &Project, iid: i64) -> Option<String> {
     }
 }
 
-/// Have VisualCI's GitLab bot add the project's webhook, or set its secret on the hook it already has, and record it
-/// as working. `Ok(Err(why))` when it can't: the bot isn't a Maintainer, or the project isn't on VisualCI's GitLab.
+/// Have VisualCI add the project's webhook, as it reaches the project (its bot, or the project's own token), or set
+/// its secret on the hook it already has, and record it as working. `Ok(Err(why))` when it can't: it isn't a
+/// Maintainer, or VisualCI doesn't reach the project.
 ///
 /// # Errors
 /// When GitLab can't be reached or refuses, or on a database error.
 pub async fn add_hook(project: &Project) -> laravel::Result<Result<(), String>> {
-    let config = laravel::config();
-    let (Some(gitlab), Some(url)) = (config.get::<Gitlab>(), project.repository_url.as_deref()) else {
-        return Ok(Err("this project isn't linked to a GitLab project VisualCI's bot reaches".into()));
+    let Some(access) = super::gitlab_access::access(project) else {
+        return Ok(Err("this project isn't linked to a GitLab project VisualCI reaches".into()));
     };
-    let base = gitlab.url.trim_end_matches('/');
-    let repository = super::Repository::parse_gitlab(url).filter(|r| r.site_url().eq_ignore_ascii_case(base));
-    let (Some(repository), Some(token), Some(super::gitlab::BOT)) =
-        (repository, gitlab.bot_token.as_deref(), project.forge_installation.as_deref())
-    else {
-        return Ok(Err("this project isn't linked to a GitLab project VisualCI's bot reaches".into()));
-    };
+    let (base, token, repository) = (access.base.as_str(), access.token.as_str(), &access.repository);
     if super::gitlab::bot_level(base, token, &repository.path).await?.unwrap_or(0) < 40 {
         return Ok(Err(format!(
-            "make @{} a Maintainer of {} to let VisualCI add the webhook, or add it in GitLab yourself",
-            gitlab.bot_username, repository.path
+            "{} to let VisualCI add the webhook, or add it in GitLab yourself",
+            access.maintainer_hint()
         )));
     }
     let secret = secret(project).await?;

@@ -572,8 +572,8 @@ function Settings({
             htmlFor="s-token"
             hint={
               settings.forge_app_installed && settings.repository_url === draft.repository_url
-                ? 'Linked with a token. Paste a new one to replace it; VisualCI never shows it again.'
-                : 'A project or group access token from your GitLab, with the api scope and Developer role (Maintainer lets VisualCI add its webhook). Stored encrypted.'
+                ? `Linked with a token${settings.forge_token_expires_on ? ` that expires on ${settings.forge_token_expires_on}` : ''}. Paste a new one to replace it; VisualCI never shows it again.`
+                : 'A project or group access token from your GitLab: the api scope only, and the Developer role (Maintainer lets VisualCI add its webhook). Stored encrypted.'
             }
           >
             <input

@@ -56,6 +56,7 @@ mod gallery;
 mod gallery_titles;
 mod github_calls;
 mod gitlab_add;
+mod gitlab_instance_projects;
 mod gitlab_instances;
 mod gitlab_sync;
 mod gitlab_webhook;
