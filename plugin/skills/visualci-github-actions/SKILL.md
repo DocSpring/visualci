@@ -33,7 +33,7 @@ jobs:
           fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
       - run: npm test -- -u # your test command, writing snapshots instead of failing
       - uses: DocSpring/visualci-action@v1
-        if: always()
+        if: ${{ !cancelled() }} # after failed tests too, never after a cancelled run
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           upload: | # the folders your tests write images and PDFs to
@@ -241,7 +241,7 @@ jobs:
       - if: steps.changes.outputs.visual == 'true'
         run: npm test -- -u
       - name: Send snapshots
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           if [ "${{ steps.changes.outputs.visual }}" = true ]; then
             visualci upload --from auto src tests
@@ -304,7 +304,7 @@ jobs:
         run: echo "VISUALCI_BUILD_ID=$(visualci build create)" >> "$GITHUB_ENV"
       - run: npm test -- -u
       - name: Send snapshots
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           visualci upload --from auto src tests
           visualci build finalize
@@ -341,7 +341,7 @@ jobs:
         run: echo "VISUALCI_BUILD_ID=$(visualci build create)" >> "$GITHUB_ENV"
       # ...
       - name: Send snapshots
-        if: always() && env.VISUALCI_TOKEN != ''
+        if: ${{ !cancelled() && env.VISUALCI_TOKEN != '' }}
         run: |
           visualci upload --from auto src tests
           visualci build finalize

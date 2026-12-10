@@ -122,7 +122,15 @@ runs:
         IS_FORK: ${{ github.event.repository.fork }}
         PRIVATE: ${{ github.event.repository.private }}
         MODE: ${{ inputs.mode }}
+        JOB_STATUS: ${{ job.status }}
       run: |
+        # A cancelled job (a merge queue moving on, a newer push cancelling this run) sends nothing: its tests may not
+        # have written their snapshots, and the upload would fail on a missing folder, or send part of them
+        if [ "$JOB_STATUS" = cancelled ]; then
+          echo "::notice title=VisualCI skipped::This job was cancelled, so nothing was sent. Give this step if: !cancelled(), and a cancelled job skips it."
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         # Local mode compares in the runner and needs no VisualCI token
         if [ "$MODE" = local ]; then
           echo "skipped=false" >> "$GITHUB_OUTPUT"
@@ -368,7 +376,7 @@ runs:
     # fetches them (`visualci fetch`, which checks every path against this repository's visualci.yml) and comments.
     - name: Compare with the references
       id: verify
-      if: inputs.mode == 'local' && github.event_name != 'workflow_run'
+      if: steps.token.outputs.skipped == 'false' && inputs.mode == 'local' && github.event_name != 'workflow_run'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -383,7 +391,7 @@ runs:
         [ "$code" -le 1 ] || exit "$code"
 
     - name: Upload the results
-      if: inputs.mode == 'local' && github.event_name != 'workflow_run'
+      if: steps.token.outputs.skipped == 'false' && inputs.mode == 'local' && github.event_name != 'workflow_run'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: visualci-results-${{ inputs.name }}
@@ -393,7 +401,7 @@ runs:
 
     - name: Fetch the pull request's results
       id: fetch
-      if: inputs.mode == 'local' && github.event_name == 'workflow_run'
+      if: steps.token.outputs.skipped == 'false' && inputs.mode == 'local' && github.event_name == 'workflow_run'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -416,7 +424,7 @@ runs:
     # repository's own URLs, which work in private repositories for whoever can read them.
     - name: Comment on the pull request
       if: >-
-        inputs.mode == 'local' && inputs.comment == 'true' &&
+        steps.token.outputs.skipped == 'false' && inputs.mode == 'local' && inputs.comment == 'true' &&
         (github.event_name == 'pull_request' || github.event_name == 'pull_request_target' ||
           (github.event_name == 'workflow_run' && steps.fetch.outputs.fetched == 'true'))
       shell: bash
@@ -516,7 +524,7 @@ runs:
           echo "::warning title=VisualCI::Couldn't comment on the pull request: the token needs pull-requests: write."
 
     - name: Fail on changes
-      if: inputs.mode == 'local' && inputs.fail == 'true' && steps.verify.outputs.code == '1'
+      if: steps.token.outputs.skipped == 'false' && inputs.mode == 'local' && inputs.fail == 'true' && steps.verify.outputs.code == '1'
       shell: bash
       env:
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -1,0 +1,1 @@
+The GitHub Action sends nothing from a cancelled job (a merge queue moving on, or a newer push cancelling the run), with a notice, instead of failing its build on a snapshots folder the tests never wrote. The docs and setup now run the action with if: ${{ !cancelled() }}, which still sends after failed tests.
