@@ -33,8 +33,11 @@ export function GitlabAddPage({ org, waiting, withGithub }: { org: string; waiti
   }
   return (
     <div className="page picker-page">
+      {/* Waiting, the card names the one step left; before it, the page asks for the address */}
       <PickerHead org={org} orgName={o.name} title="Add a GitLab project">
-        Paste its address. It becomes a project in {o.name}, with a VisualCI status on its merge requests.
+        {waiting && pending ? null : (
+          <>Paste its address. It becomes a project in {o.name}, with a VisualCI status on its merge requests.</>
+        )}
       </PickerHead>
       {waiting && pending ? (
         <GitlabWaiting org={org} project={waiting} url={pending} />

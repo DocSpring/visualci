@@ -24,6 +24,7 @@ import '../components/build-rows.css'
 import { ProjectWebhook } from '../components/ProjectWebhook'
 import { DiffOptionsFields } from '../components/DiffOptionsFields'
 import { describeDiffOptions, diffOptionsChange } from '../lib/diffOptions'
+import { changeRequestWords } from '../lib/forges'
 
 // A project's CI setup (with the CI docs it quotes) shows only until its first build: out of every page's script,
 // its module loading from here on for a newcomer (lib/eager, lib/newcomer), else when a page shows it
@@ -348,19 +349,37 @@ function GitlabWebhook({
   viaToken: boolean
 }) {
   const add = useAddGitlabWebhook(org, project)
-  if (at) {
-    return (
-      <p className="hint">
-        Webhook: set up, last confirmed {timeAgo(at)}{' '}
-        <Help label="About the GitLab webhook">Merged merge requests carry their approvals to the target branch.</Help>
-      </p>
-    )
-  }
+  return (
+    <fieldset className="settings-group">
+      {/* Its own heading, apart from the outgoing Webhook section below */}
+      <legend>
+        GitLab webhook{' '}
+        <Help label="About the GitLab webhook">
+          VisualCI’s webhook lets merged merge requests carry their approvals to the target branch.
+        </Help>
+      </legend>
+      {at ? <p className="hint">Set up, last confirmed {timeAgo(at)}.</p> : <WebhookSteps hook={hook} />}
+      {!at && canEdit && (
+        <p className="hint">
+          {viaToken
+            ? 'Or give the access token the Maintainer role, and VisualCI adds it: '
+            : 'Or make @visualci a Maintainer of the project, and VisualCI adds it: '}
+          <Button type="button" size="sm" variant="secondary" loading={add.isPending} onClick={() => add.mutate()}>
+            Set it up for me
+          </Button>
+        </p>
+      )}
+      {add.isError && <p className="field-error">{errorMessage(add.error)}</p>}
+    </fieldset>
+  )
+}
+
+/** Where to add the GitLab webhook by hand, and what to fill in. */
+function WebhookSteps({ hook }: { hook: { url: string; secret: string | null } }) {
   return (
     <div className="webhook-setup">
       <p className="hint">
-        Add VisualCI’s webhook so merged merge requests carry their approvals to the target branch. In GitLab, open the
-        project’s <strong>Settings → Webhooks → Add new webhook</strong>, then:
+        In GitLab: <strong>Settings → Webhooks → Add new webhook</strong>
       </p>
       <dl className="kv">
         <dt>URL</dt>
@@ -380,17 +399,6 @@ function GitlabWebhook({
         <dt>Trigger</dt>
         <dd>Merge request events and push events</dd>
       </dl>
-      {canEdit && (
-        <p className="hint">
-          {viaToken
-            ? 'Or give the access token the Maintainer role, and VisualCI adds it: '
-            : 'Or make @visualci a Maintainer of the project, and VisualCI adds it: '}
-          <Button type="button" size="sm" variant="secondary" loading={add.isPending} onClick={() => add.mutate()}>
-            Set it up for me
-          </Button>
-        </p>
-      )}
-      {add.isError && <p className="field-error">{errorMessage(add.error)}</p>}
     </div>
   )
 }
@@ -582,17 +590,18 @@ function Settings({
             />
           </Field>
         )}
-        {gitlabWebhook && settings.forge === 'gitlab' && (
-          <GitlabWebhook
-            org={org}
-            project={project}
-            hook={gitlabWebhook}
-            at={settings.forge_webhook_at}
-            canEdit={canEdit}
-            viaToken={selfManaged(toDraft(settings))}
-          />
-        )}
       </fieldset>
+
+      {gitlabWebhook && settings.forge === 'gitlab' && (
+        <GitlabWebhook
+          org={org}
+          project={project}
+          hook={gitlabWebhook}
+          at={settings.forge_webhook_at}
+          canEdit={canEdit}
+          viaToken={selfManaged(toDraft(settings))}
+        />
+      )}
 
       <ApprovalSettings
         mode={draft.approvers_mode}
@@ -631,7 +640,7 @@ function Settings({
             onChange={(e) => set('comment_when_unchanged', e.target.checked)}
           />
           <span>
-            <strong>Comment on pull requests when nothing changed</strong>
+            <strong>Comment on {changeRequestWords(settings.forge).many} when nothing changed</strong>
           </span>
         </label>
         <Field
@@ -706,7 +715,7 @@ function Settings({
           <legend>
             Visibility{' '}
             <Help label="About public projects">
-              Anyone, signed in or not, can see a public project’s builds, diffs and pull requests. Settings, tokens and
+              Anyone, signed in or not, can see a public project’s builds, diffs and {changeRequestWords(settings.forge).many}. Settings, tokens and
               reviewing stay with your organization, and local builds don’t show who ran them or where. Only a project
               whose repository is public can be public; if the repository goes private, the project does too.
             </Help>

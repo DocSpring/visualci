@@ -335,7 +335,7 @@ export function SnapshotPage() {
                     Compared with
                   </span>
                   <span className="seg seg-sm" role="radiogroup" aria-labelledby="compared-with">
-                    <Tooltip content="Compare with the approved baseline. Review, the pull request check and credits always use it.">
+                    <Tooltip content="Compare with the approved baseline. Review, the VisualCI check and credits always use it.">
                       <button type="button" role="radio" aria-checked={!wantPrevious} className="seg-btn" onClick={() => setAgainst(false)}>
                         Baseline
                       </button>

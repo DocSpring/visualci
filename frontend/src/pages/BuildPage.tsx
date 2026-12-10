@@ -25,6 +25,7 @@ import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
 import { baselineBuild, environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
 import { BranchName } from '../components/BranchName'
+import { changeRequestWords } from '../lib/forges'
 
 // Notices only some builds show (a build's warnings, with their links and (?), and its unchanged groups) are kept out
 // of every page's script (js-budget). Their module starts loading with this one, long before a build's data arrives,
@@ -151,7 +152,7 @@ export function BuildPage() {
       ) : null}
       {build.inherited && (
         <p className="notice">
-          <strong>Not this pull request&rsquo;s:</strong> {build.inherited.note}.{' '}
+          <strong>Not this {changeRequestWords(build.forge?.label).one}&rsquo;s:</strong> {build.inherited.note}.{' '}
           <Link to="/$org/$project/builds/$number" params={{ org, project, number: build.inherited.build }}>
             Review them on #{build.inherited.build}
           </Link>
@@ -245,7 +246,9 @@ export function BuildPage() {
                   </Button>
                 )}
                 {canReviewBuild && !noted && g.state === 'changed' && list.filter((s) => s.matches && !s.review).length > 1 && (
-                  <Tooltip content="Approve every snapshot whose change is made only of changes already approved in pull requests that have merged.">
+                  <Tooltip
+                    content={`Approve every snapshot whose change is made only of changes already approved in ${changeRequestWords(build.forge?.label).many} that have merged.`}
+                  >
                     <Button
                       size="sm"
                       variant="ghost"
@@ -365,6 +368,7 @@ function Reviews({ reviews }: { reviews: BuildReview[] }) {
 /** The build's branch, pull request and commit (with their pages on the forge, from the build's own read), and its base. */
 function BuildMeta({ org, project, build }: { org: string; project: string; build: BuildDetail }) {
   const forge = build.forge
+  const words = changeRequestWords(forge?.label)
   return (
     <div className="build-meta">
       <span className="meta-item">
@@ -374,7 +378,7 @@ function BuildMeta({ org, project, build }: { org: string; project: string; buil
       {build.pr_number != null && (
         <span className="meta-item">
           <GitPullRequestIcon size={15} aria-hidden />
-          <Tooltip content="Everything this pull request changes, across all its builds.">
+          <Tooltip content={`Everything this ${words.one} changes, across all its builds.`}>
             <Link to="/$org/$project/pulls/$number" params={{ org, project, number: build.pr_number }} className="mono">
               #{build.pr_number}
             </Link>
