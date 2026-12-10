@@ -1,0 +1,1 @@
+A build that skipped its suite and copied an older baseline no longer hides approvals made since: a pull request merged before it (an earlier entry in a merge queue, say) keeps its approved screenshots on the next build that compares with it, instead of showing them as changes again.

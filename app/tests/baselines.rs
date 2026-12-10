@@ -250,7 +250,7 @@ impl World {
     }
 
     /// A subset CI build that sends nothing: CI skipped every job, their inputs unchanged since they last ran.
-    async fn skipped(&self, app: &Application, commit: &str, branch: &str, parents: &[&str]) -> Build {
+    pub(crate) async fn skipped(&self, app: &Application, commit: &str, branch: &str, parents: &[&str]) -> Build {
         Box::pin(self.skipped_suite(app, "default", commit, branch, parents)).await
     }
 

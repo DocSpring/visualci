@@ -33,8 +33,10 @@ use crate::models::{Baseline, Build, Project, Snapshot};
 
 mod elsewhere;
 mod merges;
+mod observed;
 pub use elsewhere::{ApprovedElsewhere, approved_elsewhere};
 use merges::{lapsed_approvals, merge_upto};
+pub use observed::observed;
 
 /// A snapshot's baseline: the snapshot to compare with, and the approval row it came from (`None` when it came from the
 /// anchor build).
@@ -336,12 +338,17 @@ async fn resolve_inner(
         Some(a) => effective(a, build, project).await?,
         None => HashMap::new(),
     };
-    let after = anchor.as_ref().map_or(0, |a| a.id);
+    // An anchor that sent nothing holds what it copied: what's newer is judged by the build it copied from ([`observed`])
+    let observed = match &anchor {
+        Some(a) => Some(observed(a).await?),
+        None => None,
+    };
+    let after = observed.as_ref().map_or(0, |a| a.id);
     let history = ancestry(build);
     // Commits nearer than the anchor's in this build's history (all of it when the anchor isn't on it): an approval made
     // there is newer than the anchor whatever its id. A pull request build approved in part before the default branch
     // built its parent commit keeps those approvals when the next build anchors on that later build.
-    let anchor_at = anchor.as_ref().and_then(|a| history.iter().position(|c| c == &a.commit_sha));
+    let anchor_at = observed.as_ref().and_then(|a| history.iter().position(|c| c == &a.commit_sha));
     let nearer: Vec<String> = history[..anchor_at.unwrap_or(history.len())].to_vec();
     let nearer_or_none = if nearer.is_empty() { vec![String::new()] } else { nearer.clone() };
     let nearer_set: HashSet<&String> = nearer.iter().collect();
@@ -372,8 +379,8 @@ async fn resolve_inner(
     .await?;
 
     // A merged pull request's approvals count until the anchor is at or past the merge: then the anchor carries them,
-    // and a later approval must win.
-    let anchor_history: HashSet<String> = anchor.as_ref().map(ancestry).unwrap_or_default().into_iter().collect();
+    // and a later approval must win (by the build it copied from, for an anchor that sent nothing).
+    let anchor_history: HashSet<String> = observed.as_ref().map(ancestry).unwrap_or_default().into_iter().collect();
     let merged_and_new = |r: &Baseline| r.approval == "merged" && !anchor_history.contains(&r.commit_sha);
     let rows: Vec<Baseline> = rows.into_iter().filter(|r| r.approval != "merged" || merged_and_new(r)).collect();
 

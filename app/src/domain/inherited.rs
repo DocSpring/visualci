@@ -58,11 +58,12 @@ pub async fn of_build(build: &Build, project: &Project) -> laravel::Result<Optio
     }
     let Some(base) = super::baselines::nearest_pending_on(build, base_branch).await? else { return Ok(None) };
     // Nearer than the anchor in this build's history (or, at the same commit, newer): else the anchor already holds
-    // whatever was approved since.
+    // whatever was approved since. An anchor that sent nothing holds only what it copied (`baselines::observed`).
     if let Some(anchor) = match build.base_build_id {
         Some(id) => Build::find(id).await?,
         None => None,
     } {
+        let anchor = super::baselines::observed(&anchor).await?;
         let history = super::baselines::ancestry(build);
         let at = |sha: &str| history.iter().position(|c| c == sha).unwrap_or(usize::MAX);
         let (pending_at, anchor_at) = (at(&base.commit_sha), at(&anchor.commit_sha));
