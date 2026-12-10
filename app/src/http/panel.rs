@@ -96,7 +96,8 @@ impl<'a> Panel<'a> {
                 )
             })
             .collect();
-        let actions = if choices.is_empty() { actions } else { format!("<nav class=\"choices\">{choices}</nav>{actions}") };
+        let actions =
+            if choices.is_empty() { actions } else { format!("<nav class=\"choices\">{choices}</nav>{actions}") };
         format!(
             "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
              content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\">\
