@@ -66,6 +66,20 @@ pub fn render(pdf: &Path, out: &Path, dpi: u32, engine: &str) -> Result<Rendered
 /// bands, a guard that doesn't depend on reading the page sizes right. Only MuPDF takes it: refuse such a document
 /// before drawing it with another engine.
 pub fn render_capped(pdf: &Path, out: &Path, dpi: u32, engine: &str, cap: Option<u32>) -> Result<Rendered> {
+    crate::client::timed_with(
+        || drawn(pdf, out, dpi, engine, cap),
+        |r| match r {
+            Ok(r) => format!("drew {} with {engine}", plural_pages(r.pages.len())),
+            Err(_) => format!("tried to draw {} with {engine}", pdf.display()),
+        },
+    )
+}
+
+fn plural_pages(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "page" } else { "pages" })
+}
+
+fn drawn(pdf: &Path, out: &Path, dpi: u32, engine: &str, cap: Option<u32>) -> Result<Rendered> {
     if !(36..=600).contains(&dpi) {
         bail!("--dpi must be 36 to 600, as on the server");
     }

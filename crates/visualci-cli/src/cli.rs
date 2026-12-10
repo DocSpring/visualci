@@ -10,7 +10,7 @@ use crate::{fetch, stability};
 #[derive(Parser)]
 #[command(name = "visualci", version, about = "Visual regression testing for documents, browsers and apps")]
 pub(crate) struct Cli {
-    /// Print how long hashing, each API call and the uploads take.
+    /// Print how long each step takes.
     #[arg(long, global = true)]
     pub(crate) verbose: bool,
     #[command(subcommand)]

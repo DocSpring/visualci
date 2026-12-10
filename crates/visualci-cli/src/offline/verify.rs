@@ -155,12 +155,21 @@ pub(crate) fn compare_ctx<'a>(l: &'a Layout, results: &'a Path, keep_all: bool) 
 /// # Errors
 /// A folder that can't be read or written, an image that doesn't decode, or a PDF that can't be drawn.
 pub fn verify(l: &Layout, against: &str, keep_all: bool) -> Result<Manifest> {
-    let (found, commit) = find::all(&l.base, &l.mappings, against, &[l.results.as_path()])?;
+    let (found, commit) = crate::client::timed_with(
+        || find::all(&l.base, &l.mappings, against, &[l.results.as_path()]),
+        |r| match r {
+            Ok((found, _)) => format!("found {} files to compare", found.len()),
+            Err(_) => "looked for the files to compare".into(),
+        },
+    )?;
     clear_results(&l.results)?;
     let mut ctx = compare_ctx(l, &l.results, keep_all);
     let mut snapshots = Vec::with_capacity(found.len());
     for (i, f) in found.iter().enumerate() {
-        snapshots.push(compare::snapshot(&mut ctx, f, i + 1)?);
+        snapshots.push(crate::client::timed(
+            || format!("compared {}", f.reference),
+            || compare::snapshot(&mut ctx, f, i + 1),
+        )?);
     }
     prune_cache(&ctx.cached);
     let manifest = Manifest {
@@ -172,7 +181,10 @@ pub fn verify(l: &Layout, against: &str, keep_all: bool) -> Result<Manifest> {
     };
     // What review and report check a fetched manifest against, so a gap between the two shows here first
     manifest.check(&l.mappings).map_err(anyhow::Error::msg).context("the manifest verify wrote")?;
-    std::fs::write(l.results.join(MANIFEST), serde_json::to_vec_pretty(&manifest)?)?;
+    crate::client::timed(
+        || format!("wrote {}", l.results.join(MANIFEST).display()),
+        || std::fs::write(l.results.join(MANIFEST), serde_json::to_vec_pretty(&manifest)?).map_err(anyhow::Error::from),
+    )?;
     Ok(manifest)
 }
 

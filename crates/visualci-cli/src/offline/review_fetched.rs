@@ -176,7 +176,8 @@ pub fn compare(l: &mut Layout, f: &mut Fetched, start: Start) -> Result<Manifest
         if began.elapsed() > MAX_TIME {
             bail!("comparing the run here took more than {} minutes, so it was stopped", MAX_TIME.as_secs() / 60);
         }
-        snapshots.push(verify::compare::snapshot_of(&mut ctx, &found, i + 1, bytes)?);
+        let compared = || verify::compare::snapshot_of(&mut ctx, &found, i + 1, bytes);
+        snapshots.push(crate::client::timed(|| format!("compared {}", found.reference), compared)?);
         if let Some(copy) = copy {
             f.copies.insert(found.name().to_string(), copy);
         }

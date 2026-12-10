@@ -50,7 +50,8 @@ pub struct ReportArgs {
 /// # Errors
 /// When there's nothing to report or the file can't be written.
 pub fn run(args: &ReportArgs) -> Result<()> {
-    let path = write(args.format, args.out.clone(), args.fetched)?;
+    let path =
+        crate::client::timed(|| "wrote the report".into(), || write(args.format, args.out.clone(), args.fetched))?;
     println!("{}", path.display());
     Ok(())
 }
