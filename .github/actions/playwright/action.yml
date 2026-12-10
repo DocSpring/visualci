@@ -40,13 +40,15 @@ runs:
           sudo tee /etc/apt/apt.conf.d/99playwright-debs >/dev/null
         sudo rm -f /etc/apt/apt.conf.d/docker-clean
         echo "$(find "$dir" -name '*.deb' | wc -l) cached .deb files"
-        # The runner image's packages.microsoft.com sources (dotnet, azure-cli, powershell) give nothing Playwright needs,
-        # but apt-get update reads every source and fails when one does: that mirror answered 403 "no longer signed" on
-        # 10 Dec 2026 and took #758's queue run with it. Ubuntu's own archive is all Playwright installs from. The runner
-        # is thrown away after the job, so nothing needs putting back.
-        for f in $(sudo grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null); do
-          echo "apt: leaving out $f (packages.microsoft.com)"
-          sudo rm -f "$f"
+        # apt-get update reads every source the runner image lists and fails when any one of them does: packages.microsoft.com
+        # answered 403 "no longer signed" on 10 Dec 2026 and took #758's queue run with it. Playwright installs only from
+        # Ubuntu's own archive, so every other source (Microsoft's, the GitHub CLI's, any PPA) is left out. These jobs run on
+        # GitHub's hosted runners, a fresh machine each time, and use apt for nothing else, so the sources aren't put back.
+        for f in /etc/apt/sources.list.d/*; do
+          [ -f "$f" ] || continue
+          sudo grep -qE '(archive|security|ports)\.ubuntu\.com' "$f" && continue
+          echo "apt: leaving out $f (not Ubuntu's archive)"
+          sudo rm -f "${f:?}"
         done
     - shell: bash
       working-directory: scripts/screenshots
