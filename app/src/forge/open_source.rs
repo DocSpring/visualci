@@ -560,9 +560,9 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
     }
 }
 
-/// Record a check, and tell the organization what changed: a public project whose repository isn't public any more
-/// is made private (a notice on the project, an email to its admins); one that was drawing from the pool and stops
-/// qualifying leaves a notice on the billing page and emails the billing contact. Returns whether it changed either.
+/// Record a check, and tell the organization what changed: the project follows its repository's visibility
+/// ([`super::visibility::follow_repository`]); one that was drawing from the pool and stops qualifying leaves a notice on the billing page
+/// and emails the billing contact. Returns whether either changed.
 ///
 /// # Errors
 /// On a database error.
@@ -570,29 +570,16 @@ async fn record(p: &Project, status: &Status) -> laravel::Result<bool> {
     let status = &super::open_source_grant::apply(p.id, status).await?;
     let made_private = p.public && !status.repository_public;
     let lost_pool = p.counts && !status.open_source && !made_private;
-    let (id, public, open_source, note) = (p.id, status.repository_public, status.open_source, status.note.clone());
-    let notice = made_private.then(|| match p.repository_url {
-        Some(_) => format!("The repository for {} is private now, so its builds are no longer public.", p.slug),
-        None => format!("{} isn't linked to a repository now, so its builds are no longer public.", p.slug),
-    });
+    let (id, open_source, note) = (p.id, status.open_source, status.note.clone());
     db::query!(
-        "UPDATE projects SET repository_public = {public}, repository_checked_at = now(), open_source = {open_source}, \
-           open_source_note = {note}, public = public AND NOT {made_private}, notice = COALESCE({notice}, notice), \
+        "UPDATE projects SET repository_checked_at = now(), open_source = {open_source}, open_source_note = {note}, \
            updated_at = now() WHERE id = {id}"
     )
     .update()
     .await?;
+    let changed = super::visibility::follow_repository(id, status.repository_public).await?;
     let (org, now) = (p.organization_id, laravel::now().timestamp().as_second());
-    if made_private {
-        tracing::info!(project_id = id, note = status.note, "project made private: its repository isn't public");
-        let kind = Kind::MadePrivate { project: p.slug.clone() };
-        notify::queue(&kind, To::Admins(org), None, &format!("made_private:{id}:{now}")).await?;
-        // Its gallery manifest stops linking to its builds (sc-10006). After the notice, which a failed purge mustn't
-        // lose: the next check sees the project private already and wouldn't send it.
-        if let Err(e) = crate::domain::gallery::purge_manifest(id).await {
-            tracing::error!(project_id = id, error = %e, "couldn't purge the gallery manifest of a project made private");
-        }
-    } else if lost_pool {
+    if lost_pool {
         let problem = format!(
             "{} is no longer an open source project: {} Its builds use the plan's credits from now on.",
             p.slug, status.note
@@ -604,7 +591,7 @@ async fn record(p: &Project, status: &Status) -> laravel::Result<bool> {
         let kind = Kind::OpenSourceLost { project: p.slug.clone(), reason: status.note.clone() };
         notify::queue(&kind, To::Billing(org), None, &format!("open_source_lost:{id}:{now}")).await?;
     }
-    Ok(made_private || lost_pool)
+    Ok(changed || lost_pool)
 }
 
 /// Check one project and record the result. Returns whether it was made private or stopped being open source.

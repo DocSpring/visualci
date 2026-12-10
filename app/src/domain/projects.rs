@@ -154,6 +154,10 @@ pub use super::project_settings::Settings;
 pub const RECEIVE_TIMEOUT_MINUTES: std::ops::RangeInclusive<i32> = 10..=360;
 
 /// Changes to a project's settings; fields left out stay as they are.
+/// What a settings change that names `public` is told: there's no such setting.
+pub const PUBLIC_FOLLOWS_REPOSITORY: &str = "a project is public exactly when its linked repository is public: make \
+     the repository public or private on GitHub or GitLab, and the project follows within the hour";
+
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct SettingsChange {
     /// A new slug, renaming the project (`acme/old` → `acme/new`): lowercase letters, digits and dashes. Its builds,
@@ -194,9 +198,9 @@ pub struct SettingsChange {
     /// How many minutes a CI build may go without an upload before VisualCI closes it as timed out, 10 to 360 (60 by
     /// default). Raise it for a suite whose jobs go quiet for longer between uploads.
     pub receive_timeout_minutes: Option<i32>,
-    /// `true` lets anyone, signed in or not, read the project's builds and diffs (for open source projects);
-    /// settings, tokens and reviewing stay with its members. Only a project linked to a public repository can be
-    /// public. `false` makes it private again.
+    /// Not a setting (sc-12351): a project is public exactly when its linked repository is. Left out of the schema;
+    /// a value other than the project's own is refused, so a client that still sends one learns why.
+    #[schemars(skip)]
     pub public: Option<bool>,
     /// `true` dismisses the project's notice.
     pub dismiss_notice: Option<bool>,
@@ -336,10 +340,9 @@ pub async fn change_settings(
             return Ok(Err(format!("the organization already has a project called {slug}")));
         }
     }
-    // A private repository's screenshots stay private: only a project whose repository the forge says is public can
-    // be made public.
-    if p.public == Some(true) && !project.public && !project.repository_public {
-        return Ok(Err("only a project linked to a public repository can be public".into()));
+    // Public follows the repository (`forge::visibility::follow_repository`): nobody chooses it.
+    if p.public.is_some_and(|public| public != project.public) {
+        return Ok(Err(PUBLIC_FOLLOWS_REPOSITORY.into()));
     }
     if let Some(m) = &p.ci_mode
         && !["review", "strict", "wait"].contains(&m.as_str())
@@ -423,8 +426,6 @@ pub async fn change_settings(
     let comment_when_unchanged = p.comment_when_unchanged.unwrap_or(project.comment_when_unchanged);
     let receive_timeout_minutes = p.receive_timeout_minutes.unwrap_or(project.receive_timeout_minutes);
     let gallery_enabled = p.gallery_enabled.unwrap_or(project.gallery_enabled);
-    let public = p.public.unwrap_or(project.public);
-    let visibility_changed = public != project.public;
     let notice = if p.dismiss_notice == Some(true) { None } else { project.notice.clone() };
     let default_branch = p.default_branch.unwrap_or_else(|| project.default_branch.clone());
     let ci_mode = p.ci_mode.unwrap_or_else(|| project.ci_mode.clone());
@@ -446,7 +447,6 @@ pub async fn change_settings(
         comment_when_unchanged,
         receive_timeout_minutes,
         gallery_enabled,
-        public,
         notice,
         default_branch,
         ci_mode,
@@ -458,10 +458,6 @@ pub async fn change_settings(
         ignore_rules,
     })
     .await?;
-    // Its gallery manifest links to its builds only while they're public (sc-10006).
-    if visibility_changed {
-        super::gallery::purge_manifest(project.id).await?;
-    }
     // Its gallery's URLs under the old slug, which Cloudflare would serve for a day: a manifest cached there before the
     // rename could still link to builds made private since.
     if let Some(old) = &renamed_from {

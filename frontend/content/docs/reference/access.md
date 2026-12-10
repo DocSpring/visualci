@@ -86,6 +86,10 @@ Over MCP, an agent with an admin's token does the same:
 
 To hold back just two people instead, keep **Everyone with Write** and put those two on **Can't approve**.
 
+## Public projects
+
+A project is public exactly when its linked repository is public, on GitHub or GitLab; there's no setting. Anyone, signed in or not, can then see its builds, diffs and pull requests, while settings, tokens and reviewing stay with its organization. When the repository goes private, or the project is unlinked, the project is private too, and its admins get an email. GitHub tells VisualCI at once; GitLab's visibility is read every hour. A GitLab project that's internal counts as private.
+
 ## Project tokens
 
 A project token (`vci_...`, for CI) belongs to one project. It sends builds, comments and rejects changes, but by

@@ -11,6 +11,8 @@ use laravel::testing::prelude::*;
 const BASE: &str = "https://gitlab.com";
 const MEMBERS: &str = "gitlab.com/api/v4/projects/9/members/all*";
 const MERGED: &str = "gitlab.com/api/v4/projects/9/merge_requests*";
+/// The project itself: its visibility, which the VisualCI project follows (sc-12351).
+const PROJECT: &str = "gitlab.com/api/v4/projects/9";
 
 /// acme/web linked through the bot by Ada (GitLab user 2002). Bob (2003) has a role through GitLab, Carol (2004) has
 /// signed in with GitLab but has none. Returns the project's ID.
@@ -79,11 +81,34 @@ fn gitlab(members: serde_json::Value) -> client::HttpFake {
         .with("gitlab.com/api/v4/user", json!({ "id": 1001, "username": "visualci" }))
         .with(MEMBERS, members)
         .with(MERGED, json!([]))
+        .with(PROJECT, json!({ "id": 9, "visibility": "private" }))
         .prevent_stray_requests()
 }
 
 fn member(id: i64, level: i64) -> serde_json::Value {
     json!({ "id": id, "access_level": level })
+}
+
+/// A project is public exactly when GitLab says its project is (sc-12351): the hourly run makes it follow, both ways.
+/// An internal project, visible only to the instance's users, counts as private.
+#[laravel::test]
+async fn the_project_follows_gitlabs_visibility(_app: Application) -> laravel::Result<()> {
+    let project = acme().await?;
+    let public = || async { db::query!("SELECT public FROM projects WHERE id = {project}").scalar::<bool>().await };
+    for (visibility, expected) in [("public", true), ("internal", false), ("public", true), ("private", false)] {
+        let _gitlab = client::fake()
+            .with("gitlab.com/api/v4/user", json!({ "id": 1001, "username": "visualci" }))
+            .with(MEMBERS, json!([member(1001, 30), member(2002, 50)]))
+            .with(MERGED, json!([]))
+            .with(PROJECT, json!({ "id": 9, "visibility": visibility }))
+            .prevent_stray_requests();
+        sync(BASE, "bot-token").await?;
+        assert_eq!(public().await?, Some(expected), "{visibility}");
+    }
+    let emails: Option<i64> = db::query!("SELECT count(*) FROM emails WHERE kind = 'made_private'").scalar().await?;
+    // One email per project a second (its key): both changes here came within one
+    assert_eq!(emails, Some(1), "its admins hear when it goes private");
+    Ok(())
 }
 
 #[laravel::test]
@@ -152,6 +177,7 @@ async fn a_missed_merge_is_dispatched(_app: Application) -> laravel::Result<()> 
         .with("gitlab.com/api/v4/user", json!({ "id": 1001 }))
         .with(MEMBERS, json!([member(1001, 30), member(2002, 40)]))
         .with(MERGED, json!([mr(9, "feature"), mr(12, "from-a-fork")]))
+        .with(PROJECT, json!({ "id": 9, "visibility": "private" }))
         .prevent_stray_requests();
     assert_eq!(sync(BASE, "bot-token").await?.merged, 1);
     events.assert_dispatched_where::<PullRequestMerged>(|e| {
@@ -197,6 +223,7 @@ async fn a_deleted_branchs_waiting_builds_are_closed(_app: Application) -> larav
         .with(MERGED, json!([]))
         .with("gitlab.com/api/v4/projects/9/repository/branches/still-here", json!({ "name": "still-here" }))
         .with("gitlab.com/api/v4/projects/9/repository/branches/*", client::response().status(404).json(json!({})))
+        .with(PROJECT, json!({ "id": 9, "visibility": "private" }))
         .prevent_stray_requests();
     assert_eq!(sync(BASE, "bot-token").await?.branches_closed, 1);
     events.assert_dispatched_where::<BranchClosed>(|e| e.project_id == project && e.branch == "gone");

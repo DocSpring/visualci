@@ -203,15 +203,23 @@ pub async fn permission(base: &str, token: &str, path: &str, user_id: &str) -> l
     Ok(member.and_then(|m| m["access_level"].as_i64()).and_then(permission_from_level))
 }
 
-/// A project's permanent ID (`None` when the token can't see it).
+/// What VisualCI keeps of a GitLab project: its permanent ID, and whether it's public (`visibility` "public"; an
+/// "internal" project is visible only to the instance's users, so it counts as private).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectFacts {
+    pub id: String,
+    pub public: bool,
+}
+
+/// A project's ID and visibility (`None` when the token can't see it).
 ///
 /// # Errors
 /// When GitLab can't be reached or refuses the token.
-pub async fn repository_id(base: &str, token: &str, path: &str) -> laravel::Result<Option<String>> {
-    Ok(get(base, token, &format!("/projects/{}", project_id(path)))
-        .await?
-        .and_then(|p| p["id"].as_i64())
-        .map(|i| i.to_string()))
+pub async fn project_facts(base: &str, token: &str, path: &str) -> laravel::Result<Option<ProjectFacts>> {
+    Ok(get(base, token, &format!("/projects/{}", project_id(path))).await?.and_then(|p| {
+        let id = p["id"].as_i64()?.to_string();
+        Some(ProjectFacts { id, public: p["visibility"] == "public" })
+    }))
 }
 
 /// How a project gives VisualCI access: invite the bot as a Developer.

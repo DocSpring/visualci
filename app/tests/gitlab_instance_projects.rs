@@ -56,7 +56,7 @@ fn instance(scopes: serde_json::Value) -> client::HttpFake {
         .with("gitlab.example.com/api/v4/projects/acme%2Fweb/members/all/77", json!({ "access_level": 40 }))
         .with(
             "gitlab.example.com/api/v4/projects/acme%2Fweb",
-            json!({ "id": 5, "permissions": { "project_access": { "access_level": 40 } } }),
+            json!({ "id": 5, "visibility": "internal", "permissions": { "project_access": { "access_level": 40 } } }),
         )
 }
 
@@ -68,6 +68,7 @@ async fn a_project_on_the_organizations_gitlab_links_with_its_token(app: Applica
     assert_eq!(linked.forge.as_deref(), Some("gitlab"));
     assert_eq!(linked.forge_installation.as_deref(), Some("token"));
     assert_eq!(linked.repository_id.as_deref(), Some("5"));
+    assert!(!linked.public, "an internal GitLab project's project is private (sc-12351)");
     let sealed = linked.forge_token_enc.clone().expect("the token, sealed");
     assert!(!sealed.contains(TOKEN));
     assert_eq!(laravel::crypt::decrypt_string(&sealed).ok().as_deref(), Some(TOKEN));

@@ -30,6 +30,8 @@ struct Reached {
     installation: String,
     permission: Option<Permission>,
     repository_id: Option<String>,
+    /// Whether GitLab says the project is public. GitHub's visibility is checked after linking (`open_source::refresh`).
+    public: Option<bool>,
 }
 
 /// Link `project` to the repository at `url` for `by`, or unlink it when `url` is empty. Returns the project as it is
@@ -105,7 +107,7 @@ pub async fn link_repository(
                 tracing::warn!(repo = repository.path, error = %e, "reading the repository's ID");
                 None
             });
-            Reached { installation, permission, repository_id }
+            Reached { installation, permission, repository_id, public: None }
         }
         ForgeKind::Gitlab if let Some(instance) = &instance => {
             let (reached, token) = by_token(instance, &repository, token, by.id).await?;
@@ -131,11 +133,13 @@ pub async fn link_repository(
             };
             let forge_user = identity(&gitlab::site_of(base)).await?.ok_or_else(|| signed_out(label, &repository))?;
             let permission = gitlab::permission(base, token, &repository.path, &forge_user).await?;
-            let repository_id = gitlab::repository_id(base, token, &repository.path).await.unwrap_or_else(|e| {
-                tracing::warn!(repo = repository.path, error = %e, "reading the repository's ID");
-                None
-            });
-            Reached { installation, permission, repository_id }
+            let facts = facts(base, token, &repository).await;
+            Reached {
+                installation,
+                permission,
+                repository_id: facts.clone().map(|f| f.id),
+                public: facts.map(|f| f.public),
+            }
         }
     };
     if !reached.permission.is_some_and(|p| p >= Permission::Maintain) {
@@ -160,6 +164,7 @@ pub async fn link_repository(
     if let Some(other) = linked_to(&repository, id, None).await? {
         return Err(already_linked(&other));
     }
+    let public = reached.public;
     let (forge, repo_url, repo_id, installation, user_id) =
         (repository.forge.as_str(), repository.url.clone(), reached.repository_id, reached.installation, by.id);
     let (token_enc, expires_on) = sealed.map_or((None, None), |(t, e)| (Some(t), e));
@@ -181,9 +186,22 @@ pub async fn link_repository(
         Err(e) => return Err(e),
     }
     tracing::info!(project_id = id, repo = repository.path, by = by.id, "repository linked");
-    // Linking checks the repository at once: public or not, and whether it's open source
+    // Linking checks the repository at once: public or not, and whether it's open source. The project follows its
+    // visibility (a GitLab project's, from what GitLab said above).
     super::open_source::refresh(&github, id).await?;
+    if let Some(public) = public {
+        super::visibility::follow_repository(id, public).await?;
+    }
     reload(id).await
+}
+
+/// A GitLab project's ID and visibility, or nothing when GitLab didn't answer (logged: the link goes ahead, and the
+/// hourly sync reads them again).
+async fn facts(base: &str, token: &str, repository: &Repository) -> Option<gitlab::ProjectFacts> {
+    gitlab::project_facts(base, token, &repository.path).await.unwrap_or_else(|e| {
+        tracing::warn!(repo = repository.path, error = %e, "reading the repository's ID and visibility");
+        None
+    })
 }
 
 async fn reload(id: i64) -> laravel::Result<Project> {
@@ -223,12 +241,10 @@ async fn by_token(
         .await?
         .ok_or_else(|| bad(format!("sign in with {base} first, to show you can manage {}", repository.path)))?;
     let permission = gitlab::permission(base, token, &repository.path, &forge_user).await?;
-    let repository_id = gitlab::repository_id(base, token, &repository.path).await.unwrap_or_else(|e| {
-        tracing::warn!(repo = repository.path, error = %e, "reading the repository's ID");
-        None
-    });
+    let facts = facts(base, token, repository).await;
     let sealed = laravel::crypt::encrypt_string(token).map_err(|e| laravel::Error::msg(e.to_string()))?;
-    let reached = Reached { installation: super::gitlab_access::TOKEN.to_string(), permission, repository_id };
+    let (repository_id, public) = (facts.clone().map(|f| f.id), facts.map(|f| f.public));
+    let reached = Reached { installation: super::gitlab_access::TOKEN.to_string(), permission, repository_id, public };
     Ok((reached, (sealed, checked.expires_on)))
 }
 

@@ -124,26 +124,31 @@ async fn makes_public(app: Application) -> laravel::Result<()> {
     let base = format!("/api/ui/orgs/{}/projects/default", org.slug);
     app.get(&base).await.assert_status(404);
 
-    // Only an admin can make it public, and an outsider can't.
+    // Nobody makes it public (sc-12351): not an outsider, and not its owner.
     let outsider = person("Outsider").await?;
     let public = json!({ "public": true });
     let refused =
         app.patch(&base).acting_as(&outsider).header("sec-fetch-site", "same-origin").json(public.clone()).await;
     assert!(refused.status().is_client_error(), "{}", refused.status());
-    // Nor a project without a public repository (sc-8619).
-    let unlinked =
-        app.patch(&base).acting_as(&owner).header("sec-fetch-site", "same-origin").json(public.clone()).await;
-    unlinked.assert_status(400);
-    assert_eq!(unlinked.json()["error"], "Bad Request");
+    let owners = app.patch(&base).acting_as(&owner).header("sec-fetch-site", "same-origin").json(public.clone()).await;
+    owners.assert_status(400);
+    // It's public because its repository is: linked, and GitHub says so.
     let pid = project.id;
-    db::query!(
-        "UPDATE projects SET repository_url = 'https://github.com/acme/default', repository_public = true WHERE id = {pid}"
-    )
-    .update()
-    .await?;
-    let made = app.patch(&base).acting_as(&owner).header("sec-fetch-site", "same-origin").json(public).await;
-    made.assert_ok();
-    assert_eq!(made.json()["public"], true);
+    db::query!("UPDATE projects SET repository_url = 'https://github.com/acme/default' WHERE id = {pid}")
+        .update()
+        .await?;
+    assert!(app::forge::visibility::follow_repository(pid, true).await?);
+    assert_eq!(app.get(&base).acting_as(&owner).await.json()["public"], true);
+    // And it can't be made private while its repository is public.
+    let private = app
+        .patch(&base)
+        .acting_as(&owner)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "public": false }))
+        .await;
+    private.assert_status(400);
+    // Naming the state it's in already changes nothing.
+    app.patch(&base).acting_as(&owner).header("sec-fetch-site", "same-origin").json(public).await.assert_ok();
 
     // Signed out: builds and the pull request page, but no tokens and no laptop details.
     let seen = app.get(&base).await.json().clone();

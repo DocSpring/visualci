@@ -62,13 +62,15 @@ A project is open source when:
   repository and says nothing that narrows it. An OSI licence with a licence exception above or below it that only
   grants more counts too (the GNU GPL with SPDX's CGAL, Classpath or GCC runtime exception, the Apache License with
   the LLVM exception). It checks when you link the repository (link it again to check now), when GitHub says it changed,
-  and once a day;
-- it's public on VisualCI (Public project, in its settings): anyone can see its builds.
+  and once a day.
+
+A project is public exactly when its linked repository is: there's no setting. Link a public repository and the
+project is public, so anyone can see its builds and an open source one uses the open source credits at once. If the
+repository goes private, the project does too.
 
 Nobody applies. The billing page shows the open source credits used this month, and the Usage tab shows each
 project's credits. If a repository's licence changes, the project uses the plan's credits from then on, and the
-billing page says so. Only a project linked to a public repository can be public, so if its repository goes private,
-the project is made private too.
+billing page says so.
 
 A public project shows its builds to everyone, but only its organization's members review them. On GitHub, Maintain
 makes a VisualCI admin, so every maintainer can approve by default; to have only some of them approve (or to keep new

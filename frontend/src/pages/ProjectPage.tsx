@@ -292,6 +292,7 @@ type Draft = Omit<
   | 'ignore_rules'
   | 'webhook'
   | 'repository_public'
+  | 'public'
   | 'open_source'
   | 'open_source_note'
   | 'open_source_pool'
@@ -325,7 +326,6 @@ const toDraft = (s: ProjectSettings): Draft => ({
   approvers_text: s.approvers.join('\n'),
   comment_when_unchanged: s.comment_when_unchanged,
   receive_timeout_minutes: s.receive_timeout_minutes,
-  public: s.public,
   rules: toRuleDrafts(s.ignore_rules),
 })
 
@@ -418,10 +418,11 @@ function ProjectNotice({ org, project, notice, canDismiss }: { org: string; proj
   )
 }
 
-/** What the open source credits mean for this project, when it's open source: nothing otherwise. */
-function openSourceLine(s: ProjectSettings, isPublic: boolean) {
-  if (!s.open_source || s.open_source_withdrawn) return null
-  return isPublic ? 'Free open source credits' : 'Make it public to use the free open source credits'
+/** What the open source credits mean for this project, when it's open source: nothing otherwise. A project is public
+ * exactly when its repository is (sc-12351), so an open source one is always public. */
+function openSourceLine(s: ProjectSettings) {
+  if (!s.open_source || !s.public || s.open_source_withdrawn) return null
+  return 'Free open source credits'
 }
 
 function Settings({
@@ -710,28 +711,22 @@ function Settings({
         </Field>
       </fieldset>
 
-      {settings.repository_public && (
-        <fieldset className="settings-group" disabled={!canEdit}>
+      {settings.repository_url && (
+        <fieldset className="settings-group">
           <legend>
             Visibility{' '}
             <Help label="About public projects">
-              Anyone, signed in or not, can see a public project’s builds, diffs and {changeRequestWords(settings.forge).many}. Settings, tokens and
-              reviewing stay with your organization, and local builds don’t show who ran them or where. Only a project
-              whose repository is public can be public; if the repository goes private, the project does too.
+              A project is public exactly when its repository is: anyone can see its builds, diffs and{' '}
+              {changeRequestWords(settings.forge).many}. Settings, tokens and reviewing stay with your organization.
             </Help>
           </legend>
-          <label className="check">
-            <input type="checkbox" checked={draft.public} onChange={(e) => set('public', e.target.checked)} />
-            <span>
-              <strong>Public project</strong>
-            </span>
-          </label>
-          {openSourceLine(settings, draft.public) && (
+          <p>{settings.public ? 'Public, like its repository' : 'Private, like its repository'}</p>
+          {openSourceLine(settings) && (
             <p className="hint">
-              {openSourceLine(settings, draft.public)}{' '}
+              {openSourceLine(settings)}{' '}
               <Help label="About open source credits">
-                Public with an OSI-approved licence ({settings.open_source_note?.replace(/^Public, |\.$/g, '')}). While
-                it’s public here too, builds use 1,000,000 free open source credits a month first.
+                Public with an OSI-approved licence ({settings.open_source_note?.replace(/^Public, |\.$/g, '')}), so
+                builds use 1,000,000 free open source credits a month first.
               </Help>
             </p>
           )}

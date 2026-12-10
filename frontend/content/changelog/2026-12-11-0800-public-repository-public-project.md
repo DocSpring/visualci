@@ -1,0 +1,1 @@
+A project linked to a public repository is public now, always: there's no setting to change. An open source project uses the free open source credits as soon as it's linked, and a project whose repository goes private (or is unlinked) is private too. GitLab projects follow their visibility the same way, read every hour. [Public projects](/docs/reference/access/#public-projects)
