@@ -277,16 +277,9 @@ pub async fn register_all(
     renderer_version: &str,
     params: &[SnapshotParams],
 ) -> laravel::Result<Result<Vec<Registered>, String>> {
-    // A fork pull request's build takes a capped number (sc-12111): each request reserves its whole batch at once, in
-    // the cache store every web process shares, before anything is written. Resends count again.
-    if build.from_fork {
-        use laravel::time::ToSpan;
-        let cap = i64::from(laravel::config().section::<crate::forge::fork_uploads::Limits>().snapshots_per_build);
-        let batch = i64::try_from(params.len()).unwrap_or(i64::MAX);
-        let key = format!("fork-snapshots:{}", build.id);
-        if laravel::cache::increment_or_add(&key, batch, 7.hours()).await? > cap {
-            return Ok(Err(format!("a fork pull request's build takes at most {cap} snapshots")));
-        }
+    // A fork pull request's build takes a capped number (sc-12111), reserved before anything is written
+    if let Err(refused) = crate::forge::fork_uploads::reserve_snapshots(build, params).await? {
+        return Ok(Err(refused));
     }
     // A name sent twice in one request: once with the same file is a retry (the last one is written), with another
     // file a conflict.

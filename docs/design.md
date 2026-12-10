@@ -512,9 +512,10 @@ the claim is its own by uploading an artifact named by the challenge's hash (onl
 listing it needs the App's `actions: read`); the same request with the challenge then gets the build and a `vcf_`
 token for that build alone, six hours long (sc-12111). The first proven claim of a run attempt and suite wins (an
 atomic cache add); others are refused, the build untouched. The base branch's latest visualci.yml applies, never the
-fork's, and a fork's build is never approved by itself, even unchanged. Its snapshots are capped in
-`snapshots::register_all`, and it spends only the forks' quarter of the open source pool, never the organization's
-credits.
+fork's, and a fork's build is never approved by itself, even unchanged. Its snapshots are capped where they're
+registered (`fork_uploads::reserve_snapshots`), and it spends only the forks' quarter of the open source pool, one
+fork at most a fifth of that, never the organization's credits. First claims are counted per repository and per App
+installation before GitHub is asked, so strangers can't spend an installation's API calls.
 
 ## Access and forges
 

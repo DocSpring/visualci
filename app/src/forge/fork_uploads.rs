@@ -32,36 +32,44 @@ pub struct Limits {
     /// Fork pull request builds asked for from one address in an hour, before GitHub is asked about them.
     #[env("VISUALCI_FORK_BUILDS_PER_ADDRESS", default = 60)]
     pub per_address: u32,
-    /// Fork pull request builds checked with GitHub for one repository in an hour: each check costs its installation
-    /// three API calls, so this caps them well under its 5,000 an hour.
+    /// First claims (before any proof) checked with GitHub for one repository in an hour, counted before GitHub is
+    /// asked: each check costs the repository's installation three API calls.
     #[env("VISUALCI_FORK_BUILD_CHECKS_PER_REPOSITORY", default = 200)]
     pub checks_per_repository: u32,
+    /// First claims checked with GitHub for one installation of the App in an hour, all its repositories together:
+    /// this caps them well under the installation's 5,000 API calls an hour, which its checks and comments share.
+    #[env("VISUALCI_FORK_BUILD_CHECKS_PER_INSTALLATION", default = 1000)]
+    pub checks_per_installation: u32,
     /// Fork pull request builds made for one pull request in an hour (every shard's request counts).
     #[env("VISUALCI_FORK_BUILDS_PER_PULL_REQUEST", default = 60)]
     pub per_pull_request: u32,
     /// Fork pull request builds made for one pull request in 30 days.
     #[env("VISUALCI_FORK_BUILDS_PER_PULL_REQUEST_MONTH", default = 300)]
     pub per_pull_request_month: u32,
-    /// Claims GitHub refused from one address (an IPv6 address's /64) in an hour, before its claims stop being checked.
+    /// Claims GitHub refused from one address (an IPv6 address's /48) in an hour, before its claims stop being checked.
     #[env("VISUALCI_FORK_BUILD_REFUSALS_PER_ADDRESS", default = 20)]
     pub refusals_per_address: u32,
-    /// Fork pull request builds one organization's projects make in 30 days.
+    /// Fork pull request builds one organization's projects make in 30 days. One fork (a head repository) makes at
+    /// most a fifth of them.
     #[env("VISUALCI_FORK_BUILDS_PER_ORGANIZATION_MONTH", default = 1000)]
     pub per_organization_month: u32,
+    /// Fork pull request builds one pull request author's pull requests make in an organization's projects in 30 days.
+    #[env("VISUALCI_FORK_BUILDS_PER_AUTHOR_MONTH", default = 100)]
+    pub per_author_month: u32,
     /// The most snapshots one fork pull request build takes.
     #[env("VISUALCI_FORK_BUILD_SNAPSHOTS", default = 2000)]
     pub snapshots_per_build: u32,
 }
 
-/// Where a request comes from, as the limits count it: an IPv4 address, or an IPv6 address's /64 (one host's usual
-/// share).
+/// Where a request comes from, as the limits count it: an IPv4 address, or an IPv6 address's /48 (a site's usual
+/// share, so one network can't spread its requests over the /64s it holds).
 #[must_use]
 pub fn address_key(ip: std::net::IpAddr) -> String {
     match ip {
         std::net::IpAddr::V4(v4) => v4.to_string(),
         std::net::IpAddr::V6(v6) => {
             let s = v6.segments();
-            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+            format!("{:x}:{:x}:{:x}::/48", s[0], s[1], s[2])
         }
     }
 }
@@ -102,6 +110,9 @@ pub struct Verified {
     pub run_url: String,
     /// Which attempt of the run it is (a re-run keeps the run's id).
     pub run_attempt: u64,
+    /// The pull request's head repository (the fork), lowercased, and its author's login.
+    pub head_repository: String,
+    pub author: String,
     /// The run uploaded the artifact the claim's `proof` names: proof the request comes from the run itself.
     pub proven: bool,
 }
@@ -126,7 +137,7 @@ pub fn proof_artifact(challenge: &str) -> String {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refused(pub String);
 
-fn refused(message: impl Into<String>) -> Result<Verified, Refused> {
+fn refused<T>(message: impl Into<String>) -> Result<T, Refused> {
     Err(Refused(message.into()))
 }
 
@@ -138,11 +149,12 @@ fn valid_repository(repo: &str) -> bool {
     repo.split_once('/').is_some_and(|(owner, name)| valid(owner) && valid(name))
 }
 
-/// Check a claim with GitHub.
+/// What a claim can be checked for without asking GitHub: its form, the project linked to the repository, and the
+/// installation GitHub would be asked through ([`confirm`] asks it).
 ///
 /// # Errors
-/// On a database error, or when GitHub can't be reached (a refusal is `Ok(Err(..))`).
-pub async fn verify(app: &GithubApp, claim: &Claim) -> laravel::Result<Result<Verified, Refused>> {
+/// On a database error (a refusal is `Ok(Err(..))`).
+pub async fn prepare(claim: &Claim) -> laravel::Result<Result<Prepared, Refused>> {
     if !valid_repository(&claim.repository) || claim.pr_number < 1 {
         return Ok(refused("repository must be owner/name, and pr_number a pull request's number"));
     }
@@ -159,20 +171,53 @@ pub async fn verify(app: &GithubApp, claim: &Claim) -> laravel::Result<Result<Ve
              doesn't give a fork's pull_request run (see the GitHub Actions docs, \"Pull requests from forks\")",
         ));
     }
-    let Some(installation) = project.forge_installation.as_deref().filter(|i| i.bytes().all(|b| b.is_ascii_digit()))
+    let Some(installation) =
+        project.forge_installation.clone().filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))
     else {
         return Ok(refused("VisualCI's GitHub App isn't installed on the repository"));
     };
-    let token = github_app::installation_token(app, installation).await?;
     let Some(repo_api) =
         github_app::linked_repo_api(project.repository_id.as_deref(), project.repository_url.as_deref())
     else {
         return Ok(refused("the project isn't linked to a GitHub repository"));
     };
-    let Some(repo) = github_app::repository(&token, &repo_api).await? else {
+    Ok(Ok(Prepared { project, installation, repo_api }))
+}
+
+/// What VisualCI knows about a claim before asking GitHub: the project, and the App installation GitHub is asked
+/// through, which the handler's limits count first.
+#[derive(Debug)]
+pub struct Prepared {
+    pub project: Project,
+    pub installation: String,
+    repo_api: String,
+}
+
+/// A GitHub answer about a claim's repository or pull request, remembered for 30 seconds: a run's retries and its
+/// other suites ask the same questions, and each costs the installation an API call.
+async fn remembered(token: &str, path: &str) -> laravel::Result<Option<Value>> {
+    use laravel::time::ToSpan;
+    let key = format!("fork-github:{path}");
+    if let Some(text) = laravel::cache::get::<String>(&key).await? {
+        return Ok(serde_json::from_str(&text).unwrap_or(None));
+    }
+    let answer = github_app::get(token, path).await?;
+    laravel::cache::put(&key, serde_json::to_string(&answer).unwrap_or_default(), 30.seconds()).await?;
+    Ok(answer)
+}
+
+/// Check a claim with GitHub, once [`prepare`] found its project: GitHub's word on the claim, and the run's proof.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn confirm(app: &GithubApp, claim: &Claim, prepared: Prepared) -> laravel::Result<Result<Verified, Refused>> {
+    let Prepared { project, installation, repo_api } = prepared;
+    let token = github_app::installation_token(app, &installation).await?;
+    let Some(repo) = remembered(&token, &repo_api).await? else {
         return Ok(refused("GitHub doesn't show the repository to VisualCI's App"));
     };
-    let pr = github_app::get(&token, &format!("{repo_api}/pulls/{}", claim.pr_number)).await?.unwrap_or(Value::Null);
+    let pr = remembered(&token, &format!("{repo_api}/pulls/{}", claim.pr_number)).await?.unwrap_or(Value::Null);
+    // The run, fresh: a re-run keeps its id, and only GitHub's answer now names its attempt
     let run =
         github_app::get(&token, &format!("{repo_api}/actions/runs/{}", claim.run_id)).await?.unwrap_or(Value::Null);
     let run_url =
@@ -194,7 +239,9 @@ pub async fn verify(app: &GithubApp, claim: &Claim) -> laravel::Result<Result<Ve
         }
         None => false,
     };
-    Ok(Ok(Verified { project, branch, base_branch, run_url, run_attempt, proven }))
+    let head_repository = pr["head"]["repo"]["full_name"].as_str().unwrap_or_default().to_lowercase();
+    let author = pr["user"]["login"].as_str().unwrap_or_default().to_lowercase();
+    Ok(Ok(Verified { project, branch, base_branch, run_url, run_attempt, head_repository, author, proven }))
 }
 
 /// The claim against GitHub's answers: the pull request's `owner:branch` and base branch, or why it's refused.
@@ -286,6 +333,39 @@ pub fn may_use(build: &crate::models::Build, method: &axum::http::Method) -> Res
         return Ok(());
     }
     Err(format!("build #{} is {}: its upload token only reads it now", build.number, build.state))
+}
+
+/// Reserve a place for each snapshot of a fork pull request build's batch, before any is written: in the cache store
+/// every web process shares, all at once, so batches sent together can't pass the cap between them. The same batch
+/// sent again (a retry) is counted once, and a batch refused gives its places back. Other builds take any number.
+///
+/// # Errors
+/// When the cache store can't be reached.
+pub async fn reserve_snapshots(
+    build: &crate::models::Build,
+    params: &[crate::domain::snapshots::SnapshotParams],
+) -> laravel::Result<Result<(), String>> {
+    use laravel::time::ToSpan;
+    use sha2::Digest;
+    if !build.from_fork {
+        return Ok(Ok(()));
+    }
+    let cap = i64::from(laravel::config().section::<Limits>().snapshots_per_build);
+    let batch = i64::try_from(params.len()).unwrap_or(i64::MAX);
+    let mut hash = sha2::Sha256::new();
+    for p in params {
+        hash.update(format!("{}\0{}\0{:?}\n", p.name, p.platform, p.sha256).as_bytes());
+    }
+    let hex: String = hash.finalize().iter().take(16).map(|b| format!("{b:02x}")).collect();
+    let (key, sent) = (format!("fork-snapshots:{}", build.id), format!("fork-batch:{}:{hex}", build.id));
+    if laravel::cache::add(&sent, 1, 7.hours()).await?
+        && laravel::cache::increment_or_add(&key, batch, 7.hours()).await? > cap
+    {
+        laravel::cache::increment_or_add(&key, -batch, 7.hours()).await?;
+        laravel::cache::forget(&sent).await?;
+        return Ok(Err(format!("a fork pull request's build takes at most {cap} snapshots")));
+    }
+    Ok(Ok(()))
 }
 
 /// The key fork upload tokens are signed with: derived from the app key, never the app key itself.

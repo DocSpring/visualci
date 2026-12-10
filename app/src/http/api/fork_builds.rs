@@ -113,15 +113,36 @@ async fn builds_this_month(project_id: i64, pr: i32) -> laravel::Result<i64> {
     .unwrap_or(0))
 }
 
-/// Fork builds one organization's projects made in the last 30 days.
-async fn org_builds_this_month(organization_id: i64) -> laravel::Result<i64> {
-    Ok(db::query!(
-        "SELECT COUNT(*)::BIGINT FROM builds b JOIN projects p ON p.id = b.project_id \
+/// How often a proof may be tried with one challenge: the CLI tries 12 times while GitHub lists the artifact.
+const PROOF_TRIES: i64 = 20;
+
+/// Fork builds one organization's projects made in the last 30 days: all of them, one fork's and one author's.
+struct Made {
+    all: i64,
+    this_fork: i64,
+    this_author: i64,
+}
+
+async fn org_builds_this_month(organization_id: i64, head: &str, author: &str) -> laravel::Result<Made> {
+    let row = db::query!(
+        "SELECT COUNT(*)::BIGINT AS all_builds, \
+           (COUNT(*) FILTER (WHERE b.environment_info->>'head_repository' = {head}))::BIGINT AS this_fork, \
+           (COUNT(*) FILTER (WHERE b.environment_info->>'pull_request_author' = {author}))::BIGINT AS this_author \
+         FROM builds b JOIN projects p ON p.id = b.project_id \
          WHERE p.organization_id = {organization_id} AND b.from_fork AND b.created_at > now() - interval '30 days'"
     )
-    .scalar()
+    .select()
     .await?
-    .unwrap_or(0))
+    .into_iter()
+    .next();
+    Ok(match row {
+        Some(r) => Made {
+            all: r.try_get("all_builds")?,
+            this_fork: r.try_get("this_fork")?,
+            this_author: r.try_get("this_author")?,
+        },
+        None => Made { all: 0, this_fork: 0, this_author: 0 },
+    })
 }
 
 /// `POST /api/v1/builds/fork`.
@@ -142,20 +163,63 @@ pub async fn create(
                 .map_err(|_| ApiError::bad_request("the request body is at most 1 MB"))?;
             let ForkCreate { fork: claim, build: sent } =
                 serde_json::from_slice(&bytes).map_err(|e| ApiError::unreadable(&e))?;
-            // Before GitHub is asked (four calls on the project's installation): each address's requests, and the
-            // claims it refused from the address. A check reserves its place in the refusals first, so requests sent at
-            // once can't pass the gate together, and gives it back when GitHub confirms the claim.
+            // Before GitHub is asked (three calls on the project's installation, then the artifact list): each
+            // address's requests, and the claims it refused from the address. A check reserves its place in the
+            // refusals first, so requests sent at once can't pass the gate together, and gives it back unless GitHub
+            // refuses the claim.
             let repository = claim.repository.to_lowercase();
             if !within(&format!("address:{address}"), limits.per_address).await? {
                 return Err(too_many("from this address"));
             }
             let refusals = format!("refused:{address}");
             if add_n(&refusals, 1).await? > i64::from(limits.refusals_per_address) {
+                add_n(&refusals, -1).await?;
                 return Err(too_many("refused from this address"));
             }
-            let verified = match crate::domain::boxed(|| fork_uploads::verify(&app, &claim)).await? {
-                Ok(verified) => verified,
-                Err(refused) => return Err(ApiError::forbidden(refused.0)),
+            let prepared = match fork_uploads::prepare(&claim).await {
+                Ok(Ok(prepared)) => prepared,
+                Ok(Err(refused)) => return Err(ApiError::forbidden(refused.0)),
+                Err(e) => {
+                    add_n(&refusals, -1).await?;
+                    return Err(e.into());
+                }
+            };
+            let gate = match claim.proof.as_deref() {
+                // A first claim: GitHub is asked for each repository and installation only so often
+                None => {
+                    if !within(&format!("checks:{repository}"), limits.checks_per_repository).await? {
+                        Err(too_many("checked for this repository"))
+                    } else if !within(&format!("installation:{}", prepared.installation), limits.checks_per_installation)
+                        .await?
+                    {
+                        Err(too_many("checked for this repository's GitHub App installation"))
+                    } else {
+                        Ok(())
+                    }
+                }
+                // A proof: only for a challenge VisualCI gave, and only so many tries each
+                Some(challenge) => {
+                    let artifact = fork_uploads::proof_artifact(challenge);
+                    if laravel::cache::get::<String>(&format!("fork-challenge:{artifact}")).await?.is_none() {
+                        Err(ApiError::forbidden("that challenge wasn't given for this run's build, or it has expired"))
+                    } else if add(&format!("proof:{artifact}")).await? > PROOF_TRIES {
+                        Err(ApiError::too_many_requests("this challenge was tried too often: ask for a new one"))
+                    } else {
+                        Ok(())
+                    }
+                }
+            };
+            if let Err(e) = gate {
+                add_n(&refusals, -1).await?;
+                return Err(e);
+            }
+            let verified = match crate::domain::boxed(|| fork_uploads::confirm(&app, &claim, prepared)).await {
+                Ok(Ok(verified)) => verified,
+                Ok(Err(refused)) => return Err(ApiError::forbidden(refused.0)),
+                Err(e) => {
+                    add_n(&refusals, -1).await?;
+                    return Err(e.into());
+                }
             };
             add_n(&refusals, -1).await?;
             let project = verified.project;
@@ -209,9 +273,6 @@ pub async fn create(
                 )));
             }
             // Proven: the limits count builds about to be made, not challenges or refusals
-            if !within(&format!("checks:{repository}"), limits.checks_per_repository).await? {
-                return Err(too_many("for this repository"));
-            }
             if !within(&format!("pr:{pull_request}"), limits.per_pull_request).await? {
                 return Err(too_many("for this pull request"));
             }
@@ -220,11 +281,22 @@ pub async fn create(
                     "this pull request has had its fork builds for the month: send them from a workflow_run workflow",
                 ));
             }
-            if org_builds_this_month(project.organization_id).await? >= i64::from(limits.per_organization_month) {
-                return Err(ApiError::too_many_requests(
-                    "this organization's projects have had their fork builds for the month: send them from a \
-                     workflow_run workflow",
-                ));
+            // The organization's fork builds, and one fork's and one author's part of them, so a stranger's few pull
+            // requests can't use them up for everyone else's
+            let made = org_builds_this_month(project.organization_id, &verified.head_repository, &verified.author).await?;
+            let whose = if made.all >= i64::from(limits.per_organization_month) {
+                Some("this organization's projects have")
+            } else if made.this_fork >= i64::from(limits.per_organization_month / 5) {
+                Some("this fork has")
+            } else if made.this_author >= i64::from(limits.per_author_month) {
+                Some("this pull request's author has")
+            } else {
+                None
+            };
+            if let Some(whose) = whose {
+                return Err(ApiError::too_many_requests(format!(
+                    "{whose} had the fork builds it may have this month: send them from a workflow_run workflow"
+                )));
             }
             // The first proven claim wins, atomically across web processes; any other is refused, the build untouched
             if !laravel::cache::add(&format!("fork-made:{nonce}"), 1, laravel::time::ToSpan::days(1)).await? {
@@ -233,6 +305,7 @@ pub async fn create(
             laravel::cache::forget(&format!("fork-challenge:{artifact}")).await?;
             let environment_info = serde_json::json!({
                 "provider": "github", "repository_url": format!("https://github.com/{repository}"),
+                "head_repository": verified.head_repository, "pull_request_author": verified.author,
                 "job_url": verified.run_url,
             });
             let params = CreateParams {

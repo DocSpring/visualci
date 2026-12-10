@@ -84,18 +84,20 @@ pub struct Spender {
     /// A fork pull request's build (sc-12111): a stranger starts it, so it never spends the organization's own
     /// credits. It stops when the pool runs out.
     pub pool_only: bool,
+    /// That build's id: one fork takes at most [`FORK_SHARE_PER_FORK`] of the forks' share.
+    pub fork_build: Option<i64>,
 }
 
 impl Spender {
     #[must_use]
     pub fn of(project: &crate::models::Project) -> Self {
-        Self { project_id: project.id, open_source: counts_as_open_source(project), pool_only: false }
+        Self { project_id: project.id, open_source: counts_as_open_source(project), pool_only: false, fork_build: None }
     }
 
     /// For one of the project's builds: a fork pull request's draws only from the pool.
     #[must_use]
     pub fn for_build(project: &crate::models::Project, build: &crate::models::Build) -> Self {
-        Self { pool_only: build.from_fork, ..Self::of(project) }
+        Self { pool_only: build.from_fork, fork_build: build.from_fork.then_some(build.id), ..Self::of(project) }
     }
 }
 
@@ -268,7 +270,7 @@ pub async fn out_of_credits(org: &crate::models::Organization) -> laravel::Resul
 /// On a database error.
 pub async fn out_of_credits_for(org: &crate::models::Organization, spender: Spender) -> laravel::Result<bool> {
     if spender.pool_only {
-        return Ok(!spender.open_source || pool_left_for_forks(org.id).await? <= 0);
+        return Ok(!spender.open_source || pool_left_for_forks(org.id, spender.fork_build).await? <= 0);
     }
     if spender.open_source && pool_used_this_month(org.id).await? < OPEN_SOURCE_POOL {
         return Ok(false);
@@ -280,19 +282,39 @@ pub async fn out_of_credits_for(org: &crate::models::Organization, spender: Spen
 /// strangers start them, so they can't use up the pool the project's own builds draw on.
 pub const FORK_POOL_SHARE: i64 = OPEN_SOURCE_POOL / 4;
 
-/// What a fork pull request's build may still take from the pool this month: the pool's rest, within the forks' share.
-async fn pool_left_for_forks(organization_id: i64) -> laravel::Result<i64> {
+/// One fork (a pull request's head repository) takes at most this much of the forks' share a month, so a stranger's
+/// few pull requests can't use it up for everyone else's.
+pub const FORK_SHARE_PER_FORK: i64 = FORK_POOL_SHARE / 5;
+
+/// What a fork pull request's build may still take from the pool this month: the pool's rest, within the forks' share
+/// and its own fork's part of it.
+async fn pool_left_for_forks(organization_id: i64, build_id: Option<i64>) -> laravel::Result<i64> {
     let since = period_at(crate::billing::FREE.id, None, now()).start;
-    let forks: i64 = db::query!(
-        "SELECT (COALESCE(SUM(t.open_source_credits), 0))::BIGINT FROM credit_transactions t \
-           JOIN builds b ON b.id = t.build_id \
+    // The build's fork, as GitHub named it when the build was made (`http::api::fork_builds`)
+    let head = match build_id {
+        Some(id) => db::query!("SELECT environment_info->>'head_repository' FROM builds WHERE id = {id}")
+            .scalar::<Option<String>>()
+            .await?
+            .flatten(),
+        None => None,
+    };
+    let row = db::query!(
+        "SELECT (COALESCE(SUM(t.open_source_credits), 0))::BIGINT AS forks, \
+           (COALESCE(SUM(t.open_source_credits) FILTER (WHERE b.environment_info->>'head_repository' = {head}), 0))::BIGINT \
+             AS this_fork \
+         FROM credit_transactions t JOIN builds b ON b.id = t.build_id \
          WHERE t.organization_id = {organization_id} AND t.created_at >= {since} AND b.from_fork"
     )
-    .scalar()
+    .select()
     .await?
-    .unwrap_or(0);
+    .into_iter()
+    .next();
+    let (forks, this_fork) = match row {
+        Some(r) => (r.try_get::<i64>("forks")?, r.try_get::<i64>("this_fork")?),
+        None => (0, 0),
+    };
     let pool = OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await?;
-    Ok(pool.min(FORK_POOL_SHARE - forks).max(0))
+    Ok(pool.min(FORK_POOL_SHARE - forks).min(FORK_SHARE_PER_FORK - this_fork).max(0))
 }
 
 /// Why an organization's builds can't be compared now, for an agent to act on: `None` while it has credits. `spender`
@@ -444,7 +466,7 @@ async fn take(organization_id: i64, credits: i64, spender: Option<Spender>) -> l
     let from_pool = match spender {
         // Under the organization's row lock, so fork builds charged at once never spill past their share
         Some(s) if s.pool_only && s.open_source && credits > 0 => {
-            pool_left_for_forks(organization_id).await?.min(credits)
+            pool_left_for_forks(organization_id, s.fork_build).await?.min(credits)
         }
         Some(s) if s.open_source && credits > 0 => {
             (OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await?).clamp(0, credits)

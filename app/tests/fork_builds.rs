@@ -7,6 +7,7 @@ use app::models::{Build, Project};
 use app::testing::fixtures;
 use laravel::db;
 use laravel::http::client::HttpFake;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -20,6 +21,10 @@ fn with_github() -> Application {
             ("VISUALCI_FORK_BUILDS_PER_PULL_REQUEST", "3"),
             ("VISUALCI_FORK_BUILD_REFUSALS_PER_ADDRESS", "2"),
             ("VISUALCI_FORK_BUILD_SNAPSHOTS", "2"),
+            ("VISUALCI_FORK_BUILD_CHECKS_PER_REPOSITORY", "6"),
+            ("VISUALCI_FORK_BUILD_CHECKS_PER_INSTALLATION", "8"),
+            ("VISUALCI_FORK_BUILDS_PER_ORGANIZATION_MONTH", "15"),
+            ("VISUALCI_FORK_BUILDS_PER_AUTHOR_MONTH", "4"),
         ])
         .create()
 }
@@ -44,6 +49,7 @@ fn github_with(artifacts: &[&str], run: impl FnOnce(&mut Value)) -> HttpFake {
             "api.github.com/repositories/42/pulls/7",
             json!({
                 "state": "open",
+                "user": { "login": "someone" },
                 "head": { "sha": SHA, "label": "someone:setup", "repo": { "full_name": "someone/L7" } },
                 "base": { "ref": "master" },
             }),
@@ -217,7 +223,7 @@ async fn a_fork_run_proves_its_claim_then_gets_a_build_and_a_token_for_it_alone(
 
     // Anyone else claiming the run (its claims are public) is refused, and the build is left as it is
     let again = app.post("/api/v1/builds/fork").json(request(Some(&challenge))).await;
-    again.assert_status(409);
+    again.assert_status(403);
     assert!(again.json().get("upload_token").is_none());
     app.post("/api/v1/builds/fork").json(request(None)).await.assert_status(409);
     assert_eq!(build(&pid).await?.state, "receiving");
@@ -270,6 +276,13 @@ async fn waits_for_review(app: Application) -> laravel::Result<()> {
     let (status, conclusion, title) = app::forge::checks::check_state(&made, &project, None);
     assert_eq!((status.as_str(), conclusion), ("in_progress", None), "{title}");
     assert!(title.starts_with("From a fork: waiting for review"), "{title}");
+    // A person approves it like any other build, though nothing changed, and its check passes
+    let via = app::domain::reviews::Via::default();
+    let approved = Box::pin(app::domain::reviews::review(made, None, &via, "approve", None, None)).await?;
+    let approved = approved.expect("approved");
+    assert_eq!(approved.review_state, "approved");
+    let (status, conclusion, title) = app::forge::checks::check_state(&approved, &project, None);
+    assert_eq!((status.as_str(), conclusion.as_deref()), ("completed", Some("success")), "{title}");
     Ok(())
 }
 
@@ -294,6 +307,11 @@ async fn a_fork_build_takes_a_capped_number_of_snapshots(app: Application) -> la
     let id = build(&pid).await?.id;
     let count: i64 = db::query!("SELECT count(*) FROM snapshots WHERE build_id = {id}").scalar().await?.unwrap();
     assert_eq!(count, 0);
+    // The refused batch gave its places back, and the same batch sent again (a retry) is counted once
+    app.post(&url).header("authorization", &auth).json(snapshots(&["a", "b"])).await.assert_ok();
+    app.post(&url).header("authorization", &auth).json(snapshots(&["a", "b"])).await.assert_ok();
+    let over = app.post(&url).header("authorization", &auth).json(snapshots(&["c"])).await;
+    assert!(over.text().contains("at most 2 snapshots"), "{}", over.text());
     Ok(())
 }
 
@@ -312,14 +330,16 @@ async fn a_fork_build_uses_only_the_base_branch_s_suites(app: Application) -> la
 #[laravel::test(app = with_github)]
 async fn fork_builds_spend_only_their_share_of_the_open_source_pool(app: Application) -> laravel::Result<()> {
     let project_id = project(true).await?;
-    // Forks have used their share of the pool this month (the pool itself has plenty left), and the organization has
-    // credits of its own
+    // This fork has used its part of the forks' share this month (the pool and the share have plenty left), and the
+    // organization has credits of its own
     let org: i64 = db::query!("SELECT organization_id FROM projects WHERE id = {project_id}").scalar().await?.unwrap();
-    let share = app::domain::credits::FORK_POOL_SHARE;
+    let share = app::domain::credits::FORK_SHARE_PER_FORK;
+    let info = json!({ "head_repository": "someone/l7" });
     let earlier: i64 = db::query!(
         "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, \
-           from_fork, created_at, updated_at) \
-         VALUES (gen_random_uuid(), {project_id}, 50, 'default', 'abc', 'x:y', 'ci', 1, 'ci', true, now(), now()) \
+           from_fork, environment_info, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {project_id}, 50, 'default', 'abc', 'x:y', 'ci', 1, 'ci', true, \
+           {info}, now(), now()) \
          RETURNING id"
     )
     .scalar()
@@ -424,5 +444,125 @@ async fn a_pull_request_s_fork_builds_are_limited(app: Application) -> laravel::
     let limited = app.post("/api/v1/builds/fork").json(request(Some(&challenge))).await;
     limited.assert_status(429);
     assert!(limited.text().contains("for this pull request"), "{}", limited.text());
+    Ok(())
+}
+
+/// `count` earlier fork builds in the project, from `head` by `author`.
+async fn earlier_fork_builds(project_id: i64, count: i32, head: &str, author: &str) -> laravel::Result<()> {
+    let info = json!({ "head_repository": head, "pull_request_author": author });
+    for n in 0..count {
+        let number = 500 + n;
+        db::query!(
+            "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, \
+               from_fork, environment_info, created_at, updated_at) \
+             VALUES (gen_random_uuid(), {project_id}, {number}, 'default', 'abc', 'x:y', 'ci', 1, 'ci', true, {info}, \
+               now(), now())"
+        )
+        .insert()
+        .await?;
+    }
+    Ok(())
+}
+
+/// The second call for a run attempt, once the run has its artifact.
+async fn prove(app: &Application, attempt: u64) -> TestResponse {
+    let (challenge, artifact) = challenge(app, attempt).await;
+    let _github = github_with(&[&artifact], |r| r["run_attempt"] = json!(attempt));
+    app.post("/api/v1/builds/fork").json(request(Some(&challenge))).await
+}
+
+#[laravel::test(app = with_github)]
+async fn one_fork_or_author_cant_use_up_an_organization_s_fork_builds(app: Application) -> laravel::Result<()> {
+    let project_id = project(true).await?;
+    // A fifth of the organization's 15 a month for one fork: someone/L7 has made 3
+    earlier_fork_builds(project_id, 3, "someone/l7", "another").await?;
+    let refused = prove(&app, 1).await;
+    refused.assert_status(429);
+    assert!(refused.text().contains("this fork has had"), "{}", refused.text());
+    // 4 a month for one author, from whichever fork
+    db::query!("DELETE FROM builds WHERE project_id = {project_id} AND from_fork").delete().await?;
+    earlier_fork_builds(project_id, 4, "elsewhere/l7", "someone").await?;
+    let refused = prove(&app, 2).await;
+    refused.assert_status(429);
+    assert!(refused.text().contains("this pull request's author has had"), "{}", refused.text());
+    Ok(())
+}
+
+#[laravel::test(app = with_github)]
+async fn first_claims_are_limited_before_github_is_asked(app: Application) -> laravel::Result<()> {
+    project(true).await?;
+    // Six first claims an hour for the repository, then none: GitHub isn't asked (nothing here would answer)
+    for attempt in 1..=6 {
+        challenge(&app, attempt).await;
+    }
+    let _nothing = laravel::http::client::fake().prevent_stray_requests();
+    let limited = app.post("/api/v1/builds/fork").json(request(None)).await;
+    limited.assert_status(429);
+    assert!(limited.text().contains("checked for this repository"), "{}", limited.text());
+    // Two more for another repository on the same installation reach its limit of eight
+    let org = fixtures::organization("antvis-g2").await?;
+    let other = fixtures::project(&org, "g2").await?.id;
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/antvis/G2', repository_id = '43', \
+           forge_installation = '7', public = true, open_source = true WHERE id = {other}"
+    )
+    .update()
+    .await?;
+    let mut g2 = request(None);
+    g2["fork"]["repository"] = json!("antvis/G2");
+    for _ in 0..2 {
+        let asked = app.post("/api/v1/builds/fork").json(g2.clone()).await;
+        assert_ne!(asked.status(), 429, "{}", asked.text());
+    }
+    let limited = app.post("/api/v1/builds/fork").json(g2).await;
+    limited.assert_status(429);
+    assert!(limited.text().contains("installation"), "{}", limited.text());
+    Ok(())
+}
+
+#[laravel::test(app = with_github)]
+async fn github_failing_never_counts_as_a_refusal(app: Application) -> laravel::Result<()> {
+    project(true).await?;
+    // GitHub answers nothing three times (the refusal limit is two), then the claim goes through
+    {
+        let _nothing = laravel::http::client::fake().prevent_stray_requests();
+        for _ in 0..3 {
+            let failed = app.post("/api/v1/builds/fork").json(request(None)).await;
+            assert_ne!(failed.status(), 429, "{}", failed.text());
+        }
+    }
+    challenge(&app, 1).await;
+    Ok(())
+}
+
+#[laravel::test(app = with_github)]
+async fn a_fork_build_following_an_auto_approved_build_still_waits_for_review(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    let project_id = project(true).await?;
+    // A workflow_run build of the same commit that had nothing to review, and a fork build that follows it
+    let earlier: i64 = db::query!(
+        "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, state, \
+           conclusion, review_state, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {project_id}, 1, 'default', {SHA}, 'someone:setup', 'ci', 1, 'ci', 'completed', \
+           'unchanged', 'auto_approved', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let fork: i64 = db::query!(
+        "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, state, \
+           from_fork, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {project_id}, 2, 'default', {SHA}, 'someone:setup', 'ci', 1, 'ci', 'processing', \
+           true, now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let earlier = Build::find_or_fail(earlier).await?;
+    let _github = github(|_| {});
+    assert!(app::domain::reruns::mirror(fork, &earlier).await?);
+    let followed = Build::find_or_fail(fork).await?;
+    assert_eq!(followed.conclusion.as_deref(), Some("unchanged"));
+    assert_eq!(followed.review_state, "pending");
     Ok(())
 }

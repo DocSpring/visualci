@@ -22,6 +22,7 @@
 #   draw_py <args> <<PY                  run a Python drawing with blank, box and save_png (previews/canvas.py)
 #   send <branch> <commit> <dir> [pr]    send a build of the images under <dir>; prints the build's number
 #   approve <build number>               approve every change in a build (as ada, through the MCP server)
+#   sql <statement>                      run SQL on the preview's database (for states the API can't make)
 #   open_at <path>                       where the sign-in link sends you (default /)
 #   shoot <path>                         screenshot this page too: every page the change touches
 # and a scratch directory for its files as $1. Ports 5188-5193 are other previews'; pick another.
@@ -267,6 +268,8 @@ send() {
 approve() {
   mcp review "{\"project\":\"$project_name\",\"build\":$1,\"action\":\"approve\",\"note\":\"preview setup\"}" >/dev/null
 }
+
+sql() { psql "$base/$db" -qc "$1"; }
 
 open_path=/
 open_at() { open_path=$1; }

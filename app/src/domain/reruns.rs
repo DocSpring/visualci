@@ -764,7 +764,12 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
         }
         let failed = earlier.state == "failed" || earlier.conclusion.as_deref() == Some("failed");
         let conclusion = if failed { Some("failed".to_string()) } else { earlier.conclusion.clone() };
-        let review_state = if failed { "none".to_string() } else { earlier.review_state.clone() };
+        let review_state = match earlier.review_state.as_str() {
+            _ if failed => "none".to_string(),
+            // A fork pull request's build is approved by a person, never by an earlier build's lack of changes
+            "auto_approved" if build.from_fork => "pending".to_string(),
+            state => state.to_string(),
+        };
         let error = failed.then(|| match &earlier.error {
             Some(e) => format!("Build #{} failed: {e}", earlier.number),
             None => format!("Build #{} failed: see that build", earlier.number),

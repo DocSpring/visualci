@@ -232,16 +232,20 @@ runs:
             echo "::notice title=VisualCI skipped::A fork pull request's build without a token comes from one job, and this suite is split across jobs (a matrix, or finalize: false). Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#from-a-second-workflow"
             exit 0
           fi
+          # Each suite's files of its own, so a second suite in the same job never reads the first one's
+          dir="$RUNNER_TEMP/visualci-fork-$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9._-' '_')"
+          mkdir -p "$dir"
+          rm -f "$dir/proof.json" "$dir/token"
           status=0
-          artifact=$(visualci build create --fork-pr --proof-file "$RUNNER_TEMP/visualci-proof.json" --name "$NAME" --nonce "$nonce") || status=$?
+          artifact=$(visualci build create --fork-pr --proof-file "$dir/proof.json" --name "$NAME" --nonce "$nonce") || status=$?
           if [ "$status" = 3 ]; then
             echo "::notice title=VisualCI skipped::No VisualCI token, and VisualCI didn't take this fork's pull request without one (the reason is in this step's log). Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#pull-requests-from-forks"
             exit 0
           fi
           [ "$status" = 0 ] || exit "$status"
-          mkdir -p "$RUNNER_TEMP/visualci-proof"
-          echo "VisualCI: this run's claim to its fork pull request build" > "$RUNNER_TEMP/visualci-proof/proof.txt"
+          echo "VisualCI: this run's claim to its fork pull request build" > "$dir/proof.txt"
           echo "proof-artifact=$artifact" >> "$GITHUB_OUTPUT"
+          echo "fork-dir=$dir" >> "$GITHUB_OUTPUT"
         else
           id=$(visualci build create --name "$NAME" --nonce "$nonce")
           echo "id=$id" >> "$GITHUB_OUTPUT"
@@ -253,7 +257,7 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ steps.build.outputs.proof-artifact }}
-        path: ${{ runner.temp }}/visualci-proof/proof.txt
+        path: ${{ steps.build.outputs.fork-dir }}/proof.txt
         retention-days: 1
         if-no-files-found: error
 
@@ -264,11 +268,11 @@ runs:
       env:
         VISUALCI_API_URL: ${{ inputs.api-url }}
         NAME: ${{ inputs.name }}
+        FORK_DIR: ${{ steps.build.outputs.fork-dir }}
       run: |
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
-        file="$RUNNER_TEMP/visualci-upload-token"
-        id=$(visualci build create --fork-pr --proof-file "$RUNNER_TEMP/visualci-proof.json" --token-file "$file" --name "$NAME" --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME")
-        echo "::add-mask::$(cat "$file")"
+        id=$(visualci build create --fork-pr --proof-file "$FORK_DIR/proof.json" --token-file "$FORK_DIR/token" --name "$NAME" --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME")
+        echo "::add-mask::$(cat "$FORK_DIR/token")"
         echo "id=$id" >> "$GITHUB_OUTPUT"
 
     - name: Upload snapshots
@@ -278,13 +282,14 @@ runs:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
         VISUALCI_BUILD_ID: ${{ steps.build.outputs.id || steps.fork.outputs.id }}
+        FORK_DIR: ${{ steps.build.outputs.fork-dir }}
         UPLOAD: ${{ inputs.upload }}
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
         ARTIFACT_DIR: ${{ inputs.artifact != '' && github.event_name == 'workflow_run' && format('{0}/visualci-artifact', runner.temp) || '' }}
       run: |
         [ -z "$ARTIFACT_DIR" ] || cd "$ARTIFACT_DIR"
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
-        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$RUNNER_TEMP/visualci-upload-token")"
+        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$FORK_DIR/token")"
         extra=()
         [ "$ALLOW_EMPTY" = true ] && extra+=(--allow-empty)
         if [ -z "${UPLOAD//[[:space:]]/}" ]; then
@@ -305,11 +310,12 @@ runs:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
         VISUALCI_BUILD_ID: ${{ steps.build.outputs.id || steps.fork.outputs.id }}
+        FORK_DIR: ${{ steps.build.outputs.fork-dir }}
         WAIT: ${{ inputs.wait }}
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
       run: |
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
-        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$RUNNER_TEMP/visualci-upload-token")"
+        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$FORK_DIR/token")"
         args=()
         [ "$WAIT" = true ] && args+=(--wait)
         [ "$ALLOW_EMPTY" = true ] && args+=(--allow-empty)

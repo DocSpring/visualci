@@ -101,6 +101,8 @@ pub(crate) fn create(options: &BuildOptions, connection: Connection, fork: &Fork
         Some(path) => std::fs::write(path, &token).with_context(|| format!("writing {}", path.display()))?,
         None => eprintln!("visualci: the build's upload token wasn't kept: pass --token-file to upload to it"),
     }
+    // The challenge is spent: a later call with this file starts again with a new one
+    std::fs::remove_file(proof_file).with_context(|| format!("removing {}", proof_file.display()))?;
     Ok(build)
 }
 
