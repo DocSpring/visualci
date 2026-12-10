@@ -9,6 +9,7 @@ mod credentials;
 mod http;
 mod manifest;
 mod names;
+mod render;
 mod stability;
 
 use std::collections::BTreeMap;
@@ -102,27 +103,103 @@ struct SnapshotOptions {
     from: Option<String>,
 }
 
+/// `visualci diff`'s arguments, in a struct of their own: clap builds each such struct in its own call, which keeps
+/// `Command`'s builder small enough for Windows' 1 MB main-thread stack in a debug build (tests/stack.rs).
+#[derive(Args)]
+struct DiffArgs {
+    base: PathBuf,
+    head: PathBuf,
+    /// 0 for exact; otherwise a perceptual colour threshold (0..1).
+    #[arg(long, default_value_t = 0.0)]
+    threshold: f64,
+    /// Don't count anti-aliased pixels (perceptual mode).
+    #[arg(long)]
+    ignore_anti_aliasing: bool,
+    /// Write an overlay image (changes in red) here.
+    #[arg(long)]
+    overlay: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct TestArgs {
+    /// The test command and its arguments, after `--`.
+    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true, value_name = "COMMAND")]
+    command: Vec<String>,
+    /// After the command, also send visualci.yml's `uploads` (for test runners that write snapshot files).
+    #[arg(long)]
+    upload: bool,
+    /// Finalize and exit with the command's status, without waiting for the result.
+    #[arg(long)]
+    no_wait: bool,
+    /// Seconds to wait for the result.
+    #[arg(long, default_value_t = 900)]
+    timeout: u64,
+    /// Run the tests this many times (2 to 5) and list the snapshots that came out differently between runs; the
+    /// last run is sent. It takes that many times as long.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(2..=i64::from(stability::MAX_RUNS)))]
+    runs: Option<u32>,
+    #[command(flatten)]
+    options: BuildOptions,
+    #[command(flatten)]
+    snapshot: SnapshotOptions,
+    #[command(flatten)]
+    connection: Connection,
+}
+
+#[derive(Args)]
+struct FailArgs {
+    /// The snapshot's name, as the test would have sent it.
+    name: String,
+    /// What went wrong: the error and, ideally, where.
+    #[arg(long, required_unless_present = "message_file", conflicts_with = "message_file")]
+    message: Option<String>,
+    /// Read the message from this file (a stack trace, the test's output).
+    #[arg(long)]
+    message_file: Option<PathBuf>,
+    /// `document`, `image` or `text`. Default: from the name's extension, else a document.
+    #[arg(long)]
+    kind: Option<String>,
+    #[arg(long, default_value = "")]
+    platform: String,
+    #[arg(long)]
+    build: Option<String>,
+    #[command(flatten)]
+    connection: Connection,
+}
+
+#[derive(Args)]
+struct CompareArgs {
+    /// Snapshot names, as uploaded.
+    names: Vec<String>,
+    #[arg(long, default_value = "")]
+    platform: String,
+    #[arg(long)]
+    build: Option<String>,
+    #[arg(long)]
+    wait: bool,
+    /// Seconds to wait.
+    #[arg(long, default_value_t = 120)]
+    timeout: u64,
+    /// Print every snapshot's result as JSON Lines instead.
+    #[arg(long)]
+    json: bool,
+    #[command(flatten)]
+    connection: Connection,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Print the fingerprint of each PDF or image as JSON.
     Fingerprint { files: Vec<PathBuf> },
-    /// Compare two images locally and print the result as JSON.
-    Diff {
-        base: PathBuf,
-        head: PathBuf,
-        /// 0 for exact; otherwise a perceptual colour threshold (0..1).
-        #[arg(long, default_value_t = 0.0)]
-        threshold: f64,
-        /// Don't count anti-aliased pixels (perceptual mode).
-        #[arg(long)]
-        ignore_anti_aliasing: bool,
-        /// Write an overlay image (changes in red) here.
-        #[arg(long)]
-        overlay: Option<PathBuf>,
-    },
+    /// Compare two images locally and print the result as JSON. Exits 0 when they're the same, 1 when they differ,
+    /// 2 on an error.
+    Diff(DiffArgs),
     /// Check that PDF fingerprints are stable: compare same-named PDFs in two directories (two runs of the same
     /// tests). Exits 1 when any fingerprint differs.
     CompareRuns { first: PathBuf, second: PathBuf },
+    /// Draw each page of a PDF as a PNG on this machine, with the engine VisualCI's renderer uses, to compare pages
+    /// offline with `visualci diff`. Writes `<name>-page-<n>.png` into --out and prints the pages as JSON.
+    Render(render::RenderArgs),
     /// Sign in from this machine: prints a code to approve in the browser, then keeps a personal access token (in
     /// the macOS Keychain, else a file only you can read). Commands use it when VISUALCI_TOKEN isn't set.
     Login {
@@ -172,25 +249,7 @@ enum Command {
     /// for a file that never arrived.
     ///
     ///   visualci fail invoices/acme --message "AttributeError: 'NoneType' object has no attribute 'total'"
-    Fail {
-        /// The snapshot's name, as the test would have sent it.
-        name: String,
-        /// What went wrong: the error and, ideally, where.
-        #[arg(long, required_unless_present = "message_file", conflicts_with = "message_file")]
-        message: Option<String>,
-        /// Read the message from this file (a stack trace, the test's output).
-        #[arg(long)]
-        message_file: Option<PathBuf>,
-        /// `document`, `image` or `text`. Default: from the name's extension, else a document.
-        #[arg(long)]
-        kind: Option<String>,
-        #[arg(long, default_value = "")]
-        platform: String,
-        #[arg(long)]
-        build: Option<String>,
-        #[command(flatten)]
-        connection: Connection,
-    },
+    Fail(FailArgs),
     /// Add one file to a build under the given name.
     Snapshot {
         name: String,
@@ -205,24 +264,7 @@ enum Command {
     /// Compare some snapshots of a build now, before it's finalized: a local run checks each test's snapshots as the
     /// test makes them. Prints each changed or new snapshot with its link and exits 1 when there's any; with --wait,
     /// asks again while PDFs render (exit 3 when it times out).
-    Compare {
-        /// Snapshot names, as uploaded.
-        names: Vec<String>,
-        #[arg(long, default_value = "")]
-        platform: String,
-        #[arg(long)]
-        build: Option<String>,
-        #[arg(long)]
-        wait: bool,
-        /// Seconds to wait.
-        #[arg(long, default_value_t = 120)]
-        timeout: u64,
-        /// Print every snapshot's result as JSON Lines instead.
-        #[arg(long)]
-        json: bool,
-        #[command(flatten)]
-        connection: Connection,
-    },
+    Compare(CompareArgs),
     /// Run a test command inside one build: create the build, run the command with VISUALCI_BUILD_ID and
     /// VISUALCI_MODE (`local` or `ci`) set (so every
     /// test, process or worker that sends snapshots adds them to this build), then finalize it when the command ends,
@@ -232,30 +274,7 @@ enum Command {
     ///
     ///   visualci test -- cargo test
     ///   visualci test --upload -- npx jest -u
-    Test {
-        /// The test command and its arguments, after `--`.
-        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true, value_name = "COMMAND")]
-        command: Vec<String>,
-        /// After the command, also send visualci.yml's `uploads` (for test runners that write snapshot files).
-        #[arg(long)]
-        upload: bool,
-        /// Finalize and exit with the command's status, without waiting for the result.
-        #[arg(long)]
-        no_wait: bool,
-        /// Seconds to wait for the result.
-        #[arg(long, default_value_t = 900)]
-        timeout: u64,
-        /// Run the tests this many times (2 to 5) and list the snapshots that came out differently between runs; the
-        /// last run is sent. It takes that many times as long.
-        #[arg(long, value_parser = clap::value_parser!(u32).range(2..=i64::from(stability::MAX_RUNS)))]
-        runs: Option<u32>,
-        #[command(flatten)]
-        options: BuildOptions,
-        #[command(flatten)]
-        snapshot: SnapshotOptions,
-        #[command(flatten)]
-        connection: Connection,
-    },
+    Test(TestArgs),
     /// Run a test command more than once and list the snapshots that come out differently between runs, sending
     /// nothing: images compared by their pixels, PDFs by what they draw, text after its ignore rules. With `--upload`,
     /// each run starts from an empty output folder. Exits 1 when any snapshot differs, else with the command's status.
@@ -341,6 +360,67 @@ enum ConfigCommand {
     Schema,
 }
 
+#[derive(Args)]
+struct BuildSnapshotArgs {
+    /// The build's number or id.
+    build: String,
+    /// The snapshot's name, as `build show` lists it.
+    name: String,
+    /// The snapshot's platform, when the name is on more than one.
+    #[arg(long, default_value = "")]
+    platform: String,
+    /// Pages to include images for (default: the first three changed pages).
+    #[arg(long, value_delimiter = ',')]
+    pages: Vec<i32>,
+    /// Which images: `all` (base, head and diff; the default), `diff`, `head`, `base` or `none`.
+    #[arg(long)]
+    images: Option<String>,
+    /// `changed` crops each image to the changed regions.
+    #[arg(long)]
+    crop: Option<String>,
+    /// Scale images down to this width in pixels (default 1200).
+    #[arg(long)]
+    max_width: Option<u32>,
+    /// Compare with `baseline` (the default), `previous` (the branch's previous build) or a build number.
+    #[arg(long)]
+    against: Option<String>,
+    /// Save the images in this directory (created if needed), named by page and side.
+    #[arg(long, value_name = "DIR")]
+    save_images: Option<PathBuf>,
+    /// Print the tool's whole result as JSON (images as base64).
+    #[arg(long)]
+    json: bool,
+    #[command(flatten)]
+    connection: Connection,
+}
+
+#[derive(Args)]
+struct BuildDownloadArgs {
+    /// The build's number or id.
+    build: String,
+    /// Which snapshots.
+    #[arg(long, default_value = "changed", value_parser = ["changed", "added", "removed", "unchanged", "all"])]
+    state: String,
+    /// Which images of each page: base, head, diff and regions (the head cropped to its changes). Default: base,
+    /// head and diff.
+    #[arg(long, value_delimiter = ',', value_parser = ["base", "head", "diff", "regions"])]
+    sides: Vec<String>,
+    /// Only snapshots whose name matches this glob, like 'v2/pdfjs/**'.
+    #[arg(long)]
+    glob: Option<String>,
+    /// The directory to unpack into (created if needed). Default: visualci-build-<build>.
+    #[arg(long, value_name = "DIR")]
+    out: Option<PathBuf>,
+    /// Seconds to wait for the server to build the archive.
+    #[arg(long, default_value_t = 600)]
+    timeout: u64,
+    /// Print the download as JSON (with the files written) instead of a summary.
+    #[arg(long)]
+    json: bool,
+    #[command(flatten)]
+    connection: Connection,
+}
+
 #[derive(Subcommand)]
 enum BuildCommand {
     /// Create a build and print its id (export it as VISUALCI_BUILD_ID).
@@ -411,66 +491,11 @@ enum BuildCommand {
     },
     /// One snapshot's comparison, page by page: changed regions, text diffs and images (the MCP server's
     /// `get_snapshot`). Images are saved with --save-images.
-    Snapshot {
-        /// The build's number or id.
-        build: String,
-        /// The snapshot's name, as `build show` lists it.
-        name: String,
-        /// The snapshot's platform, when the name is on more than one.
-        #[arg(long, default_value = "")]
-        platform: String,
-        /// Pages to include images for (default: the first three changed pages).
-        #[arg(long, value_delimiter = ',')]
-        pages: Vec<i32>,
-        /// Which images: `all` (base, head and diff; the default), `diff`, `head`, `base` or `none`.
-        #[arg(long)]
-        images: Option<String>,
-        /// `changed` crops each image to the changed regions.
-        #[arg(long)]
-        crop: Option<String>,
-        /// Scale images down to this width in pixels (default 1200).
-        #[arg(long)]
-        max_width: Option<u32>,
-        /// Compare with `baseline` (the default), `previous` (the branch's previous build) or a build number.
-        #[arg(long)]
-        against: Option<String>,
-        /// Save the images in this directory (created if needed), named by page and side.
-        #[arg(long, value_name = "DIR")]
-        save_images: Option<PathBuf>,
-        /// Print the tool's whole result as JSON (images as base64).
-        #[arg(long)]
-        json: bool,
-        #[command(flatten)]
-        connection: Connection,
-    },
+    Snapshot(BuildSnapshotArgs),
     /// Download a build's images as one archive and unpack it: `<name>/{base,head,diff}.png` (per page for documents)
     /// and a manifest.json listing each snapshot's state, changed fraction and regions. For a build with many changes,
     /// to look closely or run your own checks over the folder.
-    Download {
-        /// The build's number or id.
-        build: String,
-        /// Which snapshots.
-        #[arg(long, default_value = "changed", value_parser = ["changed", "added", "removed", "unchanged", "all"])]
-        state: String,
-        /// Which images of each page: base, head, diff and regions (the head cropped to its changes). Default: base,
-        /// head and diff.
-        #[arg(long, value_delimiter = ',', value_parser = ["base", "head", "diff", "regions"])]
-        sides: Vec<String>,
-        /// Only snapshots whose name matches this glob, like 'v2/pdfjs/**'.
-        #[arg(long)]
-        glob: Option<String>,
-        /// The directory to unpack into (created if needed). Default: visualci-build-<build>.
-        #[arg(long, value_name = "DIR")]
-        out: Option<PathBuf>,
-        /// Seconds to wait for the server to build the archive.
-        #[arg(long, default_value_t = 600)]
-        timeout: u64,
-        /// Print the download as JSON (with the files written) instead of a summary.
-        #[arg(long)]
-        json: bool,
-        #[command(flatten)]
-        connection: Connection,
-    },
+    Download(BuildDownloadArgs),
     /// Approve or reject a build's changes (the MCP server's `review`). Approved snapshots become the baseline.
     Review {
         /// The build's number or id.
@@ -630,7 +655,7 @@ fn run() -> Result<()> {
                 println!("{}", serde_json::to_string(&json!({ "file": file, "fingerprint": value }))?);
             }
         }
-        Command::Diff { base, head, threshold, ignore_anti_aliasing, overlay } => {
+        Command::Diff(DiffArgs { base, head, threshold, ignore_anti_aliasing, overlay }) => {
             let base = image::open(&base).with_context(|| format!("reading {}", base.display()))?.to_rgba8();
             let head = image::open(&head).with_context(|| format!("reading {}", head.display()))?.to_rgba8();
             let (result, overlay_image) = diff(&base, &head, DiffOptions { threshold, ignore_anti_aliasing });
@@ -638,6 +663,13 @@ fn run() -> Result<()> {
                 overlay_image.save(&path).with_context(|| format!("writing {}", path.display()))?;
             }
             println!("{}", serde_json::to_string_pretty(&result)?);
+            // Exits 0 when the images are the same, 1 when they differ (as `diff` and `cmp` do), 2 on an error.
+            if !result.is_identical() {
+                std::process::exit(1);
+            }
+        }
+        Command::Render(render::RenderArgs { pdf, out, dpi, engine }) => {
+            println!("{}", serde_json::to_string_pretty(&render::render(&pdf, &out, dpi, &engine)?)?);
         }
         Command::CompareRuns { first, second } => {
             if !compare_runs(&first, &second)? {
@@ -728,7 +760,7 @@ fn run() -> Result<()> {
             let args = json!({ "build": build, "include_unchanged": all, "offset": offset, "limit": limit });
             print_tool_result(&client.tool("get_build", without_nulls(args))?, json, None)?;
         }
-        Command::Build(BuildCommand::Snapshot {
+        Command::Build(BuildCommand::Snapshot(BuildSnapshotArgs {
             build,
             name,
             platform,
@@ -740,7 +772,7 @@ fn run() -> Result<()> {
             save_images,
             json,
             connection,
-        }) => {
+        })) => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let args = json!({
                 "build": build, "name": name, "platform": platform,
@@ -749,7 +781,16 @@ fn run() -> Result<()> {
             });
             print_tool_result(&client.tool("get_snapshot", without_nulls(args))?, json, save_images.as_deref())?;
         }
-        Command::Build(BuildCommand::Download { build, state, sides, glob, out, timeout, json, connection }) => {
+        Command::Build(BuildCommand::Download(BuildDownloadArgs {
+            build,
+            state,
+            sides,
+            glob,
+            out,
+            timeout,
+            json,
+            connection,
+        })) => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let filter = json!({
                 "state": state,
@@ -812,8 +853,8 @@ fn run() -> Result<()> {
             closing_on_error(&client, &id, || send_snapshots(&client, &id, &snapshots))?;
         }
         // A run of `--runs` compares nothing as it goes: the runs are compared with each other at the end
-        Command::Compare { .. } if stability::capture_dir().is_some() => {}
-        Command::Compare { names, platform, build, wait, timeout, json, connection } => {
+        Command::Compare(_) if stability::capture_dir().is_some() => {}
+        Command::Compare(CompareArgs { names, platform, build, wait, timeout, json, connection }) => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let id = build_id(build)?;
             let wanted: Vec<(String, String)> = names.into_iter().map(|n| (n, platform.clone())).collect();
@@ -858,7 +899,7 @@ fn run() -> Result<()> {
                 0
             });
         }
-        Command::Fail { name, message, message_file, kind, platform, build, connection } => {
+        Command::Fail(FailArgs { name, message, message_file, kind, platform, build, connection }) => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let message = match (message, message_file) {
                 (Some(m), _) => m,
@@ -912,7 +953,7 @@ fn run() -> Result<()> {
             stability::report(runs, &done);
             std::process::exit(if done.unstable.is_empty() { done.status } else { 1 });
         }
-        Command::Test { command, upload, no_wait, timeout, runs, mut options, snapshot, connection } => {
+        Command::Test(TestArgs { command, upload, no_wait, timeout, runs, mut options, snapshot, connection }) => {
             let client =
                 Client::from_env(connection.api_url.clone(), connection.token.clone(), connection.project.clone())?;
             // A local run usually runs some of the tests: what it didn't send isn't removed.

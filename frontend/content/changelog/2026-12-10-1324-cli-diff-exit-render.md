@@ -1,0 +1,1 @@
+CLI 0.2.64: `visualci diff` exits 1 when the images differ (0 when they're the same, 2 on an error), so a script can act on it. The new `visualci render <pdf> --out <dir>` draws a PDF's pages as PNGs on your machine with MuPDF's mutool (or PDFBox), using the arguments VisualCI's renderer uses, so you can compare PDFs offline.

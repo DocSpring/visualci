@@ -155,5 +155,10 @@ A refused call (an unknown build, an open comment thread) prints why and exits 1
 These don't need a token.
 
 - `visualci fingerprint <files>` prints each PDF's or image's fingerprint as JSON.
-- `visualci diff <base> <head>` compares two images and prints the result as JSON. Options: `--threshold`, `--ignore-anti-aliasing`, and `--overlay <file>` to write the changes in red.
+- `visualci diff <base> <head>` compares two images and prints the result as JSON. Options: `--threshold`, `--ignore-anti-aliasing`, and `--overlay <file>` to write the changes in red. It exits 0 when the images are the same, 1 when they differ (a change of size counts), and 2 on an error, such as a file it can't read.
+- `visualci render <pdf> --out <dir>` draws each page of a PDF as a PNG on your machine, `<dir>/<name>-page-<n>.png`, and prints the pages as JSON. Compare them with `visualci diff` to check a PDF offline. It draws with the engine and arguments VisualCI's renderer uses. Options: `--dpi` (36 to 600, default 140, as on the server) and `--engine`:
+  - `mutool` (the default) runs MuPDF's `mutool`. Install it with `brew install mupdf` on a Mac or `sudo apt install mupdf-tools` on Debian and Ubuntu.
+  - `pdfbox` runs VisualCI's PDFBox renderer, named by `$PDFBOX_CMD` (default `pdfbox-render`): the engine of a project on the server's default renderer.
+
+  A render compares only with renders by the same engine, at the same engine version and dpi: a page drawn by mutool differs from the same page drawn by PDFBox, and from another MuPDF version's. To compare with a project's server renders, use `visualci check` instead.
 - `visualci compare-runs <dir1> <dir2>` compares the fingerprints of same-named PDFs from two runs of your tests, and exits 1 when any differ.

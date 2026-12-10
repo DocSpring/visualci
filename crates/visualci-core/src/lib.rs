@@ -20,6 +20,7 @@ pub mod moves;
 mod overlay_png;
 pub mod pdf;
 pub mod pdf_text;
+pub mod render_args;
 pub mod snapshot_name;
 /// Text snapshots: the `snapshot-diff` crate.
 pub mod snapshot_text {
