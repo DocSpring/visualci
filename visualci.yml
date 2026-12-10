@@ -11,3 +11,199 @@ gallery:
     - name: Phone
       title: The web app on a phone
       include: ["screenshots/app/**/390-light", "screenshots/app/**/390-dark", "screenshots/app/**/390-*-2x"]
+  # A title and description per screen, the same at every size and theme. The site's /screenshots/ shows them, and
+  # every screenshot the groups publish has one (strict).
+  entries:
+    "screenshots/app/account/*":
+      title: "Account"
+      description: "Coding agents, connected apps and personal tokens."
+    "screenshots/app/billing/free/*":
+      title: "Billing, Free plan"
+      description: "Plans and usage, with a sponsorship's extra credits."
+    "screenshots/app/billing/out-of-credits/*":
+      title: "Out of credits"
+      description: "The notice when a month's credits run out."
+    "screenshots/app/billing/team/*":
+      title: "Billing, Team plan"
+      description: "Plans, usage, credit packs and invoices."
+    "screenshots/app/build/all-on-main/*":
+      title: "Build, all on main"
+      description: "Every change came from main, so it's approved."
+    "screenshots/app/build/already-on-main/*":
+      title: "Build, changes already on main"
+      description: "Changes main brought, counted apart."
+    "screenshots/app/build/approved/*":
+      title: "Build, approved"
+      description: "Changes reviewed and approved."
+    "screenshots/app/build/baseline/*":
+      title: "First build"
+      description: "New snapshots become the baseline."
+    "screenshots/app/build/changes/*":
+      title: "Build with changes"
+      description: "Changed snapshots waiting for a review."
+    "screenshots/app/build/composed/*":
+      title: "Merge queue build"
+      description: "Settled from its pull requests' approvals."
+    "screenshots/app/build/failed/*":
+      title: "Failed build"
+      description: "What failed, and why."
+    "screenshots/app/build/gallery-untitled/*":
+      title: "Untitled gallery screenshot"
+      description: "The warning for a screenshot with no title."
+    "screenshots/app/build/left-out/*":
+      title: "Build after a rebase"
+      description: "Why it waits for a review."
+    "screenshots/app/build/review-note/*":
+      title: "Review note"
+      description: "A note on the whole build."
+    "screenshots/app/device/approved/*":
+      title: "CLI sign-in, approved"
+      description: "visualci login, approved."
+    "screenshots/app/device/expired/*":
+      title: "CLI sign-in, expired"
+      description: "A code that ran out of time."
+    "screenshots/app/device/waiting/*":
+      title: "CLI sign-in"
+      description: "Approve visualci login from the browser."
+    "screenshots/app/org/*":
+      title: "Organization"
+      description: "Its projects, and how to get started."
+    "screenshots/app/org/gitlab-newcomer/*":
+      title: "New organization, GitLab"
+      description: "It starts with a GitLab project."
+    "screenshots/app/org/gitlab-newcomer/link-hint/*":
+      title: "Link another sign-in"
+      description: "For someone who already uses VisualCI."
+    "screenshots/app/org/newcomer/*":
+      title: "New organization"
+      description: "The setup checklist, before the first project."
+    "screenshots/app/org/personal/*":
+      title: "Personal organization"
+      description: "Its checklist and your other installations."
+    "screenshots/app/org/settings/*":
+      title: "Organization settings"
+      description: "General settings, GitHub and project defaults."
+    "screenshots/app/org/settings/member/*":
+      title: "Organization settings, member"
+      description: "Read-only, for a member."
+    "screenshots/app/org/settings/slug-hint/*":
+      title: "Organization slug"
+      description: "What the slug is for."
+    "screenshots/app/orgs/*":
+      title: "Organizations"
+      description: "Every organization you're in."
+    "screenshots/app/project/builds/*":
+      title: "Builds"
+      description: "A project's builds, newest first."
+    "screenshots/app/project/gitlab-waiting/*":
+      title: "GitLab project, waiting"
+      description: "Waiting for VisualCI's bot to be added."
+    "screenshots/app/project/settings/*":
+      title: "Project settings"
+      description: "Thresholds, review rules and the gallery."
+    "screenshots/app/project/settings-removed/*":
+      title: "Ignored change removed"
+      description: "Undo, right after removing it."
+    "screenshots/app/project/settings/gitlab/*":
+      title: "Link to GitLab"
+      description: "A gitlab.com repository."
+    "screenshots/app/project/settings/gitlab-token/*":
+      title: "Self-managed GitLab"
+      description: "Its access token."
+    "screenshots/app/project/settings/gitlab-webhook/*":
+      title: "GitLab webhook"
+      description: "A linked project's webhook."
+    "screenshots/app/project/tokens/*":
+      title: "Project tokens"
+      description: "Tokens for CI."
+    "screenshots/app/repositories/*":
+      title: "Add a repository"
+      description: "Pick from your GitHub repositories."
+    "screenshots/app/repositories/gitlab/*":
+      title: "Add a GitLab project"
+      description: "Link a project by its URL."
+    "screenshots/app/repositories/gitlab-error/*":
+      title: "GitLab project URL"
+      description: "When a URL isn't a GitLab project."
+    "screenshots/app/repositories/gitlab-waiting/*":
+      title: "GitLab, waiting for the bot"
+      description: "Add VisualCI's bot to the project."
+    "screenshots/app/repositories/progress/*":
+      title: "Repository setup"
+      description: "Picking a repository, half done."
+    "screenshots/app/repositories/search/*":
+      title: "Search repositories"
+      description: "Find any repository you can reach."
+    "screenshots/app/repositories/selected/*":
+      title: "Selected repositories"
+      description: "When the installation covers only some."
+    "screenshots/app/repositories/selected/refreshed/*":
+      title: "Selected repositories, refreshed"
+      description: "After a refresh that found nothing new."
+    "screenshots/app/snapshot/derived-added/*":
+      title: "Derived picture, added"
+      description: "Where it draws each screen."
+    "screenshots/app/snapshot/derived-changed/*":
+      title: "Derived picture, changed"
+      description: "Its screens, over the diff."
+    "screenshots/app/snapshot/diff/*":
+      title: "Diff view"
+      description: "Changed pixels on their own."
+    "screenshots/app/snapshot/faint-area/*":
+      title: "Faint areas"
+      description: "Changes under the threshold, labelled."
+    "screenshots/app/snapshot/html/*":
+      title: "HTML snapshot"
+      description: "Rendered, with its source diff."
+    "screenshots/app/snapshot/ignore-toast/*":
+      title: "Ignored areas"
+      description: "Undo, right after ignoring."
+    "screenshots/app/snapshot/ignored/*":
+      title: "Ignored page"
+      description: "Who ignored it, and when."
+    "screenshots/app/snapshot/image/*":
+      title: "Screenshot"
+      description: "Base, head and the changed regions."
+    "screenshots/app/snapshot/json/*":
+      title: "JSON snapshot"
+      description: "A structured diff."
+    "screenshots/app/snapshot/moved-block/*":
+      title: "Moved content"
+      description: "How far a block moved."
+    "screenshots/app/snapshot/no-pages/*":
+      title: "PDF with no pages"
+      description: "A change, not a failure."
+    "screenshots/app/snapshot/not-carried/*":
+      title: "Approval not carried"
+      description: "Why a pull request's approval didn't carry."
+    "screenshots/app/snapshot/pdf/*":
+      title: "PDF"
+      description: "Each page, compared."
+    "screenshots/app/snapshot/pdf-masked-hint/*":
+      title: "Masked text"
+      description: "Text left out of the comparison."
+    "screenshots/app/snapshot/placing-comment/*":
+      title: "Placing a comment"
+      description: "Click where it goes."
+    "screenshots/app/snapshot/size-changed/*":
+      title: "Page size changed"
+      description: "Letter to A4."
+    "screenshots/app/snapshot/slider/*":
+      title: "Slider view"
+      description: "Drag between base and head."
+    "screenshots/app/snapshot/text/*":
+      title: "Text snapshot"
+      description: "A line-by-line diff."
+    "screenshots/app/snapshot/unchanged-image/*":
+      title: "Unchanged screenshot"
+      description: "Matches its base."
+    "screenshots/app/snapshot/unchanged-pdf/*":
+      title: "Unchanged PDF"
+      description: "Matches its base."
+    "screenshots/app/snapshot/unchanged-text/*":
+      title: "Unchanged text"
+      description: "Matches its base."
+    "screenshots/app/snapshot/within-tolerance/*":
+      title: "Within tolerance"
+      description: "37 changed pixels, of 200 allowed."
+  strict: true
