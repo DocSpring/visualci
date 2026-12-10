@@ -743,6 +743,10 @@ impl RedeliverFailedWebhooks {
     async fn handle(self, app: laravel::config::Section<GithubApp>) -> laravel::Result<()> {
         use crate::heartbeat::{Heartbeat, push, push_after};
         if !github_app::configured(&app) {
+            // GitLab's deliveries are claimed in the same table, with or without the GitHub App
+            db::query!("DELETE FROM webhook_deliveries_seen WHERE seen_at < now() - interval '3 days'")
+                .delete()
+                .await?;
             let health = Err("the GitHub App isn't configured, so failed deliveries aren't redelivered".into());
             push(Heartbeat::WebhookRedelivery, health).await;
             return Ok(());

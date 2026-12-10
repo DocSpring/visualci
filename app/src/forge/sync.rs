@@ -264,7 +264,7 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
     for &id in &lost {
         tracing::info!(project_id = id, "unlinked: its linker lost access, or the App can't see the repository");
         db::query!(
-            "UPDATE projects SET forge_installation = NULL, forge_token_enc = NULL, forge_webhook_at = NULL, \
+            "UPDATE projects SET forge_installation = NULL, forge_token_enc = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, \
                linked_by = NULL, updated_at = now() WHERE id = {id}"
         )
         .update()
