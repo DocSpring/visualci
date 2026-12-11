@@ -30,20 +30,28 @@ pub(crate) struct ForkArgs {
     /// run with GitHub instead (open-source projects only).
     #[arg(long)]
     pub(crate) fork_pr: bool,
-    /// With --fork-pr, where to write the build's upload token (for the next steps' VISUALCI_TOKEN).
-    #[arg(long, requires = "fork_pr")]
+    /// Without a token, where to write the build's upload token (for the next steps' VISUALCI_TOKEN): from GitHub
+    /// Actions' ID token (a job with `permissions: id-token: write`), or with --fork-pr.
+    #[arg(long)]
     pub(crate) token_file: Option<PathBuf>,
     /// With --fork-pr, the challenge's file: written by the first call, read by the second.
     #[arg(long, requires = "fork_pr")]
     pub(crate) proof_file: Option<PathBuf>,
 }
 
-/// `build create`: with a token as always, or with --fork-pr and no token, a fork pull request's build.
+/// `build create`: with a token as always; without one, with --fork-pr a fork pull request's build, or else GitHub
+/// Actions' ID token when the job may ask for one (`oidc`).
 pub(crate) fn create(options: &BuildOptions, connection: Connection, fork: &ForkArgs) -> Result<client::Build> {
+    use super::oidc::{self, SignIn};
     let has_token = connection.token.is_some() || std::env::var("VISUALCI_TOKEN").is_ok_and(|t| !t.is_empty());
-    if !fork.fork_pr || has_token {
-        let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
-        return create_build(&client, options);
+    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    match oidc::sign_in(has_token, oidc::available(&env), fork.fork_pr) {
+        SignIn::Token => {
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
+            return create_build(&client, options);
+        }
+        SignIn::Oidc => return oidc::create(options, connection, fork),
+        SignIn::ForkPr => {}
     }
     let claim =
         claim(&|name| std::env::var(name).ok().filter(|v| !v.is_empty()), &|path| std::fs::read_to_string(path).ok())?;
@@ -90,17 +98,7 @@ pub(crate) fn create(options: &BuildOptions, connection: Connection, fork: &Fork
             }
         }
     }
-    let mut answer = answer.context("no answer")?;
-    let token =
-        answer["upload_token"].take().as_str().map(str::to_string).context("the server sent no upload token")?;
-    let build: client::Build = serde_json::from_value(answer)?;
-    for w in &build.warnings {
-        eprintln!("visualci: warning: {w}");
-    }
-    match &fork.token_file {
-        Some(path) => std::fs::write(path, &token).with_context(|| format!("writing {}", path.display()))?,
-        None => eprintln!("visualci: the build's upload token wasn't kept: pass --token-file to upload to it"),
-    }
+    let build = crate::builds::oidc::built(answer.context("no answer")?, fork.token_file.as_deref())?;
     // The challenge is spent: a later call with this file starts again with a new one
     std::fs::remove_file(proof_file).with_context(|| format!("removing {}", proof_file.display()))?;
     Ok(build)

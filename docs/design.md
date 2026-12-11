@@ -508,7 +508,7 @@ Unknown fields are refused, never ignored: the API's bodies (422 naming the fiel
 An ignored argument once dropped agents' approval notes without a word (sc-8771). The feedback endpoint stays lenient:
 it follows the Standard Support draft, whose newer versions may add fields.
 
-Auth: a project token for CI (write snapshots, read results), GitHub Actions OIDC later, a user session or PAT for
+Auth: a project token for CI (write snapshots, read results), GitHub Actions' OIDC ID token, a user session or PAT for
 review, and scoped agent tokens for MCP. A fork pull request's run on a public, open-source project's repository has
 no secrets: `POST /api/v1/builds/fork` checks the run with GitHub through the App (public repository, an open pull
 request from a fork at that commit, the run queued or in progress for it) and answers with a challenge. The run proves
@@ -520,6 +520,23 @@ fork's, and a fork's build is never approved by itself, even unchanged. Its snap
 registered (`fork_uploads::reserve_snapshots`), and it spends only the forks' quarter of the open source pool, one
 fork at most a fifth of that, never the organization's credits. First claims are counted per repository and per App
 installation before GitHub is asked, so strangers can't spend an installation's API calls.
+
+A GitHub Actions job with `permissions: id-token: write` and no token (sc-12401) sends its OIDC ID token, audience the
+API's URL, to `POST /api/v1/builds/oidc` (`forge::github_oidc`). The server checks it RS256-signed by a key in GitHub's
+JWKS (cached an hour, fetched again for an unknown `kid` at most once a minute), `iss` GitHub's, `aud` its own, current
+and at most 15 minutes old; finds the project by the claim `repository_id` (never the name), and asks GitHub through
+the project's App installation for that repository by id, which must be visible with `repository_owner_id` as its
+owner, on every request (cached five minutes); takes only `push`, `pull_request`, `merge_group` (on the queue's
+`gh-readonly-queue/` branch, which no other event may name), `workflow_dispatch` and `schedule`, the events only writers
+or GitHub start; and binds the build to the run: `sha` and the `ref` branch on other events, and on `pull_request`
+the number in `ref`, `head_ref`,
+`base_ref`, the merge commit's second parent as the commit, and a pull request from the repository itself (both asked
+of GitHub through the App). The build is an ordinary build billed to the organization, joined by every job of the run
+attempt with the same suite name (nonce `<run_id>-<run_attempt>-<name>`), at most 20 per attempt, and the job gets a
+`vco_` token for that build alone (`forge::upload_tokens`, the fork tokens' format with a key of its own), six hours
+long. Exchanges are counted per repository an hour. The CLI completes a shallow checkout's history in GitHub Actions
+(`git fetch --unshallow` of the commit checked out, never prompting, stopped after two minutes), so
+`actions/checkout` needs no `fetch-depth`.
 
 ## Access and forges
 

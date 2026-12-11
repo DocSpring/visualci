@@ -37,11 +37,13 @@ inputs:
     default: "true"
   token:
     description: >
-      A VisualCI project token (secrets.VISUALCI_TOKEN). Left out, the action reads VISUALCI_TOKEN from the workflow's
-      or job's env. With neither, the step fails, except where GitHub passes no repository secrets. A fork's pull
-      request on a public repository whose project is open source is sent without one (VisualCI checks the run with
-      GitHub); anywhere else (a private repository, a run in a fork, Dependabot's pull requests) it's skipped with a
-      notice (visualci.com/docs/ci/github-actions/#pull-requests-from-forks).
+      A VisualCI project token (secrets.VISUALCI_TOKEN), for runs that can't sign in without one. Left out, the action
+      reads VISUALCI_TOKEN from the workflow's or job's env, and with neither, signs in with GitHub's OIDC ID token
+      when the job has `permissions: id-token: write` (no secret needed). Without any of them the step fails, except
+      where GitHub passes no repository secrets. A fork's pull request on a public repository whose project is open
+      source is sent without one (VisualCI checks the run with GitHub); anywhere else (a private repository, a run in a
+      fork, Dependabot's pull requests) it's skipped with a notice
+      (visualci.com/docs/ci/github-actions/#pull-requests-from-forks).
     required: false
     default: ""
   upload:
@@ -84,7 +86,7 @@ inputs:
       The visualci CLI release to install. Default: the release this tag of the action came with, so @v0 installs the
       newest. Pin it to keep a release from changing a build.
     required: false
-    default: "0.2.85"
+    default: "0.2.86"
   cli:
     description: A visualci binary to use instead of installing a release (VisualCI's own CI tests its latest CLI).
     required: false
@@ -145,11 +147,22 @@ runs:
           echo "skipped=false" >> "$GITHUB_OUTPUT"
           exit 0
         fi
-        # Skipped only where GitHub passes no repository secrets: a fork's pull request (its head repository differs,
-        # or was deleted), a run in a fork itself, and Dependabot's own events (Dependabot secrets only). Everywhere
-        # else, pull_request_target and workflow_run included, a missing token is a mistake and fails.
+        # A token wins. Without one, the run's own GitHub OIDC ID token (a job with `permissions: id-token: write`),
+        # on the events VisualCI takes it for (push, pull_request, merge_group, workflow_dispatch and schedule, which
+        # only people who can write to the repository start), never on a fork's pull request. Skipped only where GitHub
+        # passes no repository secrets: a fork's pull request (its head repository differs, or was deleted), a run in a
+        # fork itself, and Dependabot's own events (Dependabot secrets only). Everywhere else, a missing token is a
+        # mistake and fails.
+        from_fork=false
+        if [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]; then from_fork=true; fi
+        oidc_event=false
+        case "$EVENT" in push | pull_request | merge_group | workflow_dispatch | schedule) oidc_event=true ;; esac
         if [ -n "$TOKEN" ]; then
           echo "skipped=false" >> "$GITHUB_OUTPUT"
+        elif [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] && [ "$IS_FORK" != true ] &&
+          [ "$from_fork" = false ] && [ "$oidc_event" = true ]; then
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
+          echo "oidc=true" >> "$GITHUB_OUTPUT"
         elif [ "$IS_FORK" = true ]; then
           echo "::notice title=VisualCI skipped::No VisualCI token: this workflow runs in a fork, which has no VisualCI token. Its pull request is sent from the upstream repository."
           echo "skipped=true" >> "$GITHUB_OUTPUT"
@@ -164,7 +177,11 @@ runs:
           echo "::notice title=VisualCI skipped::No VisualCI token: Dependabot's runs get only Dependabot secrets. Add VISUALCI_TOKEN to the repository's Dependabot secrets to review its pull requests too."
           echo "skipped=true" >> "$GITHUB_OUTPUT"
         else
-          echo "::error title=No VisualCI token::Pass the project token as the action's token input (the VISUALCI_TOKEN secret) or set VISUALCI_TOKEN in the job's env. If the secret is set, check its name and that this workflow can read it."
+          if [ "$oidc_event" = false ]; then
+            echo "::error title=No VisualCI token::A $EVENT run needs a project token (only push, pull_request, merge_group, workflow_dispatch and schedule runs sign in with id-token: write): pass it as the action's token input (the VISUALCI_TOKEN secret) or set VISUALCI_TOKEN in the job's env. If the secret is set, check its name and that this workflow can read it."
+          else
+            echo "::error title=No VisualCI token::Give the job \`permissions: id-token: write\` (with \`contents: read\`), which needs no secret, or pass a project token as the action's token input (the VISUALCI_TOKEN secret). https://visualci.com/docs/ci/github-actions/"
+          fi
           exit 1
         fi
 
@@ -277,6 +294,7 @@ runs:
         VISUALCI_API_URL: ${{ inputs.api-url }}
         NAME: ${{ inputs.name }}
         FORK: ${{ steps.token.outputs.fork }}
+        OIDC: ${{ steps.token.outputs.oidc }}
         SKIP_REASON: ${{ inputs.skip-reason }}
         JOBS: ${{ strategy.job-total }}
         SPLIT: ${{ inputs.finalize != 'true' || inputs.finalize-only == 'true' }}
@@ -305,7 +323,19 @@ runs:
           [ "$status" = 0 ] || exit "$status"
           echo "VisualCI: this run's claim to its fork pull request build" > "$dir/proof.txt"
           echo "proof-artifact=$artifact" >> "$GITHUB_OUTPUT"
-          echo "fork-dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "token-dir=$dir" >> "$GITHUB_OUTPUT"
+        elif [ "$OIDC" = true ]; then
+          # No token: the CLI sends this job's GitHub OIDC ID token, and VisualCI answers with the run's build (every
+          # job with this name joins it) and a token for that build alone, which the later steps read from a file
+          dir="$RUNNER_TEMP/visualci-oidc-$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9._-' '_')"
+          mkdir -p "$dir"
+          rm -f "$dir/token"
+          subset=()
+          [ -z "$SKIP_REASON" ] || subset=(--subset)
+          id=$(visualci build create --token-file "$dir/token" --name "$NAME" --nonce "$nonce" "${subset[@]}")
+          echo "::add-mask::$(cat "$dir/token")"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "token-dir=$dir" >> "$GITHUB_OUTPUT"
         else
           # A skipped suite's build is a subset that sends nothing: VisualCI carries the branch's last build forward
           subset=()
@@ -320,7 +350,7 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ steps.build.outputs.proof-artifact }}
-        path: ${{ steps.build.outputs.fork-dir }}/proof.txt
+        path: ${{ steps.build.outputs.token-dir }}/proof.txt
         retention-days: 1
         if-no-files-found: error
 
@@ -331,11 +361,11 @@ runs:
       env:
         VISUALCI_API_URL: ${{ inputs.api-url }}
         NAME: ${{ inputs.name }}
-        FORK_DIR: ${{ steps.build.outputs.fork-dir }}
+        TOKEN_DIR: ${{ steps.build.outputs.token-dir }}
       run: |
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
-        id=$(visualci build create --fork-pr --proof-file "$FORK_DIR/proof.json" --token-file "$FORK_DIR/token" --name "$NAME" --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME")
-        echo "::add-mask::$(cat "$FORK_DIR/token")"
+        id=$(visualci build create --fork-pr --proof-file "$TOKEN_DIR/proof.json" --token-file "$TOKEN_DIR/token" --name "$NAME" --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME")
+        echo "::add-mask::$(cat "$TOKEN_DIR/token")"
         echo "id=$id" >> "$GITHUB_OUTPUT"
 
     - name: Upload snapshots
@@ -345,14 +375,14 @@ runs:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
         VISUALCI_BUILD_ID: ${{ steps.build.outputs.id || steps.fork.outputs.id }}
-        FORK_DIR: ${{ steps.build.outputs.fork-dir }}
+        TOKEN_DIR: ${{ steps.build.outputs.token-dir }}
         UPLOAD: ${{ inputs.upload }}
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
         ARTIFACT_DIR: ${{ inputs.artifact != '' && github.event_name == 'workflow_run' && format('{0}/visualci-artifact', runner.temp) || '' }}
       run: |
         [ -z "$ARTIFACT_DIR" ] || cd "$ARTIFACT_DIR"
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
-        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$FORK_DIR/token")"
+        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$TOKEN_DIR/token")"
         extra=()
         [ "$ALLOW_EMPTY" = true ] && extra+=(--allow-empty)
         if [ -z "${UPLOAD//[[:space:]]/}" ]; then
@@ -373,13 +403,13 @@ runs:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
         VISUALCI_BUILD_ID: ${{ steps.build.outputs.id || steps.fork.outputs.id }}
-        FORK_DIR: ${{ steps.build.outputs.fork-dir }}
+        TOKEN_DIR: ${{ steps.build.outputs.token-dir }}
         WAIT: ${{ inputs.wait }}
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
         SKIP_REASON: ${{ inputs.skip-reason }}
       run: |
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
-        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$FORK_DIR/token")"
+        [ -n "$VISUALCI_TOKEN" ] || export VISUALCI_TOKEN="$(cat "$TOKEN_DIR/token")"
         args=()
         [ "$WAIT" = true ] && args+=(--wait)
         [ "$ALLOW_EMPTY" = true ] && args+=(--allow-empty)

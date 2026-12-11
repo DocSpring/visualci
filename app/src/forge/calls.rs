@@ -64,6 +64,13 @@ pub const BUDGETS: &[(&str, &str, u32, &str)] = &[
     ),
     ("PATCH", "/api/ui/orgs/*/projects/*", LINK_BUDGET, "updating a project may link its repository, checked live"),
     ("POST", "/mcp", LINK_BUDGET, "the update_project tool may link a repository, checked live"),
+    (
+        "POST",
+        "/api/v1/builds/oidc",
+        6,
+        "a GitHub Actions ID token's build checks the repository and its owner through the App (a token and the \
+         repository), on a pull request its fork status and merge commit, and the new build posts its check (two)",
+    ),
 ];
 
 /// The most GitHub calls `method path` may make, and why when [`BUDGETS`] names it.
@@ -178,5 +185,6 @@ mod tests {
         assert_eq!(budget("POST", "/github/setup").0, DEFAULT_BUDGET);
         assert_eq!(budget("POST", "/mcp").0, LINK_BUDGET);
         assert_eq!(budget("POST", "/mcp/admin").0, DEFAULT_BUDGET);
+        assert_eq!(budget("POST", "/api/v1/builds/oidc").0, 6);
     }
 }

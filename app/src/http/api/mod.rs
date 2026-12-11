@@ -6,6 +6,7 @@ pub mod builds;
 pub mod compare_slots;
 pub mod downloads;
 pub mod fork_builds;
+pub mod oidc_builds;
 pub mod organizations;
 mod retries;
 pub mod support;
@@ -27,6 +28,7 @@ pub fn routes(route: &mut Router) {
     route.get("/v1/whoami", crate::auth::whoami);
     builds::routes(route);
     fork_builds::routes(route);
+    oidc_builds::routes(route);
     retries::routes(route);
     route.post("/v1/support/feedback", support::feedback);
     organizations::routes(route);
@@ -189,36 +191,49 @@ pub struct ApiProject {
     pub project: Project,
     pub organization: Organization,
     pub principal: Principal,
-    /// With a fork build's upload token ([`ApiUpload`] only), the one build it may touch.
-    pub fork_build: Option<i64>,
+    /// With a build's upload token ([`ApiUpload`] only), the one build it may touch.
+    pub upload_build: Option<i64>,
 }
 
-/// [`ApiProject`], or a fork build's upload token (`forge::fork_uploads`): only the routes of a build in the CI API
-/// take one, and only for its own build ([`builds::own_build`]). Everything else refuses it.
+/// The request's bearer token, if it has one.
+#[must_use]
+pub fn bearer(parts: &Parts) -> Option<&str> {
+    parts
+        .headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+}
+
+/// [`ApiProject`], or a build's upload token (`forge::upload_tokens`): a fork pull request's run's, or a GitHub Actions
+/// run's from its OIDC ID token. Only the routes of a build in the CI API take one, and only for its own build
+/// ([`builds::own_build`]). Everything else refuses it.
 pub struct ApiUpload(pub ApiProject);
 
 impl<S: Send + Sync> FromRequestParts<S> for ApiUpload {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        use crate::forge::fork_uploads::{TOKEN_PREFIX, token_build};
-        let bearer = parts
-            .headers
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .map(str::trim)
-            .filter(|t| t.starts_with(TOKEN_PREFIX));
-        let Some(token) = bearer else { return ApiProject::from_request_parts(parts, state).await.map(Self) };
-        let expired = || ApiError::unauthorized("the fork build's upload token has expired or is invalid");
-        let build_id = token_build(token).ok_or_else(expired)?;
-        let build = crate::models::Build::find(build_id).await?.filter(|b| b.from_fork).ok_or_else(expired)?;
-        crate::forge::fork_uploads::may_use(&build, &parts.method).map_err(ApiError::forbidden)?;
+        use crate::forge::upload_tokens::{self, Kind};
+        let bearer = bearer(parts).and_then(|t| Kind::of(t).map(|kind| (kind, t)));
+        let Some((kind, token)) = bearer else { return ApiProject::from_request_parts(parts, state).await.map(Self) };
+        let expired = || ApiError::unauthorized("the build's upload token has expired or is invalid");
+        let build_id = upload_tokens::build_of(kind, token).ok_or_else(expired)?;
+        // Each kind's token is for a build of its own kind: a fork's build, or one that isn't from a fork
+        let build = crate::models::Build::find(build_id)
+            .await?
+            .filter(|b| b.from_fork == (kind == Kind::Fork))
+            .ok_or_else(expired)?;
+        upload_tokens::may_use(&build, &parts.method).map_err(ApiError::forbidden)?;
         let project = Project::find_live(build.project_id).await?.ok_or_else(ApiError::not_found)?;
         let organization = Organization::find(project.organization_id).await?.ok_or_else(ApiError::not_found)?;
-        let principal =
-            Principal::Project { project_id: project.id, token_id: 0, token_name: "a fork pull request's run".into() };
-        Ok(Self(ApiProject { project, organization, principal, fork_build: Some(build_id) }))
+        let token_name = match kind {
+            Kind::Fork => "a fork pull request's run",
+            Kind::GithubOidc => "a GitHub Actions run (OIDC)",
+        };
+        let principal = Principal::Project { project_id: project.id, token_id: 0, token_name: token_name.into() };
+        Ok(Self(ApiProject { project, organization, principal, upload_build: Some(build_id) }))
     }
 }
 
@@ -226,14 +241,7 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiProject {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let token = parts
-            .headers
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_string();
+        let token = bearer(parts).unwrap_or_default().to_string();
         let principal = Principal::from_request_parts(parts, state).await.map_err(|_| {
             ApiError::unauthorized(if token.is_empty() {
                 "missing project token"
@@ -265,7 +273,7 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiProject {
             }
         };
         let organization = Organization::find(project.organization_id).await?.ok_or_else(ApiError::not_found)?;
-        Ok(Self { project, organization, principal, fork_build: None })
+        Ok(Self { project, organization, principal, upload_build: None })
     }
 }
 

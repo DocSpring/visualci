@@ -45,6 +45,9 @@ pub fn git_context(environment: Option<&str>) -> serde_json::Value {
         let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some();
         json!({ "user": env("USER").or_else(|| env("USERNAME")), "machine": machine, "dirty": dirty })
     };
+    // actions/checkout fetches one commit by default: the history is fetched here, so workflows need no fetch-depth
+    let run = |args: &[&str]| crate::ancestors::run_bounded(args, crate::ancestors::FETCH_TIMEOUT);
+    crate::ancestors::complete_history(env("GITHUB_ACTIONS").as_deref() == Some("true"), &commit, git, run);
     let parents = crate::ancestors::of_build(&commit, git);
     let mut context = json!({
         "commit": commit, "branch": branch, "pr_number": pr_number, "base_branch": base_branch, "parent_commits": parents,

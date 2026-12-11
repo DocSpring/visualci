@@ -53,6 +53,8 @@ pub struct Config {
     #[settings(nested)]
     pub fork_builds: crate::forge::fork_uploads::Limits,
     #[settings(nested)]
+    pub github_oidc: crate::forge::github_oidc::Settings,
+    #[settings(nested)]
     pub heartbeats: Heartbeats,
     #[settings(nested)]
     pub processing: Processing,
@@ -586,6 +588,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.live.clone())
         .set(settings.limits.clone())
         .set(settings.fork_builds.clone())
+        .set(settings.github_oidc.clone())
         .set(settings.heartbeats.clone())
         .set(settings.processing.clone())
         .set(settings.review_reminders.clone())
