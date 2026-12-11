@@ -53,12 +53,16 @@ pub struct Item {
     pub description: Option<String>,
 }
 
-/// A project's published gallery: its groups in order (name, title) and their items.
+/// A project's published gallery: its groups in order (name, title), their items (images) and their documents (PDFs,
+/// [`super::gallery_documents`]).
 #[derive(Debug, Clone, Default)]
 pub struct Published {
     pub groups: Vec<(String, Option<String>)>,
     pub items: Vec<Item>,
+    pub documents: Vec<Document>,
 }
+
+pub use super::gallery_documents::{Document, File};
 
 fn extension(content_type: &str) -> &'static str {
     match content_type {
@@ -133,6 +137,7 @@ pub async fn published_at(project: &Project, history: &[String]) -> laravel::Res
 pub(super) async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Published> {
     let mut out = Published::default();
     let mut found = Vec::new();
+    let mut documents = Vec::new();
     // A screenshot two suites both publish (CI's and `visualci publish`'s) comes from the newest build's suite.
     let mut taken: HashSet<(String, String)> = HashSet::new();
     for newest in newest_builds(project, at).await? {
@@ -162,18 +167,23 @@ pub(super) async fn compute(project: &Project, at: Option<&[String]>) -> laravel
             super::baselines::resolve(&next, project).await?
         };
         for ((name, _), r) in resolved {
-            if r.snapshot.kind != "image" || r.snapshot.environment != environment {
+            // A PDF is drawn the same everywhere, so it's in the shared environment, whichever the gallery names
+            let pdf = r.snapshot.kind == "document";
+            let own = if pdf { super::environments::SHARED } else { environment.as_str() };
+            if (r.snapshot.kind != "image" && !pdf) || r.snapshot.environment != own {
                 continue;
             }
-            if let Some(group) = gallery.group_of(&name)
+            // A PDF only from a group that publishes them: a glob written for screenshots never publishes one.
+            if let Some(group) = gallery.group_of(&name).filter(|g| g.pdfs || !pdf)
                 && taken.insert((r.snapshot.name.clone(), r.snapshot.platform.clone()))
             {
+                let found = if pdf { &mut documents } else { &mut found };
                 found.push((group.name.clone(), gallery.entry_of(&name).cloned(), r.snapshot));
             }
         }
     }
     let shas: Vec<String> = found.iter().filter_map(|(_, _, s)| s.source_blob.clone()).collect();
-    let ids: Vec<i64> = found.iter().map(|(_, _, s)| s.id).collect();
+    let ids: Vec<i64> = found.iter().chain(&documents).map(|(_, _, s)| s.id).collect();
     let mut origins: HashMap<i64, Origin> = HashMap::new();
     for chunk in ids.chunks(10_000) {
         origins.extend(origins_of(chunk, &project.default_branch).await?);
@@ -185,7 +195,7 @@ pub(super) async fn compute(project: &Project, at: Option<&[String]>) -> laravel
         }
     }
     let mut platforms: BTreeMap<String, usize> = BTreeMap::new();
-    for (_, _, s) in &found {
+    for (_, _, s) in found.iter().chain(&documents) {
         *platforms.entry(s.name.clone()).or_default() += 1;
     }
     for (group, entry, s) in found {
@@ -231,6 +241,26 @@ pub(super) async fn compute(project: &Project, at: Option<&[String]>) -> laravel
         let t = i.thumb_path();
         i.thumb_path_free = !paths.contains(&t) && thumb_paths.get(&t) == Some(&1);
     }
+    let taken: HashSet<String> = out.items.iter().flat_map(|i| [i.path.clone(), i.thumb_path()]).collect();
+    let documents = documents
+        .into_iter()
+        .map(|(group, entry, s)| {
+            let origin = origins.get(&s.id);
+            super::gallery_documents::Found {
+                group,
+                entry,
+                snapshot_id: s.id,
+                name: s.name,
+                platform: s.platform,
+                source_blob: s.source_blob,
+                render_id: s.render_id,
+                since: rfc3339(origin.map_or(s.created_at, |o| o.created_at)),
+                origin: origin.map(|o| (o.build, o.pid)),
+            }
+        })
+        .collect();
+    let platforms: HashMap<String, usize> = platforms.into_iter().collect();
+    out.documents = super::gallery_documents::assemble(documents, &taken, &platforms).await?;
     Ok(out)
 }
 
@@ -498,7 +528,18 @@ impl Published {
                         item
                     })
                     .collect();
-                serde_json::json!({ "name": name, "title": title, "items": items })
+                let mut group = serde_json::json!({ "name": name, "title": title, "items": items });
+                // Only in a group that has some, so a gallery of images has the manifest it always had.
+                let documents: Vec<serde_json::Value> = self
+                    .documents
+                    .iter()
+                    .filter(|d| &d.group == name)
+                    .map(|d| d.manifest(app_url, org, project, snapshot_links))
+                    .collect();
+                if !documents.is_empty() {
+                    group["documents"] = serde_json::json!(documents);
+                }
+                group
             })
             .collect();
         serde_json::json!({ "project": format!("{org}/{project}"), "groups": groups })
@@ -516,13 +557,32 @@ impl Published {
         self.items.iter().find(|i| i.wants_thumb() && i.thumb_path() == path)
     }
 
-    /// Every URL a published item has: its own, and its thumbnail's when it gets one.
-    fn urls<'a>(&'a self, app_url: &'a str, org: &'a str, project: &'a str) -> impl Iterator<Item = String> + 'a {
-        self.items.iter().flat_map(move |i| item_urls(app_url, org, project, i))
+    /// The file of a published PDF at a path: the PDF, or one of its page images.
+    #[must_use]
+    pub fn find_document_file(&self, path: &str) -> Option<File> {
+        self.documents.iter().find_map(|d| d.file_at(path))
+    }
+
+    /// Whether it publishes anything: an image or a PDF.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty() && self.documents.is_empty()
+    }
+
+    /// Every URL it publishes: each item's own and its thumbnail's when it gets one, and each PDF's and its pages'.
+    pub(super) fn urls<'a>(
+        &'a self,
+        app_url: &'a str,
+        org: &'a str,
+        project: &'a str,
+    ) -> impl Iterator<Item = String> + 'a {
+        let documents =
+            self.documents.iter().flat_map(Document::paths).map(move |path| item_url(app_url, org, project, &path));
+        self.items.iter().flat_map(move |i| item_urls(app_url, org, project, i)).chain(documents)
     }
 }
 
-/// What a project makes public, for its settings: the manifest's URL and each published screenshot's.
+/// What a project makes public, for its settings: the manifest's URL, each published screenshot's and each PDF's.
 ///
 /// # Errors
 /// On a database error.
@@ -549,10 +609,22 @@ pub async fn public_list(app_url: &str, org: &str, project: &Project) -> laravel
             })
         })
         .collect();
+    let documents: Vec<serde_json::Value> = published
+        .groups
+        .iter()
+        .flat_map(|(group, _)| published.documents.iter().filter(move |d| &d.group == group))
+        .map(|d| {
+            serde_json::json!({
+                "group": d.group, "name": d.name, "platform": d.platform, "pages": d.pages.len(),
+                "url": item_url(app_url, org, &project.slug, &d.path),
+            })
+        })
+        .collect();
     Ok(serde_json::json!({
         "enabled": project.gallery_enabled,
-        "manifest_url": (!items.is_empty()).then(|| manifest_url(app_url, org, &project.slug)),
+        "manifest_url": (!published.is_empty()).then(|| manifest_url(app_url, org, &project.slug)),
         "items": items,
+        "documents": documents,
         "versions": versions,
     }))
 }
@@ -597,84 +669,7 @@ pub async fn stale_urls(app_url: &str, build: &Build) -> laravel::Result<Vec<Str
     all_urls(app_url, &project).await
 }
 
-/// Purge every gallery URL a project publishes now or published at its last purge, in the background: call it before
-/// the gallery is turned off. Does nothing when purges aren't configured.
-///
-/// # Errors
-/// On a database error, or when the job can't be queued.
-pub async fn purge_project(project_id: i64) -> laravel::Result<()> {
-    if crate::jobs::purge_gallery::configured().is_none() {
-        return Ok(());
-    }
-    let project = Project::find_or_fail(project_id).await?;
-    let urls = all_urls(&crate::http::api::builds::app_url(), &project).await?;
-    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: Some(project_id), urls }.dispatch().await?;
-    Ok(())
-}
-
-/// Purge the URLs a project's gallery publishes, as they read under this organization slug: after a rename, for the old
-/// slug (Cloudflare would serve its old answers for a day instead of the redirect) and the new one (which may hold a
-/// redirect cached from an earlier rename the other way). Does nothing when purges aren't configured.
-///
-/// # Errors
-/// On a database error, or when the job can't be queued.
-pub async fn purge_old_slug(project_id: i64, old_slug: &str) -> laravel::Result<()> {
-    if crate::jobs::purge_gallery::configured().is_none() {
-        return Ok(());
-    }
-    let project = Project::find_or_fail(project_id).await?;
-    let published = published(&project).await?;
-    if published.items.is_empty() {
-        return Ok(());
-    }
-    let app_url = crate::http::api::builds::app_url();
-    let mut urls = manifest_urls(&app_url, old_slug, &project.slug);
-    urls.extend(published.urls(&app_url, old_slug, &project.slug));
-    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
-    Ok(())
-}
-
-/// Purge a project's manifest, in the background: call it after the project is made public or private, since the
-/// manifest links to its builds only while they're public (a cached copy would keep the links for a day after the
-/// builds are made private). Does nothing when purges aren't configured or the gallery is off.
-///
-/// # Errors
-/// On a database error, or when the job can't be queued.
-pub async fn purge_manifest(project_id: i64) -> laravel::Result<()> {
-    if crate::jobs::purge_gallery::configured().is_none() {
-        return Ok(());
-    }
-    let project = Project::find_or_fail(project_id).await?;
-    if !project.gallery_enabled {
-        return Ok(());
-    }
-    let org = Organization::find_or_fail(project.organization_id).await?;
-    let urls = manifest_urls(&crate::http::api::builds::app_url(), &org.slug, &project.slug);
-    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
-    Ok(())
-}
-
-/// Purge the URLs a project's gallery publishes, as they read under its old project slug, after a rename (Cloudflare
-/// would serve its old answers for a day). Does nothing when purges aren't configured or the gallery publishes nothing.
-///
-/// # Errors
-/// On a database error, or when the job can't be queued.
-pub async fn purge_old_project_slug(project_id: i64, old_slug: &str) -> laravel::Result<()> {
-    if crate::jobs::purge_gallery::configured().is_none() {
-        return Ok(());
-    }
-    let project = Project::find_or_fail(project_id).await?;
-    let published = published(&project).await?;
-    if published.items.is_empty() {
-        return Ok(());
-    }
-    let org = Organization::find_or_fail(project.organization_id).await?;
-    let app_url = crate::http::api::builds::app_url();
-    let mut urls = manifest_urls(&app_url, &org.slug, old_slug);
-    urls.extend(published.urls(&app_url, &org.slug, old_slug));
-    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
-    Ok(())
-}
+pub use super::gallery_purge::{purge_manifest, purge_old_project_slug, purge_old_slug, purge_project};
 
 /// Every URL a project publishes now: what to purge before its gallery is turned off.
 ///
@@ -682,7 +677,7 @@ pub async fn purge_old_project_slug(project_id: i64, old_slug: &str) -> laravel:
 /// On a database error.
 pub async fn all_urls(app_url: &str, project: &Project) -> laravel::Result<Vec<String>> {
     let published = published(project).await?;
-    if published.items.is_empty() {
+    if published.is_empty() {
         return Ok(vec![]);
     }
     let org = Organization::find_or_fail(project.organization_id).await?;

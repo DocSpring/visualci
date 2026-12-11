@@ -561,6 +561,8 @@ export type PublicGallery = {
   enabled: boolean
   manifest_url: string | null
   items: { group: string; name: string; platform: string; url: string }[]
+  /** PDFs from groups with `pdfs: true`: the PDF's URL and how many page images it has. */
+  documents: { group: string; name: string; platform: string; url: string; pages: number }[]
   /** Versions reported with `visualci release`, newest first: each kept as it was, with its own manifest. */
   versions: { key: string; label: string; commit: string; released_at: string; manifest: string }[]
 }

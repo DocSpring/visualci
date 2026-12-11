@@ -110,7 +110,7 @@ mod tests {
 
     fn gallery(entries: &[(&str, Option<&str>)]) -> Gallery {
         Gallery {
-            groups: vec![GalleryGroup { name: "Web".into(), title: None, include: vec!["web/**".into()] }],
+            groups: vec![GalleryGroup { name: "Web".into(), title: None, include: vec!["web/**".into()], pdfs: false }],
             entries: entries
                 .iter()
                 .map(|(k, t)| ((*k).to_string(), GalleryEntry { title: t.map(str::to_string), description: None }))

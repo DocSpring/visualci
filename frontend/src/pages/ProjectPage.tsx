@@ -128,8 +128,18 @@ export function ProjectPage() {
   )
 }
 
-/** What the project makes public: the manifest and each screenshot's URL. */
+/** "3 screenshots and 1 PDF are public." */
+function publicCount(screenshots: number, pdfs: number): string {
+  const parts = [
+    screenshots > 0 && `${screenshots} ${screenshots === 1 ? 'screenshot' : 'screenshots'}`,
+    pdfs > 0 && `${pdfs} ${pdfs === 1 ? 'PDF' : 'PDFs'}`,
+  ].filter(Boolean)
+  return `${parts.join(' and ')} ${screenshots + pdfs === 1 ? 'is' : 'are'} public.`
+}
+
+/** What the project makes public: the manifest and each screenshot's and PDF's URL. */
 function PublicList({ gallery }: { gallery: PublicGallery }) {
+  const documents = gallery.documents ?? []
   if (!gallery.enabled) return <p className="hint">The gallery is off: nothing is public.</p>
   if (!gallery.manifest_url)
     return (
@@ -142,7 +152,7 @@ function PublicList({ gallery }: { gallery: PublicGallery }) {
   return (
     <div className="public-list">
       <p className="hint">
-        {gallery.items.length} {gallery.items.length === 1 ? 'screenshot is' : 'screenshots are'} public. Manifest:{' '}
+        {publicCount(gallery.items.length, documents.length)} Manifest:{' '}
         <a className="mono" href={gallery.manifest_url} target="_blank" rel="noreferrer">
           {gallery.manifest_url.replace(/^https?:\/\//, '')}
         </a>
@@ -167,7 +177,7 @@ function PublicList({ gallery }: { gallery: PublicGallery }) {
           <thead>
             <tr>
               <th>Group</th>
-              <th>Screenshot</th>
+              <th>{documents.length > 0 ? 'File' : 'Screenshot'}</th>
             </tr>
           </thead>
           <tbody>
@@ -179,6 +189,20 @@ function PublicList({ gallery }: { gallery: PublicGallery }) {
                     {i.name}
                     {i.platform && ` (${i.platform})`}
                   </a>
+                </td>
+              </tr>
+            ))}
+            {documents.map((d) => (
+              <tr key={d.url}>
+                <td className="muted">{d.group}</td>
+                <td>
+                  <a className="mono public-url" href={d.url} target="_blank" rel="noreferrer">
+                    {d.name}
+                    {d.platform && ` (${d.platform})`}
+                  </a>{' '}
+                  <span className="muted">
+                    PDF, {d.pages} {d.pages === 1 ? 'page' : 'pages'}
+                  </span>
                 </td>
               </tr>
             ))}

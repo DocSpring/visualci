@@ -57,6 +57,7 @@ mod forge_reports;
 mod forge_sync;
 mod fork_builds;
 mod gallery;
+mod gallery_documents;
 mod gallery_titles;
 mod github_calls;
 mod gitlab_add;

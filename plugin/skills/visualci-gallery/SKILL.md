@@ -81,7 +81,7 @@ gallery:
 
 The `gallery` section needs VisualCI's CLI 0.2.4 or later (and the GitHub Action at `v0.2.4` or later): an older CLI refuses a `visualci.yml` with fields it doesn't know.
 
-Each group has a `name`, an optional `title`, and `include`: snapshot globs, where `*` stays within one segment of the name and `**` crosses them. A screenshot belongs to the first group that includes it. Only screenshots (images) are published, and only from one environment: `ci`, what CI runs send, unless `environment` names another. A laptop's `visualci check` runs are never published. To feed the gallery from your own machine instead of CI, see [Publish from your laptop](https://visualci.com/docs/gallery/without-ci.md).
+Each group has a `name`, an optional `title`, and `include`: snapshot globs, where `*` stays within one segment of the name and `**` crosses them. A screenshot belongs to the first group that includes it. Screenshots (images) are published, and PDFs only from a group that asks for them (see [PDFs](#pdfs)). Both come from one environment: `ci`, what CI runs send, unless `environment` names another. A laptop's `visualci check` runs are never published. To feed the gallery from your own machine instead of CI, see [Publish from your laptop](https://visualci.com/docs/gallery/without-ci.md).
 
 The newest CI build on the default branch decides the groups, so a change to them goes live when it merges.
 
@@ -107,12 +107,27 @@ A screenshot's exact name wins, then the longest glob that matches it. Without a
 
 To find out before CI runs, give `visualci config check --names` the names the gallery's environment will send (one a line, `-` for stdin). It fails the same way, and names the globs to add.
 
+### PDFs
+
+A group publishes the PDFs its globs match when it has `pdfs: true`. It's off by default, so a glob written for screenshots never makes your PDFs public:
+
+```yaml
+gallery:
+  groups:
+    - name: Samples
+      include: ["samples/*.pdf"]
+      pdfs: true
+```
+
+Each PDF is published twice over: the file itself, for a "download the sample" link, and an image of each page, for showing it on a page. The page images are the ones VisualCI compares, at your project's DPI, so publishing draws nothing new. Titles and descriptions from `entries` go on PDFs too, but an untitled PDF doesn't warn or fail the build. `pdfs` needs VisualCI's CLI 0.2.85 or later.
+
 ## What's served
 
 Always the approved version on the default branch: what the next build there would compare with. A pull request's change, a pending change or a rejected one never reaches the public URL. Approving the change is what publishes it.
 
 - **One image per screenshot:** `https://app.visualci.com/g/<org>/<project>/<name>.png`, for example `/g/acme/web/screenshots/home/1440-light.png`. It serves the image exactly as your test saved it, in its own format (`.png`, `.jpg` or `.webp`). A name that exists on more than one platform gets `@<platform>` before the extension.
 - **A thumbnail of each screenshot:** `https://app.visualci.com/g/<org>/<project>/<name>.thumb.webp`, a WebP for cards and previews: 640 px wide with the screenshot's aspect ratio, or at the screenshot's own size when it's 640 px wide or narrower (a phone's full-page shot, about a third of the PNG's bytes). A screenshot wider than 640 px and more than four times as wide as it's tall, or as tall as it's wide, is cropped from its top-left corner to 4:1 first, so the thumbnail shows its start. One cropped sideways (a long score) is 400 px tall, or the crop's height when that's less, rather than 640 px wide, so a card it fills stays sharp. The manifest gives each thumbnail's own size. A narrow screenshot that isn't a PNG, is under 16 KB, or that a WebP saves little on, has none (the original is small enough), and neither do `-2x` copies (use the 1x screenshot's). It follows approvals like the screenshot's own URL, a few seconds behind, and goes when the screenshot leaves the gallery.
+- **A PDF and its pages:** `https://app.visualci.com/g/<org>/<project>/<name>.pdf` serves the approved PDF as a download (`Content-Disposition: attachment`), never opened on VisualCI's own site, where a PDF's scripts would run. Each page is `/g/<org>/<project>/<name>/page-<n>.png`, counted from 1. A name ending in `.pdf` keeps it once: `samples/invoice.pdf` has its pages at `samples/invoice/page-1.png`. A page past the last is a 404.
 - **The manifest:** `https://app.visualci.com/g/<org>/<project>/gallery.json` lists the groups in order, and each screenshot's name, platform, URL, size in pixels and bytes, hash, and thumbnail when it has one. Its earlier URL, `/g/<org>/<project>.json`, still works, but ad blockers block it when the project is named like an analytics script (`umami`, `plausible` or `matomo`), so use `gallery.json`:
 - **Caching:** use each image's URL as the manifest gives it. It ends in `?v=` and the start of the image's hash, so a new picture gets a new URL and browsers and CDNs keep each one for good: an approved change shows as soon as your page has the new manifest. An old `?v=` redirects to the current picture. Without `?v=`, the URL always serves the latest picture, and caches keep it, and the manifest, for a minute.
 
@@ -151,6 +166,33 @@ Always the approved version on the default branch: what the next build there wou
 
 `since` is when that picture first appeared: a build that keeps it as it was doesn't move it.
 
+A group that publishes PDFs lists them under `documents`, apart from `items`, so gallery libraries that draw every item as an image aren't shown a PDF. Each has the PDF's URL, size and hash, the DPI its pages were drawn at, and its pages. A page shows at its printed size when it's `width × 96 / dpi` CSS pixels wide:
+
+```json
+"documents": [
+  {
+    "name": "samples/invoice.pdf",
+    "platform": "",
+    "url": "https://app.visualci.com/g/acme/web/samples/invoice.pdf?v=51d0a7c3e2f9",
+    "bytes": 48211,
+    "sha256": "51d0a7c3e2f9…",
+    "since": "2026-12-01T09:12:44+00:00",
+    "dpi": 140,
+    "pages": [
+      {
+        "url": "https://app.visualci.com/g/acme/web/samples/invoice/page-1.png?v=c08e4a91b7d2",
+        "width": 1190,
+        "height": 1540,
+        "bytes": 96410,
+        "sha256": "c08e4a91b7d2…"
+      }
+    ]
+  }
+]
+```
+
+A released [version](https://visualci.com/docs/gallery/versions.md) keeps its images only: its manifest has no `documents`, and the PDFs' URLs always serve the latest approved PDF.
+
 `color` (its average colour, `#rrggbb`) and `thumbhash` (a [ThumbHash](https://evanw.github.io/thumbhash/) of it, base64) are what a card shows until the picture loads: the gallery libraries draw the blur over the colour, so a dark screenshot never flashes white. A picture published before VisualCI worked them out gets them within a day or so, in the gallery's manifest and in each version's.
 
 When the project's builds are public, `snapshot` is the page in VisualCI where the picture came from (the change that made it, beside the picture before); a private project's manifest leaves it out and says nothing else about its builds either.
@@ -163,9 +205,9 @@ Every gallery URL works from any site (`Access-Control-Allow-Origin: *`), includ
 
 ## Caching and cost
 
-Cloudflare keeps each image, thumbnail and the manifest for a day, and VisualCI clears its copy of exactly the URLs an approval changes, so a new version shows up within seconds. Browsers check again after five minutes.
+Cloudflare keeps each image, thumbnail, PDF, page image and the manifest for a day, and VisualCI clears its copy of exactly the URLs an approval changes, so a new version shows up within seconds. Browsers check again after five minutes.
 
-An image or thumbnail VisualCI's own servers send (the first request after an approval, or after Cloudflare's day runs out) costs its organization one credit. Requests Cloudflare answers, 304s, 404s and the manifest are free. A gallery keeps working when the organization is out of credits; see [Credits and plans](https://visualci.com/docs/reference/credits.md).
+An image, thumbnail, PDF or page image VisualCI's own servers send (the first request after an approval, or after Cloudflare's day runs out) costs its organization one credit. Requests Cloudflare answers, 304s, 404s and the manifest are free. A gallery keeps working when the organization is out of credits; see [Credits and plans](https://visualci.com/docs/reference/credits.md).
 
 ## See and turn off
 

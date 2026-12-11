@@ -351,7 +351,7 @@ pub async fn frozen(version: &Version) -> laravel::Result<Frozen> {
             description: r.try_get("description")?,
         });
     }
-    Ok(Frozen { published: Published { groups, items }, thumbs, complete })
+    Ok(Frozen { published: Published { groups, items, documents: Vec::new() }, thumbs, complete })
 }
 
 /// A version's manifest: the gallery's manifest as it was, with its own image URLs (`<project>@<key>/…`), the version,
