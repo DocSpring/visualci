@@ -19,7 +19,7 @@ engine for the screenshots and imports your baselines as the first build.
 
 | | VisualCI | Lost Pixel |
 | --- | --- | --- |
-| Who takes the screenshot | Your tests, or any tool (Lost Pixel's engine included) | Lost Pixel, from stories or page URLs, in Chromium, Firefox or WebKit |
+| Who takes the screenshot | Today, your tests or any tool (Lost Pixel's engine included) | Lost Pixel, from stories or page URLs, in Chromium, Firefox or WebKit |
 | Where baselines live | On VisualCI, for each branch | In your repository (`.lostpixel/baseline/`), or on its hosted platform |
 | When a change is found | CI passes and the GitHub check waits for approval. `strict` mode fails CI instead | Passes by default; `failOnDifference` fails CI |
 | Reviewing and approving | Your agent approves over MCP, or a person in the web app; every approval is recorded | Committing new baselines (`lost-pixel update`), or approve and reject on its platform |
@@ -47,8 +47,8 @@ engine for the screenshots and imports your baselines as the first build.
 ## FAQ
 
 **Can VisualCI take my Storybook screenshots like Lost Pixel?**
-No. Keep Lost Pixel's engine (or Playwright, or the Storybook test runner) to take them, and upload the folder it
-writes. [Moving from Lost Pixel](/docs/screenshots/lost-pixel/) has the workflow.
+Not yet. Today, keep Lost Pixel's engine (or Playwright, or the Storybook test runner) to take them, and upload the
+folder it writes. [Moving from Lost Pixel](/docs/screenshots/lost-pixel/) has the workflow.
 
 **Can I bring my existing baselines?**
 Yes. Upload `.lostpixel/baseline/` from CI on your default branch as the first build: it's approved as sent and becomes

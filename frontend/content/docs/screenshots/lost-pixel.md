@@ -9,7 +9,7 @@ for its hosted platform. Its engine is MIT-licensed and still installs from npm,
 screenshots and use VisualCI to compare and review them.
 
 The one difference to know first: Lost Pixel takes the screenshots (from Storybook, Ladle, Histoire or a list of
-pages), and VisualCI doesn't. VisualCI compares the images your tests or any tool write, so the move keeps Lost Pixel
+pages), and today VisualCI doesn't. VisualCI compares the images your tests or any tool write, so the move keeps Lost Pixel
 for capture and swaps out the comparing.
 
 ## 1. Set up VisualCI
