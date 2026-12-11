@@ -1,5 +1,5 @@
-//! Tool arguments an agent got wrong: refused by name when the tool doesn't take them, numbers sent as strings read as
-//! numbers, and serde's bare "missing field" answers given the tool's real fields and an example call.
+//! Tool arguments an agent got wrong: refused by name when the tool doesn't take them, numbers and booleans sent as
+//! strings read as numbers and booleans, and serde's bare "missing field" answers given the tool's real fields and an example call.
 
 use rmcp::model::{CallToolResult, ContentBlock as Content};
 use serde_json::json;
@@ -43,11 +43,13 @@ pub(crate) fn unknown_arguments(
     Some(rmcp::model::CallToolResponse::Complete(CallToolResult::error(vec![Content::text(message)])))
 }
 
-/// Numbers sent as strings (`"500"` for an integer argument) are read as numbers: an agent whose copy of the tool's
-/// schema is older, or that quotes everything, would otherwise get "expected u32" and have to try again. Only for
-/// arguments whose schema says integer or number (and not also string), and only strings that are numbers; anything
-/// else is left for the usual error naming the argument.
-pub(crate) fn coerce_numbers(
+/// Numbers and booleans sent as strings (`"500"` for an integer argument, `"false"` for a boolean) are read as numbers
+/// and booleans: an agent whose copy of the tool's schema is older (one cached before a boolean setting existed sends
+/// `"review_reminders": "false"`), or that quotes everything, would otherwise get "expected u32" or "expected a
+/// boolean" and have to try again. Only for arguments whose schema says integer, number or boolean (and not also
+/// string), and only strings that are numbers, or `true` or `false` in any case; anything else is left for the usual
+/// error naming the argument.
+pub(crate) fn coerce_strings(
     tool: &rmcp::model::Tool,
     arguments: Option<&mut serde_json::Map<String, serde_json::Value>>,
 ) {
@@ -59,6 +61,10 @@ pub(crate) fn coerce_numbers(
         if let Some(kind) = numeric(schema) {
             if let Some(n) = value.as_str().and_then(|s| parse_number(s, kind)) {
                 *value = n;
+            }
+        } else if boolean(schema) {
+            if let Some(b) = value.as_str().and_then(parse_bool) {
+                *value = serde_json::Value::Bool(b);
             }
         } else if schema_types(schema).contains(&"array")
             && let Some(kind) = schema.get("items").and_then(numeric)
@@ -91,6 +97,23 @@ fn numeric(schema: &serde_json::Value) -> Option<&'static str> {
         Some("integer")
     } else if types.contains(&"number") {
         Some("number")
+    } else {
+        None
+    }
+}
+
+/// Whether the argument is a boolean (an argument that also takes a string reads it itself).
+fn boolean(schema: &serde_json::Value) -> bool {
+    let types = schema_types(schema);
+    types.contains(&"boolean") && !types.contains(&"string")
+}
+
+fn parse_bool(s: &str) -> Option<bool> {
+    let s = s.trim();
+    if s.eq_ignore_ascii_case("true") {
+        Some(true)
+    } else if s.eq_ignore_ascii_case("false") {
+        Some(false)
     } else {
         None
     }

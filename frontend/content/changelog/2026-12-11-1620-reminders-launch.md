@@ -1,0 +1,1 @@
+Review reminders are never sent for builds that finished before reminders launched (on a server you run yourself, before you upgraded), and MCP tools such as `update_project` read `"true"` and `"false"` sent as strings as booleans. [Review reminders](/docs/reference/review-reminders/)

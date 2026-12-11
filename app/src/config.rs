@@ -56,6 +56,8 @@ pub struct Config {
     pub heartbeats: Heartbeats,
     #[settings(nested)]
     pub processing: Processing,
+    #[settings(nested)]
+    pub review_reminders: ReviewReminders,
 }
 
 /// S3-compatible storage for uploads, rendered pages and diff images: R2 in production, RustFS or MinIO in
@@ -423,6 +425,7 @@ pub struct Processing {
 }
 
 pub use crate::heartbeat::Heartbeats;
+pub use crate::notify::review_reminders::ReviewReminders;
 
 /// The variables Laravel Rust reads itself. VisualCI keeps the framework's names for them.
 const FRAMEWORK: &[Variable] = &[
@@ -585,6 +588,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.fork_builds.clone())
         .set(settings.heartbeats.clone())
         .set(settings.processing.clone())
+        .set(settings.review_reminders.clone())
         .set(settings);
 }
 
