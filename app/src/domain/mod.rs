@@ -58,6 +58,7 @@ pub mod rejections;
 pub mod renders;
 pub mod reruns;
 pub mod retention;
+pub mod retolerate;
 pub mod retries;
 pub mod review_notes;
 pub mod reviews;

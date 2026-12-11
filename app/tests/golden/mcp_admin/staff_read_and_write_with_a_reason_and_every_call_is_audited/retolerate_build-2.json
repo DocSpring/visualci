@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "build": 2,
+    "project": "acme/invoices",
+    "reason": "the 4 px default"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "only a completed build waiting for a review is settled again; build 2 is failed",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
