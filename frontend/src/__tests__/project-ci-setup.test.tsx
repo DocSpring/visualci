@@ -21,34 +21,20 @@ describe('ProjectCiSetup', () => {
         <ProjectCiSetup org="acme" project="web" manual setManual={setManual} />
       </QueryClientProvider>,
     )
-    fireEvent.click(getByRole('radio', { name: 'CircleCI' }))
     expect(getByRole('button', { name: 'Create a token' })).toBeTruthy()
     fireEvent.click(getByRole('button', { name: 'Use a coding agent instead' }))
     expect(setManual).toHaveBeenCalledWith(false)
   })
 
   it('offers a project with a token a new one only for a CI without it, beside the snippet', () => {
-    const { getByRole, queryByRole } = render(
+    const { getByRole, queryByRole, container } = render(
       <QueryClientProvider client={new QueryClient()}>
         <ProjectCiSetup org="acme" project="web" manual setManual={vi.fn()} hasToken />
       </QueryClientProvider>,
     )
-    fireEvent.click(getByRole('radio', { name: 'CircleCI' }))
     expect(queryByRole('button', { name: 'Create a token' })).toBeNull()
     expect(getByRole('button', { name: 'Create a new one' })).toBeTruthy()
-  })
-
-  it('needs no token on GitHub Actions: the workflow signs in with its ID token', () => {
-    const { queryByRole, container } = render(
-      <QueryClientProvider client={new QueryClient()}>
-        <ProjectCiSetup org="acme" project="web" manual setManual={vi.fn()} />
-      </QueryClientProvider>,
-    )
-    expect(queryByRole('button', { name: 'Create a token' })).toBeNull()
-    expect(container.textContent).toContain('id-token: write # VisualCI checks each run with GitHub: no token needed')
-    // Said once: the snippet's comment, never a note repeating it
-    expect(container.textContent?.toLowerCase().split('no token needed').length).toBe(2)
-    expect(container.textContent).not.toContain('secrets.VISUALCI_TOKEN')
+    expect(container.textContent).toContain('secrets.VISUALCI_TOKEN')
   })
 
   it('starts a project’s snippet on its forge’s CI, the same snippet the docs show', () => {

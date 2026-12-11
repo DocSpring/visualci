@@ -1,9 +1,8 @@
 // The first run (sc-11134): a brand-new person reaching a reviewed build, by both doors VisualCI has. Each journey
 // fails where a step dead-ends, and counts the person's steps and the agent's tool calls against a budget, written to
 // <out>/first-run-counts.json (the numbers on the board).
-//   - first-run-from-the-site-to-a-reviewed-build: the site, sign in, install the App, pick a repository, the GitHub
-//     Actions workflow (no token: it signs in with GitHub's ID token), two CI builds (the default branch's, then a pull
-//     request's change), then the review in the browser.
+//   - first-run-from-the-site-to-a-reviewed-build: the site, sign in, install the App, pick a repository, a token for
+//     CI, two CI builds (the default branch's, then a pull request's change), then the review in the browser.
 //   - first-run-through-a-coding-agent: an agent connects over MCP, sends the person to install the App, then sets up
 //     CI and reviews the change itself, over MCP.
 import { createHash } from 'node:crypto'
@@ -17,8 +16,8 @@ import { APP, connectWithOAuth, expect, finished, tool } from './journeys-mcp.mj
 // repository); the agent's calls are its MCP tool calls. CI's builds aren't the agent's: the workflow it adds sends
 // them.
 const BUDGET = {
-  'first-run-from-the-site-to-a-reviewed-build': { person: 12, agent: 0 },
-  'first-run-through-a-coding-agent': { person: 9, agent: 5 },
+  'first-run-from-the-site-to-a-reviewed-build': { person: 15, agent: 0 },
+  'first-run-through-a-coding-agent': { person: 9, agent: 6 },
 }
 
 /** A 48×48 PNG, white with a square of `color` ([r, g, b]) at `at` ([x, y]). */
@@ -140,22 +139,6 @@ async function pickOne(page, login, shot, count) {
   await shot('added')
 }
 
-/** A project token made through the app's own API as the signed-in person, standing in for CI's ID token. */
-async function standInToken(page, org, project) {
-  const made = await page.evaluate(
-    async ([o, p]) => {
-      const xsrf = document.cookie.split('; ').find((c) => c.startsWith('XSRF-TOKEN='))?.slice('XSRF-TOKEN='.length)
-      const headers = { accept: 'application/json', 'content-type': 'application/json' }
-      if (xsrf) headers['x-xsrf-token'] = decodeURIComponent(xsrf)
-      const res = await fetch(`/api/ui/orgs/${o}/projects/${p}/tokens`, { method: 'POST', headers, body: JSON.stringify({ name: 'CI' }) })
-      return { status: res.status, body: await res.json().catch(() => null) }
-    },
-    [org, project],
-  )
-  expect(made.body?.token?.startsWith('vci_'), `no project token to stand in for CI: ${JSON.stringify(made).slice(0, 200)}`)
-  return made.body.token
-}
-
 export async function firstRunJourneys({ journey, out, stub, signInAs }) {
   const counts = []
 
@@ -181,24 +164,34 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
     // The CI door never goes through the coding agent's step: CI's own step is open, on the hand setup
     const agentStep = page.locator('.setup-step-head', { hasText: 'Connect your coding agent' })
     expect((await agentStep.getAttribute('aria-expanded')) !== 'true', 'the CI door opened the coding agent step')
-    // GitHub Actions needs no token: the workflow's id-token: write signs each run in (sc-12401)
-    await page.locator('.ci-snippet figure.code', { hasText: 'id-token: write' }).waitFor()
+    await page.getByRole('button', { name: 'Create a token' }).click()
+    count.step('click "Create a token"')
+    const token = (await page.locator('.token-value code').innerText()).trim()
+    expect(token.startsWith('vci_'), `the token shown isn't a project token: ${token.slice(0, 4)}`)
+    // GitHub's New secret page for the repository picked, so nobody hunts through its settings for it
+    const newSecret = await page.getByRole('link', { name: 'Add it on GitHub' }).getAttribute('href')
     expect(
-      (await page.getByRole('button', { name: 'Create a token' }).count()) === 0,
-      'the CI step asks for a token on GitHub Actions, which signs in with the run\'s ID token',
+      newSecret?.endsWith(`/${who.login}/repo-001/settings/secrets/actions/new`),
+      `"Add it on GitHub" doesn't open the repository's New secret page: ${newSecret}`,
     )
-    await shot('ci-snippet')
+    // The token differs every run: masked, so the shot shows the page around it
+    await shot('token', { mask: [page.locator('.token-value code')] })
+    count.step('copy the token')
+    count.step('click "Add it on GitHub" and save the token as VISUALCI_TOKEN')
     count.step('add the workflow from the snippet to the default branch and push')
     count.step('open a pull request that changes a screenshot')
 
-    // The project's own page before CI's first build (not a step on the path)
+    // The project's own page before CI's first build (not a step on the path): it knows the token exists, so it waits
+    // for the run with the same workflow, and doesn't offer "Create a token" again
     await page.goto(`${APP}/${org}/repo-001`)
-    await page.getByRole('heading', { name: 'No builds yet' }).waitFor()
+    await page.getByRole('heading', { name: 'Waiting for your first CI run' }).waitFor()
+    expect(
+      (await page.getByRole('button', { name: 'Create a token' }).count()) === 0,
+      'the empty project page offers "Create a token" though the project has one',
+    )
     await shot('waiting-for-first-run')
 
-    // CI: the default branch's build, then the pull request's. The real workflow signs in with GitHub's ID token, which
-    // the journeys can't mint, so a project token made here (not a step of the person's) stands in for it
-    const token = await standInToken(page, org, 'repo-001')
+    // CI, with the token: the default branch's build, then the pull request's
     const api = await request.newContext({ ignoreHTTPSErrors: true })
     try {
       const settings = await tool(api, token, 'get_project')
@@ -271,14 +264,11 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
       await onPicker(page)
       await pickOne(page, who.login, shot, count)
 
-      // The agent adds the GitHub Actions workflow (id-token: write, no secret) and reviews the pull request's change
-      // itself
+      // The agent sets up CI (a token for the repository's secret) and reviews the pull request's change itself
       const after = await call('whoami')
       const project = after.organizations?.find((o) => o.slug === own.slug)?.projects?.find((p) => p.endsWith('/repo-001'))
       expect(project, `after picking, whoami lists no project for repo-001: ${JSON.stringify(after.organizations)}`)
-      // CI's builds sign in with GitHub's ID token, which the journeys can't mint: a project token made here, not one of
-      // the agent's calls, stands in for it
-      const created = await tool(api, agent, 'create_project_token', { project, name: 'CI' })
+      const created = await call('create_project_token', { project, name: 'CI' })
       const ciToken = created.token
       expect(ciToken?.startsWith('vci_'), `create_project_token gave no vci_ token: ${JSON.stringify(created).slice(0, 200)}`)
       const settings = await tool(api, ciToken, 'get_project')

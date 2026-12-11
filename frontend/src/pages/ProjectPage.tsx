@@ -1003,8 +1003,7 @@ function Tokens({ org, project, data, canEdit }: { org: string; project: string;
           <h2>Set up CI</h2>
         </div>
         <p className="muted">
-          Add VisualCI after your tests. GitHub Actions needs no token; elsewhere, save one as{' '}
-          <span className="mono">VISUALCI_TOKEN</span>.
+          Save the token as <span className="mono">VISUALCI_TOKEN</span> in CI, then add VisualCI after your tests:
         </p>
         <ProjectCiSnippet forge={data.project.forge} />
       </section>

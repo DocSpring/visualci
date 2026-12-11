@@ -50,16 +50,16 @@ from CI on `main` once, with a manual workflow: a build from your laptop is a lo
 ```yaml
 name: Import Lost Pixel baselines
 on: workflow_dispatch
-permissions:
-  id-token: write # VisualCI checks the run with GitHub: no token needed
-  contents: read
 jobs:
   import:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: DocSpring/visualci-action@v1
         with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
           upload: .lostpixel/baseline
 ```
 
@@ -80,19 +80,19 @@ on:
   pull_request:
   push:
     branches: [main]
-permissions:
-  id-token: write
-  contents: read
 jobs:
   visual:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
       # build and serve your Storybook, Ladle or app as before
       - run: npx lost-pixel@3.22.0
       - uses: DocSpring/visualci-action@v1
         if: ${{ !cancelled() }}
         with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
           upload: .lostpixel/current
 ```
 
