@@ -44,9 +44,23 @@ fn signature(body: &str) -> String {
     format!("sha256={}", hex::encode(mac.finalize().into_bytes()))
 }
 
+/// One of GitHub's hook addresses ([`from_github`]).
+const GITHUB_HOOK: [u8; 4] = [140, 82, 112, 1];
+
+/// GitHub's hook addresses known, so deliveries from [`GITHUB_HOOK`] are read as GitHub's are in production, within
+/// its budget. From anywhere else, every test's deliveries in the binary would be one sender's, sharing its 2 MB of the
+/// outside budget: past two bodies at once the rest got "503 busy", failing whichever tests ran together (#768's CI,
+/// 11 Dec 2026).
+async fn from_github() -> laravel::Result<()> {
+    use laravel::time::ToSpan;
+    laravel::cache::put("github:hook-addresses", vec!["140.82.112.0/20".to_string()], 1.hours()).await
+}
+
 async fn send(app: &Application, kind: &str, body: String, signature: Option<String>) -> TestResponse {
+    from_github().await.expect("GitHub's hook addresses cached");
     let mut request = app
         .post("/webhooks/github")
+        .with_ip(GITHUB_HOOK)
         .header("x-github-event", kind)
         .header("x-github-delivery", laravel::str::uuid7().to_string())
         .header("content-type", "application/json");
@@ -304,6 +318,9 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     let project = claimed_installation().await?;
     let build = receiving(project, "abc123").await?;
     let events = laravel::event::fake();
+    // The drain runs when the test says: unfaked, each kept delivery's request would run one of its own, racing the
+    // test's (a delivery one of them holds is left for the next run: #768's CI, 11 Dec 2026)
+    let jobs = laravel::queue::fake();
     let push = json!({ "ref": "refs/heads/main", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" } });
     let mut statuses = std::collections::BTreeMap::<u16, u32>::new();
     // The count refills while the deliveries go in (a slow machine sends fewer a second), so send until one is kept,
@@ -323,9 +340,11 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
           "html_url": "https://github.com/acme/web/actions/runs/9" },
     });
     let body = run.to_string();
+    from_github().await?;
     let s = signature(&body);
     let r = app
         .post("/webhooks/github")
+        .with_ip(GITHUB_HOOK)
         .header("x-github-event", "workflow_run")
         .header("x-github-delivery", "run-9")
         .header("x-hub-signature-256", s)
@@ -333,6 +352,7 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
         .body(body)
         .await;
     r.assert_status(202).assert_json_path("deferred", "kept, and acted on shortly in the order it came");
+    jobs.assert_pushed::<app::forge::deliveries::DrainDeferredWebhooks>();
     assert_eq!(app::models::Build::find_or_fail(build).await?.state, "receiving", "not yet");
     let kept: Option<i64> =
         db::query!("SELECT COUNT(*) FROM deferred_webhooks WHERE installation_id = '7'").scalar().await?;
@@ -349,8 +369,14 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     assert!(first.processed + drained.processed >= 2, "{first:?} {drained:?}");
     assert_eq!(app::models::Build::find_or_fail(build).await?.state, "failed");
     events.assert_dispatched_where::<app::events::BuildChanged>(|e| e.build_id == build);
-    let left: Option<i64> = db::query!("SELECT COUNT(*) FROM deferred_webhooks").scalar().await?;
-    assert_eq!(left, Some(0));
+    let left: Option<String> = db::query!(
+        "SELECT COALESCE(string_agg(format('%s attempts=%s claimed_until=%s seen=%s', d.kind, d.attempts, \
+           d.claimed_until, s.state), '; '), '') \
+         FROM deferred_webhooks d LEFT JOIN webhook_deliveries_seen s ON s.delivery = d.delivery"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(left.as_deref(), Some(""), "every kept delivery acted on: {first:?} {drained:?}");
 
     let huge = format!("{{\"pad\":\"{}\"}}", "x".repeat(26 * 1024 * 1024));
     let s = signature(&huge);
@@ -385,9 +411,11 @@ async fn the_deliveries_kept_for_later_stay_within_their_caps(app: Application) 
         let push = json!({ "ref": "refs/heads/main", "installation": { "id": 7 }, "pad": pad,
                            "repository": { "id": 42, "full_name": "acme/web" } });
         let body = push.to_string();
+        from_github().await?;
         let s = signature(&body);
         let r = app
             .post("/webhooks/github")
+            .with_ip(GITHUB_HOOK)
             .header("x-github-event", "push")
             .header("x-github-delivery", format!("pad-{n}"))
             .header("x-hub-signature-256", s)
@@ -653,9 +681,11 @@ async fn a_delivery_sent_twice_is_acted_on_once(app: Application) -> laravel::Re
     claimed_installation().await?;
     let events = laravel::event::fake();
     let body = pull_request("closed").to_string();
+    from_github().await?;
     let s = signature(&body);
     let send_it = || {
         app.post("/webhooks/github")
+            .with_ip(GITHUB_HOOK)
             .header("x-github-event", "pull_request")
             .header("x-github-delivery", "same-guid")
             .header("x-hub-signature-256", s.clone())
@@ -913,9 +943,11 @@ async fn an_abandoned_claim_is_taken_over_and_acted_on_once(app: Application) ->
     .insert()
     .await?;
     let body = pull_request("closed").to_string();
+    from_github().await?;
     let s = signature(&body);
     let send_it = |guid: &'static str| {
         app.post("/webhooks/github")
+            .with_ip(GITHUB_HOOK)
             .header("x-github-event", "pull_request")
             .header("x-github-delivery", guid)
             .header("x-hub-signature-256", s.clone())
