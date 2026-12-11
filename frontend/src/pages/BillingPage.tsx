@@ -17,7 +17,7 @@ import type { Org, Plan, PlansData } from '../api/types'
 import { QueryState } from '../components/QueryState'
 import { Button, ErrorBox, Help, Pill, Skeleton } from '../components/ui'
 import { errorMessage } from '../api/client'
-import { overrideLine } from '../lib/credits'
+import { QuotaCards } from '../components/Quotas'
 import { fullDate, money, n } from '../lib/format'
 
 /** The billing tabs, each at its own address: /$org/billing, /$org/billing/usage and so on. */
@@ -57,7 +57,6 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
   const o = q.data
   const u = o.usage
   const canPay = o.role === 'admin'
-  const share = Math.min(1, u.credits_this_month / Math.max(1, u.included_credits))
   const rates: [string, number][] = [
     ['Snapshot checked (every snapshot a build sends, changed or not)', u.rates.snapshot_check],
     ['Text diff (JSON, HTML, plain text)', u.rates.text_diff],
@@ -88,54 +87,7 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
 
       {tab === 'plan' && (
       <>
-      <div className="billing-grid">
-        <section className="panel usage-panel">
-          <div className="muted">This month</div>
-          <div className="balance-big mono">{n(u.credits_this_month)}</div>
-          {u.unlimited ? (
-            <div className="muted">credits used on the {u.plan.name} plan, which has no limit</div>
-          ) : (
-            <div className="muted">
-              of {n(u.included_credits)} credits on {u.plan.name}
-            </div>
-          )}
-          {u.credit_override && <div className="muted">{overrideLine(u.credit_override, u.plan.included_credits)}</div>}
-          {!u.unlimited && (
-          <div
-            className="meter"
-            role="meter"
-            aria-label="Credits used this month"
-            aria-valuemin={0}
-            aria-valuemax={u.included_credits}
-            aria-valuenow={u.credits_this_month}
-            data-full={u.out_of_credits || undefined}
-          >
-            <span style={{ width: `${share * 100}%` }} />
-          </div>
-          )}
-          <div className="muted hint">Renews {shortDate(u.renews_at)}</div>
-          {(u.open_source.projects > 0 || u.open_source.used > 0) && (
-            <div className="pool">
-              <div className="muted">
-                Open source: <span className="mono">{n(u.open_source.used)}</span> of {n(u.open_source.pool)}{' '}
-                <Help label="About open source credits">
-                  Projects public here, with a public GitHub repository under an OSI-approved licence, use these free
-                  credits first, on any plan.
-                </Help>
-              </div>
-              <div
-                className="meter"
-                role="meter"
-                aria-label="Open source credits used this month"
-                aria-valuemin={0}
-                aria-valuemax={u.open_source.pool}
-                aria-valuenow={u.open_source.used}
-                data-full={u.open_source.used >= u.open_source.pool || undefined}
-              >
-                <span style={{ width: `${Math.min(1, u.open_source.used / u.open_source.pool) * 100}%` }} />
-              </div>
-            </div>
-          )}
+      <QuotaCards u={u} renews={shortDate(u.renews_at)}>
           {(u.plan.credit_packs || u.pack_credits > 0) && (
             <div className="muted">
               <span className="mono">{n(u.pack_credits)}</span> pack credits
@@ -148,14 +100,15 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
                 : 'This month’s free credits are used up, so new builds aren’t compared until it renews. Team includes 1,000,000 a month.'}
             </p>
           )}
-          {u.billing_problem && (
-            <p className="notice" data-tone="removed">
-              {u.billing_problem}
-            </p>
-          )}
-        </section>
+      </QuotaCards>
+      {u.billing_problem && (
+        <p className="notice" data-tone="removed">
+          {u.billing_problem}
+        </p>
+      )}
+      <p className="muted hint">Credits renew {shortDate(u.renews_at)}.</p>
 
-        <section className="plans">
+      <section className="plans">
           <h2>Plans</h2>
           {plans.isPending && <Skeleton lines={2} height={52} />}
           {plans.isError && <ErrorBox error={plans.error} />}
@@ -223,7 +176,6 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
             </>
           )}
         </section>
-      </div>
 
       {plans.data && <CreditPacks org={o} plans={plans.data} canPay={canPay} />}
       {canPay && <BillingEmail org={o.slug} current={o.billing_email} />}

@@ -2,6 +2,7 @@
 // 1280x800 by the browser, so the review screens are shot with images the size real tests write.
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { decodeImages } from './paint.mjs'
 
 /** One screen's page: a top bar, a heading, a few cards and a call to action in `cta`'s colour. */
 function html({ title, lead, cards, cta, ctaText }) {
@@ -77,8 +78,8 @@ export async function imagesLoaded(page, count) {
     count,
     { timeout: 15_000 },
   )
-  // decoding="async": loaded isn't yet painted, so decode each before the screenshot
-  await page.evaluate(() => Promise.all([...document.querySelectorAll('main img')].map((i) => i.decode().catch(() => {}))))
+  // decoding="async": loaded isn't yet painted, so decode each (every image, the same way) before the screenshot
+  await decodeImages(page)
   await page.evaluate(() => document.fonts.ready)
 }
 

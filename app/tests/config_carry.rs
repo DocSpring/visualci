@@ -306,3 +306,122 @@ async fn a_merged_pull_request_carries_only_its_own_pre_merge_approval_and_threa
     assert_eq!(config_item(&next).await?.as_deref(), Some("approved"), "main's own approval isn't held by it");
     Ok(())
 }
+
+/// A pull request's approved visualci.yml carries to its merge queue build after a later build of the pull request,
+/// compared with the approved build itself, had no item to approve (#761, 11 Dec 2026: journeys build 5268 kept 5267's
+/// approved settings, and queue build 5272, compared with main, asked for them again). A later build that went back to
+/// stricter settings still stops it.
+#[laravel::test]
+async fn a_pull_requests_approved_visualci_yml_carries_to_its_merge_queue_build(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let run = async |branch: &str, pr: Option<i32>, commit: &str, parents: &[&str], config: Value| {
+        let mut body =
+            json!({ "commit": commit, "branch": branch, "name": "pdf", "config": config, "parent_commits": parents });
+        if let Some(pr) = pr {
+            body["pr_number"] = json!(pr);
+            body["base_branch"] = json!("main");
+        }
+        run_with(&app, &token, body, &[("a.png", RED)]).await
+    };
+    let item = async |build: &Build| -> laravel::Result<Option<Option<String>>> {
+        let found = Snapshot::query()
+            .filter(Snapshot::build_id.eq(build.id) & Snapshot::platform.eq("visualci"))
+            .first()
+            .await?;
+        Ok(found.map(|s| s.review))
+    };
+    let via = app::domain::reviews::Via::default();
+    let approve = async |b: Build| app::domain::reviews::review(b, None, &via, "approve", None, None).await;
+    run("main", None, "c1", &[], Value::Null).await;
+
+    // #7 loosens the settings, approved; its next build, compared with that one, has no item
+    approve(run("feature", Some(7), "f1", &["c1"], rule("a*")).await).await?.expect("approved");
+    let second = run("feature", Some(7), "f2", &["f1", "c1"], rule("a*")).await;
+    assert_eq!(item(&second).await?, None, "compared with the approved build, nothing to approve");
+    // Its queue build compares with main, shows the settings again, and carries #7's approval
+    let queue =
+        run(&format!("gh-readonly-queue/main/pr-7-{}", "a".repeat(40)), None, "q7", &["c1", "f2", "f1"], rule("a*"))
+            .await;
+    assert_eq!(item(&queue).await?, Some(Some("approved".into())), "#7's approval carries to its queue build");
+    assert_ne!(queue.review_state, "pending");
+
+    // #8 approved the same settings, then went back to main's: its queue build with them again waits
+    approve(run("revert", Some(8), "r1", &["c1"], rule("a*")).await).await?.expect("approved");
+    let reverted = run("revert", Some(8), "r2", &["r1", "c1"], Value::Null).await;
+    assert_eq!(item(&reverted).await?, None, "stricter than its base: no item");
+    let queue =
+        run(&format!("gh-readonly-queue/main/pr-8-{}", "b".repeat(40)), None, "q8", &["c1", "r2", "r1"], rule("a*"))
+            .await;
+    assert_eq!(item(&queue).await?, Some(None), "settings dropped since their approval wait for review");
+
+    // #7 then #8 in one group: #8's newer approval doesn't count, since it went back, but #7's still carries. #7's
+    // entry has a change waiting for review, so #8's compares with main, not with it.
+    let entry = json!({ "commit": "g7", "branch": format!("gh-readonly-queue/main/pr-7-{}", "c".repeat(40)),
+        "name": "pdf", "config": rule("a*"), "parent_commits": ["c1", "f2", "f1"] });
+    assert_eq!(run_with(&app, &token, entry, &[("a.png", [0, 255, 0])]).await.review_state, "pending");
+    let group = run(
+        &format!("gh-readonly-queue/main/pr-8-{}", "d".repeat(40)),
+        None,
+        "g8",
+        &["g7", "r2", "r1", "c1"],
+        rule("a*"),
+    )
+    .await;
+    assert_eq!(item(&group).await?, Some(Some("approved".into())), "#7's approval carries to the group's build");
+    Ok(())
+}
+
+/// A pull request build compared with main from before main approved new settings shows them as its own change. When
+/// its settings are exactly main's newest approved build's, its visualci.yml item is approved as already on main
+/// (#765's journeys build 5282 asked for #761's settings, already approved on main, 11 Dec 2026). Settings of its own
+/// still wait.
+#[laravel::test]
+async fn settings_main_approved_since_a_pull_request_left_it_are_already_on_main(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let via = app::domain::reviews::Via::default();
+    let run = async |branch: &str, commit: &str, parents: &[&str], config: Value| {
+        let mut body =
+            json!({ "commit": commit, "branch": branch, "name": "pdf", "config": config, "parent_commits": parents });
+        if branch != "main" {
+            body["pr_number"] = json!(9);
+            body["base_branch"] = json!("main");
+        }
+        run_with(&app, &token, body, &[("a.png", RED)]).await
+    };
+    run("main", "c1", &[], Value::Null).await;
+    // main loosens its settings at c2, approved there
+    let c2 = run("main", "c2", &["c1"], rule("a*")).await;
+    let c2_id = c2.id;
+    app::domain::reviews::review(c2, None, &via, "approve", None, None).await?.expect("approved");
+
+    // A pull request off c1 whose file has main's new settings (CI builds its merge with main): compared with c1, it
+    // shows them
+    let pr = run("feature", "f1", &["c1"], rule("a*")).await;
+    let item =
+        Snapshot::query().filter(Snapshot::build_id.eq(pr.id) & Snapshot::platform.eq("visualci")).first().await?;
+    let item = item.expect("main's new settings show against c1");
+    assert_eq!(item.review.as_deref(), Some("approved"), "main's approved settings are already on main");
+    assert_ne!(pr.review_state, "pending");
+    let check = app::domain::on_main::summary(&pr).await?.unwrap_or_default();
+    assert!(check.contains("visualci.yml's settings are already on main (build #"), "the check says so: {check}");
+
+    // Main's build rejected since: the approval is withdrawn, and the build waits again
+    let c2 = c2_id;
+    db::query!("UPDATE builds SET review_state = 'rejected' WHERE id = {c2}").update().await?;
+    let rejected = app::models::Build::find_or_fail(c2).await?;
+    assert_eq!(app::domain::inherited::unsettle_on_rejection(&rejected).await?, vec![pr.id]);
+    assert_eq!(config_item(&pr).await?, None, "the item waits for review again");
+    assert_eq!(app::models::Build::find_or_fail(pr.id).await?.review_state, "pending");
+    assert_eq!(app::domain::on_main::summary(&pr).await?, None, "and the check no longer credits main");
+
+    // Settings of its own wait for review
+    let own = run("other", "o1", &["c1"], rule("b*")).await;
+    assert_eq!(config_item(&own).await?, None, "the pull request's own settings wait");
+    Ok(())
+}

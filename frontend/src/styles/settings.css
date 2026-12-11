@@ -350,13 +350,6 @@ textarea.input {
 }
 
 /* Billing */
-.billing-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: var(--space-6);
-  align-items: start;
-}
-
 .balance-big {
   font-size: var(--text-3xl);
   color: var(--color-ink);
@@ -442,13 +435,6 @@ textarea.input {
 
 .meter[data-full] > span {
   background: var(--color-removed);
-}
-
-/* The open source pool's meter, under the plan's. */
-.usage-panel .pool {
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-rule);
 }
 
 /* An intro that reads best on one line on desktop (the default 70ch would wrap one word). */

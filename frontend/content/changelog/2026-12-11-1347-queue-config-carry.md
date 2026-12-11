@@ -1,0 +1,1 @@
+A merge queue build carries its pull request's approved visualci.yml, as it does approved screenshots, after a later build of the pull request kept the same settings. A pull request build whose visualci.yml settings are the ones main approved since it branched off no longer asks for them again: they count as already on main.

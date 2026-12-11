@@ -52,6 +52,7 @@ pub mod project_deletion;
 pub mod project_settings;
 pub mod project_webhooks;
 pub mod projects;
+pub mod quotas;
 pub mod rejections;
 pub mod renders;
 pub mod reruns;

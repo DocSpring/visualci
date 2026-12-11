@@ -252,6 +252,35 @@ async fn production_needs_github_stripe_and_email_configured() {
         let message = refused.expect_err("production doesn't start without it").to_string();
         assert!(message.contains(&format!("{name} is required in production")), "{name}: {message}");
     }
+    // A self-hosted server needs neither payments nor email (sc-12363), but everything else still
+    let self_hosted = in_production().with_envs(hosts).with_env("VISUALCI_SELF_HOSTED", "true").with_envs([
+        ("VISUALCI_STRIPE_SECRET_KEY", ""),
+        ("VISUALCI_STRIPE_WEBHOOK_SECRET", ""),
+        ("VISUALCI_POSTMARK_SERVER_TOKEN", ""),
+    ]);
+    self_hosted.create().boot().await.expect("a self-hosted server starts without Stripe and Postmark");
+    let without_github = in_production().with_envs(hosts).with_envs([
+        ("VISUALCI_SELF_HOSTED", "true"),
+        ("VISUALCI_STRIPE_SECRET_KEY", ""),
+        ("GITHUB_CLIENT_ID", ""),
+    ]);
+    let message = without_github.create().boot().await.expect_err("GitHub is still needed").to_string();
+    assert!(message.contains("GITHUB_CLIENT_ID is required in production"), "{message}");
+    assert!(!message.contains("VISUALCI_STRIPE_SECRET_KEY"), "{message}");
+
+    // ...but never on visualci.com's own deployment, where it would turn billing off for every customer
+    let on_visualci_com = in_production().with_envs([
+        ("VISUALCI_SITE_URL", "https://visualci.com"),
+        ("VISUALCI_APP_URL", "https://app.visualci.com"),
+        ("VISUALCI_API_URL", "https://api.visualci.com"),
+        ("VISUALCI_MCP_URL", "https://mcp.visualci.com"),
+        ("OAUTH_ISSUER", "https://mcp.visualci.com"),
+        ("OAUTH_AUTHORIZATION_ENDPOINT", "https://app.visualci.com/oauth/authorize"),
+        ("VISUALCI_SELF_HOSTED", "true"),
+    ]);
+    let message = on_visualci_com.create().boot().await.expect_err("refused on visualci.com").to_string();
+    assert!(message.contains("VISUALCI_SELF_HOSTED is set on visualci.com's own deployment"), "{message}");
+
     // Outside production they're optional
     let testing = app::testing::configure().with_envs([("VISUALCI_STRIPE_SECRET_KEY", "")]).create();
     testing.boot().await.expect("testing starts without Stripe");

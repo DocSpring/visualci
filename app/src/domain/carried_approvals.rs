@@ -40,7 +40,8 @@
 //!
 //! The build's "visualci.yml" item (its settings against its base's) carries the same way, though it keeps no baseline:
 //! when an earlier build on the branch approved exactly these settings against exactly the same base settings, and
-//! every build since kept them (`carry_config`, sc-10997). It's stricter than a snapshot's: a build in between that
+//! every build since kept them (`carry_config`, sc-10997): one with no item kept them when its own settings are
+//! the same (compared with the approved build itself, it had nothing to approve: `kept_since`). It's stricter than a snapshot's: a build in between that
 //! rejected them blocks it whenever that review was made, and so does a rejection made after the approval in any build of
 //! the branch. A pull request merged into the branch since the build's anchor counts as the branch here
 //! (`merged_since_anchor`): its approved settings are the branch's now. The check names who approved it, until someone
@@ -293,7 +294,8 @@ async fn merged_since_anchor(build: &Build, anchor: Option<i64>) -> laravel::Res
 async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel::Result<usize> {
     let (id, branches) = (build.id, branches.to_vec());
     let found = db::query!(
-        "SELECT s.id, r.user_id, r.id AS review_id FROM snapshots s \
+        "SELECT s.id, s.source_fingerprint, r.user_id, r.id AS review_id, b2.id AS approved_in, b2.branch AS approved_on \
+         FROM snapshots s \
          JOIN snapshot_pages p ON p.snapshot_id = s.id AND p.position = 0 \
          JOIN builds b ON b.id = s.build_id \
          JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch IN ({...branches}) \
@@ -305,18 +307,39 @@ async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel:
          JOIN reviews r ON r.build_id = b2.id AND r.action = 'approve' AND r.snapshot_ids @> jsonb_build_array(s2.id) \
          WHERE s.build_id = {id} AND s.platform = 'visualci' AND s.state = 'changed' AND s.review IS NULL \
            AND NOT EXISTS ( \
-             SELECT 1 FROM builds b3 LEFT JOIN snapshots s3 ON s3.build_id = b3.id AND s3.name = s.name \
-               AND s3.platform = 'visualci' AND s3.source_fingerprint = s.source_fingerprint \
+             SELECT 1 FROM builds b3 JOIN snapshots s3 ON s3.build_id = b3.id AND s3.name = s.name \
+               AND s3.platform = 'visualci' \
              WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch IN (b2.branch, b.branch) \
                AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
                AND ((b3.branch = b2.branch AND b3.id > b2.id AND b3.id < b.id AND b3.id <= {upto} AND b3.state = 'completed' \
-                     AND (s3.id IS NULL OR s3.review IS NOT DISTINCT FROM 'rejected')) \
-                 OR (s3.review = 'rejected' AND s3.updated_at > r.created_at))) \
-         ORDER BY b2.id DESC, r.id DESC LIMIT 1"
+                     AND (s3.source_fingerprint <> s.source_fingerprint OR s3.review IS NOT DISTINCT FROM 'rejected')) \
+                 OR (s3.source_fingerprint = s.source_fingerprint AND s3.review = 'rejected' \
+                     AND s3.updated_at > r.created_at))) \
+         ORDER BY b2.id DESC, r.id DESC"
     )
     .select()
     .await?;
-    let Some(row) = found.into_iter().next() else { return Ok(0) };
+    let project = crate::models::Project::find_or_fail(build.project_id).await?;
+    // The newest approval whose branch kept its settings since: a queue build's pull requests each have their own
+    let mut kept = None;
+    let mut gone_back = std::collections::HashSet::new();
+    for row in found {
+        // An older approval on a branch that went back since a newer one went back too
+        if gone_back.contains(&row.try_get::<String>("approved_on")?) {
+            continue;
+        }
+        let (settings, approved_in, approved_on) = (
+            row.try_get::<String>("source_fingerprint")?,
+            row.try_get::<i64>("approved_in")?,
+            row.try_get::<String>("approved_on")?,
+        );
+        if kept_since(build, &project, (&approved_on, approved_in, upto), &settings).await? {
+            kept = Some(row);
+            break;
+        }
+        gone_back.insert(approved_on);
+    }
+    let Some(row) = kept else { return Ok(0) };
     let (snapshot_id, approved_by, review_id) =
         (row.try_get::<i64>("id")?, row.try_get::<Option<i64>>("user_id")?, row.try_get::<i64>("review_id")?);
     // An open thread on visualci.yml needs an answer before its settings are approved, as with any snapshot
@@ -327,7 +350,6 @@ async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel:
             return Ok(0);
         }
     }
-    let project = crate::models::Project::find_or_fail(build.project_id).await?;
     if !super::approvers::still_approves(&project, approved_by, Some(review_id)).await? {
         return Ok(0);
     }
@@ -338,6 +360,42 @@ async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel:
     .update()
     .await?;
     Ok(1)
+}
+
+/// Whether every completed build of the approval's branch since it (`(branch, approved build, upto)`) that has no
+/// visualci.yml item kept the approved settings (`settings`, the item's fingerprint). A build with no item hides no more
+/// than its base: one compared with the approved build itself kept them (a merge queue build, compared with main, shows
+/// them again: #761's journeys suite, 11 Dec 2026), and one that went back to stricter settings didn't. Its settings are
+/// worked out again from its visualci.yml and the project's settings now: a project change since makes them differ,
+/// which only waits for a review.
+async fn kept_since(
+    build: &Build,
+    project: &crate::models::Project,
+    (branch, after, upto): (&str, i64, i64),
+    settings: &str,
+) -> laravel::Result<bool> {
+    let (project_id, name, environment, before) =
+        (build.project_id, build.name.as_str(), build.environment.as_str(), build.id);
+    // One build per distinct visualci.yml: the settings depend only on it and the project
+    let ids: Vec<i64> = db::query!(
+        "SELECT DISTINCT ON (b3.config::TEXT) b3.id FROM builds b3 WHERE b3.project_id = {project_id} AND b3.name = {name} AND b3.branch = {branch} \
+           AND b3.environment = {environment} AND b3.mode = 'ci' AND b3.state = 'completed' \
+           AND b3.id > {after} AND b3.id < {before} AND b3.id <= {upto} \
+           AND NOT EXISTS (SELECT 1 FROM snapshots s3 WHERE s3.build_id = b3.id AND s3.platform = 'visualci')"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|r| r.try_get::<i64>("id"))
+    .collect::<laravel::Result<_>>()?;
+    for id in ids {
+        let Some(between) = Build::find(id).await? else { continue };
+        let Ok(its) = super::build_settings::BuildSettings::new(project, &between) else { return Ok(false) };
+        if super::compare::config_fingerprint(&its.review_settings()) != settings {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// What a build carried, for its check: "Approved earlier on this branch by Ada Lovelace (build #12)", one line per

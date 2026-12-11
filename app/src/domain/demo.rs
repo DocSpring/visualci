@@ -18,6 +18,7 @@ mod left_out;
 mod newcomer;
 mod page_exceptions;
 mod queue;
+mod quotas;
 mod rejected;
 mod setup;
 mod spent;
@@ -223,6 +224,8 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     Box::pin(seeder.derived_builds(&site, ada.id)).await?;
     // Orbit, GitLab's newcomer: after everything else, so no other row's id moves
     gitlab::seed().await?;
+    // Each state of the two quotas, after everything else for the same reason
+    quotas::seed().await?;
     fix_ids_and_times().await
 }
 

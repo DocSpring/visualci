@@ -111,6 +111,7 @@ mod runner_os;
 mod scaffold;
 mod scheduler_pool;
 mod screenshots_seed;
+mod self_hosting;
 mod setup;
 mod shown_regions;
 mod sign_in;

@@ -19,6 +19,7 @@ import { parseArgs } from 'node:util'
 import { draw, imagesLoaded, review, SCREENS } from './local-app-screens.mjs'
 import { chromium } from 'playwright'
 import { STEADY_RASTER } from './raster.mjs'
+import { decodeImages } from './paint.mjs'
 
 const { values } = parseArgs({ options: { cli: { type: 'string' }, out: { type: 'string', default: 'out/shots' } } })
 if (!values.cli) throw new Error('--cli <path to visualci> is required')
@@ -44,7 +45,7 @@ n=0; while IFS= read -r line; do case "$line" in "%page "*) n=$((n+1)); cp "\${l
 async function settled(page) {
   await page.evaluate(() => document.querySelectorAll('img[loading="lazy"]').forEach((i) => (i.loading = 'eager')))
   await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 15_000 })
-  await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  await decodeImages(page)
   await page.evaluate(() => document.fonts.ready)
 }
 

@@ -131,8 +131,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   at 25 words and a paragraph or server string at 90 (move the detail into a `<Help>` tooltip, or split it). The
   files that were already long when the check arrived have a count in `scripts/ci/copy_lengths.txt` that only goes
   down. A phrase that's right where it is goes in `scripts/ci/copy_exceptions.txt`, with the reason. Rewording an MCP
-  description changes the golden tools lists in `app/tests/golden/mcp/`: update them in the same change. (Nathan, 1
-  Dec 2026: "ai always adds way too much text to uis".)
+  description changes the golden tools lists in `app/tests/golden/mcp/`: update them in the same change. A skill's
+  name, description or text changes `get_skill`'s goldens: `scripts/ci/check_skills_golden.py --fix` (ci:quick checks).
+  (Nathan, 1 Dec 2026: "ai always adds way too much text to uis".)
 - No backwards compatibility before launch. There are no old setups to keep working: rename, change formats and
   drop old behaviour outright, with no redirects, aliases, fallbacks or shims for the old way (Nathan, 1 Dec 2026).
 - `plugin/skills/` is generated from the docs pages with `skill:` front matter. After editing such a page, run

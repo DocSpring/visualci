@@ -85,7 +85,11 @@ pub fn configure() -> ApplicationBuilder {
             )?;
             http::hosts::check(config.section::<config::HostUrls>(), production)?;
             forge::check_github(config)?;
-            billing::check(config.section::<config::Stripe>(), production)?;
+            let self_hosted = config.section::<config::SelfHosting>().enabled;
+            billing::check(config.section::<config::Stripe>(), production, self_hosted)?;
+            let hosts = config.section::<config::HostUrls>();
+            let urls = [&hosts.site, &hosts.app, &hosts.api, &hosts.mcp].into_iter().flatten().map(String::as_str);
+            billing::check_self_hosted(self_hosted, &urls.chain([config.app.url.as_str()]).collect::<Vec<_>>())?;
             http::security::check(config, production)?;
             http::app_head::load(config);
             config.section::<config::DevLogin>().check(&config.app.env)?;
