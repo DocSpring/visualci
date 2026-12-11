@@ -1,0 +1,1 @@
+Docs: the Quick start and the snapshot guides say a new project's first pull request build becomes the baseline (as it now does), point GitHub Actions at VisualCI's action, and say visualci.yml is optional. [Quick start](/docs/quick-start/)

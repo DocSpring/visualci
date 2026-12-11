@@ -40,9 +40,14 @@ Your agent does this. The **Add VisualCI to CI** step gives you a prompt to past
 
 ### Doing it yourself
 
-Choose **I'll set it up myself** in that step, or follow these steps.
+Choose **I'll set it up myself** in that step, or follow these steps. On GitHub Actions, add VisualCI's action after
+your tests instead, as [GitHub Actions](https://visualci.com/docs/ci/github-actions.md) shows: it installs the CLI and runs these commands
+for you.
 
-Install the CLI on Linux (x86_64 or arm64) or macOS:
+`visualci.yml` is optional. Every setting in it has a default, and the project's settings on VisualCI apply without
+it; add one when you want settings kept in the repository ([visualci.yml](https://visualci.com/docs/reference/config.md)).
+
+Elsewhere, install the CLI on Linux (x86_64 or arm64) or macOS:
 
 ```sh
 curl -fsSL https://visualci.com/install.sh | sh
@@ -68,7 +73,14 @@ Snapshot names come from file paths. `visualci build create` reads the commit, b
 
 ## 4. Review the changes
 
-The first build on your default branch has nothing to compare against, so it's approved automatically and becomes the baseline. After that, each build is compared with the approved build of its nearest ancestor commit, or the default branch's latest approved build. Nothing else becomes a baseline without a review: a pull request's first build, with nothing on the default branch to compare against, waits for review like any change.
+A new project's first build has nothing to compare against, so it's approved as it was sent and becomes the
+baseline: its check passes as "First build: N new snapshots, nothing to compare". That's the first build on your
+default branch, or a pull request's first build when the default branch has none yet (its snapshots reach the default
+branch when it merges).
+
+After that, each build is compared with the approved build of its nearest ancestor commit, or the default branch's
+latest approved build, and nothing becomes a baseline without a review. A pull request from a fork always waits for a
+person.
 
 When something changed, the CI job still passes and the GitHub check stays pending. Your agent reads the changes with `get_build` and `get_snapshot`, then approves them with `review`, or fixes the code and pushes again. Approved snapshots become the baseline for later builds on that branch, and reach the default branch when the pull request merges (squash merges too). Other branches never compare with them before then.
 
