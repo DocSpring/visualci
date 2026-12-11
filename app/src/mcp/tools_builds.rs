@@ -128,7 +128,7 @@ impl VisualCi {
 
     #[tool(
         description = "A build's status and the snapshots that need attention (changed, added, removed, failed), largest change first (`order: name` sorts by name), 30 at a time (`offset` and `limit`; long lists are also grouped in `groups`; fewer come when that many wouldn't fit your context: `listed_note`). Each says how many pages changed. Unchanged snapshots are only counted unless `include_unchanged` is set. `legend` explains each flag (`flaky`, `matches` and the rest): read it before approving. A build that failed as a whole has `error` and `error_code`.",
-        annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+        annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = true)
     )]
     async fn get_build(
         &self,

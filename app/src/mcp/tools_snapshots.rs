@@ -260,12 +260,7 @@ impl VisualCi {
 
     #[tool(
         description = "Everything a pull request (or branch) changes, across all of its builds, against the baseline it forked from: each suite's added, changed and removed snapshots, with where review stands for each (approved, here or in an earlier build of the PR; pending; rejected; failed). A per-build diff can hide a change approved in an earlier build; this doesn't. Use it as the final self-check before asking for a merge: nothing should be pending or unexpected.",
-        annotations(
-            title = "Get PR changeset",
-            read_only_hint = true,
-            idempotent_hint = true,
-            open_world_hint = false
-        )
+        annotations(title = "Get PR changeset", read_only_hint = true, idempotent_hint = true, open_world_hint = true)
     )]
     async fn get_pr_changeset(
         &self,
