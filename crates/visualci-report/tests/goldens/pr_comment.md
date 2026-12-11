@@ -5,7 +5,7 @@
 
 This PR vs base: 3 changed, 1 removed since #‍10, across 2 builds · 1 not approved yet
 
-| Snapshot | What changed | Close-up: before → after |
+| Snapshot | What changed | Close-up |
 | --- | --- | --- |
 | `home\|1440` (changed, 1 masked area not compared)<br><sub>[before](https://b) · [after](https://a)</sub> | <img src="https://boxed" width="320"> | <img src="https://zoom-before" width="160"> <img src="https://zoom-after" width="160"> |
 | `cart` (added)<br><sub>[image](https://c)</sub> | <img src="https://c" width="320"> | – |

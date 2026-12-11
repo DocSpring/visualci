@@ -7,7 +7,7 @@
 
 This PR vs base: 1 changed since #‍10
 
-| Snapshot | What changed | Close-up: before → after |
+| Snapshot | What changed | Close-up |
 | --- | --- | --- |
 | ```a`b``c ![x](https://evil.example/i.png)``` (changed)<br><sub>[image](https://ok.example/a.png)</sub> | <img src="https://ok.example/a.png" width="320"> | – |
 | `line ### VisualCI no changes` (changed)<br><sub>[image](https://ok.example/a.png)</sub> | <img src="https://ok.example/a.png" width="320"> | – |

@@ -36,8 +36,8 @@ async fn an_error_the_app_logs_reaches_sentry(app: Application) -> laravel::Resu
     Ok(())
 }
 
-/// VISUALCI-PROD-SERVER-P: rmcp logs an error when an MCP client has gone away with a response still owed to it (a
-/// listening client that exited). Nothing failed on the server, so it stays in the log; rmcp's other errors, and the
+/// VISUALCI-PROD-SERVER-P and -S: rmcp logs an error when an MCP client has gone away with a response still owed to
+/// it (a listening client that exited, a tool call the client stopped waiting for). Nothing failed on the server, so it stays in the log; rmcp's other errors, and the
 /// same words from anywhere else, still reach Sentry.
 #[laravel::test(app = app::testing::create_without_test_logs)]
 async fn an_mcp_client_leaving_mid_response_isnt_reported(app: Application) -> laravel::Result<()> {
@@ -46,11 +46,19 @@ async fn an_mcp_client_leaving_mid_response_isnt_reported(app: Application) -> l
         tracing::error!(target: "rmcp::service", error = "channel closed", "failed to send pending response during drain");
         tracing::error!(target: "rmcp::service", error = "boom", "response send task failed during drain");
         tracing::error!("failed to send pending response during drain");
+        // VISUALCI-PROD-SERVER-S: the answer to a request whose client stopped waiting. `%error` records it as Debug.
+        let closed = "channel closed";
+        tracing::error!(target: "rmcp::service", error = %closed, "fail to response message");
+        tracing::error!(target: "rmcp::service", error = "broken pipe", "fail to response message");
     });
     let messages: Vec<String> = events.iter().map(message).collect();
     assert_eq!(
         messages,
-        ["response send task failed during drain", "failed to send pending response during drain"],
+        [
+            "response send task failed during drain",
+            "failed to send pending response during drain",
+            "fail to response message"
+        ],
         "{events:?}"
     );
     Ok(())
