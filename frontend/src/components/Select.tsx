@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef, ReactNode } from 'react'
+import { useId, type ComponentPropsWithRef, type ReactNode } from 'react'
 import * as RadixSelect from '@radix-ui/react-select'
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react'
 import './select.css'
@@ -38,6 +38,7 @@ export function Select<V extends string>({
    * than the trigger stays inside the column. */
   align?: 'start' | 'end'
 }) {
+  const id = useId()
   return (
     <RadixSelect.Root value={value} onValueChange={(v) => onValueChange(v as V)} disabled={disabled}>
       <RadixSelect.Trigger {...trigger} className={['select', size === 'sm' && 'select-sm', className].filter(Boolean).join(' ')}>
@@ -51,16 +52,29 @@ export function Select<V extends string>({
       <RadixSelect.Portal>
         <RadixSelect.Content className="select-list" position="popper" side="bottom" align={align} sideOffset={4} collisionPadding={8}>
           <RadixSelect.Viewport className="select-viewport">
-            {options.map((o) => (
-              <RadixSelect.Item key={o.value} value={o.value} className={`select-option${o.description ? ' has-description' : ''}`}>
+            {options.map((o, i) => (
+              // An option is named as it reads: its label, then its description when it has one (axe's
+              // label-content-name-mismatch). Radix names it by its label alone.
+              <RadixSelect.Item
+                key={o.value}
+                value={o.value}
+                className={`select-option${o.description ? ' has-description' : ''}`}
+                aria-labelledby={o.description ? `${id}-${i}-label ${id}-${i}-description` : `${id}-${i}-label`}
+              >
                 <span className="select-check">
                   <RadixSelect.ItemIndicator>
                     <CheckIcon size={14} weight="bold" aria-hidden />
                   </RadixSelect.ItemIndicator>
                 </span>
                 <span className="select-option-text">
-                  <RadixSelect.ItemText>{o.label}</RadixSelect.ItemText>
-                  {o.description && <span className="select-option-description">{o.description}</span>}
+                  <span id={`${id}-${i}-label`}>
+                    <RadixSelect.ItemText>{o.label}</RadixSelect.ItemText>
+                  </span>
+                  {o.description && (
+                    <span id={`${id}-${i}-description`} className="select-option-description">
+                      {o.description}
+                    </span>
+                  )}
                 </span>
               </RadixSelect.Item>
             ))}
