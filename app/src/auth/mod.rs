@@ -8,7 +8,9 @@
 //!
 //! Nobody found: `401`.
 
+pub mod dev_login;
 pub mod device;
+pub mod forgejo_hooks;
 pub mod installations;
 pub mod instance_sign_in;
 pub mod invitations;
@@ -335,6 +337,9 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     // Anyone can start a sign-in, and each callback exchanges its code with the forge: 60 a minute per address keeps a
     // flood from becoming a flood of calls to GitHub on VisualCI's OAuth client (sc-9144)
     let sign_ins = || laravel::http::middleware::Throttle::per_minute(60).bucket("sign-in");
+    // Before `/auth/{forge}`: a Forgejo repository's webhook, added with its admin's one-time authorization
+    route.get("/auth/forgejo-hooks", forgejo_hooks::start).middleware(sign_ins());
+    route.get("/auth/forgejo-hooks/callback", forgejo_hooks::callback).middleware(sign_ins());
     route.get("/auth/{forge}", sign_in::start).middleware(sign_ins());
     route.post("/auth/{forge}/link", sign_in::link);
     route.get("/auth/{forge}/callback", sign_in::callback).middleware(sign_ins());

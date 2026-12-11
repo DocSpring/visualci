@@ -10,6 +10,7 @@ import { PickerFoot } from '../components/PickerFoot'
 import { PickerHead } from '../components/PickerHead'
 import { PickerNotes } from '../components/PickerNotes'
 import { Tooltip } from '../components/Tooltip'
+import { ForgejoAddPage } from './ForgejoAddPage'
 import { GitlabAddPage } from './GitlabAddPage'
 
 const route = getRouteApi('/_app/$org/repositories')
@@ -18,8 +19,8 @@ const route = getRouteApi('/_app/$org/repositories')
 const PICK_LIMIT = 500
 
 /**
- * Add repositories: GitHub's picker, or the GitLab page for someone signed in only with GitLab and for anyone who asked
- * for it (`source=gitlab`, linked from the picker for someone signed in with both).
+ * Add repositories: GitHub's picker, or the GitLab or Codeberg page for someone signed in with only that forge and for
+ * anyone who asked for it (`source=gitlab` or `source=forgejo`, linked from the picker).
  */
 export function RepositoriesPage() {
   const { org } = route.useParams()
@@ -27,10 +28,14 @@ export function RepositoriesPage() {
   const me = useMe()
   if (!me.data) return <QueryState error={me.error} isPending={me.isPending} />
   const forges = new Set((me.data.user?.identities ?? []).map((i) => i.forge))
+  const onlyForgejo = forges.has('forgejo') && !forges.has('github') && !forges.has('gitlab')
+  if (search.source === 'forgejo' || (onlyForgejo && search.source !== 'gitlab')) {
+    return <ForgejoAddPage org={org} withOthers={forges.has('github') || forges.has('gitlab')} />
+  }
   if (search.source === 'gitlab' || (forges.has('gitlab') && !forges.has('github'))) {
     return <GitlabAddPage org={org} waiting={search.waiting} withGithub={forges.has('github')} />
   }
-  return <GithubPicker withGitlab={forges.has('gitlab')} />
+  return <GithubPicker withGitlab={forges.has('gitlab')} withForgejo={forges.has('forgejo')} />
 }
 
 /**
@@ -38,7 +43,7 @@ export function RepositoriesPage() {
  * (from their last GitHub sign-in), searched and paged on the server. The ones they pick become projects in the
  * background, with progress here, then the checklist's next step.
  */
-function GithubPicker({ withGitlab }: { withGitlab: boolean }) {
+function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withForgejo: boolean }) {
   const { org } = route.useParams()
   const search = route.useSearch()
   const navigate = useNavigate({ from: '/$org/repositories' })
@@ -232,6 +237,13 @@ function GithubPicker({ withGitlab }: { withGitlab: boolean }) {
         <p className="picker-switch">
           <Link to="/$org/repositories" params={{ org }} search={{ source: 'gitlab' }}>
             Add a GitLab project instead
+          </Link>
+        </p>
+      )}
+      {withForgejo && (
+        <p className="picker-switch">
+          <Link to="/$org/repositories" params={{ org }} search={{ source: 'forgejo' }}>
+            Add a Codeberg repository instead
           </Link>
         </p>
       )}

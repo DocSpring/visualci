@@ -119,6 +119,9 @@ gallery:
     "screenshots/app/project/builds/*":
       title: "Builds"
       description: "A project's builds, newest first."
+    "screenshots/app/project/codeberg-setup/*":
+      title: "Codeberg project setup"
+      description: "Before its first build."
     "screenshots/app/project/gitlab-waiting/*":
       title: "GitLab project, waiting"
       description: "Waiting for VisualCI's bot to be added."
@@ -131,6 +134,18 @@ gallery:
     "screenshots/app/project/settings/badges/*":
       title: "README badges"
       description: "A public project's badges, ready to paste."
+    "screenshots/app/project/settings/codeberg/*":
+      title: "Link to Codeberg"
+      description: "A codeberg.org repository."
+    "screenshots/app/project/settings/codeberg-webhook/*":
+      title: "Codeberg webhook"
+      description: "Add it in one click, or by hand."
+    "screenshots/app/project/settings/codeberg-webhook-added/*":
+      title: "Codeberg webhook added"
+      description: "Back from the one-click setup."
+    "screenshots/app/project/settings/codeberg-webhook-not-admin/*":
+      title: "Codeberg webhook, not an admin"
+      description: "Only the repository's admins can add it."
     "screenshots/app/project/settings/gitlab/*":
       title: "Link to GitLab"
       description: "A gitlab.com repository."
@@ -176,6 +191,12 @@ gallery:
     "screenshots/app/repositories/*":
       title: "Add a repository"
       description: "Pick from your GitHub repositories."
+    "screenshots/app/repositories/codeberg/*":
+      title: "Add a Codeberg repository"
+      description: "Link a repository by its URL."
+    "screenshots/app/repositories/codeberg-error/*":
+      title: "Codeberg repository, no access"
+      description: "Add VisualCI's bot as a collaborator."
     "screenshots/app/repositories/gitlab/*":
       title: "Add a GitLab project"
       description: "Link a project by its URL."

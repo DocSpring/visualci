@@ -1,7 +1,8 @@
 /** The forges VisualCI signs in with, and their URLs for a repository's merge requests and commits. */
-export type ForgeName = 'github' | 'gitlab'
+export type ForgeName = 'github' | 'gitlab' | 'forgejo'
 
-export const FORGE_LABELS: Record<ForgeName, string> = { github: 'GitHub', gitlab: 'GitLab' }
+/** Forgejo's label is Codeberg's, the Forgejo VisualCI signs in with (a server's own Forgejo is named by its address). */
+export const FORGE_LABELS: Record<ForgeName, string> = { github: 'GitHub', gitlab: 'GitLab', forgejo: 'Codeberg' }
 
 export const forgeLabel = (forge: string) => FORGE_LABELS[forge as ForgeName] ?? forge
 
@@ -9,7 +10,7 @@ export const isForge = (s: string): s is ForgeName => s in FORGE_LABELS
 
 /** The forges the production site offers. The site is static, so this list is the build's: add a forge here once
  * production has its sign-in configured. */
-export const PRODUCTION_FORGES: ForgeName[] = ['github', 'gitlab']
+export const PRODUCTION_FORGES: ForgeName[] = ['github', 'gitlab', 'forgejo']
 
 /** What a project's forge calls a proposed change: GitLab's merge requests, everyone else's pull requests. Every
  * project screen names them through this, so a GitLab project never reads "pull request". */

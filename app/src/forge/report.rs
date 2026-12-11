@@ -35,6 +35,8 @@ pub enum Target {
     Github { app: GithubApp, installation: String },
     /// A GitLab: VisualCI's own, as its bot, or an organization's instance, with the project's access token.
     Gitlab { base: String, token: String },
+    /// A Forgejo: VisualCI's own (Codeberg), as its bot, or an organization's, with the token of its user for VisualCI.
+    Forgejo { base: String, token: String },
 }
 
 /// The forge a linked project posts to, and its repository. `None` when the project isn't linked, or its forge
@@ -45,6 +47,10 @@ pub enum Target {
 pub async fn target(project: &Project) -> laravel::Result<Option<(Target, Repository)>> {
     if project.forge.as_deref() == Some(ForgeKind::Gitlab.as_str()) {
         return Ok(gitlab_target(project));
+    }
+    if project.forge.as_deref() == Some(ForgeKind::Forgejo.as_str()) {
+        let access = super::forgejo_access::access(project);
+        return Ok(access.map(|a| (Target::Forgejo { base: a.base, token: a.token }, a.repository)));
     }
     let Some(repository) = project.repository_url.as_deref().and_then(Repository::parse) else { return Ok(None) };
     let config = laravel::config();
@@ -148,6 +154,18 @@ pub fn status_state(check: &Check) -> &'static str {
         ("completed", Some("cancelled" | "canceled")) => "canceled",
         ("completed", _) => "failed",
         _ => "running",
+    }
+}
+
+/// A check as a Forgejo commit status: `pending` (Forgejo has no "running"), `success`, `failure`, or `error` for a
+/// cancelled build. A neutral result passes, as on GitLab.
+#[must_use]
+pub fn forgejo_state(check: &Check) -> &'static str {
+    match (check.status.as_str(), check.conclusion.as_deref()) {
+        ("completed", Some("success" | "neutral")) => "success",
+        ("completed", Some("cancelled" | "canceled")) => "error",
+        ("completed", _) => "failure",
+        _ => "pending",
     }
 }
 
@@ -274,6 +292,21 @@ pub async fn report_check(
             }
             Ok(check.name.clone())
         }
+        // Forgejo shows the newest status of each context: posting again is how it changes
+        Target::Forgejo { base, token } => {
+            let description: String = check.title.chars().take(255).collect();
+            let request = client::post(format!("{base}/api/v1/repos/{path}/statuses/{}", check.head_sha))
+                .token(token)
+                .json(json!({
+                    "state": forgejo_state(check), "context": check.name,
+                    "target_url": check.details_url, "description": description,
+                }));
+            let reply = outbound::exchange(request, base).await?;
+            if !reply.successful() {
+                return Err(refused("Forgejo commit status", &reply));
+            }
+            Ok(check.name.clone())
+        }
     }
 }
 
@@ -301,11 +334,19 @@ pub async fn upsert_comment(
             let notes = format!("{base}/api/v4/projects/{}/merge_requests/{pr_number}/notes", gitlab_project(path));
             (token.clone(), notes.clone(), notes, "GitLab MR note")
         }
+        Target::Forgejo { base, token } => (
+            token.clone(),
+            format!("{base}/api/v1/repos/{path}/issues/{pr_number}/comments"),
+            format!("{base}/api/v1/repos/{path}/issues/comments"),
+            "Forgejo PR comment",
+        ),
     };
     let (github, base) = match target {
         Target::Github { .. } => (true, github()),
-        Target::Gitlab { base, .. } => (false, base.clone()),
+        Target::Gitlab { base, .. } | Target::Forgejo { base, .. } => (false, base.clone()),
     };
+    // Forgejo lists a pull request's comments whole, without pages
+    let paged = !matches!(target, Target::Forgejo { .. });
     let send = async |request: client::PendingRequest, body: Option<&str>| {
         let request = request.token(&token);
         let request = match body {
@@ -336,7 +377,7 @@ pub async fn upsert_comment(
                 }
                 let list: Vec<Value> = serde_json::from_str(&reply.body).unwrap_or_default();
                 found = list.iter().find(|c| ours(c, github)).and_then(|c| c["id"].as_i64()).map(|i| i.to_string());
-                if found.is_some() || list.len() < 100 {
+                if found.is_some() || list.len() < 100 || !paged {
                     break;
                 }
             }
@@ -344,7 +385,10 @@ pub async fn upsert_comment(
         }
     };
     if let Some(id) = existing {
-        let edit = if github { client::patch(format!("{one}/{id}")) } else { client::put(format!("{one}/{id}")) };
+        let edit = match target {
+            Target::Gitlab { .. } => client::put(format!("{one}/{id}")),
+            _ => client::patch(format!("{one}/{id}")),
+        };
         let reply = send(edit, Some(body)).await?;
         if reply.successful() {
             return Ok(id);

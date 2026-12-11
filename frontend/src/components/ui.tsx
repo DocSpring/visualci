@@ -347,7 +347,7 @@ export function Field({
 }: {
   label: string
   hint?: ReactNode
-  error?: string | null
+  error?: ReactNode
   htmlFor: string
   children: ReactNode
 }) {

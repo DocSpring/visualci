@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { GithubLogoIcon, GitlabLogoIcon } from '@phosphor-icons/react'
+import { CodebergIcon } from './CodebergIcon'
 import { FORGE_LABELS, PRODUCTION_FORGES, isForge, type ForgeName } from '../lib/forges'
 import { useDevLogin, useProviders } from '../api/hooks'
 import { errorMessage } from '../api/client'
@@ -64,7 +65,7 @@ export function SignIn({ compact, returnTo }: { compact?: boolean; returnTo?: st
 }
 
 function ForgeButton({ forge, returnTo }: { forge: ForgeName; returnTo?: string }) {
-  const Icon = forge === 'gitlab' ? GitlabLogoIcon : GithubLogoIcon
+  const Icon = { github: GithubLogoIcon, gitlab: GitlabLogoIcon, forgejo: CodebergIcon }[forge]
   const path = `/auth/${forge}`
   return (
     <a className="btn btn-primary btn-lg site-auth" href={appUrl(returnTo ? `${path}?return_to=${encodeURIComponent(returnTo)}` : path)}>
@@ -116,7 +117,7 @@ function DevSignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string
         </form>
       )}
       {!forges.length && !dev_login && (
-        <p className="muted">No sign-in method is configured on this server. Set up GitHub or GitLab sign-in.</p>
+        <p className="muted">No sign-in method is configured on this server. Set up GitHub, GitLab or Codeberg sign-in.</p>
       )}
     </div>
   )

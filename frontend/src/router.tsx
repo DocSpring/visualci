@@ -67,8 +67,8 @@ const repositoriesRoute = createRoute({
   component: RepositoriesPage,
   validateSearch: (
     search: Record<string, unknown>,
-  ): { installation?: string; q?: string; page?: number; source?: 'gitlab'; waiting?: string } => ({
-    ...(search.source === 'gitlab' ? { source: 'gitlab' as const } : {}),
+  ): { installation?: string; q?: string; page?: number; source?: 'gitlab' | 'forgejo'; waiting?: string } => ({
+    ...(search.source === 'gitlab' || search.source === 'forgejo' ? { source: search.source } : {}),
     ...(typeof search.waiting === 'string' && /^[a-z0-9-]{1,60}$/.test(search.waiting) ? { waiting: search.waiting } : {}),
     ...(search.installation != null && /^\d{1,20}$/.test(String(search.installation)) ? { installation: String(search.installation) } : {}),
     ...(typeof search.q === 'string' && search.q !== '' ? { q: search.q.slice(0, 100) } : {}),
@@ -102,8 +102,11 @@ const projectRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$org/$project',
   component: ProjectPage,
-  validateSearch: (search: Record<string, unknown>): { tab?: ProjectTab } =>
-    search.tab === 'settings' || search.tab === 'tokens' ? { tab: search.tab } : {},
+  // `hook`: how the one-click Forgejo webhook setup went, coming back from it (`auth::forgejo_hooks`)
+  validateSearch: (search: Record<string, unknown>): { tab?: ProjectTab; hook?: string } => ({
+    ...(search.tab === 'settings' || search.tab === 'tokens' ? { tab: search.tab } : {}),
+    ...(typeof search.hook === 'string' && search.tab === 'settings' ? { hook: search.hook } : {}),
+  }),
 })
 
 const [buildRoute, snapshotRoute] = buildRoutes(() => appRoute)

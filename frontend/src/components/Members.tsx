@@ -12,6 +12,7 @@ import { ROLE_OPTIONS, roleLabel } from './roles'
 const SOURCE: Record<MemberSource, string> = {
   github: 'GitHub',
   gitlab: 'GitLab',
+  forgejo: 'Codeberg',
   invite: 'Invited',
   staff: 'Added by support',
   created: 'Created the organization',

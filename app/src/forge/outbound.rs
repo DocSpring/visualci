@@ -7,7 +7,7 @@
 //! elsewhere. A base URL that is an IP literal skips the resolver, so callers refuse IP literals before sending.
 //! `VISUALCI_FORGE_PRIVATE_ADDRESSES=1` allows private addresses, for a development server talking to a local GitLab.
 //!
-//! The GitLab of `VISUALCI_GITLAB_URL` and GitHub are this server's own choice, not an organization's: their requests
+//! The GitLab of `VISUALCI_GITLAB_URL`, the Forgejo of `VISUALCI_FORGEJO_URL` and GitHub are this server's own choice, not an organization's: their requests
 //! go out as they are.
 
 use std::net::{IpAddr, SocketAddr};
@@ -93,10 +93,13 @@ impl reqwest::dns::Resolve for PublicOnly {
 /// Whether a base URL is one this server chose (its GitLab, GitHub), not an organization.
 fn trusted(base: &str) -> bool {
     let base = base.trim_end_matches('/');
-    let gitlab = laravel::config().get::<crate::config::Gitlab>().map(|g| g.url.trim_end_matches('/').to_string());
+    let config = laravel::config();
+    let gitlab = config.get::<crate::config::Gitlab>().map(|g| g.url.trim_end_matches('/').to_string());
+    let forgejo = config.get::<crate::config::Forgejo>().map(|f| f.url.trim_end_matches('/').to_string());
     base.eq_ignore_ascii_case(&super::github_api())
         || base.eq_ignore_ascii_case(&super::github_web())
         || gitlab.is_some_and(|g| base.eq_ignore_ascii_case(&g))
+        || forgejo.is_some_and(|f| base.eq_ignore_ascii_case(&f))
 }
 
 /// How long a whole request to an organization's server may take, body included.

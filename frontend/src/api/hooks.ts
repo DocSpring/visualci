@@ -225,7 +225,7 @@ export function useGitlabInstances(org: string) {
   const refresh = () => qc.invalidateQueries({ queryKey: keys.org(org) })
   return {
     add: useMutation({
-      mutationFn: (v: { base_url: string; client_id: string; client_secret: string }) =>
+      mutationFn: (v: { base_url: string; client_id: string; client_secret: string; forge: 'gitlab' | 'forgejo' }) =>
         post(`${orgPath(org)}/gitlab-instances`, v),
       onSuccess: refresh,
     }),

@@ -332,6 +332,12 @@
   min-width: 13rem;
 }
 
+/* A forge's mark never gives up its width: side by side, the buttons are equally wide, and the longest label
+   ("Sign in with Codeberg") squeezed its mark to a dot. */
+.site-auth svg {
+  flex: none;
+}
+
 /* Before the session is known, the page holds both: the hint cookie's class on <html> (set by the head script) shows
    one. */
 html:not(.vci-signed-in) .site-auth-in,

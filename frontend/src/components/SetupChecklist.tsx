@@ -13,6 +13,7 @@ import githubActions from '../../content/docs/ci/github-actions.md?raw'
 import circleci from '../../content/docs/ci/circleci.md?raw'
 import gitlab from '../../content/docs/ci/gitlab.md?raw'
 import buildkite from '../../content/docs/ci/buildkite.md?raw'
+import codeberg from '../../content/docs/ci/codeberg.md?raw'
 
 const TITLES: Record<SetupStepKey, string> = {
   install_github_app: 'Install the GitHub App',
@@ -146,10 +147,13 @@ function AddGitlabProject({ org }: { org: string }) {
 const CLI_VERSION = typeof __VISUALCI_CLI_VERSION__ === 'undefined' ? 'x.y.z' : __VISUALCI_CLI_VERSION__
 const CLI_SHA256 = typeof __VISUALCI_CLI_SHA256__ === 'undefined' ? '<sha256>' : __VISUALCI_CLI_SHA256__
 
-function firstBlock(markdown: string): string {
-  return (markdown.match(/```\w*\n([\s\S]*?)```/)?.[1].trimEnd() ?? '').replace(/\{\{cli_version\}\}/g, CLI_VERSION)
-    .replace(/\{\{cli_sha256\}\}/g, CLI_SHA256)
+/** The page's `n`th code block (from 0), with the CLI's version and checksum filled in. */
+function nthBlock(markdown: string, n: number): string {
+  const block = [...markdown.matchAll(/```\w*\n([\s\S]*?)```/g)][n]?.[1].trimEnd() ?? ''
+  return block.replace(/\{\{cli_version\}\}/g, CLI_VERSION).replace(/\{\{cli_sha256\}\}/g, CLI_SHA256)
 }
+
+const firstBlock = (markdown: string) => nthBlock(markdown, 0)
 
 function Tabs<T extends string>({ label, tabs, value, onChange }: { label: string; tabs: readonly T[]; value: T; onChange: (t: T) => void }) {
   return (
@@ -199,13 +203,15 @@ function ConnectAgent({ onSkip }: { onSkip: () => void }) {
   )
 }
 
-const PROVIDERS = ['GitHub Actions', 'CircleCI', 'GitLab', 'Buildkite', 'Other'] as const
+const PROVIDERS = ['GitHub Actions', 'CircleCI', 'GitLab', 'Forgejo', 'Woodpecker', 'Buildkite', 'Other'] as const
 type Provider = (typeof PROVIDERS)[number]
 
 const SNIPPETS: Record<Provider, { code: string; label: string; secret: string; docs: string }> = {
   'GitHub Actions': { code: firstBlock(githubActions), label: '.github/workflows/ci.yml', secret: 'a repository secret', docs: 'github-actions' },
   CircleCI: { code: firstBlock(circleci), label: '.circleci/config.yml', secret: 'a project environment variable', docs: 'circleci' },
   GitLab: { code: firstBlock(gitlab), label: '.gitlab-ci.yml', secret: 'a masked CI/CD variable', docs: 'gitlab' },
+  Forgejo: { code: nthBlock(codeberg, 0), label: '.forgejo/workflows/visual.yml', secret: 'a repository secret', docs: 'codeberg/#forgejo-actions' },
+  Woodpecker: { code: nthBlock(codeberg, 1), label: '.woodpecker/visual.yml', secret: 'a repository secret', docs: 'codeberg/#woodpecker' },
   Buildkite: { code: firstBlock(buildkite), label: 'pipeline.yml', secret: 'a pipeline secret', docs: 'buildkite' },
   Other: {
     code: [
@@ -220,9 +226,10 @@ const SNIPPETS: Record<Provider, { code: string; label: string; secret: string; 
   },
 }
 
-/** The snippet for a project's forge: GitLab's for a GitLab project, else GitHub Actions'. */
+/** The snippet for a project's forge: GitLab's for a GitLab project, Woodpecker's (Codeberg's CI) for a Forgejo one,
+ * else GitHub Actions'. */
 function forgeProvider(forge: string | null | undefined): Provider {
-  return forge === 'gitlab' ? 'GitLab' : 'GitHub Actions'
+  return forge === 'gitlab' ? 'GitLab' : forge === 'forgejo' ? 'Woodpecker' : 'GitHub Actions'
 }
 
 /** The CI provider's snippet, from its docs page, with tabs for the others and a link to its guide. */
@@ -239,7 +246,7 @@ function CiSnippet({ provider, setProvider }: { provider: Provider; setProvider:
             Set <span className="mono">VISUALCI_API_URL={api}</span> too.{' '}
           </>
         )}
-        <a href={`/docs/ci/${s.docs}/`}>{provider} guide</a>
+        <a href={s.docs.includes('#') ? `/docs/ci/${s.docs}` : `/docs/ci/${s.docs}/`}>{provider} guide</a>
       </p>
     </div>
   )

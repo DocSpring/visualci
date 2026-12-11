@@ -68,6 +68,7 @@ pub async fn of_pr(project: &Project, number: i32) -> laravel::Result<Option<Val
     let forge = match target {
         Target::Github { .. } => "GitHub",
         Target::Gitlab { .. } => "GitLab",
+        Target::Forgejo { .. } => super::forgejo::name(),
     };
     let asked = tokio::time::timeout(WAIT, fetch(&target, &repository, number)).await;
     let (value, seconds) = match asked {
@@ -97,6 +98,7 @@ fn link(target: &Target, repository: &super::Repository, number: i32) -> String 
     match target {
         Target::Github { .. } => format!("{}/pull/{number}", repository.url),
         Target::Gitlab { .. } => format!("{}/-/merge_requests/{number}", repository.url),
+        Target::Forgejo { .. } => format!("{}/pulls/{number}", repository.url),
     }
 }
 
@@ -118,6 +120,13 @@ async fn fetch(target: &Target, repository: &super::Repository, number: i32) -> 
                 title: text(&mr["title"]),
                 description: text(&mr["description"]),
                 author: text(&mr["author"]["username"]),
+            })
+        }
+        Target::Forgejo { base, token } => {
+            super::forgejo::pull(base, token, &repository.path, i64::from(number)).await?.map(|pr| Pr {
+                title: text(&pr["title"]),
+                description: text(&pr["body"]),
+                author: text(&pr["user"]["login"]),
             })
         }
     })

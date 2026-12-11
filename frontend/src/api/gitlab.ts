@@ -29,3 +29,16 @@ export function useCheckGitlabProject(org: string, project: string) {
     },
   })
 }
+
+/**
+ * Add a Codeberg or Forgejo repository by its URL (admins): linked at once, or a 400 saying what's missing. One on the
+ * organization's own Forgejo links with `token`, a token of its user for VisualCI there.
+ */
+export function useAddForgejoProject(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { url: string; token?: string }) =>
+      post<GitlabAdded>(`/api/ui/orgs/${encodeURIComponent(org)}/forgejo-projects`, v),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
+  })
+}

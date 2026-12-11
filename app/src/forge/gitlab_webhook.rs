@@ -268,6 +268,88 @@ pub async fn read_delivery(
     }
 }
 
+/// The project a delivery's path names, if it's linked to `forge`, and its webhook secret; else `refused`, the same
+/// answer whether the project exists, is linked elsewhere or has no secret yet.
+///
+/// # Errors
+/// That refusal, or the database's error.
+pub(crate) async fn hooked_project(
+    pid: &str,
+    forge: &str,
+    refused: fn() -> laravel::Error,
+) -> laravel::Result<(Project, String)> {
+    let Ok(pid) = pid.parse::<laravel::str::Uuid>() else { return Err(refused()) };
+    let project = Project::query().filter(Project::pid.eq(pid)).first().await?;
+    let Some(project) = project.filter(|p| p.forge.as_deref() == Some(forge) && p.deleted_at.is_none()) else {
+        return Err(refused());
+    };
+    let id = project.id;
+    let sealed: Option<String> =
+        db::query!("SELECT gitlab_webhook_secret_enc FROM projects WHERE id = {id}").scalar().await?.flatten();
+    let Some(secret) = sealed.and_then(|s| laravel::crypt::decrypt_string(&s).ok()) else { return Err(refused()) };
+    Ok((project, secret))
+}
+
+/// A delivery's payload ([`read_delivery`]), once `verified` accepts its bytes (`refused` otherwise). Its share of the
+/// budget and the project's place go back before any database call, so a delivery waiting for the place never waits
+/// on the database; then the project records that a delivery arrived.
+///
+/// # Errors
+/// 413, 408 or 503 as [`read_delivery`] fails, `refused` when `verified` refuses, 400 when it isn't JSON.
+pub(crate) async fn read_payload(
+    project_id: i64,
+    body: axum::body::Body,
+    declared: Option<usize>,
+    forge: &str,
+    (verified, refused): (impl FnOnce(&[u8]) -> bool, fn() -> laravel::Error),
+) -> laravel::Result<Value> {
+    let too_large = || laravel::abort_with(413, format!("a {forge} delivery is at most 2 MB"));
+    if declared.is_some_and(|n| n > MAX_BODY) {
+        return Err(too_large());
+    }
+    let (body, permits) = match read_delivery(project_id, body, declared).await {
+        Ok(read) => read,
+        Err("too large") => return Err(too_large()),
+        Err("too slow") => return Err(laravel::abort_with(408, "the delivery's body arrived too slowly")),
+        Err(_) => return Err(laravel::abort_with(503, "busy: try again shortly")),
+    };
+    if !verified(&body) {
+        return Err(refused());
+    }
+    let event = serde_json::from_slice::<Value>(&body);
+    drop((body, permits));
+    db::query!("UPDATE projects SET forge_webhook_at = now() WHERE id = {project_id}").update().await?;
+    event.map_err(|e| laravel::abort_with(400, e.to_string()))
+}
+
+/// Acts on a delivery once (`act`), keyed on `delivery` (empty: no key, so always): a duplicate is answered without
+/// acting, one being acted on now gets a 409, and a failure releases the claim for the forge's retry.
+///
+/// # Errors
+/// That 409, `act`'s error, or the database's.
+pub(crate) async fn act_once(
+    delivery: &str,
+    act: impl Future<Output = laravel::Result<Value>>,
+) -> laravel::Result<Json<Value>> {
+    let owner = match super::webhooks::claim_delivery(delivery).await? {
+        super::webhooks::DeliveryClaim::Claimed(owner) => owner,
+        super::webhooks::DeliveryClaim::Done => return Ok(Json(json!({ "duplicate": "acted on already" }))),
+        super::webhooks::DeliveryClaim::InProgress => {
+            return Err(laravel::abort_with(409, "this delivery is being acted on now"));
+        }
+    };
+    match act.await {
+        Ok(outcome) => {
+            super::webhooks::finish_delivery(delivery, &owner).await?;
+            Ok(Json(outcome))
+        }
+        Err(e) => {
+            super::webhooks::release_delivery(delivery, &owner).await?;
+            Err(e)
+        }
+    }
+}
+
 fn body_budget() -> &'static tokio::sync::Semaphore {
     static BUDGET: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
     BUDGET.get_or_init(|| tokio::sync::Semaphore::new(BODY_BUDGET_MB))
@@ -281,15 +363,8 @@ fn body_budget() -> &'static tokio::sync::Semaphore {
 pub async fn receive(Params(pid): Params<String>, request: axum::extract::Request) -> laravel::Result<Json<Value>> {
     let headers = request.headers().clone();
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
-    let Ok(pid) = pid.parse::<laravel::str::Uuid>() else { return Err(refused()) };
-    let project = Project::query().filter(Project::pid.eq(pid)).first().await?;
-    let Some(project) = project.filter(|p| p.forge.as_deref() == Some("gitlab") && p.deleted_at.is_none()) else {
-        return Err(refused());
-    };
+    let (project, expected) = hooked_project(&pid, "gitlab", refused).await?;
     let id = project.id;
-    let sealed: Option<String> =
-        db::query!("SELECT gitlab_webhook_secret_enc FROM projects WHERE id = {id}").scalar().await?.flatten();
-    let Some(expected) = sealed.and_then(|s| laravel::crypt::decrypt_string(&s).ok()) else { return Err(refused()) };
     if !same_secret(&expected, &header("x-gitlab-token")) {
         return Err(refused());
     }
@@ -307,23 +382,8 @@ pub async fn receive(Params(pid): Params<String>, request: axum::extract::Reques
         Sender::Forge => super::webhook_senders::accepted(Forge::Gitlab).await,
         Sender::Outside => {}
     }
-    let too_large = || laravel::abort_with(413, "a GitLab delivery is at most 2 MB");
     let declared = header("content-length").parse::<usize>().ok();
-    if declared.is_some_and(|n| n > MAX_BODY) {
-        return Err(too_large());
-    }
-    let (body, permits) = match read_delivery(id, request.into_body(), declared).await {
-        Ok(read) => read,
-        Err("too large") => return Err(too_large()),
-        Err("too slow") => return Err(laravel::abort_with(408, "the delivery's body arrived too slowly")),
-        Err(_) => return Err(laravel::abort_with(503, "busy: try again shortly")),
-    };
-    let event = serde_json::from_slice::<Value>(&body);
-    // Read: its share of the budget and the project's place go back before any database call, so a delivery waiting
-    // for the place never waits on the database
-    drop((body, permits));
-    db::query!("UPDATE projects SET forge_webhook_at = now() WHERE id = {id}").update().await?;
-    let event = event.map_err(|e| laravel::abort_with(400, e.to_string()))?;
+    let event = read_payload(id, request.into_body(), declared, "GitLab", (|_: &[u8]| true, refused)).await?;
     if !about_linked_repository(&project, &event) {
         return Ok(Json(json!({ "ignored": "not the linked repository's" })));
     }
@@ -332,25 +392,7 @@ pub async fn receive(Params(pid): Params<String>, request: axum::extract::Reques
     // Hashed: a key of any length fits the claims table's index
     let delivery =
         if key.is_empty() { String::new() } else { format!("gitlab:{id}:{:x}", Sha256::digest(key.as_bytes())) };
-    let owner = match super::webhooks::claim_delivery(&delivery).await? {
-        super::webhooks::DeliveryClaim::Claimed(owner) => owner,
-        super::webhooks::DeliveryClaim::Done => return Ok(Json(json!({ "duplicate": "acted on already" }))),
-        // Only a second copy of a delivery arriving while the first is acted on (a "Resend request" clicked at once)
-        // gets here. GitLab doesn't retry it by itself: its log shows this copy failed, and the first carries the event.
-        super::webhooks::DeliveryClaim::InProgress => {
-            return Err(laravel::abort_with(409, "this delivery is being acted on now"));
-        }
-    };
-    match act(&project, &header("x-gitlab-event"), &event).await {
-        Ok(outcome) => {
-            super::webhooks::finish_delivery(&delivery, &owner).await?;
-            Ok(Json(outcome))
-        }
-        Err(e) => {
-            super::webhooks::release_delivery(&delivery, &owner).await?;
-            Err(e)
-        }
-    }
+    act_once(&delivery, act(&project, &header("x-gitlab-event"), &event)).await
 }
 
 async fn act(project: &Project, kind: &str, event: &Value) -> laravel::Result<Value> {

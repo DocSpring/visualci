@@ -26,6 +26,7 @@ pub enum Heartbeat {
     ProjectWebhooks,
     GitlabSync,
     GitlabInstancesSync,
+    ForgejoSync,
 }
 
 impl Heartbeats {
@@ -50,6 +51,7 @@ impl Heartbeats {
             Heartbeat::ProjectWebhooks => (&self.project_webhooks_url, &self.project_webhooks_token),
             Heartbeat::GitlabSync => (&self.gitlab_sync_url, &self.gitlab_sync_token),
             Heartbeat::GitlabInstancesSync => (&self.gitlab_instances_sync_url, &self.gitlab_instances_sync_token),
+            Heartbeat::ForgejoSync => (&self.forgejo_sync_url, &self.forgejo_sync_token),
         };
         (url.as_deref(), token.as_deref())
     }
@@ -230,4 +232,10 @@ pub struct Heartbeats {
     /// Its token.
     #[env("VISUALCI_GITLAB_INSTANCES_SYNC_HEARTBEAT_TOKEN", secret)]
     pub gitlab_instances_sync_token: Option<String>,
+    /// The hourly Forgejo sync (fails when Codeberg or the database can't answer, or the bot isn't configured).
+    #[env("VISUALCI_FORGEJO_SYNC_HEARTBEAT_URL")]
+    pub forgejo_sync_url: Option<String>,
+    /// Its token.
+    #[env("VISUALCI_FORGEJO_SYNC_HEARTBEAT_TOKEN", secret)]
+    pub forgejo_sync_token: Option<String>,
 }

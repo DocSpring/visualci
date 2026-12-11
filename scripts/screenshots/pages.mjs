@@ -10,6 +10,8 @@ export const MEMBER_EMAIL = 'grace@example.com'
 const NEWCOMER_EMAIL = 'katherine@example.com'
 // The screenshots' GitLab newcomer, signed in only with GitLab (demo/gitlab.rs)
 const GITLAB_EMAIL = 'mary@example.com'
+/** Joan, signed in only with Codeberg, admin of Nebula (demo/codeberg.rs). */
+const CODEBERG_EMAIL = 'joan@example.com'
 /** Dorothy, new and signed in only with GitLab: her own organization, no project yet (demo/gitlab.rs). */
 const GITLAB_NEWCOMER_EMAIL = 'dorothy@example.com'
 /** Hedy, the admin of an organization for each state of the two monthly quotas (app/src/domain/demo/quotas.rs). */
@@ -97,6 +99,7 @@ export function pages() {
     // Linking to GitLab, nothing saved: gitlab.com's hint, and a self-managed GitLab's access token and its hint
     ['app/project/settings/gitlab', '/acme/web?tab=settings', true, ALL, { fill: { Repository: 'https://gitlab.com/acme/web' }, hint: 'About repository' }],
     ['app/project/settings/gitlab-token', '/acme/web?tab=settings', true, ALL, { fill: { Repository: 'https://gitlab.acme.test/acme/web' }, hint: 'About access token' }],
+    ['app/project/settings/codeberg', '/acme/web?tab=settings', true, ALL, { fill: { Repository: 'https://codeberg.org/acme/web' }, hint: 'About repository' }],
     // Remove in the settings' ignored changes, then the toast with Undo (sc-11457): the window only, the request
     // answered in the browser (capture.mjs `action`)
     // Review reminders (sc-12356): posted to a Slack channel, its webhook shown by its last four characters with its
@@ -201,6 +204,24 @@ export function pages() {
     ['app/repositories/gitlab-waiting', '/orbit/repositories?source=gitlab&waiting=rover', GITLAB_EMAIL, ALL],
     ['app/project/gitlab-waiting', '/orbit/rover', GITLAB_EMAIL, ALL],
     ['app/project/settings/gitlab-webhook', '/orbit/lander?tab=settings', GITLAB_EMAIL, ALL],
+    // Codeberg (sc-8518): Joan, signed in only with Codeberg, gets the Codeberg page; a repository VisualCI's bot can't
+    // write to yet says what to do (answered in the browser); a linked repository's CI setup and its webhook, waiting
+    // for its admin, then back from the one-click setup
+    ['app/repositories/codeberg', '/nebula/repositories', CODEBERG_EMAIL, ALL],
+    ['app/repositories/codeberg-error', '/nebula/repositories', CODEBERG_EMAIL, ALL, {
+      fill: { 'Repository URL': 'https://codeberg.org/nebula/rocket' },
+      clicks: ['Add repository'],
+      answer: {
+        '/api/ui/orgs/nebula/forgejo-projects': [400, {
+          error: 'bad_request',
+          description: "VisualCI can't reach nebula/rocket yet. Add visualci as a collaborator with Write access, then try again.",
+        }],
+      },
+    }],
+    ['app/project/codeberg-setup', '/nebula/comet', CODEBERG_EMAIL, ALL],
+    ['app/project/settings/codeberg-webhook', '/nebula/comet?tab=settings', CODEBERG_EMAIL, ALL],
+    ['app/project/settings/codeberg-webhook-added', '/nebula/comet?tab=settings&hook=added', CODEBERG_EMAIL, ALL],
+    ['app/project/settings/codeberg-webhook-not-admin', '/nebula/comet?tab=settings&hook=not-admin', CODEBERG_EMAIL, ALL],
     // A personal organization's checklist: Ada's own installation, and Acme's listed under "Your other GitHub installations"
     ['app/org/personal', '/side-project', true, ALL],
     // A newcomer's organization: the GitHub App installed, no project yet, so "How did you hear about VisualCI?" shows

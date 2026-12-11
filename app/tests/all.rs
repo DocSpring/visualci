@@ -57,6 +57,7 @@ mod flaky;
 mod forge_events;
 mod forge_reports;
 mod forge_sync;
+mod forgejo;
 mod fork_builds;
 mod gallery;
 mod gallery_documents;
