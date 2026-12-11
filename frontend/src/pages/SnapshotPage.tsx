@@ -26,6 +26,7 @@ import { MovedHint } from '../components/MovedBlocks'
 import { OneSide, RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
 import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, startsCollapsed, toleratedPixels } from '../lib/pageLabels'
+import { usePageInView } from '../lib/usePageInView'
 import { NEW, OLD, OldSide, PageImages } from '../components/PageImages'
 import { SourceRectsContext, sourceRectsOf } from '../components/SourceRects'
 import { SNAPSHOT_MODES, type SnapshotMode, oneSided, showsComparison, showsViewer } from '../lib/snapshotModes'
@@ -215,22 +216,7 @@ export function SnapshotPage() {
   }, [id])
 
   // Track the page in view so j/k continue from where the reader scrolled to.
-  useEffect(() => {
-    const els = pageRefs.current.slice(0, stops).filter((e): e is HTMLElement => !!e)
-    if (!els.length) return
-    const io = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.filter((e) => e.isIntersecting)
-        if (!visible.length) return
-        const top = visible.reduce((a, b) => (a.boundingClientRect.top < b.boundingClientRect.top ? a : b))
-        const i = Number((top.target as HTMLElement).dataset.index)
-        if (!Number.isNaN(i)) setActive(i)
-      },
-      { rootMargin: '-120px 0px -60% 0px' },
-    )
-    els.forEach((e) => io.observe(e))
-    return () => io.disconnect()
-  }, [stops, id, fullText])
+  usePageInView(pageRefs, stops, setActive, `${id} ${fullText}`)
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
