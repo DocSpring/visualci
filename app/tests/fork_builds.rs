@@ -3,6 +3,7 @@
 //! alone. GitHub is faked.
 
 use crate::github_key::app_key;
+use crate::upload_token_checks::{build, check_and_comment, only_its_own_build, only_reads_once_closed};
 use app::models::{Build, Project};
 use app::testing::fixtures;
 use laravel::db;
@@ -43,29 +44,26 @@ fn github_with(artifacts: &[&str], run: impl FnOnce(&mut Value)) -> HttpFake {
     });
     run(&mut answer);
     let listed: Vec<Value> = artifacts.iter().map(|n| json!({ "name": n, "expired": false })).collect();
-    laravel::http::client::fake()
-        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with(
-            "api.github.com/repositories/42/pulls/7",
-            json!({
-                "state": "open",
-                "user": { "login": "someone", "id": 555 },
-                "head": { "sha": SHA, "label": "someone:setup", "repo": { "full_name": "someone/L7", "id": 777 } },
-                "base": { "ref": "master" },
-            }),
-        )
-        .with("api.github.com/repositories/42/actions/runs/99/artifacts*", json!({ "artifacts": listed }))
-        .with("api.github.com/repositories/42/actions/runs/99", answer)
-        // A build's check and pull request comment
-        .with("api.github.com/repositories/42/commits/*", json!({ "total_count": 0, "check_runs": [] }))
-        .with("api.github.com/repositories/42/check-runs*", json!({ "id": 1 }))
-        .with("api.github.com/repositories/42/issues/7/comments?*", json!([]))
-        .with("api.github.com/repositories/42/issues/7/comments", json!({ "id": 700 }))
-        .with(
-            "api.github.com/repositories/42",
-            json!({ "full_name": "antvis/L7", "private": false, "visibility": "public" }),
-        )
-        .prevent_stray_requests()
+    check_and_comment(
+        laravel::http::client::fake()
+            .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+            .with(
+                "api.github.com/repositories/42/pulls/7",
+                json!({
+                    "state": "open",
+                    "user": { "login": "someone", "id": 555 },
+                    "head": { "sha": SHA, "label": "someone:setup", "repo": { "full_name": "someone/L7", "id": 777 } },
+                    "base": { "ref": "master" },
+                }),
+            )
+            .with("api.github.com/repositories/42/actions/runs/99/artifacts*", json!({ "artifacts": listed }))
+            .with("api.github.com/repositories/42/actions/runs/99", answer),
+    )
+    .with(
+        "api.github.com/repositories/42",
+        json!({ "full_name": "antvis/L7", "private": false, "visibility": "public" }),
+    )
+    .prevent_stray_requests()
 }
 
 fn github(run: impl FnOnce(&mut Value)) -> HttpFake {
@@ -116,13 +114,6 @@ async fn made(app: &Application, attempt: u64) -> (String, String) {
     answer.assert_ok();
     let json = answer.json();
     (json["id"].as_str().unwrap().to_string(), json["upload_token"].as_str().expect("a token").to_string())
-}
-
-/// The build with this pid.
-async fn build(pid: &str) -> laravel::Result<Build> {
-    let pid = pid.to_string();
-    let id: i64 = db::query!("SELECT id FROM builds WHERE pid = {pid}::uuid").scalar().await?.expect("the build");
-    Build::find_or_fail(id).await
 }
 
 fn snapshots(names: &[&str]) -> Value {
@@ -183,43 +174,7 @@ async fn a_fork_run_proves_its_claim_then_gets_a_build_and_a_token_for_it_alone(
     assert!(parents.is_empty(), "{parents:?}");
 
     // The token: this build's routes, and nothing else
-    let auth = format!("Bearer {token}");
-    app.get(format!("/api/v1/builds/{pid}")).header("authorization", &auth).await.assert_ok();
-    app.post(format!("/api/v1/builds/{pid}/snapshots"))
-        .header("authorization", &auth)
-        .json(json!({ "snapshots": [] }))
-        .await
-        .assert_ok();
-    let other: String = db::query!(
-        "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, mode, shard_total, environment, \
-           created_at, updated_at) \
-         VALUES (gen_random_uuid(), {project_id}, 99, 'default', 'abc', 'main', 'ci', 1, 'ci', now(), now()) \
-         RETURNING pid::text"
-    )
-    .scalar()
-    .await?
-    .unwrap();
-    app.get(format!("/api/v1/builds/{other}")).header("authorization", &auth).await.assert_status(404);
-    app.post(format!("/api/v1/builds/{other}/finalize"))
-        .header("authorization", &auth)
-        .json(json!({}))
-        .await
-        .assert_status(404);
-    app.post("/api/v1/builds")
-        .header("authorization", &auth)
-        .json(json!({ "commit": "a", "branch": "b" }))
-        .await
-        .assert_status(401);
-    app.post(format!("/api/v1/builds/{pid}/retry"))
-        .header("authorization", &auth)
-        .json(json!({}))
-        .await
-        .assert_status(401);
-    // A token that isn't one, or one for another build with its signature moved over
-    app.get(format!("/api/v1/builds/{pid}")).header("authorization", "Bearer vcf_nonsense").await.assert_status(401);
-    let (_, signature) = token.rsplit_once('.').unwrap();
-    let forged = format!("Bearer vcf_1.9999999999.{signature}");
-    app.get(format!("/api/v1/builds/{pid}")).header("authorization", &forged).await.assert_status(401);
+    only_its_own_build(&app, project_id, &pid, &token).await?;
 
     // Anyone else claiming the run (its claims are public) is refused, and the build is left as it is
     let again = app.post("/api/v1/builds/fork").json(request(Some(&challenge))).await;
@@ -228,13 +183,7 @@ async fn a_fork_run_proves_its_claim_then_gets_a_build_and_a_token_for_it_alone(
     app.post("/api/v1/builds/fork").json(request(None)).await.assert_status(409);
     assert_eq!(build(&pid).await?.state, "receiving");
     // Once it isn't receiving, its token only reads it
-    app.post(format!("/api/v1/builds/{pid}/abort")).header("authorization", &auth).json(json!({})).await.assert_ok();
-    app.get(format!("/api/v1/builds/{pid}")).header("authorization", &auth).await.assert_ok();
-    app.post(format!("/api/v1/builds/{pid}/snapshots"))
-        .header("authorization", &auth)
-        .json(json!({ "snapshots": [] }))
-        .await
-        .assert_status(403);
+    only_reads_once_closed(&app, &pid, &token).await;
     Ok(())
 }
 

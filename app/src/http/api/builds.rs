@@ -132,9 +132,9 @@ pub(super) fn respond<T: Serialize>(result: Result<T, ApiError>) -> Response {
 }
 
 /// The project's build with this id; with a fork build's upload token, only that build.
-pub(super) async fn own_build(project: &Project, fork_build: Option<i64>, pid: Uuid) -> Result<Build, ApiError> {
+pub(super) async fn own_build(project: &Project, upload_build: Option<i64>, pid: Uuid) -> Result<Build, ApiError> {
     let build = Build::query().filter(Build::pid.eq(pid) & Build::project_id.eq(project.id)).first().await?;
-    build.filter(|b| fork_build.is_none_or(|id| id == b.id)).ok_or_else(ApiError::not_found)
+    build.filter(|b| upload_build.is_none_or(|id| id == b.id)).ok_or_else(ApiError::not_found)
 }
 
 /// `POST /api/v1/builds`.
@@ -164,8 +164,8 @@ pub async fn create(auth: Result<ApiProject, ApiError>, Body(params): Body<Creat
 pub async fn show(auth: Result<ApiUpload, ApiError>, Params(pid): Params<Uuid>) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let ApiUpload(ApiProject { project, organization, upload_build, .. }) = auth?;
+            let build = own_build(&project, upload_build, pid).await?;
             Ok(BuildResponse::new(&build, &project, &organization)
                 .with_blocked(&build, &project, &organization)
                 .await?)
@@ -204,12 +204,12 @@ pub async fn add_snapshots(
 ) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
+            let ApiUpload(ApiProject { project, upload_build, .. }) = auth?;
             if params.snapshots.len() > 1000 {
                 return Err(ApiError::bad_request("send at most 1000 snapshots per request"));
             }
             let store = BlobStore::current().await?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let build = own_build(&project, upload_build, pid).await?;
             if build.state != "receiving" {
                 return Err(ApiError::bad_request(crate::domain::builds::not_receiving(&build, "snapshots")));
             }
@@ -271,9 +271,9 @@ pub async fn declare_bundle(
 ) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
+            let ApiUpload(ApiProject { project, upload_build, .. }) = auth?;
             let store = BlobStore::current().await?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let build = own_build(&project, upload_build, pid).await?;
             if build.state != "receiving" {
                 return Err(ApiError::bad_request(crate::domain::builds::not_receiving(&build, "files")));
             }
@@ -301,9 +301,9 @@ pub async fn complete_bundle(
 ) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
+            let ApiUpload(ApiProject { project, upload_build, .. }) = auth?;
             let store = BlobStore::current().await?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let build = own_build(&project, upload_build, pid).await?;
             let bundle = crate::models::BundleUpload::query()
                 .filter(crate::models::BundleUpload::pid.eq(bundle_pid))
                 .filter(crate::models::BundleUpload::build_id.eq(build.id))
@@ -338,8 +338,8 @@ pub async fn finalize(
 ) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let ApiUpload(ApiProject { project, organization, upload_build, .. }) = auth?;
+            let build = own_build(&project, upload_build, pid).await?;
             let params: FinalizeParams = if body.iter().all(u8::is_ascii_whitespace) {
                 FinalizeParams::default()
             } else {
@@ -402,8 +402,8 @@ struct AbortParams {
 pub async fn abort(auth: Result<ApiUpload, ApiError>, Params(pid): Params<Uuid>, body: axum::body::Bytes) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let ApiUpload(ApiProject { project, organization, upload_build, .. }) = auth?;
+            let build = own_build(&project, upload_build, pid).await?;
             let params: AbortParams = if body.iter().all(u8::is_ascii_whitespace) {
                 AbortParams::default()
             } else {
@@ -424,8 +424,8 @@ pub async fn abort(auth: Result<ApiUpload, ApiError>, Params(pid): Params<Uuid>,
 pub async fn alive(auth: Result<ApiUpload, ApiError>, Params(pid): Params<Uuid>) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let ApiUpload(ApiProject { project, organization, upload_build, .. }) = auth?;
+            let build = own_build(&project, upload_build, pid).await?;
             let build = boxed(|| crate::domain::processing::keep_alive(build.id)).await?;
             Ok(BuildResponse::new(&build, &project, &organization)
                 .with_blocked(&build, &project, &organization)
@@ -445,8 +445,8 @@ pub async fn check_groups(
 ) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let ApiUpload(ApiProject { project, upload_build, .. }) = auth?;
+            let build = own_build(&project, upload_build, pid).await?;
             crate::domain::groups::check(&build, &project, &params).await?.map_err(ApiError::bad_request)
         }
         .await,
@@ -482,9 +482,9 @@ pub async fn compare(
 ) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, organization, fork_build, .. }) = auth?;
+            let ApiUpload(ApiProject { project, organization, upload_build, .. }) = auth?;
             let store = BlobStore::current().await?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let build = own_build(&project, upload_build, pid).await?;
             if params.snapshots.len() > 200 {
                 return Err(ApiError::bad_request("at most 200 snapshots per request"));
             }
@@ -569,8 +569,8 @@ pub async fn list_snapshots(
 ) -> Response {
     respond(
         async {
-            let ApiUpload(ApiProject { project, fork_build, .. }) = auth?;
-            let build = own_build(&project, fork_build, pid).await?;
+            let ApiUpload(ApiProject { project, upload_build, .. }) = auth?;
+            let build = own_build(&project, upload_build, pid).await?;
             let state = filter.0.state;
             let list: Vec<SnapshotSummary> = crate::domain::snapshots::of_build(build.id)
                 .await?

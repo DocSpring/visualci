@@ -15,8 +15,8 @@
 //! build once GitHub lists that artifact on the run. The first proven claim of a run attempt and suite wins; any
 //! other is refused, and the build is left as it is. A fork build is never approved by itself, unchanged or not. The build is a pull request build only, which a
 //! maintainer reviews: it can't approve or change baselines, publish to the gallery or change settings, it says it came
-//! from a fork, and it spends only the open source pool. Its token ([`upload_token`]) works on that build's own routes
-//! while it's receiving, and nowhere else.
+//! from a fork, and it spends only the open source pool. Its token ([`upload_token`], `forge::upload_tokens`) works
+//! on that build's own routes while it's receiving, and nowhere else.
 
 use laravel::db;
 use serde_json::Value;
@@ -75,10 +75,7 @@ pub fn address_key(ip: std::net::IpAddr) -> String {
 }
 
 /// How long a fork build's upload token works: GitHub's longest job.
-pub const TOKEN_HOURS: i64 = 6;
-
-/// The prefix of a fork build's upload token.
-pub const TOKEN_PREFIX: &str = "vcf_";
+pub const TOKEN_HOURS: i64 = super::upload_tokens::TOKEN_HOURS;
 
 /// What the run says about itself.
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -140,7 +137,7 @@ pub fn proof_artifact(challenge: &str) -> String {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refused(pub String);
 
-fn refused<T>(message: impl Into<String>) -> Result<T, Refused> {
+pub(crate) fn refused<T>(message: impl Into<String>) -> Result<T, Refused> {
     Err(Refused(message.into()))
 }
 
@@ -321,42 +318,43 @@ async fn project_for(claim: &Claim) -> laravel::Result<Result<Project, Refused>>
     )
     .select()
     .await?;
+    pick_linked(&rows, claim.project.as_deref(), &claim.repository, "").await
+}
+
+/// Of the projects in `rows` (their `id`s, linked to `repository`), the live one a request means: the only one, or the
+/// one it names (`org/project`) among several. A refusal names the repository, with `hint` when none is linked.
+///
+/// # Errors
+/// On a database error.
+pub(crate) async fn pick_linked(
+    rows: &[db::AnyRow],
+    named: Option<&str>,
+    repository: &str,
+    hint: &str,
+) -> laravel::Result<Result<Project, Refused>> {
     let mut projects = Vec::with_capacity(rows.len());
-    for row in &rows {
+    for row in rows {
         if let Some(p) = Project::find_live(row.try_get("id")?).await? {
             projects.push(p);
         }
     }
-    let found = match (projects.len(), &claim.project) {
-        (0, _) => return Ok(Err(Refused(format!("no VisualCI project is linked to {}", claim.repository)))),
-        (1, None) => projects.into_iter().next(),
+    match (projects.len(), named) {
+        (0, _) => return Ok(refused(format!("no VisualCI project is linked to {repository}{hint}"))),
+        (1, None) => return Ok(Ok(projects.remove(0))),
         (_, None) => {
-            return Ok(Err(Refused(format!(
-                "several projects are linked to {}: name one (`project: org/project` in visualci.yml)",
-                claim.repository
-            ))));
+            return Ok(refused(format!(
+                "several projects are linked to {repository}: name one (`project: org/project` in visualci.yml)"
+            )));
         }
-        (_, Some(named)) => {
-            let mut found = None;
-            for p in projects {
-                let org = crate::models::Organization::find(p.organization_id).await?;
-                if org.is_some_and(|o| format!("{}/{}", o.slug, p.slug).eq_ignore_ascii_case(named)) {
-                    found = Some(p);
-                }
-            }
-            found
-        }
-    };
-    Ok(found.ok_or_else(|| Refused(format!("no project of that name is linked to {}", claim.repository))))
-}
-
-/// Whether a fork build's token may make this request: reading the build at any time, anything else only while it's
-/// receiving. (Its snapshots are capped where they're registered, `domain::snapshots::register_all`.)
-pub fn may_use(build: &crate::models::Build, method: &axum::http::Method) -> Result<(), String> {
-    if method == axum::http::Method::GET || build.state == "receiving" {
-        return Ok(());
+        (_, Some(_)) => {}
     }
-    Err(format!("build #{} is {}: its upload token only reads it now", build.number, build.state))
+    for p in projects {
+        let org = crate::models::Organization::find(p.organization_id).await?;
+        if org.is_some_and(|o| named.is_some_and(|n| format!("{}/{}", o.slug, p.slug).eq_ignore_ascii_case(n))) {
+            return Ok(Ok(p));
+        }
+    }
+    Ok(refused(format!("no project of that name is linked to {repository}")))
 }
 
 /// Reserve a place for each snapshot of a fork pull request build's batch, before any is written: in the cache store
@@ -399,47 +397,12 @@ pub async fn reserve_snapshots(
     Ok(Ok(()))
 }
 
-/// The key fork upload tokens are signed with: derived from the app key, never the app key itself.
-fn token_key() -> laravel::Result<Vec<u8>> {
-    use hmac::{Hmac, Mac};
-    let app_key = laravel::config().app.key.clone().ok_or_else(|| laravel::Error::msg("APP_KEY isn't set"))?;
-    let mut mac =
-        Hmac::<sha2::Sha256>::new_from_slice(app_key.as_bytes()).map_err(|e| laravel::Error::msg(e.to_string()))?;
-    mac.update(b"visualci fork pull request upload token v1");
-    Ok(mac.finalize().into_bytes().to_vec())
-}
-
-fn signature(key: &[u8], payload: &str) -> laravel::Result<hmac::Hmac<sha2::Sha256>> {
-    use hmac::Mac;
-    let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(key).map_err(|e| laravel::Error::msg(e.to_string()))?;
-    mac.update(payload.as_bytes());
-    Ok(mac)
-}
-
 /// A token for one fork build's uploads, for [`TOKEN_HOURS`]: `vcf_<build>.<until>.<signature>`.
 ///
 /// # Errors
 /// When the app has no key.
 pub fn upload_token(build_id: i64) -> laravel::Result<String> {
-    use base64::Engine;
-    use hmac::Mac;
-    let until = laravel::now().timestamp().as_second() + TOKEN_HOURS * 3600;
-    let payload = format!("{build_id}.{until}");
-    let tag = signature(&token_key()?, &payload)?.finalize().into_bytes();
-    Ok(format!("{TOKEN_PREFIX}{payload}.{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(tag)))
-}
-
-/// The build a fork upload token is for, while it works.
-#[must_use]
-pub fn token_build(token: &str) -> Option<i64> {
-    use base64::Engine;
-    use hmac::Mac;
-    let (payload, tag) = token.strip_prefix(TOKEN_PREFIX)?.rsplit_once('.')?;
-    let tag = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(tag).ok()?;
-    signature(&token_key().ok()?, payload).ok()?.verify_slice(&tag).ok()?;
-    let (build, until) = payload.split_once('.')?;
-    let until: i64 = until.parse().ok()?;
-    (laravel::now().timestamp().as_second() < until).then(|| build.parse().ok()).flatten()
+    super::upload_tokens::issue(super::upload_tokens::Kind::Fork, build_id)
 }
 
 #[cfg(test)]

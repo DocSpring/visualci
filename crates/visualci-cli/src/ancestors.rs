@@ -48,6 +48,43 @@ pub fn shallow(git: impl Fn(&[&str]) -> Option<String>) -> bool {
     git(&["rev-parse", "--is-shallow-repository"]).as_deref() == Some("true")
 }
 
+/// The `git fetch` that completes a shallow checkout's history in GitHub Actions, so the workflow's `actions/checkout`
+/// needs no `fetch-depth: 0`: the commit checked out (`head`, which on a pull request is GitHub's merge commit, the
+/// pull request's head one of its parents), with its whole history. `None` outside GitHub Actions, in a complete
+/// checkout, or without a commit to fetch. Other CI providers keep the checkout they were given.
+pub fn history_fetch(in_github_actions: bool, shallow: bool, head: Option<&str>) -> Option<Vec<String>> {
+    let head = head.filter(|h| h.len() == 40 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    (in_github_actions && shallow).then(|| {
+        ["fetch", "--no-tags", "--quiet", "--unshallow", "origin", head].iter().map(|a| (*a).to_string()).collect()
+    })
+}
+
+/// Complete a shallow GitHub Actions checkout's history ([`history_fetch`]), then fetch `commit` too when it isn't
+/// there (a checkout of another commit than the build's). Each fetch that fails is a warning: the build goes on with
+/// the history there is, which VisualCI reads as possibly incomplete. `run` runs git and says whether it succeeded.
+pub fn complete_history(
+    in_github_actions: bool,
+    commit: &str,
+    git: impl Fn(&[&str]) -> Option<String>,
+    run: impl Fn(&[&str]) -> bool,
+) {
+    let head = git(&["rev-parse", "HEAD"]);
+    let Some(fetch) = history_fetch(in_github_actions, shallow(&git), head.as_deref()) else { return };
+    let args: Vec<&str> = fetch.iter().map(String::as_str).collect();
+    if !run(&args) {
+        eprintln!(
+            "visualci: warning: couldn't fetch the checkout's history (git fetch --unshallow failed), so VisualCI may \
+             not find this commit's baseline. Give actions/checkout fetch-depth: 0 if this keeps happening."
+        );
+        return;
+    }
+    let commit_id = commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit());
+    let object = format!("{commit}^{{commit}}");
+    if commit_id && !run(&["cat-file", "-e", &object]) && !run(&["fetch", "--no-tags", "--quiet", "origin", commit]) {
+        eprintln!("visualci: warning: couldn't fetch {commit}, so VisualCI may not find its baseline.");
+    }
+}
+
 /// The newest 400 commits of a commit's history with their parents (`git rev-list --parents`): enough for the nearest
 /// 100 on most histories.
 fn history(commit: &str, git: &impl Fn(&[&str]) -> Option<String>) -> Option<String> {
@@ -147,6 +184,49 @@ mod tests {
             .unwrap();
         assert!(cloned.success());
         assert!(super::shallow(|a| clone.git(a)));
+    }
+
+    /// Only a shallow GitHub Actions checkout with a commit checked out fetches its history.
+    #[test]
+    fn only_a_shallow_github_actions_checkout_fetches_its_history() {
+        let head = "a".repeat(40);
+        let fetch = super::history_fetch(true, true, Some(&head)).expect("a fetch");
+        assert_eq!(fetch, ["fetch", "--no-tags", "--quiet", "--unshallow", "origin", head.as_str()]);
+        assert_eq!(super::history_fetch(false, true, Some(&head)), None, "another CI keeps its checkout");
+        assert_eq!(super::history_fetch(true, false, Some(&head)), None, "already complete");
+        assert_eq!(super::history_fetch(true, true, None), None, "no checkout");
+        assert_eq!(super::history_fetch(true, true, Some("HEAD")), None, "not a commit id");
+    }
+
+    /// actions/checkout's default: a depth-1 clone of GitHub's merge commit for a pull request. Completing the history
+    /// gives the CLI the pull request head's ancestors and the base branch's, as fetch-depth: 0 did.
+    #[test]
+    fn a_shallow_merge_checkout_gets_its_whole_history() {
+        let source = Repo::new("history-source");
+        let m1 = source.commit("m1");
+        source.git(&["checkout", "-q", "-b", "feature"]).unwrap();
+        let f1 = source.commit("f1");
+        let f2 = source.commit("f2");
+        source.git(&["checkout", "-q", "main"]).unwrap();
+        let m2 = source.commit("m2");
+        source.merge_ref("feature");
+        let merge = source.git(&["rev-parse", "HEAD"]).unwrap();
+        source.git(&["update-ref", "refs/pull/7/merge", &merge]).unwrap();
+        source.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]).unwrap();
+        let clone = Repo(std::env::temp_dir().join(format!("visualci-history-clone-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&clone.0);
+        std::fs::create_dir_all(&clone.0).unwrap();
+        clone.git(&["init", "-q"]).unwrap();
+        clone.git(&["remote", "add", "origin", &format!("file://{}", source.0.display())]).unwrap();
+        clone.git(&["fetch", "-q", "--depth=1", "origin", "+refs/pull/7/merge:refs/remotes/pull/7/merge"]).unwrap();
+        clone.git(&["checkout", "-q", "--detach", &merge]).unwrap();
+        let git = |args: &[&str]| clone.git(args);
+        assert!(super::shallow(git));
+        assert!(super::of_build(&f2, git).is_empty(), "a depth-1 clone has no history");
+        let run = |args: &[&str]| clone.git(args).is_some();
+        super::complete_history(true, &f2, git, run);
+        assert!(!super::shallow(git));
+        assert_eq!(super::of_build(&f2, git), [f1, m1, m2]);
     }
 
     /// A pull request's run on GitHub's merge commit, main unchanged since it branched: the head's history, and main's

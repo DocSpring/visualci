@@ -201,6 +201,17 @@ Limits on fork pull request builds (`POST /api/v1/builds/fork`), counted an hour
 | `VISUALCI_FORK_BUILDS_PER_AUTHOR_MONTH` | integer | `100` | Fork pull request builds one pull request author's pull requests make in an organization's projects in 30 days. |
 | `VISUALCI_FORK_BUILD_SNAPSHOTS` | integer | `2000` | The most snapshots one fork pull request build takes. |
 
+## GitHub Actions builds without a token (OIDC)
+
+Builds from GitHub Actions' OIDC ID tokens (`POST /api/v1/builds/oidc`).
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_GITHUB_OIDC_AUDIENCE` | string | `https://api.visualci.com` | The audience an ID token must name: the API's URL, which the CLI asks GitHub for. A self-hosted install sets it to its own API URL (the `VISUALCI_API_URL` its CLIs use, with no trailing slash). |
+| `VISUALCI_GITHUB_OIDC_JWKS_URL` | string | `https://token.actions.githubusercontent.com/.well-known/jwks` | Where GitHub publishes the keys its ID tokens are signed with. |
+| `VISUALCI_GITHUB_OIDC_EXCHANGES_PER_REPOSITORY` | integer | `2000` | ID tokens exchanged for one repository in an hour (every job of every run counts). |
+| `VISUALCI_GITHUB_OIDC_BUILDS_PER_RUN` | integer | `20` | Builds one run attempt makes (one per suite name; the run's jobs with the same name share one). |
+
 ## Heartbeats
 
 Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no run at all, alerts. Each pair is the endpoint's URL and its token; a job without a URL pushes nothing.

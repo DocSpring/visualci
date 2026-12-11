@@ -153,7 +153,15 @@ impl Client {
             .or_else(|| std::env::var("VISUALCI_TOKEN").ok().filter(|t| !t.is_empty()))
             .or_else(|| crate::credentials::load(&api_url))
             .or_else(|| crate::stability::capture_dir().map(|_| String::new()))
-            .context("set VISUALCI_TOKEN (a project token, vci_...), pass --token, or run `visualci login`")?;
+            .with_context(|| {
+                if std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true") {
+                    "set VISUALCI_TOKEN (a project token, vci_...), or give the job `permissions: id-token: write` \
+                     and create the build with `visualci build create --token-file <file>`, which signs in with \
+                     GitHub's ID token"
+                } else {
+                    "set VISUALCI_TOKEN (a project token, vci_...), pass --token, or run `visualci login`"
+                }
+            })?;
         let project = project
             .or_else(|| std::env::var("VISUALCI_PROJECT").ok().filter(|p| !p.is_empty()))
             .or_else(|| crate::config_file::discover().ok().flatten().and_then(|f| f.config.project));
@@ -173,6 +181,30 @@ impl Client {
         let url = format!("{}{path}", self.api_url);
         // Sent once: a lost answer's retry would find the build already made, and get no token
         timed(|| format!("POST {path}"), || read(self.http.post(&url).json(body).send()?, path))
+    }
+
+    /// `POST /api/v1/builds/oidc`, with a GitHub Actions ID token as the bearer token: the run's build (made, or
+    /// joined) and a token for its uploads. Safe to send again (the run's jobs share one build), so a connection that
+    /// failed or a gateway error is tried again, up to three times; a refusal or a limit isn't.
+    pub fn post_oidc(&self, id_token: &str, body: &serde_json::Value) -> Result<serde_json::Value> {
+        let path = "/api/v1/builds/oidc";
+        let url = format!("{}{path}", self.api_url);
+        timed(
+            || format!("POST {path}"),
+            || {
+                let mut attempt = 1;
+                loop {
+                    match self.http.post(&url).bearer_auth(id_token).json(body).send() {
+                        Ok(r) if r.status().is_server_error() && attempt < 3 => {}
+                        Ok(r) => return read(r, path),
+                        Err(e) if (e.is_timeout() || e.is_connect() || e.is_request()) && attempt < 3 => {}
+                        Err(e) => return Err(e.into()),
+                    }
+                    std::thread::sleep(jitter(backoff(attempt)));
+                    attempt += 1;
+                }
+            },
+        )
     }
 
     /// A request with the token, and the project for a personal token.

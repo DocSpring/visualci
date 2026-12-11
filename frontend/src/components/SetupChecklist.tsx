@@ -326,6 +326,17 @@ function ManualCi({ org, project, hasToken }: { org: string; project: string; ha
   const s = SNIPPETS[provider]
   const newSecret = provider === 'GitHub Actions' ? githubNewSecret(settings?.forge, settings?.repository_url) : null
   const createToken = () => create.mutate('CI', { onSuccess: ({ token }) => setToken(token) })
+  // GitHub Actions signs in with the run's own ID token (the workflow's id-token: write): no token to save
+  if (provider === 'GitHub Actions') {
+    return (
+      <>
+        <p className="muted">
+          No token needed: <span className="mono">id-token: write</span> lets VisualCI check each run with GitHub.
+        </p>
+        <CiSnippet provider={provider} setProvider={setProvider} />
+      </>
+    )
+  }
   return (
     <>
       {!token && hasToken && (

@@ -3,6 +3,8 @@
 
 #[path = "fork_pr.rs"]
 pub(crate) mod fork_pr;
+#[path = "oidc.rs"]
+pub(crate) mod oidc;
 
 use std::time::Duration;
 

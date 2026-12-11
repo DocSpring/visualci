@@ -17,6 +17,7 @@ mod github_key;
 mod golden;
 mod mcp_listen;
 mod oauth_client;
+mod upload_token_checks;
 
 mod abuse;
 mod allowance_period;
@@ -80,6 +81,7 @@ mod memberships;
 mod merge_queue;
 mod not_carried;
 mod oauth;
+mod oidc_builds;
 mod on_main;
 mod onboarding;
 mod org_billing_email;
