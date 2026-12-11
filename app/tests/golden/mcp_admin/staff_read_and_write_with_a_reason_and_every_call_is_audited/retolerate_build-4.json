@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "dry_run": true,
+    "reason": "the 4 px default"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"builds\":[],\"checked\":0,\"dry_run\":true}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "builds": [],
+      "checked": 0,
+      "dry_run": true
+    }
+  }
+}

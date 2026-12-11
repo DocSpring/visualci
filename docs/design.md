@@ -842,7 +842,8 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   its counts and latest 20), and the regular build and snapshot tools
   for any organization (`get_project`, `list_builds`, `get_build`, `get_snapshot`, `snapshot_history`, where staff
   act as an admin of every organization). Writes are few and need a `reason`: `set_plan`, `mark_feedback_handled`,
-  `rerun_build` (a build stuck processing), `resolve_email` (retry or dismiss a failed one),
+  `rerun_build` (a build stuck processing), `retolerate_build` (builds still waiting for a review, settled again
+  against today's `max_changed` from their stored diffs), `resolve_email` (retry or dismiss a failed one),
   `set_open_source_withdrawn`, `set_credit_override` (an organization's credit override, Billing) and
   `restore_project` (a deleted project, before its purge). Nothing deletes data or moves money (deleting an
   organization is left to a person, with `org:delete`).

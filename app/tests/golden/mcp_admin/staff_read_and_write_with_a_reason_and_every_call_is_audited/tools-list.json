@@ -15,6 +15,7 @@
   "rerun_build",
   "resolve_email",
   "restore_project",
+  "retolerate_build",
   "set_credit_override",
   "set_open_source_granted",
   "set_open_source_withdrawn",

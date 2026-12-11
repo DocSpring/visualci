@@ -445,6 +445,17 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     .await;
     assert!(err, "not stuck yet");
 
+    // Settling builds again against today's tolerance: only builds waiting for a review, and with a reason.
+    let settle = |args: Value| call(&app, TEST, &token, "retolerate_build", args);
+    let (err, _) = settle(json!({ "project": "acme/invoices", "build": 2, "reason": "no" })).await;
+    assert!(err, "no reason");
+    let (err, failed) = settle(json!({ "project": "acme/invoices", "build": 2, "reason": "the 4 px default" })).await;
+    assert!(err && failed.as_str().is_some_and(|m| m.contains("is failed")), "{failed}");
+    let (err, _) = settle(json!({ "build": 2, "reason": "the 4 px default" })).await;
+    assert!(err, "a build number needs its project");
+    let (err, none) = settle(json!({ "dry_run": true, "reason": "the 4 px default" })).await;
+    assert!(!err && none["checked"] == 0 && none["dry_run"] == true, "nothing waits for a review: {none}");
+
     // A credit override: raised until a date, audited with the old and new allowance, then ended.
     let (err, _) = call(
         &app,
@@ -524,6 +535,10 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
             "find_user",
             "set_plan",
             "rerun_build",
+            "retolerate_build",
+            "retolerate_build",
+            "retolerate_build",
+            "retolerate_build",
             "set_credit_override",
             "set_credit_override",
             "set_credit_override",
