@@ -119,7 +119,7 @@ gallery:
       pdfs: true
 ```
 
-Each PDF is published twice over: the file itself, for a "download the sample" link, and an image of each page, for showing it on a page. The page images are the ones VisualCI compares, at your project's DPI, so publishing draws nothing new. Titles and descriptions from `entries` go on PDFs too, but an untitled PDF doesn't warn or fail the build. `pdfs` needs VisualCI's CLI 0.2.87 or later.
+Each PDF is published twice over: the file itself, for a "download the sample" link, and an image of each page, for showing it on a page. The page images are the ones VisualCI compares, at your project's DPI, so publishing draws nothing new. Titles and descriptions from `entries` go on PDFs too, but an untitled PDF doesn't warn or fail the build. `pdfs` needs VisualCI's CLI 0.2.88 or later.
 
 ## What's served
 

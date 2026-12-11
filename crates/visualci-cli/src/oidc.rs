@@ -72,15 +72,28 @@ pub(crate) fn create(options: &BuildOptions, connection: Connection, fork: &Fork
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let api_url = Client::api_url(connection.api_url);
     let id_token = id_token(&env, &api_url)?;
-    let project = connection
-        .project
-        .or_else(|| env("VISUALCI_PROJECT"))
-        .or_else(|| crate::config_file::discover().ok().flatten().and_then(|f| f.config.project));
+    // An invalid visualci.yml stops the build here, as it does with a token, rather than running with other settings.
+    let found = crate::config_file::discover()?;
+    let project = connection.project.or_else(|| env("VISUALCI_PROJECT"));
     let mut params = client::git_context(options.environment.as_deref());
     crate::builds::with_options(&mut params, options, "ci".into());
     let client = Client::without_token(Some(api_url))?;
-    let answer = client.post_oidc(&id_token, &json!({ "build": params, "project": project }))?;
+    let answer = client.post_oidc(&id_token, &body(params, project, found.map(|f| f.config))?)?;
     built(answer, fork.token_file.as_deref())
+}
+
+/// What `create` sends: the build with the repository's visualci.yml, as a token's build has it (without it, its
+/// ignore rules, thresholds and gallery would be dropped), and the project, named or else the file's.
+fn body(
+    mut build: serde_json::Value,
+    project: Option<String>,
+    config: Option<visualci_core::config::Config>,
+) -> Result<serde_json::Value> {
+    let project = project.or_else(|| config.as_ref().and_then(|c| c.project.clone()));
+    if let Some(config) = config {
+        build["config"] = serde_json::to_value(&config)?;
+    }
+    Ok(json!({ "build": build, "project": project }))
 }
 
 /// The build a sign-in without a project token made (a fork pull request's, a run's ID token's): its upload token
@@ -121,6 +134,20 @@ mod tests {
         assert!(available(&both));
         assert!(!available(&url_only));
         assert!(!available(&|_| None));
+    }
+
+    #[test]
+    fn the_build_carries_visualci_yml_and_its_project() {
+        let config: visualci_core::config::Config =
+            serde_norway::from_str("project: acme/web\nthreshold: 0.2\n").expect("a visualci.yml");
+        let sent = body(json!({ "commit": "abc" }), None, Some(config)).expect("a body");
+        assert_eq!(sent["build"]["commit"], "abc");
+        assert_eq!(sent["build"]["config"]["threshold"], 0.2);
+        assert_eq!(sent["project"], "acme/web", "the file's project when none is named");
+
+        let named = body(json!({}), Some("acme/api".into()), None).expect("a body");
+        assert_eq!(named["project"], "acme/api");
+        assert!(named["build"].get("config").is_none(), "no file, no config");
     }
 
     #[test]
