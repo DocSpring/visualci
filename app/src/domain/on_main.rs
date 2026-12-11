@@ -73,18 +73,8 @@ async fn found(build: &Build) -> laravel::Result<Option<(OnMain, i64, Vec<i64>)>
     if build.branch == branch {
         return Ok(None);
     }
-    let (project_id, name, environment) = (build.project_id, build.name.as_str(), build.environment.as_str());
-    let (id, commit) = (build.id, build.commit_sha.as_str());
-    let newest: Option<Build> = db::query!(
-        "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
-           AND mode = 'ci' AND state = 'completed' AND branch = {branch} AND covered_by_build_id IS NULL \
-           AND review_state IN ('approved', 'auto_approved') AND id < {id} AND commit_sha <> {commit} \
-           AND NOT parent_commits @> jsonb_build_array({commit}::text) ORDER BY id DESC LIMIT 1"
-    )
-    .select_one_as()
-    .await?;
-    let Some(newest) = newest.filter(|n| Some(n.id) != build.base_build_id) else { return Ok(None) };
-    let (main_id, own, config) = (newest.id, build.branch.as_str(), super::snapshots::CONFIG_PLATFORM);
+    let Some(newest) = newest_on(build, branch).await? else { return Ok(None) };
+    let (id, main_id, own, config) = (build.id, newest.id, build.branch.as_str(), super::snapshots::CONFIG_PLATFORM);
     // What each change was compared with: a version from anywhere but this branch, which main has since replaced. Main's
     // version of a snapshot a merged pull request changed is that pull request's own, or its merge queue build's
     // (`baselines::record_merge`): build #3903's 8 settings changes were compared with #575's queue build 3838, and
@@ -110,10 +100,74 @@ async fn found(build: &Build) -> laravel::Result<Option<(OnMain, i64, Vec<i64>)>
     Ok(Some((OnMain { branch: branch.to_string(), build: newest.number }, main_id, ids)))
 }
 
+/// The base branch's newest approved CI build of the build's suite when the build came in: older than it, not built on
+/// its commit (a merged pull request's own builds aren't measured against its merge), and not what it compared with.
+async fn newest_on(build: &Build, branch: &str) -> laravel::Result<Option<Build>> {
+    let (project_id, name, environment) = (build.project_id, build.name.as_str(), build.environment.as_str());
+    let (id, commit) = (build.id, build.commit_sha.as_str());
+    let newest: Option<Build> = db::query!(
+        "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
+           AND mode = 'ci' AND state = 'completed' AND branch = {branch} AND covered_by_build_id IS NULL \
+           AND review_state IN ('approved', 'auto_approved') AND id < {id} AND commit_sha <> {commit} \
+           AND NOT parent_commits @> jsonb_build_array({commit}::text) ORDER BY id DESC LIMIT 1"
+    )
+    .select_one_as()
+    .await?;
+    Ok(newest.filter(|n| Some(n.id) != build.base_build_id))
+}
+
+/// Approve the build's "visualci.yml" item when its settings are exactly those of the base branch's newest approved
+/// build ([`newest_on`]): the pull request only shows settings main approved since it left main (#765's journeys build
+/// 5282, compared with main from before #761, asked for #761's approved settings again, 11 Dec 2026). The item's
+/// `meta.on_main_build` names that build for the check, and `meta.on_main_build_id` lets a later rejection of it
+/// withdraw the approval (`inherited::unsettle_on_rejection`). Not while a thread on visualci.yml is open on the branch,
+/// nor in a build with a failed snapshot.
+async fn settle_config(build: &Build) -> laravel::Result<()> {
+    if build.mode != "ci" || super::merge_queue::queue_base(&build.branch).is_some() {
+        return Ok(());
+    }
+    let id = build.id;
+    let failed: Option<i32> =
+        db::query!("SELECT 1 FROM snapshots WHERE build_id = {id} AND state = 'failed' LIMIT 1").scalar().await?;
+    if failed.is_some() {
+        return Ok(());
+    }
+    let item = Snapshot::query()
+        .filter(Snapshot::build_id.eq(build.id) & Snapshot::platform.eq(super::snapshots::CONFIG_PLATFORM))
+        .first()
+        .await?;
+    let Some(item) = item.filter(|i| i.state == "changed" && i.review.is_none()) else { return Ok(()) };
+    let Some(project) = Project::find(build.project_id).await? else { return Ok(()) };
+    let branch = base_branch(build, &project);
+    if build.branch == branch {
+        return Ok(());
+    }
+    let Some(newest) = newest_on(build, branch).await? else { return Ok(()) };
+    let Ok(theirs) = super::build_settings::BuildSettings::new(&project, &newest) else { return Ok(()) };
+    if super::compare::config_fingerprint(&theirs.review_settings()) != item.source_fingerprint {
+        return Ok(());
+    }
+    let keys = [(item.name.clone(), item.platform.clone())];
+    let open = super::comments::open_on(build.project_id, &build.branch, &keys).await?;
+    if open.iter().any(|t| super::comments::holds(t, &build.branch)) {
+        return Ok(());
+    }
+    let (item_id, number, main_id) = (item.id, newest.number, newest.id);
+    db::query!(
+        "UPDATE snapshots SET review = 'approved', updated_at = now(), \
+           meta = meta || jsonb_build_object('on_main_build', {number}, 'on_main_build_id', {main_id}) \
+         WHERE id = {item_id}"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
 /// Who approved main's version, with which review, in which build.
 type Approval = (Option<i64>, Option<i64>, i64);
 
-/// Approve the build's changes main already has ([`of_build`]), as main's: each with the approval of main's version (its
+/// Approve the build's changes main already has ([`of_build`]), as main's, and its visualci.yml item when its settings
+/// are main's ([`settle_config`]): each with the approval of main's version (its
 /// newest baseline row there, up to main's build that has it), recorded as `inherited` from that row's build, so a
 /// later rejection of that build withdraws them (`inherited::unsettle_on_rejection`). A change with no such row waits. Runs once, in the conclusion's
 /// transaction, after the branch's own carried approvals and before the build concludes; a build whose every change is
@@ -124,6 +178,7 @@ type Approval = (Option<i64>, Option<i64>, i64);
 /// # Errors
 /// On a database error.
 pub async fn settle(build: &Build) -> laravel::Result<usize> {
+    settle_config(build).await?;
     let Some((on, main_id, ids)) = found(build).await? else { return Ok(0) };
     let id = build.id;
     let failed: Option<i32> =
@@ -201,7 +256,23 @@ pub async fn settle(build: &Build) -> laravel::Result<usize> {
 /// # Errors
 /// On a database error.
 pub async fn summary(build: &Build) -> laravel::Result<Option<String>> {
-    line(build, &of_build(build).await?).await
+    let changes = line(build, &of_build(build).await?).await?;
+    let id = build.id;
+    let config: Option<i32> = db::query!(
+        "SELECT (meta->>'on_main_build')::int FROM snapshots WHERE build_id = {id} AND platform = 'visualci' \
+           AND review = 'approved' AND jsonb_exists(meta, 'on_main_build') \
+           AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.build_id = {id} AND r.snapshot_ids @> jsonb_build_array(snapshots.id))"
+    )
+    .scalar()
+    .await?;
+    let config = match config {
+        Some(n) => Project::find(build.project_id).await?.map(|p| {
+            format!("visualci.yml's settings are already on {} (build #{n}), approved there.", base_branch(build, &p))
+        }),
+        None => None,
+    };
+    let lines: Vec<String> = changes.into_iter().chain(config).collect();
+    Ok((!lines.is_empty()).then(|| lines.join(" ")))
 }
 
 /// [`summary`] from what [`of_build`] found, for a caller that has it already.

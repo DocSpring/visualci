@@ -431,6 +431,17 @@ async fn page_state(
     Ok(("changed", Some(diff.id), None))
 }
 
+/// The "visualci.yml" item's text for these review settings (`BuildSettings::review_settings`): normalized JSON.
+fn config_text(settings: &serde_json::Value) -> String {
+    snapshot_text::normalize(Format::Json, &settings.to_string(), &Default::default()).text
+}
+
+/// The `source_fingerprint` a build with these review settings gives its "visualci.yml" item, had it one.
+#[must_use]
+pub fn config_fingerprint(settings: &serde_json::Value) -> String {
+    visualci_core::sha256_hex(config_text(settings).as_bytes())
+}
+
 /// Add the "visualci.yml" item to a build: a changed text snapshot whose diff is the settings that decide what counts
 /// as a change, base against head. It's reviewed like any change, so loosened rules can't pass unseen.
 ///
@@ -443,8 +454,7 @@ pub async fn record_config_change(
     base: &serde_json::Value,
     head: &serde_json::Value,
 ) -> laravel::Result<Snapshot> {
-    let text = |v: &serde_json::Value| snapshot_text::normalize(Format::Json, &v.to_string(), &Default::default()).text;
-    let (base_text, head_text) = (text(base), text(head));
+    let (base_text, head_text) = (config_text(base), config_text(head));
     let page = |t: &str| RenderPage {
         image: String::new(),
         image_fingerprint: String::new(),
@@ -456,7 +466,7 @@ pub async fn record_config_change(
         layout: String::new(),
         text: t.to_string(),
     };
-    let source_fingerprint = visualci_core::sha256_hex(head_text.as_bytes());
+    let source_fingerprint = config_fingerprint(head);
     // Reviewed before a retry ([`super::retries`]): the same settings keep that review.
     let kept =
         laravel::cache::get::<(String, String)>(&super::retries::config_review_key(build_id)).await.ok().flatten();
