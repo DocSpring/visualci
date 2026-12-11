@@ -87,7 +87,7 @@ On GitHub Actions:
 
 Run these steps in a job pinned to an Ubuntu release (`runs-on: ubuntu-24.04`), not `ubuntu-latest`: Chromium draws with the OS's fonts, so a new release changes every screenshot, and `--with-deps` installs packages named for that release.
 
-The crate runs `visualci` from the `PATH` (or `VISUALCI_CLI`). Check out with `fetch-depth: 0` so VisualCI can find each commit's baseline (see [GitHub Actions](/docs/ci/github-actions/)).
+The crate runs `visualci` from the `PATH` (or `VISUALCI_CLI`). In GitHub Actions the CLI fetches the commit's history itself, so VisualCI can find its baseline from `actions/checkout`'s default shallow checkout (see [GitHub Actions](/docs/ci/github-actions/#commit-branch-and-pull-request)).
 
 ## How snapshots appear on VisualCI
 

@@ -1,6 +1,6 @@
 ---
 name: visualci
-description: "Sets up VisualCI, visual regression and snapshot review for PDFs, screenshots, images, JSON, HTML and text: installs the GitHub App (the person picks which repositories become projects) and the CLI, creates a CI token, sends the first build, and picks the visualci-* skill for the user's CI provider and test tools. Use when the user mentions VisualCI, wants visual regression testing, screenshot or PDF comparison, or snapshot changes that wait for review instead of failing CI. Not for a specific CI provider or test tool once VisualCI is set up: use that skill."
+description: "Sets up VisualCI, visual regression and snapshot review for PDFs, screenshots, images, JSON, HTML and text: installs the GitHub App (the person picks which repositories become projects) and the CLI, creates a CI token where the CI needs one (GitHub Actions needs none), sends the first build, and picks the visualci-* skill for the user's CI provider and test tools. Use when the user mentions VisualCI, wants visual regression testing, screenshot or PDF comparison, or snapshot changes that wait for review instead of failing CI. Not for a specific CI provider or test tool once VisualCI is set up: use that skill."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/quick-start.md
@@ -36,13 +36,13 @@ Then run `/mcp` and sign in. A newly added server's tools load in the next sessi
 
 ## 3. Add VisualCI to CI
 
-Your agent does this. The **Add VisualCI to CI** step gives you a prompt to paste into it, filled in for your project. The agent reads this guide and the skill for your CI provider (`get_skill`), finds the screenshots, PDFs and snapshot files your tests produce, creates a CI token (`create_project_token`) and saves it as the `VISUALCI_TOKEN` secret, adds `visualci.yml` and a VisualCI step after your tests, and opens a pull request. The step ticks when the first build from CI arrives.
+Your agent does this. The **Add VisualCI to CI** step gives you a prompt to paste into it, filled in for your project. The agent reads this guide and the skill for your CI provider (`get_skill`), finds the screenshots, PDFs and snapshot files your tests produce, adds `visualci.yml` and a VisualCI step after your tests, and opens a pull request. GitHub Actions needs no secret; on other CI, the agent saves a token as `VISUALCI_TOKEN`. The step ticks when the first build from CI arrives.
 
 ### Doing it yourself
 
 Choose **I'll set it up myself** in that step, or follow these steps. On GitHub Actions, add VisualCI's action after
 your tests instead, as [GitHub Actions](https://visualci.com/docs/ci/github-actions.md) shows: it installs the CLI and runs these commands
-for you.
+for you, and needs no token.
 
 `visualci.yml` is optional. Every setting in it has a default, and the project's settings on VisualCI apply without
 it; add one when you want settings kept in the repository ([visualci.yml](https://visualci.com/docs/reference/config.md)).

@@ -377,7 +377,7 @@ await journey('setup-picks-from-300-repositories', async ({ page, shot }) => {
   expect(text.includes(`Set up VisualCI for the project ${project}`) && text.includes('create_project_token'), `the prompt: ${text}`)
   await shot('add-to-ci')
   await page.getByRole('button', { name: 'I’ll set it up myself' }).click()
-  await page.getByRole('button', { name: 'Create a token' }).waitFor()
+  await page.locator('.ci-snippet figure.code', { hasText: 'id-token: write' }).waitFor() // GitHub Actions: no token
   await shot('add-to-ci-myself')
 })
 
