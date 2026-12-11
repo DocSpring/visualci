@@ -150,16 +150,16 @@ async fn seeded() -> laravel::Result<()> {
     let resized: visualci_core::diff::DiffResult =
         serde_json::from_str(&resized.expect("the resized invoice's diff")).expect("a diff result");
     assert!(resized.size_changed && resized.regions.is_empty(), "{resized:?}");
-    // The web app's receipt prints a later time in build 3: a change only in the text its rule masks, with the hint
-    // the screenshots open.
+    // The web app's receipt prints a later time in build 3, on its second page: a change only in the text its rule
+    // masks, with the hint the screenshots open. Its first page is the totals' change, the one the PDF shot shows.
     let masked: i64 = db::query!(
         "SELECT COUNT(*) FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id \
-         WHERE s.name = 'receipt.pdf' AND p.state = 'masked'"
+         WHERE s.name = 'receipt.pdf' AND p.state = 'masked' AND p.head_index = 1"
     )
     .scalar()
     .await?
     .unwrap_or(0);
-    assert_eq!(masked, 1, "receipt.pdf's first page in build 3");
+    assert_eq!(masked, 1, "receipt.pdf's second page in build 3");
     // Its pricing page changes 37 pixels, within the project's 200px tolerance: the snapshot page's "37 px of 200".
     let tolerated: Option<String> = db::query!(
         "SELECT string_agg(s.state || ' ' || d.changed_pixels, ',') FROM snapshot_pages p \
@@ -205,7 +205,7 @@ async fn seeded() -> laravel::Result<()> {
         .collect();
     let count = |state: &str| upgrade_states.iter().filter(|s| s.ends_with(&format!(" {state}"))).count();
     assert_eq!((count("changed"), count("removed"), count("added")), (4, 0, 0), "{upgrade_states:?}");
-    // A later build's receipt changes its totals the same way, so its page 2 matches that ignored change (#563).
+    // A later build's receipt changes its totals the same way, so its page 1 matches that ignored change (#563).
     let later = builds.iter().find(|b| b.branch == "receipt-totals").expect("the receipt-totals build");
     let receipt = Snapshot::query()
         .filter(Snapshot::build_id.eq(later.id) & Snapshot::name.eq("receipt.pdf"))
@@ -219,7 +219,7 @@ async fn seeded() -> laravel::Result<()> {
         .into_iter()
         .map(|p| p.head_index)
         .collect();
-    assert_eq!(ignored, [Some(1)], "page 2 is ignored");
+    assert_eq!(ignored, [Some(0)], "page 1 (the totals) is ignored");
     // Its branch has one open review note, on the build: the build page shows it, with "Resolve and approve".
     let notes = app::domain::comments::open_on_build(later.project_id, &later.branch).await?;
     assert_eq!((notes.len(), notes[0].build_id), (1, Some(later.id)), "one build-level thread");

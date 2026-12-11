@@ -25,7 +25,7 @@ import { RegionCount } from '../components/FaintAreas'
 import { MovedHint } from '../components/MovedBlocks'
 import { OneSide, RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
-import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, toleratedPixels } from '../lib/pageLabels'
+import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, startsCollapsed, toleratedPixels } from '../lib/pageLabels'
 import { NEW, OLD, OldSide, PageImages } from '../components/PageImages'
 import { SourceRectsContext, sourceRectsOf } from '../components/SourceRects'
 import { SNAPSHOT_MODES, type SnapshotMode, oneSided, showsComparison, showsViewer } from '../lib/snapshotModes'
@@ -287,7 +287,6 @@ export function SnapshotPage() {
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { snapshot, moved_lines } = q.data
-  const changedPages = pages.filter((p) => shownOp(p) !== 'unchanged').length
   const previous = q.data.previous ?? null
   const comparedPrevious = q.data.against === 'previous' && previous
   const switching = q.isPlaceholderData || (wantPrevious !== (q.data.against === 'previous') && !!previous && q.isFetching)
@@ -537,7 +536,7 @@ export function SnapshotPage() {
               mode={mode}
               highlight={highlight}
               active={i === active}
-              collapsedByDefault={shownOp(p) === 'unchanged' && changedPages > 0}
+              collapsedByDefault={startsCollapsed(p, pages)}
               plain={!comparing}
               alone={onlyOneSide}
               manyPages={pages.length > 1}

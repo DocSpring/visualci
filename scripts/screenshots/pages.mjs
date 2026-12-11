@@ -39,7 +39,8 @@ export const signInEmail = (signedIn) => (signedIn === true ? EMAIL : signedIn)
 const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
 
 /** The pages: [name, path or async (api) => path, signed in? (true for Ada, or another seeded person's email),
- * variants, and optionally `{ hint }`: the shot is of the window with the hint on the control so labelled open, or
+ * variants, and optionally `{ hint }`: the shot is of the window with the hint on the control so labelled open (after
+ * `{ unfold }`: clicking the folded page so titled, when the hint is on a page that starts folded), or
  * `{ action }`: of the window after clicking the button so named, with its toast, or `{ clicks }`: of the window after
  * clicking the buttons so named, in order, none of which sends anything, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
@@ -130,9 +131,9 @@ export function pages() {
     ['app/build/runner-os-changed', buildOnBranch('web', 'runner-upgrade'), true, ALL],
     ['app/snapshot/image', snapshot('web', 3, 'dashboard/1440-light'), true, ALL],
     ['app/snapshot/pdf', snapshot('web', 3, 'receipt.pdf'), true, ALL],
-    // The receipt's masked print time with its hint open (opened by keyboard, so the page has scrolled to it): the
-    // window only, the header still at the top
-    ['app/snapshot/pdf-masked-hint', snapshot('web', 3, 'receipt.pdf'), true, ALL, { hint: 'Masked text' }],
+    // The receipt's masked print time, on page 2 (folded: it shows no change), with its hint open (opened by keyboard,
+    // so the page has scrolled to it): the window only, the header still at the top
+    ['app/snapshot/pdf-masked-hint', snapshot('web', 3, 'receipt.pdf'), true, ALL, { unfold: 'Page 2', hint: 'Masked text' }],
     // A merge queue build's change whose pull request's approval didn't carry: the notice says why
     ['app/snapshot/not-carried', snapshot('web', 6, 'settings/1440-light'), true, ALL],
     // A page within the project's tolerance (37 changed pixels of 200): its label says how close it came

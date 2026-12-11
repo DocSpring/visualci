@@ -138,9 +138,13 @@ pub(super) fn page_layout(page: &PdfPage) -> String {
 pub(super) const PRINT_TIME: &str = r"\d{1,2}:\d{2} [AP]M";
 
 /// A receipt with the time it was printed under its date.
+/// The web app's receipt, printed at `at`: its totals first, then the page with the print time (which a rule masks).
+/// Totals first so the change a build makes there is the snapshot page's first page, and the screenshots' crop shows
+/// its box; the masked page starts folded below it.
 pub(super) fn printed(at: &'static str, changed: bool) -> Vec<PdfPage> {
     let mut pages = receipt(changed);
     pages[0].lines.insert(3, at);
+    pages.swap(0, 1);
     pages
 }
 
