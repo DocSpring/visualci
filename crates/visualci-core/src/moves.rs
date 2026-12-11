@@ -34,8 +34,10 @@ pub(crate) const MIN_ROWS: u32 = 8;
 pub(crate) const MAX_BLOCKS: usize = 50;
 /// Rows that changed between two runs at the same height, at most, for them to make one block.
 pub(crate) const MAX_GAP: usize = 64;
-/// How long the alignment may take before it settles for what it has.
-pub(crate) const DEADLINE: std::time::Duration = std::time::Duration::from_millis(200);
+/// The alignment's budget, in rows times edits: aligning N and M rows that differ by D inserted and deleted rows costs
+/// about (N + M) times D. Past it the pages differ too much to be a few moved blocks, and there are none. A count, not a
+/// time, so a page gives the same blocks on any machine at any load: 300 million is about 300 ms.
+const BUDGET: usize = 300_000_000;
 
 /// One row's print: a hash of its pixels (exact, or each pixel's luminance in 16 levels when the diff has a colour
 /// threshold, so anti-aliasing noise still matches), whether it's one colour, and where it's drawn.
@@ -95,21 +97,52 @@ pub(crate) fn prints_whole(image: &image::RgbaImage, exact: bool) -> Vec<RowPrin
     image.as_raw().chunks_exact(line).map(|row| print_row(row, exact)).collect()
 }
 
+/// How many rows to insert and delete to turn `old` into `new` (Myers' greedy forward search), or `None` when it's more
+/// than `max`. Costs about (N + M) times the answer, at most `max`.
+pub(crate) fn edits_within(old: &[u64], new: &[u64], max: usize) -> Option<usize> {
+    let (n, m) = (old.len(), new.len());
+    let max = max.min(n + m);
+    let offset = max + 1;
+    // Furthest x on each diagonal k = x - y, at index k + offset
+    let mut v = vec![0usize; 2 * max + 3];
+    for d in 0..=max {
+        for k in (0..=2 * d).map(|i| i as isize - d as isize).filter(|k| (k + d as isize) % 2 == 0) {
+            let at = |k: isize| v[(k + offset as isize) as usize];
+            let mut x = if k == -(d as isize) || (k != d as isize && at(k - 1) < at(k + 1)) {
+                at(k + 1)
+            } else {
+                at(k - 1) + 1
+            };
+            let mut y = (x as isize - k) as usize;
+            while x < n && y < m && old[x] == new[y] {
+                (x, y) = (x + 1, y + 1);
+            }
+            v[(k + offset as isize) as usize] = x;
+            if x >= n && y >= m {
+                return Some(d);
+            }
+        }
+    }
+    None
+}
+
 /// The moved blocks between two images' rows, top to bottom. None when the rows line up as they are, or the alignment
 /// finds no run that moved.
 pub(crate) fn blocks(base: &[RowPrint], head: &[RowPrint]) -> Vec<Moved> {
-    use similar::{Algorithm, DiffOp, capture_diff_slices_deadline};
+    use similar::{Algorithm, DiffOp, capture_diff_slices};
     let (old, new): (Vec<u64>, Vec<u64>) =
         (base.iter().map(|r| r.hash).collect(), head.iter().map(|r| r.hash).collect());
     if old == new {
         return Vec::new();
     }
-    let deadline = std::time::Instant::now() + DEADLINE;
+    if edits_within(&old, &new, BUDGET / (old.len() + new.len()).max(1)).is_none() {
+        return Vec::new();
+    }
     // Runs of rows that match at another height, as (first row in the new image, rows, dy). Two at the same height
     // with a few rows between them are one block whose rows between changed (a reworded line): those are compared
     // where they came from too, and show as changed.
     let mut runs: Vec<(usize, usize, i64)> = Vec::new();
-    for op in capture_diff_slices_deadline(Algorithm::Myers, &old, &new, Some(deadline)) {
+    for op in capture_diff_slices(Algorithm::Myers, &old, &new) {
         let DiffOp::Equal { old_index, new_index, len } = op else { continue };
         let dy = i64::try_from(new_index).unwrap_or(i64::MAX) - i64::try_from(old_index).unwrap_or(i64::MAX);
         // Blank rows match anywhere, so they neither make a block nor break one; rows that stayed put (dy 0) end one
