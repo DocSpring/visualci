@@ -21,12 +21,12 @@ export const CHANGELOG_UNTIL = '2026-12-06'
 /** A `visualci login` code waiting to be approved, as `/api/ui/device/{code}` answers it. */
 const DEVICE_WAITING = { state: 'pending', client: 'visualci CLI on ada-laptop', expires_in: 240 }
 
-/** The "Used in CI by" row's test list for its shots: DocSpring and Fleetlayer with their logos, and a made-up
- * adopter whose 12,345 stars show as 12.3k. */
+/** The "Used in CI by" row's list for its shots: content/trusted-by.json's projects, with fixed star counts (the build
+ * reads them from GitHub, so they'd move the shots as a repository gains stars). */
 const USED_BY_TEST = [
+  { name: 'AntV L7', url: 'https://l7.antv.vision', logo: null, stars: 4_095 },
   { name: 'DocSpring', url: 'https://docspring.com', logo: 'docspring.svg', stars: null },
   { name: 'Fleetlayer', url: 'https://fleetlayer.ai', logo: 'fleetlayer.svg', stars: 41 },
-  { name: 'Example Charts', url: 'https://example.com', logo: null, stars: 12_345 },
 ]
 
 /** Who a page is taken as: `true` is Ada (EMAIL), an email address someone else from the seed. */
