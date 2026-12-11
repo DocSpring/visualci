@@ -76,7 +76,8 @@ commands:
                 echo "VisualCI: couldn't download $url; build it with cargo install --git https://github.com/DocSpring/visualci visualci-cli" >&2
                 exit 1
               fi
-              wait=$((2 << (try - 1))) && [ "$wait" -le 30 ] || wait=30
+              # Powers of two, not a shift: CircleCI reads a shift as a parameter tag (release run 48710131097)
+              wait=$((try < 5 ? 2 ** try : 30))
               echo "VisualCI: downloading $url failed (try $try of 6); trying again in ${wait}s" >&2
               try=$((try + 1))
               sleep "$wait"
