@@ -24,6 +24,9 @@ const BANDS: usize = 32;
 /// A run matches where its ink differs from the baseline's by at most this much of its ink. The runs of build 5's page
 /// in `tests/fixtures/moves` differ by 0.03 to 0.12 at their shift and by about 1 anywhere else.
 const ACCEPT: f64 = 0.25;
+/// A row holding no more ink than four dark pixels is blank between runs: a thin vertical rule (a table's border)
+/// through the gaps between lines doesn't join them into one run that matches nowhere.
+const DRAWN: u32 = 4 * 255;
 /// Runs of fewer rows (a rule, a lone dot) are too plain to place: they neither make a block nor break one.
 const MIN_RUN: usize = 6;
 /// How far a run is looked for, in whole pixels.
@@ -44,19 +47,22 @@ const TILE: u32 = 16;
 
 type Profile = [u32; BANDS];
 
-/// Blocks of `head` found in `base` a fraction of a pixel off, top to bottom, with which of their pixels changed. Only
-/// when `blocks`, the exact alignment's, found none, the diff is exact, and the two differ at the same width.
+/// Blocks of `head` found in `base` a fraction of a pixel off, top to bottom, with which of their pixels changed, in
+/// place of `blocks` (the exact alignment's) when they cover more rows. Only when the diff is exact and the two differ
+/// at the same width. A few rows can match exactly by chance on a page that moved by a fraction (blank rows and a
+/// rule), so the exact alignment finding something doesn't settle it.
 pub(crate) fn add(
     base: &RgbaImage,
     head: &RgbaImage,
     exact: bool,
     blocks: Vec<Moved>,
 ) -> (Vec<Moved>, Option<Changes>) {
-    if !blocks.is_empty() || !exact || base.width() != head.width() || base.as_raw() == head.as_raw() {
+    if !exact || base.width() != head.width() || base.as_raw() == head.as_raw() {
         return (blocks, None);
     }
+    let rows = |b: &[Moved]| b.iter().map(|m| u64::from(m.height)).sum::<u64>();
     let found = find(base, head);
-    if found.is_empty() {
+    if rows(&found) <= rows(&blocks) {
         return (blocks, None);
     }
     let changes = changes(base, head, &found);
@@ -129,7 +135,8 @@ fn find(base: &RgbaImage, head: &RgbaImage) -> Vec<Moved> {
     let (b, h) = (profiles(base), profiles(head));
     // The search's deadline: the profiles are one pass over the pixels, as the diff is
     let deadline = std::time::Instant::now() + crate::moves::DEADLINE;
-    let drawn: Vec<bool> = h.iter().map(|p| p.iter().any(|&v| v > 0)).collect();
+    let drawn: Vec<bool> = h.iter().map(|p| p.iter().sum::<u32>() > DRAWN).collect();
+    let inked: Vec<bool> = h.iter().map(|p| p.iter().any(|&v| v > 0)).collect();
     // (first row, past the last row, shift in eighths, runs)
     let mut spans: Vec<(usize, usize, i64, usize)> = Vec::new();
     // Drawn rows since the last span's end that weren't placed with it: blank rows neither make a block nor break one
@@ -162,17 +169,24 @@ fn find(base: &RgbaImage, head: &RgbaImage) -> Vec<Moved> {
     for (mut start, mut end, t, _) in spans.into_iter().filter(|s| s.3 >= MIN_RUNS) {
         // A block must move at least half a pixel, to be drawn somewhere else
         let dy = (t as f64 / 8.0).round() as i64;
+        // Its faint first and last rows (the tops of capitals, the ends of descenders) are its too
+        while start > 0 && inked[start - 1] {
+            start -= 1;
+        }
+        while end < h.len() && inked[end] {
+            end += 1;
+        }
         // The blank rows it left behind are its too (below it when it moved up, above it when it moved down): there the
         // baseline still has its old place's ink, and the head has the blank it moved away from
         let reach = usize::try_from(dy.unsigned_abs() + 1).unwrap_or(usize::MAX);
         if dy < 0 {
             let stop = end.saturating_add(reach).min(h.len());
-            while end < stop && !drawn[end] {
+            while end < stop && !inked[end] {
                 end += 1;
             }
         } else {
             let stop = start.saturating_sub(reach);
-            while start > stop && !drawn[start - 1] {
+            while start > stop && !inked[start - 1] {
                 start -= 1;
             }
         }
@@ -181,7 +195,8 @@ fn find(base: &RgbaImage, head: &RgbaImage) -> Vec<Moved> {
         else {
             continue;
         };
-        if dy == 0 || height < MIN_ROWS {
+        // A whole pixel's move is the exact alignment's: its rows match exactly, or something in them changed
+        if dy == 0 || fraction == 0 || height < MIN_ROWS {
             continue;
         }
         let Some((x, width)) = extent(head, y..y + height) else { continue };

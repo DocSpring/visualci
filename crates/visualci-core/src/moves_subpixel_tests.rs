@@ -59,6 +59,72 @@ fn a_mark_added_inside_the_moved_block_still_shows() {
     assert!(r.regions.iter().all(|g| g.y < DIVIDER_BOTTOM || overlaps(g, 705, 305)), "{:?}", r.regions);
 }
 
+/// The block's diff after `edit` changes the head inside it: one block still, `at` boxed, and nothing else in the block.
+fn edited_inside_the_block(edit: impl FnOnce(&mut RgbaImage, Rgba<u8>), at: (u32, u32)) {
+    let (base, mut head) = sheet();
+    let ink = *head.get_pixel(147, 427); // the stem of the "n" in "and", at rows 420 to 441
+    let before = head.clone();
+    edit(&mut head, ink);
+    assert_ne!(before.as_raw(), head.as_raw(), "the edit changed the page");
+    let (r, _) = diff(&base, &head, DiffOptions::EXACT);
+    assert_eq!(r.moved.len(), 1, "the block, the edit inside it: {:?}", r.moved);
+    assert!(r.regions.iter().any(|g| overlaps(g, at.0, at.1)), "the edit at {at:?} is boxed: {:?}", r.regions);
+    assert!(r.regions.iter().all(|g| g.y < DIVIDER_BOTTOM || overlaps(g, at.0, at.1)), "{:?} {:?}", r.moved, r.regions);
+}
+
+#[test]
+fn one_letter_changed_inside_the_moved_block_still_shows() {
+    // The "h" at x 166 to 176 becomes the "n" at x 145 to 155: only its ascender goes, 2 px wide and 4 rows tall
+    edited_inside_the_block(
+        |head, _| {
+            for y in 420..441 {
+                for dx in 0..10 {
+                    let p = *head.get_pixel(145 + dx, y);
+                    head.put_pixel(166 + dx, y, p);
+                }
+            }
+        },
+        (167, 422),
+    );
+}
+
+#[test]
+fn a_period_turned_into_a_comma_inside_the_moved_block_still_shows() {
+    // The period at x 312 to 315, rows 433 to 435, gains a comma's tail: three pixels
+    edited_inside_the_block(
+        |head, ink| {
+            for (x, y) in [(313, 436), (313, 437), (312, 438)] {
+                head.put_pixel(x, y, ink);
+            }
+        },
+        (313, 437),
+    );
+}
+
+#[test]
+fn a_one_pixel_underline_inside_the_moved_block_still_shows() {
+    edited_inside_the_block(
+        |head, ink| {
+            for x in 112..443 {
+                head.put_pixel(x, 443, ink);
+            }
+        },
+        (200, 443),
+    );
+}
+
+#[test]
+fn a_one_pixel_vertical_rule_inside_the_moved_block_still_shows() {
+    edited_inside_the_block(
+        |head, ink| {
+            for y in 524..594 {
+                head.put_pixel(1030, y, ink);
+            }
+        },
+        (1030, 560),
+    );
+}
+
 #[test]
 fn a_recoloured_line_inside_the_moved_block_still_shows() {
     let (base, mut head) = sheet();
@@ -89,6 +155,9 @@ fn a_page_that_changed_in_place_has_no_fractional_blocks() {
     let (r, _) = diff(&base, &head, DiffOptions::EXACT);
     assert!(r.moved.is_empty(), "{:?}", r.moved);
     assert!(r.regions.iter().any(|g| overlaps(g, 200, 205)), "{:?}", r.regions);
+    // So its fingerprint is the one it always had: an approval or an ignored change still matches it
+    let (plain, _) = crate::diff::tests::reference::diff_masked(&base, &head, DiffOptions::EXACT, &[]);
+    assert_eq!(r.fingerprint, plain.fingerprint);
 }
 
 #[test]
