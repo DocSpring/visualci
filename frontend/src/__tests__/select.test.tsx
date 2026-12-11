@@ -81,6 +81,24 @@ describe('Select', () => {
     expect(options.map(chosen)).toEqual(['unchecked', 'checked', 'unchecked'])
   })
 
+  // An option is named as it reads: its label, then its description, a space between them. Named by its label alone,
+  // axe's label-content-name-mismatch fails an open list (Fleetlayer's policy run, 11 Dec 2026).
+  it('names each option by its label and description', () => {
+    render(<Picker />)
+    key(trigger(), 'Enter')
+    expect(screen.getByRole('option', { name: 'Admin Changes settings, members and billing.' })).toBeTruthy()
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('aria-labelledby')?.split(' ').length)).toEqual([2, 2, 2])
+  })
+
+  it('names an option without a description by its label', () => {
+    render(
+      <Select aria-label="Theme" value="light" options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onValueChange={() => {}} />,
+    )
+    key(screen.getByRole('combobox', { name: 'Theme' }), 'Enter')
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('aria-labelledby'))).not.toContain(null)
+    expect(screen.getByRole('option', { name: 'Dark' })).toBeTruthy()
+  })
+
   it('moves with the arrows and picks with Enter', async () => {
     const onChange = vi.fn()
     render(<Picker onChange={onChange} />)
