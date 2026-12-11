@@ -63,7 +63,7 @@ describe('run', () => {
       upload: false,
       log: (l) => lines.push(l),
     })
-    expect(result).toEqual({ shot: 4, failed: ['Broken/Story/800x600', 'Broken/Story/375x600'] })
+    expect(result).toEqual({ shot: 4, failed: ['Broken/Story/375x600', 'Broken/Story/800x600'] })
     const entries = manifest()
     expect(entries.map((e) => e.name).sort()).toEqual([
       'Broken/Story/375x600',

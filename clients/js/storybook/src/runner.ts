@@ -107,7 +107,8 @@ export async function run(options: RunOptions): Promise<RunResult> {
         }
       }
       await Promise.all(Array.from({ length: Math.max(1, options.workers ?? 4) }, worker))
-      const result: RunResult = { shot: jobs.length - failed.length, failed }
+      // Pages finish in any order: the list is sorted so a run reports the same way each time.
+      const result: RunResult = { shot: jobs.length - failed.length, failed: failed.sort() }
       if (options.upload !== false) result.upload = upload()
       return result
     } finally {
