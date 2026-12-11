@@ -122,6 +122,21 @@ async fn seeded() -> laravel::Result<()> {
     let block = guide.moved[0];
     let inside = |r: &visualci_core::diff::Region| r.y >= block.y && r.y + r.height <= block.y + block.height;
     assert!(guide.regions.iter().any(inside), "the reworded line is boxed inside the block: {:?}", guide.regions);
+    // Its press kit's real PDF pages moved by a fraction of a pixel: one block each, found by its ink, with only what
+    // changed boxed (app/snapshot/moved-pdf, app/snapshot/moved-pdf-changed, sc-12478).
+    for (name, dy) in [("press/feature-sheet.pdf", -23), ("press/fact-sheet.pdf", 61)] {
+        let page: Option<String> = db::query!(
+            "SELECT d.result::text FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id \
+             JOIN builds b ON b.id = s.build_id JOIN diffs d ON d.id = p.diff_id \
+             WHERE b.pr_number = 12 AND s.name = {name}"
+        )
+        .scalar()
+        .await?;
+        let page: visualci_core::diff::DiffResult = serde_json::from_str(&page.expect("the page's diff"))?;
+        assert_eq!(page.moved.iter().map(|m| m.dy).collect::<Vec<_>>(), [dy], "{name}: {:?}", page.moved);
+        assert!(page.moved[0].fraction.is_some(), "{name}: {:?}", page.moved);
+        assert!(page.regions.iter().all(|r| r.y < page.moved[0].y), "{name}: only above the block: {:?}", page.regions);
+    }
     // Its FAQ's two answer panels went a shade lighter, under the 0.1 threshold at every pixel: two faint areas, counted
     // (app/snapshot/faint-area).
     let faq: Option<String> = db::query!(

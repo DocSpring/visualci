@@ -60,7 +60,7 @@ export function ProjectPage() {
             </span>
             {q.data.has_documents && (
               <span>
-                {p.renderer} at {p.dpi} dpi
+                {RENDERERS.find((r) => r.value === p.renderer)?.label ?? p.renderer} at {p.dpi} dpi
               </span>
             )}
             <span>{describeDiffOptions(p)}</span>

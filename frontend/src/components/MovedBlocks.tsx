@@ -5,9 +5,11 @@ import { Hint } from './Tooltip'
 
 type Size = [number, number]
 
-/** "↓ 20 px" or "↑ 8 px": how far a block moved, all its label says (the legend says what a moved block is). */
+/** "↓ 20 px", "↑ 8 px" or, moved by a fraction of a pixel, "↑ 23.4 px": how far a block moved, all its label says (the
+ * legend says what a moved block is). */
 function movedLabel(m: Moved): string {
-  return `${m.dy > 0 ? '↓' : '↑'} ${Math.abs(m.dy)} px`
+  const px = Math.abs(m.dy + (m.fraction ?? 0) / 8)
+  return `${m.dy > 0 ? '↓' : '↑'} ${m.fraction ? px.toFixed(1) : px} px`
 }
 
 /**

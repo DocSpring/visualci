@@ -148,6 +148,10 @@ export function pages() {
     ['app/snapshot/derived-changed', snapshot('site', 2, 'site/landing'), true, ALL],
     // Content a callout pushed down 20 px: the block outlined in green with how far it moved, a reworded line boxed in it.
     ['app/snapshot/moved-block', snapshot('site', 2, 'docs/getting-started'), true, ALL],
+    // A real PDF page moved up 23.4 px, a fraction of a pixel: one block found by its ink, the removed rule boxed (sc-12478)
+    ['app/snapshot/moved-pdf', snapshot('site', 2, 'press/feature-sheet.pdf'), true, ALL],
+    // A paragraph a line longer: its changed lines boxed, everything below one block moved down 61.3 px
+    ['app/snapshot/moved-pdf-changed', snapshot('site', 2, 'press/fact-sheet.pdf'), true, ALL],
     // A FAQ's answer panels a shade lighter, under the threshold everywhere: two faint areas, dashed and labelled.
     ['app/snapshot/faint-area', snapshot('site', 2, 'docs/faq'), true, ALL],
     // An ignored page in a later build: who ignored it, when, and Remove beside it (#563)

@@ -24,6 +24,8 @@ pub(super) struct PdfPage {
     pub(super) size: [u32; 2],
     /// How wide each character is drawn, in pixels: 6, or 7 for a runner whose new OS draws its font wider.
     pub(super) glyph: u32,
+    /// A real render (a PNG) to draw as the page in place of its bars: its pixels are its fingerprint.
+    pub(super) render: Option<&'static [u8]>,
 }
 
 /// The pages drawn on another paper size.
@@ -106,6 +108,9 @@ pub(super) fn screen(w: u32, h: u32, s: Screen) -> Vec<u8> {
 
 /// A PDF page: a coloured header band and a grey bar per line of text, as wide as the line.
 pub(super) fn page_png(page: &PdfPage) -> Vec<u8> {
+    if let Some(render) = page.render {
+        return render.to_vec();
+    }
     let [w, h] = page.size;
     let mut image = RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]));
     rect(&mut image, 32, 32, w - 64, 40, page.accent);
@@ -115,6 +120,21 @@ pub(super) fn page_png(page: &PdfPage) -> Vec<u8> {
         rect(&mut image, 32, y, width, 9, [71, 85, 105]);
     }
     png(&image)
+}
+
+/// A page's fingerprint, as a renderer's would tell pages apart: its text, and its size or glyph width when they're
+/// another page's (a page on another paper, or drawn in a wider font, is another page). A real render's pixels.
+pub(super) fn page_fingerprint(page: &PdfPage, text: &str) -> String {
+    if let Some(render) = page.render {
+        visualci_core::sha256_hex(render)
+    } else if page.size == [PAGE_W, PAGE_H] && page.glyph == 6 {
+        visualci_core::sha256_hex(text.as_bytes())
+    } else if page.glyph == 6 {
+        visualci_core::sha256_hex(format!("{text}\n{}x{}", page.size[0], page.size[1]).as_bytes())
+    } else {
+        let [w, h] = page.size;
+        visualci_core::sha256_hex(format!("{text}\n{w}x{h}\nglyph {}", page.glyph).as_bytes())
+    }
 }
 
 /// A page's layout ([`visualci_core::pdf_text::Layout`]) as JSON: each line where [`page_png`] draws its bar, a
@@ -156,6 +176,7 @@ pub(super) fn receipt(changed: bool) -> Vec<PdfPage> {
             accent: blue,
             size: [PAGE_W, PAGE_H],
             glyph: 6,
+            render: None,
         },
         PdfPage {
             lines: if changed {
@@ -166,6 +187,7 @@ pub(super) fn receipt(changed: bool) -> Vec<PdfPage> {
             accent: blue,
             size: [PAGE_W, PAGE_H],
             glyph: 6,
+            render: None,
         },
     ];
     if changed {
@@ -174,6 +196,7 @@ pub(super) fn receipt(changed: bool) -> Vec<PdfPage> {
             accent: [22, 163, 74],
             size: [PAGE_W, PAGE_H],
             glyph: 6,
+            render: None,
         });
     }
     pages

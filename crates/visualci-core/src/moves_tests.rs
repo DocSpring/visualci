@@ -126,7 +126,7 @@ fn files_read_a_row_at_a_time_find_the_same_blocks() {
 #[test]
 fn the_summary_clause_says_how_far_when_the_blocks_agree() {
     use super::{Moved, describe};
-    let at = |dy| Moved { x: 0, y: 0, width: 10, height: 10, dy };
+    let at = |dy| Moved { x: 0, y: 0, width: 10, height: 10, dy, fraction: None };
     assert_eq!(describe(&[]), None);
     assert_eq!(describe(&[at(20)]).as_deref(), Some("1 block moved down 20 px"));
     assert_eq!(describe(&[at(-8), at(-8)]).as_deref(), Some("2 blocks moved up 8 px"));

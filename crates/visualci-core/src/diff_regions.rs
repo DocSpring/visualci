@@ -96,8 +96,9 @@ pub fn shown_regions(regions: &[Region], base: (u32, u32), head: (u32, u32)) -> 
 }
 
 /// The changed-tile map's hash (a bit per 16 px tile), for approvals and ignore rules to match a change by.
-/// With blocks that moved, they're part of it too (where each is and how far it moved): a diff with none keeps the
-/// fingerprint it always had, so approvals and ignore rules still match.
+/// With blocks that moved, they're part of it too (where each is and how far it moved, with its fraction of a pixel
+/// when it has one): a diff with none keeps the fingerprint it always had, so approvals and ignore rules still match.
+/// A page whose diff finds a block changes fingerprint once, when its tile map shrinks to what changed outside it.
 pub(super) fn tile_fingerprint(tiles: &[bool], width: u32, height: u32, moved: &[crate::moves::Moved]) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
@@ -108,6 +109,9 @@ pub(super) fn tile_fingerprint(tiles: &[bool], width: u32, height: u32, moved: &
             h.update(v.to_le_bytes());
         }
         h.update(m.dy.to_le_bytes());
+        if let Some(fraction) = m.fraction {
+            h.update(fraction.to_le_bytes());
+        }
     }
     h.update(width.to_le_bytes());
     h.update(height.to_le_bytes());
