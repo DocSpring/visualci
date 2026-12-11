@@ -4,8 +4,8 @@
 //! - `users.email_review_waiting`: each person's switch for the reminder emails, on by default.
 //! - `projects.review_reminders`: the project's switch for both, on by default; `slack_webhook_enc`, its Slack incoming
 //!   webhook URL, encrypted with `APP_KEY` (the URL alone lets anyone post to the channel).
-//! - `review_reminders`: one row per reminder, once per pull request (or branch) and UTC day by its dedupe key, naming
-//!   the build it was about.
+//! - `review_reminders`: one row per reminder, naming the pull request (or branch) it was `about` and its build: a pull
+//!   request gets at most one in any 24 hours.
 
 use laravel::db::AnyTransaction;
 
@@ -22,10 +22,11 @@ CREATE TABLE review_reminders (
     id bigserial PRIMARY KEY,
     project_id bigint NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
     build_id bigint REFERENCES builds (id) ON DELETE SET NULL,
-    dedupe_key text NOT NULL UNIQUE,
+    about text NOT NULL,
     emails integer NOT NULL DEFAULT 0,
     slack boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX review_reminders_about ON review_reminders (about, created_at);
 CREATE INDEX review_reminders_created ON review_reminders (created_at);
 ";

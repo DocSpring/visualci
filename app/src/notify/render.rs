@@ -99,7 +99,7 @@ pub enum Kind {
         who: String,
     },
     /// A build's changes have waited 15 minutes or more for a review (`review_reminders`), to the people who can approve
-    /// in its project: once a day per pull request (or branch), naming its newest waiting build. `changes`: changed,
+    /// in its project: at most once in 24 hours per pull request (or branch), naming its newest waiting build. `changes`: changed,
     /// added and removed snapshots; `since`: when it finished, as `11 December 2026 at 14:05 UTC`.
     ReviewWaiting {
         project: String,
@@ -536,9 +536,9 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
                          rejected its changes yet."
                     ),
                     format!(
-                        "You get this because you can approve in {path}. It comes at most once a day for each pull \
-                         request. Turn these emails off on your account page, or an admin can turn reminders off in the \
-                         project's settings."
+                        "You get this because you can approve in {path}. It comes at most once every 24 hours for \
+                         each pull request. Turn these emails off on your account page, or an admin can turn reminders \
+                         off in the project's settings."
                     ),
                 ],
                 ("Review the build".into(), format!("{}/{path}/builds/{build_number}", about.app_url)),

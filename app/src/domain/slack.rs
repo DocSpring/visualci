@@ -23,10 +23,33 @@ const HOST: &str = "hooks.slack.com";
 pub fn check_url(url: &str) -> Result<url::Url, String> {
     let parsed = super::project_webhooks::check_url(url)
         .map_err(|why| why.replace("the webhook URL", "the Slack webhook URL"))?;
+    plain(&parsed)?;
     if laravel::config().app.env.is_production() {
         slack_only(&parsed)?;
     }
     Ok(parsed)
+}
+
+/// Every environment's rule: no port, user name, password or query string, none of which a Slack incoming webhook
+/// URL has. Outside production a loopback address may have a port, for a local stub in tests.
+fn plain(url: &url::Url) -> Result<(), String> {
+    plain_in(url, laravel::config().app.env.is_production())
+}
+
+fn plain_in(url: &url::Url, production: bool) -> Result<(), String> {
+    let loopback = match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
+    };
+    let stub = !production && loopback;
+    if (url.port().is_some() && !stub) || !url.username().is_empty() || url.password().is_some() {
+        return Err("the Slack webhook URL can't have a port, user name or password".into());
+    }
+    if url.query().is_some() {
+        return Err("the Slack webhook URL can't have a query string (the part after ?)".into());
+    }
+    Ok(())
 }
 
 /// Production's rule: a Slack incoming webhook, `https://hooks.slack.com/services/...`.
@@ -137,7 +160,26 @@ pub fn message(
 
 #[cfg(test)]
 mod tests {
-    use super::{message, slack_only};
+    use super::{message, plain_in, slack_only};
+
+    #[test]
+    fn a_port_a_user_or_a_query_string_is_refused_everywhere() {
+        let check = |u: &str, production: bool| plain_in(&url::Url::parse(u).unwrap(), production);
+        for production in [true, false] {
+            assert!(check("https://hooks.slack.com/services/T0/B0/X", production).is_ok());
+            for refused in [
+                "https://hooks.slack.com:8443/services/T0/B0/X",
+                "https://user@hooks.slack.com/services/T0/B0/X",
+                "https://hooks.slack.com/services/T0/B0/X?channel=general",
+                "http://example.com:8080/hook",
+            ] {
+                assert!(check(refused, production).is_err(), "{refused} (production: {production})");
+            }
+        }
+        // A local stub in tests, never in production
+        assert!(check("http://127.0.0.1:4567/hook", false).is_ok());
+        assert!(check("http://127.0.0.1:4567/hook", true).is_err());
+    }
 
     #[test]
     fn production_takes_only_slack_incoming_webhooks() {

@@ -6,15 +6,17 @@
 //! review pending), at least [`WAIT_MINUTES`] ago and at most [`LOOK_BACK_DAYS`] ago (so older builds never get one
 //! when this ships), is a CI build (a local run waits only for its own person), isn't a rerun that follows another
 //! build, wasn't replaced by a newer build of its suite on its branch (`waiting::replaced`) and has no newer one still
-//! receiving or processing, on a live project with `review_reminders` on.
+//! receiving or processing, on a live project with `review_reminders` on. A merge queue's build never gets one (its
+//! branch is `gh-readonly-queue/…`, or a snapshot of it was settled by composition): its pull requests were reviewed,
+//! and what it still waits for shows on them (`forge::queue_notice`).
 //!
-//! One reminder per pull request (or branch, without one) per UTC day, naming its newest due build: the dedupe key
-//! `review_waiting:<project>:pr-<n>|branch-<name>:<yyyy-mm-dd>` is recorded in `review_reminders`, and the emails and
-//! the Slack delivery are queued in the same transaction under it, so a push that replaces the build doesn't send it
-//! again that day, and a reminder is recorded exactly when its messages are. Emails go to the members with Write or
-//! Admin whom the project's approver rules let approve (`approvers::allowed`; someone who approves only through a
-//! GitHub team isn't emailed, since telling takes a call to GitHub), each unless they turned these emails off
-//! (`users.email_review_waiting`, through the outbox).
+//! One reminder per pull request (or branch, without one) in any [`GAP_HOURS`], naming its newest due build. Each is a
+//! row in `review_reminders`, recorded in one transaction with its emails and Slack delivery (queued under
+//! `review_waiting:<its id>`), after checking again, with the build's row locked, that the build still waits: a review
+//! that lands between the look and the reminder means none. The transaction holds a lock on the pull request, so two
+//! runs at once record one. Emails go to the members with Write or Admin whom the project's approver rules let approve
+//! (`approvers::allowed`; someone who approves only through a GitHub team isn't emailed, since telling takes a call to
+//! GitHub), each unless they turned these emails off (`users.email_review_waiting`, through the outbox).
 //!
 //! Run by [`super::DeliverEmails`] before each delivery (every five minutes at least), so a failure here fails the
 //! emails heartbeat. Slack posts are retried by the project webhook deliveries and don't hold up the emails.
@@ -24,13 +26,15 @@ use std::collections::HashSet;
 use laravel::db;
 
 use super::{Kind, To, queue_in};
-use crate::domain::{approvers, builds, slack, waiting};
+use crate::domain::{approvers, builds, merge_queue, slack, waiting};
 use crate::models::{Build, Organization, Project};
 
 /// How long a build's changes wait for a review before anyone is reminded.
 pub const WAIT_MINUTES: i32 = 15;
 /// How far back a build may have finished and still get a reminder.
 pub const LOOK_BACK_DAYS: i32 = 3;
+/// The least time between two reminders for one pull request (or branch).
+pub const GAP_HOURS: i32 = 24;
 /// How long the record of a reminder is kept.
 const KEEP_DAYS: i32 = 30;
 
@@ -50,7 +54,9 @@ pub async fn queue_due() -> laravel::Result<usize> {
            AND b.covered_by_build_id IS NULL \
            AND b.completed_at <= now() - make_interval(mins => {wait}::int) \
            AND b.completed_at > now() - make_interval(days => {days}::int) \
-           AND p.review_reminders AND p.deleted_at IS NULL \
+           AND p.review_reminders AND p.deleted_at IS NULL AND b.branch NOT LIKE 'gh-readonly-queue/%' \
+           AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id \
+             AND COALESCE(jsonb_exists(s.meta, 'composed_prs'), false)) \
            AND NOT EXISTS (SELECT 1 FROM builds n WHERE n.project_id = b.project_id AND n.branch = b.branch \
              AND n.name = b.name AND n.environment = b.environment AND n.mode = b.mode AND n.id > b.id \
              AND n.state IN ('receiving', 'processing') AND n.covered_by_build_id IS NULL) \
@@ -61,25 +67,15 @@ pub async fn queue_due() -> laravel::Result<usize> {
     if ids.is_empty() {
         return Ok(0);
     }
-    let day: String = db::query!("SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD')")
-        .scalar()
-        .await?
-        .ok_or_else(|| laravel::Error::msg("no date from the database"))?;
     let due = Build::query().filter(Build::id.is_in(ids)).order_by(Build::id.desc()).get().await?;
     let gone = waiting::replaced(&due).await?;
     let mut seen = HashSet::new();
     let mut sent = 0;
     // Newest first: the first of each pull request or branch is the one its reminder names
     for build in due.iter().filter(|b| !gone.contains(&b.id)) {
-        let about = match build.pr_number {
-            Some(pr) => format!("pr-{pr}"),
-            None => format!("branch-{}", build.branch),
-        };
-        if !seen.insert((build.project_id, about.clone())) {
-            continue;
+        if seen.insert(about(build)) {
+            sent += usize::from(remind(build).await?);
         }
-        let key = format!("review_waiting:{}:{about}:{day}", build.project_id);
-        sent += usize::from(remind(build, &key).await?);
     }
     Ok(sent)
 }
@@ -99,10 +95,36 @@ pub async fn reviewers(project: &Project) -> laravel::Result<Vec<i64>> {
     Ok(members.into_iter().filter(|id| approvers::allowed(&rules, *id) == Some(true)).collect())
 }
 
-/// Queue the reminder for one build under `key`, unless it was sent already. Returns whether it's new.
-async fn remind(build: &Build, key: &str) -> laravel::Result<bool> {
-    let seen: Option<i64> = db::query!("SELECT id FROM review_reminders WHERE dedupe_key = {key}").scalar().await?;
-    if seen.is_some() {
+/// What a reminder is about: the build's project and pull request (`12:pr-34`), or its branch without one
+/// (`12:branch-main`).
+#[must_use]
+pub fn about(build: &Build) -> String {
+    match build.pr_number {
+        Some(pr) => format!("{}:pr-{pr}", build.project_id),
+        None => format!("{}:branch-{}", build.project_id, build.branch),
+    }
+}
+
+/// Whether the pull request (or branch) had a reminder in the last [`GAP_HOURS`].
+async fn reminded_lately(about: &str) -> laravel::Result<bool> {
+    let gap = GAP_HOURS;
+    let lately: Option<i64> = db::query!(
+        "SELECT id FROM review_reminders WHERE about = {about} \
+           AND created_at > now() - make_interval(hours => {gap}::int) LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    Ok(lately.is_some())
+}
+
+/// Queue the reminder for one build, unless its pull request (or branch) had one in the last [`GAP_HOURS`], it's a
+/// merge queue's, or it no longer waits for review when the reminder would be recorded. Returns whether it was sent.
+///
+/// # Errors
+/// On a database error.
+pub async fn remind(build: &Build) -> laravel::Result<bool> {
+    let about = about(build);
+    if merge_queue::queued_pr(&build.branch).is_some() || reminded_lately(&about).await? {
         return Ok(false);
     }
     let project = Project::find_or_fail(build.project_id).await?;
@@ -133,15 +155,46 @@ async fn remind(build: &Build, key: &str) -> laravel::Result<bool> {
         .is_some()
         .then(|| slack::message(&path, build.number, &build.branch, build.pr_number, changes, &url));
     let (project_id, org_id) = (project.id, org.id);
+    let gap = GAP_HOURS;
     let recorded = db::transaction(async |tx| {
-        let inserted: Option<i64> = db::query!(
+        // One run at a time per pull request, so two can't both find no reminder and each record one
+        db::query!(tx, "SELECT 1 FROM pg_advisory_xact_lock(hashtext('review_waiting:' || {about}))")
+            .scalar::<i32>()
+            .await?;
+        // Still waiting, with its row locked so a review waits for this to commit: approved, rejected, closed or
+        // replaced since the look, it gets none
+        let waits: Option<i64> = db::query!(
             tx,
-            "INSERT INTO review_reminders (project_id, build_id, dedupe_key) VALUES ({project_id}, {id}, {key}) \
-             ON CONFLICT (dedupe_key) DO NOTHING RETURNING id"
+            "SELECT b.id FROM builds b WHERE b.id = {id} AND b.state = 'completed' AND b.review_state = 'pending' \
+               AND b.covered_by_build_id IS NULL \
+               AND NOT EXISTS (SELECT 1 FROM builds n WHERE n.project_id = b.project_id AND n.branch = b.branch \
+                 AND n.name = b.name AND n.environment = b.environment AND n.mode = b.mode AND n.id > b.id \
+                 AND n.covered_by_build_id IS NULL AND n.state IN ('receiving', 'processing', 'completed')) \
+             FOR UPDATE OF b"
         )
         .scalar()
         .await?;
-        let Some(reminder) = inserted else { return Ok(None) };
+        let lately: Option<i64> = db::query!(
+            tx,
+            "SELECT id FROM review_reminders WHERE about = {about} \
+               AND created_at > now() - make_interval(hours => {gap}::int) LIMIT 1"
+        )
+        .scalar()
+        .await?;
+        if waits.is_none() || lately.is_some() {
+            return Ok(None);
+        }
+        let reminder: i64 = db::query!(
+            tx,
+            "INSERT INTO review_reminders (project_id, build_id, about) VALUES ({project_id}, {id}, {about}) \
+             RETURNING id"
+        )
+        .scalar()
+        .await?
+        .ok_or_else(|| laravel::Error::msg("no id for the reminder"))?;
+        // Its own key: after 24 hours the next reminder's emails aren't taken for this one's
+        let key = format!("review_waiting:{reminder}");
+        let key = key.as_str();
         let mut emails = 0;
         for person in &people {
             emails += queue_in(tx, &kind, To::User(*person), Some(org_id), key).await?;
@@ -171,6 +224,6 @@ async fn remind(build: &Build, key: &str) -> laravel::Result<bool> {
         // Recorded: the one-minute run posts it.
         tracing::warn!(build = id, error = %e, "couldn't queue the Slack reminder's delivery");
     }
-    tracing::info!(build = id, project = project_id, key, "review reminder queued");
+    tracing::info!(build = id, project = project_id, about, "review reminder queued");
     Ok(true)
 }

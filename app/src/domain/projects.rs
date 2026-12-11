@@ -236,8 +236,8 @@ pub struct SettingsChange {
     /// characters, needed with a first `webhook_url`. Stored encrypted; never shown again.
     pub webhook_secret: Option<String>,
     /// `true` (the default): when a build's changes have waited 15 minutes for a review, the people who can approve
-    /// get an email (each can turn these off) and `slack_webhook_url` gets a message, once a day per pull request.
-    /// `false` sends neither.
+    /// get an email (each can turn these off) and `slack_webhook_url` gets a message, at most once in 24 hours per
+    /// pull request. `false` sends neither.
     pub review_reminders: Option<bool>,
     /// A Slack incoming webhook URL (`https://hooks.slack.com/services/...`, made in Slack for one channel) that
     /// review reminders post to. Stored encrypted; settings show only its last four characters. An empty string

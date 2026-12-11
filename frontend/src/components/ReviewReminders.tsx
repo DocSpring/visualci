@@ -44,8 +44,8 @@ export function ReviewReminders({
         <h2 id="reminders-title">
           Review reminders{' '}
           <Help label="About review reminders">
-            Emails the people who can approve, and posts to Slack, when a build’s changes have waited 15 minutes. Once a
-            day per pull request.
+            Emails the people who can approve, and posts to Slack, when a build’s changes wait 15 minutes. Once in 24
+            hours per pull request.
           </Help>
         </h2>
         <a href={siteUrl('/docs/reference/review-reminders/')}>Docs</a>
@@ -69,6 +69,7 @@ export function ReviewReminders({
         </label>
         <form
           className="review-reminders-slack"
+          data-off={on ? undefined : ''}
           onSubmit={(e) => {
             e.preventDefault()
             update.mutate(
@@ -82,6 +83,9 @@ export function ReviewReminders({
             )
           }}
         >
+          {!on && <p className="hint">Reminders are off: nothing is posted.</p>}
+          {/* A disabled fieldset turns off every control in it, the buttons included */}
+          <fieldset className="review-reminders-fields" disabled={!on}>
           <Field
             label="Slack incoming webhook URL"
             htmlFor="s-slack-url"
@@ -93,15 +97,17 @@ export function ReviewReminders({
               type="url"
               required
               autoComplete="off"
-              placeholder={
-                slack ? `Set, ending in ${slack.url_ends_with}. Paste a new one to replace it` : 'https://hooks.slack.com/services/…'
-              }
+              placeholder={slack ? 'Paste a new one to replace it' : 'https://hooks.slack.com/services/…'}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
             />
           </Field>
           {slack && (
             <dl className="kv">
+              <dt>Slack webhook</dt>
+              <dd>
+                ends in <span className="mono">{slack.url_ends_with}</span>
+              </dd>
               <dt>Last post</dt>
               <dd className={last?.failed ? 'field-error' : undefined}>{last ? last.text : 'None yet'}</dd>
             </dl>
@@ -124,6 +130,7 @@ export function ReviewReminders({
               </Button>
             )}
           </div>
+          </fieldset>
         </form>
       </div>
     </section>

@@ -31,3 +31,17 @@
   display: grid;
   gap: var(--space-5);
 }
+
+.review-reminders-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-5);
+}
+
+/* Reminders off: the Slack form stays readable but dimmed, and its controls are disabled */
+.review-reminders-slack[data-off] .review-reminders-fields {
+  opacity: 0.55;
+}

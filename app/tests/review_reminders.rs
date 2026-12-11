@@ -1,7 +1,8 @@
 //! Review reminders (`notify::review_reminders`, sc-12356): a build whose changes have waited 15 minutes for a review is
-//! named to the people who can approve it, by email (each can turn it off) and in the project's Slack channel, once a
-//! day per pull request, and never for a build that was reviewed, approved on its own, replaced or closed, or in a
-//! project with reminders off. A Slack post that fails is tried again, and the emails go anyway.
+//! named to the people who can approve it, by email (each can turn it off) and in the project's Slack channel, at most
+//! once in 24 hours per pull request, and never for a build that was reviewed, approved on its own, replaced or closed,
+//! a merge queue's, or in a project with reminders off. A Slack post that fails is tried again, and the emails go
+//! anyway.
 
 use std::sync::{Arc, Mutex};
 
@@ -158,7 +159,7 @@ async fn reviewed_approved_replaced_closed_and_old_builds_get_none(_app: Applica
 }
 
 #[laravel::test]
-async fn one_reminder_per_pull_request_a_day_naming_its_newest_build(_app: Application) -> laravel::Result<()> {
+async fn one_reminder_per_pull_request_in_24_hours_naming_its_newest_build(_app: Application) -> laravel::Result<()> {
     let t = team().await?;
     let p = &t.project;
     // Pushed twice before anyone looked: the newer build replaced the older
@@ -169,19 +170,35 @@ async fn one_reminder_per_pull_request_a_day_naming_its_newest_build(_app: Appli
     waiting(p, 4, "main", None, 20).await?;
     assert_eq!(queue_due().await?, 3);
     let named: Option<i64> =
-        db::query!("SELECT build_id FROM review_reminders WHERE dedupe_key LIKE 'review_waiting:%:pr-5:%'")
-            .scalar()
-            .await?;
+        db::query!("SELECT build_id FROM review_reminders WHERE about LIKE '%:pr-5'").scalar().await?;
     assert_eq!(named, Some(newest));
     let mut ada: Vec<i64> =
         emailed().await?.into_iter().filter(|(to, _)| *to == t.ada.email).map(|(_, build)| build).collect();
     ada.sort_unstable();
     assert_eq!(ada, [2, 3, 4]);
 
-    // Pushed again after the reminder: the new build waits too, but the pull request heard today already
-    waiting(p, 5, "feat", Some(5), 16).await?;
+    // Pushed again after the reminder: the new build waits too, but the pull request heard of it lately
+    let pushed = waiting(p, 5, "feat", Some(5), 16).await?;
     assert_eq!(queue_due().await?, 0);
     assert_eq!(emailed().await?.len(), 6, "two people, three reminders");
+
+    // 24 hours, not a calendar day: 23 hours after the reminder, still none; 25 hours after, the newest build's
+    db::query!("UPDATE review_reminders SET created_at = now() - interval '23 hours' WHERE about LIKE '%:pr-5'")
+        .update()
+        .await?;
+    assert_eq!(queue_due().await?, 0, "23 hours later");
+    db::query!("UPDATE review_reminders SET created_at = now() - interval '25 hours' WHERE about LIKE '%:pr-5'")
+        .update()
+        .await?;
+    assert_eq!(queue_due().await?, 1, "25 hours later");
+    let latest: Option<i64> =
+        db::query!("SELECT build_id FROM review_reminders WHERE about LIKE '%:pr-5' ORDER BY id DESC LIMIT 1")
+            .scalar()
+            .await?;
+    assert_eq!(latest, Some(pushed));
+    // Its emails have keys of their own, so they're queued, not taken for the first reminder's
+    let to_ada = emailed().await?.into_iter().filter(|(to, build)| *to == t.ada.email && *build == 5).count();
+    assert_eq!(to_ada, 1);
     Ok(())
 }
 
@@ -237,7 +254,7 @@ async fn slack_posts() -> laravel::Result<()> {
     assert!(button["url"].as_str().unwrap().ends_with(&format!("/{org}/web/builds/9")), "{button}");
     assert_eq!(posts[1].header("x-visualci-signature-256"), "", "Slack's posts aren't signed");
 
-    // Once a day: nothing more to post, and the settings show the last post
+    // Once in 24 hours: nothing more to post, and the settings show the last post
     assert_eq!(queue_due().await?, 0);
     deliver().await?;
     assert_eq!(got.lock().unwrap().len(), 2);
@@ -276,6 +293,14 @@ async fn the_slack_url_is_checked_stored_encrypted_and_never_shown(_app: Applica
     assert!(projects::change_settings(t.project.clone(), None, both).await?.is_err());
     assert!(Project::find_or_fail(t.project.id).await?.review_reminders);
 
+    for refused in [
+        "https://hooks.slack.com:8443/services/T0000/B0000/abcd",
+        "https://hooks.slack.com/services/T0000/B0000/abcd?channel=general",
+        "https://user@hooks.slack.com/services/T0000/B0000/abcd",
+    ] {
+        let why = projects::change_settings(t.project.clone(), None, slack(refused)).await?.unwrap_err();
+        assert!(why.starts_with("the Slack webhook URL"), "{refused}: {why}");
+    }
     let p = projects::change_settings(t.project.clone(), None, slack(url)).await?.unwrap();
     let sealed = p.slack_webhook_enc.clone().expect("stored");
     assert!(!sealed.contains("abcdefgh"), "encrypted");
@@ -289,5 +314,46 @@ async fn the_slack_url_is_checked_stored_encrypted_and_never_shown(_app: Applica
 
     let p = projects::change_settings(p, None, slack("")).await?.unwrap();
     assert_eq!(p.slack_webhook_enc, None);
+    Ok(())
+}
+
+#[laravel::test]
+async fn merge_queue_builds_never_remind(_app: Application) -> laravel::Result<()> {
+    let t = team().await?;
+    let p = &t.project;
+    let queue = format!("gh-readonly-queue/main/pr-7-{}", "a".repeat(40));
+    let queued = waiting(p, 1, &queue, None, 30).await?;
+    // A build with a snapshot settled by composition is a merge queue's too, whatever its branch says
+    let composed = waiting(p, 2, "composed", None, 30).await?;
+    let meta = serde_json::json!({ "composed_prs": [7, 8] });
+    db::query!(
+        "INSERT INTO snapshots (pid, build_id, name, kind, state, source_fingerprint, meta) \
+         VALUES (gen_random_uuid(), {composed}, 'web/home', 'image', 'changed', 'f', {meta})"
+    )
+    .insert()
+    .await?;
+    assert_eq!(queue_due().await?, 0);
+    // Even asked directly
+    let build = app::models::Build::find_or_fail(queued).await?;
+    assert!(!review_reminders::remind(&build).await?);
+    assert_eq!(emailed().await?.len(), 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_build_approved_after_the_look_gets_no_reminder(_app: Application) -> laravel::Result<()> {
+    let t = team().await?;
+    let id = waiting(&t.project, 3, "feat", Some(9), 30).await?;
+    // The run read it while it waited; it's approved before the reminder is recorded
+    let read = app::models::Build::find_or_fail(id).await?;
+    db::query!("UPDATE builds SET review_state = 'approved' WHERE id = {id}").update().await?;
+    assert!(!review_reminders::remind(&read).await?);
+    // And one replaced by a newer push in that moment
+    let id = waiting(&t.project, 4, "other", Some(10), 30).await?;
+    let read = app::models::Build::find_or_fail(id).await?;
+    waiting(&t.project, 5, "other", Some(10), 1).await?;
+    assert!(!review_reminders::remind(&read).await?);
+    let reminders: i64 = db::query!("SELECT COUNT(*) FROM review_reminders").scalar().await?.unwrap_or(0);
+    assert_eq!((reminders, emailed().await?.len()), (0, 0));
     Ok(())
 }

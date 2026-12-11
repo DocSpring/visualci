@@ -1,6 +1,6 @@
 ---
 title: Review reminders
-description: When a build's changes have waited 15 minutes for a review, VisualCI emails the people who can approve them and posts to your Slack channel, once a day per pull request.
+description: When a build's changes have waited 15 minutes for a review, VisualCI emails the people who can approve them and posts to your Slack channel, at most once in 24 hours per pull request.
 ---
 
 Agents review most builds within minutes. When nobody has approved or rejected a build's changes 15 minutes after it
@@ -17,11 +17,16 @@ A build gets a reminder when all of these are true:
 - No newer build of the same suite on its branch replaced it, and none is still receiving or processing. A rerun that
   follows an earlier build doesn't get one of its own.
 - It's a CI build. A local run waits only for the person who made it.
+- It isn't a merge queue's build (a `gh-readonly-queue/…` branch). Its pull requests were reviewed already, and what
+  it still waits for shows on them.
 - Its project has review reminders on (the default).
 
-Each pull request gets at most one reminder a day (a UTC day), naming its newest waiting build. A build on a branch
-with no pull request counts by its branch. If you push again after a reminder, the new build doesn't send another that
-day. A build that's still waiting the next day gets another reminder, for up to 3 days after it finished.
+Each pull request gets at most one reminder in any 24 hours, naming its newest waiting build. A build on a branch with
+no pull request counts by its branch. If you push again after a reminder, the new build doesn't send another until 24
+hours after it. A build that's still waiting then gets another reminder, for up to 3 days after it finished.
+
+VisualCI checks again that the build still waits just before it records the reminder, so a build approved in the
+meantime gets none.
 
 ## Email
 
