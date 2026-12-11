@@ -30,7 +30,7 @@ it.
 | Workload | Image and command | Node | Resources | Probes |
 |---|---|---|---|---|
 | web | app, `serve` (port 5150) | products-1 | 250m / 512Mi | readiness and liveness `GET /up` |
-| worker (3) | app, `queue:work --queue=sign-in,default`: the sign-in listings first, then everything else but bundle unpacks; `terminationGracePeriodSeconds: 300`, so a build's run finishes after `SIGTERM` (`VISUALCI_FINISH_RUNS_WITHIN_SECONDS`, below) | products-1 | 250m / 512Mi | none over HTTP; `/status` covers it (below) |
+| worker (3) | app, `queue:work --queue=sign-in,default,low`: the sign-in listings first, then everything else but bundle unpacks, then the `low` queue (each Codeberg sign-in's hourly access recheck, spread over the hour); `terminationGracePeriodSeconds: 300`, so a build's run finishes after `SIGTERM` (`VISUALCI_FINISH_RUNS_WITHIN_SECONDS`, below) | products-1 | 250m / 512Mi | none over HTTP; `/status` covers it (below) |
 | worker-sign-in | app, `queue:work --queue=sign-in`: only the listing after each GitHub sign-in (`SyncGithubAccess`), so a backlog of builds never holds one up | products-1 | 50m / 256Mi | `/status` `oldest_sign_in_sync_seconds`, alerted above 120 |
 | worker-bundles | app, `queue:work --queue=bundles`: only bundle unpacks (`UnpackBundle`), a few minutes each, one at a time, so they never hold the build workers | products-1 | sized from the unpack peaks | `/status` `oldest_bundle_unpack_seconds`, alerted above 600 |
 | scheduler | app, `schedule:work`: the scheduled jobs (below), each with its own heartbeat. Each minute's `schedule:run` raises `DB_MAX_CONNECTIONS` to 6 when lower: its dispatches run one after another, beside the builds sweep and one daily task, and it waits up to 30 s for a connection, not 5 (`console::scheduler_pool`) | products-1 | 250m / 512Mi | the heartbeats |
@@ -284,8 +284,9 @@ Fields with no alert, and why:
     dispatches merges whose webhook was missed and closes deleted branches. It changes nobody's access unless every
     project answered, and fails when GitLab or the database can't answer or `VISUALCI_GITLAB_BOT_TOKEN` is unset, and
     from 30 days before the bot's token expires (see [Rotating the GitLab bot's token](#rotating-the-gitlab-bots-token));
-  - hourly at :45, the Forgejo sync (`FORGEJO_SYNC`, "VisualCI / Forgejo sync", `forge::forgejo_sync`): refreshes
-    each Codeberg sign-in's token and recomputes that person's Forgejo memberships, follows each bot-linked
+  - hourly at :45, the Forgejo sync (`FORGEJO_SYNC`, "VisualCI / Forgejo sync", `forge::forgejo_sync`): queues a
+    recheck for each Codeberg sign-in on the `low` queue, spread over the next 50 minutes (each one refreshes that
+    person's token and recomputes their Forgejo memberships; Codeberg takes about 8 s to list their repositories), follows each bot-linked
     repository's renames and visibility, unlinks repositories the bot can no longer write to, dispatches merges whose
     webhook was missed and closes deleted branches. Fails when Codeberg or the database can't answer or
     `VISUALCI_FORGEJO_BOT_TOKEN` is unset. Organizations' own Forgejos are synced in the same run, and one that doesn't

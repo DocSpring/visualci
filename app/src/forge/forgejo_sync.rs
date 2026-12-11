@@ -2,7 +2,8 @@
 //! VisualCI's bot) and on the Forgejos organizations added (each with its own token). A delivery can be missed and
 //! Forgejo sends no event for a rename, a transfer or a change of visibility, so each run:
 //!
-//! - rechecks everyone who signed in with a Forgejo, with their own refresh token (`forgejo_access::recheck_all`):
+//! - queues a recheck for everyone who signed in with a Forgejo, with their own refresh token
+//!   (`forgejo_access::recheck_all`):
 //!   Forgejo shows only the person (and the repository's admins) what they can reach. The person who linked a project
 //!   and is no longer an admin of its repository unlinks it, as on GitHub and GitLab;
 //! - reads each linked repository by its ID (`/repositories/{id}`), so a renamed or transferred repository is
@@ -36,12 +37,13 @@ pub const BRANCHES_UNTIL: Duration = Duration::from_secs(46);
 /// What a run did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Synced {
-    pub changed: usize,
+    /// Access rechecks queued, one for each person signed in with a Forgejo.
+    pub rechecks: usize,
     pub unlinked: usize,
     pub renamed: usize,
     pub merged: usize,
     pub branches_closed: usize,
-    /// Where the run's time went, for its log line: rechecking everyone's access, the linked repositories (each one
+    /// Where the run's time went, for its log line: queueing everyone's access recheck, the linked repositories (each one
     /// read and its merges listed), and the deleted-branch check.
     pub recheck_ms: u64,
     pub repositories_ms: u64,
@@ -113,7 +115,7 @@ async fn linked(own: Option<(&str, &str)>) -> laravel::Result<Vec<Linked>> {
 pub async fn sync(own: Option<(&str, &str)>) -> laravel::Result<Synced> {
     let run = Instant::now();
     let started: Option<String> = db::query!("SELECT now()::text").scalar().await?;
-    let mut synced = Synced { changed: super::forgejo_access::recheck_all().await?, ..Synced::default() };
+    let mut synced = Synced { rechecks: super::forgejo_access::recheck_all().await?, ..Synced::default() };
     synced.recheck_ms = ms(run);
     let repositories_started = Instant::now();
     let mut failed: Option<laravel::Error> = None;
@@ -263,7 +265,7 @@ impl SyncForgejo {
             }
             (Ok(s), Some(_)) => {
                 tracing::info!(
-                    changed = s.changed,
+                    rechecks = s.rechecks,
                     unlinked = s.unlinked,
                     renamed = s.renamed,
                     merged = s.merged,

@@ -118,6 +118,43 @@ async fn linking_needs_a_writing_bot_an_admin_and_a_sign_in(_app: Application) -
     Ok(())
 }
 
+/// The hourly sync queues each person's recheck rather than running it: Codeberg takes about 8 s to list someone's
+/// repositories (11 Dec 2026), so rechecking everyone inline would outgrow the sync's minute. They go on the low queue,
+/// spread over the hour so Codeberg never gets a burst, and someone whose recheck hasn't run yet isn't queued again
+/// until it's two hours old.
+#[laravel::test(app = forgejo)]
+async fn the_sync_queues_each_person_s_recheck_spread_over_the_hour(_app: Application) -> laravel::Result<()> {
+    use app::forge::forgejo_access::{LOW_QUEUE, RecheckForgejoAccess, SPREAD_SECONDS};
+    let jobs = laravel::queue::fake();
+    let (ada, _) = ada(true).await?;
+    let grace = person("Grace", "grace@example.com").await?;
+    let (ada_id, grace_id) = (ada.id, grace.id);
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, refresh_token_enc, created_at, updated_at) \
+         SELECT {grace_id}, 'forgejo', '', '2003', 'grace', refresh_token_enc, now(), now() FROM identities \
+         WHERE user_id = {ada_id}"
+    )
+    .insert()
+    .await?;
+    let _codeberg = client::fake().prevent_stray_requests();
+    assert_eq!(app::forge::forgejo_sync::sync(None).await?.rechecks, 2);
+    let pushed = jobs.pushed::<RecheckForgejoAccess>();
+    let delays: Vec<u64> = pushed.iter().map(|p| p.delay().as_secs()).collect();
+    assert_eq!(delays, [0, u64::try_from(SPREAD_SECONDS / 2).unwrap_or(0)]);
+    assert!(pushed.iter().all(|p| p.queue() == LOW_QUEUE), "on the low queue");
+
+    // Still waiting: not queued again; lost (queued over two hours ago): queued again
+    assert_eq!(app::forge::forgejo_sync::sync(None).await?.rechecks, 0);
+    db::query!(
+        "UPDATE identities SET access_recheck_queued_at = now() - interval '3 hours' WHERE user_id = {grace_id}"
+    )
+    .update()
+    .await?;
+    assert_eq!(app::forge::forgejo_sync::sync(None).await?.rechecks, 1);
+    jobs.assert_pushed_times::<RecheckForgejoAccess>(3);
+    Ok(())
+}
+
 /// The hourly recheck: Ada's memberships follow the repositories Codeberg lists for her, with her own token; a
 /// refresh Codeberg refuses (she revoked VisualCI there) removes what Codeberg gave her and forgets the token.
 #[laravel::test(app = forgejo)]
