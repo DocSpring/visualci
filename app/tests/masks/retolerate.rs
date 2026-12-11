@@ -36,6 +36,12 @@ async fn settle_again(app: Application) -> laravel::Result<()> {
     let id = build(3).await?.id;
     db::query!("UPDATE builds SET conclusion = 'changes', review_state = 'pending' WHERE id = {id}").update().await?;
 
+    // The pending builds, oldest first, a page at a time: a batch goes on past the builds it checked.
+    let (two, three) = (build(2).await?.id, build(3).await?.id);
+    assert_eq!(retolerate::pending(None, 0, 1).await?, [two]);
+    assert_eq!(retolerate::pending(None, two, 1).await?, [three]);
+    assert_eq!(retolerate::pending(Some(project.id), three, 1).await?, Vec::<i64>::new());
+
     // A dry run counts the page and changes nothing.
     let dry = retolerate::apply(&project, build(2).await?, true).await?.expect("build 2 waits for a review");
     assert_eq!((dry.pages, dry.snapshots.clone()), (1, vec!["speck".to_string()]), "{dry:?}");

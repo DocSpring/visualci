@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"builds\":[],\"checked\":0,\"dry_run\":true}",
+        "text": "{\"builds\":[],\"checked\":0,\"dry_run\":true,\"next_after\":null}",
         "type": "text"
       }
     ],
@@ -14,7 +14,8 @@
     "structuredContent": {
       "builds": [],
       "checked": 0,
-      "dry_run": true
+      "dry_run": true,
+      "next_after": null
     }
   }
 }
