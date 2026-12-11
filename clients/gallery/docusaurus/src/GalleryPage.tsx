@@ -1,10 +1,10 @@
-// visualci-gallery-docusaurus/GalleryPage: the page the plugin's `pages` option adds for each group of a gallery (path
+// @visualci-com/gallery-docusaurus/GalleryPage: the page the plugin's `pages` option adds for each group of a gallery (path
 // mode, contract/SPEC.md "Tab URLs"): the site's layout, the group's title, description and canonical URL, and the
 // gallery with that group's tab shown. Not for use on its own.
 import Head from "@docusaurus/Head";
 import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import Layout from "@theme/Layout";
-import type { TabPage } from "visualci-gallery/render";
+import type { TabPage } from "@visualci-com/gallery/render";
 import Gallery, { type GalleryProps } from "./Gallery.js";
 
 export interface GalleryPageProps {

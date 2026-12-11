@@ -3,11 +3,11 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@visualci-com/gallery": "workspace:^",
+    "@visualci-com/gallery-react": "workspace:^",
     "next": "^16.5.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "visualci-gallery": "workspace:^",
-    "visualci-gallery-react": "workspace:^"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/react": "^19",

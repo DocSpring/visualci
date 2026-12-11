@@ -1,11 +1,11 @@
-// visualci-gallery-vitepress: the Vite plugin. It reads each manifest in `manifests` when the site builds (or the dev
+// @visualci-com/gallery-vitepress: the Vite plugin. It reads each manifest in `manifests` when the site builds (or the dev
 // server starts) and serves them to the Gallery component as the module virtual:visualci-gallery. A manifest that
 // can't be read fails the build, as does a gallery or a screenshot it can't show.
 //
 //   // .vitepress/config.ts
 //   vite: { plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] })] }
 import type { Plugin } from "vite";
-import { loadManifest, type Manifest } from "visualci-gallery/render";
+import { loadManifest, type Manifest } from "@visualci-com/gallery/render";
 
 export interface PluginOptions {
   /** The manifests the site's galleries show: `https://app.visualci.com/g/<org>/<project>/gallery.json`. */
@@ -18,7 +18,7 @@ export interface PluginOptions {
   fetch?: typeof fetch;
 }
 
-const PACKAGE = "visualci-gallery-vitepress";
+const PACKAGE = "@visualci-com/gallery-vitepress";
 const ID = "virtual:visualci-gallery";
 const RESOLVED = `\0${ID}`;
 

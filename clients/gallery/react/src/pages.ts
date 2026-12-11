@@ -6,7 +6,7 @@
 //   <Gallery {...gallery} group={(await params).group?.[0]} />   (the group by its slug, the path's last segment)
 //
 // Every group gets `{tabPaths}/{slug}`; the bare `{tabPaths}` shows the first group, its canonical URL the first's page.
-import { buildModel, loadManifest, tabPages, type LoadOptions, type TabPage } from "visualci-gallery/render";
+import { buildModel, loadManifest, tabPages, type LoadOptions, type TabPage } from "@visualci-com/gallery/render";
 
 /** The gallery's options, with the pages' base. */
 export type GalleryPagesOptions = LoadOptions & { tabPaths: string };

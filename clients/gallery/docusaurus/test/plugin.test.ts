@@ -18,7 +18,7 @@ async function content(options: PluginOptions) {
   return (await plugin(context, options).loadContent!()) as GlobalData;
 }
 
-describe("visualci-gallery-docusaurus", () => {
+describe("@visualci-com/gallery-docusaurus", () => {
   it("reads each manifest, by URL", async () => {
     const data = await content({ manifests: [MANIFEST], fetch: serve(body) });
     expect(data.manifests[MANIFEST]).toEqual(JSON.parse(body));

@@ -16,7 +16,7 @@ export default {
   ],
   plugins: [
     [
-      "visualci-gallery-docusaurus",
+      "@visualci-com/gallery-docusaurus",
       {
         manifests: ["https://app.visualci.com/g/acme/web/gallery.json"],
         // A page per group: /shots/web, /shots/iphone, …, and /shots itself showing the first.

@@ -18,7 +18,7 @@ importers:
 
   astro:
     dependencies:
-      visualci-gallery:
+      '@visualci-com/gallery':
         specifier: workspace:*
         version: link:../js
     devDependencies:
@@ -34,10 +34,10 @@ importers:
 
   docusaurus:
     dependencies:
-      visualci-gallery:
+      '@visualci-com/gallery':
         specifier: workspace:*
         version: link:../js
-      visualci-gallery-react:
+      '@visualci-com/gallery-react':
         specifier: workspace:*
         version: link:../react
     devDependencies:
@@ -74,15 +74,15 @@ importers:
       '@docusaurus/preset-classic':
         specifier: ^3.10.2
         version: 3.10.2(@algolia/client-search@5.65.1)(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(search-insights@2.17.3)(typescript@5.9.3)
+      '@visualci-com/gallery-docusaurus':
+        specifier: workspace:^
+        version: link:../..
       react:
         specifier: ^19.3.1
         version: 19.3.1
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
-      visualci-gallery-docusaurus:
-        specifier: workspace:^
-        version: link:../..
 
   js:
     devDependencies:
@@ -113,7 +113,7 @@ importers:
 
   react:
     dependencies:
-      visualci-gallery:
+      '@visualci-com/gallery':
         specifier: workspace:*
         version: link:../js
     devDependencies:
@@ -144,6 +144,12 @@ importers:
 
   react/examples/next:
     dependencies:
+      '@visualci-com/gallery':
+        specifier: workspace:^
+        version: link:../../../js
+      '@visualci-com/gallery-react':
+        specifier: workspace:^
+        version: link:../..
       next:
         specifier: ^16.5.0
         version: 16.5.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -153,12 +159,6 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
-      visualci-gallery:
-        specifier: workspace:^
-        version: link:../../../js
-      visualci-gallery-react:
-        specifier: workspace:^
-        version: link:../..
     devDependencies:
       '@types/react':
         specifier: ^19
@@ -169,7 +169,7 @@ importers:
 
   vitepress:
     dependencies:
-      visualci-gallery:
+      '@visualci-com/gallery':
         specifier: workspace:*
         version: link:../js
     devDependencies:
@@ -194,7 +194,7 @@ importers:
 
   vitepress/examples/site:
     dependencies:
-      visualci-gallery-vitepress:
+      '@visualci-com/gallery-vitepress':
         specifier: workspace:^
         version: link:../..
       vitepress:

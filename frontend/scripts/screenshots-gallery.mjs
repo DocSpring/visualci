@@ -5,7 +5,7 @@
 // new screen shifted every tile, so the merge queue couldn't settle it.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { buildModel, load, render } from 'visualci-gallery/render'
+import { buildModel, load, render } from '@visualci-com/gallery/render'
 
 import { SITE } from './docs-source.mjs'
 import { GALLERY } from './gallery-url.mjs'

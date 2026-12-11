@@ -1,4 +1,4 @@
-# visualci-gallery
+# @visualci-com/gallery
 
 A screenshots page from a VisualCI [public gallery](https://visualci.com/docs/gallery/) manifest. No framework, no
 dependencies. The markup is the [gallery contract](../contract/SPEC.md), so a page a server rendered (the Astro
@@ -9,10 +9,10 @@ The guide, with a script tag, a bundler and rendering at build time: https://vis
 ## In the browser
 
 ```html
-<link rel="stylesheet" href="visualci-gallery/gallery.css">
+<link rel="stylesheet" href="@visualci-com/gallery/gallery.css">
 <div id="screenshots"></div>
 <script type="module">
-  import { mount } from "visualci-gallery";
+  import { mount } from "@visualci-com/gallery";
   mount(document.getElementById("screenshots"), {
     manifest: "https://app.visualci.com/g/acme/web/gallery.json",
     screens: { overview: { title: "Overview", caption: "Everything at a glance." } },
@@ -27,7 +27,7 @@ file) sets `window.VisualCIGallery` with the same functions.
 ## At build time
 
 ```ts
-import { load, render } from "visualci-gallery/render";
+import { load, render } from "@visualci-com/gallery/render";
 
 const html = render(await load({ manifest: "https://app.visualci.com/g/acme/web/gallery.json", title: "Screenshots" }));
 ```
@@ -63,7 +63,7 @@ dark, or an `<img>`. `screenshotMarkdown` gives the same for a README: `![alt](u
 dark shot. Neither needs the script or the stylesheet.
 
 ```ts
-import { screenshot } from "visualci-gallery/render";
+import { screenshot } from "@visualci-com/gallery/render";
 
 const manifest = await fetch("https://app.visualci.com/g/acme/web/gallery.json").then((r) => r.json());
 const html = screenshot(manifest, { screen: "overview", link: true });

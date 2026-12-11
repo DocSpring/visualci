@@ -1,5 +1,5 @@
 // Types for src/__tests__/screenshots-gallery.test.ts.
-import type { Model } from 'visualci-gallery/render'
+import type { Model } from '@visualci-com/gallery/render'
 export const GALLERY_MANIFEST: string
 export const GALLERY_START: string
 export const GALLERY_END: string

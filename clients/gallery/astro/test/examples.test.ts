@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { buildModel, render, screenshot, type Manifest } from "visualci-gallery/render";
+import { buildModel, render, screenshot, type Manifest } from "@visualci-com/gallery/render";
 
 const site = join(import.meta.dirname, "../examples/site");
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");

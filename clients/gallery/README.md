@@ -7,12 +7,12 @@ variables.
 - [`contract/`](contract/SPEC.md): how a manifest becomes a gallery (pairing, defaults, the exact HTML) and the golden
   fixtures every renderer's tests check.
 - [`js/`](js/README.md): `visualci-gallery`, the browser library and reference renderer.
-- [`astro/`](astro/README.md): `visualci-astro-gallery`, rendered when the site builds and hydrated by the library.
-- [`react/`](react/README.md): `visualci-gallery-react`, a server component for Next.js's app router and a client
+- [`astro/`](astro/README.md): `@visualci-com/gallery-astro`, rendered when the site builds and hydrated by the library.
+- [`react/`](react/README.md): `@visualci-com/gallery-react`, a server component for Next.js's app router and a client
   component that hydrates HTML rendered anywhere.
-- [`docusaurus/`](docusaurus/README.md): `visualci-gallery-docusaurus`, a plugin that reads the manifests when the
+- [`docusaurus/`](docusaurus/README.md): `@visualci-com/gallery-docusaurus`, a plugin that reads the manifests when the
   site builds and an MDX component.
-- [`vitepress/`](vitepress/README.md): `visualci-gallery-vitepress`, a Vite plugin and a Vue component.
+- [`vitepress/`](vitepress/README.md): `@visualci-com/gallery-vitepress`, a Vite plugin and a Vue component.
 - [`ruby/`](ruby/README.md): the `visualci-gallery` gem, with a Rails helper and the library's files for the asset
   pipeline.
 - [`python/`](python/README.md): the `visualci-gallery` package, standard library only, with the library's files for
@@ -47,3 +47,8 @@ Every package ships the same version, because the server renderers' HTML must ma
    Then tag it `clients/gallery/hugo/v<version>` for the Hugo module: Go's module proxy reads the tag, with no
    workflow.
 3. Check each registry. npm stages a new version for a few minutes before `latest` moves to it.
+
+The npm packages are under the `@visualci-com` scope from 0.11.0 (`@visualci-com/gallery`, `-react`, `-docusaurus`,
+`-vitepress`, `-astro`). An owner of the npm organization published each one's first version by hand, then added this
+repository's `release-gallery-npm.yml` as its trusted publisher. The unscoped `visualci-gallery*` packages are deprecated
+and point at them. The crate, the gem and the Python package keep the name `visualci-gallery`.

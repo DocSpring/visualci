@@ -1,6 +1,6 @@
-# Publish the gallery's npm packages (clients/gallery): visualci-gallery (the browser library),
-# visualci-astro-gallery (the Astro component), visualci-gallery-react, visualci-gallery-docusaurus and
-# visualci-gallery-vitepress, with npm provenance. Runs for a gallery-js-v* tag, which must match every package's
+# Publish the gallery's npm packages (clients/gallery): @visualci-com/gallery (the browser library),
+# @visualci-com/gallery-astro (the Astro component), @visualci-com/gallery-react, @visualci-com/gallery-docusaurus and
+# @visualci-com/gallery-vitepress, with npm provenance. Runs for a gallery-js-v* tag, which must match every package's
 # version, or by hand.
 #
 # npm trusted publishing (sc-9327): each package trusts this workflow (DocSpring/visualci, release-gallery-npm.yml, no

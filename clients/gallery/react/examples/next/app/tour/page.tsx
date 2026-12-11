@@ -1,4 +1,4 @@
-import { Gallery } from "visualci-gallery-react";
+import { Gallery } from "@visualci-com/gallery-react";
 
 export const metadata = { title: "Tour" };
 

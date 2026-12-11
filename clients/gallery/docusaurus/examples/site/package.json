@@ -4,8 +4,8 @@
   "dependencies": {
     "@docusaurus/core": "^3.10.2",
     "@docusaurus/preset-classic": "^3.10.2",
+    "@visualci-com/gallery-docusaurus": "workspace:^",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "visualci-gallery-docusaurus": "workspace:^"
+    "react-dom": "^19.3.1"
   }
 }

@@ -1,5 +1,5 @@
 import Layout from "@theme/Layout";
-import Gallery from "visualci-gallery-docusaurus/Gallery";
+import Gallery from "@visualci-com/gallery-docusaurus/Gallery";
 
 export default function Home() {
   return (

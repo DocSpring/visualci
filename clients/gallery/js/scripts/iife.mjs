@@ -22,7 +22,7 @@ const { outputText } = ts.transpileModule(bundled.outputFiles[0].text, {
 const wrapped = `(function () {\n${outputText}\nwindow.VisualCIGallery = VisualCIGallery;\n})();\n`;
 // Minified as ES5 input: esbuild only shortens it, so nothing newer creeps in (acorn checks below).
 const { code: minified } = await transform(wrapped, { minify: true, target: "es5", legalComments: "none" });
-const code = "/*! visualci-gallery | Apache-2.0 | https://visualci.com/docs/gallery/ */\n" + minified;
+const code = "/*! @visualci-com/gallery | Apache-2.0 | https://visualci.com/docs/gallery/ */\n" + minified;
 parse(code, { ecmaVersion: 5 });
 writeFileSync("dist/gallery.iife.js", code);
 console.log(`dist/gallery.iife.js: ${code.length} bytes, ES5`);

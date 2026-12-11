@@ -1,7 +1,7 @@
 // A page per group of the gallery (path mode): /shots/web, /shots/iphone, …, and /shots itself showing the first. Each
 // has its own title, description and canonical URL, and the tabs are links between them that the gallery's script
 // follows in place.
-import { Gallery, galleryMetadata, galleryParams } from "visualci-gallery-react";
+import { Gallery, galleryMetadata, galleryParams } from "@visualci-com/gallery-react";
 
 const gallery = {
   manifest: "https://app.visualci.com/g/acme/web/gallery.json",

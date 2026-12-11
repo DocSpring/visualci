@@ -1,7 +1,7 @@
 {
-  "name": "visualci-gallery-vitepress",
+  "name": "@visualci-com/gallery-vitepress",
   "version": "0.11.0",
-  "description": "A VitePress (Vite and Vue) plugin and component for a screenshots page from VisualCI's public gallery: the manifest is read when the site builds, the gallery rendered into each page's HTML and hydrated by visualci-gallery.",
+  "description": "A VitePress (Vite and Vue) plugin and component for a screenshots page from VisualCI's public gallery: the manifest is read when the site builds, the gallery rendered into each page's HTML and hydrated by @visualci-com/gallery.",
   "keywords": [
     "gallery",
     "screenshots",
@@ -47,7 +47,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "visualci-gallery": "workspace:*"
+    "@visualci-com/gallery": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

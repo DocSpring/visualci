@@ -1,4 +1,4 @@
-import { hydrate } from "visualci-gallery";
-import "visualci-gallery/gallery.css";
+import { hydrate } from "@visualci-com/gallery";
+import "@visualci-com/gallery/gallery.css";
 
 hydrate(document.getElementById("screenshots")!);

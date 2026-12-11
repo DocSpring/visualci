@@ -1,7 +1,7 @@
 {
-  "name": "visualci-gallery-docusaurus",
+  "name": "@visualci-com/gallery-docusaurus",
   "version": "0.11.0",
-  "description": "A Docusaurus plugin and component for a screenshots page from VisualCI's public gallery: the manifest is read when the site builds, the gallery rendered into each page's HTML and hydrated by visualci-gallery.",
+  "description": "A Docusaurus plugin and component for a screenshots page from VisualCI's public gallery: the manifest is read when the site builds, the gallery rendered into each page's HTML and hydrated by @visualci-com/gallery.",
   "keywords": [
     "docusaurus",
     "docusaurus-plugin",
@@ -46,8 +46,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "visualci-gallery": "workspace:*",
-    "visualci-gallery-react": "workspace:*"
+    "@visualci-com/gallery": "workspace:*",
+    "@visualci-com/gallery-react": "workspace:*"
   },
   "devDependencies": {
     "@docusaurus/core": "^3.10.2",
