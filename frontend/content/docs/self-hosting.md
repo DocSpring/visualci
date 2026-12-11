@@ -34,10 +34,11 @@ Set these environment variables. [Environment variables](/docs/self-hosting/envi
 | `APP_URL` | The server's address, such as `https://visualci.example.com`. On one host, leave `VISUALCI_APP_URL`, `VISUALCI_API_URL`, `VISUALCI_MCP_URL` and `VISUALCI_SITE_URL` unset, or set all four to hosts of their own. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `VISUALCI_GITHUB_APP_ID`, `VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64`, `VISUALCI_GITHUB_WEBHOOK_SECRET` | A GitHub App of your own: sign-in, and checks on pull requests. |
 | `VISUALCI_WAITLIST` | `false` to let people sign up, `true` to put them on a waitlist. |
+| `VISUALCI_SELF_HOSTED` | `true`. There's no billing: every organization is on the Self-hosted plan, with no credit limit. |
 
 The image sets `VISUALCI_RENDERER_VERSION` (`docker/renderer.version`), which is part of every render cache key.
 
-With `APP_ENV=production`, which the image sets, the server also refuses to start without email (`VISUALCI_POSTMARK_SERVER_TOKEN`) and payments (`VISUALCI_STRIPE_SECRET_KEY` and `VISUALCI_STRIPE_WEBHOOK_SECRET`, a live key) configured, and lists everything that's missing.
+With `VISUALCI_SELF_HOSTED=true` the server needs no payments (Stripe) or email (Postmark). Set `VISUALCI_POSTMARK_SERVER_TOKEN` if you want emails, such as invitations and a forge token about to expire: without it nothing is emailed. With `APP_ENV=production`, which the image sets, the server refuses to start when anything in the table is missing, and lists everything that is.
 
 ## The renderers
 

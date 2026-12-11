@@ -85,7 +85,11 @@ pub fn configure() -> ApplicationBuilder {
             )?;
             http::hosts::check(config.section::<config::HostUrls>(), production)?;
             forge::check_github(config)?;
-            billing::check(config.section::<config::Stripe>(), production)?;
+            billing::check(
+                config.section::<config::Stripe>(),
+                production,
+                config.section::<config::SelfHosting>().enabled,
+            )?;
             http::security::check(config, production)?;
             http::app_head::load(config);
             config.section::<config::DevLogin>().check(&config.app.env)?;

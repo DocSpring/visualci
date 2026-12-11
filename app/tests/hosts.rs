@@ -252,6 +252,22 @@ async fn production_needs_github_stripe_and_email_configured() {
         let message = refused.expect_err("production doesn't start without it").to_string();
         assert!(message.contains(&format!("{name} is required in production")), "{name}: {message}");
     }
+    // A self-hosted server needs neither payments nor email (sc-12363), but everything else still
+    let self_hosted = in_production().with_envs(hosts).with_env("VISUALCI_SELF_HOSTED", "true").with_envs([
+        ("VISUALCI_STRIPE_SECRET_KEY", ""),
+        ("VISUALCI_STRIPE_WEBHOOK_SECRET", ""),
+        ("VISUALCI_POSTMARK_SERVER_TOKEN", ""),
+    ]);
+    self_hosted.create().boot().await.expect("a self-hosted server starts without Stripe and Postmark");
+    let without_github = in_production().with_envs(hosts).with_envs([
+        ("VISUALCI_SELF_HOSTED", "true"),
+        ("VISUALCI_STRIPE_SECRET_KEY", ""),
+        ("GITHUB_CLIENT_ID", ""),
+    ]);
+    let message = without_github.create().boot().await.expect_err("GitHub is still needed").to_string();
+    assert!(message.contains("GITHUB_CLIENT_ID is required in production"), "{message}");
+    assert!(!message.contains("VISUALCI_STRIPE_SECRET_KEY"), "{message}");
+
     // Outside production they're optional
     let testing = app::testing::configure().with_envs([("VISUALCI_STRIPE_SECRET_KEY", "")]).create();
     testing.boot().await.expect("testing starts without Stripe");

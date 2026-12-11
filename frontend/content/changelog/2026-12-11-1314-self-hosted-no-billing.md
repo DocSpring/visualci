@@ -1,0 +1,1 @@
+Self-hosting no longer needs Stripe or Postmark: set `VISUALCI_SELF_HOSTED=true` and every organization is on the unlimited Self-hosted plan, with no billing. Email is optional. [Self-hosting](/docs/self-hosting/)

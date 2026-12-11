@@ -101,7 +101,7 @@ Email through Postmark's API. Without a token nothing is sent, and the outbox ke
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
-| `VISUALCI_POSTMARK_SERVER_TOKEN` | string |  | **Required in production.** Secret. The Postmark server's API token. |
+| `VISUALCI_POSTMARK_SERVER_TOKEN` | string |  | **Required in production.** Secret. The Postmark server's API token. Required in production, except on a self-hosted server (`VISUALCI_SELF_HOSTED`). |
 | `VISUALCI_MAIL_FROM` | string | `VisualCI <support@visualci.com>` | Who emails come from. |
 | `VISUALCI_MAIL_REPLY_TO` | string | `support@visualci.com` | Where replies go. |
 
@@ -120,8 +120,16 @@ Payments through Stripe. Production refuses to start on a test key, which would 
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
-| `VISUALCI_STRIPE_SECRET_KEY` | string |  | **Required in production.** Secret. Stripe's secret or restricted key: a live one (`sk_live_`, `rk_live_`) in production. |
+| `VISUALCI_STRIPE_SECRET_KEY` | string |  | **Required in production.** Secret. Stripe's secret or restricted key: a live one (`sk_live_`, `rk_live_`) in production. A self-hosted server (`VISUALCI_SELF_HOSTED`) needs neither this nor the webhook secret. |
 | `VISUALCI_STRIPE_WEBHOOK_SECRET` | string |  | **Required in production.** Secret. The webhook's signing secret. Stripe's endpoint is `/webhooks/stripe` on the API host. |
+
+## Self-hosting
+
+A VisualCI you run yourself: no billing, and email only if you set it up.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_SELF_HOSTED` | boolean | `false` | `true` on a server you run yourself: there's no billing (every organization is on the Self-hosted plan, with no credit limit), and production starts without Stripe (`VISUALCI_STRIPE_*`, then ignored) or Postmark. Without `VISUALCI_POSTMARK_SERVER_TOKEN` nothing is emailed. |
 
 ## Cloudflare
 

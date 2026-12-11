@@ -54,12 +54,34 @@ pub const TEAM: Plan = Plan {
 pub const STAFF: Plan =
     Plan { id: "staff", name: "Staff", price_cents: 0, included_credits: 0, credit_packs: false, unlimited: true };
 
+/// Every organization on a self-hosted server (`VISUALCI_SELF_HOSTED`): unlimited, with no billing.
+pub const SELF_HOSTED: Plan = Plan {
+    id: "self_hosted",
+    name: "Self-hosted",
+    price_cents: 0,
+    included_credits: 0,
+    credit_packs: false,
+    unlimited: true,
+};
+
+/// Whether this server is self-hosted (`config::SelfHosting`): no billing, every organization unlimited. False outside
+/// the app's context.
+#[must_use]
+pub fn self_hosted() -> bool {
+    laravel::context::Context::current().is_some()
+        && laravel::config().get::<crate::config::SelfHosting>().is_some_and(|s| s.enabled)
+}
+
 /// The plans anyone can choose (Staff isn't one of them).
 pub const PLANS: &[Plan] = &[FREE, TEAM];
 
-/// The plan with this id (an organization's `plan` column). Anything unknown is Free.
+/// The plan with this id (an organization's `plan` column). Anything unknown is Free. On a self-hosted server, every
+/// organization's is [`SELF_HOSTED`], whatever the column says.
 #[must_use]
 pub fn plan_by_id(id: &str) -> Plan {
+    if self_hosted() {
+        return SELF_HOSTED;
+    }
     [TEAM, STAFF].into_iter().find(|p| p.id == id).unwrap_or(FREE)
 }
 
@@ -80,8 +102,8 @@ impl Stripe {
 ///
 /// # Errors
 /// In production, when the key isn't a live one.
-pub fn check(stripe: &Stripe, production: bool) -> laravel::Result<()> {
-    if production && stripe.live() == Some(false) {
+pub fn check(stripe: &Stripe, production: bool, self_hosted: bool) -> laravel::Result<()> {
+    if production && !self_hosted && stripe.live() == Some(false) {
         return Err(laravel::Error::msg(
             "VISUALCI_STRIPE_SECRET_KEY is a test key; production needs a live one (sk_live_ or rk_live_)",
         ));
