@@ -187,6 +187,8 @@ Each project's settings are on its **Settings** tab, and `get_project` and `upda
 | `approvers_mode` | Who reviews (approves, rejects, accepts variants, ignores changes): `except` (the default: every member with Write or Admin except `cant_approve`) or `only` (only `approvers`). Admins change it; see [Who can approve](/docs/reference/access/#who-can-approve). A change that would leave nobody able to approve is refused. |
 | `cant_approve` | GitHub or GitLab logins of members (admins too) who can't review in this project, for `except` mode. Replaces the list. |
 | `approvers` | Logins, and GitHub teams as `@org/team`, who review in `only` mode. Replaces the list. |
+| `review_reminders` | Whether the people who can approve get an email, and `slack_webhook_url` a message, when a build's changes have waited 15 minutes for a review: at most once in 24 hours per pull request (on by default). See [Review reminders](/docs/reference/review-reminders/). |
+| `slack_webhook_url` | A Slack incoming webhook URL (`https://hooks.slack.com/services/...`) that review reminders post to; an empty string removes it. Stored encrypted: the settings show `slack_webhook` with its last four characters and the last post. A person's to set, never a project token. |
 | `tokens_can_approve` | Whether the project's tokens may approve, accept variants and ignore changes (off by default: tokens upload, reject and comment, and people approve). |
 | `renderer` | `pdfbox` or `mutool`, for PDFs. |
 | `dpi` | Render resolution for PDFs, 36 to 600. |

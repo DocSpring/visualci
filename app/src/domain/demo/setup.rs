@@ -139,3 +139,25 @@ pub(super) async fn seed_webhook(project_id: i64) -> laravel::Result<()> {
     .await?;
     Ok(())
 }
+
+/// Review reminders' two states in a project's settings (sc-12356): Invoices posts them to a Slack channel (its URL
+/// ends in `abcd`, and its last post went five minutes before the screenshots' clock), and the marketing site has
+/// them turned off, so its Slack form is dimmed. Neither project's settings were in another screenshot.
+pub(super) async fn seed_review_reminders(slack_project_id: i64, off_project_id: i64) -> laravel::Result<()> {
+    let sealed = laravel::crypt::encrypt_string("https://hooks.slack.com/services/T0SEED/B0SEED/seededabcd")
+        .map_err(|e| laravel::Error::msg(e.to_string()))?;
+    let id = slack_project_id;
+    db::query!("UPDATE projects SET slack_webhook_enc = {sealed} WHERE id = {id}").update().await?;
+    db::query!(
+        "INSERT INTO webhook_deliveries (project_id, event, dedupe_key, payload, state, attempts, response_status, \
+           sent_at, created_at, updated_at) \
+         VALUES ({id}, 'slack.review_waiting', 'seed-slack', '{{}}', 'sent', 1, 200, \
+           timestamptz '2026-11-20 14:55:00+00', timestamptz '2026-11-20 14:55:00+00', \
+           timestamptz '2026-11-20 14:55:00+00')"
+    )
+    .insert()
+    .await?;
+    let off = off_project_id;
+    db::query!("UPDATE projects SET review_reminders = false WHERE id = {off}").update().await?;
+    Ok(())
+}

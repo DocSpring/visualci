@@ -13,7 +13,7 @@ use crate::config::Postmark;
 pub enum To {
     /// The organization's billing email, or else its admins (each one's preferences apply).
     Billing(i64),
-    /// One person, by user ID.
+    /// One person, by user ID (unless they turned this email off).
     User(i64),
     /// The organization's admins (each one's preferences apply).
     Admins(i64),
@@ -40,6 +40,14 @@ async fn admins(org_id: i64, preference: Option<Preference>) -> laravel::Result<
             .select()
             .await?
         }
+        Some(Preference::ReviewWaiting) => {
+            db::query!(
+                "SELECT u.id, u.email FROM memberships m JOIN users u ON u.id = m.user_id \
+                 WHERE m.organization_id = {org_id} AND m.role = 'admin' AND u.email_review_waiting ORDER BY u.id"
+            )
+            .select()
+            .await?
+        }
         None => {
             db::query!(
                 "SELECT u.id, u.email FROM memberships m JOIN users u ON u.id = m.user_id \
@@ -50,6 +58,23 @@ async fn admins(org_id: i64, preference: Option<Preference>) -> laravel::Result<
         }
     };
     rows.iter().map(|r| Ok((r.try_get::<String>("email")?, Some(r.try_get::<i64>("id")?)))).collect()
+}
+
+/// One person's address, unless they turned this email off.
+async fn person(user_id: i64, preference: Option<Preference>) -> laravel::Result<Option<String>> {
+    let id = user_id;
+    let row =
+        db::query!("SELECT email, email_low_credits, email_receipts, email_review_waiting FROM users WHERE id = {id}")
+            .select_one()
+            .await?;
+    let Some(row) = row else { return Ok(None) };
+    let wants = match preference {
+        None => true,
+        Some(Preference::LowCredits) => row.try_get::<bool>("email_low_credits")?,
+        Some(Preference::Receipts) => row.try_get::<bool>("email_receipts")?,
+        Some(Preference::ReviewWaiting) => row.try_get::<bool>("email_review_waiting")?,
+    };
+    Ok(if wants { Some(row.try_get::<String>("email")?) } else { None })
 }
 
 /// Record an email in the outbox, once per `dedupe_key` and recipient, and queue its delivery. It's rendered when it's
@@ -122,11 +147,7 @@ async fn outgoing(kind: &Kind, to: To, org_id: Option<i64>, dedupe_key: &str) ->
         To::User(_) | To::Address(_) => org_id,
     };
     let recipients: Vec<(String, Option<i64>)> = match to {
-        To::User(id) => db::query!("SELECT email FROM users WHERE id = {id}")
-            .scalar::<String>()
-            .await?
-            .map(|e| vec![(e, Some(id))])
-            .unwrap_or_default(),
+        To::User(id) => person(id, kind.preference()).await?.map(|e| vec![(e, Some(id))]).unwrap_or_default(),
         To::Billing(o) => {
             let billing: Option<String> = db::query!("SELECT billing_email FROM organizations WHERE id = {o}")
                 .scalar::<Option<String>>()
@@ -168,10 +189,12 @@ impl DeliverEmails {
         postmark: laravel::config::Section<Postmark>,
         hosts: laravel::config::Section<crate::config::HostUrls>,
     ) -> laravel::Result<()> {
-        // A newcomer's next step (first_build) goes out with this run
+        // A newcomer's next step (first_build) and the builds waiting for review (review_reminders) go out with this
+        // run
         let due = super::first_build::queue_due().await;
+        let reminded = super::review_reminders::queue_due().await;
         let delivered = deliver(&postmark, hosts.app_url()).await;
-        let delivered = due.and(delivered);
+        let delivered = due.and(reminded).and(delivered);
         // The heartbeat checks the work, not just the run: an email waiting more than half an hour fails it
         let health = match &delivered {
             Err(e) => Err(e.to_string()),

@@ -1,4 +1,4 @@
-/* A project's webhook, under its settings form: admins only. */
+/* A project's review reminders and webhook, under its settings form: admins only. */
 .project-webhook {
   max-width: 760px;
   margin-top: var(--space-10);
@@ -24,4 +24,24 @@
   font-size: var(--text-md);
   font-weight: 600;
   color: var(--color-ink);
+}
+
+/* The Slack webhook's own form, inside the review reminders' group. */
+.review-reminders-slack {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.review-reminders-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-5);
+}
+
+/* Reminders off: the Slack form stays readable but dimmed, and its controls are disabled */
+.review-reminders-slack[data-off] .review-reminders-fields {
+  opacity: 0.55;
 }

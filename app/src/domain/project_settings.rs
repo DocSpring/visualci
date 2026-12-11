@@ -72,6 +72,12 @@ pub struct Settings {
     pub ignore_rules: Vec<ScopedIgnoreRule>,
     /// The project's webhook (`project_webhooks::settings`), for its members; `null` with none.
     pub webhook: serde_json::Value,
+    /// Whether the people who can approve hear of a build whose changes have waited 15 minutes for a review, by email
+    /// and in Slack (`notify::review_reminders`).
+    pub review_reminders: bool,
+    /// The Slack incoming webhook review reminders post to (`slack::settings`: the URL's last four characters, never
+    /// the URL, and the last post), for its members; `null` with none.
+    pub slack_webhook: serde_json::Value,
 }
 
 impl From<&Project> for Settings {
@@ -109,6 +115,8 @@ impl From<&Project> for Settings {
             ignore_anti_aliasing: p.ignore_anti_aliasing,
             ignore_rules: super::projects::ignore_rules(p),
             webhook: serde_json::Value::Null,
+            review_reminders: p.review_reminders,
+            slack_webhook: serde_json::Value::Null,
         }
     }
 }
@@ -131,6 +139,7 @@ impl Settings {
         let rules = super::approvers::rules(p).await?;
         let names = |v: Vec<super::approvers::Entry>| v.into_iter().map(|e| e.name).collect();
         let webhook = super::project_webhooks::settings(p).await?;
+        let slack_webhook = super::slack::settings(p).await?;
         let gitlab_pending_url = crate::forge::gitlab_add::pending_url(p.id).await?;
         let id = p.id;
         let expires: Option<String> =
@@ -143,6 +152,7 @@ impl Settings {
             cant_approve: names(rules.blocked),
             approvers: names(rules.approvers),
             webhook,
+            slack_webhook,
             gitlab_pending_url,
             ..Self::from(p)
         })

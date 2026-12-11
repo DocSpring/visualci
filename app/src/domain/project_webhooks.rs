@@ -122,14 +122,30 @@ pub async fn save(project_id: i64, change: Change) -> laravel::Result<()> {
 /// On a database error.
 pub async fn settings(project: &Project) -> laravel::Result<serde_json::Value> {
     let Some(url) = &project.webhook_url else { return Ok(serde_json::Value::Null) };
-    let id = project.id;
+    let last = last_delivery(project.id, "build.completed").await?;
+    Ok(serde_json::json!({
+        "url": url,
+        "secret_set": project.webhook_secret_enc.is_some(),
+        "events": EVENTS,
+        "last_delivery": last,
+    }))
+}
+
+/// The project's newest delivery of the same kind as `event` (the part before its dot: `build` for the webhook's
+/// events, `slack` for its Slack reminders), for its settings; `null` with none.
+///
+/// # Errors
+/// On a database error.
+pub async fn last_delivery(project_id: i64, event: &str) -> laravel::Result<serde_json::Value> {
+    let id = project_id;
+    let kind = event.split('.').next().unwrap_or_default();
     let last = db::query!(
         "SELECT event, state, attempts, response_status, last_error, created_at, sent_at FROM webhook_deliveries \
-         WHERE project_id = {id} ORDER BY id DESC LIMIT 1"
+         WHERE project_id = {id} AND split_part(event, '.', 1) = {kind} ORDER BY id DESC LIMIT 1"
     )
     .select_one()
     .await?;
-    let last = match last {
+    Ok(match last {
         Some(r) => serde_json::json!({
             "event": r.try_get::<String>("event")?,
             "state": r.try_get::<String>("state")?,
@@ -140,13 +156,7 @@ pub async fn settings(project: &Project) -> laravel::Result<serde_json::Value> {
             "sent_at": r.try_get::<Option<laravel::time::Timestamp>>("sent_at")?,
         }),
         None => serde_json::Value::Null,
-    };
-    Ok(serde_json::json!({
-        "url": url,
-        "secret_set": project.webhook_secret_enc.is_some(),
-        "events": EVENTS,
-        "last_delivery": last,
-    }))
+    })
 }
 
 /// A build's event body: the event, the project, and the build as `list_builds` shows it, with its URL.

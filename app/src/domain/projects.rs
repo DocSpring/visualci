@@ -235,6 +235,14 @@ pub struct SettingsChange {
     /// The secret that signs each delivery (`X-VisualCI-Signature-256`, HMAC-SHA256 as GitHub's): at least 16
     /// characters, needed with a first `webhook_url`. Stored encrypted; never shown again.
     pub webhook_secret: Option<String>,
+    /// `true` (the default): when a build's changes have waited 15 minutes for a review, the people who can approve
+    /// get an email (each can turn these off) and `slack_webhook_url` gets a message, at most once in 24 hours per
+    /// pull request. `false` sends neither.
+    pub review_reminders: Option<bool>,
+    /// A Slack incoming webhook URL (`https://hooks.slack.com/services/...`, made in Slack for one channel) that
+    /// review reminders post to. Stored encrypted; settings show only its last four characters. An empty string
+    /// removes it. A person's to set, never a project token.
+    pub slack_webhook_url: Option<String>,
 }
 
 /// Why a project wasn't made.
@@ -374,6 +382,10 @@ pub async fn change_settings(
         Ok(change) => change,
         Err(why) => return Ok(Err(why)),
     };
+    let slack = match super::slack::check(p.slack_webhook_url.as_deref())? {
+        Ok(change) => change,
+        Err(why) => return Ok(Err(why)),
+    };
     if p.receive_timeout_minutes.is_some_and(|m| !RECEIVE_TIMEOUT_MINUTES.contains(&m)) {
         return Ok(Err(format!(
             "receive_timeout_minutes must be {} to {} minutes",
@@ -425,6 +437,7 @@ pub async fn change_settings(
     let approvers_mode = p.approvers_mode.unwrap_or_else(|| project.approvers_mode.clone());
     let comment_when_unchanged = p.comment_when_unchanged.unwrap_or(project.comment_when_unchanged);
     let receive_timeout_minutes = p.receive_timeout_minutes.unwrap_or(project.receive_timeout_minutes);
+    let review_reminders = p.review_reminders.unwrap_or(project.review_reminders);
     let gallery_enabled = p.gallery_enabled.unwrap_or(project.gallery_enabled);
     let branch_changed = p.default_branch.as_ref().is_some_and(|b| *b != project.default_branch);
     let notice = if p.dismiss_notice == Some(true) { None } else { project.notice.clone() };
@@ -436,10 +449,11 @@ pub async fn change_settings(
     let threshold = p.threshold.or(if reset { None } else { project.threshold });
     let ignore_anti_aliasing = p.ignore_anti_aliasing.or(if reset { None } else { project.ignore_anti_aliasing });
     let ignore_rules = ignore_rules.unwrap_or_else(|| project.ignore_rules.clone());
-    let webhook_changed = webhook.is_some();
+    let webhook_changed = webhook.is_some() || slack.is_some();
     if let Some(change) = webhook {
         super::project_webhooks::save(project.id, change).await?;
     }
+    super::slack::save(project.id, slack).await?;
     laravel::model::update!(project {
         slug,
         name,
@@ -447,6 +461,7 @@ pub async fn change_settings(
         approvers_mode,
         comment_when_unchanged,
         receive_timeout_minutes,
+        review_reminders,
         gallery_enabled,
         notice,
         default_branch,

@@ -107,6 +107,7 @@ mod repository_reach;
 mod reruns;
 mod retention;
 mod retries;
+mod review_reminders;
 mod rollouts;
 mod runner_os;
 mod scaffold;

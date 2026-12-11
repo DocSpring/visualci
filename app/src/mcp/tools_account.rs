@@ -207,7 +207,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository), its tokens (names and prefixes; a token itself is shown only when it's created), and for a public project the Markdown for its README badges.",
+        description = "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository, webhook, review reminders and their Slack webhook, shown by its last four characters), its tokens (names and prefixes; a token itself is shown only when it's created), and for a public project the Markdown for its README badges.",
         annotations(title = "Get project", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_project(
@@ -278,6 +278,13 @@ impl VisualCi {
             return Ok(tool_error(
                 "setting a project's webhook needs a person (an admin of its organization, with a personal access \
                  token), not a project token",
+            ));
+        }
+        // The same for its Slack channel: a token could send the reminders, with their links, elsewhere
+        if args.change.slack_webhook_url.is_some() && !matches!(principal_of(&rc), Some(Principal::User { .. })) {
+            return Ok(tool_error(
+                "setting a project's Slack webhook needs a person (an admin of its organization, with a personal \
+                 access token), not a project token",
             ));
         }
         if let Err(e) = Self::need_role(&rc, &project, Role::Admin, "change a project's settings").await? {

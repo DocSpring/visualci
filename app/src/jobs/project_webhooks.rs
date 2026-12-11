@@ -1,8 +1,9 @@
-//! Delivering projects' webhook events (`domain::project_webhooks`). Each delivery is claimed just before it's sent
-//! (its `due_at` moves past the time one send can take, so two runs never send it at once and a crashed run's claim
-//! lapses), posted with a 10-second limit and no redirects, and on anything but a 2xx tried again after 1, 5, 30 and
-//! 120 minutes: five attempts, then it's failed. A project whose webhook was removed since skips what's left, and
-//! finished deliveries are deleted after 30 days (all but each project's newest).
+//! Delivering projects' webhook events (`domain::project_webhooks`), and their review reminders to Slack
+//! (`domain::slack`, unsigned). Each delivery is claimed just before it's sent (its `due_at` moves past the time one
+//! send can take, so two runs never send it at once and a crashed run's claim lapses), posted with a 10-second limit
+//! and no redirects, and on anything but a 2xx tried again after 1, 5, 30 and 120 minutes: five attempts, then it's
+//! failed. A project whose webhook (or Slack webhook) was removed since skips what's left, and finished deliveries are
+//! deleted after 30 days (all but each project's newest of each kind).
 //!
 //! The heartbeat checks VisualCI's side only: it fails when a delivery has been due for half an hour without an
 //! attempt (the job isn't running), never because a team's endpoint is down.
@@ -102,9 +103,13 @@ async fn public_address(url: &url::Url) -> Result<(Option<String>, SocketAddr), 
     Ok((Some(host), first))
 }
 
-/// Post one delivery: `Ok(status)` with the endpoint's answer, `Err(why)` when it couldn't be posted.
-async fn post(url: &str, secret: &str, id: i64, event: &str, body: &[u8]) -> Result<u16, String> {
-    let parsed = crate::domain::project_webhooks::check_url(url)?;
+/// Post one delivery: `Ok(status)` with the endpoint's answer, `Err(why)` when it couldn't be posted. With a secret
+/// it's a webhook's (signed, with VisualCI's headers); without, a Slack reminder, checked as a Slack URL.
+async fn post(url: &str, secret: Option<&str>, id: i64, event: &str, body: &[u8]) -> Result<u16, String> {
+    let parsed = match secret {
+        Some(_) => crate::domain::project_webhooks::check_url(url)?,
+        None => crate::domain::slack::check_url(url)?,
+    };
     let (domain, addr) = public_address(&parsed).await?;
     // No proxy: a proxy would resolve the name itself, past the check
     let mut builder = reqwest::Client::builder()
@@ -116,16 +121,14 @@ async fn post(url: &str, secret: &str, id: i64, event: &str, body: &[u8]) -> Res
         builder = builder.resolve(domain, addr);
     }
     let client = builder.build().map_err(|e| e.to_string())?;
-    let response = client
-        .post(parsed)
-        .header("content-type", "application/json")
-        .header("x-visualci-event", event)
-        .header("x-visualci-delivery", id.to_string())
-        .header("x-visualci-signature-256", signature(secret, body))
-        .body(body.to_vec())
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut request = client.post(parsed).header("content-type", "application/json");
+    if let Some(secret) = secret {
+        request = request
+            .header("x-visualci-event", event)
+            .header("x-visualci-delivery", id.to_string())
+            .header("x-visualci-signature-256", signature(secret, body));
+    }
+    let response = request.body(body.to_vec()).send().await.map_err(|e| e.to_string())?;
     Ok(response.status().as_u16())
 }
 
@@ -134,11 +137,12 @@ async fn post(url: &str, secret: &str, id: i64, event: &str, body: &[u8]) -> Res
 /// # Errors
 /// On a database error.
 pub async fn deliver() -> laravel::Result<usize> {
-    // Finished deliveries are kept 30 days, for support, and each project's newest for as long as it's the newest: its
-    // settings show the last delivery
+    // Finished deliveries are kept 30 days, for support, and each project's newest of each kind (its webhook's, its
+    // Slack reminders) for as long as it's the newest: its settings show the last delivery
     db::query!(
         "DELETE FROM webhook_deliveries d WHERE d.state <> 'pending' AND d.updated_at < now() - interval '30 days' \
-           AND d.id < (SELECT MAX(n.id) FROM webhook_deliveries n WHERE n.project_id = d.project_id)"
+           AND d.id < (SELECT MAX(n.id) FROM webhook_deliveries n WHERE n.project_id = d.project_id \
+             AND split_part(n.event, '.', 1) = split_part(d.event, '.', 1))"
     )
     .update()
     .await?;
@@ -160,21 +164,38 @@ pub async fn deliver() -> laravel::Result<usize> {
         let (id, project_id): (i64, i64) = (r.try_get("id")?, r.try_get("project_id")?);
         let (event, attempts): (String, i32) = (r.try_get("event")?, r.try_get("attempts")?);
         let body = serde_json::to_vec(&r.try_get::<serde_json::Value>("payload")?).unwrap_or_default();
-        let target = db::query!("SELECT webhook_url, webhook_secret_enc FROM projects WHERE id = {project_id}")
-            .select_one()
-            .await?;
+        let slack = event == crate::domain::slack::EVENT;
+        let target = db::query!(
+            "SELECT webhook_url, webhook_secret_enc, slack_webhook_enc, review_reminders FROM projects \
+             WHERE id = {project_id}"
+        )
+        .select_one()
+        .await?;
+        // The webhook's URL and its secret, or for a Slack reminder the Slack URL (Slack signs nothing): `None` when
+        // it was removed since (or reminders were turned off), `Some((_, None))` when `APP_KEY` no longer opens it
         let target = target.and_then(|t| {
+            if slack {
+                let on = t.try_get::<bool>("review_reminders").ok()?;
+                let sealed = t.try_get::<Option<String>>("slack_webhook_enc").ok().flatten().filter(|_| on)?;
+                return Some(crate::domain::slack::open(&sealed).map(|url| (url, None)));
+            }
             let url = t.try_get::<Option<String>>("webhook_url").ok().flatten()?;
             let sealed = t.try_get::<Option<String>>("webhook_secret_enc").ok().flatten()?;
-            Some((url, laravel::crypt::decrypt_string(&sealed).ok()))
+            Some(laravel::crypt::decrypt_string(&sealed).ok().map(|secret| (url, Some(secret))))
         });
         let (url, secret) = match target {
-            Some((url, Some(secret))) => (url, secret),
+            Some(Some(target)) => target,
             unsendable => {
-                // Removed since, or a secret `APP_KEY` no longer opens (a new key): nothing to sign it with
-                let (state, why) = match unsendable {
-                    None => ("skipped", "the webhook was removed"),
-                    Some(_) => ("failed", "the webhook's secret can't be read (APP_KEY changed?): set it again"),
+                // Removed since, or a URL or secret `APP_KEY` no longer opens (a new key)
+                let (state, why) = match (unsendable, slack) {
+                    (None, false) => ("skipped", "the webhook was removed"),
+                    (None, true) => ("skipped", "the Slack webhook was removed, or review reminders turned off"),
+                    (Some(_), false) => {
+                        ("failed", "the webhook's secret can't be read (APP_KEY changed?): set it again")
+                    }
+                    (Some(_), true) => {
+                        ("failed", "the Slack webhook URL can't be read (APP_KEY changed?): set it again")
+                    }
                 };
                 db::query!(
                     "UPDATE webhook_deliveries SET state = {state}, last_error = {why}, updated_at = now() \
@@ -185,7 +206,7 @@ pub async fn deliver() -> laravel::Result<usize> {
                 continue;
             }
         };
-        let outcome = post(&url, &secret, id, &event, &body).await;
+        let outcome = post(&url, secret.as_deref(), id, &event, &body).await;
         let status = outcome.as_ref().ok().map(|s| i32::from(*s));
         if matches!(outcome, Ok(200..=299)) {
             db::query!(

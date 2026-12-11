@@ -95,6 +95,22 @@ pub fn samples() -> Vec<(&'static str, Kind)> {
             by: "Grace Hopper".into(),
             who: String::new(),
         }),
+        ("Review waiting (pull request)", Kind::ReviewWaiting {
+            project: "web".into(),
+            build_number: 128,
+            branch: "checkout-button".into(),
+            pr_number: Some(42),
+            changes: 3,
+            since: "11 December 2026 at 14:05 UTC".into(),
+        }),
+        ("Review waiting (branch)", Kind::ReviewWaiting {
+            project: "web".into(),
+            build_number: 129,
+            branch: "main".into(),
+            pr_number: None,
+            changes: 1,
+            since: "11 December 2026 at 14:05 UTC".into(),
+        }),
         ("CLI signed in", Kind::DeviceSignIn {
             client: "visualci CLI on ada-laptop".into(),
             at: "1 December 2026, 09:41 UTC".into(),

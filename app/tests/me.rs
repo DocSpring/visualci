@@ -41,6 +41,7 @@ async fn me_shows_their_organizations_and_email_choices(app: Application) -> lar
         .assert_json_path("organizations.0.role", "admin")
         .assert_json_path("organizations.0.slug", "acme")
         .assert_json_path("notifications.low_credits", true)
+        .assert_json_path("notifications.review_waiting", true)
         .assert_json_path("heard_about_options.1.key", "ai_assistant")
         .assert_json_path("forges", json!([]));
     // Signed out, the React app (asking for JSON) gets a 401; a page would go to /login
@@ -53,7 +54,17 @@ async fn me_shows_their_organizations_and_email_choices(app: Application) -> lar
         .await
         .assert_ok()
         .assert_json_path("receipts", false)
-        .assert_json_path("low_credits", true);
+        .assert_json_path("low_credits", true)
+        .assert_json_path("review_waiting", true);
+    // Review reminders have their own switch
+    app.patch("/api/ui/me/notifications")
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "review_waiting": false }))
+        .await
+        .assert_ok()
+        .assert_json_path("review_waiting", false)
+        .assert_json_path("receipts", false);
     Ok(())
 }
 
