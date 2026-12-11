@@ -152,8 +152,8 @@ impl VisualCiAdmin {
                     }
                     let pid = project.id;
                     let name: Option<String> = db::query!(
-                        "SELECT o.slug || '/' || p.slug FROM projects p JOIN organizations o ON o.id = p.organization_id \
-                         WHERE p.id = {pid}"
+                        "SELECT o.slug || '/' || p.slug FROM projects p \
+                         JOIN organizations o ON o.id = p.organization_id WHERE p.id = {pid}"
                     )
                     .scalar()
                     .await

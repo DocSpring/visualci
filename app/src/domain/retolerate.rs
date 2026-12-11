@@ -1,10 +1,11 @@
 //! A finished build's changed pages, settled again against today's tolerance (`max_changed`, and its 4 px default for
-//! screenshots; PDFs, text and JSON have no default, so without a `max_changed` they're never settled). A page's state is decided when the build is compared, so a build compared before a tolerance applied
-//! (the 4 px default, Dec 2026) still asks for a review of a change the rules now pass. This re-reads each changed
-//! page's stored diff with the build's settings as they are now ([`super::diffs::state_of`], as comparing does), with
-//! no image work. A snapshot left with no changed page is unchanged, and the build is recounted
-//! ([`super::processing::recount`]): one left with no changes concludes unchanged and needs no review. Staff run it
-//! (the admin MCP's `retolerate_build`), on builds still waiting for a review only: a reviewed build's decision stands.
+//! screenshots; PDFs, text and JSON have no default, so without a `max_changed` they're never settled). A page's state
+//! is decided when the build is compared, so a build compared before a tolerance applied (the 4 px default, Dec 2026)
+//! still asks for a review of a change the rules now pass. This re-reads each changed page's stored diff with the
+//! build's settings as they are now ([`super::diffs::state_of`], as comparing does), with no image work. A snapshot
+//! left with no changed page is unchanged, and the build is recounted ([`super::processing::recount`]): one left with
+//! no changes concludes unchanged and needs no review. Staff run it (the admin MCP's `retolerate_build`), on builds
+//! still waiting for a review only: a reviewed build's decision stands.
 
 use laravel::db;
 use laravel::model::update;
