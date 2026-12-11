@@ -39,8 +39,8 @@ pub(crate) struct ForkArgs {
     pub(crate) proof_file: Option<PathBuf>,
 }
 
-/// `build create`: with a token as always; without one, with GitHub Actions' ID token when the job may ask for one
-/// (`oidc`), or with --fork-pr, a fork pull request's build.
+/// `build create`: with a token as always; without one, with --fork-pr a fork pull request's build, or else GitHub
+/// Actions' ID token when the job may ask for one (`oidc`).
 pub(crate) fn create(options: &BuildOptions, connection: Connection, fork: &ForkArgs) -> Result<client::Build> {
     use super::oidc::{self, SignIn};
     let has_token = connection.token.is_some() || std::env::var("VISUALCI_TOKEN").is_ok_and(|t| !t.is_empty());

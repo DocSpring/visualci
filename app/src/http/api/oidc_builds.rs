@@ -68,6 +68,10 @@ pub async fn create(
                 .map_err(|_| ApiError::bad_request("the request body is at most 1 MB"))?;
             let OidcCreate { build: sent, project: named } =
                 serde_json::from_slice(&bytes).map_err(|e| ApiError::unreadable(&e))?;
+            // The body checked as the build will be made (a CI build, its nonce the server's), before the token is
+            // counted or GitHub asked anything
+            let as_made = CreateParams { mode: "ci".into(), source: None, nonce: None, ..sent.clone() };
+            domain::check(&as_made).map_err(ApiError::bad_request)?;
             let claims = match github_oidc::verify(&settings, &token).await? {
                 Ok(claims) => claims,
                 Err(refused) => return Err(ApiError::unauthorized(refused.0)),
@@ -83,10 +87,11 @@ pub async fn create(
             if exchanges > i64::from(settings.exchanges_per_repository) {
                 return Err(too_many(format!("too many ID tokens exchanged for {} this hour", claims.repository)));
             }
-            let project = match github_oidc::project_for(&claims, named.as_deref()).await? {
-                Ok(project) => project,
-                Err(refused) => return Err(ApiError::forbidden(refused.0)),
-            };
+            let project =
+                match crate::domain::boxed(|| github_oidc::project_for(&app, &claims, named.as_deref())).await? {
+                    Ok(project) => project,
+                    Err(refused) => return Err(ApiError::forbidden(refused.0)),
+                };
             let bound = match crate::domain::boxed(|| github_oidc::bind(&app, &project, &claims, &sent)).await? {
                 Ok(bound) => bound,
                 Err(refused) => return Err(ApiError::forbidden(refused.0)),
@@ -94,9 +99,6 @@ pub async fn create(
             // The action's own nonce, so every job of the run attempt with this suite name joins one build, made by
             // the server from the token's claims alone
             let nonce = format!("{}-{}-{}", claims.run_id, claims.run_attempt, sent.name);
-            if nonce.len() > 200 || sent.name.trim().is_empty() || sent.name.len() > 100 {
-                return Err(ApiError::bad_request("name must be 1 to 100 characters"));
-            }
             let existing: Option<i64> = {
                 let (id, nonce) = (project.id, nonce.clone());
                 db::query!("SELECT id FROM builds WHERE project_id = {id} AND nonce = {nonce}").scalar().await?

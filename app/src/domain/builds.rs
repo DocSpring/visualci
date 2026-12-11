@@ -126,14 +126,82 @@ pub fn id_like(s: &str) -> bool {
     (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+/// The environment a build gets: the one it names, or `ci` or `local` by its mode.
+fn environment_of(params: &CreateParams) -> String {
+    params
+        .environment
+        .clone()
+        .filter(|e| !e.is_empty())
+        .unwrap_or_else(|| if params.mode == "ci" { "ci".into() } else { "local".into() })
+}
+
+/// Whether a build's parameters are ones [`create`] takes, on their own, before any project is looked at: the
+/// message for the first that isn't. A source folder build may leave the branch out (it gets the default branch).
+///
+/// # Errors
+/// The message for the client.
+pub fn check(params: &CreateParams) -> Result<(), String> {
+    if !["ci", "local"].contains(&params.mode.as_str()) {
+        return Err("mode must be ci or local".into());
+    }
+    if params.source.as_ref().is_some_and(|s| s != "folder") {
+        return Err("source must be folder".into());
+    }
+    if params.commit.is_empty() || (params.branch.is_empty() && params.source.as_deref() != Some("folder")) {
+        return Err("commit and branch are required".into());
+    }
+    if !id_like(&params.commit) {
+        return Err("commit must be 1 to 64 letters and digits (a commit SHA)".into());
+    }
+    if params.parent_commits.iter().any(|c| !id_like(c)) {
+        return Err("parent_commits must be commit SHAs".into());
+    }
+    if params.branch.len() > 255 || params.branch.chars().any(char::is_control) {
+        return Err("branch must be at most 255 characters".into());
+    }
+    if params.base_branch.as_ref().is_some_and(|b| b.len() > 255 || b.chars().any(char::is_control)) {
+        return Err("base_branch must be at most 255 characters".into());
+    }
+    if params.name.trim().is_empty() || params.name.len() > 100 {
+        return Err("name must be 1 to 100 characters".into());
+    }
+    if params.nonce.as_ref().is_some_and(|n| n.is_empty() || n.len() > 200) {
+        return Err("nonce must be 1 to 200 characters".into());
+    }
+    if !(1..=1000).contains(&params.shard_total) {
+        return Err("shard_total must be 1 to 1000".into());
+    }
+    let environment = environment_of(params);
+    // A local build's environment is `local` or `local-*`, and a CI build's never is, so a laptop's check runs never
+    // land in a set CI builds (or `visualci publish`, a CI-mode build in an environment it names) feed, such as a
+    // gallery's.
+    let local_env = environment == "local" || environment.starts_with("local-");
+    if (params.mode == "local" && !local_env) || (params.mode == "ci" && local_env) {
+        return Err(format!(
+            "a {} build can't have environment {environment:?}: local builds use local or local-<name>, and CI \
+             builds can't",
+            params.mode
+        ));
+    }
+    if !super::environments::valid(&environment) {
+        return Err("environment must be lowercase letters, digits and dashes (ci, local-mac, local-linux)".into());
+    }
+    match &params.environment_info {
+        Some(v @ serde_json::Value::Object(_)) if v.to_string().len() <= 4096 => {}
+        Some(serde_json::Value::Null) | None => {}
+        Some(_) => return Err("environment_info must be an object under 4 KB".into()),
+    }
+    match &params.config {
+        Some(v) if !v.is_null() => super::build_settings::validate_config(v).map(|_| ()),
+        _ => Ok(()),
+    }
+}
+
 /// # Errors
 /// `Invalid` for bad parameters; else on a database error.
 pub async fn create(project: &Project, params: &CreateParams, creator: Option<i64>) -> Outcome<Build> {
-    if !["ci", "local"].contains(&params.mode.as_str()) {
-        return invalid("mode must be ci or local");
-    }
-    if params.source.as_ref().is_some_and(|s| s != "folder") {
-        return invalid("source must be folder");
+    if let Err(message) = check(params) {
+        return invalid(message);
     }
     let defaulted;
     let params = if params.branch.is_empty() && params.source.as_deref() == Some("folder") {
@@ -142,58 +210,15 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
     } else {
         params
     };
-    if params.commit.is_empty() || params.branch.is_empty() {
-        return invalid("commit and branch are required");
-    }
-    if !id_like(&params.commit) {
-        return invalid("commit must be 1 to 64 letters and digits (a commit SHA)");
-    }
-    if params.parent_commits.iter().any(|c| !id_like(c)) {
-        return invalid("parent_commits must be commit SHAs");
-    }
-    if params.branch.len() > 255 || params.branch.chars().any(char::is_control) {
-        return invalid("branch must be at most 255 characters");
-    }
-    if params.base_branch.as_ref().is_some_and(|b| b.len() > 255 || b.chars().any(char::is_control)) {
-        return invalid("base_branch must be at most 255 characters");
-    }
     // A base branch names nothing on a build without a pull request, on the default branch, or as the build's own
     // branch: a push build mustn't take another branch's approvals (`baselines::base_branch` checks again).
     let base_branch = params.base_branch.clone().filter(|b| {
         !b.is_empty() && *b != params.branch && params.pr_number.is_some() && params.branch != project.default_branch
     });
-    if params.name.trim().is_empty() || params.name.len() > 100 {
-        return invalid("name must be 1 to 100 characters");
-    }
-    if params.nonce.as_ref().is_some_and(|n| n.is_empty() || n.len() > 200) {
-        return invalid("nonce must be 1 to 200 characters");
-    }
-    if !(1..=1000).contains(&params.shard_total) {
-        return invalid("shard_total must be 1 to 1000");
-    }
-    let environment = params
-        .environment
-        .clone()
-        .filter(|e| !e.is_empty())
-        .unwrap_or_else(|| if params.mode == "ci" { "ci".into() } else { "local".into() });
-    // A local build's environment is `local` or `local-*`, and a CI build's never is, so a laptop's check runs never
-    // land in a set CI builds (or `visualci publish`, a CI-mode build in an environment it names) feed, such as a
-    // gallery's.
-    let local_env = environment == "local" || environment.starts_with("local-");
-    if (params.mode == "local" && !local_env) || (params.mode == "ci" && local_env) {
-        return invalid(format!(
-            "a {} build can't have environment {environment:?}: local builds use local or local-<name>, and CI \
-             builds can't",
-            params.mode
-        ));
-    }
-    if !super::environments::valid(&environment) {
-        return invalid("environment must be lowercase letters, digits and dashes (ci, local-mac, local-linux)");
-    }
+    let environment = environment_of(params);
     let environment_info = match &params.environment_info {
-        Some(v @ serde_json::Value::Object(_)) if v.to_string().len() <= 4096 => v.clone(),
-        Some(serde_json::Value::Null) | None => serde_json::json!({}),
-        Some(_) => return invalid("environment_info must be an object under 4 KB"),
+        Some(v @ serde_json::Value::Object(_)) => v.clone(),
+        _ => serde_json::json!({}),
     };
     let config = match &params.config {
         Some(v) if !v.is_null() => match super::build_settings::validate_config(v) {

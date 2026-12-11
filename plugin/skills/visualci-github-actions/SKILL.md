@@ -97,19 +97,30 @@ install) and sends it to VisualCI. VisualCI checks:
 
 - the signature, with GitHub's published keys, the issuer (`https://token.actions.githubusercontent.com`), the
   audience, and that the token is current and at most 15 minutes old;
-- that the repository, by GitHub's repository id (which renames and transfers keep), is linked to a project with the
-  VisualCI GitHub App installed;
+- that the repository, by GitHub's repository id (which renames keep), is linked to a project, and that the project's
+  VisualCI GitHub App installation can see it with the owner the token names;
+- that the run's event is `push`, `pull_request`, `merge_group`, `workflow_dispatch` or `schedule`, which only people
+  who can write to the repository (or GitHub itself) start. Every other event is refused: anyone can start an
+  `issue_comment`, `issues` or `watch` run by commenting or starring;
 - that the build is the run's own: its commit and branch, and on a pull request, its number and the head commit the
   run was made for, from the repository itself, not a fork.
+
+Any workflow in the linked repository with `id-token: write` and one of those events can send builds to the project:
+linking a repository to a project trusts the workflows its writers add.
 
 Then it makes the run's build, billed to the project's organization as any build is, and gives the job a token for
 that build alone, good for six hours, to upload to and finalize it. That token can't approve changes, read other
 builds or change settings. A run attempt makes at most 20 builds, one per `name`.
 
-A project token still works everywhere, and wins when it's set. You need one in `pull_request_target` and
-`workflow_run` workflows (VisualCI refuses their ID tokens: they run with your secrets for events a fork can start),
-in other CI providers, and for the [CLI directly](#with-the-cli-directly) outside the action, unless you pass
-`--token-file` as shown there. To add one, create it on the project's **Tokens** tab, add it as the Actions secret
+A fork's pull request gets no ID token in its `pull_request` run, so it never signs in this way: it uses the
+[fork path](#pull-requests-from-forks) on a public open-source project, or a [second workflow](#from-a-second-workflow).
+
+A project token still works everywhere, and wins when it's set. You need one for events outside the list above
+(`pull_request_target` and `workflow_run` run with your secrets for events a fork can start), in other CI providers,
+on GitHub Enterprise Cloud with a custom OIDC issuer (not supported yet), and for the
+[CLI directly](#with-the-cli-directly) outside the action, unless you pass `--token-file` as shown there.
+
+To add one, create it on the project's **Tokens** tab, add it as the Actions secret
 `VISUALCI_TOKEN` (`gh secret set VISUALCI_TOKEN`), and pass `token: ${{ secrets.VISUALCI_TOKEN }}` to the action.
 
 ## Pull requests from forks

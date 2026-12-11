@@ -148,16 +148,19 @@ runs:
           exit 0
         fi
         # A token wins. Without one, the run's own GitHub OIDC ID token (a job with `permissions: id-token: write`),
-        # except on a fork's pull request and in pull_request_target and workflow_run runs, which VisualCI refuses it
-        # for. Skipped only where GitHub passes no repository secrets: a fork's pull request (its head repository
-        # differs, or was deleted), a run in a fork itself, and Dependabot's own events (Dependabot secrets only).
-        # Everywhere else, a missing token is a mistake and fails.
+        # on the events VisualCI takes it for (push, pull_request, merge_group, workflow_dispatch and schedule, which
+        # only people who can write to the repository start), never on a fork's pull request. Skipped only where GitHub
+        # passes no repository secrets: a fork's pull request (its head repository differs, or was deleted), a run in a
+        # fork itself, and Dependabot's own events (Dependabot secrets only). Everywhere else, a missing token is a
+        # mistake and fails.
         from_fork=false
         if [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]; then from_fork=true; fi
+        oidc_event=false
+        case "$EVENT" in push | pull_request | merge_group | workflow_dispatch | schedule) oidc_event=true ;; esac
         if [ -n "$TOKEN" ]; then
           echo "skipped=false" >> "$GITHUB_OUTPUT"
         elif [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] && [ "$IS_FORK" != true ] &&
-          [ "$from_fork" = false ] && [ "$EVENT" != pull_request_target ] && [ "$EVENT" != workflow_run ]; then
+          [ "$from_fork" = false ] && [ "$oidc_event" = true ]; then
           echo "skipped=false" >> "$GITHUB_OUTPUT"
           echo "oidc=true" >> "$GITHUB_OUTPUT"
         elif [ "$IS_FORK" = true ]; then
@@ -174,8 +177,8 @@ runs:
           echo "::notice title=VisualCI skipped::No VisualCI token: Dependabot's runs get only Dependabot secrets. Add VISUALCI_TOKEN to the repository's Dependabot secrets to review its pull requests too."
           echo "skipped=true" >> "$GITHUB_OUTPUT"
         else
-          if [ "$EVENT" = pull_request_target ] || [ "$EVENT" = workflow_run ]; then
-            echo "::error title=No VisualCI token::A $EVENT run needs a project token: pass it as the action's token input (the VISUALCI_TOKEN secret) or set VISUALCI_TOKEN in the job's env. If the secret is set, check its name and that this workflow can read it."
+          if [ "$oidc_event" = false ]; then
+            echo "::error title=No VisualCI token::A $EVENT run needs a project token (only push, pull_request, merge_group, workflow_dispatch and schedule runs sign in with id-token: write): pass it as the action's token input (the VISUALCI_TOKEN secret) or set VISUALCI_TOKEN in the job's env. If the secret is set, check its name and that this workflow can read it."
           else
             echo "::error title=No VisualCI token::Give the job \`permissions: id-token: write\` (with \`contents: read\`), which needs no secret, or pass a project token as the action's token input (the VISUALCI_TOKEN secret). https://visualci.com/docs/ci/github-actions/"
           fi

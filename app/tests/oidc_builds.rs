@@ -90,13 +90,14 @@ fn token(claims: &Value) -> String {
     signed_with(claims, app_key(), jsonwebtoken::Algorithm::RS256)
 }
 
-/// GitHub: the JWKS, and acme/site's pull request #7 from the repository itself (`head_repo` changes it), whose merge
-/// commit [`MERGE`] has [`HEAD`] as its second parent.
-fn github_with(head_repo: u64) -> HttpFake {
+/// GitHub: the JWKS, acme/site as installation 70 sees it (`repository`), and its pull request #7 from the repository
+/// itself (`head_repo` changes it), whose merge commit [`MERGE`] has [`HEAD`] as its second parent.
+fn github_seeing(repository: impl Into<laravel::http::client::FakeHandler>, head_repo: u64) -> HttpFake {
     check_and_comment(
         laravel::http::client::fake()
             .with(JWKS_URL, jwks())
             .with("api.github.com/app/installations/70/access_tokens", json!({ "token": "t" }))
+            .with("api.github.com/repositories/42", repository)
             .with(
                 "api.github.com/repositories/42/pulls/7",
                 json!({
@@ -111,6 +112,15 @@ fn github_with(head_repo: u64) -> HttpFake {
             ),
     )
     .prevent_stray_requests()
+}
+
+/// acme/site (42), owned by account 7, as GitHub answers for it.
+fn acme_site() -> Value {
+    json!({ "id": 42, "full_name": "acme/site", "owner": { "id": 7, "login": "acme" } })
+}
+
+fn github_with(head_repo: u64) -> HttpFake {
+    github_seeing(acme_site(), head_repo)
 }
 
 fn github() -> HttpFake {
@@ -347,6 +357,110 @@ async fn only_the_linked_repository_by_its_id_gets_a_build(app: Application) -> 
     Ok(())
 }
 
+/// VisualCI may not know the installation's account (no row, as a link made from the project's page leaves it), and a
+/// repository transferred to another owner keeps its id: GitHub is asked each time, and must agree.
+#[laravel::test(app = with_github)]
+async fn github_confirms_the_repository_s_owner_through_the_installation(app: Application) -> laravel::Result<()> {
+    project().await?;
+    db::query!("DELETE FROM github_installations WHERE installation_id = '70'").update().await?;
+    let seen = "oidc-github:70:/repositories/42";
+    {
+        let _github = github();
+        exchange(&app, &token(&push_claims()), push_build()).await.assert_ok();
+    }
+    // Transferred: GitHub names another owner than the token's
+    laravel::cache::forget(seen).await?;
+    {
+        let mut moved = acme_site();
+        moved["owner"]["id"] = json!(8);
+        let _github = github_seeing(moved, 42);
+        refused_with(&exchange(&app, &token(&push_claims()), push_build()).await, 403, "owner");
+    }
+    // The installation can't see the repository (removed from it, or another account's)
+    laravel::cache::forget(seen).await?;
+    {
+        let missing = laravel::http::client::response().status(404).json(json!({ "message": "Not Found" }));
+        let _github = github_seeing(missing, 42);
+        refused_with(&exchange(&app, &token(&push_claims()), push_build()).await, 403, "can't see acme/site");
+    }
+    Ok(())
+}
+
+#[laravel::test(app = with_github)]
+async fn runs_people_outside_the_repository_can_start_are_refused(app: Application) -> laravel::Result<()> {
+    project().await?;
+    let _github = github();
+    // A comment, an issue or a star starts a run on the default branch, with id-token: write, for anyone
+    for event in ["issue_comment", "issues", "discussion", "discussion_comment", "watch", "fork", "release"] {
+        let mut c = push_claims();
+        c["event_name"] = json!(event);
+        refused_with(&exchange(&app, &token(&c), push_build()).await, 403, "only push, pull_request");
+    }
+    Ok(())
+}
+
+#[laravel::test(app = with_github)]
+async fn manual_scheduled_and_merge_queue_runs_get_their_build(app: Application) -> laravel::Result<()> {
+    project().await?;
+    let _github = github();
+    // Each its own run: a run attempt makes at most two builds here
+    for (event, name, run) in [("workflow_dispatch", "dispatched", "100"), ("schedule", "nightly", "101")] {
+        let mut c = push_claims();
+        c["event_name"] = json!(event);
+        c["run_id"] = json!(run);
+        let mut body = push_build();
+        body["build"]["name"] = json!(name);
+        let answer = exchange(&app, &token(&c), body).await;
+        answer.assert_ok();
+        let made = build(answer.json()["id"].as_str().unwrap()).await?;
+        assert_eq!((made.branch.as_str(), made.commit_sha.as_str()), ("main", HEAD), "{event}");
+    }
+    // A merge queue's run: the queue's branch and the commit GitHub made for it
+    let queue = format!("gh-readonly-queue/main/pr-7-{}", "3".repeat(40));
+    let mut c = push_claims();
+    c["event_name"] = json!("merge_group");
+    c["run_id"] = json!("102");
+    c["ref"] = json!(format!("refs/heads/{queue}"));
+    let mut body = push_build();
+    body["build"]["branch"] = json!(queue);
+    body["build"]["name"] = json!("queued");
+    let answer = exchange(&app, &token(&c), body.clone()).await;
+    answer.assert_ok();
+    let made = build(answer.json()["id"].as_str().unwrap()).await?;
+    assert_eq!((made.branch.as_str(), made.pr_number), (queue.as_str(), None));
+    // Its build must be the queue branch's, and only a merge_group run's may be
+    let mut on_main = push_build();
+    on_main["build"]["name"] = json!("queued-main");
+    refused_with(&exchange(&app, &token(&c), on_main).await, 403, "branch");
+    let mut main_run = c.clone();
+    main_run["ref"] = json!("refs/heads/main");
+    refused_with(&exchange(&app, &token(&main_run), push_build()).await, 403, "merge queue's branch");
+    let mut pushed = c;
+    pushed["event_name"] = json!("push");
+    body["build"]["name"] = json!("pushed");
+    refused_with(&exchange(&app, &token(&pushed), body).await, 403, "can't be for the merge queue's branch");
+    Ok(())
+}
+
+/// The body is checked before the token is counted or GitHub asked anything.
+#[laravel::test(app = with_few_exchanges)]
+async fn a_bad_body_is_refused_before_the_token_counts(app: Application) -> laravel::Result<()> {
+    project().await?;
+    let nothing = laravel::http::client::fake().prevent_stray_requests();
+    for _ in 0..4 {
+        let mut body = push_build();
+        body["build"]["name"] = json!("x".repeat(101));
+        refused_with(&exchange(&app, &token(&push_claims()), body).await, 400, "name must be 1 to 100 characters");
+        let mut body = push_build();
+        body["build"]["environment"] = json!("Not An Environment");
+        refused_with(&exchange(&app, &token(&push_claims()), body).await, 400, "environment must be");
+    }
+    drop(nothing);
+    let _github = github();
+    exchange(&app, &token(&push_claims()), push_build()).await.assert_ok();
+    Ok(())
+}
+
 #[laravel::test(app = with_github)]
 async fn runs_a_fork_can_start_are_refused(app: Application) -> laravel::Result<()> {
     project().await?;
@@ -371,7 +485,7 @@ async fn runs_a_fork_can_start_are_refused(app: Application) -> laravel::Result<
     // A fork's pull request (a private repository may give its runs ID tokens). Last: GitHub's answer about the pull
     // request is remembered for 30 seconds
     drop(github_answers);
-    laravel::cache::forget("oidc-github:/repositories/42/pulls/7").await?;
+    laravel::cache::forget("oidc-github:70:/repositories/42/pulls/7").await?;
     let _github = github_with(777);
     refused_with(&exchange(&app, &token(&pr_claims()), pr_build()).await, 403, "comes from a fork");
     Ok(())

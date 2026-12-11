@@ -85,6 +85,39 @@ pub fn complete_history(
     }
 }
 
+/// How long a history fetch may take before the build goes on without it.
+pub const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Run `git` with `args` for [`complete_history`]: never asking for a password (`GIT_TERMINAL_PROMPT=0`, no stdin),
+/// and stopped after `timeout`. Whether it finished and succeeded.
+pub fn run_bounded(args: &[&str], timeout: std::time::Duration) -> bool {
+    let child = std::process::Command::new("git")
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else { return false };
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            _ => {
+                eprintln!(
+                    "visualci: warning: git {} took over {}s, so it was stopped",
+                    args.join(" "),
+                    timeout.as_secs()
+                );
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
 /// The newest 400 commits of a commit's history with their parents (`git rev-list --parents`): enough for the nearest
 /// 100 on most histories.
 fn history(commit: &str, git: &impl Fn(&[&str]) -> Option<String>) -> Option<String> {
@@ -164,6 +197,19 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// A fetch that hangs (here, git waiting on an alias that sleeps) is stopped at its timeout; one that finishes
+    /// says whether it succeeded. Git runs with GIT_TERMINAL_PROMPT=0, so it never waits for a password.
+    #[test]
+    fn a_history_fetch_never_waits_past_its_timeout() {
+        let started = std::time::Instant::now();
+        let hung = super::run_bounded(&["-c", "alias.hang=!sleep 30", "hang"], std::time::Duration::from_millis(300));
+        assert!(!hung);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+        let prompt = "alias.prompt=!test \"$GIT_TERMINAL_PROMPT\" = 0";
+        assert!(super::run_bounded(&["-c", prompt, "prompt"], std::time::Duration::from_secs(30)));
+        assert!(!super::run_bounded(&["no-such-command"], std::time::Duration::from_secs(30)));
     }
 
     /// A clone with `--depth 1` says it's shallow; the repository it was cloned from doesn't.

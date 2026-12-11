@@ -17,20 +17,25 @@
 //! - `exp`, `nbf` and `iat`, with a minute's leeway, and the token is at most [`MAX_AGE_SECONDS`] old whatever its
 //!   `exp`: the CLI exchanges it the moment it gets it, so a token copied from a log is soon useless.
 //! - `repository_id` (GitHub's numeric id, which renames and transfers keep) matches a live project's linked
-//!   repository id. Never the name: a repository deleted and made again under the same name has another id. When the
-//!   project's App installation is one VisualCI knows the account of, `repository_owner_id` must be that account.
-//! - `event_name`: `pull_request_target` and `workflow_run` are refused. They run in the base repository with its
-//!   secrets for events a fork can cause, and are usually written to handle a fork's code or artifacts; a project
-//!   token there is a choice the workflow's author makes with `secrets.VISUALCI_TOKEN`, never something
-//!   `id-token: write` gives by itself. Their claims (the base branch's ref and commit) also don't describe the pull
-//!   request the build would be for.
+//!   repository id. Never the name: a repository deleted and made again under the same name has another id. Then, on
+//!   every event, GitHub is asked through the project's App installation for that repository by its id: the
+//!   installation must see it and its owner must be `repository_owner_id`, or the token is refused. A repository
+//!   transferred to another owner keeps its id, and a link made by name can outlive the owner's login.
+//! - `event_name` is one of [`EVENTS`]: push, pull_request, merge_group, workflow_dispatch and schedule, which only
+//!   people who can write to the repository (or GitHub itself) start. Every other event is refused: issue_comment,
+//!   issues, discussion, watch and the rest run on the default branch for anyone who can comment or star, and a fresh
+//!   suite's first build there would become its baseline. `pull_request_target` and `workflow_run` run in the base
+//!   repository with its secrets for events a fork can cause; a project token there is a choice the workflow's author
+//!   makes with `secrets.VISUALCI_TOKEN`, never something `id-token: write` gives by itself.
 //! - The build describes the run the token is for: on `pull_request`, the pull request number in `ref`
 //!   (`refs/pull/<n>/merge`), `head_ref` as the branch and `base_ref` as the base branch, and the commit is the pull
 //!   request's head as of the run: the second parent of the merge commit the run was made for (`sha`), which GitHub is
 //!   asked about through the App. GitHub is also asked whether the pull request comes from the repository itself: a
 //!   fork's pull request never gets a build this way (a private repository can give a fork's runs ID tokens, and its
 //!   branch names aren't the repository's). On every other event, `ref` is a branch (`refs/heads/<branch>`) that is the
-//!   build's branch, `sha` is the build's commit, and the build has no pull request.
+//!   build's branch, `sha` is the build's commit, and the build has no pull request. A merge_group run's branch must
+//!   be the merge queue's (`gh-readonly-queue/<base>/pr-<n>-<sha>`, which only GitHub writes), and no other event's
+//!   may be.
 //!
 //! The build is the project's own CI build, billed to its organization as a token's would be. A run's jobs that use
 //! the same suite name join one build (the nonce is `<run_id>-<run_attempt>-<name>`, the action's own), and a run
@@ -51,6 +56,9 @@ pub const ISSUER: &str = "https://token.actions.githubusercontent.com";
 pub const DEFAULT_AUDIENCE: &str = "https://api.visualci.com";
 
 /// How far a token's times may be off: GitHub's clocks and ours.
+/// The events whose runs get a build for their ID token: those only writers (or GitHub) start (see the module docs).
+pub const EVENTS: [&str; 5] = ["push", "pull_request", "merge_group", "workflow_dispatch", "schedule"];
+
 pub const LEEWAY_SECONDS: i64 = 60;
 
 /// The oldest ID token taken, by its `iat`, whatever its `exp` says.
@@ -310,12 +318,16 @@ fn check_claims(settings: &Settings, claims: &Value, now: i64) -> Result<Claims,
 }
 
 /// The live GitHub project linked to the token's repository, by its id: the only one, or the one `named`
-/// (`org/project`) among several. Checks the App is installed for it, and the repository's owner where VisualCI knows
-/// the installation's account.
+/// (`org/project`) among several. Checks the project's App installation sees the repository by its id, and that its
+/// owner is the token's `repository_owner_id`.
 ///
 /// # Errors
-/// On a database error.
-pub async fn project_for(claims: &Claims, named: Option<&str>) -> laravel::Result<Result<Project, Refused>> {
+/// On a database error, or when GitHub can't be reached.
+pub async fn project_for(
+    app: &GithubApp,
+    claims: &Claims,
+    named: Option<&str>,
+) -> laravel::Result<Result<Project, Refused>> {
     let id = claims.repository_id.clone();
     let rows = db::query!(
         "SELECT id FROM projects WHERE forge = 'github' AND deleted_at IS NULL AND repository_id = {id} \
@@ -341,7 +353,17 @@ pub async fn project_for(claims: &Claims, named: Option<&str>) -> laravel::Resul
         db::query!("SELECT account_id FROM github_installations WHERE installation_id = {installation}")
             .scalar()
             .await?;
-    if account.is_some_and(|a| a != claims.repository_owner_id) {
+    // Asked of GitHub every time: the installation's row may be missing, and a transferred repository keeps its id
+    let seen = remembered(app, &installation, &format!("/repositories/{id}"), 300).await?.unwrap_or(Value::Null);
+    let id_of = |v: &Value| v.as_u64().map(|n| n.to_string());
+    if id_of(&seen["id"]).as_deref() != Some(id.as_str()) {
+        return Ok(refused(format!(
+            "VisualCI's GitHub App can't see {repository} (GitHub repository id {id}) for this project: install it on \
+             the repository again"
+        )));
+    }
+    let owner = &claims.repository_owner_id;
+    if account.is_some_and(|a| a != *owner) || id_of(&seen["owner"]["id"]).as_ref() != Some(owner) {
         return Ok(refused(format!(
             "{repository}'s owner isn't the account VisualCI's GitHub App is installed on for this project"
         )));
@@ -362,7 +384,7 @@ pub struct Bound {
 /// A GitHub answer through the project's installation, remembered for `seconds`: a run's jobs ask the same questions.
 async fn remembered(app: &GithubApp, installation: &str, path: &str, seconds: i64) -> laravel::Result<Option<Value>> {
     use laravel::time::ToSpan;
-    let key = format!("oidc-github:{path}");
+    let key = format!("oidc-github:{installation}:{path}");
     if let Some(text) = laravel::cache::get::<String>(&key).await? {
         return Ok(serde_json::from_str(&text).unwrap_or(None));
     }
@@ -390,11 +412,27 @@ pub async fn bind(
              fork can cause. Pass a project token (secrets.VISUALCI_TOKEN) there"
         )));
     }
+    if !EVENTS.contains(&event) {
+        return Ok(refused(format!(
+            "a {event} run doesn't get a build for its ID token: only {} runs do, since people outside the \
+             repository can start others. Pass a project token (secrets.VISUALCI_TOKEN) there",
+            EVENTS.join(", ")
+        )));
+    }
     let commit = sent.commit.to_ascii_lowercase();
     if event != "pull_request" {
         let Some(branch) = claims.git_ref.strip_prefix("refs/heads/") else {
             return Ok(refused(format!("the run is for {}, not a branch", claims.git_ref)));
         };
+        // A merge queue's run is for the queue's own branch, which only GitHub writes to; and only its runs are
+        let queue = crate::domain::merge_queue::queued_pr(branch).is_some();
+        if queue != (event == "merge_group") {
+            return Ok(refused(if queue {
+                format!("a {event} run can't be for the merge queue's branch {branch}")
+            } else {
+                format!("a merge_group run is for a merge queue's branch, not {branch}")
+            }));
+        }
         if !commit.eq_ignore_ascii_case(&claims.sha) || sent.branch != branch || sent.pr_number.is_some() {
             return Ok(refused(format!(
                 "the build must be the run's own: commit {} on branch {branch} with no pull request (it sent {} on \

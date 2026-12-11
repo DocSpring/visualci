@@ -138,7 +138,15 @@ def token_step_env(tmp, **overrides):
 class OidcSignIn(unittest.TestCase):
     def test_a_job_with_id_token_write_signs_in_with_it(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(run_step(steps()["token"], token_step_env(tmp)), {"skipped": "false", "oidc": "true"})
+            for event in ["push", "pull_request", "merge_group", "workflow_dispatch", "schedule"]:
+                answer = run_step(steps()["token"], token_step_env(tmp, EVENT=event, HEAD_REPO="acme/site"))
+                self.assertEqual(answer, {"skipped": "false", "oidc": "true"}, event)
+
+    def test_events_outsiders_can_start_never_use_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for event in ["issue_comment", "issues", "discussion", "watch", "fork", "release"]:
+                with self.assertRaises(subprocess.CalledProcessError, msg=event):
+                    run_step(steps()["token"], token_step_env(tmp, EVENT=event))
 
     def test_a_token_wins_and_forks_and_runs_with_secrets_never_use_it(self):
         s = steps()

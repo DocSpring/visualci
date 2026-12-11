@@ -13,7 +13,8 @@ use crate::builds::fork_pr::ForkArgs;
 use crate::cli::{BuildOptions, Connection};
 use crate::client::{self, Client};
 
-/// How `build create` signs in: a token always wins, then GitHub's ID token, then a fork pull request's proof.
+/// How `build create` signs in: a token always wins, then a fork pull request's proof asked for by name, then GitHub's
+/// ID token.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SignIn {
     Token,
@@ -21,13 +22,14 @@ pub(crate) enum SignIn {
     ForkPr,
 }
 
-/// Which way `build create` signs in. Without a token, an ID token when the job may ask for one; else the fork
-/// pull request's proof when asked for (`--fork-pr`); else the token path, which says what's missing.
+/// Which way `build create` signs in. Without a token, the fork pull request's proof when asked for by name
+/// (`--fork-pr`, which the action passes only on a fork's pull request); else an ID token when the job may ask for
+/// one; else the token path, which says what's missing.
 pub(crate) fn sign_in(has_token: bool, oidc: bool, fork_pr: bool) -> SignIn {
-    match (has_token, oidc, fork_pr) {
+    match (has_token, fork_pr, oidc) {
         (true, _, _) => SignIn::Token,
-        (false, true, _) => SignIn::Oidc,
-        (false, false, true) => SignIn::ForkPr,
+        (false, true, _) => SignIn::ForkPr,
+        (false, false, true) => SignIn::Oidc,
         (false, false, false) => SignIn::Token,
     }
 }
@@ -102,10 +104,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_token_wins_then_the_id_token_then_the_fork_proof() {
+    fn a_token_wins_then_an_explicit_fork_proof_then_the_id_token() {
         assert_eq!(sign_in(true, true, true), SignIn::Token);
         assert_eq!(sign_in(false, true, false), SignIn::Oidc);
-        assert_eq!(sign_in(false, true, true), SignIn::Oidc);
+        assert_eq!(sign_in(false, true, true), SignIn::ForkPr, "--fork-pr is asked for by name");
         assert_eq!(sign_in(false, false, true), SignIn::ForkPr);
         assert_eq!(sign_in(false, false, false), SignIn::Token, "which says what's missing");
     }
