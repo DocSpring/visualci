@@ -108,7 +108,10 @@ pub async fn me(
         "SELECT staff, heard_about_pending, email_low_credits, email_receipts, \
            COALESCE((SELECT json_agg(json_build_object('forge', forge, 'login', login) ORDER BY id) \
              FROM identities WHERE user_id = {user_id}), '[]'::json)::text AS identities, \
-           COALESCE((SELECT json_agg(json_build_object('slug', o.slug, 'name', o.name, 'role', m.role, 'plan', o.plan) \
+           COALESCE((SELECT json_agg(json_build_object('slug', o.slug, 'name', o.name, 'role', m.role, 'plan', o.plan, \
+               'open_source_only', EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = o.id \
+                 AND p.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = o.id \
+                 AND p.deleted_at IS NULL AND NOT (p.open_source AND p.public AND NOT p.open_source_withdrawn))) \
              ORDER BY o.name) FROM memberships m JOIN organizations o ON o.id = m.organization_id \
              WHERE m.user_id = {user_id}), '[]'::json)::text AS organizations \
          FROM users WHERE id = {user_id}"
@@ -118,7 +121,8 @@ pub async fn me(
     .ok_or_else(|| laravel::abort(401))?;
     let identities: Value = serde_json::from_str(&row.try_get::<String>("identities")?).unwrap_or_default();
     let mut organizations: Value = serde_json::from_str(&row.try_get::<String>("organizations")?).unwrap_or_default();
-    // Each organization's plan, by name (OrgsPage's list). Its credits are the organization's own read
+    // Each organization's plan, by name (OrgsPage's list), and whether all its projects are open source: the list then
+    // names the open source pool, as the organization's page does (domain::quotas). Its credits are the organization's own read
     // (`/api/ui/orgs/{org}`): reading them here took several queries per organization on every page load (sc-11292).
     if let Some(list) = organizations.as_array_mut() {
         for org in list.iter_mut().filter_map(Value::as_object_mut) {

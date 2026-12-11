@@ -36,10 +36,6 @@
     gap: var(--space-10);
   }
 
-  .billing-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .plan {
     grid-template-columns: minmax(0, 1fr) auto;
   }

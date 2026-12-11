@@ -192,7 +192,8 @@ pub struct About<'a> {
     pub app_url: &'a str,
 }
 
-fn n(v: i64) -> String {
+/// A count with thousands separators (`1,000,000`), as emails and the credits summary write it.
+pub fn n(v: i64) -> String {
     let s = v.abs().to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {

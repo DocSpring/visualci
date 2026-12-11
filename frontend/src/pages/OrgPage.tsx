@@ -10,10 +10,10 @@ import { isSetUp, markSetUp, offersLinkHint } from '../lib/newcomer'
 import { QueryState } from '../components/QueryState'
 import { OrgSkeleton } from '../components/PageSkeletons'
 import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
-import { n } from '../lib/format'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { BranchName } from '../components/BranchName'
 import { forgeLabel } from '../lib/forges'
+import { QuotaChip } from '../components/Quotas'
 import '../components/build-rows.css'
 
 // The setup checklist (with the CI docs it quotes) shows only until an organization is set up: out of every page's
@@ -57,15 +57,7 @@ export function OrgPage() {
             <span className="mono">{o.slug}</span> · your role: {roleLabel(o.role)}
           </p>
         </div>
-        <Tooltip content="Your plan, usage and billing." side="bottom">
-        <Link to="/$org/billing" params={{ org }} className="balance-chip">
-          <span className="muted">{o.usage.plan.name}</span>
-          <span className="mono balance-chip-num">
-            {n(o.usage.credits_this_month)} / {n(o.usage.included_credits)}
-          </span>
-          <span className="muted">credits this month</span>
-        </Link>
-        </Tooltip>
+        <QuotaChip org={org} u={o.usage} />
       </div>
 
       {showSetup && (
