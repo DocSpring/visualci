@@ -336,20 +336,8 @@ async fn close_deleted_branches(
     visible: &HashMap<i64, &Linked>,
     until: Instant,
 ) -> laravel::Result<usize> {
-    let rows = db::query!(
-        "SELECT b.project_id, b.branch FROM builds b JOIN projects p ON p.id = b.project_id \
-         LEFT JOIN branch_checks c ON c.project_id = b.project_id AND c.branch = b.branch \
-         WHERE b.review_state = 'pending' AND b.mode = 'ci' AND b.branch <> '' AND position(':' in b.branch) = 0 \
-           AND p.forge = 'gitlab' AND p.forge_installation = {installation} AND p.deleted_at IS NULL \
-           AND (c.checked_at IS NULL OR c.checked_at < now() - interval '1 day') \
-         GROUP BY b.project_id, b.branch, c.checked_at \
-         ORDER BY c.checked_at NULLS FIRST, b.project_id, b.branch LIMIT 500"
-    )
-    .select()
-    .await?;
     let mut closed = 0;
-    for r in rows {
-        let (project_id, branch): (i64, String) = (r.try_get("project_id")?, r.try_get("branch")?);
+    for (project_id, branch) in branches_to_check("gitlab", Some(installation)).await? {
         let Some(p) = visible.get(&project_id) else { continue };
         if Instant::now() >= until {
             tracing::info!("gitlab sync: out of time for the deleted-branch check; the next run carries on");
@@ -360,14 +348,44 @@ async fn close_deleted_branches(
             BranchClosed { project_id, branch: branch.clone(), why: "branch_deleted".into() }.dispatch().await?;
             closed += 1;
         }
-        db::query!(
-            "INSERT INTO branch_checks (project_id, branch, checked_at) VALUES ({project_id}, {branch}, now()) \
-             ON CONFLICT (project_id, branch) DO UPDATE SET checked_at = now()"
-        )
-        .statement()
-        .await?;
+        branch_checked(project_id, &branch).await?;
     }
     Ok(closed)
+}
+
+/// The branches of `forge`'s projects (those linked through `installation`, when given) with CI builds waiting for
+/// review, not asked about in the last day, longest unasked first: at most 500. A fork's branch (`owner:branch`) isn't
+/// the repository's, so it's never asked about.
+///
+/// # Errors
+/// On a database error.
+pub(crate) async fn branches_to_check(forge: &str, installation: Option<&str>) -> laravel::Result<Vec<(i64, String)>> {
+    let rows = db::query!(
+        "SELECT b.project_id, b.branch FROM builds b JOIN projects p ON p.id = b.project_id \
+         LEFT JOIN branch_checks c ON c.project_id = b.project_id AND c.branch = b.branch \
+         WHERE b.review_state = 'pending' AND b.mode = 'ci' AND b.branch <> '' AND position(':' in b.branch) = 0 \
+           AND p.forge = {forge} AND coalesce(p.forge_installation = {installation}, true) AND p.deleted_at IS NULL \
+           AND (c.checked_at IS NULL OR c.checked_at < now() - interval '1 day') \
+         GROUP BY b.project_id, b.branch, c.checked_at \
+         ORDER BY c.checked_at NULLS FIRST, b.project_id, b.branch LIMIT 500"
+    )
+    .select()
+    .await?;
+    rows.iter().map(|r| Ok((r.try_get("project_id")?, r.try_get("branch")?))).collect()
+}
+
+/// Records that `branch` was asked about now, so it waits a day before the next ask.
+///
+/// # Errors
+/// On a database error.
+pub(crate) async fn branch_checked(project_id: i64, branch: &str) -> laravel::Result<()> {
+    db::query!(
+        "INSERT INTO branch_checks (project_id, branch, checked_at) VALUES ({project_id}, {branch}, now()) \
+         ON CONFLICT (project_id, branch) DO UPDATE SET checked_at = now()"
+    )
+    .statement()
+    .await
+    .map(|_| ())
 }
 
 /// What's wrong with the bot's token, for the heartbeat: it expires within [`BOT_TOKEN_WARN_DAYS`], or GitLab says

@@ -58,8 +58,6 @@ mod forge_events;
 mod forge_reports;
 mod forge_sync;
 mod forgejo;
-mod forgejo_sign_in;
-mod forgejo_webhook;
 mod fork_builds;
 mod gallery;
 mod gallery_documents;

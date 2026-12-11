@@ -3,41 +3,19 @@
 //! click: with VisualCI's own access when it's an admin, else with the admin's one-time authorization.
 
 use app::forge::forgejo_webhook::{ForgejoEvent, read_event, signed};
-use app::models::{Project, User};
-use app::testing::fixtures;
 use hmac::{Hmac, Mac};
-use laravel::db;
-use laravel::http::client;
-use laravel::model::create;
 use laravel::testing::TestResponse;
-use laravel::testing::prelude::*;
 
-fn forgejo() -> Application {
-    app::testing::configure()
-        .with_env("VISUALCI_FORGEJO_BOT_TOKEN", "bot-token")
-        .with_env("FORGEJO_CLIENT_ID", "sign-in-id")
-        .with_env("FORGEJO_CLIENT_SECRET", "sign-in-secret")
-        .with_env("FORGEJO_HOOKS_CLIENT_ID", "hooks-id")
-        .with_env("FORGEJO_HOOKS_CLIENT_SECRET", "hooks-secret")
-        .create()
-}
+use super::*;
 
 /// Ada, admin of `acme`, and Bob, a member; `web` linked to codeberg.org/acme/web (repository 9) through the bot.
 async fn linked() -> laravel::Result<(User, User, Project)> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
-    let bob = create!(User { pid: laravel::str::uuid7(), name: "Bob", email: "bob@example.com", staff: false }).await?;
-    let org = fixtures::organization("acme").await?;
-    fixtures::member(&org, &ada, "admin").await?;
+    let ada = person("Ada", "ada@example.com").await?;
+    let bob = person("Bob", "bob@example.com").await?;
+    let web = acme_web(&ada).await?;
+    let org = app::models::Organization::find_or_fail(web.organization_id).await?;
     fixtures::member(&org, &bob, "member").await?;
-    let web = fixtures::project(&org, "web").await?;
-    let id = web.id;
-    db::query!(
-        "UPDATE projects SET forge = 'forgejo', forge_installation = 'bot', repository_id = '9', \
-           repository_url = 'https://codeberg.org/acme/web' WHERE id = {id}"
-    )
-    .update()
-    .await?;
-    Ok((ada, bob, Project::find_or_fail(id).await?))
+    Ok((ada, bob, link_to_codeberg(web.id).await?))
 }
 
 /// A pull request delivery for repository 9, its head on `head_repo` (9 unless it's a fork's).

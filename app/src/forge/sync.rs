@@ -389,12 +389,7 @@ pub async fn close_deleted_branches(app: &GithubApp, limit: i64, until: Instant)
             Err(e) if github_app::rate_limited(&e) => return Err(e),
             Err(e) => tracing::warn!(error = %e, repo = path, branch, "asking whether a branch exists"),
         }
-        db::query!(
-            "INSERT INTO branch_checks (project_id, branch, checked_at) VALUES ({project_id}, {branch}, now()) \
-             ON CONFLICT (project_id, branch) DO UPDATE SET checked_at = now()"
-        )
-        .statement()
-        .await?;
+        super::gitlab_sync::branch_checked(project_id, &branch).await?;
     }
     Ok(closed)
 }

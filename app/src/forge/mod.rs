@@ -207,6 +207,24 @@ fn valid_part(p: &str) -> bool {
     !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
 }
 
+/// A GitLab project's path: in a group and up to 20 levels of subgroups. `-` starts GitLab's own pages
+/// (`…/-/merge_requests/1`), never a group or project.
+fn gitlab_path(path: &str) -> Option<String> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let shape = (2..=21).contains(&parts.len()) && !parts.contains(&"-");
+    (shape && parts.iter().all(|p| valid_part(p))).then(|| parts.join("/"))
+}
+
+/// An http(s) web URL's scheme, lowercased host (with no user info) and path, a trailing `/` and `.git` dropped.
+fn web_url(input: &str) -> Option<(&str, String, &str)> {
+    let s = input.trim().trim_end_matches('/');
+    let s = s.strip_suffix(".git").unwrap_or(s);
+    let (scheme, rest) = s.split_once("://").filter(|(scheme, _)| matches!(*scheme, "https" | "http"))?;
+    let (host, path) = rest.split_once('/')?;
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h).to_ascii_lowercase();
+    (!host.is_empty() && !host.contains(['/', ' '])).then_some((scheme, host, path))
+}
+
 /// A Forgejo repository at `base`, from the rest of its URL: `owner/name` exactly.
 fn forgejo_at(base: &str, path: &str) -> Option<Repository> {
     let parts: Vec<&str> = path.split('/').collect();
@@ -243,17 +261,7 @@ impl Repository {
         let s = input.trim().trim_end_matches('/');
         let s = s.strip_suffix(".git").unwrap_or(s);
         if let Some((base, path)) = on_gitlab_instance(s) {
-            let parts: Vec<&str> = path.split('/').collect();
-            let valid = |p: &str| {
-                !p.is_empty()
-                    && p != "."
-                    && p != ".."
-                    && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-            };
-            if !(2..=21).contains(&parts.len()) || parts.contains(&"-") || !parts.iter().all(|p| valid(p)) {
-                return None;
-            }
-            let path = parts.join("/");
+            let path = gitlab_path(&path)?;
             return Some(Self { forge: ForgeKind::Gitlab, url: format!("{base}/{path}"), path, id: None });
         }
         let (host, path) = if let Some(rest) = s.strip_prefix("git@") {
@@ -271,20 +279,14 @@ impl Repository {
             "codeberg.org" | "www.codeberg.org" => return forgejo_at(CODEBERG, path),
             _ => return None,
         };
-        let parts: Vec<&str> = path.split('/').collect();
-        let valid = |p: &str| {
-            !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        // GitHub: owner/name. GitLab: a project in a group and up to 20 levels of subgroups
+        let path = match forge {
+            ForgeKind::Gitlab => gitlab_path(path)?,
+            ForgeKind::Github | ForgeKind::Forgejo => {
+                let parts: Vec<&str> = path.split('/').collect();
+                (parts.len() == 2 && parts.iter().all(|p| valid_part(p))).then(|| parts.join("/"))?
+            }
         };
-        // GitHub: owner/name. GitLab: a project in a group and up to 20 levels of subgroups; `-` starts GitLab's own
-        // pages (`…/-/merge_requests/1`), never a group or project.
-        let shape = match forge {
-            ForgeKind::Github | ForgeKind::Forgejo => parts.len() == 2,
-            ForgeKind::Gitlab => (2..=21).contains(&parts.len()) && !parts.contains(&"-"),
-        };
-        if !shape || !parts.iter().all(|p| valid(p)) {
-            return None;
-        }
-        let path = parts.join("/");
         Some(Self { forge, url: format!("https://{host}/{path}"), path, id: None })
     }
 
@@ -293,22 +295,8 @@ impl Repository {
     /// GitLab, a GitLab webhook's payload, a host an organization registered).
     #[must_use]
     pub fn parse_gitlab(input: &str) -> Option<Self> {
-        let s = input.trim().trim_end_matches('/');
-        let s = s.strip_suffix(".git").unwrap_or(s);
-        let (scheme, rest) = s.split_once("://").filter(|(scheme, _)| matches!(*scheme, "https" | "http"))?;
-        let (host, path) = rest.split_once('/')?;
-        let host = host.rsplit_once('@').map_or(host, |(_, h)| h).to_ascii_lowercase();
-        if host.is_empty() || host.contains(['/', ' ']) {
-            return None;
-        }
-        let parts: Vec<&str> = path.split('/').collect();
-        let valid = |p: &str| {
-            !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-        };
-        if !(2..=21).contains(&parts.len()) || parts.contains(&"-") || !parts.iter().all(|p| valid(p)) {
-            return None;
-        }
-        let path = parts.join("/");
+        let (scheme, host, path) = web_url(input)?;
+        let path = gitlab_path(path)?;
         let scheme = if host == "gitlab.com" || host == "www.gitlab.com" { "https" } else { scheme };
         let host = host.strip_prefix("www.").filter(|h| *h == "gitlab.com").unwrap_or(&host);
         Some(Self { forge: ForgeKind::Gitlab, url: format!("{scheme}://{host}/{path}"), path, id: None })
@@ -318,14 +306,7 @@ impl Repository {
     /// already known to be Forgejo's (a project linked to Forgejo, a webhook's payload, a server an organization added).
     #[must_use]
     pub fn parse_forgejo(input: &str) -> Option<Self> {
-        let s = input.trim().trim_end_matches('/');
-        let s = s.strip_suffix(".git").unwrap_or(s);
-        let (scheme, rest) = s.split_once("://").filter(|(scheme, _)| matches!(*scheme, "https" | "http"))?;
-        let (host, path) = rest.split_once('/')?;
-        let host = host.rsplit_once('@').map_or(host, |(_, h)| h).to_ascii_lowercase();
-        if host.is_empty() || host.contains(['/', ' ']) {
-            return None;
-        }
+        let (scheme, host, path) = web_url(input)?;
         let host = host.strip_prefix("www.").filter(|h| *h == "codeberg.org").unwrap_or(&host);
         let scheme = if host == "codeberg.org" { "https" } else { scheme };
         forgejo_at(&format!("{scheme}://{host}"), path)

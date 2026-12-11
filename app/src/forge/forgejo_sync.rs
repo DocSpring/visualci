@@ -207,20 +207,8 @@ pub fn merged_event(project_id: i64, pr: &Value) -> Option<PullRequestMerged> {
 /// Ask about the branches with CI builds waiting for review in `visible` repositories (not asked in the last day),
 /// longest unasked first, starting none after `until`, and close the deleted ones' builds. Returns how many.
 async fn close_deleted_branches(visible: &[Linked], until: Instant) -> laravel::Result<usize> {
-    let rows = db::query!(
-        "SELECT b.project_id, b.branch FROM builds b JOIN projects p ON p.id = b.project_id \
-         LEFT JOIN branch_checks c ON c.project_id = b.project_id AND c.branch = b.branch \
-         WHERE b.review_state = 'pending' AND b.mode = 'ci' AND b.branch <> '' AND position(':' in b.branch) = 0 \
-           AND p.forge = 'forgejo' AND p.deleted_at IS NULL \
-           AND (c.checked_at IS NULL OR c.checked_at < now() - interval '1 day') \
-         GROUP BY b.project_id, b.branch, c.checked_at \
-         ORDER BY c.checked_at NULLS FIRST, b.project_id, b.branch LIMIT 500"
-    )
-    .select()
-    .await?;
     let mut closed = 0;
-    for r in rows {
-        let (project_id, branch): (i64, String) = (r.try_get("project_id")?, r.try_get("branch")?);
+    for (project_id, branch) in super::gitlab_sync::branches_to_check("forgejo", None).await? {
         let Some(p) = visible.iter().find(|p| p.id == project_id) else { continue };
         if Instant::now() >= until {
             tracing::info!("forgejo sync: out of time for the deleted-branch check; the next run carries on");
@@ -238,12 +226,7 @@ async fn close_deleted_branches(visible: &[Linked], until: Instant) -> laravel::
                 continue;
             }
         }
-        db::query!(
-            "INSERT INTO branch_checks (project_id, branch, checked_at) VALUES ({project_id}, {branch}, now()) \
-             ON CONFLICT (project_id, branch) DO UPDATE SET checked_at = now()"
-        )
-        .statement()
-        .await?;
+        super::gitlab_sync::branch_checked(project_id, &branch).await?;
     }
     Ok(closed)
 }

@@ -2,37 +2,14 @@
 //! the person can reach, only their verified addresses count, and their refresh token is stored sealed for the hourly
 //! recheck, with the OAuth application it came from.
 
-use app::models::User;
 use laravel::auth::social::{self, Provider};
-use laravel::db;
-use laravel::http::client;
-use laravel::model::create;
-use laravel::testing::prelude::*;
 
-fn codeberg() -> Application {
-    app::testing::configure()
-        .with_env("FORGEJO_CLIENT_ID", "sign-in-id")
-        .with_env("FORGEJO_CLIENT_SECRET", "sign-in-secret")
-        .create()
-}
+use super::*;
 
 async fn acme_with_web() -> laravel::Result<i64> {
-    let org: i64 = db::query!(
-        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
-         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
-    )
-    .scalar()
-    .await?
-    .unwrap();
-    db::query!(
-        "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, repository_id, \
-           forge_installation, created_at, updated_at) \
-         VALUES (gen_random_uuid(), {org}, 'web', 'Web', 'forgejo', 'https://codeberg.org/acme/web', '9', 'bot', \
-           now(), now())"
-    )
-    .insert()
-    .await?;
-    Ok(org)
+    let org = fixtures::organization("acme").await?;
+    link_to_codeberg(fixtures::project(&org, "web").await?.id).await?;
+    Ok(org.id)
 }
 
 /// Ada on Codeberg, as social login hands her over: with a refresh token, as Codeberg issues one.
@@ -54,7 +31,7 @@ fn ada() -> social::User {
     }
 }
 
-#[laravel::test(app = codeberg)]
+#[laravel::test(app = forgejo)]
 async fn a_codeberg_sign_in_follows_its_repositories_and_stores_the_refresh_token(
     app: Application,
 ) -> laravel::Result<()> {
@@ -93,7 +70,7 @@ async fn a_codeberg_sign_in_follows_its_repositories_and_stores_the_refresh_toke
     Ok(())
 }
 
-#[laravel::test(app = codeberg)]
+#[laravel::test(app = forgejo)]
 async fn the_sign_in_page_offers_codeberg(app: Application) -> laravel::Result<()> {
     let page = app.get("/login").await;
     page.assert_ok();
@@ -103,23 +80,9 @@ async fn the_sign_in_page_offers_codeberg(app: Application) -> laravel::Result<(
 }
 
 async fn grace_admin() -> laravel::Result<User> {
-    let grace =
-        create!(User { pid: laravel::str::uuid7(), name: "Grace", email: "grace@example.com", staff: false }).await?;
-    let org: i64 = db::query!(
-        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
-         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
-    )
-    .scalar()
-    .await?
-    .unwrap();
-    let id = grace.id;
-    db::query!(
-        "INSERT INTO memberships (organization_id, user_id, role, source, created_at, updated_at) \
-         VALUES ({org}, {id}, 'admin', 'created', now(), now())"
-    )
-    .insert()
-    .await?;
-    User::find_or_fail(id).await
+    let grace = person("Grace", "grace@example.com").await?;
+    fixtures::member(&fixtures::organization("acme").await?, &grace, "admin").await?;
+    Ok(grace)
 }
 
 /// An organization adds its own Forgejo; people sign in there with the OAuth code flow and PKCE, asking only to read;

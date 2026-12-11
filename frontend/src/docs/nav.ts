@@ -12,6 +12,7 @@ export const docsSections: DocsSection[] = [
       'ci/circleci',
       'ci/buildkite',
       'ci/gitlab',
+      'ci/codeberg',
       'ci/jenkins',
       'ci/bitbucket',
       'ci/semaphore',

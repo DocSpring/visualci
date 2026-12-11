@@ -4,21 +4,8 @@
 //! comments go to Forgejo's API.
 
 use app::forge::forgejo_sync::{merged_event, sync};
-use app::forge::{ForgeKind, Repository};
-use app::models::{Project, User};
-use app::testing::fixtures;
-use laravel::db;
-use laravel::http::client;
-use laravel::model::create;
-use laravel::testing::prelude::*;
 
-fn forgejo() -> Application {
-    app::testing::configure()
-        .with_env("VISUALCI_FORGEJO_BOT_TOKEN", "bot-token")
-        .with_env("FORGEJO_CLIENT_ID", "sign-in-id")
-        .with_env("FORGEJO_CLIENT_SECRET", "sign-in-secret")
-        .create()
-}
+use super::*;
 
 #[test]
 fn codeberg_urls_are_forgejo_repositories() {
@@ -36,30 +23,27 @@ fn codeberg_urls_are_forgejo_repositories() {
 
 /// Ada (Codeberg user 2002), admin of `acme`; `web`, not linked yet. Her identity holds a refresh token when `token`.
 async fn ada(token: bool) -> laravel::Result<(User, Project)> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
-    let org = fixtures::organization("acme").await?;
-    fixtures::member(&org, &ada, "admin").await?;
-    let web = fixtures::project(&org, "web").await?;
-    let user_id = ada.id;
-    db::query!(
-        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
-         VALUES ({user_id}, 'forgejo', '', '2002', 'ada', now(), now())"
-    )
-    .insert()
-    .await?;
+    let ada = person("Ada", "ada@example.com").await?;
+    let web = acme_web(&ada).await?;
+    codeberg_identity(ada.id, "2002", "ada").await?;
     if token {
-        let identity = app::forge::Identity {
-            forge: ForgeKind::Forgejo,
-            id: "2002".into(),
-            login: "ada".into(),
-            name: None,
-            avatar_url: None,
-            verified_emails: Vec::new(),
-            site: String::new(),
-        };
-        app::forge::forgejo_access::remember(user_id, &identity, Some("refresh-1"), None).await?;
+        remember_ada(ada.id).await?;
     }
     Ok((ada, web))
+}
+
+/// Ada's refresh token, as signing in with Codeberg stores it.
+async fn remember_ada(user_id: i64) -> laravel::Result<()> {
+    let identity = app::forge::Identity {
+        forge: ForgeKind::Forgejo,
+        id: "2002".into(),
+        login: "ada".into(),
+        name: None,
+        avatar_url: None,
+        verified_emails: Vec::new(),
+        site: String::new(),
+    };
+    app::forge::forgejo_access::remember(user_id, &identity, Some("refresh-1"), None).await
 }
 
 /// Codeberg's token endpoint, trading any refresh token for `access` and a new refresh token.
@@ -120,24 +104,7 @@ async fn linking_needs_a_writing_bot_an_admin_and_a_sign_in(_app: Application) -
         let refused = refused.expect_err("no refresh token stored");
         assert!(refused.contains("sign in with Codeberg again"), "{refused}");
     }
-    let user_id = ada.id;
-    db::query!("DELETE FROM identities WHERE user_id = {user_id}").delete().await?;
-    let identity = app::forge::Identity {
-        forge: ForgeKind::Forgejo,
-        id: "2002".into(),
-        login: "ada".into(),
-        name: None,
-        avatar_url: None,
-        verified_emails: Vec::new(),
-        site: String::new(),
-    };
-    db::query!(
-        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
-         VALUES ({user_id}, 'forgejo', '', '2002', 'ada', now(), now())"
-    )
-    .insert()
-    .await?;
-    app::forge::forgejo_access::remember(user_id, &identity, Some("refresh-1"), None).await?;
+    remember_ada(ada.id).await?;
     let _fake = client::fake()
         .with("codeberg.org/login/oauth/access_token", token_endpoint("ada-access"))
         .with("codeberg.org/api/v1/repos/acme/web", repo(9, false, true));
@@ -151,13 +118,8 @@ async fn linking_needs_a_writing_bot_an_admin_and_a_sign_in(_app: Application) -
 #[laravel::test(app = forgejo)]
 async fn the_recheck_follows_each_person_s_own_repositories(_app: Application) -> laravel::Result<()> {
     let (ada, web) = ada(true).await?;
-    let (id, user_id) = (web.id, ada.id);
-    db::query!(
-        "UPDATE projects SET forge = 'forgejo', forge_installation = 'bot', repository_id = '9', \
-           repository_url = 'https://codeberg.org/acme/web' WHERE id = {id}"
-    )
-    .update()
-    .await?;
+    let user_id = ada.id;
+    link_to_codeberg(web.id).await?;
     db::query!("UPDATE memberships SET source = 'forgejo', role = 'read' WHERE user_id = {user_id}").update().await?;
     let role =
         || async move { db::query!("SELECT role FROM memberships WHERE user_id = {user_id}").scalar::<String>().await };
@@ -189,14 +151,7 @@ async fn the_recheck_follows_each_person_s_own_repositories(_app: Application) -
 
 async fn linked_web() -> laravel::Result<i64> {
     let (_, web) = ada(false).await?;
-    let id = web.id;
-    db::query!(
-        "UPDATE projects SET forge = 'forgejo', forge_installation = 'bot', repository_id = '9', \
-           repository_url = 'https://codeberg.org/acme/web' WHERE id = {id}"
-    )
-    .update()
-    .await?;
-    Ok(id)
+    Ok(link_to_codeberg(web.id).await?.id)
 }
 
 /// The sync reads the repository by its ID: a rename is followed, its visibility too, and a merge whose delivery was

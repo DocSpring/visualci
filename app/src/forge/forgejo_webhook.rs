@@ -14,13 +14,12 @@
 //! records that the hook works.
 
 use hmac::{Hmac, Mac};
-use laravel::db;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::events::{BranchClosed, BranchReopened, PullRequestMerged};
-use super::gitlab_webhook::{MAX_BODY, read_delivery};
+use super::gitlab_webhook::{act_once, hooked_project, read_payload};
 use crate::models::Project;
 
 /// What one delivery means for its project.
@@ -118,60 +117,22 @@ pub async fn receive(Params(pid): Params<String>, request: axum::extract::Reques
             .unwrap_or_default()
             .to_string()
     };
-    let Ok(pid) = pid.parse::<laravel::str::Uuid>() else { return Err(refused()) };
-    let project = Project::query().filter(Project::pid.eq(pid)).first().await?;
-    let Some(project) = project.filter(|p| p.forge.as_deref() == Some("forgejo") && p.deleted_at.is_none()) else {
-        return Err(refused());
-    };
+    let (project, expected) = hooked_project(&pid, "forgejo", refused).await?;
     let id = project.id;
-    let sealed: Option<String> =
-        db::query!("SELECT gitlab_webhook_secret_enc FROM projects WHERE id = {id}").scalar().await?.flatten();
-    let Some(expected) = sealed.and_then(|s| laravel::crypt::decrypt_string(&s).ok()) else { return Err(refused()) };
     let signature = header(&["x-gitea-signature", "x-forgejo-signature"]);
     if signature.is_empty() {
         return Err(refused());
     }
-    let too_large = || laravel::abort_with(413, "a Forgejo delivery is at most 2 MB");
     let declared = header(&["content-length"]).parse::<usize>().ok();
-    if declared.is_some_and(|n| n > MAX_BODY) {
-        return Err(too_large());
-    }
-    let (body, permits) = match read_delivery(id, request.into_body(), declared).await {
-        Ok(read) => read,
-        Err("too large") => return Err(too_large()),
-        Err("too slow") => return Err(laravel::abort_with(408, "the delivery's body arrived too slowly")),
-        Err(_) => return Err(laravel::abort_with(503, "busy: try again shortly")),
-    };
-    if !signed(&expected, &body, &signature) {
-        return Err(refused());
-    }
-    let event = serde_json::from_slice::<Value>(&body);
-    drop((body, permits));
-    db::query!("UPDATE projects SET forge_webhook_at = now() WHERE id = {id}").update().await?;
-    let event = event.map_err(|e| laravel::abort_with(400, e.to_string()))?;
+    let verified = |body: &[u8]| signed(&expected, body, &signature);
+    let event = read_payload(id, request.into_body(), declared, "Forgejo", (verified, refused)).await?;
     if !about_linked_repository(&project, &event) {
         return Ok(Json(json!({ "ignored": "not the linked repository's" })));
     }
     let key = header(&["x-gitea-delivery", "x-forgejo-delivery"]);
     let delivery =
         if key.is_empty() { String::new() } else { format!("forgejo:{id}:{:x}", Sha256::digest(key.as_bytes())) };
-    let owner = match super::webhooks::claim_delivery(&delivery).await? {
-        super::webhooks::DeliveryClaim::Claimed(owner) => owner,
-        super::webhooks::DeliveryClaim::Done => return Ok(Json(json!({ "duplicate": "acted on already" }))),
-        super::webhooks::DeliveryClaim::InProgress => {
-            return Err(laravel::abort_with(409, "this delivery is being acted on now"));
-        }
-    };
-    match act(id, &header(&["x-gitea-event", "x-forgejo-event"]), &event).await {
-        Ok(outcome) => {
-            super::webhooks::finish_delivery(&delivery, &owner).await?;
-            Ok(Json(outcome))
-        }
-        Err(e) => {
-            super::webhooks::release_delivery(&delivery, &owner).await?;
-            Err(e)
-        }
-    }
+    act_once(&delivery, act(id, &header(&["x-gitea-event", "x-forgejo-event"]), &event)).await
 }
 
 async fn act(project_id: i64, kind: &str, event: &Value) -> laravel::Result<Value> {
