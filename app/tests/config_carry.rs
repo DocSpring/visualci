@@ -306,3 +306,55 @@ async fn a_merged_pull_request_carries_only_its_own_pre_merge_approval_and_threa
     assert_eq!(config_item(&next).await?.as_deref(), Some("approved"), "main's own approval isn't held by it");
     Ok(())
 }
+
+/// A pull request's approved visualci.yml carries to its merge queue build after a later build of the pull request,
+/// compared with the approved build itself, had no item to approve (#761, 11 Dec 2026: journeys build 5268 kept 5267's
+/// approved settings, and queue build 5272, compared with main, asked for them again). A later build that went back to
+/// stricter settings still stops it.
+#[laravel::test]
+async fn a_pull_requests_approved_visualci_yml_carries_to_its_merge_queue_build(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let run = async |branch: &str, pr: Option<i32>, commit: &str, parents: &[&str], config: Value| {
+        let mut body =
+            json!({ "commit": commit, "branch": branch, "name": "pdf", "config": config, "parent_commits": parents });
+        if let Some(pr) = pr {
+            body["pr_number"] = json!(pr);
+            body["base_branch"] = json!("main");
+        }
+        run_with(&app, &token, body, &[("a.png", RED)]).await
+    };
+    let item = async |build: &Build| -> laravel::Result<Option<Option<String>>> {
+        let found = Snapshot::query()
+            .filter(Snapshot::build_id.eq(build.id) & Snapshot::platform.eq("visualci"))
+            .first()
+            .await?;
+        Ok(found.map(|s| s.review))
+    };
+    let via = app::domain::reviews::Via::default();
+    let approve = async |b: Build| app::domain::reviews::review(b, None, &via, "approve", None, None).await;
+    run("main", None, "c1", &[], Value::Null).await;
+
+    // #7 loosens the settings, approved; its next build, compared with that one, has no item
+    approve(run("feature", Some(7), "f1", &["c1"], rule("a*")).await).await?.expect("approved");
+    let second = run("feature", Some(7), "f2", &["f1", "c1"], rule("a*")).await;
+    assert_eq!(item(&second).await?, None, "compared with the approved build, nothing to approve");
+    // Its queue build compares with main, shows the settings again, and carries #7's approval
+    let queue =
+        run(&format!("gh-readonly-queue/main/pr-7-{}", "a".repeat(40)), None, "q7", &["c1", "f2", "f1"], rule("a*"))
+            .await;
+    assert_eq!(item(&queue).await?, Some(Some("approved".into())), "#7's approval carries to its queue build");
+    assert_ne!(queue.review_state, "pending");
+
+    // #8 approved the same settings, then went back to main's: its queue build with them again waits
+    approve(run("revert", Some(8), "r1", &["c1"], rule("a*")).await).await?.expect("approved");
+    let reverted = run("revert", Some(8), "r2", &["r1", "c1"], Value::Null).await;
+    assert_eq!(item(&reverted).await?, None, "stricter than its base: no item");
+    let queue =
+        run(&format!("gh-readonly-queue/main/pr-8-{}", "b".repeat(40)), None, "q8", &["c1", "r2", "r1"], rule("a*"))
+            .await;
+    assert_eq!(item(&queue).await?, Some(None), "settings dropped since their approval wait for review");
+    Ok(())
+}
