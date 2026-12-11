@@ -630,7 +630,8 @@ pub async fn visibility_changed(event: Event<RepositoryVisibilityChanged>) -> la
 const HOURS: i64 = 24;
 
 /// The projects due for their daily check now (linked to a repository, or still marked open source or public, in this
-/// hour's share and not checked in the last hour, or not checked for over a day), longest unchecked first. The hourly
+/// hour's share and not checked in the last hour, or not checked for over a day): linked projects whose default
+/// branch was never followed first (`default_branch::follow`), then the longest unchecked. The hourly
 /// sync checks them with [`refresh`] (`sync::recheck_due`).
 ///
 /// # Errors
@@ -644,7 +645,8 @@ pub async fn due_now() -> laravel::Result<Vec<i64>> {
            AND (repository_checked_at IS NULL \
              OR repository_checked_at < now() - make_interval(hours => {day}::int) \
              OR (id % {share} = {hour} AND repository_checked_at < now() - interval '1 hour')) \
-         ORDER BY repository_checked_at NULLS FIRST, id"
+         ORDER BY repository_url IS NOT NULL AND repository_default_branch IS NULL DESC, \
+           repository_checked_at NULLS FIRST, id"
     )
     .select()
     .await?

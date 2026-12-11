@@ -132,20 +132,35 @@ async fn offline(people: &[i64], error: laravel::Error) -> laravel::Result<Synce
     Err(error)
 }
 
-/// Check the projects due for their daily check ([`super::open_source::due_now`]), longest unchecked first, starting
-/// none after `until`: the rest stay due for the next run. Returns how many were made private or stopped being open
-/// source.
+/// How many projects' daily checks run at once. Each is a few GitHub calls in a row (the repository, its licence file
+/// and the files beside it), so one at a time reached about 40 projects in a run's 30 seconds: after #772's migration
+/// made every linked project due at once, the backlog took hours, and a customer's default branch with it.
+const CHECKS_AT_ONCE: usize = 8;
+
+/// Check the projects due for their daily check ([`super::open_source::due_now`]), those whose default branch was
+/// never followed first, then the longest unchecked, [`CHECKS_AT_ONCE`] at a time, starting none after `until`: the
+/// rest stay due for the next run, which the run's log line counts. Returns how many were made private or stopped
+/// being open source.
 ///
 /// # Errors
 /// On a database error.
 pub async fn recheck_due(app: &GithubApp, until: Instant) -> laravel::Result<usize> {
-    let mut changed = 0;
-    for id in super::open_source::due_now().await? {
+    let due = super::open_source::due_now().await?;
+    let (mut changed, mut checked) = (0, 0);
+    for ids in due.chunks(CHECKS_AT_ONCE) {
         if Instant::now() >= until {
-            tracing::info!("forge sync: out of time for the daily repository checks; the next run carries on");
             break;
         }
-        changed += usize::from(super::open_source::refresh(app, id).await?);
+        let answers = futures_util::future::join_all(ids.iter().map(|id| super::open_source::refresh(app, *id))).await;
+        checked += ids.len();
+        for answer in answers {
+            changed += usize::from(answer?);
+        }
+    }
+    let left = due.len() - checked;
+    tracing::info!(checked, left, "forge sync: daily repository checks");
+    if left > 0 {
+        tracing::info!("forge sync: out of time for the daily repository checks; the next run carries on");
     }
     Ok(changed)
 }
