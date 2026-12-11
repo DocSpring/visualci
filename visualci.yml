@@ -121,7 +121,7 @@ gallery:
       description: "A project's builds, newest first."
     "screenshots/app/project/codeberg-setup/*":
       title: "Codeberg project setup"
-      description: "Its first build, from Woodpecker."
+      description: "Before its first build."
     "screenshots/app/project/gitlab-waiting/*":
       title: "GitLab project, waiting"
       description: "Waiting for VisualCI's bot to be added."

@@ -39,7 +39,7 @@ export function ForgejoAddPage({ org, withOthers }: { org: string; withOthers: b
           (<strong>Settings → Collaborators</strong>). On your own Forgejo, use the token of the user you made for
           VisualCI instead.
         </p>
-        <Field label="Repository URL" htmlFor="forgejo-url" error={add.error ? errorMessage(add.error) : null}>
+        <Field label="Repository URL" htmlFor="forgejo-url" error={add.error ? withSettingsLink(errorMessage(add.error), url) : null}>
           <input
             id="forgejo-url"
             className="input"
@@ -78,5 +78,23 @@ export function ForgejoAddPage({ org, withOthers }: { org: string; withOthers: b
         </p>
       )}
     </div>
+  )
+}
+
+/** The server's "Add visualci as a collaborator…" (`forge::forgejo::install_hint`), with those words linking to the
+ * repository's collaborator settings, from the URL the person pasted. */
+function withSettingsLink(message: string, url: string) {
+  const ask = 'Add visualci as a collaborator'
+  const repository = /^https?:\/\/[^/@\s]+\/[^/?#\s]+\/[^/?#\s]+/i.exec(url.trim())?.[0]?.replace(/\.git$/i, '')
+  const at = message.indexOf(ask)
+  if (!repository || at < 0) return message
+  return (
+    <>
+      {message.slice(0, at)}
+      <a href={`${repository}/settings/collaboration`} target="_blank" rel="noreferrer">
+        {ask}
+      </a>
+      {message.slice(at + ask.length)}
+    </>
   )
 }

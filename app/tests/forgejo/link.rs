@@ -96,7 +96,12 @@ async fn linking_needs_a_writing_bot_an_admin_and_a_sign_in(_app: Application) -
         let _fake = client::fake().with("codeberg.org/api/v1/repos/acme/web", repo(9, false, false));
         let refused = app::forge::link::link_repository(web.clone(), &ada, url, None, false).await.map_err(error);
         let refused = refused.expect_err("the bot can only read");
-        assert!(refused.contains("add visualci to acme/web as a collaborator with Write access"), "{refused}");
+        assert!(
+            refused.contains(
+                "VisualCI can't reach acme/web yet. Add visualci as a collaborator with Write access, then try again."
+            ),
+            "{refused}"
+        );
     }
     {
         let _fake = client::fake().with("codeberg.org/api/v1/repos/acme/web", repo(9, false, true));

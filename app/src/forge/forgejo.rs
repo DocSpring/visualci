@@ -287,13 +287,11 @@ pub async fn installation_for(base: &str, token: &str, path: &str) -> laravel::R
     Ok(permission.filter(|p| *p >= Permission::Write).map(|_| BOT.to_string()))
 }
 
-/// How a repository gives VisualCI access: add the bot as a collaborator with write access.
+/// How a repository gives VisualCI access: add the bot as a collaborator with write access. The add page links
+/// "Add {bot} as a collaborator" to the repository's collaborator settings (`ForgejoAddPage.tsx`).
 #[must_use]
-pub fn install_hint(base: &str, bot: &str, path: &str) -> String {
-    let base = base.trim_end_matches('/');
-    format!(
-        "add {bot} to {path} as a collaborator with Write access ({base}/{path}/settings/collaboration), then link it"
-    )
+pub fn install_hint(bot: &str) -> String {
+    format!("Add {bot} as a collaborator with Write access, then try again.")
 }
 
 /// Add the repository's webhook for VisualCI (`url`, `secret`), or set the secret on the hook with that URL it

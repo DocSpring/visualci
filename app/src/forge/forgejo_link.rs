@@ -45,9 +45,8 @@ pub(crate) async fn reach(
             let token = forgejo.bot_token.clone().unwrap_or_default();
             let Some(installation) = forgejo::installation_for(&base, &token, path).await? else {
                 return Err(bad(format!(
-                    "VisualCI can't reach {path} on {} yet: {}",
-                    forgejo::name(),
-                    forgejo::install_hint(&base, &forgejo.bot_username, path)
+                    "VisualCI can't reach {path} yet. {}",
+                    forgejo::install_hint(&forgejo.bot_username)
                 )));
             };
             (base, token, installation, None)

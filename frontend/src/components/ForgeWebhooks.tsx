@@ -95,18 +95,17 @@ export function ForgejoWebhook({
       <legend>
         {name} webhook{' '}
         <Help label={`About the ${name} webhook`}>
-          VisualCI’s webhook lets merged pull requests carry their approvals to the target branch, and closes the builds
-          of deleted branches.
+          It carries merged pull requests’ approvals to the target branch and closes deleted branches’ builds. Only a
+          repository’s admins can add it.
         </Help>
       </legend>
       {said && <p className={said.error ? 'field-error' : 'hint'}>{said.text}</p>}
-      {at ? (
+      {outcome === 'added' ? null : at ? (
         <p className="hint">Set up, last confirmed {timeAgo(at)}.</p>
       ) : (
         <>
           {setupUrl && (
-            <p className="hint">
-              {name} lets only a repository’s admins add webhooks.{' '}
+            <p>
               <a className="btn btn-sm btn-secondary" href={setupUrl}>
                 Add the webhook
               </a>

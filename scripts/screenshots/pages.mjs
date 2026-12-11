@@ -214,7 +214,7 @@ export function pages() {
       answer: {
         '/api/ui/orgs/nebula/forgejo-projects': [400, {
           error: 'bad_request',
-          description: "VisualCI can't reach nebula/rocket on Codeberg yet: add visualci to nebula/rocket as a collaborator with Write access (https://codeberg.org/nebula/rocket/settings/collaboration), then link it",
+          description: "VisualCI can't reach nebula/rocket yet. Add visualci as a collaborator with Write access, then try again.",
         }],
       },
     }],
