@@ -584,3 +584,121 @@ async fn the_first_check_moves_only_projects_still_on_main(_app: Application) ->
     assert_eq!(Project::find_or_fail(docs_id).await?.default_branch, "gh-pages");
     Ok(())
 }
+
+/// The daily checks take projects whose default branch was never followed before routine rechecks, so a backlog (every
+/// linked project made due at once, as #772's migration did) reaches the branches first, and `/status` says how long
+/// the oldest has waited.
+#[laravel::test(app = forges)]
+async fn the_daily_checks_follow_default_branches_first(app: Application) -> laravel::Result<()> {
+    let (_, web) = ada_and_web().await?;
+    let org = app::models::Organization::find_or_fail(web.organization_id).await?;
+    let docs = fixtures::project(&org, "docs").await?;
+    let (web_id, docs_id) = (web.id, docs.id);
+    // web was linked three days ago and never checked; docs is followed, its daily recheck two days overdue
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', repository_id = '42', \
+           forge_installation = '7', created_at = now() - interval '3 days' WHERE id = {web_id}"
+    )
+    .update()
+    .await?;
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/docs', repository_id = '43', \
+           forge_installation = '7', repository_default_branch = 'main', \
+           repository_checked_at = now() - interval '2 days' WHERE id = {docs_id}"
+    )
+    .update()
+    .await?;
+    let due = app::forge::open_source::due_now().await?;
+    assert_eq!(due.iter().filter(|id| [web_id, docs_id].contains(id)).collect::<Vec<_>>(), [&web_id, &docs_id]);
+    let status = app.get("/status").await;
+    status.assert_ok();
+    let waited = status.json()["oldest_repository_check_seconds"].as_i64().unwrap_or_default();
+    assert!(waited >= 3 * 86_400, "web, never checked, counts from its creation: {waited}");
+
+    let _github = github_default_branch("master").with(
+        "api.github.com/repositories/43",
+        json!({ "id": 43, "full_name": "acme/docs", "private": false, "default_branch": "main",
+                "license": { "spdx_id": "MIT" } }),
+    );
+    let github_app = laravel::config().get::<app::config::GithubApp>().cloned().expect("the GitHub App");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    app::forge::sync::recheck_due(&github_app, until).await?;
+    assert_eq!(Project::find_or_fail(web_id).await?.default_branch, "master");
+    assert_eq!(Project::find_or_fail(docs_id).await?.default_branch, "main");
+    assert!(app::forge::open_source::due_now().await?.iter().all(|id| ![web_id, docs_id].contains(id)), "both checked");
+    Ok(())
+}
+
+/// A repository whose daily check errors is recorded and tried again later (hourly for a day, then daily), after every
+/// other due project, rather than heading every run; a check that answers clears it.
+#[laravel::test(app = forges)]
+async fn a_repository_whose_check_errors_is_tried_again_after_the_rest(_app: Application) -> laravel::Result<()> {
+    let (_, web) = ada_and_web().await?;
+    let org = app::models::Organization::find_or_fail(web.organization_id).await?;
+    let api = fixtures::project(&org, "api").await?;
+    let (web_id, api_id) = (web.id, api.id);
+    for (id, repo, number) in [(web_id, "web", "42"), (api_id, "api", "44")] {
+        let url = format!("https://github.com/acme/{repo}");
+        db::query!(
+            "UPDATE projects SET forge = 'github', repository_url = {url}, repository_id = {number}, \
+               forge_installation = '7' WHERE id = {id}"
+        )
+        .update()
+        .await?;
+    }
+    let github = github_default_branch("master").with("api.github.com/repositories/44", 500u16);
+    let github_app = laravel::config().get::<app::config::GithubApp>().cloned().expect("the GitHub App");
+    let soon = || std::time::Instant::now() + std::time::Duration::from_secs(60);
+    app::forge::sync::recheck_due(&github_app, soon()).await?;
+    assert_eq!(failing(api_id).await?, (true, true), "the error is recorded");
+    assert_eq!(failing(web_id).await?, (false, false));
+    assert_eq!(due(&[web_id, api_id]).await?, Vec::<i64>::new(), "tried again in an hour, not at once");
+
+    // An hour later it's due again, after a project whose default branch was never followed
+    db::query!("UPDATE projects SET repository_check_attempted_at = now() - interval '2 hours' WHERE id = {api_id}")
+        .update()
+        .await?;
+    db::query!(
+        "UPDATE projects SET repository_checked_at = NULL, repository_default_branch = NULL WHERE id = {web_id}"
+    )
+    .update()
+    .await?;
+    assert_eq!(due(&[web_id, api_id]).await?, [web_id, api_id]);
+    // Failing for over a day: tried again daily (api still has no successful check, so only the backoff holds it)
+    db::query!("UPDATE projects SET repository_check_failed_since = now() - interval '3 days' WHERE id = {api_id}")
+        .update()
+        .await?;
+    db::query!("UPDATE projects SET repository_checked_at = now() WHERE id = {web_id}").update().await?;
+    assert_eq!(due(&[web_id, api_id]).await?, Vec::<i64>::new(), "two hours since its last try: not yet");
+
+    // A check that answers clears it
+    drop(github);
+    let _github = github_default_branch("master").with(
+        "api.github.com/repositories/44",
+        json!({ "id": 44, "full_name": "acme/api", "private": false, "default_branch": "main",
+                "license": { "spdx_id": "MIT" } }),
+    );
+    db::query!("UPDATE projects SET repository_check_attempted_at = now() - interval '2 days' WHERE id = {api_id}")
+        .update()
+        .await?;
+    app::forge::open_source::refresh(&github_app, api_id).await?;
+    assert_eq!(failing(api_id).await?, (false, false));
+    Ok(())
+}
+
+/// Whether a project has no successful repository check yet, and whether its check is failing.
+async fn failing(id: i64) -> laravel::Result<(bool, bool)> {
+    let row = db::query!(
+        "SELECT repository_checked_at IS NULL AS unchecked, repository_check_failed_since IS NOT NULL AS failing \
+         FROM projects WHERE id = {id}"
+    )
+    .select_one()
+    .await?
+    .expect("the project");
+    Ok((row.try_get("unchecked")?, row.try_get("failing")?))
+}
+
+/// The daily checks due now among these projects, in the order they run.
+async fn due(among: &[i64]) -> laravel::Result<Vec<i64>> {
+    Ok(app::forge::open_source::due_now().await?.into_iter().filter(|id| among.contains(id)).collect())
+}

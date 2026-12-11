@@ -237,6 +237,11 @@ async fn numbers() -> laravel::Result<Json<Value>> {
              AND (payload LIKE '%forge.check%' OR payload LIKE '%forge.pr_comment%'))::BIGINT AS forge_posts_retrying, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships \
              WHERE source = 'github' AND synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(COALESCE(repository_checked_at, created_at))) FROM projects \
+             WHERE (forge = 'github' OR forge IS NULL) AND deleted_at IS NULL AND repository_url IS NOT NULL \
+               AND repository_check_failed_since IS NULL), 0)::BIGINT AS oldest_repository_check_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(repository_check_failed_since)) FROM projects \
+             WHERE deleted_at IS NULL), 0)::BIGINT AS oldest_repository_check_failure_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(updated_at)) FROM repository_imports \
              WHERE finished_at IS NULL), 0)::BIGINT AS stalled_repository_import_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(queued_at)) FROM access_rechecks), 0)::BIGINT \
@@ -331,6 +336,15 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // so past two minutes that worker has stopped and people signing in wait for repositories that never come. (A
         // listing whose run was killed counts for 15 minutes, then not, so one lost job doesn't alert for good.)
         "oldest_sign_in_sync_seconds": get("oldest_sign_in_sync_seconds")?,
+        // The longest a linked GitHub repository has gone without its daily check (`forge::sync::recheck_due`: its
+        // visibility, licence and default branch), counted from the project's creation when it was never checked. The
+        // hourly sync checks each about once a day, so past two days the checks aren't keeping up with what's due.
+        // Repositories whose check keeps erroring count in the next field instead.
+        "oldest_repository_check_seconds": get("oldest_repository_check_seconds")?,
+        // How long the longest-failing repository's daily check has errored (GitHub down for it, the App's access
+        // gone): past two days it needs a look. The logs name it ("couldn't check a project's repository"); this page is
+        // public, so it gives only the age.
+        "oldest_repository_check_failure_seconds": get("oldest_repository_check_failure_seconds")?,
         // The longest an unpack job has waited on the `bundles` queue with no worker taking it: worker-bundles takes
         // each in turn, a few minutes at most, so past 10 minutes it has stopped or fallen far behind, and the builds
         // sending bundles wait. Measured on the queue, not the bundle, because the bundles sweep touches a waiting

@@ -177,6 +177,15 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
   "Abandoned builds" heartbeat. Under two hours is a normal abandoned upload waiting for the sweep.
 - `oldest_forge_sync_seconds < 7200`: a GitHub-derived membership unchecked for two hours. The hourly forge sync
   stopped or keeps failing: check the "Forge access sync" heartbeat and the scheduler's logs.
+- `oldest_repository_check_seconds < 172800`: a linked GitHub repository two days without its daily check
+  (visibility, licence and default branch; a never-checked one counts from its project's creation). The hourly sync
+  checks eight at a time within its budget and logs `forge sync: daily repository checks` with `checked` and `left`
+  each run: a `left` that doesn't fall means the checks can't keep up.
+- `oldest_repository_check_failure_seconds < 172800`: a linked repository whose daily check has errored for two days
+  (GitHub failing for it, the App's access gone). It's retried hourly for a day, then daily, after every other check.
+  Find it with `SELECT id, slug, repository_url, repository_check_failed_since FROM projects WHERE
+  repository_check_failed_since IS NOT NULL ORDER BY 4`, and its error in the logs ("couldn't check a project's
+  repository", by `project_id`).
 - `empty_groups == 0`: a build reads a group of snapshots from another build that has no rows for it: lost data.
   Run `visualci-app groups:check` for the builds named, and find what deleted the rows before fixing the build.
 - `live_listener != stale`: the web pod's LISTEN connection stopped hearing its own probes, so open pages and
