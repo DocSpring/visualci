@@ -1,7 +1,8 @@
 #!/bin/sh
 # Install the visualci CLI on Linux, macOS or Windows (Git Bash, as GitHub's Windows runners have):
 #   curl -fsSL https://visualci.com/install.sh | sh
-# Installs to $VISUALCI_INSTALL_DIR (default /usr/local/bin), from the latest GitHub release of DocSpring/visualci, or
+# Installs to $VISUALCI_INSTALL_DIR (default /usr/local/bin; VISUALCI_INSTALL_DIR=$HOME/.local/bin needs no sudo), from
+# the latest GitHub release of DocSpring/visualci, or
 # the release $VISUALCI_VERSION names (0.2.0 or v0.2.0), which CI should pin. $VISUALCI_SHA256 pins the download's
 # checksum too (the release's .sha256 file for this platform): a download that doesn't match it is refused.
 # Anywhere else: cargo install --git https://github.com/DocSpring/visualci visualci-cli
@@ -12,6 +13,20 @@ case "${VISUALCI_VERSION:-latest}" in
   v*) releases=https://github.com/DocSpring/visualci/releases/download/$VISUALCI_VERSION ;;
   *) releases=https://github.com/DocSpring/visualci/releases/download/v$VISUALCI_VERSION ;;
 esac
+# Somewhere it can write, said before anything is downloaded: /usr/local/bin needs root on most machines, and install's
+# own "Permission denied" doesn't say what to do instead.
+probe=$dir
+while [ ! -d "$probe" ]; do probe=$(dirname "$probe"); done
+if [ ! -w "$probe" ]; then
+  {
+    echo "visualci: can't write to $probe, so visualci can't be installed in $dir."
+    echo "Install it in your home folder instead, with no sudo, then put that folder on your PATH:"
+    echo "  curl -fsSL https://visualci.com/install.sh | VISUALCI_INSTALL_DIR=\$HOME/.local/bin sh"
+    echo "Or install it in $dir as root:"
+    echo "  curl -fsSL https://visualci.com/install.sh | sudo sh"
+  } >&2
+  exit 1
+fi
 # CI's action-os job installs the archive it just packaged, from a file:// URL
 releases=${VISUALCI_RELEASES_URL:-$releases}
 case "$(uname -s)-$(uname -m)" in
@@ -72,5 +87,21 @@ case $archive in
   *) tar xzf "$archive" ;;
 esac
 mkdir -p "$dir"
+# Never replaced without a word: say which version was there
+if [ -e "$dir/$exe" ]; then
+  old=$("$dir/$exe" --version 2>/dev/null | head -n 1) || true
+  echo "visualci: replacing ${old:-the visualci} in $dir/$exe" >&2
+fi
 install -m 755 "visualci-$target/$exe" "$dir/$exe"
+echo "visualci: installed in $dir/$exe" >&2
 "$dir/$exe" --version
+# Run by name only from a folder on the PATH, and only if no other visualci comes first
+case ":$PATH:" in
+  *":$dir:"* | *":$dir/:"*)
+    found=$(command -v "$exe" 2>/dev/null) || true
+    if [ -n "$found" ] && [ "$found" != "$dir/$exe" ]; then
+      echo "visualci: $found comes first on your PATH, so \`visualci\` runs that one: remove it, or run $dir/$exe" >&2
+    fi
+    ;;
+  *) echo "visualci: $dir isn't on your PATH: add it (export PATH=\"$dir:\$PATH\" in your shell's profile) to run visualci by name" >&2 ;;
+esac

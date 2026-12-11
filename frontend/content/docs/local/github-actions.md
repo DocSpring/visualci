@@ -30,11 +30,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false # the tests run with a token that can push
+      # Your test command: whatever writes the screenshots and PDFs visualci.yml maps
       - run: npm ci && npx playwright install --with-deps chromium && npx playwright test
       - uses: DocSpring/visualci-action@v1
         with:
           mode: local
 ```
+
+The `run` step is an example for Playwright with npm: put your own test command there (`bundle exec rspec`, `pytest`, `cargo test`), after whatever installs your tools. VisualCI's step only needs the files the tests wrote and visualci.yml.
 
 Tests that compare with Playwright's `toHaveScreenshot` fail on any difference, so the job would stop before VisualCI's step. Run them with `npx playwright test --update-snapshots=changed`: Playwright rewrites the references, and VisualCI decides what changed (the [in-place mapping](/docs/local/#mappings)).
 
@@ -43,6 +46,8 @@ Pin the runner that takes the screenshots to an Ubuntu release (`ubuntu-24.04`),
 ## The comment
 
 ![Local VisualCI's comment on a pull request: the changed card boxed with a before and after close-up, the added pricing page, and how to approve](/docs/local/comment.png)
+
+Its first line names the project, links the run that compared (`run #12`, the workflow's run number) and counts what changed, then says `waiting for approval` while there are changes, until a push with approved references compares clean. Nothing goes to VisualCI: the run is the workflow's own, with no VisualCI build or account behind it.
 
 The comment shows each changed page with the changed area boxed, a close-up, and links to the full before and after images, then the added and removed snapshots. It links the run, where the artifact holds the results and the report. Each push to the pull request edits the same comment. A pull request where nothing changed gets no comment, unless it already has one to update.
 
@@ -100,13 +105,13 @@ The action doesn't run the fork's code either: [`visualci fetch`](/docs/local/fe
 
 ## Approving what CI found
 
-When the step fails, approve the changes on your machine, then push the new references:
+When the step fails, approve the changes on your machine, then push the new references. With the pull request's branch checked out:
 
 ```sh
-visualci fetch --run <the run's link>
+visualci fetch
 visualci review
 ```
 
-[`visualci fetch`](/docs/local/fetch/) downloads the run's results, and [`visualci review`](/docs/local/review/) shows CI's new files beside your references: approving writes them over the references and stages them. Or run the tests locally and use `visualci verify --update`.
+[`visualci fetch`](/docs/local/fetch/) finds the newest run for the commit you have checked out and downloads its results (`visualci fetch --run <the run's link>` fetches a particular run), and [`visualci review`](/docs/local/review/) shows CI's new files beside your references: approving writes them over the references and stages them. Or run the tests locally and use `visualci verify --update`.
 
 For a fork's pull request, check out its branch first (`gh pr checkout <number>`), then fetch, review and commit as above. Push the commit to the fork's branch when its author allowed edits by maintainers, or ask the author to run the tests and `visualci verify --update` themselves.

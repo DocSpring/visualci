@@ -417,7 +417,7 @@ fn the_comment_shows_what_verify_found_with_its_images() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let body = std::fs::read_to_string(root.join("c/comment.md")).unwrap();
     assert!(body.starts_with("<!-- visualci:pr-comment -->"), "{body}");
-    assert!(body.contains("**o/r** · [build #7](https://github.com/o/r/actions/runs/9) · 1 changed, 1 added, 1 removed, 1 unchanged · waiting for review"), "{body}");
+    assert!(body.contains("**o/r** · [run #7](https://github.com/o/r/actions/runs/9) · 1 changed, 1 added, 1 removed, 1 unchanged · waiting for approval"), "{body}");
     assert!(body.contains("Removed: `refs/gone`"), "{body}");
     assert!(body.trim_end().ends_with("<code>visualci mcp --local</code>.</sub>"), "how to approve, locally: {body}");
     // refs/home (the third in the manifest) changed: its page boxed, a close-up, and links to the full images, each under the URL given
@@ -452,7 +452,9 @@ fn the_comment_shows_what_verify_found_with_its_images() {
     assert!(!root.join("t/images/0003/1-before.png").exists(), "a copy that won't decode isn't pushed");
     let body = std::fs::read_to_string(root.join("t/comment.md")).unwrap();
     assert!(!body.contains("1-before.png"), "{body}");
-    assert!(body.contains("waiting for review"), "{body}");
+    assert!(body.contains("waiting for approval"), "{body}");
+    // Outside CI there's no run to name: no "run 0"
+    assert!(body.contains(" · 1 changed, 1 added, 1 removed, 1 unchanged · ") && !body.contains("run 0"), "{body}");
 
     // A second comment into the same folder is refused, not mixed with the first
     let again = visualci(&r, "comment", &["--out", "c"], &[]);

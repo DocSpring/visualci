@@ -40,7 +40,7 @@ What each one writes depends on the snapshot's mapping in visualci.yml's `local.
 
 Rejecting a snapshot you approved earlier in the same review takes the approval back: its reference returns to what your last commit has.
 
-After the first approval, the page says what's staged, with the command to commit it:
+After the first approval, the page says what's staged, and shows the command to commit it (`git commit -m "Update visual references"`) with a button that copies it:
 
 ![After Approve all: both snapshots approved, and the notice that 2 files in references are staged](/docs/local/review-staged.png)
 

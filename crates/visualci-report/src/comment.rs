@@ -77,11 +77,11 @@ pub struct Suite {
     pub review: Option<Shown>,
 }
 
-fn status_line(s: &Suite) -> String {
+fn status_line(s: &Suite, words: &Words) -> String {
     match (s.state.as_str(), s.review_state.as_str()) {
         ("failed", _) => format!("failed: {}", s.error.as_deref().unwrap_or("see the build")),
         ("receiving" | "processing", _) => "comparing…".to_string(),
-        (_, "pending") => "waiting for review".to_string(),
+        (_, "pending") => words.pending.to_string(),
         (_, "approved" | "rejected") if s.review.is_some() && s.stats.changes() > 0 => {
             s.review.as_ref().map(Shown::line).unwrap_or_default()
         }
@@ -129,19 +129,34 @@ fn counts(stats: &Stats) -> String {
 /// [`MAX_BODY`]: removed names give way first, then changed rows, each counted in the row that says how many more.
 #[must_use]
 pub fn render(suites: &[Suite], request: &str) -> String {
-    render_with(suites, request, FOOTER)
+    render_with(suites, request, &HOSTED)
 }
 
 /// The hosted service's last line.
 pub const FOOTER: &str = "Updated as builds change. Agents can review with VisualCI's MCP tools.";
 
-/// [`render`], ending with `footer`, a fixed line of the caller's (never escaped): Local VisualCI's says how to approve
+/// What a comment calls a suite's run and a run with changes nobody has approved yet, and its last line, a fixed line
+/// of the caller's (never escaped). Local VisualCI's comment has CI runs, not VisualCI builds, and says how to approve
 /// on your machine.
+#[derive(Debug, Clone, Copy)]
+pub struct Words<'a> {
+    /// "build": the suite's line links "[build #12](…)", and rows that don't fit point to "the build".
+    pub run: &'a str,
+    /// The status of a run with changes waiting: "waiting for review".
+    pub pending: &'a str,
+    /// The comment's last line.
+    pub footer: &'a str,
+}
+
+/// The hosted service's words.
+pub const HOSTED: Words<'static> = Words { run: "build", pending: "waiting for review", footer: FOOTER };
+
+/// [`render`] in other [`Words`].
 #[must_use]
-pub fn render_with(suites: &[Suite], request: &str, footer: &str) -> String {
+pub fn render_with(suites: &[Suite], request: &str, words: &Words) -> String {
     let mut suites = suites.to_vec();
     loop {
-        let body = render_all(&suites, request, footer);
+        let body = render_all(&suites, request, words);
         if body.len() <= MAX_BODY {
             return body;
         }
@@ -156,22 +171,27 @@ pub fn render_with(suites: &[Suite], request: &str, footer: &str) -> String {
             // Only the suites' own lines are left, each a few hundred characters: so many suites that some aren't
             // shown.
             let end = body[..body.floor_char_boundary(MAX_BODY - 200)].rfind('\n').unwrap_or(0);
-            return format!("{}\n\n<sub>Cut short: see the builds for the rest.</sub>", &body[..end]);
+            return format!("{}\n\n<sub>Cut short: see the {}s for the rest.</sub>", &body[..end], words.run);
         }
     }
 }
 
-fn render_all(suites: &[Suite], request: &str, footer: &str) -> String {
+fn render_all(suites: &[Suite], request: &str, words: &Words) -> String {
+    let run = words.run;
     let mut out = vec![MARKER.to_string(), "### VisualCI".to_string(), String::new()];
     for s in suites {
         let suite = if s.name == "default" { String::new() } else { format!(" · {}", text(&s.name)) };
-        let build =
-            link(&s.url).map_or_else(|| format!("build {}", s.number), |u| format!("[build #{}]({u})", s.number));
+        // `visualci comment` run outside CI has neither a number nor a link: no "run 0"
+        let build = match link(&s.url) {
+            Some(u) => format!(" · [{run} #{}]({u})", s.number),
+            None if s.number > 0 => format!(" · {run} {}", s.number),
+            None => String::new(),
+        };
         out.push(format!(
-            "**{}**{suite} · {build} · {} · {}",
+            "**{}**{suite}{build} · {} · {}",
             text(&s.project),
             counts_of(s),
-            long_text(&status_line(s))
+            long_text(&status_line(s, words))
         ));
         if let Some(note) = s.review.as_ref().and_then(|r| r.note.as_deref()) {
             out.push(String::new());
@@ -191,7 +211,7 @@ fn render_all(suites: &[Suite], request: &str, footer: &str) -> String {
             if s.more_changes > 0 {
                 let unstable =
                     if s.more_unstable > 0 { format!(" ({} unstable)", s.more_unstable) } else { String::new() };
-                let build = link(&s.url).map_or_else(|| "the build".to_string(), |u| format!("[the build]({u})"));
+                let build = link(&s.url).map_or_else(|| format!("the {run}"), |u| format!("[the {run}]({u})"));
                 out.push(format!("| and {} more{unstable} in {build} | | |", s.more_changes));
             }
             out.push(String::new());
@@ -209,7 +229,7 @@ fn render_all(suites: &[Suite], request: &str, footer: &str) -> String {
             out.push(String::new());
         }
     }
-    out.push(format!("<sub>{footer}</sub>"));
+    out.push(format!("<sub>{}</sub>", words.footer));
     out.join("\n")
 }
 

@@ -84,7 +84,7 @@ inputs:
       The visualci CLI release to install. Default: the release this tag of the action came with, so @v0 installs the
       newest. Pin it to keep a release from changing a build.
     required: false
-    default: "0.2.83"
+    default: "0.2.84"
   cli:
     description: A visualci binary to use instead of installing a release (VisualCI's own CI tests its latest CLI).
     required: false
@@ -407,7 +407,7 @@ runs:
 
     - name: Upload the results
       if: steps.token.outputs.skipped == 'false' && inputs.mode == 'local' && github.event_name != 'workflow_run'
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: visualci-results-${{ inputs.name }}
         path: ${{ inputs.working-directory }}/${{ inputs.results }}
@@ -544,5 +544,5 @@ runs:
       env:
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
-        echo "::error title=VisualCI::Snapshots changed, were added or were removed: see the comment or the visualci-results artifact. To approve them, run \`visualci fetch --run $RUN_URL\` then \`visualci review\` in your checkout, or \`visualci verify --update\` after running the tests locally."
+        echo "::error title=VisualCI::Snapshots changed, were added or were removed: see the comment or the visualci-results artifact. To approve them, check out this branch and run \`visualci fetch\` then \`visualci review\` (\`visualci fetch --run $RUN_URL\` fetches this run), or \`visualci verify --update\` after running the tests locally."
         exit 1

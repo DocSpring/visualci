@@ -30,6 +30,7 @@ check unused-exports-tests python3 -m unittest scripts/ci/test_unused_exports.py
 check cli-version-tests python3 -m unittest scripts/ci/test_cli_version.py
 check action-fork-tests python3 -m unittest scripts/ci/test_action_fork.py
 check action-cancelled-tests python3 -m unittest scripts/ci/test_action_cancelled.py
+check install-sh-tests python3 -m unittest scripts/ci/test_install_sh.py
 check orb-bump-tests python3 -m unittest scripts/release/test_orb_bump.py
 check duplication scripts/ci/check_duplication.py
 check copy scripts/ci/check_copy.py
