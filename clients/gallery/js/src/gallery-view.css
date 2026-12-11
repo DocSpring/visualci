@@ -34,6 +34,9 @@
 .vg-box-bar .vg-icon:disabled {
   opacity: 0.35;
   cursor: default;
+  /* A disabled button gets no mouse events, so a double click on it would select text; this lets the press through
+     to the controls, where hydrate.ts stops it. */
+  pointer-events: none;
 }
 .vg-box-bar {
   padding: 0.75rem 1rem;

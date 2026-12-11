@@ -1,6 +1,6 @@
 {
   "name": "@visualci-com/gallery-react",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "React components for a screenshots page from VisualCI's public gallery: rendered on the server (Next.js app router, or any React that renders to HTML), hydrated by @visualci-com/gallery.",
   "keywords": [
     "gallery",

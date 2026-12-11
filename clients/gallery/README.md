@@ -48,7 +48,7 @@ Every package ships the same version, because the server renderers' HTML must ma
    workflow.
 3. Check each registry. npm stages a new version for a few minutes before `latest` moves to it.
 
-The npm packages are under the `@visualci-com` scope from 0.11.0 (`@visualci-com/gallery`, `-react`, `-docusaurus`,
+The npm packages are under the `@visualci-com` scope from 0.11.1 (`@visualci-com/gallery`, `-react`, `-docusaurus`,
 `-vitepress`, `-astro`). An owner of the npm organization published each one's first version by hand, then added this
 repository's `release-gallery-npm.yml` as its trusted publisher. The unscoped `visualci-gallery*` packages are deprecated
 and point at them. The crate, the gem and the Python package keep the name `visualci-gallery`.

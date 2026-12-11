@@ -5,6 +5,8 @@
 //   bounding box) must be within 0.5 CSS px of the circle's centre, across and down. Chromium and WebKit, desktop
 //   (1440 px, device scale 2) and phone (390 px, scale 3).
 // - double tap: in WebKit with touch, two quick taps on › keep the page at scale 1 and step twice.
+// - double click: in Chromium and WebKit, a mouse double click on › (and on a disabled › at the end) selects no text
+//   and no picture, and steps twice; the title can still be selected by a double click or a drag.
 // - no flash: with the full-size images slow to arrive, stepping never shows a frame without a loaded picture in the
 //   view, with each transition (none, slide, crossfade).
 // - webp: thumbnails a browser can't decode fall back to their originals (gallery-webp.mjs).
@@ -192,6 +194,66 @@ async function checkDoubleTap() {
   }
 }
 
+// --- Double click ------------------------------------------------------------------------------------------------
+
+// A real mouse double click on ›, in the middle of the gallery and on the last screen (where › is disabled, with
+// data-vg-wrap="off"), selects nothing (no text, no picture) and steps as two clicks do.
+async function checkDoubleClick(browserType, launch) {
+  const browser = await browserType.launch(launch)
+  const name = browserType.name()
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const page = await open(ctx, 'fleetlayer', { attrs: 'data-vg-wrap="off"' })
+    const order = await page.$$eval('.vg-panel:not([hidden]) .vg-card:not([hidden])', (cards) =>
+      cards.filter((c) => c.offsetParent !== null).map((c) => c.querySelector('.vg-card-title').textContent),
+    )
+    if (order.length < 4) throw new Error(`double click (${name}): the fixture's tab has ${order.length} screens, too few to check`)
+    await openFirst(page)
+    await waitPicture(page)
+    const next = page.locator('dialog.vg-box [data-vg-step="1"]')
+    const selected = () =>
+      page.evaluate(() => {
+        const s = getSelection()
+        if (!s || s.rangeCount === 0 || s.isCollapsed) return ''
+        return s.toString() || '(the picture)'
+      })
+    await next.dblclick()
+    await page.waitForTimeout(150)
+    const middle = { title: await title(page), selected: await selected() }
+    if (middle.selected) throw new Error(`double click (${name}): a double click on › selected ${JSON.stringify(middle.selected)}`)
+    if (middle.title !== order[2]) throw new Error(`double click (${name}): a double click on › showed ${middle.title}, not ${order[2]}`)
+    while (!(await next.isDisabled())) await next.click()
+    const last = await title(page)
+    const box = await next.boundingBox()
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
+    await page.waitForTimeout(150)
+    const end = { title: await title(page), selected: await selected() }
+    if (end.selected) throw new Error(`double click (${name}): a double click on the disabled › selected ${JSON.stringify(end.selected)}`)
+    if (end.title !== last) throw new Error(`double click (${name}): a double click on the disabled › moved from ${last} to ${end.title}`)
+    // The title can still be selected, by a double click and by a drag across it.
+    // The title's text, not its box, which stretches across the bar.
+    const t = await page.evaluate(() => {
+      const range = document.createRange()
+      range.selectNodeContents(document.querySelector('dialog.vg-box .vg-box-title'))
+      const r = range.getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height }
+    })
+    await page.mouse.dblclick(t.x + t.width / 2, t.y + t.height / 2)
+    const word = await selected()
+    await page.evaluate(() => getSelection()?.removeAllRanges())
+    await page.mouse.move(t.x + 1, t.y + t.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(t.x + t.width - 1, t.y + t.height / 2, { steps: 8 })
+    await page.mouse.up()
+    const dragged = await selected()
+    if (!word.trim() || !last.includes(word.trim())) throw new Error(`double click (${name}): a double click on the title selected ${JSON.stringify(word)}`)
+    if (!dragged.trim() || !last.includes(dragged.trim())) throw new Error(`double click (${name}): a drag across the title selected ${JSON.stringify(dragged)}`)
+    return { browser: name, middle: middle.title, last, word: word.trim(), dragged: dragged.trim() }
+  } finally {
+    await browser.close()
+  }
+}
+
 // --- No flash ----------------------------------------------------------------------------------------------------
 
 async function checkNoFlash(transition) {
@@ -290,6 +352,8 @@ for (const r of icons) console.log(`icon ${r.browser} ${r.device} ${r.button}: $
 const off = icons.filter((r) => Math.abs(r.dx) > TOLERANCE || Math.abs(r.dy) > TOLERANCE)
 const tap = await checkDoubleTap()
 console.log(`double tap (WebKit): page scale ${tap.scale}, ${JSON.stringify(tap.titles)}`)
+const dbl = [await checkDoubleClick(chromium, { args: STEADY_RASTER }), await checkDoubleClick(webkit, {})]
+for (const d of dbl) console.log(`double click (${d.browser}): › twice to ${d.middle}, the disabled › on ${d.last}: nothing selected; the title selects ${JSON.stringify(d.word)} and ${JSON.stringify(d.dragged)}`)
 const flash = []
 for (const t of ['none', 'slide', 'crossfade']) flash.push(await checkNoFlash(t))
 for (const f of flash) console.log(`no flash (${f.transition}): ${f.frames} frames, ${f.empty} without a picture`)
@@ -297,5 +361,5 @@ const swipe = await checkSwipe()
 console.log(`swipe (Chromium touch): mid-drag ${swipe.mid}; went ${JSON.stringify(swipe.went)}`)
 const webp = [...(await checkWebpFallback(chromium, { args: STEADY_RASTER }, open)), ...(await checkWebpFallback(webkit, {}, open))]
 for (const w of webp) console.log(`webp fallback (${w.browser}, ${w.when}): ${w.thumbs} thumbnails showed their originals`)
-if (report) await writeFile(report, JSON.stringify({ icons, tap, flash, swipe, webp }, null, 2))
+if (report) await writeFile(report, JSON.stringify({ icons, tap, dbl, flash, swipe, webp }, null, 2))
 if (off.length) throw new Error(`icons off centre by more than ${TOLERANCE} px: ${JSON.stringify(off)}`)

@@ -69,6 +69,20 @@ export async function loadManifest(options: ManifestSource): Promise<Manifest> {
   return manifest;
 }
 
+/** Versions' manifests, read once per page. */
+const versionManifests = new Map<string, Promise<Manifest>>();
+
+/** A version's manifest, read once per page: one that couldn't be read is tried again on the next call. */
+export function loadManifestOnce(url: string, get?: typeof fetch): Promise<Manifest> {
+  let read = versionManifests.get(url);
+  if (!read) {
+    read = loadManifest({ manifest: url, fetch: get });
+    versionManifests.set(url, read);
+    read.catch(() => versionManifests.delete(url));
+  }
+  return read;
+}
+
 /** The gallery's own options, without where and how the manifest is read. */
 function galleryOptions(options: LoadOptions): Options {
   const out: Record<string, unknown> = {};

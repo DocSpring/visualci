@@ -9,10 +9,11 @@
 import { attachSwipe, currentTransition, swapIn, transitionsOf } from "./transition.js";
 import { attachZoom } from "./zoom.js";
 import { paintCards, paintFull } from "./placeholder.js";
-import { buildModel, type Manifest, type Options, type PreloadCaps } from "./model.js";
+import { buildModel, type Options, type PreloadCaps } from "./model.js";
 import { render } from "./render.js";
 import { browserEnv, canOpen, listOf, lowData, preloadCaps, reducedMotion, toArray, watch } from "./browser.js";
-import { loadManifest } from "./load.js";
+import { holdSelection } from "./bar.js";
+import { loadManifestOnce } from "./load.js";
 import { combos } from "./combo.js";
 import { hashFor, moveTo, parseHash, pathOf, showPage, trimPath } from "./links.js";
 import {
@@ -66,8 +67,6 @@ const hydrated = new WeakMap<HTMLElement, Gallery>();
 const startVersions = new WeakMap<HTMLElement, string>();
 /** Each gallery's first choice and tab, before the URL or the reader changed them: what an empty hash goes back to. */
 const starts = new WeakMap<HTMLElement, { choice: Record<string, string>; tab: string | undefined }>();
-/** Versions' manifests, read once per page. */
-const manifests = new Map<string, Promise<Manifest>>();
 
 /** The gallery already hydrated on this element, if any. */
 export function hydratedGallery(root: HTMLElement): Gallery | undefined {
@@ -644,14 +643,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     root.setAttribute("data-vg-loading", "");
     root.setAttribute("aria-busy", "true");
     root.removeAttribute("data-vg-version-error");
-    let read = manifests.get(url);
-    if (!read) {
-      read = loadManifest({ manifest: url, fetch: options.fetch });
-      manifests.set(url, read);
-      // A manifest that couldn't be read is tried again on the next choice.
-      read.catch(() => manifests.delete(url));
-    }
-    read
+    loadManifestOnce(url, options.fetch)
       .then((manifest) => {
         if (destroyed || wanted !== key) return;
         const html = render(buildModel(manifest, JSON.parse(json) as Options));
@@ -926,6 +918,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   root.addEventListener("keyup", onKeyUp);
   box.addEventListener("close", onClose);
   box.addEventListener("touchend", onChromeTap);
+  const detachBar = holdSelection(box.querySelector<HTMLElement>(".vg-box-bar")!);
   track?.addEventListener("scroll", edges, { passive: true });
   searchBox?.addEventListener("input", onSearch);
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
@@ -1006,6 +999,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       root.removeEventListener("keyup", onKeyUp);
       box.removeEventListener("close", onClose);
       box.removeEventListener("touchend", onChromeTap);
+      detachBar();
       track?.removeEventListener("scroll", edges);
       searchBox?.removeEventListener("input", onSearch);
       zoom.detach();
