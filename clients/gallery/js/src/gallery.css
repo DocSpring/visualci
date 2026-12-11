@@ -121,6 +121,17 @@
   justify-content: space-between;
   gap: 0.75rem 1.5rem;
 }
+/* A quick second click on ‹ or › is a double click, which would select the picture and then the title. The bar's
+   buttons and the picture can't be selected, and hydrate.ts stops a press on the buttons from selecting anything
+   else. The title stays selectable. */
+.vg-box-bar button,
+.vg-box-bar .vg-icon,
+.vg-box-bar .vg-seg,
+.vg-box-bar .vg-combo-button,
+.vg-box-view img {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .vg-bar {
   margin-bottom: calc(var(--vg-gap) * 1.33);
 }

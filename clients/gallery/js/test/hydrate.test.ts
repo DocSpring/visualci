@@ -258,6 +258,27 @@ describe("hydrate", () => {
 
 const ok = (body: string) => async () => new Response(body, { status: 200 });
 
+describe("the full-size view's bar", () => {
+  const press = (el: Element) => {
+    const e = new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 1 });
+    el.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+
+  it("a press on ‹, › or × selects no text, and the click still steps", () => {
+    openFirstCard();
+    for (const s of ['[data-vg-step="1"]', '[data-vg-step="-1"]', "[data-vg-close]"])
+      expect(press(q(`.vg-box ${s}`)), s).toBe(true);
+    // A disabled › passes the press to its controls (gallery-view.css), which stop it there too.
+    expect(press(q(".vg-box .vg-controls"))).toBe(true);
+    // The title can still be selected.
+    expect(press(q(".vg-box-title"))).toBe(false);
+    const title = q(".vg-box-title").textContent;
+    click(q('.vg-box [data-vg-step="1"]'));
+    expect(q(".vg-box-title").textContent).not.toBe(title);
+  });
+});
+
 describe("load and mount", () => {
   it("mount renders into an empty element and hydrates it", async () => {
     document.body.innerHTML = '<div id="g"></div>';
