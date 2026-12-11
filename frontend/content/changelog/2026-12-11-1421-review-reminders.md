@@ -1,0 +1,1 @@
+When a build's changes have waited 15 minutes for a review, the people who can approve get an email, and the project's Slack channel a message, once a day per pull request. Each person can turn the emails off on their account page; an admin can turn reminders off for a project in its settings.

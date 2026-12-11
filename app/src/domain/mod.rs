@@ -63,6 +63,7 @@ pub mod reviews;
 pub mod run_marks;
 pub mod runner_os;
 pub mod shutdown;
+pub mod slack;
 pub mod snapshot_names;
 pub mod snapshots;
 pub mod structure;

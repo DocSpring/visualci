@@ -98,6 +98,17 @@ pub enum Kind {
         by: String,
         who: String,
     },
+    /// A build's changes have waited 15 minutes or more for a review (`review_reminders`), to the people who can approve
+    /// in its project: once a day per pull request (or branch), naming its newest waiting build. `changes`: changed,
+    /// added and removed snapshots; `since`: when it finished, as `11 December 2026 at 14:05 UTC`.
+    ReviewWaiting {
+        project: String,
+        build_number: i32,
+        branch: String,
+        pr_number: Option<i32>,
+        changes: i64,
+        since: String,
+    },
     /// `client` is how the CLI names itself: `visualci CLI on ada-laptop`.
     DeviceSignIn {
         client: String,
@@ -143,6 +154,7 @@ impl Kind {
             Self::AddedToOrg { .. } => "added_to_org",
             Self::RemovedFromOrg => "removed_from_org",
             Self::ApprovalChanged { .. } => "approval_changed",
+            Self::ReviewWaiting { .. } => "review_waiting",
             Self::DeviceSignIn { .. } => "device_sign_in",
             Self::TokenCreated { .. } => "token_created",
             Self::BillingEmailChanged { .. } => "billing_email_changed",
@@ -165,6 +177,7 @@ impl Kind {
         match self {
             Self::CreditsLow { .. } => Some(Preference::LowCredits),
             Self::PackBought { .. } | Self::PlanChanged { .. } => Some(Preference::Receipts),
+            Self::ReviewWaiting { .. } => Some(Preference::ReviewWaiting),
             _ => None,
         }
     }
@@ -174,6 +187,8 @@ impl Kind {
 pub enum Preference {
     LowCredits,
     Receipts,
+    /// Review reminders (`users.email_review_waiting`).
+    ReviewWaiting,
 }
 
 /// An email ready to send.
@@ -500,6 +515,35 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
             ],
             (format!("Open {project}"), format!("{}/{}/{project}", about.app_url, about.org_slug)),
         ),
+        Kind::ReviewWaiting { project, build_number, branch, pr_number, changes, since } => {
+            let path = format!("{}/{project}", about.org_slug);
+            let what = match changes {
+                1 => "1 change waits".to_string(),
+                count => format!("{} changes wait", n(*count)),
+            };
+            let place = match pr_number {
+                Some(pr) => format!("pull request #{pr} ({branch})"),
+                None => format!("the {branch} branch"),
+            };
+            (
+                match pr_number {
+                    Some(pr) => format!("{what} for your review in {path}, pull request #{pr}"),
+                    None => format!("{what} for your review in {path}, {branch}"),
+                },
+                vec![
+                    format!(
+                        "Build #{build_number} of {path}, for {place}, finished on {since}, and nobody has approved or \
+                         rejected its changes yet."
+                    ),
+                    format!(
+                        "You get this because you can approve in {path}. It comes at most once a day for each pull \
+                         request. Turn these emails off on your account page, or an admin can turn reminders off in the \
+                         project's settings."
+                    ),
+                ],
+                ("Review the build".into(), format!("{}/{path}/builds/{build_number}", about.app_url)),
+            )
+        }
         Kind::DeviceSignIn { client, at } => (
             "The VisualCI CLI signed in as you".to_string(),
             vec![

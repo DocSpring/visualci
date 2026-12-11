@@ -894,6 +894,16 @@ async fn only_a_person_sets_the_project_webhook(app: Application) -> laravel::Re
     args["project"] = json!(format!("{}/pdfs", f.org));
     let (err, set) = call(&app, TEST, &f.user_token, "update_project", args).await;
     assert!(!err, "{set}");
+    // The Slack webhook for review reminders too: its posts link to the project's builds
+    let slack = json!({ "slack_webhook_url": "https://hooks.slack.com/services/T0/B0/secretpart1234" });
+    let (err, refused) = call(&app, TEST, &f.project_token, "update_project", slack.clone()).await;
+    assert!(err && refused.to_string().contains("not a project token"), "{refused}");
+    let mut args = slack;
+    args["project"] = json!(format!("{}/pdfs", f.org));
+    let (err, set) = call(&app, TEST, &f.user_token, "update_project", args).await;
+    assert!(!err, "{set}");
+    assert_eq!(set["settings"]["slack_webhook"]["url_ends_with"], "1234", "{set}");
+    assert!(!set.to_string().contains("secretpart"), "the URL is never shown: {set}");
     Ok(())
 }
 

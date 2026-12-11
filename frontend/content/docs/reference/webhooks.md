@@ -15,7 +15,8 @@ your own copy. An empty URL removes the webhook and its secret.
 | `build.waiting` | A build finished with changes waiting for review. Sent again if its pull request is closed and reopened. |
 | `build.completed` | A build finished or failed (timed out, out of credits), and again each time its review state changes: approved, rejected, closed, approved again. |
 
-A build that waits for review sends both, `build.completed` first.
+A build that waits for review sends both, `build.completed` first. To have people reminded by email and in Slack when
+a build has waited 15 minutes, see [Review reminders](/docs/reference/review-reminders/).
 
 ## Payload
 

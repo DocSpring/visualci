@@ -295,6 +295,7 @@ function NotificationSettings({ notifications }: { notifications: Notifications 
   const items: { key: keyof Notifications; label: string }[] = [
     { key: 'low_credits', label: 'Low credits (80% and 95% used)' },
     { key: 'receipts', label: 'Credit packs bought automatically, and plan changes' },
+    { key: 'review_waiting', label: 'Builds that have waited 15 minutes for your review' },
   ]
   return (
     <section>
@@ -302,7 +303,8 @@ function NotificationSettings({ notifications }: { notifications: Notifications 
         <h2>
           Notifications{' '}
           <Help label="About notification emails">
-            For organizations you administer. Security emails, failed payments and running out of credits always go.
+            For organizations you administer, and reviews in projects where you can approve. Security emails, failed
+            payments and running out of credits always go.
           </Help>
         </h2>
       </div>

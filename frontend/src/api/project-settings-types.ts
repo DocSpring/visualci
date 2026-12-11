@@ -30,6 +30,10 @@ export type ProjectSettings = {
   receive_timeout_minutes: number
   /** Where VisualCI posts the project's build events; null with none (and for anyone but its members). */
   webhook: ProjectWebhook | null
+  /** Whether the people who can approve hear of a build whose changes have waited 15 minutes, by email and in Slack. */
+  review_reminders: boolean
+  /** The Slack incoming webhook review reminders post to; null with none (and for anyone but its members). */
+  slack_webhook: SlackWebhook | null
   /** Anyone, signed in or not, can read its builds and diffs. */
   public: boolean
   /** GitHub says its repository is public (checked on linking and once a day). Only then can it be public. */
@@ -72,8 +76,14 @@ export type ProjectWebhook = {
   } | null
 }
 
+/** The project's Slack incoming webhook: the URL's last four characters (never the URL) and the last reminder posted. */
+export type SlackWebhook = {
+  url_ends_with: string
+  last_delivery: ProjectWebhook['last_delivery']
+}
+
 /** What `PATCH` on a project takes: any of its settings, and the fields only a change has. */
-export type ProjectChange = Partial<Omit<ProjectSettings, 'webhook'>> & {
+export type ProjectChange = Partial<Omit<ProjectSettings, 'webhook' | 'slack_webhook'>> & {
   forge_token?: string
   dismiss_notice?: boolean
   move_link?: boolean
@@ -82,4 +92,6 @@ export type ProjectChange = Partial<Omit<ProjectSettings, 'webhook'>> & {
   /** An empty string removes the webhook and its secret. */
   webhook_url?: string
   webhook_secret?: string
+  /** A Slack incoming webhook URL for review reminders; an empty string removes it. */
+  slack_webhook_url?: string
 }

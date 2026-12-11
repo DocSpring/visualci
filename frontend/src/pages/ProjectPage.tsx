@@ -22,6 +22,7 @@ import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
 import { BranchName } from '../components/BranchName'
 import '../components/build-rows.css'
 import { ProjectWebhook } from '../components/ProjectWebhook'
+import { ReviewReminders } from '../components/ReviewReminders'
 import { ReadmeBadges } from '../components/ReadmeBadges'
 import { DiffOptionsFields } from '../components/DiffOptionsFields'
 import { describeDiffOptions, diffOptionsChange } from '../lib/diffOptions'
@@ -116,6 +117,9 @@ export function ProjectPage() {
       )}
       {member && tab === 'settings' && (
         <PageExceptions org={org} project={project} canRemove={q.data.role !== 'read'} />
+      )}
+      {member && tab === 'settings' && q.data.role === 'admin' && (
+        <ReviewReminders org={org} project={project} on={p.review_reminders} slack={p.slack_webhook} />
       )}
       {member && tab === 'settings' && q.data.role === 'admin' && <ProjectWebhook key={p.webhook?.url ?? ''} org={org} project={project} hook={p.webhook} />}
       {member && tab === 'settings' && q.data.role === 'admin' && <DangerZone org={org} project={project} name={p.name} />}
@@ -292,6 +296,8 @@ type Draft = Omit<
   | 'forge_webhook_at'
   | 'ignore_rules'
   | 'webhook'
+  | 'review_reminders'
+  | 'slack_webhook'
   | 'repository_public'
   | 'public'
   | 'open_source'

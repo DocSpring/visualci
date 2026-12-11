@@ -1,7 +1,7 @@
 //! The signed-in person's own page (sc-8900, the auth side), ported from today's server: `GET /api/ui/me` (who they
 //! are, their organizations, their pending invitations, their email choices), turning low-credit and receipt emails
-//! on or off, an organization's billing email, and "How did you hear about VisualCI?". Also the team's email about
-//! each new sign-up, which waits for that answer.
+//! and review reminders on or off, an organization's billing email, and "How did you hear about VisualCI?". Also the
+//! team's email about each new sign-up, which waits for that answer.
 
 use laravel::auth::Authenticated;
 use laravel::db;
@@ -105,7 +105,7 @@ pub async fn me(
 ) -> laravel::Result<Json<Value>> {
     let user_id = user.id;
     let row = db::query!(
-        "SELECT staff, heard_about_pending, email_low_credits, email_receipts, \
+        "SELECT staff, heard_about_pending, email_low_credits, email_receipts, email_review_waiting, \
            COALESCE((SELECT json_agg(json_build_object('forge', forge, 'login', login) ORDER BY id) \
              FROM identities WHERE user_id = {user_id}), '[]'::json)::text AS identities, \
            COALESCE((SELECT json_agg(json_build_object('slug', o.slug, 'name', o.name, 'role', m.role, 'plan', o.plan, \
@@ -146,6 +146,7 @@ pub async fn me(
         "notifications": {
             "low_credits": row.try_get::<bool>("email_low_credits")?,
             "receipts": row.try_get::<bool>("email_receipts")?,
+            "review_waiting": row.try_get::<bool>("email_review_waiting")?,
         },
     })))
 }
@@ -155,18 +156,21 @@ pub async fn me(
 pub struct NotificationsInput {
     low_credits: Option<bool>,
     receipts: Option<bool>,
+    review_waiting: Option<bool>,
 }
 
-/// `PATCH /api/ui/me/notifications`: turn low-credit warnings or receipt-style emails on or off for yourself.
+/// `PATCH /api/ui/me/notifications`: turn low-credit warnings, receipt-style emails or review reminders on or off for
+/// yourself.
 pub async fn update_notifications(
     Authenticated(user): Authenticated<User>,
     Valid(p): Valid<NotificationsInput>,
 ) -> laravel::Result<Json<Value>> {
-    let (user_id, low_credits, receipts) = (user.id, p.low_credits, p.receipts);
+    let (user_id, low_credits, receipts, review_waiting) = (user.id, p.low_credits, p.receipts, p.review_waiting);
     let row = db::query!(
         "UPDATE users SET email_low_credits = COALESCE({low_credits}, email_low_credits), \
-           email_receipts = COALESCE({receipts}, email_receipts), updated_at = now() \
-         WHERE id = {user_id} RETURNING email_low_credits, email_receipts"
+           email_receipts = COALESCE({receipts}, email_receipts), \
+           email_review_waiting = COALESCE({review_waiting}, email_review_waiting), updated_at = now() \
+         WHERE id = {user_id} RETURNING email_low_credits, email_receipts, email_review_waiting"
     )
     .select_one()
     .await?
@@ -174,6 +178,7 @@ pub async fn update_notifications(
     Ok(Json(json!({
         "low_credits": row.try_get::<bool>("email_low_credits")?,
         "receipts": row.try_get::<bool>("email_receipts")?,
+        "review_waiting": row.try_get::<bool>("email_review_waiting")?,
     })))
 }
 

@@ -40,6 +40,12 @@ pub struct Project {
     /// Where the project's events are posted (`domain::project_webhooks`), and the secret that signs them, encrypted.
     pub webhook_url: Option<String>,
     pub webhook_secret_enc: Option<String>,
+    /// Whether the people who can approve hear of a build that has waited 15 minutes for review, by email and in
+    /// Slack (`notify::review_reminders`; on by default).
+    #[default]
+    pub review_reminders: bool,
+    /// The project's Slack incoming webhook URL for those reminders, encrypted (the URL alone posts to the channel).
+    pub slack_webhook_enc: Option<String>,
     #[default]
     pub repository_public: bool,
     pub repository_checked_at: Option<Timestamp>,

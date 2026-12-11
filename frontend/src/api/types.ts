@@ -74,7 +74,7 @@ export type PendingInvitation = {
 }
 
 /** Emails people can turn off; security emails, billing problems and running out of credits always go. */
-export type Notifications = { low_credits: boolean; receipts: boolean }
+export type Notifications = { low_credits: boolean; receipts: boolean; review_waiting: boolean }
 
 /** One email template rendered with sample data (staff preview). */
 /** A failed email nobody has retried or dismissed: /status pages until it's resolved. */

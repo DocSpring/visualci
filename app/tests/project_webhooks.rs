@@ -17,22 +17,23 @@ const SECRET: &str = "a-secret-of-sixteen-plus";
 
 /// One request the endpoint got: its headers (lower-cased names) and body.
 #[derive(Clone, Debug)]
-struct Got {
+pub(crate) struct Got {
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
 
 impl Got {
-    fn header(&self, name: &str) -> &str {
+    pub(crate) fn header(&self, name: &str) -> &str {
         self.headers.iter().find(|(n, _)| n == name).map_or("", |(_, v)| v.as_str())
     }
-    fn json(&self) -> serde_json::Value {
+    pub(crate) fn json(&self) -> serde_json::Value {
         serde_json::from_slice(&self.body).unwrap()
     }
 }
 
-/// A local endpoint answering every request with `status`: its URL and what it got.
-async fn endpoint(status: Arc<Mutex<u16>>) -> (String, Arc<Mutex<Vec<Got>>>) {
+/// A local endpoint answering every request with `status`: its URL and what it got (`review_reminders` uses it as
+/// Slack).
+pub(crate) async fn endpoint(status: Arc<Mutex<u16>>) -> (String, Arc<Mutex<Vec<Got>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://127.0.0.1:{}/hook", listener.local_addr().unwrap().port());
     let got = Arc::new(Mutex::new(Vec::new()));

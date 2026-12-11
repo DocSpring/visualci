@@ -657,7 +657,7 @@
         "readOnlyHint": true,
         "title": "Get project"
       },
-      "description": "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository), its tokens (names and prefixes; a token itself is shown only when it's created), and for a public project the Markdown for its README badges.",
+      "description": "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository, webhook, review reminders and their Slack webhook, shown by its last four characters), its tokens (names and prefixes; a token itself is shown only when it's created), and for a public project the Markdown for its README badges.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1908,6 +1908,20 @@
           },
           "repository_url": {
             "description": "The repository this project tests, by URL (`https://github.com/acme/web`); an empty string unlinks it.\nLinking needs the forge's VisualCI app installed on the repository and you to be an admin or maintainer of\nit there. Its pull requests then get VisualCI's check, and people's access to this organization follows their\npermission on it. The URL it already links (on GitHub) checks the repository's visibility and licence again,\nwithin a minute.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "review_reminders": {
+            "description": "`true` (the default): when a build's changes have waited 15 minutes for a review, the people who can approve\nget an email (each can turn these off) and `slack_webhook_url` gets a message, once a day per pull request.\n`false` sends neither.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "slack_webhook_url": {
+            "description": "A Slack incoming webhook URL (`https://hooks.slack.com/services/...`, made in Slack for one channel) that\nreview reminders post to. Stored encrypted; settings show only its last four characters. An empty string\nremoves it. A person's to set, never a project token.",
             "type": [
               "string",
               "null"
