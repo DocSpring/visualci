@@ -41,6 +41,15 @@ pub struct Synced {
     pub renamed: usize,
     pub merged: usize,
     pub branches_closed: usize,
+    /// Where the run's time went, for its log line: rechecking everyone's access, the linked repositories (each one
+    /// read and its merges listed), and the deleted-branch check.
+    pub recheck_ms: u64,
+    pub repositories_ms: u64,
+    pub branches_ms: u64,
+}
+
+fn ms(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// A linked project, and how this run reaches it.
@@ -105,6 +114,8 @@ pub async fn sync(own: Option<(&str, &str)>) -> laravel::Result<Synced> {
     let run = Instant::now();
     let started: Option<String> = db::query!("SELECT now()::text").scalar().await?;
     let mut synced = Synced { changed: super::forgejo_access::recheck_all().await?, ..Synced::default() };
+    synced.recheck_ms = ms(run);
+    let repositories_started = Instant::now();
     let mut failed: Option<laravel::Error> = None;
     let mut fail = |p: &Linked, e: laravel::Error, what: &str| {
         tracing::warn!(project_id = p.id, base = p.base, error = %e, what, "forgejo sync");
@@ -141,7 +152,11 @@ pub async fn sync(own: Option<(&str, &str)>) -> laravel::Result<Synced> {
         }
         visible.push(p);
     }
-    match close_deleted_branches(&visible, run + BRANCHES_UNTIL).await {
+    synced.repositories_ms = ms(repositories_started);
+    let branches_started = Instant::now();
+    let closed = close_deleted_branches(&visible, run + BRANCHES_UNTIL).await;
+    synced.branches_ms = ms(branches_started);
+    match closed {
         Ok(n) => synced.branches_closed = n,
         Err(e) => {
             failed.get_or_insert(e);
@@ -253,6 +268,9 @@ impl SyncForgejo {
                     renamed = s.renamed,
                     merged = s.merged,
                     branches_closed = s.branches_closed,
+                    recheck_ms = s.recheck_ms,
+                    repositories_ms = s.repositories_ms,
+                    branches_ms = s.branches_ms,
                     "forgejo sync"
                 );
                 Ok(())

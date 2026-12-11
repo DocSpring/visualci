@@ -197,16 +197,31 @@ async fn fresh_token(identity_id: i64) -> laravel::Result<Result<Option<(String,
 }
 
 async fn recheck(due: &Due) -> laravel::Result<Rechecked> {
+    let ms = |since: std::time::Instant| u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let started = std::time::Instant::now();
     match fresh_token(due.id).await? {
         Err(why) => Ok(Rechecked::Skipped(why)),
         Ok(None) => refused(due.id, due.user_id, &due.site).await.map(Rechecked::Refused),
         Ok(Some((base, access))) => {
+            // The token refresh, the `/user/repos` pages, then the database: each one's time in the log line
+            let refresh_ms = ms(started);
+            let listed = std::time::Instant::now();
             let (repositories, whole) = forgejo::repositories_listed(&base, &access).await?;
+            let list_ms = ms(listed);
+            let applied = std::time::Instant::now();
             let site = due.site.as_str();
             unlink_lost(due.user_id, &base, &repositories, whole).await?;
-            Ok(Rechecked::Followed(
-                crate::auth::memberships::apply(due.user_id, ForgeKind::Forgejo, site, &repositories).await?,
-            ))
+            let changed = crate::auth::memberships::apply(due.user_id, ForgeKind::Forgejo, site, &repositories).await?;
+            tracing::info!(
+                identity = due.id,
+                repositories = repositories.len(),
+                changed,
+                refresh_ms,
+                list_ms,
+                apply_ms = ms(applied),
+                "Forgejo access rechecked"
+            );
+            Ok(Rechecked::Followed(changed))
         }
     }
 }
