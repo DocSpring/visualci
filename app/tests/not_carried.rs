@@ -1,5 +1,6 @@
 //! Why a merge queue build's change waits although its pull request approved that snapshot (`domain::not_carried`):
-//! the base branch changed it after the pull request's build, the pull request approved it in steps, or another version.
+//! the base branch changed it after the pull request's build, the pull request approved it in steps that no longer lead
+//! back to the base, or another version. Steps that do lead back carry (`domain::carried_chain`).
 
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -79,35 +80,54 @@ async fn says_why(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Queue build #5527 (11 Dec 2026): PR #796's change, approved in two steps (builds #5523 and #5525), waited for review
+/// again. Every pixel that differs between main's version and the queue's is in one of the steps, so the approval
+/// carries (`domain::carried_chain`).
 #[laravel::test]
-async fn a_change_approved_in_steps_doesnt_blame_the_base_branch(app: Application) -> laravel::Result<()> {
-    Box::pin(in_steps(app)).await
+async fn a_change_approved_in_steps_carries(app: Application) -> laravel::Result<()> {
+    Box::pin(steps_carry(app)).await
 }
 
-async fn in_steps(app: Application) -> laravel::Result<()> {
-    let w = world().await?;
-    let ada = reviewer(&w).await?;
-    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
-    // Pull request 5 turns the home page blue, then purple, each approved on its build
-    let mut last = None;
-    for (sha, parents, color) in [("a1", vec!["m1", "m0"], BLUE), ("a2", vec!["a1", "m1", "m0"], PURPLE)] {
-        let id = Box::pin(w.start(
-            &app,
-            sha,
-            "feat-a",
-            Some(("main", Some(5))),
-            &parents,
-            &[("web/home", color)],
-            json!({}),
-        ))
-        .await;
-        let b = Box::pin(w.finish(&app, &id)).await;
-        review_as(b.clone(), Some(ada.id), "approve", &[]).await?;
-        last = Some(b);
-    }
-    let theirs = last.expect("a build");
-    // The queue build (a squash onto main) shows purple over main's red: nobody approved that diff, but main changed
-    // nothing
+async fn steps_carry(app: Application) -> laravel::Result<()> {
+    let (w, _, _) = two_steps(&app).await?;
+    // The queue build (a squash onto main) shows purple over main's red: the two steps cover it
+    let q = w.build(&app, "q0", &queue(5), &["m1", "m0"], &[("web/home", PURPLE)]).await;
+    assert_eq!(q.review_state, "approved");
+    let home = snapshot(&q, "web/home").await?;
+    assert_eq!((home.state.as_str(), home.review.as_deref()), ("changed", Some("approved")));
+    assert!(app::domain::not_carried::of_build(&q).await?.is_empty());
+    // The pull request's own build after a rebase onto a newer main build (red still) shows the same over main's red,
+    // and carries the same way
+    w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", RED)]).await;
+    let id = Box::pin(w.start(
+        &app,
+        "a3",
+        "feat-a",
+        Some(("main", Some(5))),
+        &["m2", "m1", "m0"],
+        &[("web/home", PURPLE)],
+        json!({}),
+    ))
+    .await;
+    let rebased = Box::pin(w.finish(&app, &id)).await;
+    let home = snapshot(&rebased, "web/home").await?;
+    assert_eq!((home.state.as_str(), rebased.review_state.as_str()), ("changed", "approved"));
+    // Other content over red still waits: the steps lead to purple, not white
+    let other = w.build(&app, "q1", &queue(5), &["m1", "m0"], &[("web/home", WHITE)]).await;
+    assert_eq!(other.review_state, "pending");
+    Ok(())
+}
+
+/// A step rejected since its approval breaks the chain: purple over red waits, and the notice says the pull request
+/// approved it in steps.
+#[laravel::test]
+async fn a_change_approved_in_steps_one_rejected_since_waits(app: Application) -> laravel::Result<()> {
+    Box::pin(steps_broken(app)).await
+}
+
+async fn steps_broken(app: Application) -> laravel::Result<()> {
+    let (w, ada, [first, theirs]) = two_steps(&app).await?;
+    review_as(first, Some(ada.id), "reject", &[]).await?;
     let q = w.build(&app, "q0", &queue(5), &["m1", "m0"], &[("web/home", PURPLE)]).await;
     let home = snapshot(&q, "web/home").await?;
     assert_eq!((home.state.as_str(), home.review.as_deref()), ("changed", None));
@@ -115,6 +135,26 @@ async fn in_steps(app: Application) -> laravel::Result<()> {
     let why = format!("build #{} approved it over the pull request's own earlier version", theirs.number);
     assert_eq!((n.reason, n.label), ("steps", format!("PR #5's approval didn't carry over: {why}")));
     Ok(())
+}
+
+/// Main's home page red at `m1`, and pull request 5 turning it blue, then purple, each approved by Ada on its build.
+async fn two_steps(
+    app: &Application,
+) -> laravel::Result<(crate::baselines::World, app::models::User, [app::models::Build; 2])> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(app, "m1", "main", &["m0"], &[("web/home", RED)]).await;
+    let mut steps = Vec::new();
+    for (sha, parents, color) in [("a1", vec!["m1", "m0"], BLUE), ("a2", vec!["a1", "m1", "m0"], PURPLE)] {
+        let id =
+            Box::pin(w.start(app, sha, "feat-a", Some(("main", Some(5))), &parents, &[("web/home", color)], json!({})))
+                .await;
+        let b = Box::pin(w.finish(app, &id)).await;
+        review_as(b.clone(), Some(ada.id), "approve", &[]).await?;
+        steps.push(b);
+    }
+    let steps = <[_; 2]>::try_from(steps).map_err(|_| laravel::Error::msg("two steps"))?;
+    Ok((w, ada, steps))
 }
 
 /// Queue build #3551 (8 Dec 2026): PR #535's change waited over the build page PR #536 had reworked and merged since.
@@ -172,7 +212,7 @@ async fn merged_queue_entry(app: Application) -> laravel::Result<()> {
         format!("PR #7's approval didn't carry over: PR #6 changed this on main after build #{}", sevens.number);
     assert_eq!((n.reason, n.label), ("base", label));
     // Pull request 5 turns it blue, then purple, each approved on its build
-    let mut last = None;
+    let mut steps = Vec::new();
     for (sha, parents, color) in
         [("a1", vec!["m3", "q6", "m1", "m0"], BLUE), ("a2", vec!["a1", "m3", "q6", "m1", "m0"], PURPLE)]
     {
@@ -188,9 +228,11 @@ async fn merged_queue_entry(app: Application) -> laravel::Result<()> {
         .await;
         let b = Box::pin(w.finish(&app, &id)).await;
         review_as(b.clone(), Some(ada.id), "approve", &[]).await?;
-        last = Some(b);
+        steps.push(b);
     }
-    let theirs = last.expect("a build");
+    // Its blue step rejected since (steps that lead back would carry, `carried_chain`)
+    let [first, theirs] = <[_; 2]>::try_from(steps).expect("two steps");
+    review_as(first, Some(ada.id), "reject", &[]).await?;
     let q = w.build(&app, "q5", &queue(5), &["m3", "q6", "m1", "m0"], &[("web/home", PURPLE)]).await;
     let home = snapshot(&q, "web/home").await?;
     assert_eq!((home.state.as_str(), home.review.as_deref()), ("changed", None));

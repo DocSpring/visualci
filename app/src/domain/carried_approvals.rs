@@ -35,6 +35,9 @@
 //! report shot, 10 Dec 2026). It carries only while nothing later on the base branch approved other content for the
 //! snapshot, and nobody rejected this content since.
 //!
+//! And a change approved in steps on the build's branches (`carried_chain`): red to blue in one build, blue to purple in
+//! the next carries to purple over red, since every pixel that differs is in one of the steps.
+//!
 //! A carried approval is a baseline row with approval `carried`, the original approver and the original review's id,
 //! and the snapshot reads as approved. When every change in the build carried, the build concludes approved.
 //!
@@ -135,7 +138,8 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
     .await?;
     let mut found = found_in(&rows)?;
     let project = crate::models::Project::find_or_fail(build.project_id).await?;
-    for (key, approval, snapshot_id) in merged_into_base(build, &project, &rejecting).await? {
+    let merged = merged_into_base(build, &project, &rejecting).await?;
+    for (key, approval, snapshot_id) in merged.into_iter().chain(super::carried_chain::found(build, &branches).await?) {
         if !found.iter().any(|(_, _, id)| *id == snapshot_id) {
             found.push((key, approval, snapshot_id));
         }
@@ -174,7 +178,7 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
     Ok(carried)
 }
 
-type Found = ((String, String), (Option<i64>, Option<i64>), i64);
+pub(super) type Found = ((String, String), (Option<i64>, Option<i64>), i64);
 
 /// The build's added and changed snapshots whose content is identical to what a pull request merged into its base
 /// branch approved, by that merge's approval (`baselines::record_merge`'s `merged` rows at its merge commit, which must
@@ -240,7 +244,7 @@ async fn merged_into_base(
 }
 
 /// The snapshots a carry query found, with the approval each carries.
-fn found_in(rows: &[laravel::db::AnyRow]) -> laravel::Result<Vec<Found>> {
+pub(super) fn found_in(rows: &[laravel::db::AnyRow]) -> laravel::Result<Vec<Found>> {
     rows.iter()
         .map(|r| {
             let key = (r.try_get::<String>("name")?, r.try_get::<String>("platform")?);
