@@ -13,7 +13,7 @@ import { chromium } from 'playwright'
 import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
 import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
-import { paint } from './paint.mjs'
+import { decodeImages, paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
 import { unstick } from './unstick.mjs'
@@ -79,6 +79,7 @@ async function settle(page) {
     return result === 'timeout' ? [...document.images].filter((i) => !i.complete).map((i) => i.src) : []
   })
   if (pending.length) throw new Error(`images still loading after 10s: ${pending.join(', ')}`)
+  await decodeImages(page)
   await page.waitForLoadState('networkidle')
   // Loading states that outlast network idle (a query retrying) would make a flaky shot: wait them out.
   await page.waitForFunction(() => !document.querySelector('.spinner, .skeleton, [aria-busy="true"]'), null, { timeout: 15_000 })
