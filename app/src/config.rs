@@ -294,6 +294,10 @@ pub struct Gallery {
     /// The most gallery credits one project is charged in a day: images past it are served free.
     #[env("VISUALCI_GALLERY_DAILY_CREDITS", default = 50_000)]
     pub daily_credits: i64,
+    /// The most gallery and badge requests one address makes a minute, per web process: past it, a 429. Keeps the
+    /// URLs from being free image hosting or a way to bill a customer for junk.
+    #[env("VISUALCI_GALLERY_PER_MINUTE", default = 120)]
+    pub per_minute: u32,
 }
 
 /// The server-sent event streams the build and project pages and the CLI's `--wait` follow. The limits are each web

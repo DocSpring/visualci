@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"badges\":null,\"gallery\":{\"enabled\":true,\"items\":[],\"manifest_url\":null,\"versions\":[]},\"project\":\"<org:1>/monorepo\",\"repository_seen_in_ci\":null,\"settings\":{\"approvers\":[],\"approvers_mode\":\"except\",\"cant_approve\":[],\"ci_mode\":\"review\",\"comment_when_unchanged\":false,\"default_branch\":\"main\",\"dpi\":140,\"forge\":null,\"forge_app_installed\":false,\"forge_webhook_at\":null,\"gallery_enabled\":true,\"ignore_anti_aliasing\":false,\"ignore_rules\":[],\"max_changed\":null,\"name\":\"PDFs\",\"notice\":null,\"open_source\":false,\"open_source_granted\":null,\"open_source_note\":null,\"open_source_pool\":false,\"open_source_withdrawn\":false,\"public\":false,\"receive_timeout_minutes\":60,\"renderer\":\"pdfbox\",\"repository_public\":false,\"repository_url\":null,\"review_reminders\":true,\"slack_webhook\":null,\"slug\":\"monorepo\",\"threshold\":0.0,\"tokens_can_approve\":true,\"webhook\":null},\"tokens\":[{\"created_at\":\"<time:1>\",\"id\":1,\"last_used_at\":null,\"name\":\"ci\",\"prefix\":\"<token:1>\"}],\"url\":\"https://app.visualci.test/<org:1>/monorepo\"}",
+        "text": "{\"badges\":null,\"gallery\":{\"documents\":[],\"enabled\":true,\"items\":[],\"manifest_url\":null,\"versions\":[]},\"project\":\"<org:1>/monorepo\",\"repository_seen_in_ci\":null,\"settings\":{\"approvers\":[],\"approvers_mode\":\"except\",\"cant_approve\":[],\"ci_mode\":\"review\",\"comment_when_unchanged\":false,\"default_branch\":\"main\",\"dpi\":140,\"forge\":null,\"forge_app_installed\":false,\"forge_webhook_at\":null,\"gallery_enabled\":true,\"ignore_anti_aliasing\":false,\"ignore_rules\":[],\"max_changed\":null,\"name\":\"PDFs\",\"notice\":null,\"open_source\":false,\"open_source_granted\":null,\"open_source_note\":null,\"open_source_pool\":false,\"open_source_withdrawn\":false,\"public\":false,\"receive_timeout_minutes\":60,\"renderer\":\"pdfbox\",\"repository_public\":false,\"repository_url\":null,\"review_reminders\":true,\"slack_webhook\":null,\"slug\":\"monorepo\",\"threshold\":0.0,\"tokens_can_approve\":true,\"webhook\":null},\"tokens\":[{\"created_at\":\"<time:1>\",\"id\":1,\"last_used_at\":null,\"name\":\"ci\",\"prefix\":\"<token:1>\"}],\"url\":\"https://app.visualci.test/<org:1>/monorepo\"}",
         "type": "text"
       }
     ],
@@ -13,6 +13,7 @@
     "structuredContent": {
       "badges": null,
       "gallery": {
+        "documents": [],
         "enabled": true,
         "items": [],
         "manifest_url": null,

@@ -48,25 +48,14 @@ fn a_very_wide_or_tall_image_is_cropped_from_its_top_left_to_4_to_1() {
     assert_eq!((small.width, small.height, small.narrow), (640, 2_560, false));
 }
 
-/// A phone-like shot: rows of text-like noise on a plain background, which PNG keeps losslessly and WebP doesn't.
-fn busy_png(width: u32, height: u32) -> Vec<u8> {
-    let img = image::RgbImage::from_fn(width, height, |x, y| {
-        let ink = (y / 12) % 3 != 2 && (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(40_503)) % 7 < 3;
-        if ink { image::Rgb([30, 30, (x % 64) as u8]) } else { image::Rgb([250, 250, 250]) }
-    });
-    let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
-    out.into_inner()
-}
-
 #[test]
 fn a_narrow_screenshot_becomes_a_webp_at_its_own_size_when_that_saves_enough() {
-    let png = busy_png(390, 2000);
+    let png = crate::testing::fixtures::busy_png(390, 2000);
     let (webp, w, h) = make(&png).unwrap().unwrap();
     assert_eq!((w, h), (390, 2000));
     assert_eq!(image::guess_format(&webp).unwrap(), image::ImageFormat::WebP);
     assert!(webp.len() * 4 <= png.len() * 3, "{} of {} bytes", webp.len(), png.len());
-    let (_, w, h) = make(&busy_png(640, 900)).unwrap().unwrap();
+    let (_, w, h) = make(&crate::testing::fixtures::busy_png(640, 900)).unwrap().unwrap();
     assert_eq!((w, h), (640, 900), "640 px wide is narrow: kept at its size");
 }
 
@@ -79,10 +68,10 @@ fn a_narrow_screenshot_a_webp_saves_little_on_has_none() {
     // One a WebP saves too little on: more than three quarters of the original's bytes.
     assert!(worth(75, 100) && !worth(76, 100));
     // Already a lossy WebP: a second lossy copy would only look worse.
-    let (webp, _, _) = make(&busy_png(390, 1200)).unwrap().unwrap();
+    let (webp, _, _) = make(&crate::testing::fixtures::busy_png(390, 1200)).unwrap().unwrap();
     assert!(make(&webp).unwrap().is_none());
     // A wide one still gets its 640 px thumbnail.
-    let wide = image::load_from_memory(&busy_png(1440, 900)).unwrap().to_rgba8();
+    let wide = image::load_from_memory(&crate::testing::fixtures::busy_png(1440, 900)).unwrap().to_rgba8();
     let wide = webp::Encoder::from_rgba(wide.as_raw(), 1440, 900).encode_simple(false, QUALITY).unwrap().to_vec();
     assert_eq!(make(&wide).unwrap().map(|(_, w, h)| (w, h)), Some((640, 400)));
     assert!(make(b"not an image").is_err());
@@ -135,7 +124,7 @@ fn a_shot_too_tall_for_webp_gets_its_top_or_none_instead_of_panicking() {
     let (_, w, h) = make(&png(700, 18_000)).unwrap().unwrap();
     assert_eq!((w, h), (640, 2_560));
     // A narrow one is copied whole or not at all: 390 x 17,000 is past WebP's height.
-    assert!(make(&busy_png(390, 17_000)).unwrap().is_none());
+    assert!(make(&crate::testing::fixtures::busy_png(390, 17_000)).unwrap().is_none());
 }
 
 /// A gallery thumbnail waits while MCP's image work holds the process's one permit ([`crate::image_work`]): it

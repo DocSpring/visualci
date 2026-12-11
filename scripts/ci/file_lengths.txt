@@ -12,7 +12,7 @@ app/src/domain/bundles.rs 594
 app/src/domain/credits.rs 600
 app/src/domain/demo.rs 600
 app/src/domain/downloads.rs 700
-app/src/domain/gallery.rs 800
+app/src/domain/gallery.rs 756
 app/src/domain/processing.rs 1300
 app/src/domain/renders.rs 800
 app/src/domain/reruns.rs 879

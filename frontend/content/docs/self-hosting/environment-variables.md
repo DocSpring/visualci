@@ -147,6 +147,7 @@ Public galleries.
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
 | `VISUALCI_GALLERY_DAILY_CREDITS` | integer | `50000` | The most gallery credits one project is charged in a day: images past it are served free. |
+| `VISUALCI_GALLERY_PER_MINUTE` | integer | `120` | The most gallery and badge requests one address makes a minute, per web process: past it, a 429. Keeps the URLs from being free image hosting or a way to bill a customer for junk. |
 
 ## Live updates
 

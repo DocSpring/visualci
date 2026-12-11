@@ -108,6 +108,10 @@ pub struct GalleryGroup {
     pub title: Option<String>,
     /// Snapshot globs: `ios/**`, `screenshots/**/1440-*`.
     pub include: Vec<String>,
+    /// Publish the PDFs its globs match too, each as the file and its page images. Off by default, so a glob written
+    /// for screenshots never publishes a project's PDFs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pdfs: bool,
 }
 
 /// The environment a gallery publishes when it names none.

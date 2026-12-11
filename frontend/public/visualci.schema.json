@@ -166,6 +166,10 @@
           "description": "The group's name, unique in the gallery: `iOS`, `Web`.",
           "type": "string"
         },
+        "pdfs": {
+          "description": "Publish the PDFs its globs match too, each as the file and its page images. Off by default, so a glob written\nfor screenshots never publishes a project's PDFs.",
+          "type": "boolean"
+        },
         "title": {
           "description": "A longer title to show, when the name isn't enough.",
           "type": [

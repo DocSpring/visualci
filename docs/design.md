@@ -801,6 +801,13 @@ review is the publish step. Only images from the `ci` environment are published.
   blob a `gallery_thumbnails` row keeps. The same job deletes the row and blob when the screenshot leaves the gallery
   or the gallery is turned off; retention and project deletion leave a blob a row names alone. Only published
   screenshots get one. The manifest lists it (read fresh, not with the cached gallery) with every item's `bytes`.
+- **PDFs** (sc-8888, `domain::gallery_documents`): a group with `pdfs: true` also publishes the PDFs (`document`
+  snapshots) its globs match, off by default so an existing glob never publishes a project's PDFs. Each is
+  `<name>.pdf`, served as a download (`Content-Disposition: attachment`; inline, a browser's viewer would run the PDF
+  on the app's origin), and its pages are `<name>/page-<n>.png`, the approved version's own render (its renderer and
+  DPI), so publishing draws nothing. They're in each group's `documents`, apart from `items`, so libraries that draw
+  every item as an image never see one, and versions don't freeze them. A PDF whose render isn't done, or whose file
+  would take an image's path, is left out. Each file served costs a credit like an image.
 - **Where an image came from** (sc-10006): an item's `since` is when its image first appeared, the snapshot that added
   it or changed it to these bytes, found back through the `unchanged` snapshots of the builds that kept it
   (`base_snapshot_id`). A project whose builds are public (`projects.public`, the check the build pages make) also

@@ -9,23 +9,12 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-fn png(rgb: [u8; 3]) -> Vec<u8> {
+pub(crate) fn png(rgb: [u8; 3]) -> Vec<u8> {
     png_sized(8, 6, rgb)
 }
 
 fn png_sized(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
     let img = image::RgbImage::from_pixel(width, height, image::Rgb(rgb));
-    let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
-    out.into_inner()
-}
-
-/// A phone-like shot: rows of text-like marks on a plain background, which PNG keeps losslessly and a WebP shrinks.
-fn busy_png(width: u32, height: u32) -> Vec<u8> {
-    let img = image::RgbImage::from_fn(width, height, |x, y| {
-        let ink = (y / 12) % 3 != 2 && (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(40_503)) % 7 < 3;
-        if ink { image::Rgb([30, 30, (x % 64) as u8]) } else { image::Rgb([250, 250, 250]) }
-    });
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
@@ -47,13 +36,13 @@ struct Built<'a> {
     gallery: Option<&'a str>,
 }
 
-struct World {
-    org: Organization,
-    project: Project,
-    token: String,
+pub(crate) struct World {
+    pub(crate) org: Organization,
+    pub(crate) project: Project,
+    pub(crate) token: String,
 }
 
-async fn world() -> laravel::Result<World> {
+pub(crate) async fn world() -> laravel::Result<World> {
     fixtures::blob_store().await?;
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
@@ -150,7 +139,7 @@ impl World {
     }
 
     /// The project's gallery rows: (rows, credits).
-    async fn gallery_credits(&self) -> (usize, i64) {
+    pub(crate) async fn gallery_credits(&self) -> (usize, i64) {
         let rows = CreditTransaction::query()
             .filter(CreditTransaction::organization_id.eq(self.org.id) & CreditTransaction::kind.eq("gallery"))
             .get()
@@ -160,7 +149,7 @@ impl World {
     }
 }
 
-fn header(r: &laravel::testing::TestResponse, name: &str) -> String {
+pub(crate) fn header(r: &laravel::testing::TestResponse, name: &str) -> String {
     r.header(name).unwrap_or_default().to_string()
 }
 
@@ -426,7 +415,7 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
             ("web/wide", png_sized(1440, 999, wide)),
             ("web/wide-2x", png_sized(2880, 1998, wide)),
             ("web/narrow", png_sized(390, 844, GREEN)),
-            ("web/phone", busy_png(390, 1500)),
+            ("web/phone", fixtures::busy_png(390, 1500)),
             ("web/tall", png_sized(700, 18_000, GREEN)),
             ("private/big", png_sized(1440, 999, BLUE)),
         ]
@@ -578,7 +567,7 @@ async fn thumbnails_in_runs(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn a_screenshot_an_older_rule_made_no_thumbnail_of_is_tried_again(app: Application) -> laravel::Result<()> {
     let w = world().await?;
-    let (phone, small) = (busy_png(390, 1500), png_sized(390, 844, GREEN));
+    let (phone, small) = (fixtures::busy_png(390, 1500), png_sized(390, 844, GREEN));
     w.build_files(&app, "A", "main", &[], &[("web/phone", phone.clone()), ("web/small", small.clone())]).await;
     let project_id = w.project.id;
     db::query!("DELETE FROM gallery_thumbnails WHERE project_id = {project_id}").delete().await?;

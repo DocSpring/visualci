@@ -1,7 +1,8 @@
 //! Public galleries on the app host: `/g/<org>/<project>/gallery.json` (the manifest; also at `/g/<org>/<project>.json`,
 //! its URL before ad blockers turned out to block it for projects named like analytics tools) and
 //! `/g/<org>/<project>/<path>` (one published screenshot, always its approved default-branch version, or its thumbnail
-//! at `<path>.thumb.webp` in place of the extension). See `domain::gallery` and `domain::gallery_thumbs`.
+//! at `<path>.thumb.webp` in place of the extension, or a published PDF, `<name>.pdf`, and its pages,
+//! `<name>/page-<n>.png`). See `domain::gallery` and `domain::gallery_thumbs`.
 //!
 //! The manifest gives each image's URL with its version, `?v=<the first 12 hex digits of the file's SHA-256>`
 //! (`gallery::versioned`): a new picture gets a new URL. A URL whose version is the file served now is cached for a
@@ -32,8 +33,6 @@ use crate::storage::BlobStore;
 const CACHE: &str = "public, max-age=60, s-maxage=60";
 /// An image at the version it is (`?v=`), and a gallery version's images: they never change, so cached for a year.
 const FOREVER: &str = "public, max-age=31536000, immutable";
-/// Requests per address per minute, per web process.
-const PER_MINUTE: u32 = 120;
 
 pub fn routes(route: &mut Router) {
     route.get("/g/{org}/{file}", manifest);
@@ -53,7 +52,7 @@ pub(crate) fn allowed(address: &str) -> bool {
         *entry = (now, 0);
     }
     entry.1 += 1;
-    entry.1 <= PER_MINUTE
+    entry.1 <= laravel::config().section::<crate::config::Gallery>().per_minute
 }
 
 /// Any page may read a gallery answer: an image in an `<img>`, the manifest with `fetch`.
@@ -161,7 +160,7 @@ async fn latest_manifest(org: &str, slug: &str, url: fn(&str, &str, &str) -> Str
     }
     .await;
     match published {
-        Ok(Some((p, thumbs, versions, public_builds))) if !p.items.is_empty() => {
+        Ok(Some((p, thumbs, versions, public_builds))) if !p.is_empty() => {
             let app_url = crate::http::api::builds::app_url();
             // Links to the builds only when they're public, as the build pages check (sc-10006).
             let mut body = p.manifest(&app_url, org, slug, &thumbs, public_builds);
@@ -262,7 +261,7 @@ async fn serve(org: &str, slug: &str, path: &str, asked: Asked<'_>) -> laravel::
         } else {
             return Ok(status(StatusCode::NOT_FOUND, "not found"));
         };
-        return send(&project, &sha256, &asked, FOREVER).await;
+        return send(&project, &sha256, &asked, FOREVER, Kind::Image).await;
     }
     let published = gallery::published(&project).await?;
     let sha256 = if let Some(item) = published.find(path) {
@@ -278,19 +277,37 @@ async fn serve(org: &str, slug: &str, path: &str, asked: Asked<'_>) -> laravel::
                 return Ok(status(StatusCode::NOT_FOUND, "not found"));
             }
         }
+    } else if let Some(file) = published.find_document_file(path) {
+        // A published PDF, or one of its page images
+        return match file {
+            gallery::File::Pdf { sha256, filename } => {
+                send(&project, &sha256, &asked, CACHE, Kind::Pdf(&filename)).await
+            }
+            gallery::File::Page { sha256 } => send(&project, &sha256, &asked, CACHE, Kind::Image).await,
+        };
     } else {
         return Ok(status(StatusCode::NOT_FOUND, "not found"));
     };
-    send(&project, &sha256, &asked, CACHE).await
+    send(&project, &sha256, &asked, CACHE, Kind::Image).await
 }
 
-/// Serve one blob of a project's gallery: its bytes as the image they are, an ETag, and a credit. Asked for at its
+/// What a gallery URL serves: an image (a screenshot, a thumbnail, a PDF's page), or a PDF with the file name it's
+/// saved as.
+#[derive(Clone, Copy)]
+enum Kind<'a> {
+    Image,
+    Pdf(&'a str),
+}
+
+/// Serve one blob of a project's gallery: its bytes as the image or PDF they are (`kind` says which it should be), an
+/// ETag, and a credit. Asked for at its
 /// own version, cached for good (`cache` is for the URL without one); asked for at another, a redirect to its own.
 async fn send(
     project: &crate::models::Project,
     sha256: &str,
     asked: &Asked<'_>,
     cache: &'static str,
+    kind: Kind<'_>,
 ) -> laravel::Result<Response> {
     let current = gallery::version_of(sha256);
     let cache = match asked.version {
@@ -313,10 +330,11 @@ async fn send(
     }
     let bytes = BlobStore::current().await?.get(sha256).await?;
     // The type the bytes are, never the one a client declared: this is the app's own origin, where HTML would run.
-    let content_type = match image::guess_format(&bytes) {
-        Ok(image::ImageFormat::Png) => "image/png",
-        Ok(image::ImageFormat::Jpeg) => "image/jpeg",
-        Ok(image::ImageFormat::WebP) => "image/webp",
+    let content_type = match (kind, image::guess_format(&bytes)) {
+        (Kind::Pdf(_), _) if bytes.starts_with(b"%PDF-") => "application/pdf",
+        (Kind::Image, Ok(image::ImageFormat::Png)) => "image/png",
+        (Kind::Image, Ok(image::ImageFormat::Jpeg)) => "image/jpeg",
+        (Kind::Image, Ok(image::ImageFormat::WebP)) => "image/webp",
         _ => return Ok(status(StatusCode::NOT_FOUND, "not found")),
     };
     // Served from VisualCI's own servers: a credit, kept even when the organization is out of them, up to the day's
@@ -329,6 +347,16 @@ async fn send(
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    // A PDF is always a download, never shown on this origin: a browser's PDF viewer runs the document's scripts and
+    // forms there, and the sandbox above stops Chrome's viewer drawing it at all. Its name is a snapshot's, so only
+    // safe characters go in the header.
+    if let Kind::Pdf(filename) = kind {
+        let safe: String =
+            filename.chars().map(|c| if c.is_ascii_alphanumeric() || "._-@".contains(c) { c } else { '_' }).collect();
+        if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{safe}\"")) {
+            h.insert(header::CONTENT_DISPOSITION, v);
+        }
+    }
     if let Ok(v) = HeaderValue::from_str(&etag) {
         h.insert(header::ETAG, v);
     }
