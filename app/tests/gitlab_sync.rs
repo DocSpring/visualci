@@ -92,7 +92,10 @@ fn member(id: i64, level: i64) -> serde_json::Value {
 /// A project is public exactly when GitLab says its project is (sc-12351): the hourly run makes it follow, both ways.
 /// An internal project, visible only to the instance's users, counts as private.
 #[laravel::test]
-async fn the_project_follows_gitlabs_visibility(_app: Application) -> laravel::Result<()> {
+async fn the_project_follows_gitlabs_visibility(app: Application) -> laravel::Result<()> {
+    // One clock second for every run: the made-private email is keyed by the second, so a slow run (CI's coverage
+    // build) would otherwise send one per transition
+    app.travel_to("2027-03-05T09:00:00Z".parse::<laravel::time::Timestamp>().expect("a time"));
     let project = acme().await?;
     let public = || async { db::query!("SELECT public FROM projects WHERE id = {project}").scalar::<bool>().await };
     for (visibility, expected) in [("public", true), ("internal", false), ("public", true), ("private", false)] {

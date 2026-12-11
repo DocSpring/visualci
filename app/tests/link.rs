@@ -516,3 +516,71 @@ async fn a_choice_of_the_gpl_in_rubys_shape_is_open_source(_app: Application) ->
     assert!(note.contains("GPL-2.0-only") && note.contains("GPLv2"), "{note}");
     Ok(())
 }
+
+/// GitHub's answers for acme/web with Ada an admin and the repository's default branch `branch`.
+fn github_default_branch(branch: &str) -> client::HttpFake {
+    let repo = json!({ "id": 42, "full_name": "acme/web", "private": false, "default_branch": branch,
+                       "license": { "spdx_id": "MIT" } });
+    ada_maintains("admin")
+        .with("api.github.com/repositories/42", repo.clone())
+        .with("api.github.com/repos/acme/web", repo)
+}
+
+/// A project's default branch follows its repository's (antvis/l7's is `v3`, and its project stayed on `main`): on
+/// linking, and when the repository's default changes, unless the project was moved to another branch on purpose.
+#[laravel::test(app = forges)]
+async fn the_default_branch_follows_its_repository(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let v3 = github_default_branch("v3");
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert_eq!(linked.default_branch, "v3");
+    drop(v3);
+
+    // The repository's default changes: the project, still on the old one, follows at the next check.
+    let github_app = laravel::config().get::<app::config::GithubApp>().cloned().expect("the GitHub App");
+    let trunk = github_default_branch("trunk");
+    app::forge::open_source::refresh(&github_app, linked.id).await?;
+    assert_eq!(Project::find_or_fail(linked.id).await?.default_branch, "trunk");
+    drop(trunk);
+
+    // Someone picks another branch: a later change of the repository's default leaves it there.
+    let id = linked.id;
+    db::query!("UPDATE projects SET default_branch = 'release' WHERE id = {id}").update().await?;
+    let _next = github_default_branch("next");
+    app::forge::open_source::refresh(&github_app, id).await?;
+    assert_eq!(Project::find_or_fail(id).await?.default_branch, "release");
+    Ok(())
+}
+
+/// Projects linked before the default branch was read (`repository_default_branch` empty) move from `main`, where every
+/// project started, at their first check; one an owner moved elsewhere stays.
+#[laravel::test(app = forges)]
+async fn the_first_check_moves_only_projects_still_on_main(_app: Application) -> laravel::Result<()> {
+    let (_, web) = ada_and_web().await?;
+    let org = app::models::Organization::find_or_fail(web.organization_id).await?;
+    let docs = fixtures::project(&org, "docs").await?;
+    let (web_id, docs_id) = (web.id, docs.id);
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', repository_id = '42', \
+           forge_installation = '7' WHERE id = {web_id}"
+    )
+    .update()
+    .await?;
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/docs', repository_id = '43', \
+           forge_installation = '7', default_branch = 'gh-pages' WHERE id = {docs_id}"
+    )
+    .update()
+    .await?;
+    let _github = github_default_branch("master").with(
+        "api.github.com/repositories/43",
+        json!({ "id": 43, "full_name": "acme/docs", "private": false, "default_branch": "master",
+                "license": { "spdx_id": "MIT" } }),
+    );
+    let github_app = laravel::config().get::<app::config::GithubApp>().cloned().expect("the GitHub App");
+    app::forge::open_source::refresh(&github_app, web_id).await?;
+    app::forge::open_source::refresh(&github_app, docs_id).await?;
+    assert_eq!(Project::find_or_fail(web_id).await?.default_branch, "master");
+    assert_eq!(Project::find_or_fail(docs_id).await?.default_branch, "gh-pages");
+    Ok(())
+}

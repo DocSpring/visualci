@@ -32,13 +32,13 @@ max_changed: 20px
 
 | Lost Pixel `threshold` | VisualCI |
 | --- | --- |
-| `0` (the default) | Leave `max_changed` out |
+| `0` (the default) | `max_changed: 0px` (without it, a screenshot may change 4 pixels) |
 | `20` (a pixel count, 1 or more) | `max_changed: 20px` |
 | `0.005` (a share of the image, under 1) | `max_changed: 0.5%` |
 | A page's or story's own `threshold` | A glob map: `max_changed: { "pricing*": 200px }` |
 
 Check the file with `visualci config check`. You can relax it to VisualCI's defaults later: screenshots compare at a
-`threshold` of 0.05 with anti-aliasing ignored ([Thresholds](/docs/screenshots/#thresholds)).
+`threshold` of 0.05 with anti-aliasing ignored, and 4 changed pixels allowed ([Thresholds](/docs/screenshots/#thresholds)).
 
 ## 3. Import your baselines as the first build
 

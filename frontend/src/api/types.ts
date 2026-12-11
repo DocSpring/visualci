@@ -501,6 +501,7 @@ export type PageRow = {
   diff: DiffResult | null
   text_diff: TextLine[]
   max_changed?: string // a page within tolerance: the limit it was within
+  max_changed_default?: boolean // that limit is the few pixels a screenshot gets when nothing sets a tolerance
   /** An ignored page: the ignored change it matched, with the id that removes it. */
   ignored_by?: import('./pageExceptions').IgnoredBy
 }

@@ -222,6 +222,7 @@ async fn sync_site(
         match gitlab::project_facts(base, &p.token, &p.reference).await {
             Ok(Some(facts)) => {
                 super::visibility::follow_repository(p.id, facts.public).await?;
+                super::default_branch::follow(p.id, &facts.default_branch).await?;
             }
             Ok(None) => {}
             Err(e) => {

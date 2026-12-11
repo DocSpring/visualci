@@ -121,8 +121,9 @@ async fn masked_areas_are_left_out_of_image_diffs(app: Application) -> laravel::
 async fn masked_areas(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;
     let (org, project, token) = project_with_token().await?;
-    // The bottom 8 px of the iOS screenshots, and a rectangle at the top left of the web ones.
-    let config = json!({ "ignore": [
+    // The bottom 8 px of the iOS screenshots, and a rectangle at the top left of the web ones. No pixels are let
+    // through, so the two-pixel change counts where no mask covers it.
+    let config = json!({ "max_changed": "0px", "ignore": [
         { "snapshots": "ios/**", "region": { "bottom": 8 } },
         { "snapshots": "web/**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] },
     ] });
@@ -219,4 +220,5 @@ async fn masked_areas(app: Application) -> laravel::Result<()> {
 
 mod defaults;
 mod faint;
+mod history;
 mod tolerance;

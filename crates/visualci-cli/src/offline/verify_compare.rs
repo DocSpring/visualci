@@ -133,7 +133,7 @@ fn compare_image(ctx: &Ctx, f: &Found, folder: &str, docs: &[Doc], head: Option<
         &accepted,
         ctx.rules.options(name, Kind::Image),
         &ctx.rules.mask(name),
-        ctx.rules.max_changed(name),
+        Some(ctx.rules.screenshot_max_changed(name)),
     )
     .map_err(anyhow::Error::msg)
     .with_context(|| name.to_string())?;

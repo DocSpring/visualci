@@ -533,6 +533,12 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
     };
     match answer.await {
         Ok(Some((repo, file, beside, manifest))) => {
+            // The project follows its repository's default branch while it's on the repository's last one
+            if let Some(branch) = repo["default_branch"].as_str()
+                && let Err(e) = super::default_branch::follow(p.id, branch).await
+            {
+                tracing::error!(project_id = p.id, error = %e, "couldn't record a repository's default branch");
+            }
             // Matching a text against every licence takes a moment: off the async threads. When the licence texts
             // couldn't be loaded, the project keeps what it had.
             let read = tokio::task::spawn_blocking(move || match file {

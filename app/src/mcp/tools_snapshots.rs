@@ -165,9 +165,13 @@ impl VisualCi {
                         json!({ "base": embed(&p.base_image), "head": embed(&p.head_image), "diff": embed(&p.overlay_image) })
                     }),
                 });
-                // A page within tolerance: the `max_changed` it was within ("5 changed pixels of 10px").
+                // A page within tolerance: the `max_changed` it was within ("5 changed pixels of 10px"), and whether
+                // that's the few pixels a screenshot gets when nothing sets a tolerance.
                 if let Some(limit) = &p.max_changed {
                     page["max_changed"] = json!(limit);
+                    if p.max_changed_default {
+                        page["max_changed_default"] = json!(true);
+                    }
                 }
                 // An ignored page: the ignored change it matched, whose `id` `remove_page_exception` takes.
                 if let Some(by) = &p.ignored_by {
@@ -307,18 +311,33 @@ impl VisualCi {
         let recent: Vec<Build> =
             domain::builds::recent(project.id, args.branch.as_deref(), false, limit as u64).await.map_err(internal)?;
         let ids: Vec<i64> = recent.iter().map(|b| b.id).collect();
-        let (name, platform) = (args.name.as_str(), args.platform.as_str());
-        let found: Vec<Snapshot> = if ids.is_empty() {
+        let name = args.name.as_str();
+        let mut found: Vec<Snapshot> = if ids.is_empty() {
             Vec::new()
         } else {
-            laravel::db::query!(
-                "SELECT * FROM effective_snapshots WHERE build_id IN ({...ids}) AND name = {name} \
-                 AND platform = {platform}"
-            )
-            .select_as()
-            .await
-            .map_err(internal)?
+            laravel::db::query!("SELECT * FROM effective_snapshots WHERE build_id IN ({...ids}) AND name = {name}")
+                .select_as()
+                .await
+                .map_err(internal)?
         };
+        // With no platform given, the snapshot's only one: a snapshot taken on chromium-linux alone read as never there.
+        let platform = match args.platform.as_str() {
+            "" => {
+                let platforms: std::collections::BTreeSet<&str> = found.iter().map(|s| s.platform.as_str()).collect();
+                match platforms.into_iter().collect::<Vec<_>>()[..] {
+                    [only] => only.to_string(),
+                    ref many if !many.is_empty() && !many.contains(&"") => {
+                        let many = many.join(", ");
+                        return Ok(tool_error(format!(
+                            "{name} is taken on several platforms ({many}): pass one as platform"
+                        )));
+                    }
+                    _ => String::new(),
+                }
+            }
+            given => given.to_string(),
+        };
+        found.retain(|s| s.platform == platform);
         let history: Vec<serde_json::Value> = recent
             .iter()
             .map(|b| {
@@ -329,6 +348,6 @@ impl VisualCi {
                 })
             })
             .collect();
-        Ok(structured(json!({ "name": args.name, "platform": args.platform, "history": history })))
+        Ok(structured(json!({ "name": args.name, "platform": platform, "history": history })))
     }
 }

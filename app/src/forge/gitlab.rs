@@ -209,16 +209,19 @@ pub async fn permission(base: &str, token: &str, path: &str, user_id: &str) -> l
 pub struct ProjectFacts {
     pub id: String,
     pub public: bool,
+    /// The project's default branch (empty for a project with no commits yet).
+    pub default_branch: String,
 }
 
-/// A project's ID and visibility (`None` when the token can't see it).
+/// A project's ID, visibility and default branch (`None` when the token can't see it).
 ///
 /// # Errors
 /// When GitLab can't be reached or refuses the token.
 pub async fn project_facts(base: &str, token: &str, path: &str) -> laravel::Result<Option<ProjectFacts>> {
     Ok(get(base, token, &format!("/projects/{}", project_id(path))).await?.and_then(|p| {
         let id = p["id"].as_i64()?.to_string();
-        Some(ProjectFacts { id, public: p["visibility"] == "public" })
+        let default_branch = p["default_branch"].as_str().unwrap_or_default().to_string();
+        Some(ProjectFacts { id, public: p["visibility"] == "public", default_branch })
     }))
 }
 
