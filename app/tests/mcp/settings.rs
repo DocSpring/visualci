@@ -1,5 +1,5 @@
-//! Project settings through MCP: a build's visualci.yml over the project's settings, the receive timeout, and
-//! comments when nothing changed.
+//! Project settings through MCP: a build's visualci.yml over the project's settings, the receive timeout, comments
+//! when nothing changed, and booleans sent as strings.
 
 use super::*;
 
@@ -201,5 +201,35 @@ async fn comments_when_nothing_changed_are_off_until_turned_on(app: Application)
     )
     .await;
     assert!(!err && s["settings"]["comment_when_unchanged"] == true, "{s}");
+    Ok(())
+}
+
+/// An agent whose client cached the tool's schema before a boolean setting existed sends it as a string: `"false"` and
+/// `"TRUE"` are read as booleans, and a string that isn't one is still refused, naming what the tool takes.
+#[laravel::test]
+async fn booleans_sent_as_strings_are_read_as_booleans(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "booleans_sent_as_strings_are_read_as_booleans";
+    let f = fixture().await?;
+    let project = format!("{}/pdfs", f.org);
+    let (err, s) = call(
+        &app,
+        TEST,
+        &f.user_token,
+        "update_project",
+        json!({ "project": project, "review_reminders": "false", "comment_when_unchanged": "TRUE" }),
+    )
+    .await;
+    assert!(!err, "{s}");
+    assert_eq!(
+        (&s["settings"]["review_reminders"], &s["settings"]["comment_when_unchanged"]),
+        (&json!(false), &json!(true))
+    );
+    let (err, s) =
+        call(&app, TEST, &f.user_token, "update_project", json!({ "project": project, "review_reminders": "maybe" }))
+            .await;
+    let message = s.as_str().unwrap_or_default();
+    assert!(err && message.contains("expected a boolean") && message.contains("update_project takes:"), "{s}");
+    let (_, s) = call(&app, TEST, &f.user_token, "get_project", json!({ "project": project })).await;
+    assert_eq!(s["settings"]["review_reminders"], false, "a refused change changes nothing");
     Ok(())
 }

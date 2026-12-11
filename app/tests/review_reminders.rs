@@ -17,6 +17,17 @@ use laravel::testing::prelude::*;
 
 use crate::project_webhooks::endpoint;
 
+/// The app with reminders for builds finished any time: the cutoff is far back, so a build the tests made minutes
+/// ago is never before it (the test database's own launch time is when its migrations ran, often moments earlier).
+fn reminding() -> Application {
+    app::testing::configure().with_envs([("VISUALCI_REVIEW_REMINDERS_SINCE", "2000-01-01T00:00:00Z")]).create()
+}
+
+/// The app with the cutoff set after every build the tests make.
+fn cut_off() -> Application {
+    app::testing::configure().with_envs([("VISUALCI_REVIEW_REMINDERS_SINCE", "2100-01-01T00:00:00Z")]).create()
+}
+
 /// An organization with a project and its people: Ada (Write), Bea (Admin) and Rex (read-only).
 struct Team {
     org: Organization,
@@ -75,7 +86,7 @@ fn slack(url: &str) -> SettingsChange {
     SettingsChange { slack_webhook_url: Some(url.to_string()), ..SettingsChange::default() }
 }
 
-#[laravel::test]
+#[laravel::test(app = reminding)]
 async fn after_15_minutes_the_people_who_can_approve_are_emailed_once(_app: Application) -> laravel::Result<()> {
     let t = team().await?;
     // Cy can't approve here (the project's "can't approve" list) and Di turned these emails off
@@ -122,7 +133,7 @@ async fn after_15_minutes_the_people_who_can_approve_are_emailed_once(_app: Appl
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = reminding)]
 async fn reviewed_approved_replaced_closed_and_old_builds_get_none(_app: Application) -> laravel::Result<()> {
     let t = team().await?;
     let p = &t.project;
@@ -172,7 +183,7 @@ async fn reviewed_approved_replaced_closed_and_old_builds_get_none(_app: Applica
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = reminding)]
 async fn one_reminder_per_pull_request_in_24_hours_naming_its_newest_build(_app: Application) -> laravel::Result<()> {
     let t = team().await?;
     let p = &t.project;
@@ -223,7 +234,7 @@ async fn one_reminder_per_pull_request_in_24_hours_naming_its_newest_build(_app:
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = reminding)]
 async fn slack_gets_the_reminder_and_a_failed_post_is_tried_again_without_holding_up_email(
     _app: Application,
 ) -> laravel::Result<()> {
@@ -303,7 +314,7 @@ async fn slack_posts() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = reminding)]
 async fn the_slack_url_is_checked_stored_encrypted_and_never_shown(_app: Application) -> laravel::Result<()> {
     let t = team().await?;
     let url = "https://hooks.slack.com/services/T0000/B0000/abcdefghWXYZ";
@@ -338,7 +349,7 @@ async fn the_slack_url_is_checked_stored_encrypted_and_never_shown(_app: Applica
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = reminding)]
 async fn merge_queue_builds_never_remind(_app: Application) -> laravel::Result<()> {
     let t = team().await?;
     let p = &t.project;
@@ -361,7 +372,7 @@ async fn merge_queue_builds_never_remind(_app: Application) -> laravel::Result<(
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = reminding)]
 async fn a_build_approved_after_the_look_gets_no_reminder(_app: Application) -> laravel::Result<()> {
     let t = team().await?;
     let id = waiting(&t.project, 3, "feat", Some(9), 30).await?;
@@ -376,5 +387,45 @@ async fn a_build_approved_after_the_look_gets_no_reminder(_app: Application) -> 
     assert!(!review_reminders::remind(&read).await?);
     let reminders: i64 = db::query!("SELECT COUNT(*) FROM review_reminders").scalar().await?.unwrap_or(0);
     assert_eq!((reminders, emailed().await?.len()), (0, 0));
+    Ok(())
+}
+
+/// Unset, the cutoff is when reminders arrived on this database (its migration), and never before their launch: the
+/// builds already waiting then never get one, on our servers or on one upgraded later.
+#[laravel::test]
+async fn builds_that_finished_before_reminders_arrived_get_none(_app: Application) -> laravel::Result<()> {
+    let t = team().await?;
+    let p = &t.project;
+    // Upgraded 20 minutes ago: a build that finished 30 minutes ago was already waiting; one 16 minutes ago is due
+    db::query!("UPDATE review_reminders_started SET started_at = now() - interval '20 minutes'").update().await?;
+    waiting(p, 1, "before", Some(1), 30).await?;
+    assert_eq!(queue_due().await?, 0);
+    waiting(p, 2, "after", Some(2), 16).await?;
+    assert_eq!(queue_due().await?, 1);
+    let named: Option<i64> = db::query!("SELECT build_id FROM review_reminders").scalar().await?;
+    let after: Option<i64> = db::query!("SELECT id FROM builds WHERE number = 2").scalar().await?;
+    assert_eq!(named, after);
+
+    // A database migrated before the launch still waits for it: a build an hour before it gets none
+    let pid = p.id;
+    db::query!("UPDATE builds SET review_state = 'approved' WHERE project_id = {pid}").update().await?;
+    db::query!("UPDATE review_reminders_started SET started_at = '2000-01-01T00:00:00Z'").update().await?;
+    let before = waiting(p, 3, "before-launch", Some(3), 30).await?;
+    let launch = review_reminders::SINCE;
+    db::query!("UPDATE builds SET completed_at = {launch}::timestamptz - interval '1 hour' WHERE id = {before}")
+        .update()
+        .await?;
+    assert_eq!(queue_due().await?, 0);
+    Ok(())
+}
+
+/// `VISUALCI_REVIEW_REMINDERS_SINCE` wins over the database's launch time: a build before it gets none.
+#[laravel::test(app = cut_off)]
+async fn no_reminder_for_a_build_that_finished_before_the_setting(_app: Application) -> laravel::Result<()> {
+    let t = team().await?;
+    db::query!("UPDATE review_reminders_started SET started_at = '2000-01-01T00:00:00Z'").update().await?;
+    waiting(&t.project, 1, "feat", Some(1), 30).await?;
+    assert_eq!(queue_due().await?, 0);
+    assert_eq!(emailed().await?.len(), 0);
     Ok(())
 }

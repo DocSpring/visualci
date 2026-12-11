@@ -25,6 +25,9 @@ Each pull request gets at most one reminder in any 24 hours, naming its newest w
 no pull request counts by its branch. If you push again after a reminder, the new build doesn't send another until 24
 hours after it. A build that's still waiting then gets another reminder, for up to 3 days after it finished.
 
+Builds that finished before reminders launched (11 December 2026) get none. On a server you run yourself, that's
+when you upgraded to a version with reminders; `VISUALCI_REVIEW_REMINDERS_SINCE` sets another time.
+
 VisualCI checks again that the build still waits just before it records the reminder, so a build approved in the
 meantime gets none.
 

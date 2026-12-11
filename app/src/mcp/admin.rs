@@ -873,7 +873,7 @@ impl ServerHandler for VisualCiAdmin {
                     None => {
                         let mut request = request;
                         if let Some(t) = &tool {
-                            super::coerce_numbers(t, request.arguments.as_mut());
+                            super::coerce_strings(t, request.arguments.as_mut());
                         }
                         super::explain_arguments(tool.as_ref(), this.run(tool_name, request, rc).await)
                     }

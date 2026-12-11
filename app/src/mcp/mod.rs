@@ -21,7 +21,7 @@ mod legend;
 mod listen;
 pub mod schema;
 
-pub(crate) use arguments::{coerce_numbers, explain_arguments, unknown_arguments};
+pub(crate) use arguments::{coerce_strings, explain_arguments, unknown_arguments};
 pub use counters::{record_tool_timeout, tool_busy, tool_timeouts};
 pub use deadline::{BUSY_RETRY_SECS, MAX_WAIT, SLOT_WAIT, Started, TOOL_DEADLINE, started};
 pub(crate) use deadline::{PastDeadline, Slots, within_deadline};
@@ -772,7 +772,7 @@ impl ServerHandler for VisualCi {
             return Ok(refused);
         }
         if let Some(t) = &tool {
-            coerce_numbers(t, request.arguments.as_mut());
+            coerce_strings(t, request.arguments.as_mut());
         }
         // rmcp runs the tool on a task of its own: run it in the HTTP request's Laravel context.
         let in_app = context::of(&rc);

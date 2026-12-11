@@ -252,6 +252,14 @@ Processing builds (the worker), and the comparisons the web app computes in requ
 | `VISUALCI_COMPARE_CONCURRENCY` | integer | `2` | How many comparisons one web process computes at once for early comparisons and the previous-build view, whatever builds they're for (MCP's `get_snapshot` has its own slots, so a pod's peak is this plus those): early comparisons (`POST /api/v1/builds/{pid}/compare`, a local run checking each test) and the web app's "Compared with: previous build" view. Each downloads and diffs files in the request. An early comparison that finds no free slot within 8 seconds is answered 429 with `Retry-After: 10`, and the CLI asks again; the view waits 10 seconds, then the page asks again. |
 | `VISUALCI_FINISH_RUNS_WITHIN_SECONDS` | integer | `0` | How long a worker's build run goes on after `SIGTERM` (a rollout) before it stops between snapshots and queues its build again (`domain::shutdown`); 0 stops at once. The worker pods' `terminationGracePeriodSeconds` must be longer, by one snapshot's comparison and the queueing. |
 
+## Review reminders
+
+The setting for these reminders: when they start.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_REVIEW_REMINDERS_SINCE` | RFC 3339 time |  | Builds that finished before this time (RFC 3339) never get a reminder. Unset, it's when reminders arrived on this server's database (an upgrade's migration), and never before their launch, 2026-12-11T03:10:00Z, so the builds already waiting then aren't all reminded at once. Example: `2026-12-11T03:10:00Z`. |
+
 ## Laravel Rust
 
 The framework reads these itself, under its own names.

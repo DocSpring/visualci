@@ -48,6 +48,25 @@ fn every_default_is_valid() {
     assert!(problems.iter().all(|p| !p.message.contains("default")), "{problems:?}");
 }
 
+/// The review reminders' cutoff is a time with its offset: anything else stops the app at boot.
+#[test]
+fn the_review_reminders_cutoff_must_be_an_rfc_3339_time() {
+    let read = |value: &'static str| {
+        let source = move |name: &str| (name == "VISUALCI_REVIEW_REMINDERS_SINCE").then(|| value.to_string());
+        Config::load_reporting(&source, false)
+    };
+    let (settings, _) = read("2026-12-11T03:10:00Z");
+    let since = settings.review_reminders.since.expect("set").0;
+    assert_eq!(since.as_second(), 1_796_958_600);
+    for invalid in ["2026-12-11", "2026-12-11 03:10", "yesterday"] {
+        let (_, problems) = read(invalid);
+        let problem = problems.iter().find(|p| p.variable == "VISUALCI_REVIEW_REMINDERS_SINCE");
+        assert!(problem.is_some_and(|p| p.message.contains("RFC 3339")), "{invalid}: {problems:?}");
+    }
+    let (settings, _) = read("");
+    assert_eq!(settings.review_reminders.since, None, "empty is unset");
+}
+
 /// A captured log, for asserting what was logged.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);

@@ -1,6 +1,6 @@
 //! Numbers that may arrive as strings (`"12"` for 12) in the REST API's bodies: a client that quotes everything, or
 //! builds its JSON from environment variables, gets the number it meant instead of "invalid type: string". A string
-//! that isn't a number is still an error naming the field. MCP tools get the same from `mcp::coerce_numbers`.
+//! that isn't a number is still an error naming the field. MCP tools get the same from `mcp::coerce_strings`.
 
 use std::{fmt::Display, str::FromStr};
 

@@ -3,9 +3,10 @@
 //! (`domain::slack`). Agents review most builds within minutes, so the wait is what keeps this quiet.
 //!
 //! A build is due one when it finished with changes waiting for review (`build.waiting`'s condition: completed, its
-//! review pending), at least [`WAIT_MINUTES`] ago and at most [`LOOK_BACK_DAYS`] ago (so older builds never get one
-//! when this ships), is a CI build (a local run waits only for its own person), isn't a rerun that follows another
-//! build, wasn't replaced by a newer build of its suite on its branch (`waiting::replaced`) and has no newer one still
+//! review pending), at least [`WAIT_MINUTES`] ago and at most [`LOOK_BACK_DAYS`] ago and not before reminders started
+//! (`VISUALCI_REVIEW_REMINDERS_SINCE`, else when they arrived on this database and never before [`SINCE`], so builds
+//! already waiting then never get one), is a CI build (a local run waits only for its own person), isn't a rerun that
+//! follows another build, wasn't replaced by a newer build of its suite on its branch (`waiting::replaced`) and has no newer one still
 //! receiving or processing, on a live project with `review_reminders` on. A merge queue's build never gets one (its
 //! branch is `gh-readonly-queue/…`, or a snapshot of it was settled by composition): its pull requests were reviewed,
 //! and what it still waits for shows on them (`forge::queue_notice`).
@@ -33,10 +34,45 @@ use crate::models::{Build, Organization, Project};
 pub const WAIT_MINUTES: i32 = 15;
 /// How far back a build may have finished and still get a reminder.
 pub const LOOK_BACK_DAYS: i32 = 3;
+/// When reminders launched: a build that finished before then never gets one, nor one that finished before they arrived
+/// on this database (`review_reminders_started`, an upgrade's migration). Without it the first run after the launch
+/// would have reminded every team of each build that had waited, up to [`LOOK_BACK_DAYS`] old, at once.
+/// `VISUALCI_REVIEW_REMINDERS_SINCE` replaces both.
+pub const SINCE: &str = "2026-12-11T03:10:00Z";
 /// The least time between two reminders for one pull request (or branch).
 pub const GAP_HOURS: i32 = 24;
 /// How long the record of a reminder is kept.
 const KEEP_DAYS: i32 = 30;
+
+/// The setting for these reminders: when they start.
+#[derive(Clone, envschema::Settings)]
+#[settings(title = "Review reminders")]
+pub struct ReviewReminders {
+    /// Builds that finished before this time (RFC 3339) never get a reminder. Unset, it's when reminders arrived on
+    /// this server's database (an upgrade's migration), and never before their launch, 2026-12-11T03:10:00Z, so the
+    /// builds already waiting then aren't all reminded at once.
+    #[env("VISUALCI_REVIEW_REMINDERS_SINCE", example = "2026-12-11T03:10:00Z")]
+    pub since: Option<Rfc3339>,
+}
+
+/// A point in time written in RFC 3339 (`2026-12-11T03:10:00Z`), with its offset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rfc3339(pub laravel::time::Timestamp);
+
+impl envschema::Value for Rfc3339 {
+    const KIND: &'static str = "RFC 3339 time";
+
+    fn parse(raw: &str) -> Result<Self, String> {
+        raw.trim()
+            .parse()
+            .map(Self)
+            .map_err(|e| format!("expected an RFC 3339 time with its offset, such as 2026-12-11T03:10:00Z ({e})"))
+    }
+
+    fn show(&self) -> String {
+        self.0.to_string()
+    }
+}
 
 /// Remind people of every build due a reminder. Returns how many reminders were sent (one per pull request or branch).
 ///
@@ -47,13 +83,16 @@ pub async fn queue_due() -> laravel::Result<usize> {
     db::query!("DELETE FROM review_reminders WHERE created_at < now() - make_interval(days => {keep}::int)")
         .update()
         .await?;
-    let (wait, days) = (WAIT_MINUTES, LOOK_BACK_DAYS);
+    let (wait, days, launch) = (WAIT_MINUTES, LOOK_BACK_DAYS, SINCE);
+    let since = laravel::config().section::<ReviewReminders>().since.map(|t| t.0);
     let ids: Vec<i64> = db::query!(
         "SELECT b.id FROM builds b JOIN projects p ON p.id = b.project_id \
          WHERE b.review_state = 'pending' AND b.state = 'completed' AND b.mode = 'ci' \
            AND b.covered_by_build_id IS NULL \
            AND b.completed_at <= now() - make_interval(mins => {wait}::int) \
            AND b.completed_at > now() - make_interval(days => {days}::int) \
+           AND b.completed_at >= COALESCE({since}::timestamptz, GREATEST({launch}::timestamptz, \
+             (SELECT max(started_at) FROM review_reminders_started))) \
            AND p.review_reminders AND p.deleted_at IS NULL AND b.branch NOT LIKE 'gh-readonly-queue/%' \
            AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id \
              AND COALESCE(jsonb_exists(s.meta, 'composed_prs'), false)) \
