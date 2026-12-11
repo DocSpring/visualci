@@ -29,6 +29,7 @@ pub mod derived;
 pub mod detail;
 pub mod diffs;
 pub mod downloads;
+mod drift;
 pub mod environments;
 pub mod feedback;
 pub mod flaky;

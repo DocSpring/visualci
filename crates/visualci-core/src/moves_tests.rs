@@ -132,3 +132,30 @@ fn the_summary_clause_says_how_far_when_the_blocks_agree() {
     assert_eq!(describe(&[at(-8), at(-8)]).as_deref(), Some("2 blocks moved up 8 px"));
     assert_eq!(describe(&[at(4), at(-4)]).as_deref(), Some("2 blocks moved"));
 }
+
+/// The alignment's budget counts edits, not time: the same rows give the same answer on any machine.
+#[test]
+fn edits_are_counted_up_to_the_budget() {
+    use crate::moves::edits_within;
+    let rows: Vec<u64> = (0..100).collect();
+    assert_eq!(edits_within(&rows, &rows, 0), Some(0));
+    // A row inserted and another deleted: two edits
+    let mut moved = rows.clone();
+    moved.insert(10, 1_000);
+    moved.remove(51);
+    assert_eq!(edits_within(&rows, &moved, 10), Some(2));
+    assert_eq!(edits_within(&rows, &moved, 1), None);
+    // Nothing in common: every row deleted and inserted
+    let other: Vec<u64> = (1_000..1_100).collect();
+    assert_eq!(edits_within(&rows, &other, 1_000), Some(200));
+    assert_eq!(edits_within(&rows, &other, 199), None);
+    assert_eq!(edits_within(&[], &other, 100), Some(100));
+}
+
+/// Two unrelated pages too tall to align within the budget have no moved blocks, and come back quickly.
+#[test]
+fn pages_too_different_to_align_have_no_blocks() {
+    let old: Vec<u64> = (0..20_000).collect();
+    let new: Vec<u64> = (100_000..120_000).collect();
+    assert_eq!(crate::moves::edits_within(&old, &new, 300_000_000 / 40_000), None);
+}

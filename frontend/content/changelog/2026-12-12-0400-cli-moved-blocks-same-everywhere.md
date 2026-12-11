@@ -1,0 +1,1 @@
+CLI 0.2.90: moved blocks are found the same way on every machine. The search used to stop after 200 ms, so a busy laptop or CI runner could find fewer moved blocks than VisualCI's servers for the same page. It now stops after a fixed amount of work, and `visualci diff` gives the same blocks everywhere.

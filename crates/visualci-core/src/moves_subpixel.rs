@@ -16,6 +16,7 @@
 //! (an A4 page at 140 dpi is 1.9 million pixels).
 
 use image::{Rgba, RgbaImage};
+use std::cell::Cell;
 
 use crate::moves::{MAX_BLOCKS, MAX_GAP, MIN_ROWS, Moved};
 
@@ -31,6 +32,10 @@ const DRAWN: u32 = 4 * 255;
 const MIN_RUN: usize = 6;
 /// How far a run is looked for, in whole pixels.
 const MAX_SHIFT: i64 = 512;
+/// How many rows the search may weigh in all (each a row of [`BANDS`] sums at one shift) before it gives up: a count of
+/// work, not a time, so a page gives the same blocks on any machine at any load. A page that needs more isn't a few
+/// moved blocks. Four million is about a full search of every row of a 4,000-row page.
+const BUDGET: u64 = 4_000_000;
 /// Runs whose shifts differ by at most this many eighths of a pixel are one block's.
 const SAME: i64 = 2;
 /// A block is at least this many runs that moved together: one line placed alone may only look like another line.
@@ -92,12 +97,13 @@ fn profiles(img: &RgbaImage) -> Vec<Profile> {
 /// How far `rows` of the head are from the baseline moved by `t` eighths of a pixel (down when positive): their ink's
 /// difference over their ink. Once it's past `over` it stops adding up and says so, for a search that has a better
 /// shift already.
-fn error(base: &[Profile], head: &[Profile], rows: std::ops::Range<usize>, t: i64, over: f64) -> f64 {
+fn error(base: &[Profile], head: &[Profile], rows: std::ops::Range<usize>, t: i64, over: f64, work: &Cell<u64>) -> f64 {
     let at = |i: i64| usize::try_from(i).ok().and_then(|i| base.get(i));
     let ink: u64 = head[rows.clone()].iter().flatten().map(|&v| 8 * u64::from(v)).sum();
     let stop = (over * ink.max(1) as f64).min(u64::MAX as f64) as u64;
     let mut off = 0u64;
     for y in rows {
+        work.set(work.get() + 1);
         let pos = i64::try_from(y).unwrap_or(i64::MAX) * 8 - t;
         let (i, w) = (pos.div_euclid(8), pos.rem_euclid(8).unsigned_abs());
         let (a, b) = (at(i), at(i + 1));
@@ -114,8 +120,14 @@ fn error(base: &[Profile], head: &[Profile], rows: std::ops::Range<usize>, t: i6
 
 /// Where a run of the head's rows came from, in eighths of a pixel: where it is, else near the shift the run above it
 /// took, else the best shift within [`MAX_SHIFT`]. `None` when nothing matches well enough.
-fn place(base: &[Profile], head: &[Profile], rows: std::ops::Range<usize>, hint: Option<i64>) -> Option<i64> {
-    let e = |t, over| error(base, head, rows.clone(), t, over);
+fn place(
+    base: &[Profile],
+    head: &[Profile],
+    rows: std::ops::Range<usize>,
+    hint: Option<i64>,
+    work: &Cell<u64>,
+) -> Option<i64> {
+    let e = |t, over| error(base, head, rows.clone(), t, over, work);
     if e(0, ACCEPT) <= ACCEPT {
         return Some(0);
     }
@@ -133,8 +145,8 @@ fn place(base: &[Profile], head: &[Profile], rows: std::ops::Range<usize>, hint:
 /// The head's blocks that match the baseline a fraction of a pixel off ([`Moved::fraction`]), top to bottom.
 fn find(base: &RgbaImage, head: &RgbaImage) -> Vec<Moved> {
     let (b, h) = (profiles(base), profiles(head));
-    // The search's deadline: the profiles are one pass over the pixels, as the diff is
-    let deadline = std::time::Instant::now() + crate::moves::DEADLINE;
+    // The rows weighed so far, against [`BUDGET`]: the profiles are one pass over the pixels, as the diff is
+    let work = Cell::new(0u64);
     let drawn: Vec<bool> = h.iter().map(|p| p.iter().sum::<u32>() > DRAWN).collect();
     let inked: Vec<bool> = h.iter().map(|p| p.iter().any(|&v| v > 0)).collect();
     // (first row, past the last row, shift in eighths, runs)
@@ -150,10 +162,10 @@ fn find(base: &RgbaImage, head: &RgbaImage) -> Vec<Moved> {
         while y < h.len() && drawn[y] {
             y += 1;
         }
-        if std::time::Instant::now() > deadline {
+        if work.get() > BUDGET {
             return Vec::new();
         }
-        let placed = if y - start < MIN_RUN { None } else { place(&b, &h, start..y, hint) };
+        let placed = if y - start < MIN_RUN { None } else { place(&b, &h, start..y, hint, &work) };
         let Some(t) = placed else {
             unplaced += y - start;
             continue;

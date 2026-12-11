@@ -358,14 +358,6 @@ async fn redraw_as(settings: &BuildSettings<'_>, key: &str, made_by: i64, base: 
 
 type Key = (String, String);
 
-/// Record which approval row a snapshot was compared with (for "approved locally by …").
-async fn set_baseline_id(snapshot: &mut Snapshot, row: Option<i64>) -> laravel::Result<()> {
-    if snapshot.baseline_id != row {
-        update!(snapshot { baseline_id: row }).await?;
-    }
-    Ok(())
-}
-
 /// The build whose settings count as approved for builds anchored on `build`: the build itself, unless its
 /// "visualci.yml" item wasn't approved, in which case the build that item was compared with (and so on).
 async fn approved_settings_build(mut build: Build) -> laravel::Result<Build> {
@@ -683,7 +675,7 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
     let (mut compared, mut next_check) = (0usize, CREDIT_CHECK_EVERY);
     let mut same_file = super::compare_images::SameFile::default();
     let mut running = super::compare_images::Running::new(&snapshots, base_snapshots).await?;
-    let (store, settings) = (cx.store, cx.settings);
+    let (store, settings, branch) = (cx.store, cx.settings, cx.build.branch.as_str());
     for mut snapshot in snapshots {
         seen.insert((snapshot.name.clone(), snapshot.platform.clone()));
         if snapshot.state == "failed" {
@@ -723,8 +715,9 @@ async fn compare_all(cx: &Steps<'_>, snapshots: Vec<Snapshot>, bases: &Bases) ->
         // Several at once (`compare_images::Running`): each writes its own snapshot's results.
         let cost = running.cost(&snapshot, base);
         let work = Box::pin(async move {
-            match boxed(|| compare(&mut snapshot, store, settings, base)).await {
-                Ok(()) => set_baseline_id(&mut snapshot, baseline).await,
+            // A screenshot unchanged from a version its branch drifted to is measured from the last one reviewed
+            match boxed(|| super::drift::compare(&mut snapshot, store, settings, (base, baseline), branch)).await {
+                Ok(row) => super::drift::set_baseline_id(&mut snapshot, row).await,
                 Err(e) if super::outage::out_of_reach(&e) => Err(e), // the run stops; the build is tried again
                 Err(e) => {
                     tracing::warn!(build = id, snapshot = snapshot.id, error = %e, "comparing a snapshot failed");
@@ -1287,7 +1280,7 @@ pub async fn compare_now(
             None => None,
         };
         match compare(&mut snapshot, store, &settings, base.as_ref()).await {
-            Ok(()) => set_baseline_id(&mut snapshot, row).await?,
+            Ok(()) => super::drift::set_baseline_id(&mut snapshot, row).await?,
             Err(e) => {
                 tracing::warn!(build = build.id, snapshot = snapshot.id, error = %e, "comparing a snapshot early failed")
             }
