@@ -2,10 +2,9 @@
 # CI's security job, and `mise run ci:security`: the workflows (actionlint, zizmor), spelling (typos), JS/TS (oxlint),
 # shell scripts (ShellCheck), source files' length, lint suppressions, duplicated code (jscpd, a ratchet), the copy
 # people read (banned phrases and a length budget), the Dockerfiles (hadolint), the merge script's and the PDF
-# allowlist's tests, main's required checks against ci.yml's jobs, PDFs not on .pdf-allowlist, the MCP golden's skill list
-# against plugin/skills (no Rust build), and secrets
-# (Betterleaks) in the commits since the base (scripts/ci/checks.sh: CI's BASE, else where this branch left
-# origin/main). mise.toml pins the tools.
+# allowlist's tests, main's required checks against ci.yml's jobs, PDFs not on .pdf-allowlist, get_skill's goldens
+# against plugin/skills (no Rust build), and secrets (Betterleaks) in the commits since the base (scripts/ci/checks.sh:
+# CI's BASE, else where this branch left origin/main). mise.toml pins the tools.
 #
 # zizmor's online audits (impostor commits, actions with known vulnerabilities) run only with ZIZMOR_ONLINE=1, which CI
 # sets on pull requests: a new advisory against a pinned action shouldn't turn main red, which holds back the CLI

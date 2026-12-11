@@ -132,7 +132,7 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   files that were already long when the check arrived have a count in `scripts/ci/copy_lengths.txt` that only goes
   down. A phrase that's right where it is goes in `scripts/ci/copy_exceptions.txt`, with the reason. Rewording an MCP
   description changes the golden tools lists in `app/tests/golden/mcp/`: update them in the same change. A skill's
-  name or description changes `get_skill`'s golden: `scripts/ci/check_skills_golden.py --fix`, which ci:quick checks.
+  name, description or text changes `get_skill`'s goldens: `scripts/ci/check_skills_golden.py --fix` (ci:quick checks).
   (Nathan, 1 Dec 2026: "ai always adds way too much text to uis".)
 - No backwards compatibility before launch. There are no old setups to keep working: rename, change formats and
   drop old behaviour outright, with no redirects, aliases, fallbacks or shims for the old way (Nathan, 1 Dec 2026).
