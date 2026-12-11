@@ -203,7 +203,7 @@ fn render_all(suites: &[Suite], request: &str, words: &Words) -> String {
         }
         out.push(String::new());
         if !s.changes.is_empty() || s.more_changes > 0 {
-            out.push("| Snapshot | What changed | Close-up: before → after |".to_string());
+            out.push("| Snapshot | What changed | Close-up |".to_string());
             out.push("| --- | --- | --- |".to_string());
             for c in &s.changes {
                 out.push(change_row(c));
