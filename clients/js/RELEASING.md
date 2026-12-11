@@ -9,13 +9,15 @@ hand by an owner of the `visualci` npm organization. Every later release goes th
 
 ## The first publish (once, by an owner of the npm organization)
 
-On a Mac with Node 24 (`node --version`) and pnpm 10 (`corepack enable`), from a clean checkout of the commit #763
-merged as:
+On a Mac with Node 24 (`node --version`) and pnpm 10 (`corepack enable`), from a clean checkout of the commit you
+were asked to publish (a commit of #763's branch, or the commit it merged as). Set `SHA` to it; with none given, #763's
+head:
 
 ```sh
 git clone https://github.com/DocSpring/visualci.git ~/visualci-js-release
 cd ~/visualci-js-release
-git checkout "$(gh pr view 763 --repo DocSpring/visualci --json mergeCommit -q .mergeCommit.oid)"
+SHA="${SHA:-$(gh pr view 763 --repo DocSpring/visualci --json headRefOid -q .headRefOid)}"
+git checkout "$SHA"
 cd clients/js
 pnpm install --frozen-lockfile
 pnpm --filter @visualci/playwright exec playwright install chromium
