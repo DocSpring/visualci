@@ -579,7 +579,8 @@ async fn record(p: &Project, status: &Status) -> laravel::Result<bool> {
     let (id, open_source, note) = (p.id, status.open_source, status.note.clone());
     db::query!(
         "UPDATE projects SET repository_checked_at = now(), open_source = {open_source}, open_source_note = {note}, \
-           updated_at = now() WHERE id = {id}"
+           repository_check_attempted_at = now(), repository_check_failed_since = NULL, updated_at = now() \
+         WHERE id = {id}"
     )
     .update()
     .await?;
@@ -608,7 +609,17 @@ pub async fn refresh(app: &GithubApp, project_id: i64) -> laravel::Result<bool> 
     let Some(p) = project(project_id).await? else { return Ok(false) };
     match check(app, &p).await {
         Some(status) => record(&p, &status).await,
-        None => Ok(false),
+        // The check errored (it logged why): tried again after a backoff (`due_now`), not at the head of every run
+        None => {
+            let id = p.id;
+            db::query!(
+                "UPDATE projects SET repository_check_attempted_at = now(), \
+                   repository_check_failed_since = COALESCE(repository_check_failed_since, now()) WHERE id = {id}"
+            )
+            .update()
+            .await?;
+            Ok(false)
+        }
     }
 }
 
@@ -626,34 +637,9 @@ pub async fn visibility_changed(event: Event<RepositoryVisibilityChanged>) -> la
     Ok(())
 }
 
-/// Projects checked once a day: the hour (UTC) a project is due in, from its id, so the checks spread over the day.
-const HOURS: i64 = 24;
-
-/// The projects due for their daily check now (linked to a repository, or still marked open source or public, in this
-/// hour's share and not checked in the last hour, or not checked for over a day): linked projects whose default
-/// branch was never followed first (`default_branch::follow`), then the longest unchecked. The hourly
-/// sync checks them with [`refresh`] (`sync::recheck_due`).
-///
-/// # Errors
-/// On a database error.
-pub async fn due_now() -> laravel::Result<Vec<i64>> {
-    let hour = laravel::now().timestamp().as_second().div_euclid(3600).rem_euclid(HOURS);
-    let (day, share) = (HOURS + 1, HOURS);
-    db::query!(
-        "SELECT id FROM projects WHERE (forge = 'github' OR forge IS NULL) AND deleted_at IS NULL \
-           AND (repository_url IS NOT NULL OR open_source OR repository_public) \
-           AND (repository_checked_at IS NULL \
-             OR repository_checked_at < now() - make_interval(hours => {day}::int) \
-             OR (id % {share} = {hour} AND repository_checked_at < now() - interval '1 hour')) \
-         ORDER BY repository_url IS NOT NULL AND repository_default_branch IS NULL DESC, \
-           repository_checked_at NULLS FIRST, id"
-    )
-    .select()
-    .await?
-    .iter()
-    .map(|r| r.try_get("id"))
-    .collect::<Result<_, _>>()
-}
+#[path = "open_source_due.rs"]
+mod due;
+pub use due::due_now;
 
 #[cfg(test)]
 #[path = "open_source_tests.rs"]

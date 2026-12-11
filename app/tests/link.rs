@@ -628,3 +628,77 @@ async fn the_daily_checks_follow_default_branches_first(app: Application) -> lar
     assert!(app::forge::open_source::due_now().await?.iter().all(|id| ![web_id, docs_id].contains(id)), "both checked");
     Ok(())
 }
+
+/// A repository whose daily check errors is recorded and tried again later (hourly for a day, then daily), after every
+/// other due project, rather than heading every run; a check that answers clears it.
+#[laravel::test(app = forges)]
+async fn a_repository_whose_check_errors_is_tried_again_after_the_rest(_app: Application) -> laravel::Result<()> {
+    let (_, web) = ada_and_web().await?;
+    let org = app::models::Organization::find_or_fail(web.organization_id).await?;
+    let api = fixtures::project(&org, "api").await?;
+    let (web_id, api_id) = (web.id, api.id);
+    for (id, repo, number) in [(web_id, "web", "42"), (api_id, "api", "44")] {
+        let url = format!("https://github.com/acme/{repo}");
+        db::query!(
+            "UPDATE projects SET forge = 'github', repository_url = {url}, repository_id = {number}, \
+               forge_installation = '7' WHERE id = {id}"
+        )
+        .update()
+        .await?;
+    }
+    let github = github_default_branch("master").with("api.github.com/repositories/44", 500u16);
+    let github_app = laravel::config().get::<app::config::GithubApp>().cloned().expect("the GitHub App");
+    let soon = || std::time::Instant::now() + std::time::Duration::from_secs(60);
+    app::forge::sync::recheck_due(&github_app, soon()).await?;
+    assert_eq!(failing(api_id).await?, (true, true), "the error is recorded");
+    assert_eq!(failing(web_id).await?, (false, false));
+    assert_eq!(due(&[web_id, api_id]).await?, Vec::<i64>::new(), "tried again in an hour, not at once");
+
+    // An hour later it's due again, after a project whose default branch was never followed
+    db::query!("UPDATE projects SET repository_check_attempted_at = now() - interval '2 hours' WHERE id = {api_id}")
+        .update()
+        .await?;
+    db::query!(
+        "UPDATE projects SET repository_checked_at = NULL, repository_default_branch = NULL WHERE id = {web_id}"
+    )
+    .update()
+    .await?;
+    assert_eq!(due(&[web_id, api_id]).await?, [web_id, api_id]);
+    // Failing for over a day: tried again daily (api still has no successful check, so only the backoff holds it)
+    db::query!("UPDATE projects SET repository_check_failed_since = now() - interval '3 days' WHERE id = {api_id}")
+        .update()
+        .await?;
+    db::query!("UPDATE projects SET repository_checked_at = now() WHERE id = {web_id}").update().await?;
+    assert_eq!(due(&[web_id, api_id]).await?, Vec::<i64>::new(), "two hours since its last try: not yet");
+
+    // A check that answers clears it
+    drop(github);
+    let _github = github_default_branch("master").with(
+        "api.github.com/repositories/44",
+        json!({ "id": 44, "full_name": "acme/api", "private": false, "default_branch": "main",
+                "license": { "spdx_id": "MIT" } }),
+    );
+    db::query!("UPDATE projects SET repository_check_attempted_at = now() - interval '2 days' WHERE id = {api_id}")
+        .update()
+        .await?;
+    app::forge::open_source::refresh(&github_app, api_id).await?;
+    assert_eq!(failing(api_id).await?, (false, false));
+    Ok(())
+}
+
+/// Whether a project has no successful repository check yet, and whether its check is failing.
+async fn failing(id: i64) -> laravel::Result<(bool, bool)> {
+    let row = db::query!(
+        "SELECT repository_checked_at IS NULL AS unchecked, repository_check_failed_since IS NOT NULL AS failing \
+         FROM projects WHERE id = {id}"
+    )
+    .select_one()
+    .await?
+    .expect("the project");
+    Ok((row.try_get("unchecked")?, row.try_get("failing")?))
+}
+
+/// The daily checks due now among these projects, in the order they run.
+async fn due(among: &[i64]) -> laravel::Result<Vec<i64>> {
+    Ok(app::forge::open_source::due_now().await?.into_iter().filter(|id| among.contains(id)).collect())
+}
