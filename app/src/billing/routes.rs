@@ -66,7 +66,7 @@ fn key(stripe: &Stripe) -> laravel::Result<&str> {
     stripe
         .secret_key
         .as_deref()
-        .filter(|k| !k.is_empty())
+        .filter(|k| !k.is_empty() && !super::self_hosted())
         .ok_or_else(|| laravel::abort_with(400, "payments aren't set up yet"))
 }
 
@@ -85,7 +85,8 @@ pub async fn plans(stripe: laravel::config::Section<Stripe>) -> Json<Value> {
         "credit_pack": { "credits": CREDIT_PACK.credits, "price_cents": CREDIT_PACK.price_cents,
                          "reload_below": CREDIT_PACK.reload_below },
         "max_auto_reload_packs": MAX_AUTO_RELOAD_PACKS,
-        "stripe_enabled": stripe.secret_key.as_deref().is_some_and(|k| !k.is_empty()),
+        // A self-hosted server takes no payments, whatever Stripe settings it has
+        "stripe_enabled": !super::self_hosted() && stripe.secret_key.as_deref().is_some_and(|k| !k.is_empty()),
     }))
 }
 

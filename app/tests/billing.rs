@@ -155,13 +155,28 @@ async fn only_admins_check_out_and_get_a_stripe_url(app: Application) -> laravel
 fn production_never_runs_on_a_test_key() {
     let stripe =
         |key: &str| app::config::Stripe { secret_key: Some(key.into()), webhook_secret: Some("whsec_x".into()) };
-    assert!(app::billing::check(&stripe("sk_test_x"), true).is_err());
-    assert!(app::billing::check(&stripe("rk_test_x"), true).is_err());
-    assert!(app::billing::check(&stripe("rk_live_x"), true).is_ok());
-    assert!(app::billing::check(&stripe("sk_test_x"), false).is_ok());
+    assert!(app::billing::check(&stripe("sk_test_x"), true, false).is_err());
+    assert!(app::billing::check(&stripe("rk_test_x"), true, false).is_err());
+    assert!(app::billing::check(&stripe("rk_live_x"), true, false).is_ok());
+    assert!(app::billing::check(&stripe("sk_test_x"), false, false).is_ok());
+    // A self-hosted server takes no payments, so a test key left in its settings is no harm
+    assert!(app::billing::check(&stripe("sk_test_x"), true, true).is_ok());
     // Unset, production doesn't start at all (tests/hosts.rs): there's no key to check
     let unset = app::config::Stripe { secret_key: None, webhook_secret: None };
-    assert!(app::billing::check(&unset, false).is_ok());
+    assert!(app::billing::check(&unset, false, false).is_ok());
+}
+
+#[test]
+fn visualci_coms_own_deployment_is_never_self_hosted() {
+    use app::billing::check_self_hosted;
+    for url in ["https://app.visualci.com", "https://visualci.com/", "https://API.visualci.com:443", "mcp.visualci.com"]
+    {
+        assert!(check_self_hosted(true, &[url]).is_err(), "{url}");
+        assert!(check_self_hosted(false, &[url]).is_ok(), "{url}: not self-hosted, nothing to refuse");
+    }
+    for url in ["https://visualci.example.com", "https://notvisualci.com", "https://visualci.com.example.org"] {
+        assert!(check_self_hosted(true, &[url]).is_ok(), "{url}");
+    }
 }
 
 fn stripe_test_key() -> Application {

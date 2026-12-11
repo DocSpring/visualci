@@ -41,6 +41,8 @@ pub struct Config {
     #[settings(nested)]
     pub stripe: Stripe,
     #[settings(nested)]
+    pub self_hosting: SelfHosting,
+    #[settings(nested)]
     pub cloudflare: Cloudflare,
     #[settings(nested)]
     pub gallery: Gallery,
@@ -214,7 +216,8 @@ pub struct Gitlab {
 #[derive(Clone, Settings)]
 #[settings(title = "Email")]
 pub struct Postmark {
-    /// The Postmark server's API token.
+    /// The Postmark server's API token. Required in production, except on a self-hosted server
+    /// (`VISUALCI_SELF_HOSTED`).
     #[env("VISUALCI_POSTMARK_SERVER_TOKEN", secret, required_in_production)]
     pub token: Option<String>,
     /// Who emails come from.
@@ -244,13 +247,29 @@ pub struct Team {
 #[derive(Clone, Settings)]
 #[settings(title = "Payments")]
 pub struct Stripe {
-    /// Stripe's secret or restricted key: a live one (`sk_live_`, `rk_live_`) in production.
+    /// Stripe's secret or restricted key: a live one (`sk_live_`, `rk_live_`) in production. A self-hosted server
+    /// (`VISUALCI_SELF_HOSTED`) needs neither this nor the webhook secret.
     #[env("VISUALCI_STRIPE_SECRET_KEY", secret, required_in_production)]
     pub secret_key: Option<String>,
     /// The webhook's signing secret. Stripe's endpoint is `/webhooks/stripe` on the API host.
     #[env("VISUALCI_STRIPE_WEBHOOK_SECRET", secret, required_in_production)]
     pub webhook_secret: Option<String>,
 }
+
+/// A VisualCI you run yourself: no billing, and email only if you set it up.
+#[derive(Clone, Settings)]
+#[settings(title = "Self-hosting")]
+pub struct SelfHosting {
+    /// `true` on a server you run yourself: there's no billing (every organization is on the Self-hosted plan, with no
+    /// credit limit), and production starts without Stripe (`VISUALCI_STRIPE_*`, then ignored) or Postmark. Without
+    /// `VISUALCI_POSTMARK_SERVER_TOKEN` nothing is emailed.
+    #[env("VISUALCI_SELF_HOSTED", default = false)]
+    pub enabled: bool,
+}
+
+/// What a self-hosted server ([`SelfHosting`]) may leave unset in production.
+pub const OPTIONAL_WHEN_SELF_HOSTED: &[&str] =
+    &["VISUALCI_STRIPE_SECRET_KEY", "VISUALCI_STRIPE_WEBHOOK_SECRET", "VISUALCI_POSTMARK_SERVER_TOKEN"];
 
 /// Cloudflare, for purging public gallery URLs from its cache after a change. Unset, nothing is purged.
 #[derive(Clone, Settings)]
@@ -538,6 +557,10 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
     if production {
         problems.extend(schema().missing_in_production(&source));
     }
+    // A server someone runs themselves needs neither payments nor email
+    if settings.self_hosting.enabled {
+        problems.retain(|p| !OPTIONAL_WHEN_SELF_HOSTED.contains(&p.variable));
+    }
 
     tune_database(&mut config.database, &settings.network);
     crate::console::scheduler_pool::raise(&mut config.database, std::env::args_os());
@@ -554,6 +577,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.postmark.clone())
         .set(settings.team.clone())
         .set(settings.stripe.clone())
+        .set(settings.self_hosting.clone())
         .set(settings.cloudflare.clone())
         .set(settings.gallery.clone())
         .set(settings.live.clone())
