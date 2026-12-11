@@ -24,7 +24,9 @@ npx --no-install storybook build --quiet
 npx --no-install visualci-storybook storybook-static --viewports 1280x800,375x812
 ```
 
-Each story is a snapshot named by its title and name (`Forms/Signup/Empty`), with `/1280x800` added when you list more than one viewport. It runs in Chromium with steady settings: one pixel per CSS pixel, the UTC time zone, `en-US`, light colours, reduced motion, `Date` fixed at one moment and `Math.random` seeded. It waits for each story's play function to finish, and a story that throws is sent as failed with its error.
+Each story is a snapshot named by its title and name (`Forms/Signup/Empty`), with `/1280x800` added when you list more than one viewport. It runs in Chromium with steady settings: one pixel per CSS pixel, the UTC time zone, `en-US`, light colours, reduced motion, `Date` fixed at one moment and `Math.random` seeded.
+
+It waits for each story's play function to finish. A story that throws, or takes longer than `--story-timeout` (30 seconds), is sent as failed with its error, which fails the build on VisualCI. The command still exits 0 unless you pass `--fail-on-error`.
 
 In CI, set `VISUALCI_TOKEN`, and the run uploads its screenshots with the [CLI](https://visualci.com/docs/quick-start.md) and finalizes the build. Run it in the same pinned image each time: see [Platforms](https://visualci.com/docs/screenshots.md#platforms).
 
@@ -33,7 +35,7 @@ export VISUALCI_BUILD_ID=$(visualci build create)
 TZ=UTC npx --no-install visualci-storybook storybook-static
 ```
 
-Without a token nothing is sent, and the screenshots stay in `visualci-snapshots/`. The runner also takes a running Storybook's address (`http://127.0.0.1:6006`) in place of the build's folder.
+Without a token nothing is sent, and the screenshots stay in `visualci-snapshots/`. A failed upload (no CLI, a bad token) is a warning, not a failure. The runner also takes a running Storybook's address (`http://127.0.0.1:6006`) in place of the build's folder.
 
 ## Choosing stories
 

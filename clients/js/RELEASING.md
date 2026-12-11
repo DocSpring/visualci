@@ -54,8 +54,8 @@ Under **Trusted Publisher**, choose **GitHub Actions** and enter:
 Save, then under **Publishing access** choose **Require two-factor authentication and disallow tokens**: from now on
 only the workflow publishes. Delete `~/visualci-js-release` afterwards.
 
-Don't push a `js-v0.1.0` tag: 0.1.0 is already on npm, so the workflow would fail. The first release through it is
-0.1.1.
+Don't push a `js-v0.1.0` tag: 0.1.0 is already on npm, so the workflow would publish nothing. The first release
+through it is 0.1.1.
 
 ## Every later release
 
@@ -66,4 +66,5 @@ Don't push a `js-v0.1.0` tag: 0.1.0 is already on npm, so the workflow would fai
    git tag js-v0.1.1 <merge commit> && git push origin js-v0.1.1
    ```
 
-The workflow checks the tag matches every package, builds and tests them, packs all four and publishes them in order.
+The workflow checks the tag matches every package, builds, tests and packs them in a job with no npm access, then
+publishes the tarballs in order from a second job. A rerun after a partial publish skips what npm already has.

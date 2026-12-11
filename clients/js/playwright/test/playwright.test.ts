@@ -65,6 +65,32 @@ describe('screenshot', () => {
     delete process.env.VISUALCI_SNAPSHOTS_DIR
   })
 
+  it('waits for a slow lazy image far below the first screen', async () => {
+    const { snaps } = folder()
+    process.env.VISUALCI_SNAPSHOTS_DIR = snaps
+    const page = await browser.newPage({ viewport: { width: 200, height: 100 } })
+    // A red 1x1 PNG, sent after half a second
+    const red = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    await page.route('http://visualci.test/red.png', async (route) => {
+      await new Promise((done) => setTimeout(done, 500))
+      await route.fulfill({ body: red, contentType: 'image/png' })
+    })
+    await page.route('http://visualci.test/', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<body style="margin:0"><div style="height:2000px"></div><img src="red.png" loading="lazy" width="200" height="50" style="display:block"></body>',
+      }),
+    )
+    await page.goto('http://visualci.test/')
+    const path = await screenshot(page, 'lazy')
+    await page.close()
+    expect(await pixel(readFileSync(path), 100, 2025)).toEqual([255, 0, 0, 255])
+    delete process.env.VISUALCI_SNAPSHOTS_DIR
+  })
+
   it('pins the clock and Math.random', async () => {
     const page = await browser.newPage()
     await stabilize(page, { time: '2026-03-01T09:30:00Z' })

@@ -7,6 +7,7 @@
 // screenshot is the one sent.
 
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 
@@ -47,14 +48,23 @@ export function platformFor(browser: string, os: string = process.platform): str
   return `${slug || 'browser'}-${system}`
 }
 
-/** A snapshot name as a relative file path: its slashes become folders, and nothing climbs out of the run's folder. */
-export function fileName(name: string, extension: string): string {
-  const parts = name
+function segments(value: string): string[] {
+  return value
     .split('/')
     .map((p) => p.trim().replace(/[^A-Za-z0-9._ -]+/g, '_'))
     .filter((p) => p && p !== '.' && p !== '..')
+}
+
+/**
+ * A snapshot name as a relative file path: its slashes become folders, and nothing climbs out of the run's folder. A
+ * hash of the raw name ends it, so names that clean up the same (`a?b` and `a!b`) or differ only in case (on macOS and
+ * Windows) never share a file.
+ */
+export function fileName(name: string, extension: string): string {
+  const parts = segments(name)
   if (parts.length === 0) throw new Error(`visualci: ${JSON.stringify(name)} isn't a snapshot name`)
-  return `${parts.join('/')}${extension}`
+  const hash = createHash('sha256').update(name).digest('hex').slice(0, 8)
+  return `${parts.join('/')}-${hash}${extension}`
 }
 
 /**
@@ -65,7 +75,8 @@ export function queue(snapshot: Snapshot, file: Uint8Array | string, env: Env = 
   if (!snapshot.name.trim()) throw new Error('visualci: a snapshot needs a name')
   const extension = typeof file === 'string' ? extname(file) || '.png' : '.png'
   const platform = snapshot.platform ?? ''
-  const path = join(runDir(env), 'files', platform || 'default', fileName(snapshot.name, extension))
+  const folder = segments(platform).join('_') || 'default'
+  const path = join(runDir(env), 'files', folder, fileName(snapshot.name, extension))
   mkdirSync(dirname(path), { recursive: true })
   if (typeof file === 'string') copyFileSync(file, path)
   else writeFileSync(path, file)
@@ -118,12 +129,15 @@ export interface UploadResult {
   /** The build the snapshots went to; none when nothing was sent. */
   build?: string
   count: number
-  /** Why nothing was sent: no snapshots, or no VISUALCI_TOKEN. */
-  skipped?: 'nothing queued' | 'no token'
+  /** Why nothing was sent: no snapshots, no VISUALCI_TOKEN, or the CLI failed (`error` says how). */
+  skipped?: 'nothing queued' | 'no token' | 'failed'
+  error?: string
 }
 
 /**
- * Upload the queued snapshots with the `visualci` CLI and finalize this process's part of the build. The build is
+ * Upload the queued snapshots with the `visualci` CLI and finalize this process's part of the build. A failure (no
+ * CLI, a network error, a bad token) is logged, never thrown: the tests' own result stands, and the build on VisualCI
+ * shows what arrived. The build is
  * VISUALCI_BUILD_ID (CI creates it with `visualci build create`, once for every shard); without one, a local build is
  * created, so a laptop's run is compared with the baseline too. The CLI is VISUALCI_CLI, or `visualci` on the PATH.
  */
@@ -138,13 +152,19 @@ export function upload(options: UploadOptions = {}): UploadResult {
   }
   const cli = env.VISUALCI_CLI || 'visualci'
   const run = (args: string[]) => runCli(cli, args, env)
-  const build = env.VISUALCI_BUILD_ID || lastLine(run(['build', 'create', '--mode', 'local', '--subset']))
-  run(['upload', '--manifest', manifestPath(env), '--build', build])
-  const index = env.VISUALCI_SHARD || env.CIRCLE_NODE_INDEX
-  const shard = options.shard ?? (index ? Number(index) : undefined)
-  run(['build', 'finalize', '--build', build, ...(shard === undefined ? [] : ['--shard', String(shard)])])
-  log(`visualci: uploaded ${count} snapshot(s) to build ${build}`)
-  return { build, count }
+  try {
+    const build = env.VISUALCI_BUILD_ID || lastLine(run(['build', 'create', '--mode', 'local', '--subset']))
+    run(['upload', '--manifest', manifestPath(env), '--build', build])
+    const index = env.VISUALCI_SHARD || env.CIRCLE_NODE_INDEX
+    const shard = options.shard ?? (index ? Number(index) : undefined)
+    run(['build', 'finalize', '--build', build, ...(shard === undefined ? [] : ['--shard', String(shard)])])
+    log(`visualci: uploaded ${count} snapshot(s) to build ${build}`)
+    return { build, count }
+  } catch (e) {
+    const error = (e as Error).message
+    log(`${error}. The ${count} snapshot(s) are in ${runDir(env)}; nothing reached VisualCI`)
+    return { count, skipped: 'failed', error }
+  }
 }
 
 function runCli(cli: string, args: string[], env: Env): string {

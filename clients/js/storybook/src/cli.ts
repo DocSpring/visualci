@@ -16,6 +16,9 @@ Options:
   --skip-tag visualci-skip       leave out stories with this tag
   --workers 4                    pages open at once
   --platform chromium-linux      the platform the snapshots belong to
+  --story-timeout 30000          ms one story may take to render
+  --fail-on-error                exit 1 when a story fails to render (it's
+                                 always sent to VisualCI as failed)
   --no-upload                    queue the screenshots, don't upload them`
 
 async function main() {
@@ -28,6 +31,8 @@ async function main() {
       'skip-tag': { type: 'string' },
       workers: { type: 'string' },
       platform: { type: 'string' },
+      'story-timeout': { type: 'string' },
+      'fail-on-error': { type: 'boolean' },
       'no-upload': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -43,13 +48,15 @@ async function main() {
     exclude: values.exclude,
     skipTag: values['skip-tag'],
     workers: values.workers ? Number(values.workers) : undefined,
+    storyTimeout: values['story-timeout'] ? Number(values['story-timeout']) : undefined,
     platform: values.platform,
     upload: !values['no-upload'],
   })
   console.error(
     `visualci: ${result.shot} screenshot(s)${result.failed.length ? `, ${result.failed.length} failed to render` : ''}`,
   )
-  if (result.failed.length) process.exitCode = 1
+  // A story that failed shows on VisualCI as a failed snapshot, which fails the build's check there.
+  if (result.failed.length && values['fail-on-error']) process.exitCode = 1
 }
 
 main().catch((error: Error) => {

@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- A stand-in for a Storybook build's iframe.html: it renders the story the URL names the way Storybook marks it
      (body.sb-show-main once rendered, body.sb-show-errordisplay with #error-message when it throws), and a play
-     function that finishes later. -->
+     function that finishes later; hang--story never renders. -->
 <html>
   <head>
     <style>
@@ -17,7 +17,8 @@
       const id = new URLSearchParams(location.search).get('id')
       const render = { phase: 'rendering' }
       window.__STORYBOOK_PREVIEW__ = { currentRender: render }
-      setTimeout(() => {
+      // hang--story never renders, like a story stuck on a request that never answers
+      if (id !== 'hang--story') setTimeout(() => {
         if (id === 'broken--story') {
           document.getElementById('error-message').textContent = 'Cannot read properties of undefined'
           document.body.className = 'sb-show-errordisplay'

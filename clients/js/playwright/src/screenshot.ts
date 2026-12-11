@@ -1,7 +1,9 @@
-// A steady screenshot of a page, queued for VisualCI. Only types come from Playwright here, so the Storybook runner
-// uses this with `playwright` and no test runner.
+// A steady screenshot of a page, queued for VisualCI. Only types come from Playwright here (`import type`, erased
+// when built), which is why @playwright/test can be an optional peer: the Storybook runner uses this module with
+// `playwright` and no test runner.
 
 import { platformFor, queue } from '@visualci/core'
+import { settleImages } from '@visualci/core/browser'
 import type { Locator, Page } from '@playwright/test'
 
 export interface ScreenshotOptions {
@@ -40,11 +42,13 @@ export const STEADY_CHROMIUM_ARGS = [
 ]
 
 /**
- * Take a screenshot once the page is steady and queue it for VisualCI: fonts loaded, the pointer out of the way, CSS
- * animations and transitions finished, the text cursor and scrollbars hidden. Returns the queued file's path.
+ * Take a screenshot once the page is steady and queue it for VisualCI: fonts and images loaded (lazy images too), the
+ * pointer out of the way, CSS animations and transitions finished, the text cursor and scrollbars hidden. Returns the
+ * queued file's path.
  */
 export async function screenshot(page: Page, name: string, options: ScreenshotOptions = {}): Promise<string> {
   await page.evaluate(() => document.fonts.ready)
+  await page.evaluate(settleImages, 10_000)
   if (options.waitForNetworkIdle) await page.waitForLoadState('networkidle')
   // A pointer left over a link or button shows its hover state in one run and not the next.
   await page.mouse.move(0, 0)

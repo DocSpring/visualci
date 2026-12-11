@@ -2,7 +2,8 @@
 
 Screenshot every story of a Storybook for [VisualCI](https://visualci.com). It reads the stories from the build's
 `index.json`, opens each one alone in Chromium at every viewport you list, waits for its play function, pins `Date`
-and `Math.random`, and uploads the screenshots with the `visualci` CLI. A story that throws is reported as failed.
+and `Math.random`, and uploads the screenshots with the `visualci` CLI. A story that throws or hangs is sent as failed; the command
+exits 0 unless you pass `--fail-on-error`.
 
 ```sh
 npm install --save-dev @visualci/storybook playwright

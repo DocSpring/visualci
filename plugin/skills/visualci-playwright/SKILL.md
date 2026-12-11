@@ -34,7 +34,7 @@ test('signup form', async ({ page, visualci }) => {
 })
 ```
 
-`visualci.screenshot` waits for the page's fonts, moves the pointer aside, finishes animations and transitions, hides the text cursor and scrollbars, and covers each `mask` selector with a box. It takes the whole page; pass `fullPage: false` for the viewport. Each Playwright project is its own platform (`chromium-linux`, `webkit-linux`), with its own baseline.
+`visualci.screenshot` waits for the page's fonts and images (lazy ones too), moves the pointer aside, finishes animations and transitions, hides the text cursor and scrollbars, and covers each `mask` selector with a box. It takes the whole page; pass `fullPage: false` for the viewport. Each Playwright project is its own platform (`chromium-linux`, `webkit-linux`), with its own baseline.
 
 The reporter uploads the run's screenshots with the [CLI](https://visualci.com/docs/quick-start.md) when the tests end. In CI, set `VISUALCI_TOKEN` and create the build first, so every shard's screenshots go to one build:
 
@@ -43,7 +43,7 @@ export VISUALCI_BUILD_ID=$(visualci build create --shards 4)
 npx playwright test --shard 1/4   # each shard finalizes its own part
 ```
 
-Without `VISUALCI_BUILD_ID`, a run with `VISUALCI_TOKEN` makes a [local build](https://visualci.com/docs/local-runs.md). Without a token nothing is sent, and the screenshots stay in `visualci-snapshots/`.
+Without `VISUALCI_BUILD_ID`, a run with `VISUALCI_TOKEN` makes a [local build](https://visualci.com/docs/local-runs.md). Without a token nothing is sent, and the screenshots stay in `visualci-snapshots/`. A failed upload (no CLI, a bad token) is a warning: the tests' result stands, and the build on VisualCI shows what arrived.
 
 Use this instead of `toHaveScreenshot`: the baselines live on VisualCI, a change waits for review instead of failing the test, and no PNGs are committed. `stabilize(page)` from the package pins `Date` and seeds `Math.random` before the page loads, and `STEADY_CHROMIUM_ARGS` are the [steady rasterising flags](https://visualci.com/docs/screenshots/deterministic.md#steady-rasterising) for `launchOptions.args`:
 

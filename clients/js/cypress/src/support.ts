@@ -7,6 +7,8 @@
 
 /// <reference types="cypress" />
 
+import { settleImages } from '@visualci/core/browser'
+
 export interface VisualCIScreenshotOptions {
   /** What to cover with a black box, so content that changes on every run isn't a change: CSS selectors. */
   mask?: string[]
@@ -27,7 +29,7 @@ declare global {
   }
 }
 
-/** CSS applied while the screenshot is taken: animations and transitions finished, no text cursor, no scrollbars. */
+/** CSS applied while the screenshot is taken (after fonts and images, lazy ones too, have loaded): animations and transitions finished, no text cursor, no scrollbars. */
 const STEADY_CSS = [
   '*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important;',
   'transition-duration: 0s !important; transition-delay: 0s !important; caret-color: transparent !important }',
@@ -37,8 +39,10 @@ const STYLE_ID = 'visualci-steady'
 
 Cypress.Commands.add('visualciScreenshot', (name: string, options: VisualCIScreenshotOptions = {}) => {
   let path = ''
-  cy.document({ log: false }).then(async (doc) => {
+  // Up to 10 s for the images, past Cypress's 4 s default for a command
+  cy.document({ log: false }).then({ timeout: 20_000 }, async (doc) => {
     await doc.fonts.ready
+    await settleImages(10_000, doc)
     if (!doc.getElementById(STYLE_ID)) {
       const style = doc.createElement('style')
       style.id = STYLE_ID

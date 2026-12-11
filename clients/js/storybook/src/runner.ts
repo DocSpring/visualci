@@ -27,6 +27,8 @@ export interface RunOptions {
   skipTag?: string
   /** Pages open at once. */
   workers?: number
+  /** How long one story may take to render and finish its play function, in ms (30 s by default). */
+  storyTimeout?: number
   /** Where it ran, with its own baseline (`chromium-linux` by default). */
   platform?: string
   /** Upload when the run ends (the default; nothing is sent without VISUALCI_TOKEN). */
@@ -60,6 +62,7 @@ export async function run(options: RunOptions): Promise<RunResult> {
   const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`))
   const viewports = options.viewports?.length ? options.viewports : [{ width: 1280, height: 800 }]
   const platform = options.platform ?? platformFor('chromium')
+  const timeout = options.storyTimeout ?? 30_000
   const served = await serve(options.storybook)
   try {
     const stories = select(await fetchIndex(served.url), options)
@@ -87,19 +90,23 @@ export async function run(options: RunOptions): Promise<RunResult> {
               viewports.length > 1
                 ? `${story.title}/${story.name}/${viewport.width}x${viewport.height}`
                 : `${story.title}/${story.name}`
-            const page = await context.newPage()
+            const fail = (error: string) => {
+              failed.push(name)
+              queueError({ name, platform }, error)
+              log(`visualci: ${story.id} failed to render: ${error}`)
+            }
+            // One story that hangs, or a page that crashes, is that story's failure: the others carry on.
+            let page: Page | undefined
             try {
+              page = await context.newPage()
               await page.setViewportSize(viewport)
-              const error = await open(page, served.url, story.id)
-              if (error) {
-                failed.push(name)
-                queueError({ name, platform }, error)
-                log(`visualci: ${story.id} failed to render: ${error}`)
-              } else {
-                await screenshot(page, name, { platform })
-              }
+              const error = await open(page, served.url, story.id, timeout)
+              if (error) fail(error)
+              else await screenshot(page, name, { platform })
+            } catch (e) {
+              fail((e as Error).message.split('\n')[0])
             } finally {
-              await page.close()
+              await page?.close().catch(() => {})
             }
           }
         } finally {
@@ -123,20 +130,24 @@ export async function run(options: RunOptions): Promise<RunResult> {
  * Open one story and wait until Storybook has rendered it (its `sb-show-main` class) or shown its error. Returns the
  * error's text, if any.
  */
-async function open(page: Page, base: string, id: string): Promise<string | undefined> {
+async function open(page: Page, base: string, id: string, timeout: number): Promise<string | undefined> {
   await stabilize(page)
-  await page.goto(`${base}/iframe.html?id=${encodeURIComponent(id)}&viewMode=story`)
+  await page.goto(`${base}/iframe.html?id=${encodeURIComponent(id)}&viewMode=story`, { timeout })
   const body = page.locator('body.sb-show-main, body.sb-show-errordisplay, body.sb-show-nopreview')
   // Storybook hides the body while it shows an error, so the class is what's waited for.
-  await body.waitFor({ state: 'attached', timeout: 30_000 })
+  await body.waitFor({ state: 'attached', timeout })
   const shown = (await body.getAttribute('class')) ?? ''
   if (shown.includes('sb-show-main')) {
     // The story is on screen, but its play function may still be running: wait for Storybook's render to finish.
-    await page.waitForFunction(() => {
-      const render = (window as { __STORYBOOK_PREVIEW__?: { currentRender?: { phase?: string } } })
-        .__STORYBOOK_PREVIEW__?.currentRender
-      return !render?.phase || ['completed', 'finished', 'errored', 'aborted'].includes(render.phase)
-    })
+    await page.waitForFunction(
+      () => {
+        const render = (window as { __STORYBOOK_PREVIEW__?: { currentRender?: { phase?: string } } })
+          .__STORYBOOK_PREVIEW__?.currentRender
+        return !render?.phase || ['completed', 'finished', 'errored', 'aborted'].includes(render.phase)
+      },
+      undefined,
+      { timeout },
+    )
     return undefined
   }
   const text =

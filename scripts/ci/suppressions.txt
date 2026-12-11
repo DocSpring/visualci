@@ -8,6 +8,7 @@
 .github/workflows/release-gallery-npm.yml zizmor: ignore[cache-poisoning] -- setup-node there sets no cache; zizmor flags the action itself
 .github/workflows/release-gallery-python.yml zizmor: ignore[cache-poisoning] -- setup-node there sets no cache; zizmor flags the action itself
 .github/workflows/release-js.yml zizmor: ignore[cache-poisoning] -- setup-node there sets no cache; zizmor flags the action itself
+.github/workflows/release-js.yml zizmor: ignore[cache-poisoning] -- the publish job's setup-node (for npm 11.5, which trusted publishing needs) sets no cache either
 .github/workflows/release.yml zizmor: ignore[dangerous-triggers] -- workflow_run is how the release waits for CI; every job checks for a successful CI run of a push to main
 .github/zizmor.yml zizmor: ignore[audit] -- not a suppression: the file's comment showing the syntax
 scripts/ci/squawk_migrations.sh squawk-ignore -- not a suppression: the script's comment showing the syntax

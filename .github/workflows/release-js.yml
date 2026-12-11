@@ -1,26 +1,28 @@
 # Publish the JS test packages (clients/js): @visualci/core, @visualci/playwright, @visualci/cypress and
-# @visualci/storybook, with npm provenance. Runs for a js-v* tag, which must match every package's version, or by hand.
+# @visualci/storybook, with npm provenance, for a js-v* tag that matches every package's version
+# (clients/js/RELEASING.md).
 #
 # npm trusted publishing, as release-gallery-npm.yml: each package trusts this workflow (DocSpring/visualci,
-# release-js.yml, no environment), and npm signs in with the job's OIDC token, so there's no npm token anywhere. That
-# needs npm 11.5.1 or later (Node 24's), no registry-url on setup-node and no NODE_AUTH_TOKEN. A package's trusted
-# publisher can only be added once the package exists on npm, so the first publish of each is done by hand by an owner
-# of the visualci npm organization (clients/js/RELEASING.md has the steps); this workflow publishes every release
-# after it. pnpm packs each package (turning the workspace:* dependencies into exact versions) and npm publishes the
-# tarballs.
+# release-js.yml, no environment), and npm signs in with the publish job's OIDC token, so there's no npm token
+# anywhere. A package's trusted publisher can only be added once the package exists, so the first publish of each was
+# done by hand.
+#
+# Two jobs, so the one that can mint an npm token runs no one else's code: `pack` installs, tests and packs (pnpm turns
+# the workspace:* dependencies into exact versions) with no id-token, and `publish` only runs npm publish on its
+# tarballs. It needs npm 11.5.1 or later (Node 24's), no registry-url on setup-node and no NODE_AUTH_TOKEN. No
+# workflow_dispatch: a run by hand would skip the tag check and could publish a branch's versions. A rerun after a
+# partial publish skips the packages npm already has at this version.
 name: Release JS packages
 
 on:
   push:
     tags: ["js-v*"]
-  workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  publish:
+  pack:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -33,12 +35,11 @@ jobs:
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           package_json_file: clients/js/package.json
-      # setup-node v4 caches only when `cache:` is set, and this publishing job sets none.
+      # setup-node v4 caches only when `cache:` is set, and this release job sets none.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: # zizmor: ignore[cache-poisoning]
           node-version: "24"
       - name: The tag matches every package's version
-        if: startsWith(github.ref, 'refs/tags/js-v')
         run: |
           for p in core playwright cypress storybook; do
             version=$(node -p "require('./$p/package.json').version")
@@ -48,15 +49,37 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm --filter @visualci/playwright exec playwright install --with-deps chromium
           pnpm build && pnpm typecheck && pnpm test
+      - run: for p in core playwright cypress storybook; do (cd "$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs"); done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: js-packs
+          path: ${{ runner.temp }}/packs/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: # zizmor: ignore[cache-poisoning]
+          node-version: "24"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: js-packs
+          path: packs
       - name: Publish through npm trusted publishing
         run: |
           npm --version
-          mkdir -p "$RUNNER_TEMP/packs"
-          # Every package is packed before any is published; core goes first, as the others depend on it, and
-          # playwright before storybook.
+          version=${GITHUB_REF_NAME#js-v}
+          # core first, as the others depend on it, and playwright before storybook
           for p in core playwright cypress storybook; do
-            (cd "$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs/$p")
-          done
-          for p in core playwright cypress storybook; do
-            npm publish "$RUNNER_TEMP"/packs/"$p"/*.tgz --access public --provenance
+            if [ "$(npm view "@visualci/$p@$version" version 2>/dev/null)" = "$version" ]; then
+              echo "@visualci/$p $version is already on npm"
+              continue
+            fi
+            npm publish "packs/visualci-$p-$version.tgz" --access public --provenance
           done

@@ -41,7 +41,7 @@ it('signup form', () => {
 })
 ```
 
-`cy.visualciScreenshot` waits for the page's fonts, finishes animations and transitions, hides the text cursor and scrollbars, and covers each `mask` selector with a black box. It takes the whole page; pass `capture: 'viewport'` for the viewport. Each browser is its own platform (`chrome-linux`, `electron-linux`), with its own baseline.
+`cy.visualciScreenshot` waits for the page's fonts and images (lazy ones too), finishes animations and transitions, hides the text cursor and scrollbars, and covers each `mask` selector with a black box. It takes the whole page; pass `capture: 'viewport'` for the viewport. Each browser is its own platform (`chrome-linux`, `electron-linux`), with its own baseline.
 
 The plugin uploads the run's screenshots with the [CLI](https://visualci.com/docs/quick-start.md) when the run ends. In CI, set `VISUALCI_TOKEN` and create the build first:
 
@@ -50,7 +50,7 @@ export VISUALCI_BUILD_ID=$(visualci build create)
 npx --no-install cypress run --browser chrome
 ```
 
-Without `VISUALCI_BUILD_ID`, a run with `VISUALCI_TOKEN` makes a [local build](https://visualci.com/docs/local-runs.md). Without a token nothing is sent, and the screenshots stay in `visualci-snapshots/`. With parallel machines, create the build with `--shards N` and set `VISUALCI_SHARD` (from 0) on each.
+Without `VISUALCI_BUILD_ID`, a run with `VISUALCI_TOKEN` makes a [local build](https://visualci.com/docs/local-runs.md). Without a token nothing is sent, and the screenshots stay in `visualci-snapshots/`. A failed upload (no CLI, a bad token) is a warning: the tests' result stands. With parallel machines, create the build with `--shards N` and set `VISUALCI_SHARD` (from 0) on each.
 
 Cypress keeps one handler per event, so a config that already handles `before:run` or `after:run` registers the task itself and calls `visualciBeforeRun()` and `visualciAfterRun()` from its own handlers:
 

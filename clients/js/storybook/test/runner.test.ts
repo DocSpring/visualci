@@ -15,13 +15,14 @@ describe('select', () => {
       'broken--story',
       'button--primary',
       'forms-signup--empty',
+      'hang--story',
     ])
   })
 
   it('filters by id', () => {
     const ids = (o: Parameters<typeof select>[1]) => select(Object.values(index), o).map((s) => s.id)
     expect(ids({ include: ['forms-*'] })).toEqual(['forms-signup--empty'])
-    expect(ids({ exclude: ['broken--*', '*--primary'] })).toEqual(['forms-signup--empty'])
+    expect(ids({ exclude: ['broken--*', '*--primary', 'hang--*'] })).toEqual(['forms-signup--empty'])
     expect(ids({ skipTag: 'none' })).toContain('forms-signup--skipped')
   })
 })
@@ -60,6 +61,7 @@ describe('run', () => {
         { width: 375, height: 600 },
       ],
       platform: 'chromium-test',
+      exclude: ['hang--*'],
       upload: false,
       log: (l) => lines.push(l),
     })
@@ -103,6 +105,21 @@ describe('run', () => {
       log: () => {},
     })
     expect(readFileSync(manifest()[0].path)).toEqual(first)
+  })
+
+  it('records a story that never renders as failed, and shoots the rest', async () => {
+    const result = await run({
+      storybook: build,
+      include: ['hang--*', 'button--*'],
+      storyTimeout: 1000,
+      upload: false,
+      log: () => {},
+    })
+    expect(result).toEqual({ shot: 1, failed: ['Hang/Story'] })
+    expect(manifest().find((e) => e.name === 'Hang/Story')).toMatchObject({
+      error: expect.stringContaining('Timeout 1000ms'),
+    })
+    expect(manifest().find((e) => e.name === 'Button/Primary')?.path).toBeTruthy()
   })
 
   it('names the snapshot by its story alone with one viewport', async () => {

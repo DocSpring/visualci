@@ -33,10 +33,15 @@ describe('platformFor', () => {
 
 describe('fileName', () => {
   it('keeps slashes as folders and never leaves the run folder', () => {
-    expect(fileName('signup/dark/1280', '.png')).toBe('signup/dark/1280.png')
-    expect(fileName('../../etc/passwd', '.png')).toBe('etc/passwd.png')
-    expect(fileName('a:b?c', '.png')).toBe('a_b_c.png')
+    expect(fileName('signup/dark/1280', '.png')).toMatch(/^signup\/dark\/1280-[0-9a-f]{8}\.png$/)
+    expect(fileName('../../etc/passwd', '.png')).toMatch(/^etc\/passwd-[0-9a-f]{8}\.png$/)
+    expect(fileName('a:b?c', '.png')).toMatch(/^a_b_c-[0-9a-f]{8}\.png$/)
     expect(() => fileName('../..', '.png')).toThrow("isn't a snapshot name")
+  })
+
+  it('gives names that clean up the same, or differ only in case, their own files', () => {
+    const names = ['a?b', 'a!b', 'Home', 'home'].map((n) => fileName(n, '.png').toLowerCase())
+    expect(new Set(names).size).toBe(4)
   })
 })
 
@@ -45,7 +50,7 @@ describe('queue', () => {
     const { env, manifest } = run()
     const path = queue({ name: 'signup/form', platform: 'chromium-linux', threshold: 0.1 }, png, env)
     expect(readFileSync(path)).toEqual(Buffer.from(png))
-    expect(path).toBe(join(env.VISUALCI_SNAPSHOTS_DIR, 'files', 'chromium-linux', 'signup', 'form.png'))
+    expect(path).toBe(join(env.VISUALCI_SNAPSHOTS_DIR, 'files', 'chromium-linux', fileName('signup/form', '.png')))
     expect(manifest()).toEqual([{ name: 'signup/form', path, platform: 'chromium-linux', threshold: 0.1 }])
   })
 
@@ -54,7 +59,13 @@ describe('queue', () => {
     const source = join(dir, 'shot.png')
     writeFileSync(source, png)
     const path = queue({ name: 'home' }, source, env)
-    expect(path).toBe(join(env.VISUALCI_SNAPSHOTS_DIR, 'files', 'default', 'home.png'))
+    expect(path).toBe(join(env.VISUALCI_SNAPSHOTS_DIR, 'files', 'default', fileName('home', '.png')))
+  })
+
+  it('keeps a platform inside the run folder', () => {
+    const { env } = run()
+    const path = queue({ name: 'home', platform: '../../escape' }, png, env)
+    expect(path.startsWith(join(env.VISUALCI_SNAPSHOTS_DIR, 'files', 'escape'))).toBe(true)
     expect(readFileSync(path)).toEqual(Buffer.from(png))
   })
 
@@ -117,9 +128,23 @@ describe('upload', () => {
     expect(calls().at(-1)).toBe('build finalize --build 42 --shard 0')
   })
 
-  it('names a missing CLI', () => {
+  it('warns, never throws, when the CLI fails', () => {
+    const { env } = run({ VISUALCI_TOKEN: 't', VISUALCI_BUILD_ID: '42', VISUALCI_CLI: '/bin/false' })
+    queue({ name: 'home' }, png, env)
+    expect(upload({ env, log: quiet })).toMatchObject({
+      count: 1,
+      skipped: 'failed',
+      error: expect.stringContaining('exit 1'),
+    })
+  })
+
+  it('warns, never throws, when the CLI is missing', () => {
     const { env } = run({ VISUALCI_TOKEN: 't', VISUALCI_BUILD_ID: '42', VISUALCI_CLI: '/nonexistent/visualci' })
     queue({ name: 'home' }, png, env)
-    expect(() => upload({ env, log: quiet })).toThrow("the CLI (/nonexistent/visualci) isn't installed")
+    const lines: string[] = []
+    const result = upload({ env, log: (l) => lines.push(l) })
+    expect(result).toMatchObject({ count: 1, skipped: 'failed' })
+    expect(result.error).toContain("the CLI (/nonexistent/visualci) isn't installed")
+    expect(lines[0]).toContain('nothing reached VisualCI')
   })
 })
