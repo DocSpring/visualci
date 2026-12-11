@@ -1,6 +1,8 @@
 // The pages VisualCI's own screenshots cover, shared by capture.mjs (which takes them) and checks.mjs (which checks
 // every one of them for sideways scrolling on a phone).
 
+import STARS from './trusted-by-stars.json' with { type: 'json' }
+
 // NOW is after the seeded data in app/src/domain/demo.rs (screenshots_seed), and EMAIL is its SCREENSHOTS_EMAIL.
 export const NOW = '2026-11-20T15:00:00Z'
 export const EMAIL = 'ada@example.com'
@@ -21,12 +23,12 @@ export const CHANGELOG_UNTIL = '2026-12-06'
 /** A `visualci login` code waiting to be approved, as `/api/ui/device/{code}` answers it. */
 const DEVICE_WAITING = { state: 'pending', client: 'visualci CLI on ada-laptop', expires_in: 240 }
 
-/** The "Used in CI by" row's list for its shots: content/trusted-by.json's projects, with fixed star counts (the build
- * reads them from GitHub, so they'd move the shots as a repository gains stars). */
+/** The "Used in CI by" row's list for its shots: content/trusted-by.json's projects, with the star counts CI's
+ * screenshot runs pin (trusted-by-stars.json; the site build otherwise reads them from GitHub). */
 const USED_BY_TEST = [
-  { name: 'AntV L7', url: 'https://l7.antv.vision', logo: null, stars: 4_095 },
+  { name: 'AntV L7', url: 'https://l7.antv.vision', logo: null, stars: STARS['https://github.com/antvis/L7'] },
   { name: 'DocSpring', url: 'https://docspring.com', logo: 'docspring.svg', stars: null },
-  { name: 'Fleetlayer', url: 'https://fleetlayer.ai', logo: 'fleetlayer.svg', stars: 41 },
+  { name: 'Fleetlayer', url: 'https://fleetlayer.ai', logo: 'fleetlayer.svg', stars: STARS['https://github.com/fleetlayer/fleetlayer'] },
 ]
 
 /** Who a page is taken as: `true` is Ada (EMAIL), an email address someone else from the seed. */

@@ -493,7 +493,9 @@ jobs:
       - run: node scripts/skills.mjs --check
         working-directory: frontend
       # The site and app, and `visualci review`'s and `visualci report`'s screens (dist-local), which the CLI embeds
-      - run: pnpm install --frozen-lockfile && pnpm build && pnpm build:local
+      # The homepage's star counts pinned (frontend/scripts/trusted-by.mjs), so a repository gaining stars changes no
+      # pull request's screenshots
+      - run: pnpm install --frozen-lockfile && VISUALCI_TRUSTED_BY_STARS=../scripts/screenshots/trusted-by-stars.json pnpm build && pnpm build:local
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
@@ -707,7 +709,9 @@ jobs:
           node-version: "24"
       # The site and the app's page, built for the .test hosts (scripts/hosts.mjs reads VISUALCI_*_URL), and
       # `visualci review`'s screens (dist-local), which the CLI below embeds
-      - run: pnpm install --frozen-lockfile && pnpm build && node scripts/site.mjs && pnpm build:local
+      # The homepage's star counts pinned (frontend/scripts/trusted-by.mjs), so a repository gaining stars changes no
+      # pull request's screenshots
+      - run: pnpm install --frozen-lockfile && VISUALCI_TRUSTED_BY_STARS=../scripts/screenshots/trusted-by-stars.json pnpm build && node scripts/site.mjs && pnpm build:local
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }}

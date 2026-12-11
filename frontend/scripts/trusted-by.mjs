@@ -7,9 +7,17 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { root } from './docs-source.mjs'
 
+/** Star counts by repository URL, from the JSON file VISUALCI_TRUSTED_BY_STARS names, in place of GitHub's: CI's
+ * screenshot and journeys runs pin them (scripts/screenshots/trusted-by-stars.json), so a repository gaining stars
+ * never changes an unrelated pull request's screenshots. */
+const pinned = process.env.VISUALCI_TRUSTED_BY_STARS
+  ? JSON.parse(await readFile(process.env.VISUALCI_TRUSTED_BY_STARS, 'utf8'))
+  : null
+
 /** A GitHub repository's star count, or null (with a warning) when GitHub doesn't say: a missing count hides the
  * number, never the project or the build. */
 async function stars(repository) {
+  if (pinned) return pinned[repository] ?? null
   const path = repository?.match(/^https:\/\/github\.com\/([^/]+\/[^/]+?)\/?$/)?.[1]
   if (!path) return null
   const headers = { accept: 'application/vnd.github+json', 'user-agent': 'visualci-site-build' }
