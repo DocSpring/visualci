@@ -12,6 +12,8 @@ type Row = {
   id: number
   name: string
   platform: string
+  /** The page to name: a PDF's page (page 1 too, so one page of a longer PDF doesn't read as the whole file), or a
+   * page past the first when the snapshot it was made on is gone. Null for an image. */
   page: number | null
   image: string | null
   /** An ignored change's areas on its image, boxed in the thumbnail. */
@@ -29,9 +31,9 @@ type Row = {
 export function PageExceptions({ org, project, canRemove }: { org: string; project: string; canRemove: boolean }) {
   const q = usePageExceptions(org, project)
   if (!q.data) return null
-  const variants: Row[] = q.data.variants.map((v) => ({ id: v.id, name: v.name, platform: v.platform, page: v.page,
+  const variants: Row[] = q.data.variants.map((v) => ({ id: v.id, name: v.name, platform: v.platform, page: shownPage(v),
     image: v.image_url, madeOn: v.made_on, by: v.added_by, at: v.added_at }))
-  const ignored: Row[] = q.data.ignored.map((i) => ({ id: i.id, name: i.name, platform: i.platform, page: i.page,
+  const ignored: Row[] = q.data.ignored.map((i) => ({ id: i.id, name: i.name, platform: i.platform, page: shownPage(i),
     image: i.image_url, madeOn: i.made_on, by: i.added_by, at: i.added_at,
     areas: i.image_size && i.regions?.length ? { size: i.image_size, regions: i.regions } : undefined }))
   const props = { org, project, canRemove }
@@ -55,8 +57,11 @@ export function PageExceptions({ org, project, canRemove }: { org: string; proje
   )
 }
 
+const shownPage = (r: { page: number; document: boolean | null }) =>
+  r.document || (r.document === null && r.page > 1) ? r.page : null
+
 /** "receipt.pdf, page 2": the row's snapshot, for its preview. */
-const label = (r: Row) => (r.page !== null && r.page > 1 ? `${r.name}, page ${r.page}` : r.name)
+const label = (r: Row) => (r.page !== null ? `${r.name}, page ${r.page}` : r.name)
 
 function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
   org: string
@@ -118,7 +123,7 @@ function ExceptionList({ org, project, canRemove, kind, title, help, rows }: {
                       ) : (
                         <span className="mono">{r.name}</span>
                       )}
-                      {r.page !== null && r.page > 1 && <span className="muted">page {r.page}</span>}
+                      {r.page !== null && <span className="muted">page {r.page}</span>}
                       {r.platform && <span className="muted">{r.platform}</span>}
                     </span>
                   </span>

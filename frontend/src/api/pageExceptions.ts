@@ -13,6 +13,8 @@ type AcceptedPage = {
   name: string
   platform: string
   page: number
+  /** Whether it's a PDF's page; null once the snapshot it was made on is gone. */
+  document: boolean | null
   image_url: string | null
   made_on: MadeOn
   added_by: string | null
@@ -25,6 +27,8 @@ type IgnoredDiff = {
   name: string
   platform: string
   page: number
+  /** Whether it's a PDF's page; null once the snapshot it was made on is gone. */
+  document: boolean | null
   fingerprint: string
   /** The page it was ignored on, and its size, to box `regions` on it. Null for one from before pages were kept. */
   image_url: string | null

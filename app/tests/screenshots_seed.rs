@@ -192,6 +192,12 @@ async fn seeded() -> laravel::Result<()> {
         db::query!("SELECT name FROM ignored_changes").scalar().await?,
     );
     assert_eq!(exceptions, (Some("dashboard/1440-light".into()), Some("receipt.pdf".into())));
+    // The ignored receipt change is a PDF's page 1: the settings list names its page (`document`), so it doesn't read
+    // as the whole file ignored.
+    let web = builds.iter().find(|b| b.branch == "receipt-totals").expect("a web build").project_id;
+    let listed = app::domain::page_exceptions::list(web, None).await?;
+    let ignored = &listed["ignored"][0];
+    assert_eq!((&ignored["page"], &ignored["document"]), (&serde_json::json!(1), &serde_json::json!(true)));
     // A build whose CI runner moved to a newer Ubuntu than its baseline's says so (`domain::runner_os`)
     let upgraded = builds.iter().find(|b| b.branch == "runner-upgrade").expect("the runner-upgrade build");
     assert!(upgraded.warnings.to_string().contains("ubuntu22 → ubuntu24"), "{}", upgraded.warnings);
