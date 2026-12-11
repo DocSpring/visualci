@@ -1,5 +1,10 @@
 [
   {
+    "name": "AntV L7",
+    "url": "https://l7.antv.vision",
+    "repository": "https://github.com/antvis/L7"
+  },
+  {
     "name": "DocSpring",
     "url": "https://docspring.com",
     "logo": "docspring.svg",

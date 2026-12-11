@@ -259,7 +259,8 @@
 
 .lp-used-inner {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  /* The integrations' label column (integrations.css), so this row's names start where their logos do */
+  grid-template-columns: 9rem minmax(0, 1fr);
   align-items: center;
   gap: var(--space-10);
 }

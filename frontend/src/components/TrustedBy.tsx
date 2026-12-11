@@ -20,7 +20,7 @@ export function TrustedBy() {
     <section className="lp-used" aria-labelledby="lp-used-title">
       <div className="lp-wrap lp-used-inner">
         <p className="lp-ci-title" id="lp-used-title">
-          Used in CI by:
+          Used in CI by
         </p>
         <ul className="lp-used-list">
           {projects.map((p) => {
