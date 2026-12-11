@@ -20,6 +20,14 @@ def render(cmd, values):
     return re.sub(r"<< parameters\.([\w-]+) >>", lambda m: str(values.get(m.group(1), "")), out)
 
 
+# CircleCI reads every `<<` in the orb as the start of a tag (`<< parameters.x >>`, `<<# parameters.x >>`, `<< pipeline.x >>`),
+# and refuses the orb at publish time ("Unclosed << tag; must be escaped as \\<<"): a shell shift or heredoc must be
+# escaped. #760's retry loop shifted with `<<`, and the release's orb job failed on main (run 48710131097, 11 Dec 2026).
+TAG = re.compile(r"(?<!\\)<<(?![#^/]? ?(?:parameters|pipeline)\.[\w.-]+ >>)")
+for number, line in enumerate(open(ORB), 1):
+    if TAG.search(line):
+        sys.exit(f"{ORB}:{number}: an unescaped << CircleCI would read as a tag (escape it as \\<<): {line.strip()}")
+
 orb = yaml.safe_load(open(ORB))
 checked = 0
 for kind in ("commands", "jobs"):
