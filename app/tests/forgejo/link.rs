@@ -118,6 +118,19 @@ async fn linking_needs_a_writing_bot_an_admin_and_a_sign_in(_app: Application) -
     Ok(())
 }
 
+/// The hourly sync queues each person's recheck rather than running it: Codeberg takes about 8 s to list someone's
+/// repositories (11 Dec 2026), so rechecking everyone inline would outgrow the sync's minute.
+#[laravel::test(app = forgejo)]
+async fn the_sync_queues_each_person_s_recheck(_app: Application) -> laravel::Result<()> {
+    let jobs = laravel::queue::fake();
+    ada(true).await?;
+    let _codeberg = client::fake().prevent_stray_requests();
+    let synced = app::forge::forgejo_sync::sync(None).await?;
+    assert_eq!(synced.rechecks, 1);
+    jobs.assert_pushed_times::<app::forge::forgejo_access::RecheckForgejoAccess>(1);
+    Ok(())
+}
+
 /// The hourly recheck: Ada's memberships follow the repositories Codeberg lists for her, with her own token; a
 /// refresh Codeberg refuses (she revoked VisualCI there) removes what Codeberg gave her and forgets the token.
 #[laravel::test(app = forgejo)]

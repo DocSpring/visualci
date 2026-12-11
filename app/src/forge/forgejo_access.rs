@@ -148,11 +148,13 @@ pub enum Rechecked {
 }
 
 /// Recheck everyone with a stored Forgejo refresh token: each one's memberships follow the repositories the server
-/// lists for them now. One that fails (the server down) is logged and tried again next hour. Returns how many
-/// memberships changed.
+/// lists for them now, in a job of their own ([`RecheckForgejoAccess`]). Codeberg takes about 8 s to answer
+/// `/user/repos`, even for no repositories (11 Dec 2026), so rechecking everyone in the hourly sync would outgrow its
+/// minute; queued, each gets its own and the workers share them. One that fails (the server down) is logged and tried
+/// again next hour. Returns how many were queued.
 ///
 /// # Errors
-/// On a database error.
+/// On a database or queue error.
 pub async fn recheck_all() -> laravel::Result<usize> {
     let forge = ForgeKind::Forgejo.as_str();
     let rows = db::query!(
@@ -161,16 +163,33 @@ pub async fn recheck_all() -> laravel::Result<usize> {
     )
     .select()
     .await?;
-    let mut changed = 0;
-    for row in rows {
-        let due = Due { id: row.try_get("id")?, user_id: row.try_get("user_id")?, site: row.try_get("site")? };
+    for row in &rows {
+        RecheckForgejoAccess { id: row.try_get("id")?, user_id: row.try_get("user_id")?, site: row.try_get("site")? }
+            .dispatch()
+            .await?;
+    }
+    Ok(rows.len())
+}
+
+/// One identity's hourly recheck ([`recheck_all`]).
+#[derive(Queueable)]
+pub struct RecheckForgejoAccess {
+    pub id: i64,
+    pub user_id: i64,
+    pub site: String,
+}
+
+#[job(tries = 1, timeout = 60.seconds())]
+impl RecheckForgejoAccess {
+    async fn handle(self) -> laravel::Result<()> {
+        let due = Due { id: self.id, user_id: self.user_id, site: self.site };
         match recheck(&due).await {
-            Ok(Rechecked::Followed(n) | Rechecked::Refused(n)) => changed += n,
             Ok(Rechecked::Skipped(why)) => tracing::info!(identity = due.id, why, "Forgejo access not rechecked"),
+            Ok(_) => {}
             Err(e) => tracing::warn!(identity = due.id, error = %e, "rechecking Forgejo access failed"),
         }
+        Ok(())
     }
-    Ok(changed)
 }
 
 /// The base URL and OAuth application (ID, secret) a stored token belongs to.
