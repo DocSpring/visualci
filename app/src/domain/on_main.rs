@@ -119,9 +119,17 @@ async fn newest_on(build: &Build, branch: &str) -> laravel::Result<Option<Build>
 /// Approve the build's "visualci.yml" item when its settings are exactly those of the base branch's newest approved
 /// build ([`newest_on`]): the pull request only shows settings main approved since it left main (#765's journeys build
 /// 5282, compared with main from before #761, asked for #761's approved settings again, 11 Dec 2026). The item's
-/// `meta.on_main_build` names that build, for the check. Not while a thread on visualci.yml is open on the branch.
+/// `meta.on_main_build` names that build for the check, and `meta.on_main_build_id` lets a later rejection of it
+/// withdraw the approval (`inherited::unsettle_on_rejection`). Not while a thread on visualci.yml is open on the branch,
+/// nor in a build with a failed snapshot.
 async fn settle_config(build: &Build) -> laravel::Result<()> {
     if build.mode != "ci" || super::merge_queue::queue_base(&build.branch).is_some() {
+        return Ok(());
+    }
+    let id = build.id;
+    let failed: Option<i32> =
+        db::query!("SELECT 1 FROM snapshots WHERE build_id = {id} AND state = 'failed' LIMIT 1").scalar().await?;
+    if failed.is_some() {
         return Ok(());
     }
     let item = Snapshot::query()
@@ -144,10 +152,11 @@ async fn settle_config(build: &Build) -> laravel::Result<()> {
     if open.iter().any(|t| super::comments::holds(t, &build.branch)) {
         return Ok(());
     }
-    let (item_id, number) = (item.id, newest.number);
+    let (item_id, number, main_id) = (item.id, newest.number, newest.id);
     db::query!(
         "UPDATE snapshots SET review = 'approved', updated_at = now(), \
-           meta = meta || jsonb_build_object('on_main_build', {number}) WHERE id = {item_id}"
+           meta = meta || jsonb_build_object('on_main_build', {number}, 'on_main_build_id', {main_id}) \
+         WHERE id = {item_id}"
     )
     .update()
     .await?;
@@ -251,13 +260,17 @@ pub async fn summary(build: &Build) -> laravel::Result<Option<String>> {
     let id = build.id;
     let config: Option<i32> = db::query!(
         "SELECT (meta->>'on_main_build')::int FROM snapshots WHERE build_id = {id} AND platform = 'visualci' \
-           AND review = 'approved' AND jsonb_exists(meta, 'on_main_build')"
+           AND review = 'approved' AND jsonb_exists(meta, 'on_main_build') \
+           AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.build_id = {id} AND r.snapshot_ids @> jsonb_build_array(snapshots.id))"
     )
     .scalar()
     .await?;
-    let branch = Project::find(build.project_id).await?.map(|p| base_branch(build, &p).to_string()).unwrap_or_default();
-    let config =
-        config.map(|n| format!("visualci.yml's settings are already on {branch} (build #{n}), approved there."));
+    let config = match config {
+        Some(n) => Project::find(build.project_id).await?.map(|p| {
+            format!("visualci.yml's settings are already on {} (build #{n}), approved there.", base_branch(build, &p))
+        }),
+        None => None,
+    };
     let lines: Vec<String> = changes.into_iter().chain(config).collect();
     Ok((!lines.is_empty()).then(|| lines.join(" ")))
 }

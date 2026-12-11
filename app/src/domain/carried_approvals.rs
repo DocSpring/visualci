@@ -322,7 +322,12 @@ async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel:
     let project = crate::models::Project::find_or_fail(build.project_id).await?;
     // The newest approval whose branch kept its settings since: a queue build's pull requests each have their own
     let mut kept = None;
+    let mut gone_back = std::collections::HashSet::new();
     for row in found {
+        // An older approval on a branch that went back since a newer one went back too
+        if gone_back.contains(&row.try_get::<String>("approved_on")?) {
+            continue;
+        }
         let (settings, approved_in, approved_on) = (
             row.try_get::<String>("source_fingerprint")?,
             row.try_get::<i64>("approved_in")?,
@@ -332,6 +337,7 @@ async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel:
             kept = Some(row);
             break;
         }
+        gone_back.insert(approved_on);
     }
     let Some(row) = kept else { return Ok(0) };
     let (snapshot_id, approved_by, review_id) =

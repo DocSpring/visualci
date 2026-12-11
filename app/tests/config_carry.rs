@@ -397,9 +397,11 @@ async fn settings_main_approved_since_a_pull_request_left_it_are_already_on_main
     run("main", "c1", &[], Value::Null).await;
     // main loosens its settings at c2, approved there
     let c2 = run("main", "c2", &["c1"], rule("a*")).await;
+    let c2_id = c2.id;
     app::domain::reviews::review(c2, None, &via, "approve", None, None).await?.expect("approved");
 
-    // A pull request off c1, built on a merge with main's c2: compared with c1, it shows main's settings
+    // A pull request off c1 whose file has main's new settings (CI builds its merge with main): compared with c1, it
+    // shows them
     let pr = run("feature", "f1", &["c1"], rule("a*")).await;
     let item =
         Snapshot::query().filter(Snapshot::build_id.eq(pr.id) & Snapshot::platform.eq("visualci")).first().await?;
@@ -408,6 +410,15 @@ async fn settings_main_approved_since_a_pull_request_left_it_are_already_on_main
     assert_ne!(pr.review_state, "pending");
     let check = app::domain::on_main::summary(&pr).await?.unwrap_or_default();
     assert!(check.contains("visualci.yml's settings are already on main (build #"), "the check says so: {check}");
+
+    // Main's build rejected since: the approval is withdrawn, and the build waits again
+    let c2 = c2_id;
+    db::query!("UPDATE builds SET review_state = 'rejected' WHERE id = {c2}").update().await?;
+    let rejected = app::models::Build::find_or_fail(c2).await?;
+    assert_eq!(app::domain::inherited::unsettle_on_rejection(&rejected).await?, vec![pr.id]);
+    assert_eq!(config_item(&pr).await?, None, "the item waits for review again");
+    assert_eq!(app::models::Build::find_or_fail(pr.id).await?.review_state, "pending");
+    assert_eq!(app::domain::on_main::summary(&pr).await?, None, "and the check no longer credits main");
 
     // Settings of its own wait for review
     let own = run("other", "o1", &["c1"], rule("b*")).await;
