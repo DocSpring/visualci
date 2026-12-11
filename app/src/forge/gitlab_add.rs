@@ -121,7 +121,7 @@ pub async fn add(
 }
 
 /// A new project named after the repository (`web`, else `web-2` and on).
-async fn new_project_for(organization_id: i64, repository: &Repository) -> laravel::Result<Project> {
+pub(crate) async fn new_project_for(organization_id: i64, repository: &Repository) -> laravel::Result<Project> {
     let name = repository.path.rsplit('/').next().unwrap_or(&repository.path).to_string();
     super::installations::new_project(organization_id, &name).await?.ok_or_else(|| {
         laravel::abort_with(
@@ -145,7 +145,7 @@ async fn on_own_gitlab(organization_id: i64, url: &str) -> laravel::Result<Optio
 }
 
 /// A new project linked to `repository` with `token`, or nothing: a refused link takes its project with it.
-async fn linked_now(
+pub(crate) async fn linked_now(
     organization_id: i64,
     by: &User,
     repository: &Repository,

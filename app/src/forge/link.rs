@@ -16,24 +16,25 @@ use super::github_app;
 use super::gitlab;
 use super::{ForgeKind, Permission, Repository};
 use crate::config::GithubApp;
-use crate::config::Gitlab;
+use crate::config::{Forgejo, Gitlab};
 use crate::models::{Project, User};
 use crate::notify::{self, Kind, To};
 
-fn bad(message: impl Into<String>) -> laravel::Error {
+pub(crate) fn bad(message: impl Into<String>) -> laravel::Error {
     laravel::abort_with(400, message.into())
 }
 
 /// What linking learns from the forge: how VisualCI reaches the repository, the person's permission on it, and the
 /// forge's permanent ID for it.
-struct Reached {
-    installation: String,
-    permission: Option<Permission>,
-    repository_id: Option<String>,
-    /// Whether GitLab says the project is public. GitHub's visibility is checked after linking (`open_source::refresh`).
-    public: Option<bool>,
-    /// GitLab's default branch for the project. GitHub's is read after linking too, by the same check.
-    default_branch: Option<String>,
+pub(crate) struct Reached {
+    pub(crate) installation: String,
+    pub(crate) permission: Option<Permission>,
+    pub(crate) repository_id: Option<String>,
+    /// Whether GitLab or Forgejo says the repository is public. GitHub's visibility is checked after linking
+    /// (`open_source::refresh`).
+    pub(crate) public: Option<bool>,
+    /// GitLab's or Forgejo's default branch for the repository. GitHub's is read after linking too, by the same check.
+    pub(crate) default_branch: Option<String>,
 }
 
 /// Link `project` to the repository at `url` for `by`, or unlink it when `url` is empty. Returns the project as it is
@@ -70,21 +71,34 @@ pub async fn link_repository(
     let unknown = || {
         bad(format!(
             "{url:?} isn't a repository URL VisualCI knows: https://github.com/owner/name, \
-             https://gitlab.com/group/project, or a project on a GitLab this organization added"
+             https://gitlab.com/group/project, https://codeberg.org/owner/name, or a repository on a GitLab or \
+             Forgejo this organization added"
         ))
     };
     // A repository on GitHub or VisualCI's GitLab, else a project on one of the organization's GitLabs
     let own_gitlab = config.get::<Gitlab>().map(|g| g.url.trim_end_matches('/').to_ascii_lowercase());
-    let (repository, instance) = match Repository::parse(url) {
-        Some(r)
-            if r.forge == ForgeKind::Github || own_gitlab.as_deref() == Some(&r.site_url().to_ascii_lowercase()) =>
-        {
-            (r, None)
+    let own_forgejo = config.get::<Forgejo>().map(|f| f.url.trim_end_matches('/').to_ascii_lowercase());
+    let ours = |r: &Repository| {
+        let site = Some(r.site_url().to_ascii_lowercase());
+        match r.forge {
+            ForgeKind::Github => true,
+            ForgeKind::Gitlab => own_gitlab == site,
+            ForgeKind::Forgejo => own_forgejo == site,
         }
+    };
+    let (repository, instance) = match Repository::parse(url) {
+        Some(r) if ours(&r) => (r, None),
+        // VisualCI's own Forgejo, when it isn't Codeberg
+        _ if let Some(r) = Repository::parse_forgejo(url).filter(|r| ours(r)) => (r, None),
         parsed => {
             let r = parsed.or_else(|| Repository::parse_gitlab(url)).ok_or_else(unknown)?;
             let instance = super::instances::for_site(project.organization_id, r.site_url()).await?;
-            (r, Some(instance.ok_or_else(unknown)?))
+            let instance = instance.ok_or_else(unknown)?;
+            let r = match instance.forge {
+                ForgeKind::Forgejo => Repository::parse_forgejo(url).ok_or_else(unknown)?,
+                _ => r,
+            };
+            (r, Some(instance))
         }
     };
     let label = repository.forge.label();
@@ -143,6 +157,11 @@ pub async fn link_repository(
                 public: facts.clone().map(|f| f.public),
                 default_branch: facts.map(|f| f.default_branch),
             }
+        }
+        ForgeKind::Forgejo => {
+            let (reached, token) = super::forgejo_link::reach(&repository, instance.as_ref(), token, by.id).await?;
+            sealed = token;
+            reached
         }
     };
     if !reached.permission.is_some_and(|p| p >= Permission::Maintain) {

@@ -1,0 +1,1 @@
+CLI 0.2.91: the CLI recognises Forgejo Actions, which Codeberg runs, and Woodpecker CI. Each build records its commit, branch and pull request, and links to its run. On Forgejo, a fork's branch is named with the fork's owner, as on GitHub. Earlier versions took a Forgejo Actions run for a GitHub Actions run, and its link named the wrong run.

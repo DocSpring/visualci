@@ -12,7 +12,6 @@
 
 use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider};
-use laravel::config::app::Environment;
 use laravel::config::social::Social;
 use laravel::db;
 use laravel::model::create;
@@ -20,6 +19,8 @@ use laravel::prelude::*;
 use laravel::session::Session;
 
 use crate::config::{DevLogin, SignUps};
+
+pub use super::dev_login::dev_login;
 use crate::forge::{self, ForgeKind, Identity, Permission, Repository};
 use crate::http::panel::{Forge, Panel};
 use crate::models::User;
@@ -53,6 +54,7 @@ fn provider(forge: &str) -> laravel::Result<Provider> {
     match ForgeKind::parse(forge) {
         Some(ForgeKind::Github) => Ok(Provider::GITHUB),
         Some(ForgeKind::Gitlab) => Ok(Provider::from("gitlab")),
+        Some(ForgeKind::Forgejo) => Ok(Provider::from("forgejo")),
         None => Err(laravel::abort(404)),
     }
 }
@@ -121,6 +123,7 @@ fn remember_return(session: &Session, to: Option<&str>) {
 /// and where they come back from afterwards (sign-in returns to the page they were sent from). One line per forge.
 #[laravel::auth::page(login)]
 pub async fn login_page(social: laravel::config::Section<Social>) -> laravel::http::Response {
+    let forgejo = format!("Sign in with {}", forge::forgejo::name());
     let mut page = Panel::new("Sign in").heading("Sign in to VisualCI").choice(
         "/auth/github",
         "Sign in with GitHub",
@@ -128,6 +131,9 @@ pub async fn login_page(social: laravel::config::Section<Social>) -> laravel::ht
     );
     if forges(&social).contains(&"gitlab") {
         page = page.choice("/auth/gitlab", "Sign in with GitLab", Forge::Gitlab);
+    }
+    if forges(&social).contains(&"forgejo") {
+        page = page.choice("/auth/forgejo", &forgejo, Forge::Forgejo);
     }
     page.response()
 }
@@ -180,7 +186,6 @@ pub async fn callback(
     Params(forge): Params<String>,
     auth: Auth<User>,
     sign_ups: laravel::config::Section<SignUps>,
-    gitlab: laravel::config::Section<crate::config::Gitlab>,
     hosts: laravel::config::Section<crate::config::HostUrls>,
     session: Session,
     Query(q): Query<super::instance_sign_in::CallbackQuery>,
@@ -202,15 +207,22 @@ pub async fn callback(
             Err(e) => return Err(e.into()),
         },
     };
-    let kind =
-        if instance.is_some() { ForgeKind::Gitlab } else { ForgeKind::parse(&forge).unwrap_or(ForgeKind::Github) };
+    let kind = instance.as_ref().map_or_else(|| ForgeKind::parse(&forge).unwrap_or(ForgeKind::Github), |i| i.forge);
     // An instance's identity names its site, so its addresses never match an account (`Identity::trusted_emails`)
-    let gitlab_base = instance.as_ref().map_or(gitlab.url.as_str(), |i| i.base_url.as_str());
+    let config = laravel::config();
+    let gitlab_base =
+        instance.as_ref().map_or(config.section::<crate::config::Gitlab>().url.as_str(), |i| i.base_url.as_str());
+    let forgejo_base =
+        instance.as_ref().map_or(config.section::<crate::config::Forgejo>().url.as_str(), |i| i.base_url.as_str());
     // Who they are. A GitHub sign-in reads nothing more here (their verified addresses only when no account has this
     // GitHub account yet): what it can reach is listed after it, by a queued job (`forge::sign_in_sync`)
     let (identity, gitlab_repositories) = match kind {
         ForgeKind::Gitlab => {
             let sign_in = forge::gitlab::sign_in(gitlab_base, &profile).await?;
+            (sign_in.identity, Some(sign_in.repositories))
+        }
+        ForgeKind::Forgejo => {
+            let sign_in = forge::forgejo::sign_in(forgejo_base, &profile).await?;
             (sign_in.identity, Some(sign_in.repositories))
         }
         ForgeKind::Github => {
@@ -232,6 +244,11 @@ pub async fn callback(
     let (user, created) = user_for_sign_in(&identity, link_to).await?;
     if created {
         SignedUp { user_id: user.id, via: via.clone() }.dispatch().await?;
+    }
+    if kind == ForgeKind::Forgejo {
+        // For the hourly recheck (forge::forgejo_access): Forgejo shows only the person their own permissions
+        let from = instance.as_ref().map(|i| i.pid.as_str());
+        forge::forgejo_access::remember(user.id, &identity, profile.token.refresh.as_deref(), from).await?;
     }
     match gitlab_repositories {
         Some(repositories) => {
@@ -327,11 +344,11 @@ pub async fn session(
 }
 
 /// The forges a person can sign in with here: those whose OAuth application has both its ID and its secret
-/// (`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, `GITLAB_CLIENT_ID` and `GITLAB_CLIENT_SECRET`, which the framework's
-/// social login reads).
+/// (`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, `GITLAB_CLIENT_ID`, `FORGEJO_CLIENT_ID` and their secrets, which
+/// the framework's social login reads).
 #[must_use]
 pub fn forges(social: &Social) -> Vec<&'static str> {
-    ["github", "gitlab"].into_iter().filter(|forge| social.client(forge).is_some()).collect()
+    ["github", "gitlab", "forgejo"].into_iter().filter(|forge| social.client(forge).is_some()).collect()
 }
 
 /// `GET /auth/providers`: the sign-in buttons the web app shows.
@@ -340,83 +357,6 @@ pub async fn providers(
     dev: laravel::config::Section<DevLogin>,
 ) -> Json<serde_json::Value> {
     Json(serde_json::json!({ "forges": forges(&social), "dev_login": dev.allowed() }))
-}
-
-/// Whether `env` is a development one (`local` or `testing`), where the development sign-in may run.
-fn development(env: &Environment) -> bool {
-    matches!(env, Environment::Local | Environment::Testing)
-}
-
-impl DevLogin {
-    /// Whether the development sign-in is on here: the flag, in development.
-    #[must_use]
-    pub fn allowed(&self) -> bool {
-        self.enabled && development(&laravel::config().app.env)
-    }
-
-    /// Whether to register `POST /auth/dev-login` at all: only in development, with the flag on. Anywhere else the
-    /// route doesn't exist.
-    #[must_use]
-    pub fn routable(config: &laravel::config::Config) -> bool {
-        config.section::<Self>().enabled && development(&config.app.env)
-    }
-
-    /// Anything but development refuses to boot with `VISUALCI_DEV_LOGIN` on: it would let anyone sign in as anyone.
-    ///
-    /// # Errors
-    /// That.
-    pub fn check(&self, env: &Environment) -> laravel::Result<()> {
-        if self.enabled && !development(env) {
-            return Err(laravel::Error::msg(format!(
-                "VISUALCI_DEV_LOGIN is on with APP_ENV={}: it lets anyone sign in as anyone, so it runs only in local or \
-                 testing. Remove it from the environment.",
-                env.as_str()
-            )));
-        }
-        Ok(())
-    }
-}
-
-#[laravel::input]
-#[validate(anyone)]
-pub struct DevLoginInput {
-    #[validate(required, email)]
-    email: String,
-}
-
-/// `POST /auth/dev-login` (development and tests only, registered only when [`DevLogin::routable`]): signs in as the
-/// user with this email, made if there's none (verified, and asked how they heard about VisualCI like any new
-/// account). It checks [`DevLogin::allowed`] again itself.
-pub async fn dev_login(
-    dev: laravel::config::Section<DevLogin>,
-    auth: Auth<User>,
-    hosts: laravel::config::Section<crate::config::HostUrls>,
-    Valid(p): Valid<DevLoginInput>,
-) -> laravel::Result<laravel::http::Response> {
-    if !dev.allowed() {
-        return Err(laravel::abort(404));
-    }
-    let email = p.email.trim().to_lowercase();
-    let user = match User::query().filter(User::email.eq(&email)).first().await? {
-        Some(user) => user,
-        None => {
-            let name = email.split('@').next().unwrap_or("dev").to_string();
-            let user = create!(User {
-                pid: laravel::str::uuid7(),
-                name: name,
-                email: email.clone(),
-                email_verified_at: Some(laravel::now()),
-                staff: false,
-            })
-            .await?;
-            let user_id = user.id;
-            db::query!("UPDATE users SET heard_about_pending = true WHERE id = {user_id}").update().await?;
-            SignedUp { user_id, via: "dev".to_string() }.dispatch().await?;
-            user
-        }
-    };
-    auth.login(&user).await?;
-    Ok(laravel::http::Response::new(Json(serde_json::json!({ "ok": true }))).with_cookie(signed_in_hint(&hosts, true)))
 }
 
 /// `POST /auth/logout`: the session ends, and so does the site's hint.

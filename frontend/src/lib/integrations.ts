@@ -35,6 +35,8 @@ const ciLogos: Logo[] = [
   own('Blacksmith', 'blacksmith', '0 0 32 32', RUNNERS),
   own('Depot', 'depot', '0 0 512 512', RUNNERS),
   si('GitLab CI', 'gitlab', '/docs/ci/gitlab/'),
+  si('Forgejo Actions', 'forgejo', '/docs/ci/codeberg/#forgejo-actions'),
+  si('Codeberg CI', 'codeberg', '/docs/ci/codeberg/#woodpecker'),
   si('Jenkins', 'jenkins', '/docs/ci/jenkins/'),
   si('Bitbucket', 'bitbucket', '/docs/ci/bitbucket/'),
   si('Semaphore', 'semaphoreci', '/docs/ci/semaphore/'),

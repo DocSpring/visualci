@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { keys, useAddGitlabWebhook, useCreateToken, useDeleteProject, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
+import { keys, useCreateToken, useDeleteProject, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
 import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, Renderer } from '../api/types'
 import type { ProjectChange } from '../api/project-settings-types'
 import { errorMessage } from '../api/client'
@@ -16,6 +16,8 @@ import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
 import { PageExceptions } from '../components/PageExceptions'
 import { GitlabWaiting } from '../components/GitlabWaiting'
+import { ForgejoWebhook, GitlabWebhook, type ForgeHook } from '../components/ForgeWebhooks'
+import { repositoryHint, tokenHint, viaOwnServer } from '../lib/repositoryHints'
 import { Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
@@ -40,7 +42,7 @@ const route = getRouteApi('/_app/$org/$project')
 
 export function ProjectPage() {
   const { org, project } = route.useParams()
-  const { tab } = route.useSearch()
+  const { tab, hook } = route.useSearch()
   const q = useProject(org, project)
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} skeleton={<ProjectSkeleton tab={tab} />} />
@@ -113,6 +115,8 @@ export function ProjectPage() {
           canEdit={q.data.role === 'admin'}
           gallery={q.data.gallery}
           gitlabWebhook={q.data.gitlab_webhook ?? null}
+          forgejoWebhook={q.data.forgejo_webhook ?? null}
+          hookOutcome={hook}
         />
       )}
       {member && tab === 'settings' && (
@@ -361,79 +365,6 @@ const toDraft = (s: ProjectSettings): Draft => ({
 })
 
 
-/** A GitLab project's webhook: working (a verified delivery, or VisualCI added it), or how to add it. Without it,
- * merged merge requests don't carry their approvals to the target branch. */
-function GitlabWebhook({
-  org,
-  project,
-  hook,
-  at,
-  canEdit,
-  viaToken,
-}: {
-  org: string
-  project: string
-  hook: { url: string; secret: string | null }
-  at: string | null
-  canEdit: boolean
-  /** A project on the organization's own GitLab, reached with its access token rather than VisualCI's bot. */
-  viaToken: boolean
-}) {
-  const add = useAddGitlabWebhook(org, project)
-  return (
-    <fieldset className="settings-group">
-      {/* Its own heading, apart from the outgoing Webhook section below */}
-      <legend>
-        GitLab webhook{' '}
-        <Help label="About the GitLab webhook">
-          VisualCI’s webhook lets merged merge requests carry their approvals to the target branch.
-        </Help>
-      </legend>
-      {at ? <p className="hint">Set up, last confirmed {timeAgo(at)}.</p> : <WebhookSteps hook={hook} />}
-      {!at && canEdit && (
-        <p className="hint">
-          {viaToken
-            ? 'Or give the access token the Maintainer role, and VisualCI adds it: '
-            : 'Or make @visualci a Maintainer of the project, and VisualCI adds it: '}
-          <Button type="button" size="sm" variant="secondary" loading={add.isPending} onClick={() => add.mutate()}>
-            Set it up for me
-          </Button>
-        </p>
-      )}
-      {add.isError && <p className="field-error">{errorMessage(add.error)}</p>}
-    </fieldset>
-  )
-}
-
-/** Where to add the GitLab webhook by hand, and what to fill in. */
-function WebhookSteps({ hook }: { hook: { url: string; secret: string | null } }) {
-  return (
-    <div className="webhook-setup">
-      <p className="hint">
-        In GitLab: <strong>Settings → Webhooks → Add new webhook</strong>
-      </p>
-      <dl className="kv">
-        <dt>URL</dt>
-        <dd>
-          <code className="mono">{hook.url}</code> <CopyButton text={hook.url} />
-        </dd>
-        <dt>Secret token</dt>
-        <dd>
-          {hook.secret ? (
-            <>
-              <code className="mono">{hook.secret}</code> <CopyButton text={hook.secret} />
-            </>
-          ) : (
-            <span className="muted">An admin of this project can see it.</span>
-          )}
-        </dd>
-        <dt>Trigger</dt>
-        <dd>Merge request events and push events</dd>
-      </dl>
-    </div>
-  )
-}
-
 /** A change VisualCI made to the project on its own, until an admin dismisses it. */
 function ProjectNotice({ org, project, notice, canDismiss }: { org: string; project: string; notice: string; canDismiss: boolean }) {
   const update = useUpdateProject(org, project)
@@ -464,6 +395,8 @@ function Settings({
   canEdit,
   gallery,
   gitlabWebhook,
+  forgejoWebhook,
+  hookOutcome,
 }: {
   org: string
   project: string
@@ -471,12 +404,12 @@ function Settings({
   seenInCi: string | null
   canEdit: boolean
   gallery: PublicGallery
-  gitlabWebhook: { url: string; secret: string | null } | null
+  gitlabWebhook: ForgeHook | null
+  forgejoWebhook: (ForgeHook & { setup_url: string | null }) | null
+  hookOutcome?: string
 }) {
-  const onGitlab = (draft_: Draft) => /^(https:\/\/)?(www\.)?gitlab\.com\//.test(draft_.repository_url ?? '')
-  // A project on the organization's own GitLab: anything that isn't github.com or gitlab.com links with a token.
-  const selfManaged = (draft_: Draft) =>
-    /^https?:\/\//.test(draft_.repository_url ?? '') && !/^https?:\/\/(www\.)?(github|gitlab)\.com\//.test(draft_.repository_url ?? '')
+  // A repository on the organization's own GitLab or Forgejo links with a token
+  const selfManaged = (draft_: Draft) => viaOwnServer(draft_.repository_url)
   const [token, setToken] = useState('')
   const update = useUpdateProject(org, project)
   const navigate = useNavigate()
@@ -572,20 +505,12 @@ function Settings({
         <Field
           label="Repository"
           htmlFor="s-repo"
-          hint={
-            onGitlab(draft)
-              ? settings.forge_app_installed && settings.forge === 'gitlab'
-                ? 'VisualCI’s bot is a member: merge requests get a VisualCI status and comment, and people’s access to this organization follows their role on the project.'
-                : 'Linking needs @visualci invited to the project as a Developer (Maintainer adds its webhook), and you as its Maintainer or Owner.'
-              : settings.forge_app_installed
-                ? 'The VisualCI GitHub App is installed: pull requests get a check, and people’s access to this organization follows their permission on the repository.'
-                : 'Linking needs the VisualCI GitHub App installed on the repository, and you to be its admin or maintainer on GitHub.'
-          }
+          hint={repositoryHint(draft.repository_url, settings)}
         >
           <input
             id="s-repo"
             className="input mono"
-            placeholder="https://github.com/owner/repo or https://gitlab.com/group/project"
+            placeholder="https://github.com/owner/repo, or a GitLab or Codeberg one"
             value={draft.repository_url ?? ''}
             onChange={(e) => set('repository_url', e.target.value.trim() || null)}
           />
@@ -602,18 +527,14 @@ function Settings({
           <Field
             label="Access token"
             htmlFor="s-token"
-            hint={
-              settings.forge_app_installed && settings.repository_url === draft.repository_url
-                ? `Linked with a token${settings.forge_token_expires_on ? ` that expires on ${settings.forge_token_expires_on}` : ''}. Paste a new one to replace it; VisualCI never shows it again.`
-                : 'A project or group access token from your GitLab: the api scope only, and the Developer role (Maintainer lets VisualCI add its webhook). Stored encrypted.'
-            }
+            hint={tokenHint(draft.repository_url, settings)}
           >
             <input
               id="s-token"
               className="input mono"
               type="password"
               autoComplete="off"
-              placeholder="glpat-…"
+              placeholder="glpat-… or a Forgejo token"
               value={token}
               onChange={(e) => {
                 setSaved(false)
@@ -624,6 +545,15 @@ function Settings({
         )}
       </fieldset>
 
+      {forgejoWebhook && settings.forge === 'forgejo' && (
+        <ForgejoWebhook
+          hook={forgejoWebhook}
+          at={settings.forge_webhook_at}
+          setupUrl={forgejoWebhook.setup_url}
+          outcome={hookOutcome}
+          name={(settings.repository_url ?? '').startsWith('https://codeberg.org/') ? 'Codeberg' : 'Forgejo'}
+        />
+      )}
       {gitlabWebhook && settings.forge === 'gitlab' && (
         <GitlabWebhook
           org={org}

@@ -95,6 +95,16 @@ GitLab, on gitlab.com or a GitLab of your own. Sign-in is its OAuth application,
 | `VISUALCI_GITLAB_HOOK_ADDRESSES` | comma-separated list | `34.74.90.64/28,34.74.226.0/24` | The addresses gitlab.com sends webhooks from (docs.gitlab.com/user/gitlab_com/, "IP range"). On gitlab.com, a delivery from anywhere else is refused (`forge::webhook_senders`). GitLab publishes no list to read, so when `/status` names `gitlab` in `webhook_addresses_suspect`, compare this with that page and update it. |
 | `VISUALCI_FORGE_PRIVATE_ADDRESSES` | boolean | `false` | Lets requests to an organization's server reach private addresses. Development only, for a local GitLab. |
 
+## Forgejo
+
+Forgejo (and Gitea, which shares its API): Codeberg, or a Forgejo of your own. Sign-in is its OAuth application, `FORGEJO_CLIENT_ID` and `FORGEJO_CLIENT_SECRET`, with `read:user read:repository`. Adding a repository asks once more, through a second application (`FORGEJO_HOOKS_CLIENT_ID` and `FORGEJO_HOOKS_CLIENT_SECRET`, with `write:repository`), to add its webhook: that token is used then and never stored. A repository gives VisualCI access by adding its bot as a collaborator.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_FORGEJO_URL` | string | `https://codeberg.org` | The Forgejo VisualCI's OAuth applications and bot are on. |
+| `VISUALCI_FORGEJO_BOT_TOKEN` | string |  | Secret. The bot's access token, with `write:repository`, `write:issue` and `read:user`: commit statuses, pull request comments and the hourly sync. |
+| `VISUALCI_FORGEJO_BOT_USERNAME` | string | `visualci` | The bot's username, for telling people whom to add. |
+
 ## Email
 
 Email through Postmark's API. Without a token nothing is sent, and the outbox keeps the emails pending.
@@ -253,6 +263,8 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_GITLAB_SYNC_HEARTBEAT_TOKEN` | string |  | Secret. The GitLab sync's token. |
 | `VISUALCI_GITLAB_INSTANCES_SYNC_HEARTBEAT_URL` | string |  | The hourly sync of organizations' own GitLabs, with the warnings before a project's token expires (fails on the database or the email queue, never because an organization's GitLab didn't answer). |
 | `VISUALCI_GITLAB_INSTANCES_SYNC_HEARTBEAT_TOKEN` | string |  | Secret. Its token. |
+| `VISUALCI_FORGEJO_SYNC_HEARTBEAT_URL` | string |  | The hourly Forgejo sync (fails when Codeberg or the database can't answer, or the bot isn't configured). |
+| `VISUALCI_FORGEJO_SYNC_HEARTBEAT_TOKEN` | string |  | Secret. Its token. |
 
 ## Build processing
 
@@ -295,6 +307,10 @@ The framework reads these itself, under its own names.
 | `GITHUB_CLIENT_SECRET` | string |  | **Required in production.** Secret. The GitHub App's OAuth client secret. |
 | `GITLAB_CLIENT_ID` | string |  | The GitLab OAuth application's ID, for signing in with GitLab. |
 | `GITLAB_CLIENT_SECRET` | string |  | Secret. The GitLab OAuth application's secret. |
+| `FORGEJO_CLIENT_ID` | string |  | The Forgejo OAuth application's client ID, for signing in with Codeberg (scopes `read:user read:repository`). |
+| `FORGEJO_CLIENT_SECRET` | string |  | Secret. The Forgejo OAuth application's client secret. |
+| `FORGEJO_HOOKS_CLIENT_ID` | string |  | A second Forgejo OAuth application (`write:repository`), for adding a repository's webhook with its admin's one-time permission. |
+| `FORGEJO_HOOKS_CLIENT_SECRET` | string |  | Secret. Its client secret. |
 
 ## OAuth for MCP clients
 

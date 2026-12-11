@@ -102,6 +102,7 @@ Load the one for the user's CI provider and test tools:
 - `visualci-bitbucket`: Send VisualCI builds from Bitbucket Pipelines. The CLI reads the commit, branch and pull request from Bitbucket's variables.
 - `visualci-buildkite`: Send VisualCI builds from Buildkite. The CLI reads the commit, branch and pull request from Buildkite's variables.
 - `visualci-circleci`: Send VisualCI builds from CircleCI, including parallel jobs that share one build.
+- `visualci-codeberg`: Send VisualCI builds from Forgejo Actions or Woodpecker, and get a VisualCI status and comment on each pull request on Codeberg or your own Forgejo.
 - `visualci-config`: Keep VisualCI's settings in your repository. Ignore rules scoped to snapshot globs, thresholds, PDF rendering, the CI mode and what to upload, sent with every build.
 - `visualci-cypress`: Send Cypress screenshots to VisualCI with @visualci-com/cypress, a command for steady screenshots and a plugin that uploads them.
 - `visualci-deterministic`: Make screenshots and rendered images the same on every run, so VisualCI shows only real changes, with recipes for Playwright, Cypress, Storybook, Vitest browser mode, jest-image-snapshot, pytest-mpl and pytest-playwright.

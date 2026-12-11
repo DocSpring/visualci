@@ -78,6 +78,17 @@ GitLab is parked in app/: production sets none of its variables (`GITLAB_CLIENT_
 docs.gitlab.com/user/gitlab_com/, "IP range") are the addresses gitlab.com sends webhooks from: deliveries for
 gitlab.com projects from anywhere else are refused.
 
+Codeberg (sc-8518) takes five variables, all from the `visualci` 1Password vault:
+
+| Variable | 1Password item, field |
+|---|---|
+| `FORGEJO_CLIENT_ID`, `FORGEJO_CLIENT_SECRET` | `visualci-codeberg-oauth-app`: `client_id`, `credential`. The sign-in application on Codeberg (owned by the bot, scopes `read:user read:repository`), redirect `https://app.visualci.com/auth/forgejo/callback` |
+| `FORGEJO_HOOKS_CLIENT_ID`, `FORGEJO_HOOKS_CLIENT_SECRET` | `visualci-codeberg-hook-oauth-app`: `client_id`, `credential`. The application that adds a repository's webhook with its admin's one-time permission (`write:repository`), redirect `https://app.visualci.com/auth/forgejo-hooks/callback` |
+| `VISUALCI_FORGEJO_BOT_TOKEN` | `visualci-codeberg-bot-token`: `credential`. The bot's access token (`write:repository`, `write:issue`, `read:user`), for statuses, comments and the hourly sync |
+
+The bot's own sign-in is `visualci-codeberg-bot-login`. `VISUALCI_FORGEJO_URL` stays at its default,
+`https://codeberg.org`.
+
 ## Network
 
 - visualci.com: the Cloudflare Worker `visualci-site` (DocSpring Products account) with static assets, on the zone
@@ -263,6 +274,12 @@ Fields with no alert, and why:
     dispatches merges whose webhook was missed and closes deleted branches. It changes nobody's access unless every
     project answered, and fails when GitLab or the database can't answer or `VISUALCI_GITLAB_BOT_TOKEN` is unset, and
     from 30 days before the bot's token expires (see [Rotating the GitLab bot's token](#rotating-the-gitlab-bots-token));
+  - hourly at :45, the Forgejo sync (`FORGEJO_SYNC`, "VisualCI / Forgejo sync", `forge::forgejo_sync`): refreshes
+    each Codeberg sign-in's token and recomputes that person's Forgejo memberships, follows each bot-linked
+    repository's renames and visibility, unlinks repositories the bot can no longer write to, dispatches merges whose
+    webhook was missed and closes deleted branches. Fails when Codeberg or the database can't answer or
+    `VISUALCI_FORGEJO_BOT_TOKEN` is unset. Organizations' own Forgejos are synced in the same run, and one that doesn't
+    answer is only logged;
   - hourly at :30, the sync of organizations' own GitLabs (`GITLAB_INSTANCES_SYNC`, "VisualCI / GitLab instances sync",
     `forge::gitlab_sync::sync_instances`): the same, for projects linked with their own access token, and the emails to
     an organization's admins 14 and 2 days before a project's token expires. A GitLab that doesn't answer changes

@@ -2,9 +2,9 @@
 //! `memberships::apply_forge`. When someone signs in, the repositories the forge says they can reach decide their
 //! memberships in the organizations whose projects link those repositories: their highest permission across an
 //! organization's linked repositories becomes their role there. Only memberships the forge granted
-//! (`source = github|gitlab`) are changed or removed; one made by an invitation, at sign-up or by staff stays.
-//! An organization whose projects of this forge are on another site (gitlab.com and a self-managed GitLab) keeps the
-//! memberships that site decides.
+//! (`source = github|gitlab|forgejo`) are changed or removed; one made by an invitation, at sign-up or by staff stays.
+//! An organization whose projects of this forge are on another site (gitlab.com and a self-managed GitLab, or Codeberg
+//! and a Forgejo of its own) keeps the memberships that site decides.
 
 use std::collections::{HashMap, HashSet};
 
@@ -42,7 +42,7 @@ struct LinkedProject {
 }
 
 /// The projects linked to a repository on `forge` whose repository ID is known, with the site each is on: '' for
-/// github.com and gitlab.com, and a self-managed GitLab's base URL otherwise, as a sign-in's identity names it.
+/// github.com, gitlab.com and Codeberg, and a self-managed server's base URL otherwise, as a sign-in's identity names it.
 async fn linked_projects(forge: ForgeKind) -> laravel::Result<Vec<LinkedProject>> {
     let forge_name = forge.as_str();
     let rows = db::query!(
@@ -61,6 +61,10 @@ async fn linked_projects(forge: ForgeKind) -> laravel::Result<Vec<LinkedProject>
             ForgeKind::Gitlab => match Repository::parse_gitlab(&repository_url) {
                 Some(r) if r.site_url().eq_ignore_ascii_case("https://gitlab.com") => String::new(),
                 Some(r) => r.site_url().to_ascii_lowercase(),
+                None => continue,
+            },
+            ForgeKind::Forgejo => match Repository::parse_forgejo(&repository_url) {
+                Some(r) => crate::forge::forgejo::site_of(r.site_url()),
                 None => continue,
             },
         };

@@ -12,7 +12,7 @@ export type Providers = { forges: string[]; dev_login: boolean }
 export type Role = 'admin' | 'member' | 'read'
 
 /** Where a membership came from: a forge (`github`, `gitlab`: following repository permission), an invitation, staff, or making the organization. */
-export type MemberSource = 'github' | 'gitlab' | 'invite' | 'staff' | 'created'
+export type MemberSource = 'github' | 'gitlab' | 'forgejo' | 'invite' | 'staff' | 'created'
 
 export type Identity = { forge: string; login: string }
 
@@ -263,6 +263,8 @@ export type GithubInstallation = {
 
 export type GitlabInstance = {
   id: string
+  /** Which forge the server runs: GitLab, or Forgejo (and Gitea). */
+  forge: 'gitlab' | 'forgejo'
   base_url: string
   client_id: string
   /** Where people sign in with it (a path on the app). */
@@ -301,6 +303,8 @@ export type ProjectData = {
   has_documents: boolean
   /** A GitLab project's webhook: its URL, and its secret for admins (null for others). */
   gitlab_webhook?: { url: string; secret: string | null } | null
+  /** A Forgejo repository's webhook, and where an admin adds it in one click. */
+  forgejo_webhook?: { url: string; secret: string | null; setup_url: string | null } | null
   /** What's public: the gallery's manifest and each published screenshot. */
   gallery: PublicGallery
 }

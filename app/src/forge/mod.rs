@@ -8,6 +8,11 @@ pub mod checks;
 pub mod default_branch;
 pub mod deliveries;
 pub mod events;
+pub mod forgejo;
+pub mod forgejo_access;
+pub mod forgejo_link;
+pub mod forgejo_sync;
+pub mod forgejo_webhook;
 pub mod fork_uploads;
 pub mod github;
 pub mod github_app;
@@ -56,16 +61,19 @@ use crate::auth::Role;
 pub enum ForgeKind {
     Github,
     Gitlab,
+    /// Forgejo, and Gitea, which shares its API: Codeberg, or the one instance `VISUALCI_FORGEJO_URL` names.
+    Forgejo,
 }
 
 impl ForgeKind {
-    pub const ALL: [Self; 2] = [Self::Github, Self::Gitlab];
+    pub const ALL: [Self; 3] = [Self::Github, Self::Gitlab, Self::Forgejo];
 
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Github => "github",
             Self::Gitlab => "gitlab",
+            Self::Forgejo => "forgejo",
         }
     }
 
@@ -80,6 +88,7 @@ impl ForgeKind {
         match self {
             Self::Github => "GitHub",
             Self::Gitlab => "GitLab",
+            Self::Forgejo => "Forgejo",
         }
     }
 }
@@ -142,6 +151,9 @@ pub struct Repository {
 /// trailing slash: `https://gitlab.example.com`, `http://docspring-dev.hs:5196`).
 static GITLAB_INSTANCES: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
 
+/// Codeberg, the Forgejo most people mean.
+pub const CODEBERG: &str = "https://codeberg.org";
+
 /// GitHub's web address: the framework's `GITHUB_URL` (its social login signs in there), github.com unless the
 /// journeys point it at their stub (refused in production, [`check_github`]).
 #[must_use]
@@ -188,6 +200,21 @@ pub fn register_gitlab_instance(base_url: &str) {
     {
         list.push(base);
     }
+}
+
+/// A part of a repository's path: letters, digits, `-`, `_` and `.`, never `.` or `..` alone.
+fn valid_part(p: &str) -> bool {
+    !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
+
+/// A Forgejo repository at `base`, from the rest of its URL: `owner/name` exactly.
+fn forgejo_at(base: &str, path: &str) -> Option<Repository> {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() != 2 || !parts.iter().all(|p| valid_part(p)) {
+        return None;
+    }
+    let path = parts.join("/");
+    Some(Repository { forge: ForgeKind::Forgejo, url: format!("{base}/{path}"), path, id: None })
 }
 
 /// The registered GitLab instance a URL is on, with the rest of its path.
@@ -241,6 +268,7 @@ impl Repository {
         let (forge, host) = match host.as_str() {
             "github.com" | "www.github.com" => (ForgeKind::Github, "github.com"),
             "gitlab.com" | "www.gitlab.com" => (ForgeKind::Gitlab, "gitlab.com"),
+            "codeberg.org" | "www.codeberg.org" => return forgejo_at(CODEBERG, path),
             _ => return None,
         };
         let parts: Vec<&str> = path.split('/').collect();
@@ -250,7 +278,7 @@ impl Repository {
         // GitHub: owner/name. GitLab: a project in a group and up to 20 levels of subgroups; `-` starts GitLab's own
         // pages (`…/-/merge_requests/1`), never a group or project.
         let shape = match forge {
-            ForgeKind::Github => parts.len() == 2,
+            ForgeKind::Github | ForgeKind::Forgejo => parts.len() == 2,
             ForgeKind::Gitlab => (2..=21).contains(&parts.len()) && !parts.contains(&"-"),
         };
         if !shape || !parts.iter().all(|p| valid(p)) {
@@ -284,6 +312,23 @@ impl Repository {
         let scheme = if host == "gitlab.com" || host == "www.gitlab.com" { "https" } else { scheme };
         let host = host.strip_prefix("www.").filter(|h| *h == "gitlab.com").unwrap_or(&host);
         Some(Self { forge: ForgeKind::Gitlab, url: format!("{scheme}://{host}/{path}"), path, id: None })
+    }
+
+    /// A Forgejo or Gitea repository's web URL on any host (`https://forgejo.example.com/owner/name`), for URLs
+    /// already known to be Forgejo's (a project linked to Forgejo, a webhook's payload, a server an organization added).
+    #[must_use]
+    pub fn parse_forgejo(input: &str) -> Option<Self> {
+        let s = input.trim().trim_end_matches('/');
+        let s = s.strip_suffix(".git").unwrap_or(s);
+        let (scheme, rest) = s.split_once("://").filter(|(scheme, _)| matches!(*scheme, "https" | "http"))?;
+        let (host, path) = rest.split_once('/')?;
+        let host = host.rsplit_once('@').map_or(host, |(_, h)| h).to_ascii_lowercase();
+        if host.is_empty() || host.contains(['/', ' ']) {
+            return None;
+        }
+        let host = host.strip_prefix("www.").filter(|h| *h == "codeberg.org").unwrap_or(&host);
+        let scheme = if host == "codeberg.org" { "https" } else { scheme };
+        forgejo_at(&format!("{scheme}://{host}"), path)
     }
 
     /// Where GitHub's API serves it: by its permanent ID when known, so a renamed repository or organization doesn't

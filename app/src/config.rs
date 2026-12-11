@@ -12,6 +12,9 @@
 
 use envschema::{Group, Settings, Variable};
 
+mod forges;
+pub use forges::{Forgejo, GithubApp, Gitlab};
+
 /// The prefix of every VisualCI setting.
 pub const PREFIX: &str = "VISUALCI_";
 
@@ -34,6 +37,8 @@ pub struct Config {
     pub github_app: GithubApp,
     #[settings(nested)]
     pub gitlab: Gitlab,
+    #[settings(nested)]
+    pub forgejo: Forgejo,
     #[settings(nested)]
     pub postmark: Postmark,
     #[settings(nested)]
@@ -173,47 +178,6 @@ pub struct DevLogin {
     /// `testing`: anywhere else the app refuses to start with it on.
     #[env("VISUALCI_DEV_LOGIN", default = false)]
     pub enabled: bool,
-}
-
-/// The VisualCI GitHub App: checks and comments on pull requests, its webhook, and access that follows GitHub.
-/// Sign-in with GitHub is its OAuth client, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (Laravel Rust, below).
-#[derive(Clone, Settings)]
-#[settings(title = "GitHub App")]
-pub struct GithubApp {
-    /// The App's ID.
-    #[env("VISUALCI_GITHUB_APP_ID", required_in_production)]
-    pub app_id: Option<String>,
-    /// The App's private key: its PEM file, base64-encoded to fit on one line.
-    #[env("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", secret, required_in_production)]
-    pub private_key_base64: Option<String>,
-    /// The App's webhook secret. Without it, the webhook (`/webhooks/github`) answers 404.
-    #[env("VISUALCI_GITHUB_WEBHOOK_SECRET", secret, required_in_production)]
-    pub webhook_secret: Option<String>,
-}
-
-/// GitLab, on gitlab.com or a GitLab of your own. Sign-in is its OAuth application, `GITLAB_CLIENT_ID` and
-/// `GITLAB_CLIENT_SECRET` (Laravel Rust, below). GitLab has no app installations: a project gives VisualCI access by
-/// adding its bot as a member.
-#[derive(Clone, Settings)]
-#[settings(title = "GitLab")]
-pub struct Gitlab {
-    /// The GitLab VisualCI's OAuth application and bot are on.
-    #[env("VISUALCI_GITLAB_URL", default = "https://gitlab.com")]
-    pub url: String,
-    /// The bot's personal access token, with the `api` scope: access checks, commit statuses and merge request notes.
-    #[env("VISUALCI_GITLAB_BOT_TOKEN", secret)]
-    pub bot_token: Option<String>,
-    /// The bot's username, for telling people whom to invite.
-    #[env("VISUALCI_GITLAB_BOT_USERNAME", default = "visualci")]
-    pub bot_username: String,
-    /// The addresses gitlab.com sends webhooks from (docs.gitlab.com/user/gitlab_com/, "IP range"). On gitlab.com, a
-    /// delivery from anywhere else is refused (`forge::webhook_senders`). GitLab publishes no list to read, so when
-    /// `/status` names `gitlab` in `webhook_addresses_suspect`, compare this with that page and update it.
-    #[env("VISUALCI_GITLAB_HOOK_ADDRESSES", default = "34.74.90.64/28,34.74.226.0/24")]
-    pub hook_addresses: Vec<String>,
-    /// Lets requests to an organization's server reach private addresses. Development only, for a local GitLab.
-    #[env("VISUALCI_FORGE_PRIVATE_ADDRESSES", default = false)]
-    pub private_addresses: bool,
 }
 
 /// Email through Postmark's API. Without a token nothing is sent, and the outbox keeps the emails pending.
@@ -471,6 +435,17 @@ const FRAMEWORK: &[Variable] = &[
     Variable::new("GITHUB_CLIENT_SECRET", "The GitHub App's OAuth client secret.").secret().required_in_production(),
     Variable::new("GITLAB_CLIENT_ID", "The GitLab OAuth application's ID, for signing in with GitLab."),
     Variable::new("GITLAB_CLIENT_SECRET", "The GitLab OAuth application's secret.").secret(),
+    Variable::new(
+        "FORGEJO_CLIENT_ID",
+        "The Forgejo OAuth application's client ID, for signing in with Codeberg (scopes `read:user read:repository`).",
+    ),
+    Variable::new("FORGEJO_CLIENT_SECRET", "The Forgejo OAuth application's client secret.").secret(),
+    Variable::new(
+        "FORGEJO_HOOKS_CLIENT_ID",
+        "A second Forgejo OAuth application (`write:repository`), for adding a repository's webhook with its admin's \
+         one-time permission.",
+    ),
+    Variable::new("FORGEJO_HOOKS_CLIENT_SECRET", "Its client secret.").secret(),
 ];
 
 /// The OAuth server's variables (oauth-provider-laravel), for MCP clients' sign-in.
@@ -583,6 +558,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.dev_login.clone())
         .set(settings.github_app.clone())
         .set(settings.gitlab.clone())
+        .set(settings.forgejo.clone())
         .set(settings.postmark.clone())
         .set(settings.team.clone())
         .set(settings.stripe.clone())

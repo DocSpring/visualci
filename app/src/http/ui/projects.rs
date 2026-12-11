@@ -119,8 +119,19 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
             } else {
                 None
             };
+            // A Forgejo repository's: the same, and where an admin adds it with one click (`auth::forgejo_hooks`)
+            let forgejo_webhook = if project.forge.as_deref() == Some("forgejo") {
+                let secret =
+                    if role == Role::Admin { Some(crate::forge::gitlab_webhook::secret(project).await?) } else { None };
+                let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
+                let setup_url = (role == Role::Admin)
+                    .then(|| format!("/auth/forgejo-hooks?org={}&project={}", enc(&viewer.org.slug), enc(&project.slug)));
+                Some(json!({ "url": crate::forge::forgejo_webhook::url(project), "secret": secret, "setup_url": setup_url }))
+            } else {
+                None
+            };
             // Read again when a secret was just made or replaced (replacing one clears `forge_webhook_at`)
-            let reread = match &gitlab_webhook {
+            let reread = match gitlab_webhook.as_ref().or(forgejo_webhook.as_ref()) {
                 Some(_) if role == Role::Admin => Some(Project::find_or_fail(project.id).await?),
                 _ => None,
             };
@@ -131,6 +142,7 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
                 "repository_seen_in_ci": seen_in_ci,
                 "has_documents": has_documents(project).await?,
                 "gitlab_webhook": gitlab_webhook,
+                "forgejo_webhook": forgejo_webhook,
                 "gallery": crate::domain::gallery::public_list(&app_url(), &viewer.org.slug, project).await?,
             }))
         }
@@ -146,7 +158,7 @@ pub(crate) fn api_url() -> String {
 }
 
 /// The signed-in user and the project, when they're its organization's admin (`what` they may do, for the 403).
-async fn as_admin(auth: &Auth<User>, org: &str, project: &str, what: &str) -> Result<(User, Project)> {
+pub(crate) async fn as_admin(auth: &Auth<User>, org: &str, project: &str, what: &str) -> Result<(User, Project)> {
     let user = required(auth).await?;
     let (_, project, role) = member_project(&user, org, project).await?;
     need(role, Role::Admin, what)?;

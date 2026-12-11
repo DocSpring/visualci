@@ -71,6 +71,15 @@ pub fn configure() -> ApplicationBuilder {
             app.social().extend("gitlab", |config| forge::gitlab::Driver {
                 url: config.section::<config::Gitlab>().url.clone(),
             });
+            // Sign-in, and the one-time authorization that adds a repository's webhook (forge::forgejo_hooks)
+            app.social().extend("forgejo", |config| forge::forgejo::Driver {
+                url: config.section::<config::Forgejo>().url.clone(),
+                scopes: forge::forgejo::SIGN_IN_SCOPES,
+            });
+            app.social().extend(forge::forgejo::HOOKS_PROVIDER, |config| forge::forgejo::Driver {
+                url: config.section::<config::Forgejo>().url.clone(),
+                scopes: forge::forgejo::HOOK_SCOPES,
+            });
         })
         .booted(async |app| {
             app.resolve::<sentry::ClientInitGuard>().await.map(drop)?;
@@ -152,6 +161,10 @@ pub fn configure() -> ApplicationBuilder {
                     // A GitLab project's own webhook (its secret is the project's)
                     route
                         .post("/webhooks/gitlab/{project}", forge::gitlab_webhook::receive)
+                        .middleware(laravel::http::middleware::LimitBody::megabytes(2));
+                    // A Forgejo repository's own webhook, signed with the project's secret
+                    route
+                        .post("/webhooks/forgejo/{project}", forge::forgejo_webhook::receive)
                         .middleware(laravel::http::middleware::LimitBody::megabytes(2));
                     route.get("/status", http::status::status);
                     // MCP clients: a person's OAuth token (the guard joins with the OAuth server, #57) or a personal
