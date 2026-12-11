@@ -93,6 +93,22 @@ pub fn configure_without_test_logs() -> ApplicationBuilder {
 
 /// Rows most tests need: an organization, a project in it, and a member.
 pub mod fixtures {
+    /// A phone-like screenshot: rows of text-like noise on a plain background, which PNG keeps losslessly and a WebP
+    /// shrinks (the gallery's thumbnail tests).
+    ///
+    /// # Panics
+    /// If the PNG can't be written.
+    #[must_use]
+    pub fn busy_png(width: u32, height: u32) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(width, height, |x, y| {
+            let ink = (y / 12) % 3 != 2 && (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(40_503)) % 7 < 3;
+            if ink { image::Rgb([30, 30, (x % 64) as u8]) } else { image::Rgb([250, 250, 250]) }
+        });
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).expect("a PNG");
+        out.into_inner()
+    }
+
     use laravel::model::create;
 
     use crate::models::{Membership, Organization, Project, User};
