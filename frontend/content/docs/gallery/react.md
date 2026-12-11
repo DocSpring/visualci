@@ -1,6 +1,6 @@
 ---
 title: Gallery in React and Next.js
-description: Add a VisualCI screenshots gallery to a React site with @visualci-com/gallery-react, rendered on the server in Next.js's app router and hydrated in the browser, and fail the build when the manifest can't be read.
+description: Add a VisualCI screenshots gallery to a React site with @visualci-com/gallery-react. It renders on the server, including in Next.js's app router.
 ---
 
 The `@visualci-com/gallery-react` package puts a [public gallery](/docs/gallery/) in a React page: a tab for each group, light and dark, desktop and phone, and a full-size view. In Next.js's app router, `<Gallery>` is a server component: it reads the manifest on the server and renders the gallery into the page's HTML, and a small client component brings it to life in the browser. A page that's prerendered when the site builds fails the build when the manifest can't be read.

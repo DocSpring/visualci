@@ -1,6 +1,6 @@
 ---
 title: Gallery in Docusaurus
-description: Add a VisualCI screenshots gallery to a Docusaurus site with the @visualci-com/gallery-docusaurus plugin and component, rendered into each page when the site builds, and fail the build when the manifest can't be read.
+description: Add a VisualCI screenshots gallery to a Docusaurus site with @visualci-com/gallery-docusaurus. The gallery is rendered when the site builds.
 ---
 
 The `@visualci-com/gallery-docusaurus` package puts a [public gallery](/docs/gallery/) in a Docusaurus page: a tab for each group, light and dark, desktop and phone, and a full-size view. The plugin reads each manifest when the site builds, and the `<Gallery>` component renders it into the page's HTML, in MDX or a React page. In the browser the gallery comes to life, and again after each client-side navigation. If a manifest can't be read, the build fails.

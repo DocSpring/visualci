@@ -1,6 +1,6 @@
 ---
 title: Gallery in Astro
-description: Add a VisualCI screenshots gallery to an Astro site with the @visualci-com/gallery-astro component, rendered when the site builds, and fail the build when the manifest can't be read.
+description: Add a VisualCI screenshots gallery to an Astro site with @visualci-com/gallery-astro. The gallery is rendered when the site builds.
 ---
 
 The `@visualci-com/gallery-astro` component reads a [public gallery](/docs/gallery/)'s manifest when your site builds and renders the gallery into the page's HTML: a tab for each group, light and dark, desktop and phone. It adds the stylesheet and a small script that brings the gallery to life in the browser (the tabs, the switches and the full-size view). If the manifest can't be read, the build fails. [Fleetlayer's screenshots page](https://fleetlayer.ai/screenshots/) is built with it.
