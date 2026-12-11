@@ -37,7 +37,7 @@ Object.assign(globalThis, { matchMedia: noMedia });
 
 let runs = 0;
 /** An example module, run fresh (each one mounts when it's imported). The path is computed so the type check, which
- * runs before the build, doesn't follow it to `visualci-gallery`'s built types. */
+ * runs before the build, doesn't follow it to `@visualci-com/gallery`'s built types. */
 const run = (file: string) => import(/* @vite-ignore */ `${join(examples, file)}?run=${++runs}`);
 
 /** The <body> of an example page. */
@@ -206,8 +206,8 @@ describe("prerender: render() when the site builds, hydrate() in the browser", (
     site = mkdtempSync(join(tmpdir(), "vg-prerender-"));
     for (const file of ["build.mjs", "client.ts", "src"])
       cpSync(join(examples, "prerender", file), join(site, file), { recursive: true });
-    mkdirSync(join(site, "node_modules"));
-    symlinkSync(pkg, join(site, "node_modules/visualci-gallery"), "dir");
+    mkdirSync(join(site, "node_modules/@visualci-com"), { recursive: true });
+    symlinkSync(pkg, join(site, "node_modules/@visualci-com/gallery"), "dir");
     symlinkSync(realpathSync(join(pkg, "node_modules/esbuild")), join(site, "node_modules/esbuild"), "dir");
   });
   afterEach(() => {

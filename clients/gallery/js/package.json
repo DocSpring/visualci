@@ -1,5 +1,5 @@
 {
-  "name": "visualci-gallery",
+  "name": "@visualci-com/gallery",
   "version": "0.11.0",
   "description": "A screenshots page from VisualCI's public gallery: render it into an empty element, or hydrate markup a server rendered.",
   "homepage": "https://visualci.com/docs/gallery/",

@@ -2,7 +2,7 @@
 // /screenshots/: each screen's title and description come from visualci.yml's gallery.entries (in the manifest), and
 // screenTitle names only a screen with no title there.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Screen } from 'visualci-gallery/render'
+import type { Screen } from '@visualci-com/gallery/render'
 import { GALLERY_END, GALLERY_START, productionGallery, refreshPage } from '../../scripts/screenshots-gallery.mjs'
 
 const item = (name: string, extra: Record<string, string> = {}) => ({

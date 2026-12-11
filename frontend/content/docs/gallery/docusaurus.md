@@ -1,14 +1,14 @@
 ---
 title: Gallery in Docusaurus
-description: Add a VisualCI screenshots gallery to a Docusaurus site with the visualci-gallery-docusaurus plugin and component, rendered into each page when the site builds, and fail the build when the manifest can't be read.
+description: Add a VisualCI screenshots gallery to a Docusaurus site with @visualci-com/gallery-docusaurus. The gallery is rendered when the site builds.
 ---
 
-The `visualci-gallery-docusaurus` package puts a [public gallery](/docs/gallery/) in a Docusaurus page: a tab for each group, light and dark, desktop and phone, and a full-size view. The plugin reads each manifest when the site builds, and the `<Gallery>` component renders it into the page's HTML, in MDX or a React page. In the browser the gallery comes to life, and again after each client-side navigation. If a manifest can't be read, the build fails.
+The `@visualci-com/gallery-docusaurus` package puts a [public gallery](/docs/gallery/) in a Docusaurus page: a tab for each group, light and dark, desktop and phone, and a full-size view. The plugin reads each manifest when the site builds, and the `<Gallery>` component renders it into the page's HTML, in MDX or a React page. In the browser the gallery comes to life, and again after each client-side navigation. If a manifest can't be read, the build fails.
 
 It needs Docusaurus 3 (tested with 3.10), and brings the [JS library](/docs/gallery/js/) and [the React components](/docs/gallery/react/) with it:
 
 ```sh
-npm install visualci-gallery-docusaurus@0.11.0
+npm install @visualci-com/gallery-docusaurus@0.11.0
 ```
 
 The plugin needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/docusaurus/examples/site), which VisualCI's tests build with `docusaurus build` and check in a browser.
@@ -37,7 +37,7 @@ export default {
   ],
   plugins: [
     [
-      "visualci-gallery-docusaurus",
+      "@visualci-com/gallery-docusaurus",
       {
         manifests: ["https://app.visualci.com/g/acme/web/gallery.json"],
         // A page per group: /shots/web, /shots/iphone, …, and /shots itself showing the first.
@@ -81,7 +81,7 @@ export default {
 title: Screenshots
 ---
 
-import Gallery from "visualci-gallery-docusaurus/Gallery";
+import Gallery from "@visualci-com/gallery-docusaurus/Gallery";
 
 <Gallery
   manifest="https://app.visualci.com/g/acme/web/gallery.json"
@@ -103,7 +103,7 @@ The component's props are the gallery's options, passed to the library as they a
 title: Tour
 ---
 
-import Gallery from "visualci-gallery-docusaurus/Gallery";
+import Gallery from "@visualci-com/gallery-docusaurus/Gallery";
 
 <Gallery
   manifest="https://app.visualci.com/g/acme/web/gallery.json"
@@ -152,7 +152,7 @@ By default each group has Light and Dark buttons. The gallery starts in the page
 title: The app
 ---
 
-import Gallery from "visualci-gallery-docusaurus/Gallery";
+import Gallery from "@visualci-com/gallery-docusaurus/Gallery";
 
 The gallery follows the site's own light and dark toggle.
 
@@ -172,10 +172,10 @@ The plugin tries three times, 20 seconds each, then fails the build with an erro
 Install an exact version, so an update is a change you make, and commit your lockfile:
 
 ```sh
-npm install --save-exact visualci-gallery-docusaurus@0.11.0
+npm install --save-exact @visualci-com/gallery-docusaurus@0.11.0
 ```
 
-From 0.6.0 it depends on `visualci-gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `visualci-gallery-docusaurus`. Upgrade that package, not `visualci-gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `visualci-gallery` itself, keep it at the same version.
+From 0.6.0 it depends on `@visualci-com/gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `@visualci-com/gallery-docusaurus`. Upgrade that package, not `@visualci-com/gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `@visualci-com/gallery` itself, keep it at the same version.
 
 ## A band on the homepage
 
@@ -184,7 +184,7 @@ The strip layout shows every screen at one size in a single row that scrolls sid
 <!-- example: clients/gallery/docusaurus/examples/site/src/pages/index.tsx -->
 ```tsx
 import Layout from "@theme/Layout";
-import Gallery from "visualci-gallery-docusaurus/Gallery";
+import Gallery from "@visualci-com/gallery-docusaurus/Gallery";
 
 export default function Home() {
   return (

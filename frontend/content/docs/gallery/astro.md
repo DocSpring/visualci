@@ -1,14 +1,14 @@
 ---
 title: Gallery in Astro
-description: Add a VisualCI screenshots gallery to an Astro site with the visualci-astro-gallery component, rendered when the site builds, and fail the build when the manifest can't be read.
+description: Add a VisualCI screenshots gallery to an Astro site with @visualci-com/gallery-astro. The gallery is rendered when the site builds.
 ---
 
-The `visualci-astro-gallery` component reads a [public gallery](/docs/gallery/)'s manifest when your site builds and renders the gallery into the page's HTML: a tab for each group, light and dark, desktop and phone. It adds the stylesheet and a small script that brings the gallery to life in the browser (the tabs, the switches and the full-size view). If the manifest can't be read, the build fails. [Fleetlayer's screenshots page](https://fleetlayer.ai/screenshots/) is built with it.
+The `@visualci-com/gallery-astro` component reads a [public gallery](/docs/gallery/)'s manifest when your site builds and renders the gallery into the page's HTML: a tab for each group, light and dark, desktop and phone. It adds the stylesheet and a small script that brings the gallery to life in the browser (the tabs, the switches and the full-size view). If the manifest can't be read, the build fails. [Fleetlayer's screenshots page](https://fleetlayer.ai/screenshots/) is built with it.
 
 It needs Astro 5 or later (tested with Astro 7), and brings the [JS library](/docs/gallery/js/) with it:
 
 ```sh
-npm install visualci-astro-gallery@0.11.0
+npm install @visualci-com/gallery-astro@0.11.0
 ```
 
 The component needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/astro/examples/site), which VisualCI's tests build with `astro build`.
@@ -20,7 +20,7 @@ The component needs your project's manifest URL, `https://app.visualci.com/g/<or
 <!-- example: clients/gallery/astro/examples/site/src/pages/screenshots.astro -->
 ```astro
 ---
-import Gallery from "visualci-astro-gallery";
+import Gallery from "@visualci-com/gallery-astro";
 ---
 
 <html lang="en">
@@ -49,7 +49,7 @@ The component's props are the gallery's options. On this page, the gallery gets 
 <!-- example: clients/gallery/astro/examples/site/src/pages/tour.astro -->
 ```astro
 ---
-import Gallery from "visualci-astro-gallery";
+import Gallery from "@visualci-com/gallery-astro";
 import Layout from "../layouts/Layout.astro";
 ---
 
@@ -126,7 +126,7 @@ If your site has its own theme toggle on `<html data-theme>`, turn the buttons o
 <!-- example: clients/gallery/astro/examples/site/src/pages/app.astro -->
 ```astro
 ---
-import Gallery from "visualci-astro-gallery";
+import Gallery from "@visualci-com/gallery-astro";
 import Layout from "../layouts/Layout.astro";
 ---
 
@@ -174,7 +174,7 @@ const { title } = Astro.props;
 // One page per group of the gallery (path mode): /shots/web, /shots/iphone, …, and /shots itself showing the first.
 // Each has its own title, description and canonical URL, so search engines index the groups separately, and the tabs
 // are links between them that the gallery's script follows in place.
-import Gallery, { galleryPaths, type GalleryPage } from "visualci-astro-gallery";
+import Gallery, { galleryPaths, type GalleryPage } from "@visualci-com/gallery-astro";
 
 export const getStaticPaths = () =>
   galleryPaths({
@@ -212,10 +212,10 @@ The component tries three times, 20 seconds each, then fails the build with an e
 Install an exact version, so an update to the component is a change you make, and commit your lockfile:
 
 ```sh
-npm install --save-exact visualci-astro-gallery@0.11.0
+npm install --save-exact @visualci-com/gallery-astro@0.11.0
 ```
 
-The component takes its markup, stylesheet and script from `visualci-gallery`, so the HTML and the script that hydrates it always come from one copy of the library. From 0.6.0 it depends on `visualci-gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `visualci-astro-gallery`. Upgrade that package, not `visualci-gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `visualci-gallery` itself, keep it at the same version.
+The component takes its markup, stylesheet and script from `@visualci-com/gallery`, so the HTML and the script that hydrates it always come from one copy of the library. From 0.6.0 it depends on `@visualci-com/gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `@visualci-com/gallery-astro`. Upgrade that package, not `@visualci-com/gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `@visualci-com/gallery` itself, keep it at the same version.
 
 ## A band on the homepage
 
@@ -224,7 +224,7 @@ The strip layout shows every screen at one size in a single row that scrolls sid
 <!-- example: clients/gallery/astro/examples/site/src/pages/index.astro -->
 ```astro
 ---
-import Gallery from "visualci-astro-gallery";
+import Gallery from "@visualci-com/gallery-astro";
 import Layout from "../layouts/Layout.astro";
 ---
 

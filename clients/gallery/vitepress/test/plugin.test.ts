@@ -15,7 +15,7 @@ type Hook = (this: unknown, ...args: unknown[]) => unknown;
 const call = (p: ReturnType<typeof visualciGallery>, hook: "buildStart" | "resolveId" | "load", ...args: unknown[]) =>
   (p[hook] as Hook).call({}, ...args);
 
-describe("visualci-gallery-vitepress", () => {
+describe("@visualci-com/gallery-vitepress", () => {
   it("serves each manifest, by URL, as virtual:visualci-gallery", async () => {
     let fetches = 0;
     const p = visualciGallery({ manifests: [MANIFEST], fetch: async () => (fetches++, new Response(body)) });
@@ -32,8 +32,8 @@ describe("visualci-gallery-vitepress", () => {
   it("bundles the component for the server and keeps it out of pre-bundling", () => {
     const p = visualciGallery({ manifests: [MANIFEST] });
     expect((p.config as () => unknown)()).toEqual({
-      ssr: { noExternal: ["visualci-gallery-vitepress"] },
-      optimizeDeps: { exclude: ["visualci-gallery-vitepress"] },
+      ssr: { noExternal: ["@visualci-com/gallery-vitepress"] },
+      optimizeDeps: { exclude: ["@visualci-com/gallery-vitepress"] },
     });
   });
 

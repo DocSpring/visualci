@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: # zizmor: ignore[cache-poisoning]
           node-version: "24"
-      - run: pnpm install --frozen-lockfile && pnpm --filter visualci-gallery build
+      - run: pnpm install --frozen-lockfile && pnpm --filter @visualci-com/gallery build
         working-directory: clients/gallery
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:

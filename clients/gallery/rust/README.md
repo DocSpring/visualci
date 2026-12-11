@@ -32,7 +32,7 @@ With the `askama` feature (askama 0.16), `Gallery` is safe HTML, so a template w
 struct Screenshots { gallery: visualci_gallery::Gallery }
 ```
 
-Add the library's stylesheet and script (`visualci-gallery` on npm: `dist/gallery.css` and the ES5 `dist/gallery.iife.js`,
+Add the library's stylesheet and script (`@visualci-com/gallery` on npm: `dist/gallery.css` and the ES5 `dist/gallery.iife.js`,
 which sets `window.VisualCIGallery`), then
 `document.querySelectorAll("[data-vg]").forEach((el) => VisualCIGallery.hydrate(el))`.
 

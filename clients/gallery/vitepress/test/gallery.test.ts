@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The component's markup is the contract's: for each golden fixture, Vue's server renderer gives exactly its
 // gallery.html, inside one <div class="vp-raw"> (VitePress's router leaves links in it alone), with the options as
-// attributes in either spelling. Vue hydrates that HTML without a mismatch, after which visualci-gallery's hydrate()
+// attributes in either spelling. Vue hydrates that HTML without a mismatch, after which @visualci-com/gallery's hydrate()
 // has the gallery; unmounting lets it go.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

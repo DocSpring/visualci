@@ -1,15 +1,15 @@
 ---
 title: Gallery in JavaScript
-description: Show a VisualCI screenshots gallery on any page with the visualci-gallery library, from a script tag, a bundler, or HTML rendered when the site builds.
+description: Show a VisualCI screenshots gallery on any page with the @visualci-com/gallery library, from a script tag, a bundler, or HTML rendered when the site builds.
 ---
 
-The `visualci-gallery` library turns a [public gallery](/docs/gallery/)'s manifest into a screenshots page: a tab for each group, light and dark, desktop and phone, and a full-size view. It has no dependencies and works with any framework, or none. On an Astro site, use [the Astro component](/docs/gallery/astro/) instead.
+The `@visualci-com/gallery` library turns a [public gallery](/docs/gallery/)'s manifest into a screenshots page: a tab for each group, light and dark, desktop and phone, and a full-size view. It has no dependencies and works with any framework, or none. On an Astro site, use [the Astro component](/docs/gallery/astro/) instead.
 
 There are three ways to use it:
 
 - A script tag and `mount()`, with no build step. The browser reads the manifest when the page opens.
 - A bundler: install it from npm, import it and call `mount()`.
-- Rendered when the site builds, with `visualci-gallery/render`, then `hydrate()` in the browser. The screenshots are in the page's HTML, and the build fails when the manifest can't be read.
+- Rendered when the site builds, with `@visualci-com/gallery/render`, then `hydrate()` in the browser. The screenshots are in the page's HTML, and the build fails when the manifest can't be read.
 
 Each needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file, or part of one, from the [examples](https://github.com/DocSpring/visualci/tree/main/clients/gallery/js/examples), which run in VisualCI's tests.
 
@@ -49,7 +49,7 @@ Load the stylesheet and the script from jsDelivr, with the version in the URL, a
 The examples use [Vite](https://vite.dev), which serves an `index.html` and the TypeScript it loads with no config. Any bundler that handles CSS imports works the same way. Install the package:
 
 ```sh
-npm install visualci-gallery@0.11.0
+npm install @visualci-com/gallery@0.11.0
 ```
 
 Give the page an empty element, and load the script that mounts the gallery:
@@ -73,8 +73,8 @@ Then import the library and its stylesheet, and mount the gallery, in `main.ts`:
 
 <!-- example: clients/gallery/js/examples/bundler/main.ts -->
 ```ts
-import { mount } from "visualci-gallery";
-import "visualci-gallery/gallery.css";
+import { mount } from "@visualci-com/gallery";
+import "@visualci-com/gallery/gallery.css";
 
 mount(document.getElementById("screenshots")!, {
   manifest: "https://app.visualci.com/g/acme/web/gallery.json",
@@ -91,10 +91,10 @@ Run `npx vite` in the page's folder to open it, and `npx vite build` to build it
 
 ## Rendered when the site builds
 
-`visualci-gallery/render` has the half of the library that needs no browser: `load()` reads the manifest and `render()` returns the gallery's HTML. Run it when your site builds, and the screenshots are in the page before any script runs. This build step puts the gallery where the page has a `<!-- gallery -->` comment, then bundles the page's script with [esbuild](https://esbuild.github.io):
+`@visualci-com/gallery/render` has the half of the library that needs no browser: `load()` reads the manifest and `render()` returns the gallery's HTML. Run it when your site builds, and the screenshots are in the page before any script runs. This build step puts the gallery where the page has a `<!-- gallery -->` comment, then bundles the page's script with [esbuild](https://esbuild.github.io):
 
 ```sh
-npm install visualci-gallery@0.11.0
+npm install @visualci-com/gallery@0.11.0
 npm install --save-dev esbuild
 ```
 
@@ -104,7 +104,7 @@ npm install --save-dev esbuild
 // load() throws when the manifest can't be read, so the build fails rather than shipping an empty page.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
-import { load, render } from "visualci-gallery/render";
+import { load, render } from "@visualci-com/gallery/render";
 
 const model = await load({
   manifest: "https://app.visualci.com/g/acme/web/gallery.json",
@@ -144,8 +144,8 @@ The page, `src/screenshots.html`, loads the two files esbuild makes from `client
 
 <!-- example: clients/gallery/js/examples/prerender/client.ts -->
 ```ts
-import { hydrate } from "visualci-gallery";
-import "visualci-gallery/gallery.css";
+import { hydrate } from "@visualci-com/gallery";
+import "@visualci-com/gallery/gallery.css";
 
 hydrate(document.getElementById("screenshots")!);
 ```
@@ -162,8 +162,8 @@ For [a page per tab](/docs/gallery/options/#a-page-per-tab), `tabPages(model)` l
 
 <!-- example: clients/gallery/js/examples/bundler/options.ts -->
 ```ts
-import { mount } from "visualci-gallery";
-import "visualci-gallery/gallery.css";
+import { mount } from "@visualci-com/gallery";
+import "@visualci-com/gallery/gallery.css";
 
 mount(document.getElementById("screenshots")!, {
   manifest: "https://app.visualci.com/g/acme/web/gallery.json",
@@ -255,8 +255,8 @@ Its script, `follow-page.ts`, mounts the gallery without the buttons and wires u
 
 <!-- example: clients/gallery/js/examples/bundler/follow-page.ts -->
 ```ts
-import { mount } from "visualci-gallery";
-import "visualci-gallery/gallery.css";
+import { mount } from "@visualci-com/gallery";
+import "@visualci-com/gallery/gallery.css";
 
 mount(document.getElementById("screenshots")!, {
   manifest: "https://app.visualci.com/g/acme/web/gallery.json",
@@ -283,7 +283,7 @@ A site that marks its theme some other way (a `dark` class) can call `setTheme("
 Install an exact version, so an update to the library is a change you make:
 
 ```sh
-npm install --save-exact visualci-gallery@0.11.0
+npm install --save-exact @visualci-com/gallery@0.11.0
 ```
 
 From jsDelivr, keep the full version in both URLs, as above: `https://cdn.jsdelivr.net/npm/visualci-gallery@0.11.0/dist/gallery.css` and `https://cdn.jsdelivr.net/npm/visualci-gallery@0.11.0/dist/gallery.iife.js`. A URL without a version, or with `@latest` or `@0`, changes under you. The stylesheet and the script go together, so update both URLs at once.
@@ -294,8 +294,8 @@ The strip layout shows every screen at one size in a single row that scrolls sid
 
 <!-- example: clients/gallery/js/examples/bundler/strip.ts -->
 ```ts
-import { mount } from "visualci-gallery";
-import "visualci-gallery/gallery.css";
+import { mount } from "@visualci-com/gallery";
+import "@visualci-com/gallery/gallery.css";
 
 mount(document.getElementById("home-screenshots")!, {
   manifest: "https://app.visualci.com/g/acme/web/gallery.json",

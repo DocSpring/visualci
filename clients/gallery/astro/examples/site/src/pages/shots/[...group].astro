@@ -2,7 +2,7 @@
 // One page per group of the gallery (path mode): /shots/web, /shots/iphone, …, and /shots itself showing the first.
 // Each has its own title, description and canonical URL, so search engines index the groups separately, and the tabs
 // are links between them that the gallery's script follows in place.
-import Gallery, { galleryPaths, type GalleryPage } from "visualci-astro-gallery";
+import Gallery, { galleryPaths, type GalleryPage } from "@visualci-com/gallery-astro";
 
 export const getStaticPaths = () =>
   galleryPaths({

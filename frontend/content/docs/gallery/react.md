@@ -1,14 +1,14 @@
 ---
 title: Gallery in React and Next.js
-description: Add a VisualCI screenshots gallery to a React site with visualci-gallery-react, rendered on the server in Next.js's app router and hydrated in the browser, and fail the build when the manifest can't be read.
+description: Add a VisualCI screenshots gallery to a React site with @visualci-com/gallery-react. It renders on the server, including in Next.js's app router.
 ---
 
-The `visualci-gallery-react` package puts a [public gallery](/docs/gallery/) in a React page: a tab for each group, light and dark, desktop and phone, and a full-size view. In Next.js's app router, `<Gallery>` is a server component: it reads the manifest on the server and renders the gallery into the page's HTML, and a small client component brings it to life in the browser. A page that's prerendered when the site builds fails the build when the manifest can't be read.
+The `@visualci-com/gallery-react` package puts a [public gallery](/docs/gallery/) in a React page: a tab for each group, light and dark, desktop and phone, and a full-size view. In Next.js's app router, `<Gallery>` is a server component: it reads the manifest on the server and renders the gallery into the page's HTML, and a small client component brings it to life in the browser. A page that's prerendered when the site builds fails the build when the manifest can't be read.
 
 It needs React 18 or later (tested with React 19 and Next.js 16), and brings the [JS library](/docs/gallery/js/) with it:
 
 ```sh
-npm install visualci-gallery-react@0.11.0
+npm install @visualci-com/gallery-react@0.11.0
 ```
 
 `<Gallery>` needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>/gallery.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/react/examples/next), which VisualCI's tests build with `next build` and check in a browser.
@@ -19,7 +19,7 @@ npm install visualci-gallery-react@0.11.0
 
 <!-- example: clients/gallery/react/examples/next/app/screenshots/page.tsx -->
 ```tsx
-import { Gallery } from "visualci-gallery-react";
+import { Gallery } from "@visualci-com/gallery-react";
 
 export const metadata = { title: "Screenshots" };
 
@@ -40,7 +40,7 @@ The stylesheet comes from the library. Import it once, in the root layout, with 
 ```tsx
 import Link from "next/link";
 import type { ReactNode } from "react";
-import "visualci-gallery/gallery.css";
+import "@visualci-com/gallery/gallery.css";
 import "./site.css";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -64,7 +64,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
 Next.js prerenders the page when the site builds, so the screenshots are in its HTML before any script runs. A dynamic page renders it on each request instead, and a manifest that can't be read is an error on that request. The image URLs always serve the approved version, so a changed screenshot shows on your site without a rebuild. A new screenshot, or one whose size changed, shows after the next build.
 
-`<Gallery>` is an async server component, so it works in a server component's tree only. Elsewhere (the pages router, a single-page app, a React page rendered by your own build), render the HTML yourself with `render(await load(options))` from `visualci-gallery/render`, in `getStaticProps` or a loader, and pass it to `GalleryMarkup` from `visualci-gallery-react/client`. `GalleryMarkup` hydrates the HTML once it's on the page and lets the gallery go when the component unmounts, so it works across client-side navigations.
+`<Gallery>` is an async server component, so it works in a server component's tree only. Elsewhere (the pages router, a single-page app, a React page rendered by your own build), render the HTML yourself with `render(await load(options))` from `@visualci-com/gallery/render`, in `getStaticProps` or a loader, and pass it to `GalleryMarkup` from `@visualci-com/gallery-react/client`. `GalleryMarkup` hydrates the HTML once it's on the page and lets the gallery go when the component unmounts, so it works across client-side navigations.
 
 ## Options
 
@@ -72,7 +72,7 @@ The component's props are the gallery's options, passed to the library as they a
 
 <!-- example: clients/gallery/react/examples/next/app/tour/page.tsx -->
 ```tsx
-import { Gallery } from "visualci-gallery-react";
+import { Gallery } from "@visualci-com/gallery-react";
 
 export const metadata = { title: "Tour" };
 
@@ -170,7 +170,7 @@ If your site has its own theme toggle on `<html data-theme>`, turn the buttons o
 
 <!-- example: clients/gallery/react/examples/next/app/app/page.tsx -->
 ```tsx
-import { Gallery } from "visualci-gallery-react";
+import { Gallery } from "@visualci-com/gallery-react";
 
 export const metadata = { title: "The app" };
 
@@ -214,7 +214,7 @@ export function ThemeToggle() {
 // A page per group of the gallery (path mode): /shots/web, /shots/iphone, …, and /shots itself showing the first. Each
 // has its own title, description and canonical URL, and the tabs are links between them that the gallery's script
 // follows in place.
-import { Gallery, galleryMetadata, galleryParams } from "visualci-gallery-react";
+import { Gallery, galleryMetadata, galleryParams } from "@visualci-com/gallery-react";
 
 const gallery = {
   manifest: "https://app.visualci.com/g/acme/web/gallery.json",
@@ -246,10 +246,10 @@ export default async function Shots({ params }: Props) {
 Install an exact version, so an update is a change you make, and commit your lockfile:
 
 ```sh
-npm install --save-exact visualci-gallery-react@0.11.0
+npm install --save-exact @visualci-com/gallery-react@0.11.0
 ```
 
-The package takes its markup, stylesheet and script from `visualci-gallery`. From 0.6.0 it depends on `visualci-gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `visualci-gallery-react`. Upgrade that package, not `visualci-gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `visualci-gallery` itself, keep it at the same version.
+The package takes its markup, stylesheet and script from `@visualci-com/gallery`. From 0.6.0 it depends on `@visualci-com/gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `@visualci-com/gallery-react`. Upgrade that package, not `@visualci-com/gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `@visualci-com/gallery` itself, keep it at the same version.
 
 ## A band on the homepage
 
@@ -257,7 +257,7 @@ The strip layout shows every screen at one size in a single row that scrolls sid
 
 <!-- example: clients/gallery/react/examples/next/app/page.tsx -->
 ```tsx
-import { Gallery } from "visualci-gallery-react";
+import { Gallery } from "@visualci-com/gallery-react";
 
 export default function Home() {
   return (

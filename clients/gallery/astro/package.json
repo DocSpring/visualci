@@ -1,7 +1,7 @@
 {
-  "name": "visualci-astro-gallery",
+  "name": "@visualci-com/gallery-astro",
   "version": "0.11.0",
-  "description": "An Astro component for a screenshots page from VisualCI's public gallery: rendered at build time, hydrated by visualci-gallery.",
+  "description": "An Astro component for a screenshots page from VisualCI's public gallery: rendered at build time, hydrated by @visualci-com/gallery.",
   "keywords": [
     "astro-component",
     "gallery",
@@ -30,7 +30,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "visualci-gallery": "workspace:*"
+    "@visualci-com/gallery": "workspace:*"
   },
   "devDependencies": {
     "astro": "^7.4.14",

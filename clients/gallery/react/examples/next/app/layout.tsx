@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import "visualci-gallery/gallery.css";
+import "@visualci-com/gallery/gallery.css";
 import "./site.css";
 import { ThemeToggle } from "./theme-toggle";
 

@@ -5,7 +5,7 @@ import { enhanceApp } from "../src/theme.js";
 import Gallery from "../src/Gallery.js";
 import Screenshot from "../src/Screenshot.js";
 
-describe("visualci-gallery-vitepress/theme", () => {
+describe("@visualci-com/gallery-vitepress/theme", () => {
   it("registers the component and mirrors the dark class to data-theme", async () => {
     const html = document.documentElement;
     html.classList.add("dark");

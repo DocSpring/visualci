@@ -2,7 +2,7 @@
 // load() throws when the manifest can't be read, so the build fails rather than shipping an empty page.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
-import { load, render } from "visualci-gallery/render";
+import { load, render } from "@visualci-com/gallery/render";
 
 const model = await load({
   manifest: "https://app.visualci.com/g/acme/web/gallery.json",

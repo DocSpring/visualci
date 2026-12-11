@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildModel, render, screenshot, type Manifest, type Options } from "visualci-gallery/render";
+import { buildModel, render, screenshot, type Manifest, type Options } from "@visualci-com/gallery/render";
 import { SHOTS } from "../../js/test/shots.js";
 
 const site = join(import.meta.dirname, "../examples/next");

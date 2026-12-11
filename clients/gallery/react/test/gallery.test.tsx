@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The components' markup is the contract's: for each golden fixture, the server component renders exactly its
-// gallery.html (inside one <div>), and React hydrates that HTML without a mismatch, after which visualci-gallery's
+// gallery.html (inside one <div>), and React hydrates that HTML without a mismatch, after which @visualci-com/gallery's
 // hydrate() has the gallery. A manifest that can't be read, or has nothing to show, throws.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

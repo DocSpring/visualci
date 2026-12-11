@@ -1,9 +1,9 @@
-// visualci-gallery-docusaurus: the plugin. It reads each manifest in `manifests` when the site builds (or the dev
+// @visualci-com/gallery-docusaurus: the plugin. It reads each manifest in `manifests` when the site builds (or the dev
 // server starts) and hands them to the Gallery component as the plugin's global data; it adds the library's
 // stylesheet to every page. A manifest that can't be read fails the build, as does a gallery or a screenshot it
 // can't show.
 //
-//   plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] }]]
+//   plugins: [["@visualci-com/gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web/gallery.json"] }]]
 //
 // `pages` gives a gallery a page per group (path mode): `{path: "/screenshots", manifest, ...options}` adds
 // /screenshots/<group> for each group, each with its own title, description and canonical URL, and /screenshots
@@ -11,7 +11,7 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { LoadContext, Plugin } from "@docusaurus/types";
-import { buildModel, loadManifest, tabPages, type Manifest, type Options } from "visualci-gallery/render";
+import { buildModel, loadManifest, tabPages, type Manifest, type Options } from "@visualci-com/gallery/render";
 
 /** A gallery with a page per group: where its pages go, its manifest, and the gallery's options. */
 export interface GalleryPages extends Options {
@@ -39,7 +39,7 @@ export interface GlobalData {
   manifests: Record<string, Manifest>;
 }
 
-export const PLUGIN_NAME = "visualci-gallery-docusaurus";
+export const PLUGIN_NAME = "@visualci-com/gallery-docusaurus";
 
 /** Reads one manifest with loadManifest()'s retries (it throws when the manifest can't be read), keeping the parsed
  * JSON for the components to render with each one's own options: a gallery or a screenshot checks what it shows. */
@@ -78,7 +78,7 @@ export default function visualciGallery(_context: LoadContext, options: PluginOp
       }
     },
     getClientModules() {
-      return [createRequire(import.meta.url).resolve("visualci-gallery/gallery.css")];
+      return [createRequire(import.meta.url).resolve("@visualci-com/gallery/gallery.css")];
     },
   };
 }

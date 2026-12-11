@@ -19,7 +19,7 @@ for (const name of ["astro", "react", "docusaurus", "vitepress"]) {
   const pkg = JSON.parse(read(`${name}/package.json`));
   if (pkg.version !== want) problems.push(`${name}/package.json is ${pkg.version}, not ${want}`);
   for (const [dep, range] of Object.entries(pkg.dependencies ?? {})) {
-    if (dep.startsWith("visualci-") && range !== "workspace:*") {
+    if (dep.startsWith("@visualci-com/") && range !== "workspace:*") {
       problems.push(`${name}/package.json depends on ${dep} at ${range}, not workspace:* (that exact version)`);
     }
   }

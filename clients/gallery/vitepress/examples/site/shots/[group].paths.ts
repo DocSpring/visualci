@@ -1,4 +1,4 @@
-import { galleryPaths } from "visualci-gallery-vitepress";
+import { galleryPaths } from "@visualci-com/gallery-vitepress";
 
 export default {
   paths: () =>

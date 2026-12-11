@@ -10,7 +10,7 @@ import {
   type LoadOptions,
   type Options,
   type TabPage,
-} from "visualci-gallery/render";
+} from "@visualci-com/gallery/render";
 
 /** A page's params: its group's page, and the Gallery's props for it (`v-bind="$params.gallery"`). */
 export interface GalleryParams extends TabPage {

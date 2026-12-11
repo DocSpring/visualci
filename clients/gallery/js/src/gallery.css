@@ -1,4 +1,4 @@
-/* visualci-gallery's default look. Each site keeps its own through the --vg-* variables: set them on .vg or any
+/* @visualci-com/gallery's default look. Each site keeps its own through the --vg-* variables: set them on .vg or any
  * element around it to the site's colours, radii and type. The defaults sit on the root at no specificity, so any
  * value a site sets wins, and they follow the text colour and the page's color-scheme (a custom property's
  * currentColor is resolved where it's used).

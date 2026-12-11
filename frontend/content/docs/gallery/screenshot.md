@@ -15,7 +15,7 @@ Each framework's package has a `Screenshot` component next to its `Gallery`. It 
 
 <!-- example: clients/gallery/react/examples/next/app/overview/page.tsx -->
 ```tsx
-import { Screenshot } from "visualci-gallery-react";
+import { Screenshot } from "@visualci-com/gallery-react";
 
 export const metadata = { title: "Overview" };
 
@@ -35,7 +35,7 @@ export default function Overview() {
 <!-- example: clients/gallery/astro/examples/site/src/pages/overview.astro -->
 ```astro
 ---
-import { Screenshot } from "visualci-astro-gallery";
+import { Screenshot } from "@visualci-com/gallery-astro";
 ---
 
 <html lang="en">
@@ -59,7 +59,7 @@ import { Screenshot } from "visualci-astro-gallery";
 title: Overview
 ---
 
-import Screenshot from "visualci-gallery-docusaurus/Screenshot";
+import Screenshot from "@visualci-com/gallery-docusaurus/Screenshot";
 
 One screenshot, in the reader's light or dark mode, linked to the full-size original.
 

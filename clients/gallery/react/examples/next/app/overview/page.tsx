@@ -1,4 +1,4 @@
-import { Screenshot } from "visualci-gallery-react";
+import { Screenshot } from "@visualci-com/gallery-react";
 
 export const metadata = { title: "Overview" };
 

@@ -1,5 +1,5 @@
 import { defineConfig } from "vitepress";
-import { galleryPageData, visualciGallery } from "visualci-gallery-vitepress";
+import { galleryPageData, visualciGallery } from "@visualci-com/gallery-vitepress";
 
 // The plugin reads each manifest when the site builds; the Gallery component renders one of them.
 export default defineConfig({

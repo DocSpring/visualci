@@ -1,13 +1,13 @@
-// visualci-gallery-vitepress/Gallery: the Vue component. Its manifest must be one of the plugin's `manifests`, read
+// @visualci-com/gallery-vitepress/Gallery: the Vue component. Its manifest must be one of the plugin's `manifests`, read
 // when the site built; every other attribute is a gallery option, passed through as it is (`heading-level` and
-// `headingLevel` both work). VitePress renders it into each page's HTML, and visualci-gallery's hydrate() brings it to
+// `headingLevel` both work). VitePress renders it into each page's HTML, and @visualci-com/gallery's hydrate() brings it to
 // life in the browser, again after each client-side navigation.
 //
 //   <Gallery manifest="https://app.visualci.com/g/acme/web/gallery.json" :title="null" />
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { hydrate, type Gallery as Hydrated } from "visualci-gallery";
-import { buildModel, render, type Options } from "visualci-gallery/render";
-import "visualci-gallery/gallery.css";
+import { hydrate, type Gallery as Hydrated } from "@visualci-com/gallery";
+import { buildModel, render, type Options } from "@visualci-com/gallery/render";
+import "@visualci-com/gallery/gallery.css";
 import data from "virtual:visualci-gallery";
 
 const camel = (key: string) => key.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
@@ -24,7 +24,7 @@ export default defineComponent({
       const parsed = data.manifests[props.manifest];
       if (!parsed)
         throw new Error(
-          `visualci-gallery-vitepress: add ${props.manifest} to the plugin's manifests in the Vite config`,
+          `@visualci-com/gallery-vitepress: add ${props.manifest} to the plugin's manifests in the Vite config`,
         );
       const options = Object.fromEntries(Object.entries(attrs).map(([k, v]) => [camel(k), v])) as Options;
       return render(buildModel(parsed, options));
