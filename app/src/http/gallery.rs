@@ -33,8 +33,6 @@ use crate::storage::BlobStore;
 const CACHE: &str = "public, max-age=60, s-maxage=60";
 /// An image at the version it is (`?v=`), and a gallery version's images: they never change, so cached for a year.
 const FOREVER: &str = "public, max-age=31536000, immutable";
-/// Requests per address per minute, per web process.
-const PER_MINUTE: u32 = 120;
 
 pub fn routes(route: &mut Router) {
     route.get("/g/{org}/{file}", manifest);
@@ -54,7 +52,7 @@ pub(crate) fn allowed(address: &str) -> bool {
         *entry = (now, 0);
     }
     entry.1 += 1;
-    entry.1 <= PER_MINUTE
+    entry.1 <= laravel::config().section::<crate::config::Gallery>().per_minute
 }
 
 /// Any page may read a gallery answer: an image in an `<img>`, the manifest with `fetch`.

@@ -82,6 +82,9 @@ pub fn configure_without_test_logs() -> ApplicationBuilder {
             ("VISUALCI_RENDERER_TOKEN", "renderer-test-token"),
             ("VISUALCI_RENDERER_VERSION", "1"),
             ("VISUALCI_METRICS_TOKEN", "metrics-test-token"),
+            // The gallery's per-address limit counts per process, and every test's requests come from one address:
+            // the suite's gallery and badge tests together passed 120 a minute and got 429s (#789).
+            ("VISUALCI_GALLERY_PER_MINUTE", "1000000"),
         ])
         .with_env("DATABASE_URL", url)
         .with_env("VISUALCI_S3_ENDPOINT", s3_endpoint())
