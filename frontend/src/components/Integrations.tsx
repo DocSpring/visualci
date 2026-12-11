@@ -12,7 +12,11 @@ export function Integrations() {
           <p className="lp-ci-title" id={`lp-int-${row.id}`}>
             {row.title}
           </p>
-          <ul className="lp-ci-logos" aria-labelledby={`lp-int-${row.id}`}>
+          <ul
+            className={row.columns ? 'lp-ci-logos lp-ci-columns' : 'lp-ci-logos'}
+            style={row.columns ? ({ '--columns': row.columns } as React.CSSProperties) : undefined}
+            aria-labelledby={`lp-int-${row.id}`}
+          >
             {row.logos.map((logo) => (
               <li key={logo.name}>
                 <a href={siteUrl(logo.guide)} aria-label={`${logo.name} setup guide`}>

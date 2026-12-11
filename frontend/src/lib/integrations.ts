@@ -36,7 +36,7 @@ const ciLogos: Logo[] = [
   own('Depot', 'depot', '0 0 512 512', RUNNERS),
   si('GitLab CI', 'gitlab', '/docs/ci/gitlab/'),
   si('Forgejo Actions', 'forgejo', '/docs/ci/codeberg/#forgejo-actions'),
-  si('Codeberg CI', 'codeberg', '/docs/ci/codeberg/#woodpecker'),
+  own('Woodpecker', 'woodpecker', '67.27 33.169 284.538 253.96', '/docs/ci/codeberg/#woodpecker'),
   si('Jenkins', 'jenkins', '/docs/ci/jenkins/'),
   si('Bitbucket', 'bitbucket', '/docs/ci/bitbucket/'),
   si('Semaphore', 'semaphoreci', '/docs/ci/semaphore/'),
@@ -45,7 +45,9 @@ const ciLogos: Logo[] = [
   si('Travis CI', 'travisci', '/docs/ci/travis/'),
 ]
 
-export const integrationRows: { id: string; title: string; logos: Logo[] }[] = [
+/** `columns`: on a wide screen, the row's logos in a grid this many wide, so they fill even rows rather than leave a
+ * few alone on the last (CI providers: 14, in two rows of 7). */
+export const integrationRows: { id: string; title: string; logos: Logo[]; columns?: number }[] = [
   { id: 'tests', title: 'Test frameworks', logos: frameworkLogos },
-  { id: 'ci', title: 'CI providers', logos: ciLogos },
+  { id: 'ci', title: 'CI providers', logos: ciLogos, columns: Math.ceil(ciLogos.length / 2) },
 ]

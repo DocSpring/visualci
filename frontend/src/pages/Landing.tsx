@@ -1,4 +1,5 @@
-import { GitBranchIcon, GithubLogoIcon, GitlabLogoIcon } from '@phosphor-icons/react'
+import { GithubLogoIcon, GitlabLogoIcon } from '@phosphor-icons/react'
+import { CodebergIcon } from '../components/CodebergIcon'
 import { PRODUCTION_FORGES } from '../lib/forges'
 import { useProviders } from '../api/hooks'
 import { ThemeToggle } from '../components/ThemeToggle'
@@ -32,7 +33,7 @@ export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
         {forges[0] === 'gitlab' ? (
           <GitlabLogoIcon size={16} weight="fill" aria-hidden />
         ) : forges[0] === 'forgejo' ? (
-          <GitBranchIcon size={16} weight="fill" aria-hidden />
+          <CodebergIcon size={16} aria-hidden />
         ) : (
           <GithubLogoIcon size={16} weight="fill" aria-hidden />
         )}{' '}
