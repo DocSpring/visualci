@@ -14,6 +14,7 @@
 
 use laravel::db;
 use laravel::queue::{Queueable, job};
+use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
 
 use super::gitlab_access::TOKEN;
@@ -147,25 +148,42 @@ pub enum Rechecked {
     Skipped(&'static str),
 }
 
+/// How much of the hour the rechecks are spread over, leaving the rest for the last ones to run before the next sync.
+pub const SPREAD_SECONDS: i64 = 50 * 60;
+
+/// The queue the rechecks go on, after builds and sign-ins (`queue:work --queue=sign-in,default,low`).
+pub const LOW_QUEUE: &str = "low";
+
 /// Recheck everyone with a stored Forgejo refresh token: each one's memberships follow the repositories the server
 /// lists for them now, in a job of their own ([`RecheckForgejoAccess`]). Codeberg takes about 8 s to answer
 /// `/user/repos`, even for no repositories (11 Dec 2026), so rechecking everyone in the hourly sync would outgrow its
-/// minute; queued, each gets its own and the workers share them. One that fails (the server down) is logged and tried
-/// again next hour. Returns how many were queued.
+/// minute. The jobs go on the [`LOW_QUEUE`], spread evenly over [`SPREAD_SECONDS`]: Codeberg is run by volunteers, and
+/// gets one call at a time from us, never a burst on the hour. Someone whose last recheck hasn't run yet isn't queued
+/// again, unless it was queued over two hours ago (a job lost with its worker). One that fails (the server down) is
+/// logged and tried again next hour. Returns how many were queued.
 ///
 /// # Errors
 /// On a database or queue error.
 pub async fn recheck_all() -> laravel::Result<usize> {
     let forge = ForgeKind::Forgejo.as_str();
     let rows = db::query!(
-        "SELECT id, user_id, site FROM identities \
-         WHERE forge = {forge} AND refresh_token_enc IS NOT NULL ORDER BY id"
+        "UPDATE identities SET access_recheck_queued_at = now() \
+         WHERE forge = {forge} AND refresh_token_enc IS NOT NULL \
+           AND (access_recheck_queued_at IS NULL OR access_recheck_queued_at < now() - interval '2 hours') \
+         RETURNING id, user_id, site"
     )
     .select()
     .await?;
-    for row in &rows {
-        RecheckForgejoAccess { id: row.try_get("id")?, user_id: row.try_get("user_id")?, site: row.try_get("site")? }
+    let mut rows: Vec<Due> = rows
+        .iter()
+        .map(|r| Ok(Due { id: r.try_get("id")?, user_id: r.try_get("user_id")?, site: r.try_get("site")? }))
+        .collect::<laravel::Result<_>>()?;
+    rows.sort_by_key(|d| d.id);
+    let gap = SPREAD_SECONDS / i64::try_from(rows.len().max(1)).unwrap_or(i64::MAX);
+    for (i, due) in (0i64..).zip(&rows) {
+        RecheckForgejoAccess { id: due.id, user_id: due.user_id, site: due.site.clone() }
             .dispatch()
+            .delay((i * gap).seconds())
             .await?;
     }
     Ok(rows.len())
@@ -179,7 +197,7 @@ pub struct RecheckForgejoAccess {
     pub site: String,
 }
 
-#[job(tries = 1, timeout = 60.seconds())]
+#[job(queue = "low", tries = 1, timeout = 60.seconds())]
 impl RecheckForgejoAccess {
     async fn handle(self) -> laravel::Result<()> {
         let due = Due { id: self.id, user_id: self.user_id, site: self.site };
@@ -188,6 +206,8 @@ impl RecheckForgejoAccess {
             Ok(_) => {}
             Err(e) => tracing::warn!(identity = due.id, error = %e, "rechecking Forgejo access failed"),
         }
+        let id = due.id;
+        db::query!("UPDATE identities SET access_recheck_queued_at = NULL WHERE id = {id}").update().await?;
         Ok(())
     }
 }
