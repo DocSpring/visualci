@@ -230,6 +230,12 @@ gallery:
     "screenshots/app/snapshot/moved-block/*":
       title: "Moved content"
       description: "How far a block moved."
+    "screenshots/app/snapshot/moved-pdf/*":
+      title: "Moved PDF content"
+      description: "A PDF's text moved by part of a pixel."
+    "screenshots/app/snapshot/moved-pdf-changed/*":
+      title: "A change above moved content"
+      description: "The longer paragraph boxed, the rest moved."
     "screenshots/app/snapshot/no-pages/*":
       title: "PDF with no pages"
       description: "A change, not a failure."

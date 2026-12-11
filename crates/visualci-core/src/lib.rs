@@ -19,6 +19,7 @@ pub mod image_preview;
 pub mod local;
 pub mod manifest;
 pub mod moves;
+mod moves_subpixel;
 mod overlay_png;
 pub mod pdf;
 pub mod pdf_budget;

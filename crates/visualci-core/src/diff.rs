@@ -30,8 +30,9 @@ use serde::{Deserialize, Serialize};
 
 /// The diff's version, part of the diff cache key: a new one makes cached diffs compute again. 2: a width change has
 /// no regions, and a height change boxes its strip apart from what changed in the rows both images have. 3: blocks that
-/// moved up or down are compared where they came from ([`crate::moves`]).
-pub const ALGORITHM: &str = "vci-diff-4";
+/// moved up or down are compared where they came from ([`crate::moves`]). 5: blocks a fraction of a pixel off too
+/// ([`crate::moves_subpixel`]).
+pub const ALGORITHM: &str = "vci-diff-5";
 /// The version hashed into diff fingerprints, kept apart from [`ALGORITHM`] so a change that leaves the changed-tile
 /// map alone doesn't make every ignored change (matched by fingerprint) show again.
 const FINGERPRINT_VERSION: &str = "vci-diff-1";
@@ -132,12 +133,11 @@ pub fn diff_masked(
     let (width, height) = (base.width().max(head.width()), base.height().max(head.height()));
     let mut overlay = Vec::with_capacity(width as usize * height as usize * 4);
     let exact = options.threshold <= 0.0;
-    let blocks =
-        crate::moves::blocks(&crate::moves::prints_whole(base, exact), &crate::moves::prints_whole(head, exact));
+    let (blocks, fractional) = in_memory_blocks(base, head, exact);
     let faint =
         crate::faint::find(&mut Whole(base), &mut Whole(head), options, (&blocks, Some(&mut Whole(base))), masked);
     let Ok(faint) = faint else { unreachable!("an image in memory has every row") };
-    let moved = (&blocks[..], Some(&mut Whole(base)));
+    let moved = (&blocks[..], Some(&mut Whole(base)), fractional.as_ref());
     let result = diff_rows(&mut Whole(base), &mut Whole(head), options, masked, (moved, &faint), |row| {
         overlay.extend_from_slice(row);
         Ok(())
@@ -145,6 +145,18 @@ pub fn diff_masked(
     let Ok(result) = result else { unreachable!("an image in memory has every row") };
     let overlay = RgbaImage::from_raw(width, height, overlay).expect("a row for every line of the canvas");
     (result, overlay)
+}
+
+/// The blocks that moved between two images in memory: whole rows that match exactly ([`crate::moves`]), else, in an
+/// exact diff, blocks a fraction of a pixel off with which of their pixels changed ([`crate::moves_subpixel`]).
+fn in_memory_blocks(
+    base: &RgbaImage,
+    head: &RgbaImage,
+    exact: bool,
+) -> (Vec<crate::moves::Moved>, Option<crate::moves_subpixel::Changes>) {
+    let blocks =
+        crate::moves::blocks(&crate::moves::prints_whole(base, exact), &crate::moves::prints_whole(head, exact));
+    crate::moves_subpixel::add(base, head, exact, blocks)
 }
 
 /// Decode two image files and diff them ([`diff_masked`], with `mask` resolved against their canvas). The overlay comes
@@ -249,8 +261,7 @@ fn diff_streams<'b>(
     let (base, head) = (reader(base_bytes)?, reader(head_bytes)?);
     if decodes_whole(base.width(), base.height()) && decodes_whole(head.width(), head.height()) && !tests::streaming() {
         let (base, head) = (whole(base)?, whole(head)?);
-        let blocks =
-            crate::moves::blocks(&crate::moves::prints_whole(&base, exact), &crate::moves::prints_whole(&head, exact));
+        let (blocks, fractional) = in_memory_blocks(&base, &head, exact);
         let faint = |masked: &[Region]| {
             crate::faint::find(
                 &mut Whole(&base),
@@ -261,7 +272,7 @@ fn diff_streams<'b>(
             )
         };
         let pair = (&mut Whole(&base), &mut Whole(&head), Some(&mut Whole(&base)));
-        return overlay_pass(pair, (&blocks, faint), options, mask, stored);
+        return overlay_pass(pair, (&blocks, fractional.as_ref(), faint), options, mask, stored);
     }
     let prints = |mut rows: Rows<'b>| crate::moves::prints(&mut rows, exact);
     let blocks = crate::moves::blocks(&prints(base)?, &prints(head)?);
@@ -276,7 +287,7 @@ fn diff_streams<'b>(
         let mut again = if blocks.is_empty() { None } else { Some(Window::new(reader(base_bytes)?)) };
         crate::faint::find(&mut base, &mut head, options, (&blocks, again.as_mut()), masked)
     };
-    overlay_pass((&mut base, &mut head, shifted.as_mut()), (&blocks, faint), options, mask, stored)
+    overlay_pass((&mut base, &mut head, shifted.as_mut()), (&blocks, None, faint), options, mask, stored)
 }
 
 /// Every row of an image read into memory.
@@ -294,7 +305,11 @@ fn whole(mut rows: Rows<'_>) -> Result<RgbaImage, Failed> {
 /// goes (stored uncompressed when `stored`).
 fn overlay_pass<B: Pixels, H: Pixels>(
     (base, head, shifted): (&mut B, &mut H, Option<&mut B>),
-    (blocks, faint): (&[crate::moves::Moved], impl FnOnce(&[Region]) -> Result<crate::faint::Faint, Failed>),
+    (blocks, fractional, faint): (
+        &[crate::moves::Moved],
+        Option<&crate::moves_subpixel::Changes>,
+        impl FnOnce(&[Region]) -> Result<crate::faint::Faint, Failed>,
+    ),
     options: DiffOptions,
     mask: &crate::config::ImageMask,
     stored: bool,
@@ -305,13 +320,13 @@ fn overlay_pass<B: Pixels, H: Pixels>(
     let faint = faint(&masked)?;
     let (mut result, png) = if stored {
         let mut png = StoredOverlay::new(width, height).map_err(Failed::Encode)?;
-        let result = diff_rows(base, head, options, &masked, ((blocks, shifted), &faint), |row| {
+        let result = diff_rows(base, head, options, &masked, ((blocks, shifted, fractional), &faint), |row| {
             png.row(row).map_err(Failed::Encode)
         })?;
         (result, png.finish().map_err(Failed::Encode)?)
     } else {
         let mut png = OverlayPng::new(width, height).map_err(Failed::Encode)?;
-        let result = diff_rows(base, head, options, &masked, ((blocks, shifted), &faint), |row| {
+        let result = diff_rows(base, head, options, &masked, ((blocks, shifted, fractional), &faint), |row| {
             png.row(row).map_err(Failed::Encode)
         })?;
         (result, png.finish().map_err(Failed::Encode)?.map_err(|_| Failed::TooLarge)?)
@@ -323,16 +338,20 @@ fn overlay_pass<B: Pixels, H: Pixels>(
     Ok((result, (!identical).then_some(png)))
 }
 
+/// The blocks that moved, a second reader of the baseline for their rows, and which pixels of the blocks a fraction of a
+/// pixel off changed ([`diff_rows`]).
+type MovedRows<'a, B> = (&'a [crate::moves::Moved], Option<&'a mut B>, Option<&'a crate::moves_subpixel::Changes>);
+
 /// The diff, row by row: each row of the overlay goes to `out` as it's made, and only the changed-tile map (a bit for
 /// each 16 px tile) is kept for the regions and fingerprint.
-/// `moved`: the blocks that moved ([`crate::moves`]) and a second reader of the baseline, whose rows a block's are
-/// compared with.
+/// `moved`: the blocks that moved ([`crate::moves`]), a second reader of the baseline, whose rows a block's are
+/// compared with, and which pixels of the blocks a fraction of a pixel off changed ([`crate::moves_subpixel`]).
 fn diff_rows<B: Pixels, H: Pixels>(
     base: &mut B,
     head: &mut H,
     options: DiffOptions,
     masked: &[Region],
-    ((blocks, mut shifted), faint): ((&[crate::moves::Moved], Option<&mut B>), &crate::faint::Faint),
+    ((blocks, mut shifted, fractional), faint): (MovedRows<'_, B>, &crate::faint::Faint),
     mut out: impl FnMut(&[u8]) -> Result<(), Failed>,
 ) -> Result<DiffResult, Failed> {
     let width = base.width().max(head.width());
@@ -357,11 +376,16 @@ fn diff_rows<B: Pixels, H: Pixels>(
         fill_mask(&mut mask, masked, y);
         // A row of a moved block is compared with the baseline row it came from
         let from = crate::moves::view_at(blocks, y, shifted.as_deref_mut())?;
+        // A block a fraction of a pixel off is compared by its ink, not pixel for pixel
+        let by_ink = fractional.filter(|_| crate::moves::block_at(blocks, y).is_some_and(|b| b.fraction.is_some()));
         for x in 0..width {
-            let ((a, b), (mut is_changed, is_aa)) = match &from {
+            let ((a, b), (mut is_changed, mut is_aa)) = match &from {
                 Some(from) => compare(from, head, x, y, options),
                 None => compare(base, head, x, y, options),
             };
+            if let Some(changes) = by_ink {
+                (is_changed, is_aa) = (changes.at(x, y), false);
+            }
             // Under the threshold, but in a solid area that changed faintly
             if !is_changed
                 && !is_aa

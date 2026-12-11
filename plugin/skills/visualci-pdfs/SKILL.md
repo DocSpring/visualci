@@ -73,6 +73,7 @@ For each changed page, `get_snapshot` (and the web app) shows:
 - the base, head and diff images, with changed regions boxed;
 - the page's text diff: the renderer extracts each page's text;
 - lines that moved to another page, the usual sign of a page-break bug;
+- content that moved up or down the page, outlined in green with how far it moved ("↑ 23.4 px"). A PDF's text moves by points, which is rarely a whole number of pixels, and VisualCI still finds it. Anything inside the block that also changed is boxed;
 - inserted and removed pages, next to an empty slot on the other side.
 
 ## When the code under test crashes

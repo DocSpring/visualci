@@ -460,7 +460,9 @@ export type DiffResult = {
   faint?: Region[]
 }
 
-export type Moved = { x: number; y: number; width: number; height: number; dy: number }
+/** A block that moved `dy` px (down when positive). `fraction`: eighths of a pixel more, for a block that moved by a
+ * fraction of a pixel (a PDF's text moved by points), which is compared by the ink it holds. */
+export type Moved = { x: number; y: number; width: number; height: number; dy: number; fraction?: number }
 
 export type PageOp = 'unchanged' | 'changed' | 'inserted' | 'removed'
 /** `masked`: the images differ only inside masked areas, so the page counts as unchanged. */

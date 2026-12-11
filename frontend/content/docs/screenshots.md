@@ -40,7 +40,7 @@ A threshold is for small, scattered differences. A solid area whose colour chang
 
 When a change pushes the rest of a page down (a line of text added, a banner shown above the content), the content below it hasn't changed, only moved. VisualCI finds blocks that moved up or down and compares them with where they came from. The snapshot page outlines each one in green with how far it moved ("↓ 20 px").
 
-Only what's left is boxed and counted, the tolerance below included: rows added, removed or changed, and anything inside a moved block that also changed. A block has to be at least 8 rows tall, and only whole rows moving up or down are found, not content moving sideways.
+Only what's left is boxed and counted, the tolerance below included: rows added, removed or changed, and anything inside a moved block that also changed. A block has to be at least 8 rows tall, and only whole rows moving up or down are found, not content moving sideways. In an exact comparison (a PDF page's default), a block may also move by a fraction of a pixel.
 
 A screenshot may change 4 pixels without a review, for the specks a GPU leaves in one render and not the next. Its page shows as within tolerance, marked as the default; `max_changed: 0px` turns it off.
 

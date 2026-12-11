@@ -7,11 +7,16 @@
 //! line further down: one moved block, with the reworded line boxed inside it (`app/snapshot/moved-block`, sc-9079).
 //! Its FAQ page's answer panels go from a light grey to a lighter one, under the page's 0.1 threshold at every pixel:
 //! two faint areas, outlined and counted (`app/snapshot/faint-area`, sc-11840).
+//! Its press kit's PDFs are real pages (visualcihq/visualci-feature-sheet, drawn at 140 dpi). #12 removes a rule above
+//! the feature sheet's first heading, which moves the rest up 23.4 px: a fraction of a pixel, so no row matches, and one
+//! moved block is found by its ink, with only the rule boxed (`app/snapshot/moved-pdf`). It also lengthens the fact
+//! sheet's first paragraph by a line, moving the rest down: the paragraph boxed, the rest one block
+//! (`app/snapshot/moved-pdf-changed`, sc-12478).
 
 use image::RgbaImage;
 use laravel::db;
 
-use super::content::{Screen, png, rect, screen};
+use super::content::{PdfPage, Screen, png, rect, screen};
 use super::{At, Item, Seeder, error};
 use crate::models::{Build, Project};
 
@@ -32,6 +37,19 @@ fn page(w: u32, h: u32, tiles: &[(u32, u32, &[u8])]) -> laravel::Result<Vec<u8>>
         image::imageops::overlay(&mut image, &tile.to_rgba8(), i64::from(x), i64::from(y));
     }
     Ok(png(&image))
+}
+
+/// A press kit PDF's one page, a real render (`crates/visualci-core/tests/fixtures/moves`), as main has it or as #12
+/// changes it.
+fn press(render: &'static [u8]) -> Vec<PdfPage> {
+    let lines = vec!["Works with your CI", "Free for open source", "A public gallery", "Get started"];
+    vec![PdfPage { lines, accent: [79, 70, 229], size: [1156, 1637], glyph: 6, render: Some(render) }]
+}
+
+macro_rules! fixture {
+    ($name:literal) => {
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/visualci-core/tests/fixtures/moves/", $name))
+    };
 }
 
 /// A docs page: a title, then paragraphs of grey lines. `callout` adds a 20 px note under the title, moving the rest
@@ -99,6 +117,8 @@ impl Seeder<'_> {
             Item::Image { name: "site/landing", png: landing(&blue)? },
             Item::Image { name: "docs/getting-started", png: guide(false, false) },
             Item::Image { name: "docs/faq", png: faq([240, 242, 245]) },
+            Item::Pdf { name: "press/feature-sheet.pdf", pages: press(fixture!("sheet-base.png")) },
+            Item::Pdf { name: "press/fact-sheet.pdf", pages: press(fixture!("sheet-head.png")) },
         ];
         let at = At { commit: c1, branch: "main", pr_number: None, parents: &[] };
         let main = self.derived_build(site, &at, items, &[("site/landing", &landing_at)]).await?;
@@ -114,6 +134,8 @@ impl Seeder<'_> {
             Item::Image { name: "site/pricing", png: page(560, 480, &[(40, 160, &settings)])? },
             Item::Image { name: "docs/getting-started", png: guide(true, true) },
             Item::Image { name: "docs/faq", png: faq([250, 251, 252]) },
+            Item::Pdf { name: "press/feature-sheet.pdf", pages: press(fixture!("sheet-head.png")) },
+            Item::Pdf { name: "press/fact-sheet.pdf", pages: press(fixture!("reworded-head.png")) },
         ];
         let pricing_at = rects(&[(40, 160, "app/settings")]);
         let at = At {

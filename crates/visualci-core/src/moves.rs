@@ -4,7 +4,8 @@
 //! it came from ([`Offset`]): pixels that match are unchanged, any that don't are still changed, so a block that moved
 //! and changed shows its change. Only what's left (inserted, removed and changed rows) is boxed and counted.
 //!
-//! Vertical moves of whole rows only: a column that moves beside a fixed sidebar isn't found yet.
+//! Vertical moves of whole rows only: a column that moves beside a fixed sidebar isn't found yet. Blocks a fraction of
+//! a pixel off (a PDF's text moved by points) are [`crate::moves_subpixel`]'s.
 
 use image::Rgba;
 use serde::{Deserialize, Serialize};
@@ -20,16 +21,21 @@ pub struct Moved {
     pub width: u32,
     pub height: u32,
     pub dy: i32,
+    /// Eighths of a pixel more that the block moved, when it moved by a fraction of a pixel
+    /// ([`crate::moves_subpixel`]): its shift is `dy + fraction / 8`, and its pixels are compared by the ink they hold.
+    /// `None` for a block whose rows match exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fraction: Option<i8>,
 }
 
 /// A block shorter than this many rows (after its blank rows at either end) proves nothing: lines of text repeat.
-const MIN_ROWS: u32 = 8;
+pub(crate) const MIN_ROWS: u32 = 8;
 /// At most this many blocks a page; past it the page isn't a few moved blocks.
-const MAX_BLOCKS: usize = 50;
+pub(crate) const MAX_BLOCKS: usize = 50;
 /// Rows that changed between two runs at the same height, at most, for them to make one block.
-const MAX_GAP: usize = 64;
+pub(crate) const MAX_GAP: usize = 64;
 /// How long the alignment may take before it settles for what it has.
-const DEADLINE: std::time::Duration = std::time::Duration::from_millis(200);
+pub(crate) const DEADLINE: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// One row's print: a hash of its pixels (exact, or each pixel's luminance in 16 levels when the diff has a colour
 /// threshold, so anti-aliasing noise still matches), whether it's one colour, and where it's drawn.
@@ -133,7 +139,7 @@ pub(crate) fn blocks(base: &[RowPrint], head: &[RowPrint]) -> Vec<Moved> {
         }
         let drawn = rows[first..=last].iter().filter_map(|r| r.drawn);
         let (left, right) = drawn.fold((u32::MAX, 0), |(l, r), (a, b)| (l.min(a), r.max(b)));
-        out.push(Moved { x: left, y, width: right - left + 1, height, dy });
+        out.push(Moved { x: left, y, width: right - left + 1, height, dy, fraction: None });
         if out.len() > MAX_BLOCKS {
             return Vec::new();
         }

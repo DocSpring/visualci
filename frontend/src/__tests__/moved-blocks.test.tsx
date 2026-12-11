@@ -32,6 +32,13 @@ describe('moved blocks', () => {
     expect(blocks('base', [2000, 368])).toEqual([{ top: `${(242 / 368) * 100}%`, label: '↓ 4 px' }])
   })
 
+  it('give a block that moved by a fraction of a pixel its fraction', () => {
+    // visualcihq/visualci-feature-sheet build 5: a rule removed, the rest up 23.375 px (sc-12478)
+    const up = { ...page, diff: { ...diff, moved: [{ ...diff.moved![0], dy: -23, fraction: -3 }] } } as PageRow
+    const { container } = render(<Overlays page={up} style="boxes" />)
+    expect(container.querySelector('.moved-block')?.textContent).toBe('↑ 23.4 px')
+  })
+
   it('label a block at the image top from its bottom corner', () => {
     const top = { ...page, diff: { ...diff, moved: [{ ...diff.moved![0], y: 0 }] } } as PageRow
     const { container } = render(<Overlays page={top} style="boxes" />)
