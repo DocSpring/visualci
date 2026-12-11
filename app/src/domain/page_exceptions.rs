@@ -67,14 +67,17 @@ pub async fn list(project_id: i64, store: Option<&BlobStore>) -> laravel::Result
     let by = |id: Option<i64>| id.and_then(|id| names.get(&id).cloned());
     // The build number and snapshot it was made on, while both are still there (sc-11457).
     let on = |id: Option<i64>| {
-        id.and_then(|id| made_on.get(&id)).map(|(build, pid)| json!({"build": build, "snapshot": pid}))
+        id.and_then(|id| made_on.get(&id)).map(|(build, pid, _)| json!({"build": build, "snapshot": pid}))
     };
+    // Whether it's a PDF's page, so the list names the page even when it's page 1 (null once its snapshot is gone).
+    let document = |id: Option<i64>| id.and_then(|id| made_on.get(&id)).map(|(_, _, kind)| kind == "document");
     Ok(json!({
         "variants": variants.iter().map(|v| json!({
             "id": v.id,
             "name": v.name,
             "platform": v.platform,
             "page": v.page_index + 1,
+            "document": document(v.snapshot_id),
             "image_url": store.and_then(|s| s.download_url(&v.image).ok()),
             "made_on": on(v.snapshot_id),
             "added_by": by(v.created_by),
@@ -87,6 +90,7 @@ pub async fn list(project_id: i64, store: Option<&BlobStore>) -> laravel::Result
             "name": i.name,
             "platform": i.platform,
             "page": i.page_index + 1,
+            "document": document(i.snapshot_id),
             "fingerprint": i.fingerprint,
             "image_url": source.filter(|s| s.stored).and_then(|s| store?.download_url(&s.image).ok()),
             "image_size": source.and_then(|s| s.size),
@@ -100,7 +104,8 @@ pub async fn list(project_id: i64, store: Option<&BlobStore>) -> laravel::Result
 }
 
 /// Each snapshot's build number and public id, by snapshot id: those still there (retention removes old builds).
-async fn made_on(ids: impl Iterator<Item = i64>) -> laravel::Result<HashMap<i64, (i32, String)>> {
+/// Each snapshot's build number, public id and kind (`document` for a PDF).
+async fn made_on(ids: impl Iterator<Item = i64>) -> laravel::Result<HashMap<i64, (i32, String, String)>> {
     let mut ids: Vec<i64> = ids.collect();
     ids.sort_unstable();
     ids.dedup();
@@ -115,7 +120,10 @@ async fn made_on(ids: impl Iterator<Item = i64>) -> laravel::Result<HashMap<i64,
         .into_iter()
         .map(|b| (b.id, b.number))
         .collect();
-    Ok(snapshots.into_iter().filter_map(|s| builds.get(&s.build_id).map(|n| (s.id, (*n, s.pid.to_string())))).collect())
+    Ok(snapshots
+        .into_iter()
+        .filter_map(|s| builds.get(&s.build_id).map(|n| (s.id, (*n, s.pid.to_string(), s.kind))))
+        .collect())
 }
 
 /// What an ignored change was made from: the page's image, whether it's still stored, its size when recorded, and

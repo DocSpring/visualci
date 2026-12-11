@@ -14,6 +14,9 @@
 //   read through them: their computed backdrop-filter is a blur, which the CSS build once dropped for Chrome.
 // - An open Select, with the page scrolled, leaves the sticky header and the page where they were, at 1440 and 390,
 //   and keeps its pointer.
+// - The homepage's PDF shot (app/snapshot/pdf, the receipt in acme/web build 3) has a changed region's box in the top
+//   1,100 px the homepage shows of it (landing-screenshots.css .lp-shot-crop): a page with nothing to look at above
+//   the change pushed it out of view once (11 Dec 2026).
 import { chromium } from 'playwright'
 import { EMAIL, pages, signInEmail } from './pages.mjs'
 import { checkLightbox } from './lightbox.mjs'
@@ -84,6 +87,25 @@ try {
     )
     if (!heights.length || heights.some((h) => h <= 100)) throw new Error(`snapshot images render too small: ${heights.join(', ')} px tall`)
     console.log(`snapshot images: ${heights.join(', ')} px tall`)
+    await ctx.close()
+  }
+  {
+    // The homepage shows the top of this 1440-wide shot, cropped to 1440 × 1100 (landing-screenshots.css)
+    const CROP = 1100
+    const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1440, height: 900 } })
+    const res = await ctx.request.post('/auth/dev-login', { data: { email: EMAIL } })
+    if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
+    const build = await (await ctx.request.get('/api/ui/orgs/acme/projects/web/builds/3')).json()
+    const row = build.snapshots.find((s) => s.name === 'receipt.pdf')
+    if (!row) throw new Error('no receipt.pdf in acme/web build 3')
+    const page = await ctx.newPage()
+    await page.goto(`/acme/web/builds/3/snapshots/${row.id}`, { waitUntil: 'networkidle' })
+    await page.locator('.region').first().waitFor()
+    const top = await page.evaluate(() =>
+      Math.min(...[...document.querySelectorAll('.region')].map((r) => r.getBoundingClientRect().top + window.scrollY)),
+    )
+    if (top + 20 > CROP) throw new Error(`the homepage's PDF shot: the first region box starts at ${Math.round(top)} px, below its ${CROP} px crop`)
+    console.log(`homepage PDF shot: a region box at ${Math.round(top)} px, inside the ${CROP} px crop`)
     await ctx.close()
   }
   {

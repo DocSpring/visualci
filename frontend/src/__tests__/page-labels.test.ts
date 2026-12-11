@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { opLabel, pageCount, pageTone, pillLabel } from '../lib/pageLabels'
+import { opLabel, pageCount, pageTone, pillLabel, startsCollapsed } from '../lib/pageLabels'
 import type { PageRow, TextLine } from '../api/types'
 
 const page = (state: PageRow['state'], text_diff: TextLine[] = []): PageRow => ({
@@ -102,5 +102,26 @@ describe('the header page count', () => {
     expect(pageCount([at('changed'), at('within_tolerance'), at('unchanged', 'unchanged')])).toBe('1 of 3 pages changed, 1 within tolerance')
     expect(pageCount([at('changed', 'inserted'), at('unchanged', 'unchanged')])).toBe('1 of 2 pages changed')
     expect(pageCount([at('masked'), at('unchanged', 'unchanged')])).toBe('2 pages')
+  })
+})
+
+// A page that shows no change starts folded when another page has one, so the first page open is the change (the
+// homepage's PDF shot opened on a masked page, with the boxed change below the crop: Nathan, 11 Dec 2026).
+describe('which pages start folded', () => {
+  const at = (state: PageRow['state'], op: PageRow['op'] = 'changed'): PageRow => ({ ...page(state), op })
+
+  it('folds unchanged, masked and ignored pages beside a change', () => {
+    const pages = [at('masked'), at('ignored'), at('unchanged', 'unchanged'), at('changed')]
+    expect(pages.map((p) => startsCollapsed(p, pages))).toEqual([true, true, true, false])
+  })
+
+  it('keeps every page open when none has a change to look at', () => {
+    const pages = [at('masked'), at('unchanged', 'unchanged')]
+    expect(pages.map((p) => startsCollapsed(p, pages))).toEqual([false, false])
+  })
+
+  it('keeps faint, tolerated and inserted pages open: each is something to look at', () => {
+    const pages = [at('within_threshold'), at('within_tolerance'), at('changed', 'inserted'), at('masked')]
+    expect(pages.map((p) => startsCollapsed(p, pages))).toEqual([false, false, false, true])
   })
 })

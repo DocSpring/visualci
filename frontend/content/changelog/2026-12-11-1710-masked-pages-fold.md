@@ -1,0 +1,1 @@
+A PDF page whose only differences are masked or ignored now starts folded, like an unchanged page, when another page in the document changed. The page that changed is the first one open, and the folded page's pill still says masked or ignored.

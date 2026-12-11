@@ -44,6 +44,18 @@ export function shownOp(p: PageRow): PageRow['op'] {
   return p.op === 'changed' && p.state === 'unchanged' ? 'unchanged' : p.op
 }
 
+/** States of a page that drew differently but shows no change: what differed was masked out, or someone ignored it. */
+const noChange: PageRow['state'][] = ['masked', 'ignored']
+
+/**
+ * Whether a document's page starts folded: it shows no change (unchanged, or changed only where it's masked or
+ * ignored) while another page has a change to look at, so that change is the first page open. Its pill still shows.
+ */
+export function startsCollapsed(p: PageRow, pages: PageRow[]): boolean {
+  const quiet = (q: PageRow) => shownOp(q) === 'unchanged' || noChange.includes(q.state)
+  return quiet(p) && pages.some((q) => !quiet(q))
+}
+
 export function pageTone(p: PageRow): Tone {
   if (p.state === 'within_tolerance') return 'info'
   return opTone[shownOp(p)]

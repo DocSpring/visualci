@@ -109,6 +109,16 @@ async function held(page, hold) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
 
+/** Open the folded page titled `title` (its header's button), and leave nothing focused: the hint's tabbing starts
+ * from the top of the page. */
+async function unfold(page, title) {
+  const button = page.locator('button.page-row-title', { hasText: new RegExp(`^${title}$`) })
+  if ((await button.getAttribute('aria-expanded')) !== 'false') throw new Error(`"${title}" isn't a folded page`)
+  await button.click()
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+}
+
 /** Tab to the control labelled `label`, which scrolls the page to it, and wait for its hint to open: a hint opens on
  * keyboard focus (not on a script's focus(), which isn't focus-visible) and closes when the page scrolls. */
 async function openHint(page, label) {
@@ -399,6 +409,7 @@ async function main() {
     if (shot.hold) await paint(page)
     else if (shot.hint) {
       if (shot.fill) await fillFields(page, shot.fill)
+      if (shot.unfold) await unfold(page, shot.unfold)
       await openHint(page, shot.hint)
     }
     else if (shot.tap) await tapHint(page, shot.tap)

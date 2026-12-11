@@ -23,11 +23,11 @@ const mockPost = vi.mocked(post)
 const BASE = '/api/ui/orgs/acme/projects/web/page-exceptions'
 const data: Data = {
   variants: [
-    { id: 4, name: 'web/home', platform: 'chrome-linux', page: 1, image_url: 'https://blobs.test/v.png',
+    { id: 4, name: 'web/home', platform: 'chrome-linux', page: 1, document: false, image_url: 'https://blobs.test/v.png',
       made_on: { build: 42, snapshot: 'snap-1' }, added_by: 'Ada', added_at: '2026-12-08T09:00:00Z' },
   ],
   ignored: [
-    { id: 7, name: 'receipt.pdf', platform: '', page: 2, fingerprint: 'f1', image_url: 'https://blobs.test/r.png',
+    { id: 7, name: 'receipt.pdf', platform: '', page: 2, document: null, fingerprint: 'f1', image_url: 'https://blobs.test/r.png',
       image_size: [800, 1000], regions: [{ x: 600, y: 40, width: 120, height: 20 }], made_on: null, added_by: null,
       added_at: '2026-12-08T10:00:00Z' },
   ],
@@ -94,6 +94,25 @@ describe('the page exceptions list', () => {
     expect((await screen.findByRole('status')).textContent).toContain('Removed. Later builds review changes here again.')
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(mockPost).toHaveBeenCalledWith(`${BASE}/ignore/restore`, { undo: 'sealed-7' }))
+  })
+
+  // A PDF's page 1 is named too: "receipt.pdf" alone reads as the whole file ignored (11 Dec 2026). An image has one
+  // page, so it gets none; a row whose snapshot is gone names a page past the first, where it's still clearly a PDF's.
+  it("names a PDF's page, page 1 too, and no page for an image", async () => {
+    const row = data.ignored[0]
+    mockGet.mockResolvedValue({
+      variants: [],
+      ignored: [
+        { ...row, id: 8, page: 1, document: true },
+        { ...row, id: 9, name: 'web/home', page: 1, document: false },
+        { ...row, id: 10, name: 'old.pdf', page: 1, document: null },
+      ],
+    })
+    view()
+    const ignored = (await screen.findByRole('heading', { name: /Ignored changes/ })).closest('section')!
+    const labels = Array.from(ignored.querySelectorAll('tbody tr')).map((r) => r.querySelector('.page-exception-label')?.textContent)
+    expect(labels).toEqual(['receipt.pdfpage 1', 'web/home', 'old.pdf'])
+    expect(within(ignored as HTMLElement).getByRole('button', { name: 'Show receipt.pdf, page 1' })).toBeTruthy()
   })
 
   it("shows nothing when there's nothing to undo", async () => {

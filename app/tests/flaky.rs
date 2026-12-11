@@ -609,6 +609,8 @@ async fn page_exceptions_undo(app: Application) -> laravel::Result<()> {
     let made_on = json!({ "build": first.number, "snapshot": a.pid.to_string() });
     assert_eq!(kept["variants"][0]["made_on"], made_on);
     assert_eq!(kept["ignored"][0]["made_on"]["snapshot"], b.pid.to_string());
+    // Images, so the list names no page (a PDF's page is named, page 1 too)
+    assert_eq!((&kept["variants"][0]["document"], &kept["ignored"][0]["document"]), (&json!(false), &json!(false)));
 
     // Over the web app: a read-only member reads the list and can't remove; a member removes the variant; an id from
     // another project, or one already removed, is a 404.

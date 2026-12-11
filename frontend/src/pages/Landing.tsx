@@ -228,21 +228,21 @@ export function Landing() {
                   className="lp-shot-light"
                   name="screenshots/app/snapshot/pdf/1440-light"
                   width={1440}
-                  height={2459}
+                  height={1964}
                   sizes="(max-width: 1200px) calc(100vw - 32px), 1112px"
-                  alt="VisualCI's review of a changed receipt: a box on page 2's total line in both versions, its text diff, and an inserted page 3"
+                  alt="VisualCI's review of a changed receipt: a box on page 1's total line in both versions, its text diff, and an inserted page 3"
                 />
                 <GalleryImage
                   className="lp-shot-dark"
                   name="screenshots/app/snapshot/pdf/1440-dark"
                   width={1440}
-                  height={2459}
+                  height={1964}
                   sizes="(max-width: 1200px) calc(100vw - 32px), 1112px"
                   alt="The same review in dark mode"
                 />
               </div>
               <figcaption>
-                A new build of a receipt: the total on page 2 changed, and a tax page was added. This screenshot comes from
+                A new build of a receipt: the total on page 1 changed, and a tax page was added. This screenshot comes from
                 VisualCI’s own <a href={siteUrl('/screenshots/')}>public gallery</a>.
               </figcaption>
             </figure>
