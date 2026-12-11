@@ -42,7 +42,7 @@ pub use downloads::Download;
 pub use feedback::Feedback;
 pub use ignored_changes::IgnoredChange;
 pub use memberships::Membership;
-pub use organizations::{MAX_PREVIOUS_SLUGS, Organization, TAKEN, slug_from, valid_slug};
+pub use organizations::{MAX_PREVIOUS_SLUGS, Organization, TAKEN, slug_base, slug_from, valid_slug};
 pub use pr_comments::PrComment;
 pub use projects::Project;
 pub use renders::Render;

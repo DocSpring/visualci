@@ -2,7 +2,8 @@
 //! of her own, so no other shot changes. Her Add repositories page is the Codeberg one (`app/repositories/codeberg`).
 //! Nebula's `comet` is linked through VisualCI's bot, with no build yet (its CI setup offers Woodpecker,
 //! `app/project/codeberg-setup`), and its webhook waits for its admin, with a fixed secret
-//! (`app/project/settings/codeberg-webhook`).
+//! (`app/project/settings/codeberg-webhook`). Radia, also signed in only with Codeberg, has her own organization and no
+//! project yet (`app/org/codeberg-newcomer`).
 
 use laravel::db;
 use laravel::model::create;
@@ -36,5 +37,23 @@ pub(super) async fn seed() -> laravel::Result<()> {
     )
     .update()
     .await?;
+    radia().await
+}
+
+/// Radia, new and signed in only with Codeberg: her own organization and no project, so its first screen offers a
+/// Codeberg repository first.
+async fn radia() -> laravel::Result<()> {
+    let radia =
+        create!(User { pid: laravel::str::uuid7(), name: "Radia Perlman", email: "radia@example.com", staff: false })
+            .await?;
+    let id = radia.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({id}, 'forgejo', '', '3002', 'radia', now(), now())"
+    )
+    .insert()
+    .await?;
+    db::query!("UPDATE users SET signup_notified_at = now() WHERE id = {id}").update().await?;
+    seed_org("radia", "Radia Perlman", id).await?;
     Ok(())
 }

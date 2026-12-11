@@ -18,6 +18,7 @@ import codeberg from '../../content/docs/ci/codeberg.md?raw'
 const TITLES: Record<SetupStepKey, string> = {
   install_github_app: 'Install the GitHub App',
   add_gitlab_project: 'Add a GitLab project',
+  add_forgejo_project: 'Add a Codeberg repository',
   connect_agent: 'Connect your coding agent',
   add_to_ci: 'Add VisualCI to CI',
   review_changes: 'Review your first changes',
@@ -130,13 +131,15 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
 }
 
 /** The first step for someone signed in only with GitLab: the Add repositories page is GitLab's for them. */
-function AddGitlabProject({ org }: { org: string }) {
+/** The first step for someone signed in only with GitLab, or only with Codeberg: the Add repositories page. */
+function AddForgeProject({ org, codeberg }: { org: string; codeberg?: boolean }) {
+  const [thing, checks] = codeberg ? ['repository', 'pull request'] : ['project', 'merge request']
   return (
     <div className="setup-row">
-      <Link to="/$org/repositories" params={{ org }} className="btn btn-sm btn-primary">
-        Add a GitLab project
+      <Link to="/$org/repositories" params={{ org }} search={codeberg ? { source: 'forgejo' } : {}} className="btn btn-sm btn-primary">
+        {codeberg ? 'Add a Codeberg repository' : 'Add a GitLab project'}
       </Link>
-      <Help>Paste a project's address. It becomes a VisualCI project with merge request checks.</Help>
+      <Help>{`Paste a ${thing}'s address. It becomes a VisualCI project with ${checks} checks.`}</Help>
     </div>
   )
 }
@@ -428,7 +431,8 @@ export function SetupChecklist({
   const just = installation ? setup.github.find((g) => g.installation_id === installation)?.result : undefined
   const body: Record<SetupStepKey, ReactNode> = {
     install_github_app: <InstallGithubApp org={org} data={data} onCreateProject={onCreateProject} />,
-    add_gitlab_project: <AddGitlabProject org={org} />,
+    add_gitlab_project: <AddForgeProject org={org} />,
+    add_forgejo_project: <AddForgeProject org={org} codeberg />,
     connect_agent: (
       <ConnectAgent
         onSkip={() => {

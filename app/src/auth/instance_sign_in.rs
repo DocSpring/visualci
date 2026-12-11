@@ -32,25 +32,54 @@ pub fn redirect(instance: &Instance, forge: &str, session: &Session) -> String {
     url
 }
 
-/// Back from the instance: the person's profile, or `None` when they cancelled there.
+/// What a forge's callback brought back.
+pub enum Reply {
+    /// The person's profile.
+    User(Box<social::User>),
+    /// They cancelled at the forge.
+    Cancelled,
+    /// It doesn't match a sign-in this session started: its state was used already (a second click on the forge's
+    /// Authorize, a reload) or is gone. [`restart`] starts a new one.
+    Stale,
+}
+
+/// Back from the instance: the person's profile, or why there's none.
 ///
 /// # Errors
-/// 400 when the session holds no sign-in for this instance with this state (expired, or another instance's); the
-/// instance refusing the code; connection errors.
-pub async fn profile(
-    instance: &Instance,
-    forge: &str,
-    session: &Session,
-    q: &CallbackQuery,
-) -> laravel::Result<Option<social::User>> {
+/// The instance refusing the code; connection errors.
+pub async fn profile(instance: &Instance, forge: &str, session: &Session, q: &CallbackQuery) -> laravel::Result<Reply> {
     let login: Option<Login> = session.pull(LOGIN);
     if q.error.is_some() {
-        return Ok(None);
+        return Ok(Reply::Cancelled);
     }
-    let expired = || laravel::abort_with(400, "sign-in expired; try again");
-    let login = login
-        .filter(|l| l.forge == forge && !l.state.is_empty() && q.state.as_deref() == Some(l.state.as_str()))
-        .ok_or_else(expired)?;
-    let code = q.code.as_deref().ok_or_else(expired)?;
-    Ok(Some(instances::profile(instance, code, &login.verifier).await?))
+    let login =
+        login.filter(|l| l.forge == forge && !l.state.is_empty() && q.state.as_deref() == Some(l.state.as_str()));
+    let (Some(login), Some(code)) = (login, q.code.as_deref()) else { return Ok(Reply::Stale) };
+    Ok(Reply::User(Box::new(instances::profile(instance, code, &login.verifier).await?)))
+}
+
+const RESTARTED: &str = "auth.restarted";
+
+/// Where a stale callback ([`Reply::Stale`]) goes: the sign-in, started again, back to `return_to`. Only once in a row:
+/// a second (a browser that drops the session cookie) gets the error, so it can't loop.
+///
+/// # Errors
+/// 403 on the second stale callback in a row.
+pub fn restart(session: &Session, forge: &str, return_to: Option<&str>) -> laravel::Result<String> {
+    if session.pull::<bool>(RESTARTED).unwrap_or(false) {
+        return Err(laravel::abort_with(403, "This sign-in expired. Please sign in again."));
+    }
+    session.put(RESTARTED, true);
+    Ok(match return_to {
+        Some(to) => format!(
+            "/auth/{forge}?return_to={}",
+            url::form_urlencoded::byte_serialize(to.as_bytes()).collect::<String>()
+        ),
+        None => format!("/auth/{forge}"),
+    })
+}
+
+/// A sign-in finished: a later stale callback restarts again.
+pub fn finished(session: &Session) {
+    let _: Option<bool> = session.pull(RESTARTED);
 }

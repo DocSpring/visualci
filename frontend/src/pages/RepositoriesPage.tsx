@@ -301,7 +301,7 @@ function PageCheckbox({ checked, mixed, disabled, onChange }: { checked: boolean
   return <input ref={box} type="checkbox" checked={checked} disabled={disabled} onChange={onChange} aria-label="Pick every repository on this page" />
 }
 
-const NEXT: Record<Exclude<SetupStepKey, 'install_github_app' | 'add_gitlab_project'>, string> = {
+const NEXT: Record<Exclude<SetupStepKey, 'install_github_app' | 'add_gitlab_project' | 'add_forgejo_project'>, string> = {
   connect_agent: 'Next: connect your coding agent',
   add_to_ci: 'Next: add VisualCI to CI',
   review_changes: 'Next: review your first changes',
@@ -366,7 +366,8 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
               first &&
               next &&
               next !== 'install_github_app' &&
-              next !== 'add_gitlab_project' && (
+              next !== 'add_gitlab_project' &&
+              next !== 'add_forgejo_project' && (
                 <Button variant="primary" onClick={() => navigate({ to: '/$org', params: { org }, search: { setup: next } })}>
                   {NEXT[next]}
                 </Button>

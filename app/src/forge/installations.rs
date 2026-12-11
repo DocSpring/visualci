@@ -23,7 +23,7 @@ use super::{Installation, Permission, Reachable, Repository};
 use crate::auth::Role;
 use crate::config::GithubApp;
 use crate::models::{Membership, Organization, Project, User};
-use crate::models::{slug_from, valid_slug};
+use crate::models::{slug_base, valid_slug};
 
 /// Repositories on a page of the picker.
 pub const PAGE_SIZE: i64 = 50;
@@ -581,7 +581,8 @@ async fn may_claim(
 /// `<login>-github` (then `-2`, `-3`…), with a note saying why.
 async fn create_for_account(user: &User, login: &str, name: &str) -> laravel::Result<(Organization, Option<String>)> {
     let wanted = login.to_lowercase();
-    let base = if valid_slug(&wanted) { wanted.clone() } else { slug_from(login) };
+    // A reserved login (`github`) keeps its letters: the candidates below that aren't valid are passed over
+    let base = if valid_slug(&wanted) { wanted.clone() } else { slug_base(login) };
     let mut candidates = vec![base.clone(), format!("{base}-github")];
     candidates.extend((2..=20).map(|n| format!("{base}-github-{n}")));
     for slug in candidates.into_iter().filter(|s| valid_slug(s)) {

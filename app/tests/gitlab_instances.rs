@@ -222,18 +222,25 @@ async fn someone_links_their_account_there(app: Application) -> laravel::Result<
     Ok(())
 }
 
+/// A state this session didn't start signs no one in: it starts the sign-in again (a second click on the forge's
+/// Authorize, a reload), and a second one in a row gets an error rather than a loop.
 #[laravel::test]
 async fn a_state_from_another_sign_in_is_refused(app: Application) -> laravel::Result<()> {
     let id = acme_instance(&app).await?;
     let _api = instance_api();
     let start = app.get(format!("/auth/gitlab-{id}")).await;
+    let again =
+        app.get(format!("/auth/gitlab-{id}/callback?code=c0de&state=not-the-state")).with_cookies_from(&start).await;
+    again.assert_redirect_to(format!("/auth/gitlab-{id}"));
     app.get(format!("/auth/gitlab-{id}/callback?code=c0de&state=not-the-state"))
-        .with_cookies_from(&start)
+        .with_cookies_from(&again)
         .await
-        .assert_status(400);
+        .assert_status(403);
     // Nor without the session that started it
     let state = state_of(start.header("location").unwrap());
-    app.get(format!("/auth/gitlab-{id}/callback?code=c0de&state={state}")).await.assert_status(400);
+    app.get(format!("/auth/gitlab-{id}/callback?code=c0de&state={state}"))
+        .await
+        .assert_redirect_to(format!("/auth/gitlab-{id}"));
     let users: Option<i64> = db::query!("SELECT count(*) FROM users WHERE name = 'Ada Lovelace'").scalar().await?;
     assert_eq!(users, Some(0));
     Ok(())

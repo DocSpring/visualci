@@ -1,7 +1,7 @@
 //! A new account gets its own organization and project (the SignedUp listener).
 
 use app::auth::sign_in::SignedUp;
-use app::models::{Membership, Organization, Project, User, slug_from};
+use app::models::{Membership, Organization, Project, User, slug_base, slug_from};
 use app::testing::fixtures;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -39,4 +39,7 @@ fn slugs_are_lowercase_dashed_and_never_reserved() {
     assert_eq!(slug_from("Ada.Lovelace__99"), "ada-lovelace-99");
     assert_eq!(slug_from("API"), "me", "a reserved path");
     assert_eq!(slug_from("???"), "me");
+    // A new organization's first try keeps a reserved login's letters, and takes the next number
+    assert_eq!(slug_base("VisualCI"), "visualci");
+    assert_eq!(slug_base("???"), "me");
 }

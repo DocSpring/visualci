@@ -31,12 +31,18 @@ fn ada() -> social::User {
     }
 }
 
+/// The callback reads who they are and their addresses, then a queued job (inline here) trades the stored refresh
+/// token for a new one and lists their repositories, so their memberships follow.
 #[laravel::test(app = forgejo)]
 async fn a_codeberg_sign_in_follows_its_repositories_and_stores_the_refresh_token(
     app: Application,
 ) -> laravel::Result<()> {
     let org = acme_with_web().await?;
     let _codeberg = client::fake()
+        .with(
+            "codeberg.org/login/oauth/access_token*",
+            json!({ "access_token": "ada-access-2", "refresh_token": "refresh-2" }),
+        )
         .with(
             "codeberg.org/api/v1/user/emails*",
             json!([{ "email": "ada@example.com", "verified": true, "primary": true },
@@ -64,9 +70,85 @@ async fn a_codeberg_sign_in_follows_its_repositories_and_stores_the_refresh_toke
             .expect("an identity");
     assert_eq!(row.try_get::<String>("site")?, "", "Codeberg's addresses are trusted like gitlab.com's");
     let sealed: String = row.try_get("refresh_token_enc")?;
-    assert!(!sealed.contains("refresh-1"), "sealed");
+    assert!(!sealed.contains("refresh-2"), "sealed");
     let stored = laravel::crypt::decrypt_string(&sealed).unwrap_or_default();
-    assert!(stored.contains("refresh-1") && stored.contains("\"instance\":null"), "{stored}");
+    // The sign-in's refresh token, already traded by the listing for the next
+    assert!(stored.contains("refresh-2") && stored.contains("\"instance\":null"), "{stored}");
+    Ok(())
+}
+
+/// The callback answers after the code exchange, `/user` and `/user/emails`: their repositories are listed by a queued
+/// job (11 Dec 2026: listing them in the callback, the first production sign-in took 6.2 s).
+#[laravel::test(app = forgejo)]
+async fn a_codeberg_sign_in_answers_before_listing_repositories(app: Application) -> laravel::Result<()> {
+    let jobs = laravel::queue::fake();
+    let codeberg = client::fake()
+        .with("codeberg.org/api/v1/user/emails*", json!([{ "email": "ada@example.com", "verified": true }]))
+        .prevent_stray_requests();
+    let _social = social::fake().with(Provider::from("forgejo"), ada());
+    app.get("/auth/forgejo/callback").await.assert_redirect();
+    let urls: Vec<String> = codeberg.sent().iter().map(|r| r.url().to_string()).collect();
+    assert!(urls.len() == 1 && urls[0].contains("/user/emails"), "{urls:?}");
+    jobs.assert_pushed_times::<app::forge::forgejo_access::SyncForgejoAccess>(1);
+    Ok(())
+}
+
+/// A callback whose state this session didn't start (a second click on Codeberg's Authorize, a reload) starts the
+/// sign-in again, back to the same page, rather than ending on "expired". A second one in a row gets the error, so a
+/// browser that drops the session cookie can't loop.
+#[laravel::test(app = forgejo)]
+async fn a_used_codeberg_callback_starts_the_sign_in_again(app: Application) -> laravel::Result<()> {
+    let start = app.get("/auth/forgejo?return_to=/acme").await;
+    let again = app.get("/auth/forgejo/callback?code=used&state=used").with_cookies_from(&start).await;
+    again.assert_redirect_to("/auth/forgejo?return_to=%2Facme");
+    app.get("/auth/forgejo/callback?code=used&state=used").with_cookies_from(&again).await.assert_status(403);
+    Ok(())
+}
+
+/// The restart goes back to the page this session's sign-in started from, never to a `return_to` in the callback's
+/// query, and an address off the site was never stored.
+#[laravel::test(app = forgejo)]
+async fn a_restarted_sign_in_returns_only_where_the_session_says(app: Application) -> laravel::Result<()> {
+    let start = app.get("/auth/forgejo?return_to=/acme").await;
+    app.get("/auth/forgejo/callback?code=used&state=used&return_to=https://evil.example/x")
+        .with_cookies_from(&start)
+        .await
+        .assert_redirect_to("/auth/forgejo?return_to=%2Facme");
+    let offsite = app.get("/auth/forgejo?return_to=https://evil.example/x").await;
+    app.get("/auth/forgejo/callback?code=used&state=used")
+        .with_cookies_from(&offsite)
+        .await
+        .assert_redirect_to("/auth/forgejo");
+    Ok(())
+}
+
+/// A Codeberg sign-up's own organization is named after their login, with the next number when the slug is taken or
+/// reserved (11 Dec 2026: Codeberg's `visualci` bot got `/me`, `visualci` being a reserved path).
+#[laravel::test(app = forgejo)]
+async fn a_codeberg_sign_up_names_its_organization_after_the_login(app: Application) -> laravel::Result<()> {
+    let _jobs = laravel::queue::fake();
+    // Ada, then someone else whose login is also ada (taken), then the bot's `visualci` (reserved)
+    for (id, login, email) in [
+        ("2002", "ada", "ada@example.com"),
+        ("2003", "ada", "grace@example.com"),
+        ("2004", "visualci", "bot@example.com"),
+    ] {
+        let _codeberg = client::fake()
+            .with("codeberg.org/api/v1/user/emails*", json!([{ "email": email, "verified": true }]))
+            .prevent_stray_requests();
+        let person = social::User { id: id.into(), raw: json!({ "id": id, "login": login }), ..ada() };
+        let _social = social::fake().with(Provider::from("forgejo"), person);
+        app.get("/auth/forgejo/callback").await.assert_redirect();
+    }
+    let slugs: Vec<String> = db::query!(
+        "SELECT o.slug FROM organizations o JOIN users u ON u.personal_organization_id = o.id ORDER BY u.id"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|r| r.try_get::<String>("slug"))
+    .collect::<laravel::Result<_>>()?;
+    assert_eq!(slugs, ["ada", "ada-2", "visualci-2"], "the next number, never `me`");
     Ok(())
 }
 
