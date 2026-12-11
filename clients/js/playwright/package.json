@@ -1,0 +1,64 @@
+{
+  "name": "@visualci-com/playwright",
+  "version": "0.1.0",
+  "description": "VisualCI for Playwright Test: a fixture that takes steady screenshots and a reporter that uploads them for review.",
+  "keywords": [
+    "playwright",
+    "screenshots",
+    "visual regression",
+    "visual testing",
+    "visualci"
+  ],
+  "homepage": "https://visualci.com/docs/screenshots/playwright/",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DocSpring/visualci.git",
+    "directory": "clients/js/playwright"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./reporter": {
+      "types": "./dist/reporter.d.ts",
+      "default": "./dist/reporter.js"
+    },
+    "./screenshot": {
+      "types": "./dist/screenshot.d.ts",
+      "default": "./dist/screenshot.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@visualci-com/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^24.19.4",
+    "typescript": "^5",
+    "vitest": "^4.1.12"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.42"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

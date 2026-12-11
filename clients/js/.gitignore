@@ -1,0 +1,6 @@
+node_modules/
+dist/
+test-results/
+visualci-snapshots/
+cypress/test/e2e/cypress/screenshots/
+cypress/test/e2e/cypress/videos/

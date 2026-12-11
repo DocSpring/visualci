@@ -1,0 +1,44 @@
+{
+  "v": 5,
+  "entries": {
+    "button--primary": {
+      "id": "button--primary",
+      "title": "Button",
+      "name": "Primary",
+      "type": "story",
+      "tags": ["story"]
+    },
+    "button--docs": {
+      "id": "button--docs",
+      "title": "Button",
+      "name": "Docs",
+      "type": "docs",
+      "tags": ["docs"]
+    },
+    "forms-signup--empty": {
+      "id": "forms-signup--empty",
+      "title": "Forms/Signup",
+      "name": "Empty",
+      "type": "story"
+    },
+    "forms-signup--skipped": {
+      "id": "forms-signup--skipped",
+      "title": "Forms/Signup",
+      "name": "Skipped",
+      "type": "story",
+      "tags": ["visualci-skip"]
+    },
+    "broken--story": {
+      "id": "broken--story",
+      "title": "Broken",
+      "name": "Story",
+      "type": "story"
+    },
+    "hang--story": {
+      "id": "hang--story",
+      "title": "Hang",
+      "name": "Story",
+      "type": "story"
+    }
+  }
+}

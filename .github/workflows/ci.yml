@@ -810,20 +810,33 @@ jobs:
       # golden fixtures and build each integration's example site for real (astro, next, docusaurus and vitepress).
       - run: pnpm install --frozen-lockfile && pnpm build && pnpm -r typecheck && pnpm test
         working-directory: clients/gallery
-      # Unused files and dependencies in the gallery's workspace and the brand scripts (each one's knip.jsonc; unused
-      # exports are reported, not failed), with the frontend's pinned Knip. The screenshot scripts are in the
-      # frontend's run below, with the code they import.
+      # The JS test packages (clients/js, sc-12355): @visualci-com/core, @visualci-com/playwright, @visualci-com/cypress and
+      # @visualci-com/storybook. Their tests drive Chromium for real (the fixture and reporter in a Playwright run, the
+      # Storybook runner over a stand-in build), and the Cypress check runs the command and plugin in a real Cypress,
+      # whose binary pnpm doesn't fetch (it runs no install scripts).
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @visualci-com/playwright exec playwright install --with-deps chromium
+          pnpm build && pnpm typecheck && pnpm test
+          pnpm --filter @visualci-com/cypress exec cypress install
+          pnpm --filter @visualci-com/cypress e2e
+        working-directory: clients/js
+      # Unused files and dependencies in the gallery's and the JS test packages' workspaces and the brand scripts (each
+      # one's knip.jsonc; unused exports are reported, not failed), with the frontend's pinned Knip. The screenshot
+      # scripts are in the frontend's run below, with the code they import.
       - run: |
           (cd scripts/brand && pnpm install --frozen-lockfile)
-          for d in clients/gallery scripts/brand; do
+          for d in clients/gallery clients/js scripts/brand; do
             echo "== $d"; (cd "$d" && pnpm dlx knip@6.49.0 --no-progress) || failed=1
           done
           exit "${failed:-0}"
       # Their unused exports only go down (scripts/ci/unused_exports.txt).
-      - run: scripts/ci/check_unused_exports.py clients/gallery scripts/brand
+      - run: scripts/ci/check_unused_exports.py clients/gallery clients/js scripts/brand
       # Every package carries the licence's text.
       - run: for p in js astro; do (cd "$p" && npm pack --dry-run 2>&1 | grep -E ' LICENSE$' >/dev/null) || { echo "$p's package has no LICENSE"; exit 1; }; done
         working-directory: clients/gallery
+      - run: for p in core playwright cypress storybook; do (cd "$p" && npm pack --dry-run 2>&1 | grep -E ' LICENSE$' >/dev/null) || { echo "$p's package has no LICENSE"; exit 1; }; done
+        working-directory: clients/js
       # The gem carries the library's built script and stylesheet, and the licence: it builds with them.
       - run: bin/assets && gem build visualci-gallery.gemspec && tar -xOf visualci-gallery-*.gem data.tar.gz | tar -tz > /tmp/gem-files && grep -x app/assets/javascripts/visualci_gallery.js /tmp/gem-files && grep -x LICENSE /tmp/gem-files
         working-directory: clients/gallery/ruby

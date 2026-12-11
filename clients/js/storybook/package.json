@@ -1,0 +1,56 @@
+{
+  "name": "@visualci-com/storybook",
+  "version": "0.1.0",
+  "description": "Screenshot every Storybook story at each viewport, steadily, and upload them to VisualCI for review.",
+  "keywords": [
+    "screenshots",
+    "storybook",
+    "visual regression",
+    "visual testing",
+    "visualci"
+  ],
+  "homepage": "https://visualci.com/docs/screenshots/storybook/",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DocSpring/visualci.git",
+    "directory": "clients/js/storybook"
+  },
+  "bin": {
+    "visualci-storybook": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@visualci-com/core": "workspace:*",
+    "@visualci-com/playwright": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^24.19.4",
+    "playwright": "1.65.1",
+    "typescript": "^5",
+    "vitest": "^4.1.12"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.42"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

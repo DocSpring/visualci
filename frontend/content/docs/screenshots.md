@@ -60,7 +60,8 @@ The build shows `checkout/desktop` as **failed**, with your message beside the l
 
 ## Your test tool
 
-- [Playwright](/docs/screenshots/playwright/)
-- [Cypress](/docs/screenshots/cypress/)
+- [Playwright](/docs/screenshots/playwright/), with the `@visualci-com/playwright` fixture and reporter
+- [Cypress](/docs/screenshots/cypress/), with the `@visualci-com/cypress` command and plugin
+- [Storybook](/docs/screenshots/storybook/): every story at each viewport, with `@visualci-com/storybook`
 - [Mobile apps](/docs/screenshots/mobile/): XCUITest, swift-snapshot-testing, Espresso, Paparazzi, Maestro, Detox and Flutter golden tests
 - [RSpec feature specs](/docs/screenshots/rspec/), with the `visualci` gem's helpers for screenshots, PDFs, JSON, HTML and text

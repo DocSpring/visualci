@@ -24,6 +24,11 @@ pre-commit:
       glob: "clients/gallery/**/*.{ts,tsx,js,mjs,cjs,css,json,vue}"
       run: scripts/ci/with_tools.sh oxfmt -c clients/gallery/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
+    # The JS test packages (clients/js: @visualci-com/playwright, @visualci-com/cypress, @visualci-com/storybook).
+    oxfmt-js-clients:
+      glob: "clients/js/**/*.{ts,js,mjs,json}"
+      run: scripts/ci/with_tools.sh oxfmt -c clients/js/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
     # plugin/skills/ and the plugin files, generated from the docs pages: when a staged file is one the generator reads or
     # writes, they're generated from the index and staged (scripts/ci/plugin_skills.sh, which picks the files itself:
     # a glob here missed top-level pages and dotfiles). CI checks them too (`skills.mjs --check`).
