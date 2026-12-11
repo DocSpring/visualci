@@ -1,7 +1,7 @@
 //! A tolerance for how much of a page may change (`max_changed`, sc-10700): a page whose diff is within it is
 //! `within_tolerance`, and its snapshot isn't a change, but it's still shown (in get_snapshot, with its changed
 //! pixels). The file's value for a snapshot wins over the project's; a page that changes size always counts; and a
-//! file that widens the tolerance hides more than one without it.
+//! file that widens the tolerance hides more than one without it. A screenshot with none set allows a few pixels.
 
 use super::*;
 
@@ -158,5 +158,39 @@ async fn after_masks_and_threshold(app: Application) -> laravel::Result<()> {
         let mcp = get_snapshot(&app, &token, 2, name).await;
         assert_eq!(mcp["pages"][0]["changed_pixels"], pixels, "{name}: {mcp}");
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn screenshots_allow_a_few_pixels_unless_a_tolerance_is_set(app: Application) -> laravel::Result<()> {
+    Box::pin(default_tolerance(app)).await
+}
+
+/// With no `max_changed` anywhere, a screenshot may change a few pixels (the specks a GPU leaves in one render and not
+/// the next: antvis/l7's map, Dec 2026), shown as within the default; five pixels are a change; and a tolerance set to
+/// 0px counts the one pixel again.
+async fn default_tolerance(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let (_, _, token) = project_with_token().await?;
+    let none = json!({});
+    let names = ["speck", "five", "strict"];
+    let first = run(&app, &token, "c1", &none, &names.map(|n| (n, png(&[])))).await;
+    assert_eq!(first["review_state"], "auto_approved", "{first}");
+
+    let five: Vec<(u32, u32)> = (0..5).map(|i| (i, i)).collect();
+    let shots = [("speck", png(&[(9, 9)])), ("five", png(&five)), ("strict", png(&[(9, 9)]))];
+    let strict = json!({ "max_changed": { "strict": "0px" } });
+    let second = run(&app, &token, "c2", &strict, &shots).await;
+    for (name, state, page) in
+        [("speck", "unchanged", "within_tolerance"), ("five", "changed", "changed"), ("strict", "changed", "changed")]
+    {
+        let s = snapshot(2, name).await?;
+        assert_eq!((s.state.as_str(), page_states(&s).await?), (state, vec![page.to_string()]), "{name}: {second}");
+    }
+    // Said on the snapshot: the default's 4px, marked as the default rather than a setting.
+    let speck = get_snapshot(&app, &token, 2, "speck").await;
+    assert_eq!(speck["pages"][0]["max_changed"], "4px", "{speck}");
+    assert_eq!(speck["pages"][0]["max_changed_default"], true, "{speck}");
+    assert_eq!(speck["pages"][0]["changed_pixels"], 1, "{speck}");
     Ok(())
 }

@@ -5,6 +5,7 @@
 pub mod account_renames;
 pub mod calls;
 pub mod checks;
+pub mod default_branch;
 pub mod deliveries;
 pub mod events;
 pub mod fork_uploads;

@@ -274,6 +274,12 @@ impl Rules<'_> {
     pub fn max_changed(&self, name: &str) -> Option<MaxChanged> {
         self.config.and_then(|c| c.max_changed.as_ref()).and_then(|t| t.for_snapshot(name))
     }
+
+    /// A screenshot's tolerance: the file's, else the few pixels a screenshot gets when nothing sets one, as hosted.
+    #[must_use]
+    pub fn screenshot_max_changed(&self, name: &str) -> MaxChanged {
+        self.max_changed(name).unwrap_or(crate::tolerance::SCREENSHOT_DEFAULT)
+    }
 }
 
 /// A page's or snapshot's result, in the hosted service's words.

@@ -33,8 +33,10 @@ async fn defaults(app: Application) -> laravel::Result<()> {
     db::query!("UPDATE projects SET threshold = NULL, ignore_anti_aliasing = NULL WHERE id = {project_id}")
         .update()
         .await?;
-    // Charts are compared exactly and count anti-aliasing, by the file's globs
-    let config = json!({ "threshold": { "charts/**": 0 }, "anti_aliasing": { "charts/**": "count" } });
+    // Charts are compared exactly and count anti-aliasing, by the file's globs (and no pixels are let through: a
+    // screenshot's default tolerance would pass the one-pixel edge)
+    let config =
+        json!({ "threshold": { "charts/**": 0 }, "anti_aliasing": { "charts/**": "count" }, "max_changed": "0px" });
     let first = run(&app, &token, "c1", &config, &[("home", bar(&[])), ("charts/line", bar(&[]))]).await;
     assert_eq!(first["review_state"], "auto_approved", "{first}");
 

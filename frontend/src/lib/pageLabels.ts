@@ -22,11 +22,13 @@ export function opLabel(p: PageRow) {
 }
 
 /** The page's pill with, for a page within tolerance, how close it came: "within tolerance · 37 px of 200", or
- * "· 0.29% of 0.5%" when the limit is a percentage (sc-10700). */
+ * "· 0.29% of 0.5%" when the limit is a percentage (sc-10700), and "· 1 px of 4, the default" under the few pixels a
+ * screenshot is allowed when nothing sets a tolerance. */
 export function pillLabel(p: PageRow) {
   const d = p.diff
   if (p.state !== 'within_tolerance' || !d || !p.max_changed) return opLabel(p)
-  return `within tolerance · ${toleranceAmount(d.changed_pixels, d.changed_fraction, p.max_changed)}`
+  const amount = toleranceAmount(d.changed_pixels, d.changed_fraction, p.max_changed)
+  return `within tolerance · ${amount}${p.max_changed_default ? ', the default' : ''}`
 }
 
 /** Changed pixels against a `max_changed` limit: "37 px of 200", or "0.29% of 0.5%". */

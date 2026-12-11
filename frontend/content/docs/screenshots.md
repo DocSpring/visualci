@@ -42,7 +42,7 @@ When a change pushes the rest of a page down (a line of text added, a banner sho
 
 Only what's left is boxed and counted, the tolerance below included: rows added, removed or changed, and anything inside a moved block that also changed. A block has to be at least 8 rows tall, and only whole rows moving up or down are found, not content moving sideways.
 
-When a few pixels still differ after the threshold, a tolerance lets those pages pass: `max_changed: 200px` (or `0.5%` of the page) in [visualci.yml](/docs/reference/config/#tolerance), or **Tolerance** in the project's settings. Pages within it show as within tolerance and their snapshots aren't changes to review. Keep the tolerance small, because a small real change can fit inside it.
+A screenshot may change 4 pixels without a review, for the specks a GPU leaves in one render and not the next. Its page shows as within tolerance, marked as the default, and `max_changed: 0px` turns it off. When more pixels still differ after the threshold, a tolerance lets those pages pass: `max_changed: 200px` (or `0.5%` of the page) in [visualci.yml](/docs/reference/config/#tolerance), or **Tolerance** in the project's settings. Pages within it show as within tolerance and their snapshots aren't changes to review. Keep the tolerance small, because a small real change can fit inside it.
 
 Screenshots that differ between runs of the same commit show up as changes. [Deterministic screenshots](/docs/screenshots/deterministic/) covers the usual causes (the clock, randomness, fonts, animations, the network) and how to pin each one.
 

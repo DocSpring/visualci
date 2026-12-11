@@ -76,6 +76,10 @@ describe('a page within tolerance', () => {
     const p = { ...page('within_tolerance'), diff: diff(3712, 0.0029), max_changed: '0.5%' }
     expect(pillLabel(p)).toBe('within tolerance · 0.29% of 0.5%')
   })
+  it("says when the limit is a screenshot's default", () => {
+    const p = { ...page('within_tolerance'), diff: diff(1, 0.000002), max_changed: '4px', max_changed_default: true }
+    expect(pillLabel(p)).toBe('within tolerance · 1 px of 4, the default')
+  })
   it('says only "within tolerance" when the limit is unknown, and other pages keep their label', () => {
     expect(pillLabel({ ...page('within_tolerance'), diff: diff(5, 0.001) })).toBe('within tolerance')
     expect(pillLabel(page('masked'))).toBe('masked')

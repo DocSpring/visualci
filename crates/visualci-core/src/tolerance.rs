@@ -1,8 +1,9 @@
 //! How much of a page may change and still count as unchanged (`max_changed` in visualci.yml and the project's
 //! settings, sc-10700): a pixel count (`200px`) or a percentage of the page (`0.5%`), counted after the colour
 //! threshold and masks. A page within it isn't a change to review, but it's shown as within tolerance, never hidden:
-//! a tolerance can let a real change through (a 0.5% tolerance let one through for ten months, sc-10542), so it's off
-//! unless set, and a page that changes size always counts.
+//! a tolerance can let a real change through (a 0.5% tolerance let one through for ten months, sc-10542), so PDFs and
+//! text have none unless set, and a page that changes size always counts. Screenshots have a tiny one unless set
+//! ([`SCREENSHOT_DEFAULT`]).
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -11,6 +12,12 @@ use std::str::FromStr;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
+
+/// A screenshot's tolerance when neither visualci.yml nor the project sets one: a few pixels, for the specks a GPU leaves
+/// in one render and not the next (antvis/l7's map, Dec 2026: one lighter pixel inside a solid line, with no darker
+/// neighbour, so not anti-aliasing). Too few for any real change people would want to see, and `max_changed: 0px`
+/// turns it off.
+pub const SCREENSHOT_DEFAULT: MaxChanged = MaxChanged::Pixels(4);
 
 /// A page's tolerance: at most this many changed pixels, or this percentage of the page's pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]

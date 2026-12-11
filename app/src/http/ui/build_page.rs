@@ -289,9 +289,12 @@ async fn rows_of(
         if let Some(limit) = settings
             .as_ref()
             .filter(|_| s.state == "unchanged" && tolerated.contains_key(&s.id))
-            .and_then(|b| b.max_changed(s))
+            .and_then(|b| b.tolerance(s))
         {
-            row["max_changed"] = json!(limit.to_string());
+            row["max_changed"] = json!(limit.0.to_string());
+            if limit.1 {
+                row["max_changed_default"] = json!(true);
+            }
         }
         rows.push(row);
     }

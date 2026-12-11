@@ -137,6 +137,10 @@ fn rules_follow_the_file_then_the_kind() {
     assert!((rules.options("pdfs/x", Kind::Pdf).threshold - 0.2).abs() < 1e-9);
     assert_eq!(rules.options("other", Kind::Pdf).threshold, 0.0);
     assert_eq!(rules.max_changed("x"), Some(MaxChanged::Pixels(10)));
+    assert_eq!(rules.screenshot_max_changed("x"), MaxChanged::Pixels(10));
+    // A screenshot with no tolerance set gets the few pixels the hosted service allows; a PDF none.
+    assert_eq!(Rules::default().screenshot_max_changed("x"), crate::tolerance::SCREENSHOT_DEFAULT);
+    assert_eq!(Rules::default().max_changed("x"), None);
     assert_eq!(rules.mask("a").resolve(40, 30).len(), 1);
     assert!(rules.mask("b").resolve(40, 30).is_empty());
     assert_eq!(config.local.unwrap().results.as_deref(), Some("out"));

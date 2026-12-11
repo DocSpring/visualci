@@ -55,7 +55,7 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | `ignore` | What changes on every run: values in text snapshots, and areas of screenshots and pages. A list of rules; see below. When the file has `ignore`, the project's own rules aren't used. |
 | `threshold` | How different a pixel's colour may be before it counts as changed, from 0 to 1, checked pixel by pixel. 0 compares exactly. 0.01 lets a pixel move about 2 to 3 levels (out of 255) in a grey, 0.05 about 13, and 0.1 about 26. It never counts pixels: one pixel past the threshold is a change, unless `max_changed` allows it. A solid area that changed a little at every pixel counts even under it ([faint changes](/docs/screenshots/#thresholds)). One number for every snapshot, or a map of snapshot globs to thresholds. When several globs match, the longest glob (by its length in characters) wins. Without one, a screenshot is compared at 0.05 and a PDF exactly. |
 | `anti_aliasing` | Whether pixels that look like anti-aliasing (a text or shape edge drawn a shade lighter or darker) count as changes: `ignore` or `count`. `ignore` skips them at any threshold, 0 included. One value for every snapshot, or a map of snapshot globs to values (the longest glob wins). Without one, screenshots ignore them and PDFs count them. |
-| `max_changed` | How much of a page may change and still not count as a change: a pixel count (`200px`) or a percentage of the page (`0.5%`), counted after the threshold and masks. One value, or a map of snapshot globs to values (the longest glob wins). Off unless set. See [Tolerance](#tolerance). |
+| `max_changed` | How much of a page may change and still not count as a change: a pixel count (`200px`) or a percentage of the page (`0.5%`), counted after the threshold and masks. One value, or a map of snapshot globs to values (the longest glob wins). Without one, a screenshot may change 4 pixels and a PDF none. See [Tolerance](#tolerance). |
 | `pdf.engine` | `pdfbox` or `mutool`. |
 | `pdf.dpi` | Render resolution, 36 to 600. |
 | `ci_mode` | `review`, `wait` or `strict`. The file can only make the project's mode stricter (in that order); a looser value is ignored, with a warning on the build. See [GitLab CI](/docs/ci/gitlab/#without-the-bot). |
@@ -136,6 +136,8 @@ max_changed:
 - A page that changes size always counts as a change.
 - The project's **Settings** tab (or `update_project`'s `max_changed`) sets one value for every snapshot; the file's value for a snapshot wins over it.
 - The CLI reads `max_changed` from version 0.2.46; older versions refuse the file as having an unknown field.
+
+When nothing sets a tolerance, a screenshot may change 4 pixels. A GPU or browser can leave a speck in one render and not the next (one pixel along a map's line, say), and a speck alone isn't worth a review. The page shows as within tolerance, marked as the default (`max_changed_default: true` in `get_snapshot`). PDFs and text snapshots have no default tolerance. `max_changed: 0px` turns it off, and any value you set replaces it. Local VisualCI uses the same default.
 
 A tolerance can let a real change through: a small change, such as a digit in a total, may change fewer pixels than the limit. Keep it as small as works, and scope it to the snapshots that need it.
 

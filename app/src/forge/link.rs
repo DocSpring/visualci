@@ -32,6 +32,8 @@ struct Reached {
     repository_id: Option<String>,
     /// Whether GitLab says the project is public. GitHub's visibility is checked after linking (`open_source::refresh`).
     public: Option<bool>,
+    /// GitLab's default branch for the project. GitHub's is read after linking too, by the same check.
+    default_branch: Option<String>,
 }
 
 /// Link `project` to the repository at `url` for `by`, or unlink it when `url` is empty. Returns the project as it is
@@ -107,7 +109,7 @@ pub async fn link_repository(
                 tracing::warn!(repo = repository.path, error = %e, "reading the repository's ID");
                 None
             });
-            Reached { installation, permission, repository_id, public: None }
+            Reached { installation, permission, repository_id, public: None, default_branch: None }
         }
         ForgeKind::Gitlab if let Some(instance) = &instance => {
             let (reached, token) = by_token(instance, &repository, token, by.id).await?;
@@ -138,7 +140,8 @@ pub async fn link_repository(
                 installation,
                 permission,
                 repository_id: facts.clone().map(|f| f.id),
-                public: facts.map(|f| f.public),
+                public: facts.clone().map(|f| f.public),
+                default_branch: facts.map(|f| f.default_branch),
             }
         }
     };
@@ -164,7 +167,7 @@ pub async fn link_repository(
     if let Some(other) = linked_to(&repository, id, None).await? {
         return Err(already_linked(&other));
     }
-    let public = reached.public;
+    let (public, default_branch) = (reached.public, reached.default_branch);
     let (forge, repo_url, repo_id, installation, user_id) =
         (repository.forge.as_str(), repository.url.clone(), reached.repository_id, reached.installation, by.id);
     let (token_enc, expires_on) = sealed.map_or((None, None), |(t, e)| (Some(t), e));
@@ -191,6 +194,9 @@ pub async fn link_repository(
     super::open_source::refresh(&github, id).await?;
     if let Some(public) = public {
         super::visibility::follow_repository(id, public).await?;
+    }
+    if let Some(branch) = default_branch {
+        super::default_branch::follow(id, &branch).await?;
     }
     reload(id).await
 }
@@ -243,8 +249,10 @@ async fn by_token(
     let permission = gitlab::permission(base, token, &repository.path, &forge_user).await?;
     let facts = facts(base, token, repository).await;
     let sealed = laravel::crypt::encrypt_string(token).map_err(|e| laravel::Error::msg(e.to_string()))?;
-    let (repository_id, public) = (facts.clone().map(|f| f.id), facts.map(|f| f.public));
-    let reached = Reached { installation: super::gitlab_access::TOKEN.to_string(), permission, repository_id, public };
+    let (repository_id, public) = (facts.clone().map(|f| f.id), facts.clone().map(|f| f.public));
+    let default_branch = facts.map(|f| f.default_branch);
+    let installation = super::gitlab_access::TOKEN.to_string();
+    let reached = Reached { installation, permission, repository_id, public, default_branch };
     Ok((reached, (sealed, checked.expires_on)))
 }
 

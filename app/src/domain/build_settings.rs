@@ -306,10 +306,22 @@ impl<'a> BuildSettings<'a> {
     }
 
     /// How much of a snapshot's page may change and still count as within tolerance: the file's for its name (the
-    /// longest matching glob), else the project's; `None` when neither sets one.
+    /// longest matching glob), else the project's, else a screenshot's default; `None` for a document or text
+    /// snapshot when neither sets one.
     pub fn max_changed(&self, snapshot: &Snapshot) -> Option<MaxChanged> {
+        self.tolerance(snapshot).map(|(limit, _)| limit)
+    }
+
+    /// [`Self::max_changed`], and whether it's the default a screenshot gets when nothing sets one (shown as such).
+    pub fn tolerance(&self, snapshot: &Snapshot) -> Option<(MaxChanged, bool)> {
         let file = self.config.as_ref().and_then(|c| c.max_changed.as_ref());
-        file.and_then(|t| t.for_snapshot(&snapshot.name)).or_else(|| super::projects::max_changed(self.project))
+        let set =
+            file.and_then(|t| t.for_snapshot(&snapshot.name)).or_else(|| super::projects::max_changed(self.project));
+        match set {
+            Some(limit) => Some((limit, false)),
+            None if snapshot.kind == "image" => Some((visualci_core::tolerance::SCREENSHOT_DEFAULT, true)),
+            None => None,
+        }
     }
 
     /// The render cache key for a document: the snapshot's engine, else the file's, else the project's, at the file's
