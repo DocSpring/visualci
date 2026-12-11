@@ -46,14 +46,16 @@ fn signature(body: &str) -> String {
 
 /// One of GitHub's hook addresses ([`from_github`]).
 const GITHUB_HOOK: [u8; 4] = [140, 82, 112, 1];
+/// The range [`GITHUB_HOOK`] is in, cached as GitHub's hook addresses.
+const GITHUB_HOOKS: &str = "140.82.112.0/20";
 
-/// GitHub's hook addresses known, so deliveries from [`GITHUB_HOOK`] are read as GitHub's are in production, within
-/// its budget. From anywhere else, every test's deliveries in the binary would be one sender's, sharing its 2 MB of the
+/// GitHub's hook addresses known, so deliveries from [`GITHUB_HOOK`] are read within GitHub's budget, as production
+/// reads GitHub's (the list counts as stale, with no time it was read: nothing is refused). From anywhere else, every test's deliveries in the binary would be one sender's, sharing its 2 MB of the
 /// outside budget: past two bodies at once the rest got "503 busy", failing whichever tests ran together (#768's CI,
 /// 11 Dec 2026).
 async fn from_github() -> laravel::Result<()> {
     use laravel::time::ToSpan;
-    laravel::cache::put("github:hook-addresses", vec!["140.82.112.0/20".to_string()], 1.hours()).await
+    laravel::cache::put("github:hook-addresses", vec![GITHUB_HOOKS.to_string()], 1.hours()).await
 }
 
 async fn send(app: &Application, kind: &str, body: String, signature: Option<String>) -> TestResponse {
@@ -318,8 +320,8 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     let project = claimed_installation().await?;
     let build = receiving(project, "abc123").await?;
     let events = laravel::event::fake();
-    // The drain runs when the test says: unfaked, each kept delivery's request would run one of its own, racing the
-    // test's (a delivery one of them holds is left for the next run: #768's CI, 11 Dec 2026)
+    // The drain runs when the test says: unfaked, each kept delivery's request runs one inline, acting on kept
+    // deliveries and taking the installation's count between the test's own steps (#768's CI, 11 Dec 2026)
     let jobs = laravel::queue::fake();
     let push = json!({ "ref": "refs/heads/main", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" } });
     let mut statuses = std::collections::BTreeMap::<u16, u32>::new();
@@ -334,6 +336,7 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     assert!(statuses.get(&200).copied().unwrap_or(0) >= PER_INSTALLATION, "{statuses:?}");
     assert!(statuses.get(&202).copied().unwrap_or(0) >= 3, "{statuses:?}");
     assert_eq!(statuses.get(&429), None, "never refused: GitHub wouldn't redeliver it");
+    let drains = jobs.pushed::<app::forge::deliveries::DrainDeferredWebhooks>().len();
     let run = json!({
         "action": "completed", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" },
         "workflow_run": { "head_sha": "abc123", "conclusion": "failure",
@@ -352,7 +355,8 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
         .body(body)
         .await;
     r.assert_status(202).assert_json_path("deferred", "kept, and acted on shortly in the order it came");
-    jobs.assert_pushed::<app::forge::deliveries::DrainDeferredWebhooks>();
+    // Kept behind the installation's waiting deliveries, and a drain queued for it
+    jobs.assert_pushed_times::<app::forge::deliveries::DrainDeferredWebhooks>(drains + 1);
     assert_eq!(app::models::Build::find_or_fail(build).await?.state, "receiving", "not yet");
     let kept: Option<i64> =
         db::query!("SELECT COUNT(*) FROM deferred_webhooks WHERE installation_id = '7'").scalar().await?;
@@ -360,9 +364,11 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     let status = app.get("/status").await.json().clone();
     assert!(status["oldest_deferred_webhook_seconds"].as_i64().is_some(), "{status}");
 
-    // Still over the limit, the drain acts on no more than the count has refilled since (a slow machine refills a few)
+    // Still over the limit, the drain acts on no more than the count has refilled since: a slow machine refills a few
+    // a second (3 at 200 a minute), so one that stalled for a second or two may act on every kept delivery
     let first = app::forge::deliveries::drain(&github_app(), &limits()).await?;
-    assert!(first.blocked >= 1, "{first:?}");
+    let all = i64::try_from(first.processed).unwrap_or(i64::MAX) >= kept.unwrap_or(0);
+    assert!(first.blocked >= 1 || all, "{first:?} of {kept:?}");
     // The limit allows more again: they're acted on, the failed run's build closed
     laravel::rate_limit::clear("webhooks:github:7").await?;
     let drained = app::forge::deliveries::drain(&github_app(), &limits()).await?;
