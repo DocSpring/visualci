@@ -92,7 +92,10 @@ fn member(id: i64, level: i64) -> serde_json::Value {
 /// A project is public exactly when GitLab says its project is (sc-12351): the hourly run makes it follow, both ways.
 /// An internal project, visible only to the instance's users, counts as private.
 #[laravel::test]
-async fn the_project_follows_gitlabs_visibility(_app: Application) -> laravel::Result<()> {
+async fn the_project_follows_gitlabs_visibility(app: Application) -> laravel::Result<()> {
+    // One moment for the whole test: the made-private email's key has the second in it, and on a slow runner the two
+    // changes to private crossed a second (two emails; #777's CI, 11 Dec 2026)
+    app.travel_to("2027-03-05T09:00:00Z".parse::<laravel::time::Timestamp>().expect("a time"));
     let project = acme().await?;
     let public = || async { db::query!("SELECT public FROM projects WHERE id = {project}").scalar::<bool>().await };
     for (visibility, expected) in [("public", true), ("internal", false), ("public", true), ("private", false)] {
@@ -106,7 +109,7 @@ async fn the_project_follows_gitlabs_visibility(_app: Application) -> laravel::R
         assert_eq!(public().await?, Some(expected), "{visibility}");
     }
     let emails: Option<i64> = db::query!("SELECT count(*) FROM emails WHERE kind = 'made_private'").scalar().await?;
-    // One email per project a second (its key): both changes here came within one
+    // One email per project a second (its key): both changes here came within the same one
     assert_eq!(emails, Some(1), "its admins hear when it goes private");
     Ok(())
 }
