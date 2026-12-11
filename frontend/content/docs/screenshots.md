@@ -36,7 +36,7 @@ visualci upload --threshold 0.1 tmp/screenshots
 
 Or set it in the project's **Settings** tab, or by snapshot glob with `threshold` and `anti_aliasing` in [visualci.yml](/docs/reference/config/#fields). `anti_aliasing: count` counts anti-aliased pixels too, and `threshold: 0` with `anti_aliasing: ignore` compares colours exactly while still skipping anti-aliasing. `get_snapshot` says which threshold and anti-aliasing setting a snapshot was compared with, and where each came from.
 
-On a pull request, small changes can't add up unseen. A screenshot that passed because it's under the threshold is measured from the last version someone reviewed, or the base branch's. Two steps each under the threshold that add up to more wait for review.
+On a pull request, small changes can't add up unseen. A screenshot or PDF page that passed because it's under the threshold is measured from the last version someone reviewed, or the base branch's. A PDF counts that version only when the same renderer, engine and DPI drew it. Two steps each under the threshold that add up to more wait for review.
 
 A threshold is for small, scattered differences. A solid area whose colour changed a little everywhere (a fill going from light grey to white) still counts as a change, even when every pixel is under the threshold. It has to be at least 32 × 32 px, with three quarters of its pixels about 4 grey levels apart or more. The summary calls it "a faint change across 960 × 112 px", and `get_snapshot` lists each area as `faint`.
 

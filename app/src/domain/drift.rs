@@ -9,14 +9,15 @@
 //! stands, and waits for review. Else the first comparison is made again, as it was. A reviewed change plus noise
 //! under the threshold still passes: it's measured from the review.
 //!
-//! Only images: a document's older version may have been drawn by another renderer, and is drawn again only as a base
-//! (`processing::redraw_base`).
+//! A document's older version counts only when it was drawn with the same renderer key (engine, DPI and renderer
+//! version) as the snapshot: one drawn another way would differ by its drawing, and is drawn again only as a base
+//! (`processing::redraw_base`). Screenshots and images always count.
 
 use laravel::db;
 use laravel::model::update;
 
 use super::build_settings::BuildSettings;
-use crate::models::Snapshot;
+use crate::models::{Render, Snapshot};
 use crate::storage::BlobStore;
 
 /// How far back through a branch's unchanged versions: a longer run of builds with nothing to review is measured from
@@ -46,7 +47,27 @@ async fn reviewed(base: &Snapshot, branch: &str) -> laravel::Result<Option<(Snap
     Ok(Some((snapshot, row)))
 }
 
-/// [`super::compare::compare`] the snapshot with its base (`own`, with its baseline row), then, when an image compares
+/// The renderer key a document snapshot was drawn with.
+async fn renderer(snapshot: &Snapshot) -> laravel::Result<Option<String>> {
+    Ok(match snapshot.render_id {
+        Some(id) => Render::find(id).await?.map(|r| r.renderer),
+        None => None,
+    })
+}
+
+/// Whether `older` can measure `snapshot`: the same kind, and for a document, drawn with the same renderer key.
+async fn comparable(snapshot: &Snapshot, older: &Snapshot) -> laravel::Result<bool> {
+    if older.kind != snapshot.kind {
+        return Ok(false);
+    }
+    if snapshot.kind != "document" {
+        return Ok(true);
+    }
+    let theirs = renderer(older).await?;
+    Ok(theirs.is_some() && theirs == renderer(snapshot).await?)
+}
+
+/// [`super::compare::compare`] the snapshot with its base (`own`, with its baseline row), then, when it compares
 /// unchanged with a base its branch passed as unchanged, with the version that base drifted from ([`reviewed`]).
 /// Returns the baseline row of the version it was compared with in the end.
 ///
@@ -61,12 +82,13 @@ pub(super) async fn compare(
 ) -> laravel::Result<Option<i64>> {
     let (base, row) = own;
     Box::pin(super::compare::compare(snapshot, store, settings, base)).await?;
-    let Some(base) = base.filter(|b| b.kind == "image" && snapshot.kind == "image" && snapshot.state == "unchanged")
-    else {
+    // Text has no threshold: what's unchanged from an unchanged version is unchanged from the one before
+    let measured = matches!(snapshot.kind.as_str(), "image" | "document");
+    let Some(base) = base.filter(|b| measured && b.kind == snapshot.kind && snapshot.state == "unchanged") else {
         return Ok(row);
     };
     let Some((from, from_row)) = reviewed(base, branch).await? else { return Ok(row) };
-    if from.kind != "image" || from.source_fingerprint == snapshot.source_fingerprint {
+    if from.source_fingerprint == snapshot.source_fingerprint || !comparable(snapshot, &from).await? {
         return Ok(row);
     }
     Box::pin(super::compare::compare(snapshot, store, settings, Some(&from))).await?;
