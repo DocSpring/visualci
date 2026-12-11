@@ -373,3 +373,44 @@ async fn a_pull_requests_approved_visualci_yml_carries_to_its_merge_queue_build(
     assert_eq!(item(&group).await?, Some(Some("approved".into())), "#7's approval carries to the group's build");
     Ok(())
 }
+
+/// A pull request build compared with main from before main approved new settings shows them as its own change. When
+/// its settings are exactly main's newest approved build's, its visualci.yml item is approved as already on main
+/// (#765's journeys build 5282 asked for #761's settings, already approved on main, 11 Dec 2026). Settings of its own
+/// still wait.
+#[laravel::test]
+async fn settings_main_approved_since_a_pull_request_left_it_are_already_on_main(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let via = app::domain::reviews::Via::default();
+    let run = async |branch: &str, commit: &str, parents: &[&str], config: Value| {
+        let mut body =
+            json!({ "commit": commit, "branch": branch, "name": "pdf", "config": config, "parent_commits": parents });
+        if branch != "main" {
+            body["pr_number"] = json!(9);
+            body["base_branch"] = json!("main");
+        }
+        run_with(&app, &token, body, &[("a.png", RED)]).await
+    };
+    run("main", "c1", &[], Value::Null).await;
+    // main loosens its settings at c2, approved there
+    let c2 = run("main", "c2", &["c1"], rule("a*")).await;
+    app::domain::reviews::review(c2, None, &via, "approve", None, None).await?.expect("approved");
+
+    // A pull request off c1, built on a merge with main's c2: compared with c1, it shows main's settings
+    let pr = run("feature", "f1", &["c1"], rule("a*")).await;
+    let item =
+        Snapshot::query().filter(Snapshot::build_id.eq(pr.id) & Snapshot::platform.eq("visualci")).first().await?;
+    let item = item.expect("main's new settings show against c1");
+    assert_eq!(item.review.as_deref(), Some("approved"), "main's approved settings are already on main");
+    assert_ne!(pr.review_state, "pending");
+    let check = app::domain::on_main::summary(&pr).await?.unwrap_or_default();
+    assert!(check.contains("visualci.yml's settings are already on main (build #"), "the check says so: {check}");
+
+    // Settings of its own wait for review
+    let own = run("other", "o1", &["c1"], rule("b*")).await;
+    assert_eq!(config_item(&own).await?, None, "the pull request's own settings wait");
+    Ok(())
+}
