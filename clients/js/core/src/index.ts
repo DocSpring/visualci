@@ -1,4 +1,4 @@
-// The queue the test-side packages share (@visualci/playwright, @visualci/cypress, @visualci/storybook), shaped like
+// The queue the test-side packages share (@visualci-com/playwright, @visualci-com/cypress, @visualci-com/storybook), shaped like
 // the Ruby client: tests queue snapshots while they run, and the `visualci` CLI uploads them when the run ends.
 //
 // Each snapshot is a file in the run's folder (`visualci-snapshots`, or VISUALCI_SNAPSHOTS_DIR) and a line in its

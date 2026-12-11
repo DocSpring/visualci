@@ -1,7 +1,7 @@
 // The Node side: queues each `cy.visualciScreenshot` and uploads them with the `visualci` CLI when the run ends.
 // In `cypress.config.js`:
 //
-//   import { visualci } from '@visualci/cypress/plugin'
+//   import { visualci } from '@visualci-com/cypress/plugin'
 //
 //   export default defineConfig({
 //     e2e: { setupNodeEvents: (on, config) => visualci(on, config) },
@@ -10,7 +10,7 @@
 // Cypress keeps one handler per event, so a config that already handles `before:run` or `after:run` calls
 // `visualciBeforeRun()` and `visualciAfterRun()` from its own handlers instead.
 
-import { platformFor, queue, reset, upload } from '@visualci/core'
+import { platformFor, queue, reset, upload } from '@visualci-com/core'
 
 export interface QueueRequest {
   name: string

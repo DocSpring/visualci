@@ -5,8 +5,8 @@
 import { createServer, type Server } from 'node:http'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { extname, join, normalize, resolve } from 'node:path'
-import { platformFor, queueError, reset, upload, type UploadResult } from '@visualci/core'
-import { screenshot, stabilize, STEADY_CHROMIUM_ARGS } from '@visualci/playwright/screenshot'
+import { platformFor, queueError, reset, upload, type UploadResult } from '@visualci-com/core'
+import { screenshot, stabilize, STEADY_CHROMIUM_ARGS } from '@visualci-com/playwright/screenshot'
 import type { Browser, Page } from 'playwright'
 
 export interface Viewport {

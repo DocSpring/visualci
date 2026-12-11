@@ -59,7 +59,7 @@ visualci upload --from auto src tests        # snapshot files from Jest, Vitest,
 visualci build finalize
 ```
 
-Browser tests can skip the upload step: [`@visualci/playwright`](/docs/screenshots/playwright/), [`@visualci/cypress`](/docs/screenshots/cypress/) and [`@visualci/storybook`](/docs/screenshots/storybook/) take steady screenshots and upload them when the run ends.
+Browser tests can skip the upload step: [`@visualci-com/playwright`](/docs/screenshots/playwright/), [`@visualci-com/cypress`](/docs/screenshots/cypress/) and [`@visualci-com/storybook`](/docs/screenshots/storybook/) take steady screenshots and upload them when the run ends.
 
 Snapshot names come from file paths. `visualci build create` reads the commit, branch and pull request from your CI provider's environment, or from git. See [Other CI providers](/docs/ci/other/) for the variables.
 

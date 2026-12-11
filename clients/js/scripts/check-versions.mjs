@@ -1,5 +1,5 @@
 // Every package in the workspace carries one version, released together under one js-v* tag, and each depends on
-// the others (@visualci/core, @visualci/playwright) through the workspace (pnpm pack turns that into the exact version).
+// the others (@visualci-com/core, @visualci-com/playwright) through the workspace (pnpm pack turns that into the exact version).
 import { readFileSync } from 'node:fs'
 
 const packages = ['core', 'playwright', 'cypress', 'storybook']
@@ -10,8 +10,8 @@ if (versions.size !== 1) {
   process.exit(1)
 }
 for (const p of packages.filter((p) => p !== 'core')) {
-  const deps = Object.entries(read(p).dependencies ?? {}).filter(([name]) => name.startsWith('@visualci/'))
-  if (!deps.some(([name]) => name === '@visualci/core')) deps.push(['@visualci/core', undefined])
+  const deps = Object.entries(read(p).dependencies ?? {}).filter(([name]) => name.startsWith('@visualci-com/'))
+  if (!deps.some(([name]) => name === '@visualci-com/core')) deps.push(['@visualci-com/core', undefined])
   for (const [name, range] of deps) {
     if (range !== 'workspace:*') {
       console.error(`${p} depends on ${name} ${range}: use workspace:*`)

@@ -1,5 +1,5 @@
 {
-  "name": "@visualci/cypress",
+  "name": "@visualci-com/cypress",
   "version": "0.1.0",
   "description": "VisualCI for Cypress: cy.visualciScreenshot takes steady screenshots, and a plugin uploads them for review.",
   "keywords": [
@@ -39,7 +39,7 @@
     "e2e": "pnpm build && node test/e2e/check.mjs"
   },
   "dependencies": {
-    "@visualci/core": "workspace:*"
+    "@visualci-com/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

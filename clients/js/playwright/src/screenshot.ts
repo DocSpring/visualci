@@ -2,8 +2,8 @@
 // when built), which is why @playwright/test can be an optional peer: the Storybook runner uses this module with
 // `playwright` and no test runner.
 
-import { platformFor, queue } from '@visualci/core'
-import { settleImages } from '@visualci/core/browser'
+import { platformFor, queue } from '@visualci-com/core'
+import { settleImages } from '@visualci-com/core/browser'
 import type { Locator, Page } from '@playwright/test'
 
 export interface ScreenshotOptions {

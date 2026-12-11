@@ -322,7 +322,7 @@ and animations while it captures (`disableTimersAndAnimations`, on by default). 
 
 ## Storybook
 
-[`@visualci/storybook`](/docs/screenshots/storybook/) shoots every story with these settings already: the viewport,
+[`@visualci-com/storybook`](/docs/screenshots/storybook/) shoots every story with these settings already: the viewport,
 time zone, locale, reduced motion, a fixed `Date`, a seeded `Math.random` and the steady rasterising flags. Seed the
 data your stories make up yourself.
 

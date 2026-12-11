@@ -1,6 +1,6 @@
 ---
 name: visualci-storybook
-description: "Screenshots every Storybook story for VisualCI with the @visualci/storybook runner (visualci-storybook): a static build or running Storybook, a viewport list, skipping stories by tag or id, stories that throw reported as failed, and uploading from CI. Use when a project has Storybook (.storybook/, *.stories.*) and wants visual review of its components. Not for Playwright or Cypress end-to-end tests."
+description: "Screenshots every Storybook story for VisualCI with the @visualci-com/storybook runner (visualci-storybook): a static build or running Storybook, a viewport list, skipping stories by tag or id, stories that throw reported as failed, and uploading from CI. Use when a project has Storybook (.storybook/, *.stories.*) and wants visual review of its components. Not for Playwright or Cypress end-to-end tests."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/screenshots/storybook.md
@@ -10,10 +10,10 @@ metadata:
 
 # Storybook
 
-`@visualci/storybook` opens every story of a Storybook build alone, at each viewport you list, and sends the screenshots to VisualCI. Install it with Playwright and Chromium:
+`@visualci-com/storybook` opens every story of a Storybook build alone, at each viewport you list, and sends the screenshots to VisualCI. Install it with Playwright and Chromium:
 
 ```sh
-npm install --save-dev @visualci/storybook playwright
+npm install --save-dev @visualci-com/storybook playwright
 npx playwright install chromium
 ```
 
@@ -65,7 +65,7 @@ Mock network calls in the stories themselves (Mock Service Worker's Storybook ad
 `run` does the same as the command, and returns what it shot:
 
 ```js
-import { run } from '@visualci/storybook'
+import { run } from '@visualci-com/storybook'
 
 const { shot, failed } = await run({
   storybook: 'storybook-static',

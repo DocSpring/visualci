@@ -1,27 +1,27 @@
 ---
 title: Playwright
-description: Send Playwright screenshots to VisualCI with @visualci/playwright, a fixture for steady screenshots and a reporter that uploads them.
+description: Send Playwright screenshots to VisualCI with @visualci-com/playwright, a fixture for steady screenshots and a reporter that uploads them.
 skill: visualci-playwright
-skill_description: Sends Playwright screenshots to VisualCI instead of toHaveScreenshot baselines in the repository, with the @visualci/playwright package (a visualci.screenshot fixture with masks, and a reporter that uploads), or with page.screenshot and the CLI; sharded builds and reviewing changes. Use when a project uses Playwright (playwright.config, @playwright/test) and wants visual review with VisualCI. Not for Cypress or Capybara.
+skill_description: Sends Playwright screenshots to VisualCI instead of toHaveScreenshot baselines in the repository, with the @visualci-com/playwright package (a visualci.screenshot fixture with masks, and a reporter that uploads), or with page.screenshot and the CLI; sharded builds and reviewing changes. Use when a project uses Playwright (playwright.config, @playwright/test) and wants visual review with VisualCI. Not for Cypress or Capybara.
 ---
 
-Install `@visualci/playwright` and add its reporter beside your usual one:
+Install `@visualci-com/playwright` and add its reporter beside your usual one:
 
 ```sh
-npm install --save-dev @visualci/playwright
+npm install --save-dev @visualci-com/playwright
 ```
 
 ```ts
 // playwright.config.ts
 export default defineConfig({
-  reporter: [['list'], ['@visualci/playwright/reporter']],
+  reporter: [['list'], ['@visualci-com/playwright/reporter']],
 })
 ```
 
 Import `test` from the package instead of `@playwright/test`, and take each screenshot with the `visualci` fixture:
 
 ```ts
-import { test, expect } from '@visualci/playwright'
+import { test, expect } from '@visualci-com/playwright'
 
 test('signup form', async ({ page, visualci }) => {
   await page.goto('/signup')
@@ -43,7 +43,7 @@ Without `VISUALCI_BUILD_ID`, a run with `VISUALCI_TOKEN` makes a [local build](/
 Use this instead of `toHaveScreenshot`: the baselines live on VisualCI, a change waits for review instead of failing the test, and no PNGs are committed. `stabilize(page)` from the package pins `Date` and seeds `Math.random` before the page loads, and `STEADY_CHROMIUM_ARGS` are the [steady rasterising flags](/docs/screenshots/deterministic/#steady-rasterising) for `launchOptions.args`:
 
 ```ts
-import { stabilize, STEADY_CHROMIUM_ARGS } from '@visualci/playwright'
+import { stabilize, STEADY_CHROMIUM_ARGS } from '@visualci-com/playwright'
 
 // playwright.config.ts: use: { launchOptions: { args: STEADY_CHROMIUM_ARGS } }
 test.beforeEach(async ({ page }) => stabilize(page))

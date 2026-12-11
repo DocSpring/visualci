@@ -1,4 +1,4 @@
-// What runs in the page before a screenshot, shared by @visualci/playwright (page.evaluate) and @visualci/cypress (its
+// What runs in the page before a screenshot, shared by @visualci-com/playwright (page.evaluate) and @visualci-com/cypress (its
 // support file, in the browser). Self-contained: Playwright sends the function's source to the page.
 
 /**

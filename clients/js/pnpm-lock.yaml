@@ -22,7 +22,7 @@ importers:
 
   cypress:
     dependencies:
-      '@visualci/core':
+      '@visualci-com/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -41,7 +41,7 @@ importers:
 
   playwright:
     dependencies:
-      '@visualci/core':
+      '@visualci-com/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -60,10 +60,10 @@ importers:
 
   storybook:
     dependencies:
-      '@visualci/core':
+      '@visualci-com/core':
         specifier: workspace:*
         version: link:../core
-      '@visualci/playwright':
+      '@visualci-com/playwright':
         specifier: workspace:*
         version: link:../playwright
     devDependencies:

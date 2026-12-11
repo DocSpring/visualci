@@ -1,5 +1,5 @@
-# Publish the JS test packages (clients/js): @visualci/core, @visualci/playwright, @visualci/cypress and
-# @visualci/storybook, with npm provenance, for a js-v* tag that matches every package's version
+# Publish the JS test packages (clients/js): @visualci-com/core, @visualci-com/playwright, @visualci-com/cypress and
+# @visualci-com/storybook, with npm provenance, for a js-v* tag that matches every package's version
 # (clients/js/RELEASING.md).
 #
 # npm trusted publishing, as release-gallery-npm.yml: each package trusts this workflow (DocSpring/visualci,
@@ -47,7 +47,7 @@ jobs:
           done
       - run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @visualci/playwright exec playwright install --with-deps chromium
+          pnpm --filter @visualci-com/playwright exec playwright install --with-deps chromium
           pnpm build && pnpm typecheck && pnpm test
       - run: for p in core playwright cypress storybook; do (cd "$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs"); done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -77,9 +77,9 @@ jobs:
           version=${GITHUB_REF_NAME#js-v}
           # core first, as the others depend on it, and playwright before storybook
           for p in core playwright cypress storybook; do
-            if [ "$(npm view "@visualci/$p@$version" version 2>/dev/null)" = "$version" ]; then
-              echo "@visualci/$p $version is already on npm"
+            if [ "$(npm view "@visualci-com/$p@$version" version 2>/dev/null)" = "$version" ]; then
+              echo "@visualci-com/$p $version is already on npm"
               continue
             fi
-            npm publish "./packs/visualci-$p-$version.tgz" --access public --provenance
+            npm publish "./packs/visualci-com-$p-$version.tgz" --access public --provenance
           done

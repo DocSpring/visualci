@@ -1,23 +1,23 @@
-# @visualci/playwright
+# @visualci-com/playwright
 
 [VisualCI](https://visualci.com) for Playwright Test. A `visualci` fixture takes steady screenshots (fonts loaded, the
 pointer moved aside, animations finished, the caret and scrollbars hidden, masked areas covered), and a reporter
 uploads them with the `visualci` CLI when the run ends. Each change waits for a person or an agent to approve it.
 
 ```sh
-npm install --save-dev @visualci/playwright
+npm install --save-dev @visualci-com/playwright
 ```
 
 ```ts
 // playwright.config.ts
 export default defineConfig({
-  reporter: [['list'], ['@visualci/playwright/reporter']],
+  reporter: [['list'], ['@visualci-com/playwright/reporter']],
 })
 ```
 
 ```ts
 // tests/signup.spec.ts
-import { test } from '@visualci/playwright'
+import { test } from '@visualci-com/playwright'
 
 test('signup form', async ({ page, visualci }) => {
   await page.goto('/signup')

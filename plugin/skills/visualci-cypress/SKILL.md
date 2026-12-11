@@ -1,6 +1,6 @@
 ---
 name: visualci-cypress
-description: "Sends Cypress screenshots to VisualCI with the @visualci/cypress package (cy.visualciScreenshot with masks, and a plugin that uploads when the run ends), or with cy.screenshot and the CLI; a platform per browser and reviewing changes. Use when a project uses Cypress (cypress.config, cy.screenshot) and wants visual review with VisualCI. Not for Playwright or Capybara."
+description: "Sends Cypress screenshots to VisualCI with the @visualci-com/cypress package (cy.visualciScreenshot with masks, and a plugin that uploads when the run ends), or with cy.screenshot and the CLI; a platform per browser and reviewing changes. Use when a project uses Cypress (cypress.config, cy.screenshot) and wants visual review with VisualCI. Not for Playwright or Capybara."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/screenshots/cypress.md
@@ -10,16 +10,16 @@ metadata:
 
 # Cypress
 
-Install `@visualci/cypress` and register its plugin:
+Install `@visualci-com/cypress` and register its plugin:
 
 ```sh
-npm install --save-dev @visualci/cypress
+npm install --save-dev @visualci-com/cypress
 ```
 
 ```js
 // cypress.config.js
 import { defineConfig } from 'cypress'
-import { visualci } from '@visualci/cypress/plugin'
+import { visualci } from '@visualci-com/cypress/plugin'
 
 export default defineConfig({
   screenshotOnRunFailure: false,
@@ -31,7 +31,7 @@ Load the command in the support file, then take each screenshot with it:
 
 ```js
 // cypress/support/e2e.js
-import '@visualci/cypress/support'
+import '@visualci-com/cypress/support'
 ```
 
 ```js
@@ -55,7 +55,7 @@ Without `VISUALCI_BUILD_ID`, a run with `VISUALCI_TOKEN` makes a [local build](h
 Cypress keeps one handler per event, so a config that already handles `before:run` or `after:run` registers the task itself and calls `visualciBeforeRun()` and `visualciAfterRun()` from its own handlers:
 
 ```js
-import { queueScreenshot, visualciAfterRun, visualciBeforeRun } from '@visualci/cypress/plugin'
+import { queueScreenshot, visualciAfterRun, visualciBeforeRun } from '@visualci-com/cypress/plugin'
 
 on('task', { 'visualci:queue': queueScreenshot })
 on('after:run', async (results) => {

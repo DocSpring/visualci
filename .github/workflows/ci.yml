@@ -810,16 +810,16 @@ jobs:
       # golden fixtures and build each integration's example site for real (astro, next, docusaurus and vitepress).
       - run: pnpm install --frozen-lockfile && pnpm build && pnpm -r typecheck && pnpm test
         working-directory: clients/gallery
-      # The JS test packages (clients/js, sc-12355): @visualci/core, @visualci/playwright, @visualci/cypress and
-      # @visualci/storybook. Their tests drive Chromium for real (the fixture and reporter in a Playwright run, the
+      # The JS test packages (clients/js, sc-12355): @visualci-com/core, @visualci-com/playwright, @visualci-com/cypress and
+      # @visualci-com/storybook. Their tests drive Chromium for real (the fixture and reporter in a Playwright run, the
       # Storybook runner over a stand-in build), and the Cypress check runs the command and plugin in a real Cypress,
       # whose binary pnpm doesn't fetch (it runs no install scripts).
       - run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @visualci/playwright exec playwright install --with-deps chromium
+          pnpm --filter @visualci-com/playwright exec playwright install --with-deps chromium
           pnpm build && pnpm typecheck && pnpm test
-          pnpm --filter @visualci/cypress exec cypress install
-          pnpm --filter @visualci/cypress e2e
+          pnpm --filter @visualci-com/cypress exec cypress install
+          pnpm --filter @visualci-com/cypress e2e
         working-directory: clients/js
       # Unused files and dependencies in the gallery's and the JS test packages' workspaces and the brand scripts (each
       # one's knip.jsonc; unused exports are reported, not failed), with the frontend's pinned Knip. The screenshot

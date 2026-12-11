@@ -1,5 +1,5 @@
 {
-  "name": "@visualci/playwright",
+  "name": "@visualci-com/playwright",
   "version": "0.1.0",
   "description": "VisualCI for Playwright Test: a fixture that takes steady screenshots and a reporter that uploads them for review.",
   "keywords": [
@@ -42,7 +42,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@visualci/core": "workspace:*"
+    "@visualci-com/core": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

@@ -1,5 +1,5 @@
 {
-  "name": "@visualci/core",
+  "name": "@visualci-com/core",
   "version": "0.1.0",
   "description": "The snapshot queue VisualCI's test packages share: tests queue screenshots while they run, and the visualci CLI uploads them when the run ends.",
   "homepage": "https://visualci.com/docs/screenshots/",

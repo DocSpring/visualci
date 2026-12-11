@@ -1,11 +1,11 @@
 # Releasing the JS test packages
 
-`@visualci/core`, `@visualci/playwright`, `@visualci/cypress` and `@visualci/storybook` share one version and are
+`@visualci-com/core`, `@visualci-com/playwright`, `@visualci-com/cypress` and `@visualci-com/storybook` share one version and are
 released together. `.github/workflows/release-js.yml` publishes them from a `js-v*` tag through npm trusted
 publishing, with provenance and no npm token.
 
 npm only lets a package trust a workflow once the package exists, so each package's first version is published by
-hand by an owner of the `visualci` npm organization. Every later release goes through the workflow.
+hand by an owner of the `visualci-com` npm organization. Every later release goes through the workflow.
 
 ## The first publish (once, by an owner of the npm organization)
 
@@ -20,7 +20,7 @@ SHA="${SHA:-$(gh pr view 763 --repo DocSpring/visualci --json headRefOid -q .hea
 git checkout "$SHA"
 cd clients/js
 pnpm install --frozen-lockfile
-pnpm --filter @visualci/playwright exec playwright install chromium
+pnpm --filter @visualci-com/playwright exec playwright install chromium
 pnpm build && pnpm test
 for p in core playwright cypress storybook; do (cd "$p" && pnpm pack --pack-destination ../packs); done
 npm login
@@ -31,18 +31,18 @@ npm login
 it, and playwright before storybook. npm asks for a one-time code on each.
 
 ```sh
-npm publish ./packs/visualci-core-0.1.0.tgz --access public
-npm publish ./packs/visualci-playwright-0.1.0.tgz --access public
-npm publish ./packs/visualci-cypress-0.1.0.tgz --access public
-npm publish ./packs/visualci-storybook-0.1.0.tgz --access public
+npm publish ./packs/visualci-com-core-0.1.0.tgz --access public
+npm publish ./packs/visualci-com-playwright-0.1.0.tgz --access public
+npm publish ./packs/visualci-com-cypress-0.1.0.tgz --access public
+npm publish ./packs/visualci-com-storybook-0.1.0.tgz --access public
 ```
 
 Then, for each of the four packages, open its settings page and add the trusted publisher:
 
-- https://www.npmjs.com/package/@visualci/core/access
-- https://www.npmjs.com/package/@visualci/playwright/access
-- https://www.npmjs.com/package/@visualci/cypress/access
-- https://www.npmjs.com/package/@visualci/storybook/access
+- https://www.npmjs.com/package/@visualci-com/core/access
+- https://www.npmjs.com/package/@visualci-com/playwright/access
+- https://www.npmjs.com/package/@visualci-com/cypress/access
+- https://www.npmjs.com/package/@visualci-com/storybook/access
 
 Under **Trusted Publisher**, choose **GitHub Actions** and enter:
 

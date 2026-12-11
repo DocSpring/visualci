@@ -11,6 +11,8 @@ import sys
 
 PUBLISH = re.compile(r"\bnpm publish\s+(\S+)")
 SAFE = ("./", "../", "/", "~", "$")
+# Its tests hold the wrong form on purpose
+EXAMPLES = {"scripts/ci/test_check_npm_publish.py"}
 
 
 def bare_tarballs(text):
@@ -27,7 +29,7 @@ def main():
         ["git", "ls-files", "*.yml", "*.yaml", "*.sh", "*.md", "*.mjs", "*.py"], text=True
     ).split()
     problems = []
-    for path in files:
+    for path in (f for f in files if f not in EXAMPLES):
         try:
             text = open(path, encoding="utf-8").read()
         except (OSError, UnicodeDecodeError):

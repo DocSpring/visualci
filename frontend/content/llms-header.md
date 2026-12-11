@@ -9,9 +9,9 @@ finds what to send, creates the project, writes visualci.yml and adds CI (https:
 
 ## Browser screenshots: the npm packages
 
-- Playwright: `@visualci/playwright`, a `visualci.screenshot(name, { mask })` fixture and a reporter that uploads (https://visualci.com/docs/screenshots/playwright.md)
-- Cypress: `@visualci/cypress`, `cy.visualciScreenshot(name, { mask })` and a plugin that uploads (https://visualci.com/docs/screenshots/cypress.md)
-- Storybook: `@visualci/storybook`, `npx visualci-storybook storybook-static` shoots every story at each viewport (https://visualci.com/docs/screenshots/storybook.md)
+- Playwright: `@visualci-com/playwright`, a `visualci.screenshot(name, { mask })` fixture and a reporter that uploads (https://visualci.com/docs/screenshots/playwright.md)
+- Cypress: `@visualci-com/cypress`, `cy.visualciScreenshot(name, { mask })` and a plugin that uploads (https://visualci.com/docs/screenshots/cypress.md)
+- Storybook: `@visualci-com/storybook`, `npx visualci-storybook storybook-static` shoots every story at each viewport (https://visualci.com/docs/screenshots/storybook.md)
 
 ## The demo
 

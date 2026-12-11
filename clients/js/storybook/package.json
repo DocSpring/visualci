@@ -1,5 +1,5 @@
 {
-  "name": "@visualci/storybook",
+  "name": "@visualci-com/storybook",
   "version": "0.1.0",
   "description": "Screenshot every Storybook story at each viewport, steadily, and upload them to VisualCI for review.",
   "keywords": [
@@ -37,8 +37,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@visualci/core": "workspace:*",
-    "@visualci/playwright": "workspace:*"
+    "@visualci-com/core": "workspace:*",
+    "@visualci-com/playwright": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

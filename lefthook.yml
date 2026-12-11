@@ -24,7 +24,7 @@ pre-commit:
       glob: "clients/gallery/**/*.{ts,tsx,js,mjs,cjs,css,json,vue}"
       run: scripts/ci/with_tools.sh oxfmt -c clients/gallery/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
-    # The JS test packages (clients/js: @visualci/playwright, @visualci/cypress, @visualci/storybook).
+    # The JS test packages (clients/js: @visualci-com/playwright, @visualci-com/cypress, @visualci-com/storybook).
     oxfmt-js-clients:
       glob: "clients/js/**/*.{ts,js,mjs,json}"
       run: scripts/ci/with_tools.sh oxfmt -c clients/js/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}

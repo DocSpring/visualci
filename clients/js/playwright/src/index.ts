@@ -1,14 +1,14 @@
 // VisualCI for Playwright Test: a `visualci` fixture that takes steady screenshots and queues them, and a reporter
-// (`@visualci/playwright/reporter`) that uploads them with the `visualci` CLI when the run ends.
+// (`@visualci-com/playwright/reporter`) that uploads them with the `visualci` CLI when the run ends.
 //
-//   import { test } from '@visualci/playwright'
+//   import { test } from '@visualci-com/playwright'
 //
 //   test('signup form', async ({ page, visualci }) => {
 //     await page.goto('/signup')
 //     await visualci.screenshot('signup/form', { mask: ['.avatar'] })
 //   })
 
-import { platformFor } from '@visualci/core'
+import { platformFor } from '@visualci-com/core'
 import { test as base, expect } from '@playwright/test'
 import { screenshot, type ScreenshotOptions } from './screenshot.js'
 

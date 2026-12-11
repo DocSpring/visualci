@@ -1,13 +1,13 @@
 // The browser side: `cy.visualciScreenshot(name)`. Import it once, in `cypress/support/e2e.js`:
 //
-//   import '@visualci/cypress/support'
+//   import '@visualci-com/cypress/support'
 //
-// and register the plugin in `cypress.config.js` (`@visualci/cypress/plugin`), which queues each screenshot and uploads
+// and register the plugin in `cypress.config.js` (`@visualci-com/cypress/plugin`), which queues each screenshot and uploads
 // them when the run ends.
 
 /// <reference types="cypress" />
 
-import { settleImages } from '@visualci/core/browser'
+import { settleImages } from '@visualci-com/core/browser'
 
 export interface VisualCIScreenshotOptions {
   /** What to cover with a black box, so content that changes on every run isn't a change: CSS selectors. */

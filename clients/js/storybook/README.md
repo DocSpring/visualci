@@ -1,4 +1,4 @@
-# @visualci/storybook
+# @visualci-com/storybook
 
 Screenshot every story of a Storybook for [VisualCI](https://visualci.com). It reads the stories from the build's
 `index.json`, opens each one alone in Chromium at every viewport you list, waits for its play function, pins `Date`
@@ -6,7 +6,7 @@ and `Math.random`, and uploads the screenshots with the `visualci` CLI. A story 
 exits 0 unless you pass `--fail-on-error`.
 
 ```sh
-npm install --save-dev @visualci/storybook playwright
+npm install --save-dev @visualci-com/storybook playwright
 npx playwright install chromium
 npx storybook build
 npx visualci-storybook storybook-static --viewports 1280x800,375x812
