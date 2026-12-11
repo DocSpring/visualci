@@ -161,7 +161,7 @@ repository. "Pending" or "in progress" means the build is waiting for review. Re
 Two flags in `get_build` mark changes a pull request's agent shouldn't judge as its own:
 
 - `on_main_unreviewed: true`: the default branch has the same change waiting for review in its newest build, and `inherited` counts these. Review them on the default branch's build, not the pull request's.
-- `matches`: two pull requests changed the same screen and merged separately, so the build shows a change made only of regions one of them approved (the same box, with the same old and new pixels). `review` with `only: "matching"` approves those snapshots in one call.
+- `matches`: two pull requests changed the same screen and merged separately, so the build shows a change made only of regions one of them approved (the same box, with the same old and new pixels). On a pull request's build it's approved as that pull request's, unless the branch changed that region itself. Elsewhere, `review` with `only: "matching"` approves those snapshots in one call.
 
 ### A pull request merged before its review
 

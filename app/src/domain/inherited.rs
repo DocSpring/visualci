@@ -255,7 +255,8 @@ pub async fn settle_on_approval(build: &Build) -> laravel::Result<Vec<i64>> {
 /// A base-branch build was rejected after its approval settled pull request builds ([`settle_on_approval`]): those
 /// builds' `inherited` approvals are withdrawn, and so is a visualci.yml item approved as having its settings
 /// (`on_main::settle_config`, `meta.on_main_build_id`), and they wait for review again. Returns their ids, for their
-/// checks.
+/// checks. So are pull request builds' changes approved as a merged pull request's (`matched::settle`: `carried`,
+/// with `inherited_from_build_id`).
 ///
 /// # Errors
 /// On a database error.
@@ -265,7 +266,7 @@ pub async fn unsettle_on_rejection(build: &Build) -> laravel::Result<Vec<i64>> {
     }
     let id = build.id;
     let settled: Vec<i64> = db::query!(
-        "SELECT build_id FROM baselines WHERE inherited_from_build_id = {id} AND approval = 'inherited' \
+        "SELECT build_id FROM baselines WHERE inherited_from_build_id = {id} AND approval IN ('inherited', 'carried') \
          UNION SELECT build_id FROM snapshots WHERE platform = 'visualci' AND review = 'approved' \
            AND meta->>'on_main_build_id' = {id}::text"
     )
@@ -280,7 +281,7 @@ pub async fn unsettle_on_rejection(build: &Build) -> laravel::Result<Vec<i64>> {
             super::processing::lock(settled).await?;
             // By name and platform: a removal's row has no snapshot id.
             let rows = db::query!(
-                "DELETE FROM baselines WHERE build_id = {settled} AND approval = 'inherited' \
+                "DELETE FROM baselines WHERE build_id = {settled} AND approval IN ('inherited', 'carried') \
                    AND inherited_from_build_id = {id} RETURNING name, platform"
             )
             .select()

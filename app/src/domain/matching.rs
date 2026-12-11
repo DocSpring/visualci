@@ -5,8 +5,9 @@
 //!
 //! When every changed region of a snapshot's changed pages is exactly a region a merged pull request's build had
 //! changed and that PR approved (the same box, the same old pixels and the same new pixels), the snapshot points at
-//! that build (`snapshots.matches_build_id`): "matches PR #8's approved change". It's a hint and approves nothing;
-//! `review` with `only: "matching"` approves those snapshots in one call.
+//! that build (`snapshots.matches_build_id`): "matches PR #8's approved change". On a pull request's build it's
+//! approved as that pull request's ([`super::matched`]); elsewhere it's a hint, and `review` with `only: "matching"`
+//! approves those snapshots in one call.
 //!
 //! An approval made on a merge queue's build counts as its pull request's once the queue's commit is on the base
 //! branch, whether or not the build's own commits hold it: such an approval stays on the queue's branch (it never
@@ -65,7 +66,8 @@ pub(super) async fn page_changes(snapshot_id: i64) -> laravel::Result<Vec<PageCh
     Ok(out)
 }
 
-type Candidate = (usize, i64, i64);
+/// How near the approval's commit is, the build that made it, its snapshot and its baseline row.
+type Candidate = (usize, i64, i64, i64);
 /// The most approvals a changed snapshot is compared with.
 const CANDIDATES: i64 = 10;
 /// Image files, by blob, so a page shared by several candidates is downloaded once. They stay compressed: a decoded
@@ -343,9 +345,9 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     // every approval it ever had. A match names the build whose review made the approval: a queue group's last entry
     // carries its earlier entries' approvals, and the change is the earlier pull request's.
     let rows = db::query!(
-        "SELECT name, platform, commit_sha, build_id, snapshot_id FROM ( \
+        "SELECT name, platform, commit_sha, build_id, snapshot_id, baseline_id FROM ( \
            SELECT bl.name, bl.platform, bl.commit_sha, COALESCE(r.build_id, bl.build_id) AS build_id, \
-             s.id AS snapshot_id, ROW_NUMBER() OVER (PARTITION BY bl.name, bl.platform \
+             s.id AS snapshot_id, bl.id AS baseline_id, ROW_NUMBER() OVER (PARTITION BY bl.name, bl.platform \
                ORDER BY array_position(ARRAY[{...ancestry}]::text[], bl.commit_sha) NULLS LAST, bl.build_id DESC) AS n \
            FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id LEFT JOIN reviews r ON r.id = bl.review_id \
            WHERE bl.project_id = {project_id} AND bl.build_name = {build_name} AND bl.name IN ({...names}) \
@@ -366,6 +368,7 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
             near,
             r.try_get("build_id")?,
             r.try_get("snapshot_id")?,
+            r.try_get("baseline_id")?,
         ));
     }
     let mut images = Images::new(store);
@@ -374,13 +377,19 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         let Some(mut theirs) = candidates.remove(&(s.name.clone(), s.platform.clone())) else { continue };
         // A snapshot's files are its own: keep only one snapshot's at a time.
         images.clear();
-        theirs.sort_unstable_by_key(|&(near, their_build, _)| (near, std::cmp::Reverse(their_build)));
+        theirs.sort_unstable_by_key(|&(near, their_build, _, _)| (near, std::cmp::Reverse(their_build)));
         let ours = page_changes(s.id).await?;
-        if ours.is_empty() {
+        // A page added or removed (no diff to compare) is a change nobody approved
+        let sid = s.id;
+        let changed: Option<i64> =
+            db::query!("SELECT COUNT(*) FROM snapshot_pages WHERE snapshot_id = {sid} AND state = 'changed'")
+                .scalar()
+                .await?;
+        if ours.is_empty() || changed != Some(ours.len() as i64) {
             continue;
         }
         let mut matched = None;
-        for (_, their_build, their_snapshot) in theirs {
+        for (_, their_build, their_snapshot, their_baseline) in theirs {
             let their_pages = page_changes(their_snapshot).await?;
             let mut all = true;
             for page in &ours {
@@ -394,16 +403,20 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
                 }
             }
             if all {
-                matched = Some(their_build);
+                matched = Some((their_build, their_baseline));
                 break;
             }
         }
-        if let Some(their_build) = matched {
+        if let Some((their_build, their_baseline)) = matched {
             let id = s.id;
-            // `updated_at` too: the build page rereads the rows changed since its last read (sc-10101).
-            db::query!("UPDATE snapshots SET matches_build_id = {their_build}, updated_at = now() WHERE id = {id}")
-                .update()
-                .await?;
+            // `updated_at` too: the build page rereads the rows changed since its last read (sc-10101). The approval's
+            // baseline row, for `matched::settle`, in a column of the server's own (`meta` is the uploader's).
+            db::query!(
+                "UPDATE snapshots SET matches_build_id = {their_build}, matches_baseline_id = {their_baseline}, \
+                   updated_at = now() WHERE id = {id}"
+            )
+            .update()
+            .await?;
             marked += 1;
         }
     }
