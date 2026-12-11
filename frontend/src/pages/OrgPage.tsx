@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GearSixIcon, PlusIcon } from '@phosphor-icons/react'
 import { useCreateProject, useMe, useOrg } from '../api/hooks'
+import type { SetupStepKey } from '../api/types'
 import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
 import { roleLabel } from '../components/roles'
@@ -23,6 +24,25 @@ const SetupChecklist = eager(setupModule, (m) => m.SetupChecklist)
 
 const route = getRouteApi('/_app/$org')
 
+/** The first steps that add the organization's first projects: the GitHub App's, or a GitLab or Codeberg sign-in's. */
+const FIRST_STEPS: SetupStepKey[] = ['install_github_app', 'add_gitlab_project', 'add_forgejo_project']
+
+/** The empty projects list for someone whose first step is adding a GitLab project or a Codeberg repository. */
+const FORGE_FIRST = {
+  gitlab: {
+    waiting: 'Your GitLab projects show here once you add them.',
+    hint: 'Add a GitLab project to test: paste its address.',
+    action: 'Add a GitLab project',
+    search: {},
+  },
+  forgejo: {
+    waiting: 'Your Codeberg repositories show here once you add them.',
+    hint: 'Add a Codeberg repository to test: paste its address.',
+    action: 'Add a Codeberg repository',
+    search: { source: 'forgejo' as const },
+  },
+}
+
 export function OrgPage() {
   const { org } = route.useParams()
   const { setup: focus, installation } = route.useSearch()
@@ -42,9 +62,13 @@ export function OrgPage() {
   const canCreate = o.role === 'admin'
   // Shown until it's complete, unless an admin chose otherwise (its Hide, or Settings' toggle)
   const showSetup = o.setup.shown
-  const appInstalled = o.setup.steps.some((s) => (s.key === 'install_github_app' || s.key === 'add_gitlab_project') && s.done)
-  // Signed in only with GitLab: the first step is a GitLab project, never the GitHub App
-  const gitlabFirst = o.setup.steps.some((s) => s.key === 'add_gitlab_project')
+  const appInstalled = o.setup.steps.some((s) => FIRST_STEPS.includes(s.key) && s.done)
+  // Signed in only with GitLab, or only with Codeberg: the first step is that forge's, never the GitHub App
+  const forgeFirst = o.setup.steps.some((s) => s.key === 'add_gitlab_project')
+    ? FORGE_FIRST.gitlab
+    : o.setup.steps.some((s) => s.key === 'add_forgejo_project')
+      ? FORGE_FIRST.forgejo
+      : null
   const identities = me.data?.user.identities ?? []
   const linkHint = me.data != null && offersLinkHint(identities.length, me.data.organizations.length, o.projects.length)
 
@@ -119,14 +143,14 @@ export function OrgPage() {
           // The GitHub App makes the projects: the empty state points at the same step as the checklist, and the
           // hand-made path stays a small link (in the checklist's first step, or here when the checklist is hidden)
           <Empty title="No projects yet">
-            {gitlabFirst ? (
+            {forgeFirst ? (
               showSetup ? (
-                <p className="muted">Your GitLab projects show here once you add them.</p>
+                <p className="muted">{forgeFirst.waiting}</p>
               ) : (
                 <>
-                  <p className="muted">Add a GitLab project to test: paste its address.</p>
-                  <Link to="/$org/repositories" params={{ org }} className="btn btn-primary">
-                    Add a GitLab project
+                  <p className="muted">{forgeFirst.hint}</p>
+                  <Link to="/$org/repositories" params={{ org }} search={forgeFirst.search} className="btn btn-primary">
+                    {forgeFirst.action}
                   </Link>
                 </>
               )
@@ -148,7 +172,7 @@ export function OrgPage() {
                 </a>
               </>
             )}
-            {canCreate && !showSetup && !gitlabFirst && (
+            {canCreate && !showSetup && !forgeFirst && (
               <p className="muted">
                 Not on GitHub?{' '}
                 <button type="button" className="link-btn" onClick={() => setCreating(true)}>

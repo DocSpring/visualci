@@ -13,7 +13,7 @@ use laravel::auth::social::{self, Email, Profile, Tokens};
 use laravel::http::client;
 use serde_json::{Value, json};
 
-use super::{ForgeKind, Identity, Permission, Repository, SignIn};
+use super::{ForgeKind, Identity, Permission, Repository};
 
 /// What a sign-in asks for: who they are, their addresses, and the repositories they can reach.
 pub const SIGN_IN_SCOPES: &[&str] = &["read:user", "read:repository"];
@@ -95,11 +95,12 @@ pub fn profile_of(user: Value) -> Profile {
     }
 }
 
-/// Everything a Forgejo sign-in learns, from the profile social login fetched and the person's token.
+/// Who a Forgejo sign-in is, from the profile social login fetched and their verified addresses (`/user/emails`). What
+/// they can reach is listed after it (`forgejo_access::request`).
 ///
 /// # Errors
 /// When the server can't be reached or refuses.
-pub async fn sign_in(base: &str, profile: &social::User) -> laravel::Result<SignIn> {
+pub async fn identity(base: &str, profile: &social::User) -> laravel::Result<Identity> {
     let base = base.trim_end_matches('/');
     let token = profile.token.access.as_str();
     let raw = &profile.raw;
@@ -116,30 +117,19 @@ pub async fn sign_in(base: &str, profile: &social::User) -> laravel::Result<Sign
         }
         v
     });
-    Ok(SignIn {
-        identity: Identity {
-            forge: ForgeKind::Forgejo,
-            id: profile.id.clone(),
-            login: raw["login"].as_str().unwrap_or_default().to_string(),
-            name: profile.name.clone(),
-            avatar_url: profile.avatar.clone(),
-            verified_emails,
-            site: site_of(base),
-        },
-        repositories: repositories(base, token).await?,
+    Ok(Identity {
+        forge: ForgeKind::Forgejo,
+        id: profile.id.clone(),
+        login: raw["login"].as_str().unwrap_or_default().to_string(),
+        name: profile.name.clone(),
+        avatar_url: profile.avatar.clone(),
+        verified_emails,
+        site: site_of(base),
     })
 }
 
 /// Every repository the token's owner can reach, owned, as a collaborator or through an organization's team, with
-/// their permission on each.
-///
-/// # Errors
-/// When the server can't be reached or refuses the token.
-pub async fn repositories(base: &str, token: &str) -> laravel::Result<Vec<(Repository, Permission)>> {
-    Ok(repositories_listed(base, token).await?.0)
-}
-
-/// [`repositories`], and whether the list is whole (it stopped short at [`MAX_PAGES`] otherwise).
+/// their permission on each, and whether the list is whole (it stopped short at [`MAX_PAGES`] otherwise).
 ///
 /// # Errors
 /// When the server can't be reached or refuses the token.

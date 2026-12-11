@@ -48,7 +48,7 @@ const askRoute = createRoute({ getParentRoute: () => appRoute, path: 'account/as
 // `device` is a reserved slug: `visualci login` sends people here to approve the CLI's code.
 const deviceRoute = createRoute({ getParentRoute: () => appRoute, path: 'device', component: DevicePage })
 
-const SETUP_STEPS = ['install_github_app', 'add_gitlab_project', 'connect_agent', 'add_to_ci', 'review_changes'] as const
+const SETUP_STEPS = ['install_github_app', 'add_gitlab_project', 'add_forgejo_project', 'connect_agent', 'add_to_ci', 'review_changes'] as const
 const orgRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$org',

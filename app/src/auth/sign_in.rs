@@ -7,8 +7,9 @@
 //! (`VISUALCI_WAITLIST=true`), puts them on the waitlist and shows one line instead. A new account fires
 //! [`SignedUp`] (the domain side gives it its own organization). A GitLab sign-in fires [`SignedIn`] with the
 //! repositories the forge says they can reach, for their memberships; a GitHub sign-in redirects at once, and a queued
-//! job lists what it reaches and fires it (`forge::sign_in_sync`). The log line `sign-in callback` gives each one's
-//! time and GitHub calls.
+//! job lists what it reaches and fires it (`forge::sign_in_sync`), as one does for a Forgejo sign-in
+//! (`forge::forgejo_access::request`). A callback whose state was used already (a second click on the forge's
+//! Authorize) starts the sign-in again. The log line `sign-in callback` gives each one's time and GitHub calls.
 
 use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider};
@@ -21,6 +22,7 @@ use laravel::session::Session;
 use crate::config::{DevLogin, SignUps};
 
 pub use super::dev_login::dev_login;
+use super::instance_sign_in::Reply;
 use crate::forge::{self, ForgeKind, Identity, Permission, Repository};
 use crate::http::panel::{Forge, Panel};
 use crate::models::User;
@@ -181,6 +183,10 @@ pub async fn link(
     Ok(Json(serde_json::json!({ "url": url })))
 }
 
+/// How long a callback may take before it gives up, so Sentry hears of it rather than the browser waiting on nothing.
+/// Each forge call stops at 30 s (`forge::outbound`); a few slow ones in a row would pass Cloudflare's 100 s.
+const CALLBACK_SECONDS: u64 = 40;
+
 /// `GET /auth/{forge}/callback`: back from the forge.
 pub async fn callback(
     Params(forge): Params<String>,
@@ -190,23 +196,48 @@ pub async fn callback(
     session: Session,
     Query(q): Query<super::instance_sign_in::CallbackQuery>,
 ) -> laravel::Result<laravel::http::Response> {
-    // From GitHub's redirect to ours, the code exchange and `/user` included
+    let finish = finish_sign_in(forge.clone(), auth, sign_ups, hosts, session, q);
+    match tokio::time::timeout(std::time::Duration::from_secs(CALLBACK_SECONDS), finish).await {
+        Ok(response) => response,
+        Err(_) => {
+            tracing::error!(forge, seconds = CALLBACK_SECONDS, "sign-in callback timed out");
+            Err(laravel::abort_with(504, "The sign-in took too long. Please sign in again."))
+        }
+    }
+}
+
+async fn finish_sign_in(
+    forge: String,
+    auth: Auth<User>,
+    sign_ups: laravel::config::Section<SignUps>,
+    hosts: laravel::config::Section<crate::config::HostUrls>,
+    session: Session,
+    q: super::instance_sign_in::CallbackQuery,
+) -> laravel::Result<laravel::http::Response> {
+    // From the forge's redirect to ours, the code exchange and `/user` included
     let started = std::time::Instant::now();
     let instance = forge::instances::named(&forge).await?;
     let return_to: Option<String> = session.pull(RETURN_TO);
     let linking: bool = session.pull(LINKING).unwrap_or(false);
-    let cancelled = || Ok(laravel::http::Response::new(Redirect::to(return_to.as_deref().unwrap_or("/"))));
-    let profile = match &instance {
-        Some(i) => match super::instance_sign_in::profile(i, &forge, &session, &q).await? {
-            Some(profile) => profile,
-            None => return cancelled(),
-        },
+    let reply = match &instance {
+        Some(i) => super::instance_sign_in::profile(i, &forge, &session, &q).await?,
         None => match social::user(provider(&forge)?).await {
-            Ok(profile) => profile,
-            Err(social::Error::Denied) => return cancelled(),
+            Ok(profile) => Reply::User(Box::new(profile)),
+            Err(social::Error::Denied) => Reply::Cancelled,
+            Err(social::Error::InvalidState) => Reply::Stale,
             Err(e) => return Err(e.into()),
         },
     };
+    let to = |page: String| Ok(laravel::http::Response::new(Redirect::to(page)));
+    let profile = match reply {
+        Reply::User(profile) => *profile,
+        Reply::Cancelled => return to(return_to.unwrap_or_else(|| "/".to_string())),
+        // A link restarted as a sign-in would sign them in as the other account
+        Reply::Stale if linking => return Err(laravel::abort_with(403, "This link expired. Please try again.")),
+        // A second click on the forge's Authorize, or a reload: start again rather than end on an error
+        Reply::Stale => return to(super::instance_sign_in::restart(&session, &forge, return_to.as_deref())?),
+    };
+    let profile_ms = started.elapsed().as_millis();
     let kind = instance.as_ref().map_or_else(|| ForgeKind::parse(&forge).unwrap_or(ForgeKind::Github), |i| i.forge);
     // An instance's identity names its site, so its addresses never match an account (`Identity::trusted_emails`)
     let config = laravel::config();
@@ -221,10 +252,9 @@ pub async fn callback(
             let sign_in = forge::gitlab::sign_in(gitlab_base, &profile).await?;
             (sign_in.identity, Some(sign_in.repositories))
         }
-        ForgeKind::Forgejo => {
-            let sign_in = forge::forgejo::sign_in(forgejo_base, &profile).await?;
-            (sign_in.identity, Some(sign_in.repositories))
-        }
+        // Their repositories are listed after it, by a queued job (`forgejo_access::request`): listing them here took
+        // most of the first production sign-in's 6.2 s
+        ForgeKind::Forgejo => (forge::forgejo::identity(forgejo_base, &profile).await?, None),
         ForgeKind::Github => {
             let mut identity = forge::github::identity(&profile);
             if identity_owner(&identity).await?.is_none() {
@@ -256,6 +286,7 @@ pub async fn callback(
                 .dispatch()
                 .await?;
         }
+        None if kind == ForgeKind::Forgejo => forge::forgejo_access::request(user.id, &identity.site).await?,
         None => {
             // Their token, for the job and the picker's search; then the job lists what it reaches. What an earlier
             // sign-in listed stays until it has
@@ -264,6 +295,7 @@ pub async fn callback(
         }
     }
     auth.login(&user).await?;
+    super::instance_sign_in::finished(&session);
     // Back where they started: the return address they came with, else the page that sent them to sign in (an MCP
     // client's consent page), else the app
     let back = match return_to {
@@ -282,6 +314,8 @@ pub async fn callback(
         user_id = user.id,
         created,
         elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        // The code exchange and the profile
+        profile_ms = u64::try_from(profile_ms).unwrap_or(u64::MAX),
         // Besides the code exchange and `/user`, which the framework's own client makes
         github_calls = forge::calls::so_far(),
         "sign-in callback"

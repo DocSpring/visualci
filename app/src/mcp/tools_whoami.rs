@@ -25,7 +25,7 @@ pub struct WhoamiArgs {
 #[tool_router(router = whoami_tools, vis = "pub(super)")]
 impl VisualCi {
     #[tool(
-        description = "Who this token belongs to and how it reached VisualCI (`via`); the organizations it can reach, each with its project count, up to 20 project names and its setup checklist (`setup`: when `next` is `install_github_app`, send the person to `install_url`; when it's `add_gitlab_project`, to `gitlab_url`); the person's GitHub App installations; up to 10 builds waiting for a review; and `server_tools`. Pass `repository` (`owner/name`) for its project, or how to add it, and `tools` (your client's VisualCI tool names) to learn which newer tools it lacks.",
+        description = "Who this token belongs to and how it reached VisualCI (`via`); the organizations it can reach, each with its project count, up to 20 project names and its setup checklist (`setup`: when `next` is `install_github_app`, send the person to `install_url`; for `add_gitlab_project` or `add_forgejo_project`, to `gitlab_url` or `forgejo_url`); the person's GitHub App installations; up to 10 builds waiting for a review; and `server_tools`. Pass `repository` (`owner/name`) for its project, or how to add it, and `tools` (your client's VisualCI tool names) to learn which newer tools it lacks.",
         annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(

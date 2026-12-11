@@ -15,12 +15,17 @@ pub fn routes(route: &mut Router) {
 }
 
 /// The steps, in order. Installing the GitHub App makes the projects (sc-9027), so it comes first; then the coding agent,
-/// which adds VisualCI to CI over MCP. Someone signed in only with GitLab gets [`GITLAB_FIRST`] in its place.
+/// which adds VisualCI to CI over MCP. Someone signed in only with GitLab gets [`GITLAB_FIRST`] in its place, and
+/// someone signed in only with Codeberg (or a Forgejo) [`FORGEJO_FIRST`].
 pub const STEPS: &[&str] = &["install_github_app", "connect_agent", "add_to_ci", "review_changes"];
 
 /// The first step for someone signed in only with GitLab: adding a GitLab project, on the Add repositories page (a
 /// GitLab sign-up was offered the GitHub App, 10 Dec 2026). Done once the organization has a GitLab project.
 pub const GITLAB_FIRST: &str = "add_gitlab_project";
+
+/// The first step for someone signed in only with Codeberg or a Forgejo: adding a repository, on the Add repositories
+/// page (which is Codeberg's for them). Done once the organization has a Forgejo project.
+pub const FORGEJO_FIRST: &str = "add_forgejo_project";
 
 /// The checklist as agents read it (MCP's `whoami` and `get_organization`): [`state`] without `complete`. That says a
 /// build was approved somewhere in the organization, which an agent read as this repository being set up (stranger
@@ -58,6 +63,7 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
             OR EXISTS (SELECT 1 FROM github_installations WHERE organization_id = {org_id} AND deleted_at IS NULL)) \
              AS install_github_app, \
            EXISTS (SELECT 1 FROM projects WHERE organization_id = {org_id} AND forge = 'gitlab') AS add_gitlab_project, \
+           EXISTS (SELECT 1 FROM projects WHERE organization_id = {org_id} AND forge = 'forgejo') AS add_forgejo_project, \
            EXISTS (SELECT 1 FROM builds b JOIN projects p ON p.id = b.project_id \
                    WHERE p.organization_id = {org_id} AND b.mode = 'ci') AS add_to_ci, \
            EXISTS (SELECT 1 FROM reviews r JOIN builds b ON b.id = r.build_id JOIN projects p ON p.id = b.project_id \
@@ -72,19 +78,26 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
         Some(pid) => db::query!("SELECT id FROM users WHERE pid = {pid}::uuid").scalar().await?,
         None => None,
     };
-    let gitlab_only = match user_id {
-        Some(id) => db::query!(
-            "SELECT EXISTS (SELECT 1 FROM identities WHERE user_id = {id} AND forge = 'gitlab') \
-               AND NOT EXISTS (SELECT 1 FROM identities WHERE user_id = {id} AND forge = 'github')"
-        )
-        .scalar::<bool>()
-        .await?
-        .unwrap_or(false),
-        None => false,
+    // The forges they signed in with: no GitHub, so the first step is their forge's (as the Add repositories page
+    // decides: GitLab when they have it, else Codeberg)
+    let forges: Vec<String> = match user_id {
+        Some(id) => db::query!("SELECT DISTINCT forge FROM identities WHERE user_id = {id}")
+            .select()
+            .await?
+            .iter()
+            .map(|r| r.try_get::<String>("forge"))
+            .collect::<laravel::Result<_>>()?,
+        None => Vec::new(),
+    };
+    let has = |forge: &str| forges.iter().any(|f| f == forge);
+    let first = match (has("github"), has("gitlab"), has("forgejo")) {
+        (false, true, _) => GITLAB_FIRST,
+        (false, false, true) => FORGEJO_FIRST,
+        _ => "install_github_app",
     };
     let mut steps = Vec::new();
     for key in STEPS {
-        let key = if *key == "install_github_app" && gitlab_only { GITLAB_FIRST } else { *key };
+        let key = if *key == "install_github_app" { first } else { *key };
         steps.push((key, row.try_get::<bool>(key)?));
     }
     // The first step left, except the coding agent's once a later step is done: someone who added VisualCI to CI
@@ -132,11 +145,12 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
         "github_sync": github_sync,
         "github": set_up,
     });
-    if gitlab_only {
-        // Where an agent sends someone whose next step is adding a GitLab project: the Add repositories page, which
-        // is GitLab's for them
+    if first != "install_github_app" {
+        // Where an agent sends someone whose next step is adding a GitLab project or a Codeberg repository: the Add
+        // repositories page, which is their forge's for them
         let slug: String = row.try_get("slug")?;
-        setup["gitlab_url"] = json!(format!("{}/{slug}/repositories", crate::http::api::builds::app_url()));
+        let field = if first == GITLAB_FIRST { "gitlab_url" } else { "forgejo_url" };
+        setup[field] = json!(format!("{}/{slug}/repositories", crate::http::api::builds::app_url()));
     }
     Ok(setup)
 }

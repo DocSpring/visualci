@@ -92,7 +92,13 @@ export type EmailPreview = { label: string; kind: string; subject: string; text:
 
 export type HeardAboutOption = { key: string; label: string; short_label: string; detail_label: string | null }
 
-export type SetupStepKey = 'install_github_app' | 'add_gitlab_project' | 'connect_agent' | 'add_to_ci' | 'review_changes'
+export type SetupStepKey =
+  | 'install_github_app'
+  | 'add_gitlab_project'
+  | 'add_forgejo_project'
+  | 'connect_agent'
+  | 'add_to_ci'
+  | 'review_changes'
 
 /** An installation of the VisualCI GitHub App the signed-in person can reach. */
 export type InstallationOffer = {

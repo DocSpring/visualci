@@ -13,6 +13,7 @@
 //! access an hour late is better than keeping it.
 
 use laravel::db;
+use laravel::queue::{Queueable, job};
 use serde::{Deserialize, Serialize};
 
 use super::gitlab_access::TOKEN;
@@ -90,6 +91,42 @@ pub async fn remember(
     .update()
     .await?;
     Ok(())
+}
+
+/// Their memberships follow what the server lists for them, right after a sign-in: the callback answers at once and
+/// leaves the listing to [`SyncForgejoAccess`], on the sign-in queue. It uses the refresh token the sign-in stored, as
+/// the hourly recheck does, so no token goes on the queue.
+///
+/// # Errors
+/// On a queue error.
+pub async fn request(user_id: i64, site: &str) -> laravel::Result<()> {
+    SyncForgejoAccess { user_id, site: site.to_string() }.dispatch().await?;
+    Ok(())
+}
+
+#[derive(Queueable)]
+pub struct SyncForgejoAccess {
+    pub user_id: i64,
+    pub site: String,
+}
+
+#[job(queue = "sign-in", tries = 1, timeout = 60.seconds())]
+impl SyncForgejoAccess {
+    async fn handle(self) -> laravel::Result<()> {
+        let (forge, user_id, site) = (ForgeKind::Forgejo.as_str(), self.user_id, self.site);
+        let id: Option<i64> = db::query!(
+            "SELECT id FROM identities WHERE user_id = {user_id} AND forge = {forge} AND site = {site} \
+             ORDER BY updated_at DESC LIMIT 1"
+        )
+        .scalar()
+        .await?;
+        let Some(id) = id else { return Ok(()) };
+        match recheck(&Due { id, user_id, site }).await? {
+            Rechecked::Skipped(why) => tracing::info!(identity = id, why, "Forgejo access not listed after a sign-in"),
+            done => tracing::info!(identity = id, ?done, "Forgejo access listed after a sign-in"),
+        }
+        Ok(())
+    }
 }
 
 /// One identity to recheck.
