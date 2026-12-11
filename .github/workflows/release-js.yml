@@ -5,7 +5,7 @@
 # release-js.yml, no environment), and npm signs in with the job's OIDC token, so there's no npm token anywhere. That
 # needs npm 11.5.1 or later (Node 24's), no registry-url on setup-node and no NODE_AUTH_TOKEN. A package's trusted
 # publisher can only be added once the package exists on npm, so the first publish of each is done by hand by an owner
-# of the @visualci scope; this workflow publishes every release after it. pnpm packs each package (turning the
+# of the @visualci scope (clients/js/RELEASING.md has the steps); this workflow publishes every release after it. pnpm packs each package (turning the
 # workspace:* dependencies into exact versions) and npm publishes the tarballs.
 name: Release JS packages
 
