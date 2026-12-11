@@ -45,8 +45,9 @@ describe('ProjectCiSetup', () => {
       </QueryClientProvider>,
     )
     expect(queryByRole('button', { name: 'Create a token' })).toBeNull()
-    expect(container.textContent).toContain('No token needed')
-    expect(container.textContent).toContain('id-token: write')
+    expect(container.textContent).toContain('id-token: write # VisualCI checks each run with GitHub: no token needed')
+    // Said once: the snippet's comment, never a note repeating it
+    expect(container.textContent?.toLowerCase().split('no token needed').length).toBe(2)
     expect(container.textContent).not.toContain('secrets.VISUALCI_TOKEN')
   })
 

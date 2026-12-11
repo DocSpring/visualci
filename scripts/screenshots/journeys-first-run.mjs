@@ -182,7 +182,7 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
     const agentStep = page.locator('.setup-step-head', { hasText: 'Connect your coding agent' })
     expect((await agentStep.getAttribute('aria-expanded')) !== 'true', 'the CI door opened the coding agent step')
     // GitHub Actions needs no token: the workflow's id-token: write signs each run in (sc-12401)
-    await page.getByText('No token needed').waitFor()
+    await page.locator('.ci-snippet figure.code', { hasText: 'id-token: write' }).waitFor()
     expect(
       (await page.getByRole('button', { name: 'Create a token' }).count()) === 0,
       'the CI step asks for a token on GitHub Actions, which signs in with the run\'s ID token',
