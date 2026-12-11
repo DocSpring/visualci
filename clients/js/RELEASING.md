@@ -53,8 +53,16 @@ Under **Trusted Publisher**, choose **GitHub Actions** and enter:
 | Workflow filename      | `release-js.yml`  |
 | Environment            | (leave empty)     |
 
-Save, then under **Publishing access** choose **Require two-factor authentication and disallow tokens**: from now on
-only the workflow publishes. Delete `~/visualci-js-release` afterwards.
+Under **Allowed actions**, tick **Allow npm publish**: by default npm allows only `npm stage publish`, and the
+workflow runs `npm publish`. Save, then under **Publishing access** choose **Require two-factor authentication and
+disallow tokens**: from now on only the workflow publishes. Delete `~/visualci-js-release` afterwards.
+
+The web form asks for a new one-time password on every change. The CLI does the same for each package with one:
+
+```sh
+npm trust github @visualci-com/core --repo DocSpring/visualci --file release-js.yml --allow-publish
+npm access set mfa=publish @visualci-com/core
+```
 
 Don't push a `js-v0.1.0` tag: 0.1.0 is already on npm, so the workflow would publish nothing. The first release
 through it is 0.1.1.
