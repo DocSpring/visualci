@@ -52,3 +52,9 @@ The npm packages are under the `@visualci-com` scope from 0.11.0 (`@visualci-com
 `-vitepress`, `-astro`). An owner of the npm organization published each one's first version by hand, then added this
 repository's `release-gallery-npm.yml` as its trusted publisher. The unscoped `visualci-gallery*` packages are deprecated
 and point at them. The crate, the gem and the Python package keep the name `visualci-gallery`.
+
+A new npm package needs the same: publish its first version by hand, then add the trusted publisher. npm's web form
+asks for a new one-time password on every change, and under "Allowed actions" it allows only `npm stage publish` unless
+"Allow npm publish" is ticked: tick it, since the workflow runs `npm publish`. The CLI is quicker:
+`npm trust github <package> --repo DocSpring/visualci --file release-gallery-npm.yml --allow-publish`, then
+`npm access set mfa=publish <package>` (two-factor authentication required, tokens refused).

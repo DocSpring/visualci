@@ -13,7 +13,7 @@ import { buildModel, render, type Manifest } from "../src/index.js";
 const examples = join(import.meta.dirname, "../examples");
 const dist = join(import.meta.dirname, "../dist");
 /** The example page loads this package's own version from jsDelivr: bump the page with the package. */
-const CDN = `https://cdn.jsdelivr.net/npm/visualci-gallery@${JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8")).version}/dist/`;
+const CDN = `https://cdn.jsdelivr.net/npm/@visualci-com/gallery@${JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8")).version}/dist/`;
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
 const manifestJson = readFileSync(fixture, "utf8");
 const MANIFEST_URL = "https://app.visualci.com/g/acme/web/gallery.json";

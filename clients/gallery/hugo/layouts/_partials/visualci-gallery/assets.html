@@ -5,7 +5,7 @@ site that adds them itself. */ -}}
 {{- $params := site.Params.visualciGallery | default dict -}}
 {{- if and (ne (index $params "assets") false) (not (.Store.Get "visualciGalleryAssets")) -}}
   {{- .Store.Set "visualciGalleryAssets" true -}}
-  {{- $base := printf "https://cdn.jsdelivr.net/npm/visualci-gallery@%s/dist/" (partialCached "visualci-gallery/version.html" "") -}}
+  {{- $base := printf "https://cdn.jsdelivr.net/npm/@visualci-com/gallery@%s/dist/" (partialCached "visualci-gallery/version.html" "") -}}
   {{- $files := dict -}}
   {{- range $name := slice "gallery.css" "gallery.iife.js" -}}
     {{- $file := resources.Get (printf "visualci-gallery/%s" $name) -}}

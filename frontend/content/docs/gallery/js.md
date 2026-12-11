@@ -24,11 +24,11 @@ Load the stylesheet and the script from jsDelivr, with the version in the URL, a
 <head>
   <meta charset="utf-8">
   <title>Screenshots</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.11.0/dist/gallery.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@visualci-com/gallery@0.11.0/dist/gallery.css">
 </head>
 <body>
   <div id="screenshots"></div>
-  <script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.11.0/dist/gallery.iife.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@visualci-com/gallery@0.11.0/dist/gallery.iife.js"></script>
   <script>
     VisualCIGallery.mount(document.getElementById("screenshots"), {
       manifest: "https://app.visualci.com/g/acme/web/gallery.json",
@@ -286,7 +286,7 @@ Install an exact version, so an update to the library is a change you make:
 npm install --save-exact @visualci-com/gallery@0.11.0
 ```
 
-From jsDelivr, keep the full version in both URLs, as above: `https://cdn.jsdelivr.net/npm/visualci-gallery@0.11.0/dist/gallery.css` and `https://cdn.jsdelivr.net/npm/visualci-gallery@0.11.0/dist/gallery.iife.js`. A URL without a version, or with `@latest` or `@0`, changes under you. The stylesheet and the script go together, so update both URLs at once.
+From jsDelivr, keep the full version in both URLs, as above: `https://cdn.jsdelivr.net/npm/@visualci-com/gallery@0.11.0/dist/gallery.css` and `https://cdn.jsdelivr.net/npm/@visualci-com/gallery@0.11.0/dist/gallery.iife.js`. A URL without a version, or with `@latest` or `@0`, changes under you. The stylesheet and the script go together, so update both URLs at once.
 
 ## A band on the homepage
 
