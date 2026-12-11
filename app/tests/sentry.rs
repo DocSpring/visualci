@@ -56,6 +56,28 @@ async fn an_mcp_client_leaving_mid_response_isnt_reported(app: Application) -> l
     Ok(())
 }
 
+/// VISUALCI-PROD-SERVER-S: rmcp logs "fail to response message" when a request's response can't be sent. With the
+/// error "channel closed" its client left before the answer, which stays in the log; any other error sending it, and
+/// the same words from anywhere else, still reach Sentry. Each line is rmcp 3.12's own call (service.rs:1581,
+/// `tracing::error!(%error, "fail to response message")`), with its target, and tokio's closed-channel error, whose
+/// Display is "channel closed".
+#[laravel::test(app = app::testing::create_without_test_logs)]
+async fn a_response_to_an_mcp_client_that_left_isnt_reported(app: Application) -> laravel::Result<()> {
+    install_logging(&app);
+    let events = sentry::test::with_captured_events(|| {
+        let error = tokio::sync::mpsc::error::SendError(());
+        tracing::error!(target: "rmcp::service", %error, "fail to response message");
+        let error = std::io::Error::other("connection reset");
+        tracing::error!(target: "rmcp::service", %error, "fail to response message");
+        tracing::error!(target: "rmcp::service", "fail to response message");
+        let error = tokio::sync::mpsc::error::SendError(());
+        tracing::error!(%error, "fail to response message");
+    });
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert!(events.iter().all(|e| message(e) == "fail to response message"), "{events:?}");
+    Ok(())
+}
+
 /// A hub that keeps the events it would send, for a test that awaits (`with_captured_events` takes a closure).
 fn capturing_hub() -> (Arc<sentry::Hub>, Arc<sentry::test::TestTransport>) {
     let transport = sentry::test::TestTransport::new();

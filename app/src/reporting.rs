@@ -13,10 +13,11 @@
 //! `/api/v1/builds/{build}`, so one route's failures group together whatever the ids) and adds a "Request" context with
 //! the method, the path (never the query string) and the request's id. Never headers, tokens, queries or bodies.
 //!
-//! One error line stays in the log only: rmcp's "failed to send pending response during drain" ([`client_gone`]),
-//! which it logs when an MCP client has gone away with a response still owed to it (VISUALCI-PROD-SERVER-P: a
-//! `subscriptions/listen` stream whose client closed it, as every listening client does when it exits). The response
-//! has no one to go to, and nothing on the server failed.
+//! Two error lines stay in the log only ([`client_gone`]), which rmcp logs when an MCP client has gone away with a
+//! response still owed to it: "failed to send pending response during drain" (VISUALCI-PROD-SERVER-P: a
+//! `subscriptions/listen` stream whose client closed it, as every listening client does when it exits), and "fail to
+//! response message" when its error is "channel closed" (VISUALCI-PROD-SERVER-S: a request's client left before its
+//! answer). The response has no one to go to, and nothing on the server failed.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -243,23 +244,46 @@ struct Named(ErrorLayer);
 /// rmcp's line for a response it couldn't send because the client's connection had closed: the client left.
 const CLIENT_GONE: &str = "failed to send pending response during drain";
 
-/// Whether an error line is rmcp's [`CLIENT_GONE`], which isn't a failure of ours.
+/// rmcp's line when sending a request's response fails; only its [`CHANNEL_CLOSED`] error means the client left.
+const NOT_SENT: &str = "fail to response message";
+
+/// The error of a response sent to a client that has gone.
+const CHANNEL_CLOSED: &str = "channel closed";
+
+/// Whether an error line is rmcp's [`CLIENT_GONE`], or its [`NOT_SENT`] with the error [`CHANNEL_CLOSED`]: neither is a
+/// failure of ours. Any other error sending a response still reports.
 fn client_gone(event: &tracing::Event<'_>) -> bool {
-    struct Message(bool);
-    impl Visit for Message {
+    #[derive(Default)]
+    struct Fields {
+        message: Option<String>,
+        error: Option<String>,
+    }
+    impl Visit for Fields {
         fn record_str(&mut self, field: &Field, value: &str) {
-            self.0 |= field.name() == "message" && value == CLIENT_GONE;
+            match field.name() {
+                "message" => self.message = Some(value.to_string()),
+                "error" => self.error = Some(value.to_string()),
+                _ => {}
+            }
         }
         fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-            self.0 |= field.name() == "message" && format!("{value:?}") == CLIENT_GONE;
+            match field.name() {
+                "message" => self.message = Some(format!("{value:?}")),
+                "error" => self.error = Some(format!("{value:?}")),
+                _ => {}
+            }
         }
     }
     if !event.metadata().target().starts_with("rmcp::") {
         return false;
     }
-    let mut message = Message(false);
-    event.record(&mut message);
-    message.0
+    let mut fields = Fields::default();
+    event.record(&mut fields);
+    match fields.message.as_deref() {
+        Some(CLIENT_GONE) => true,
+        Some(NOT_SENT) => fields.error.as_deref() == Some(CHANNEL_CLOSED),
+        _ => false,
+    }
 }
 
 impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Named {
