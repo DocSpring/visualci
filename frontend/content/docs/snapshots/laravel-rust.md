@@ -66,7 +66,7 @@ visualci test -- cargo test
 
 The crate tells the two apart by `VISUALCI_MODE` (`local` or `ci`), which `visualci test` sets from CLI 0.2.12 on, and otherwise by whether `CI` is set. Plain `cargo test` with `VISUALCI_TOKEN` set works too, but each test process then makes its own local build: `visualci test` puts the whole run in one.
 
-With `VISUALCI_TOKEN` set, nothing is written to `tests/__snapshots__` or `tests/__screenshots__`: the baselines live on VisualCI. If you kept them in git before, remove those folders. The first build on the default branch becomes the baseline (a pull request's first build waits for review), or in a project that already has builds, the snapshots show as added once, to approve. `VISUALCI_DISABLED=1` compares with the files again, without sending anything.
+With `VISUALCI_TOKEN` set, nothing is written to `tests/__snapshots__` or `tests/__screenshots__`: the baselines live on VisualCI. If you kept them in git before, remove those folders. The first build becomes the baseline (on the default branch, or a pull request's first build when the default branch has none yet), or in a project that already has builds, the snapshots show as added once, to approve. `VISUALCI_DISABLED=1` compares with the files again, without sending anything.
 
 On GitHub Actions:
 
