@@ -226,7 +226,8 @@ impl VisualCi {
             }
             if let Some(m) = matching.get(&s.id) {
                 // Every changed region is exactly a change a merged pull request approved: `review` with
-                // `only: "matching"` approves these. A hint: it approves nothing by itself.
+                // `only: "matching"` approves these. On a pull request's build they're approved as that pull request's
+                // (`domain::matched`); elsewhere a hint.
                 item["matches"] = json!(m);
             }
             if let Some(o) = on_main.get(&s.id) {

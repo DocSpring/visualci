@@ -39,6 +39,7 @@ pub mod gallery_versions;
 pub mod groups;
 pub mod inherited;
 pub mod lenient;
+pub mod matched;
 pub mod matching;
 pub mod merge_queue;
 pub mod not_carried;

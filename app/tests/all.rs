@@ -71,6 +71,7 @@ mod link;
 mod live_streams;
 mod load;
 mod masks;
+mod matched;
 mod mcp;
 mod mcp_admin;
 mod mcp_uploads;
