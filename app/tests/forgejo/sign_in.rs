@@ -105,6 +105,23 @@ async fn a_used_codeberg_callback_starts_the_sign_in_again(app: Application) -> 
     Ok(())
 }
 
+/// The restart goes back to the page this session's sign-in started from, never to a `return_to` in the callback's
+/// query, and an address off the site was never stored.
+#[laravel::test(app = forgejo)]
+async fn a_restarted_sign_in_returns_only_where_the_session_says(app: Application) -> laravel::Result<()> {
+    let start = app.get("/auth/forgejo?return_to=/acme").await;
+    app.get("/auth/forgejo/callback?code=used&state=used&return_to=https://evil.example/x")
+        .with_cookies_from(&start)
+        .await
+        .assert_redirect_to("/auth/forgejo?return_to=%2Facme");
+    let offsite = app.get("/auth/forgejo?return_to=https://evil.example/x").await;
+    app.get("/auth/forgejo/callback?code=used&state=used")
+        .with_cookies_from(&offsite)
+        .await
+        .assert_redirect_to("/auth/forgejo");
+    Ok(())
+}
+
 /// A Codeberg sign-up's own organization is named after their login, with the next number when the slug is taken or
 /// reserved (11 Dec 2026: Codeberg's `visualci` bot got `/me`, `visualci` being a reserved path).
 #[laravel::test(app = forgejo)]
