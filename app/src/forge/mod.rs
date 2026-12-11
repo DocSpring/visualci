@@ -33,6 +33,7 @@ pub mod outbound;
 pub mod pick_limits;
 pub mod pr_comment;
 mod pr_comment_images;
+pub mod pr_text;
 pub mod queue_notice;
 pub mod reach;
 pub mod report;

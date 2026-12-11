@@ -89,6 +89,7 @@ mod own_branch_carry;
 mod page_positions;
 mod pdf_text_masks;
 mod pr_comment_images;
+mod pr_text;
 mod processing;
 mod processing_lock;
 mod project_deletion;

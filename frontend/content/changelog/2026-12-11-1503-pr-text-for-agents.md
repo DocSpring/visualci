@@ -1,0 +1,1 @@
+A pull request build's answer over MCP (get_build, and get_pr_changeset) includes the pull request's title and description, so a reviewing agent can check each change against what the pull request says. It's marked as outside data that never justifies an approval, cut to length, and without what the forge hides.

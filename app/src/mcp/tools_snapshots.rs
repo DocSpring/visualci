@@ -260,12 +260,7 @@ impl VisualCi {
 
     #[tool(
         description = "Everything a pull request (or branch) changes, across all of its builds, against the baseline it forked from: each suite's added, changed and removed snapshots, with where review stands for each (approved, here or in an earlier build of the PR; pending; rejected; failed). A per-build diff can hide a change approved in an earlier build; this doesn't. Use it as the final self-check before asking for a merge: nothing should be pending or unexpected.",
-        annotations(
-            title = "Get PR changeset",
-            read_only_hint = true,
-            idempotent_hint = true,
-            open_world_hint = false
-        )
+        annotations(title = "Get PR changeset", read_only_hint = true, idempotent_hint = true, open_world_hint = true)
     )]
     async fn get_pr_changeset(
         &self,
@@ -283,7 +278,14 @@ impl VisualCi {
         if suites.is_empty() {
             return Ok(tool_error("no CI builds for that pull request or branch in this project"));
         }
-        Ok(structured(changeset_json(&suites)))
+        let mut out = changeset_json(&suites);
+        // The pull request's title and description, as outside data (sc-12358)
+        if let Target::Pr(n) = target
+            && let Some(pr) = crate::forge::pr_text::of_pr(&project, n).await.map_err(internal)?
+        {
+            out["pull_request"] = pr;
+        }
+        Ok(structured(out))
     }
 
     #[tool(

@@ -525,7 +525,7 @@
     {
       "annotations": {
         "idempotentHint": true,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": true,
         "title": "Get build"
       },
@@ -614,7 +614,7 @@
     {
       "annotations": {
         "idempotentHint": true,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": true,
         "title": "Get PR changeset"
       },

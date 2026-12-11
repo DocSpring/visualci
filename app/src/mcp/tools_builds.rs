@@ -128,7 +128,7 @@ impl VisualCi {
 
     #[tool(
         description = "A build's status and the snapshots that need attention (changed, added, removed, failed), largest change first (`order: name` sorts by name), 30 at a time (`offset` and `limit`; long lists are also grouped in `groups`; fewer come when that many wouldn't fit your context: `listed_note`). Each says how many pages changed. Unchanged snapshots are only counted unless `include_unchanged` is set. `legend` explains each flag (`flaky`, `matches` and the rest): read it before approving. A build that failed as a whole has `error` and `error_code`.",
-        annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+        annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = true)
     )]
     async fn get_build(
         &self,
@@ -263,6 +263,10 @@ impl VisualCi {
         let mut out = Self::build_json(&project, &build, Self::role_in(&rc, &project).await?.is_some()).await?;
         if let Some(base) = build.base_build_id {
             out["base_build"] = json!(Build::find(base).await.map_err(internal)?.map(|b| b.number));
+        }
+        // Its pull request's title and description, as outside data (sc-12358)
+        if let Some(pr) = crate::forge::pr_text::of_build(&project, &build).await.map_err(internal)? {
+            out["pull_request"] = pr;
         }
         // The visualci.yml the build was sent (null without one), and the CI mode it ran under.
         out["config"] = json!(build.config);
