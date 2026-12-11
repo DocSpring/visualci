@@ -13,8 +13,7 @@ export function Integrations() {
             {row.title}
           </p>
           <ul
-            className={row.columns ? 'lp-ci-logos lp-ci-columns' : 'lp-ci-logos'}
-            style={row.columns ? ({ '--columns': row.columns } as React.CSSProperties) : undefined}
+            className={row.perRow ? `lp-ci-logos lp-ci-per-row-${row.perRow}` : 'lp-ci-logos'}
             aria-labelledby={`lp-int-${row.id}`}
           >
             {row.logos.map((logo) => (

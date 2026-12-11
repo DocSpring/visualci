@@ -45,9 +45,9 @@ const ciLogos: Logo[] = [
   si('Travis CI', 'travisci', '/docs/ci/travis/'),
 ]
 
-/** `columns`: on a wide screen, the row's logos in a grid this many wide, so they fill even rows rather than leave a
- * few alone on the last (CI providers: 14, in two rows of 7). */
-export const integrationRows: { id: string; title: string; logos: Logo[]; columns?: number }[] = [
+/** On a wide screen every row's logos share one grid of 12 columns, so the rows line up; `perRow: 7` starts a new
+ * line after every seventh logo (CI providers: 14, in two even rows). */
+export const integrationRows: { id: string; title: string; logos: Logo[]; perRow?: 7 }[] = [
   { id: 'tests', title: 'Test frameworks', logos: frameworkLogos },
-  { id: 'ci', title: 'CI providers', logos: ciLogos, columns: Math.ceil(ciLogos.length / 2) },
+  { id: 'ci', title: 'CI providers', logos: ciLogos, perRow: 7 },
 ]

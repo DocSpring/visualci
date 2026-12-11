@@ -18,16 +18,26 @@
   padding-top: calc(14px - 0.7em);
 }
 
-/* A row with `columns` (lib/integrations.ts): even rows, each logo centred in its column */
-.lp-integrations .lp-ci-columns {
+/* Every row in one grid of 12 equal columns, each logo centred in its column, so the rows line up (frameworks: 12) */
+.lp-integrations .lp-ci-logos {
   display: grid;
-  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-4) 0;
   justify-items: center;
+}
+
+/* `perRow: 7` (lib/integrations.ts): every eighth logo starts a new line */
+.lp-integrations .lp-ci-per-row-7 > li:nth-child(7n + 1) {
+  grid-column-start: 1;
 }
 
 @media (max-width: 1100px) {
   .lp-integrations .lp-ci-inner {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lp-integrations .lp-ci-per-row-7 > li {
+    grid-column-start: auto;
   }
 
   .lp-integrations .lp-ci-logos {
