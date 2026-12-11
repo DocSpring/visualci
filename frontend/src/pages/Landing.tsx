@@ -110,6 +110,7 @@ export function Landing() {
                 at the base, head and diff images, and reads the text and JSON diffs. Then it decides: approve the
                 change as the new baseline, or fix the code and push again.
               </p>
+              <p>It reads the pull request's title and description too, and checks each change against what it says.</p>
               <p>Every approval is recorded on the build, so you can see what your agent accepted.</p>
               <AgentPrompt label="Set it up with one prompt to your agent:" />
               <p>

@@ -264,6 +264,10 @@ impl VisualCi {
         if let Some(base) = build.base_build_id {
             out["base_build"] = json!(Build::find(base).await.map_err(internal)?.map(|b| b.number));
         }
+        // Its pull request's title and description, as outside data (sc-12358)
+        if let Some(pr) = crate::forge::pr_text::of_build(&project, &build).await.map_err(internal)? {
+            out["pull_request"] = pr;
+        }
         // The visualci.yml the build was sent (null without one), and the CI mode it ran under.
         out["config"] = json!(build.config);
         // What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added").

@@ -283,7 +283,14 @@ impl VisualCi {
         if suites.is_empty() {
             return Ok(tool_error("no CI builds for that pull request or branch in this project"));
         }
-        Ok(structured(changeset_json(&suites)))
+        let mut out = changeset_json(&suites);
+        // The pull request's title and description, as outside data (sc-12358)
+        if let Target::Pr(n) = target
+            && let Some(pr) = crate::forge::pr_text::of_pr(&project, n).await.map_err(internal)?
+        {
+            out["pull_request"] = pr;
+        }
+        Ok(structured(out))
     }
 
     #[tool(

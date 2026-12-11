@@ -288,8 +288,16 @@ pub async fn test_hook(base: &str, token: &str, path: &str, hook: i64) {
 /// # Errors
 /// When GitLab can't be reached or refuses the bot's token.
 pub async fn merged_commit(base: &str, token: &str, reference: &str, iid: i64) -> laravel::Result<Option<String>> {
-    let mr = get(base, token, &format!("/projects/{}/merge_requests/{iid}", project_id(reference))).await?;
+    let mr = merge_request(base, token, reference, iid).await?;
     Ok(mr.and_then(|m| m["merged_commit_sha"].as_str().filter(|s| !s.is_empty()).map(str::to_string)))
+}
+
+/// A merge request (`iid`, in the project `reference`: its ID or path), as GitLab's API answers; `None` on 404.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn merge_request(base: &str, token: &str, reference: &str, iid: i64) -> laravel::Result<Option<Value>> {
+    get(base, token, &format!("/projects/{}/merge_requests/{iid}", project_id(reference))).await
 }
 
 /// The most pages (100 items each) the hourly sync reads of one list, so a run makes a bounded number of calls.
