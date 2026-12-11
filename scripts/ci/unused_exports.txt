@@ -5,3 +5,4 @@ frontend                    19     19
 clients/gallery              7      6
 scripts/screenshots          2      0
 scripts/brand                0      0
+clients/js                   0      0

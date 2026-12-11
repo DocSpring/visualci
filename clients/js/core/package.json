@@ -1,0 +1,37 @@
+{
+  "name": "@visualci/core",
+  "version": "0.1.0",
+  "description": "The snapshot queue VisualCI's test packages share: tests queue screenshots while they run, and the visualci CLI uploads them when the run ends.",
+  "homepage": "https://visualci.com/docs/screenshots/",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DocSpring/visualci.git",
+    "directory": "clients/js/core"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

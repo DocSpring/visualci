@@ -1,0 +1,61 @@
+# Publish the JS test packages (clients/js): @visualci/core, @visualci/playwright, @visualci/cypress and
+# @visualci/storybook, with npm provenance. Runs for a js-v* tag, which must match every package's version, or by hand.
+#
+# npm trusted publishing, as release-gallery-npm.yml: each package trusts this workflow (DocSpring/visualci,
+# release-js.yml, no environment), and npm signs in with the job's OIDC token, so there's no npm token anywhere. That
+# needs npm 11.5.1 or later (Node 24's), no registry-url on setup-node and no NODE_AUTH_TOKEN. A package's trusted
+# publisher can only be added once the package exists on npm, so the first publish of each is done by hand by an owner
+# of the @visualci scope; this workflow publishes every release after it. pnpm packs each package (turning the
+# workspace:* dependencies into exact versions) and npm publishes the tarballs.
+name: Release JS packages
+
+on:
+  push:
+    tags: ["js-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: clients/js
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: clients/js/package.json
+      # setup-node v4 caches only when `cache:` is set, and this publishing job sets none.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: # zizmor: ignore[cache-poisoning]
+          node-version: "24"
+      - name: The tag matches every package's version
+        if: startsWith(github.ref, 'refs/tags/js-v')
+        run: |
+          for p in core playwright cypress storybook; do
+            version=$(node -p "require('./$p/package.json').version")
+            test "js-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, $p $version"; exit 1; }
+          done
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @visualci/playwright exec playwright install --with-deps chromium
+          pnpm build && pnpm typecheck && pnpm test
+      - name: Publish through npm trusted publishing
+        run: |
+          npm --version
+          mkdir -p "$RUNNER_TEMP/packs"
+          # Every package is packed before any is published; core goes first, as the others depend on it, and
+          # playwright before storybook.
+          for p in core playwright cypress storybook; do
+            (cd "$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs/$p")
+          done
+          for p in core playwright cypress storybook; do
+            npm publish "$RUNNER_TEMP"/packs/"$p"/*.tgz --access public --provenance
+          done

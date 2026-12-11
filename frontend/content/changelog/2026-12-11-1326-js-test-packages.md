@@ -1,0 +1,1 @@
+Playwright, Cypress and Storybook packages: `@visualci/playwright` adds a `visualci.screenshot` fixture and a reporter that uploads, `@visualci/cypress` adds `cy.visualciScreenshot` and a plugin, and `@visualci/storybook` shoots every story at each viewport. Each takes steady screenshots with masks, and nothing needs configuring for the upload.

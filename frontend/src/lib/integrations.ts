@@ -16,6 +16,7 @@ const MOBILE = '/docs/screenshots/mobile/'
 const frameworkLogos: Logo[] = [
   own('Playwright', 'playwright', '0 0 128 128', '/docs/screenshots/playwright/'),
   si('Cypress', 'cypress', '/docs/screenshots/cypress/'),
+  si('Storybook', 'storybook', '/docs/screenshots/storybook/'),
   si('RSpec', 'ruby', '/docs/screenshots/rspec/'),
   si('Jest', 'jest', '/docs/snapshots/jest/'),
   si('Vitest', 'vitest', '/docs/snapshots/vitest/'),

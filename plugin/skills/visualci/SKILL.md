@@ -64,6 +64,8 @@ visualci upload --from auto src tests        # snapshot files from Jest, Vitest,
 visualci build finalize
 ```
 
+Browser tests can skip the upload step: [`@visualci/playwright`](https://visualci.com/docs/screenshots/playwright.md), [`@visualci/cypress`](https://visualci.com/docs/screenshots/cypress.md) and [`@visualci/storybook`](https://visualci.com/docs/screenshots/storybook.md) take steady screenshots and upload them when the run ends.
+
 Snapshot names come from file paths. `visualci build create` reads the commit, branch and pull request from your CI provider's environment, or from git. See [Other CI providers](https://visualci.com/docs/ci/other.md) for the variables.
 
 ## 4. Review the changes
@@ -89,7 +91,7 @@ Load the one for the user's CI provider and test tools:
 - `visualci-buildkite`: Send VisualCI builds from Buildkite. The CLI reads the commit, branch and pull request from Buildkite's variables.
 - `visualci-circleci`: Send VisualCI builds from CircleCI, including parallel jobs that share one build.
 - `visualci-config`: Keep VisualCI's settings in your repository. Ignore rules scoped to snapshot globs, thresholds, PDF rendering, the CI mode and what to upload, sent with every build.
-- `visualci-cypress`: Send Cypress screenshots to VisualCI, with a baseline per browser and a threshold for anti-aliasing.
+- `visualci-cypress`: Send Cypress screenshots to VisualCI with @visualci/cypress, a command for steady screenshots and a plugin that uploads them.
 - `visualci-deterministic`: Make screenshots and rendered images the same on every run, so VisualCI shows only real changes, with recipes for Playwright, Cypress, Storybook, Vitest browser mode, jest-image-snapshot, pytest-mpl and pytest-playwright.
 - `visualci-gallery`: Publish approved screenshots at stable public URLs, with a JSON manifest, and show them on your own site as a screenshots page, with libraries for JS, Astro, Ruby, Python and Rust.
 - `visualci-github-actions`: Send VisualCI builds from GitHub Actions, including runners from Blacksmith and Depot, with the right commit and pull request.
@@ -106,11 +108,12 @@ Load the one for the user's CI provider and test tools:
 - `visualci-local-runs`: Run your tests on a laptop against VisualCI's baselines, fail each test once with every snapshot it changed, and approve local changes so CI matches them.
 - `visualci-mobile`: Send iOS, Android, React Native and Flutter screenshots to VisualCI, from XCUITest, swift-snapshot-testing, Espresso, Paparazzi, Maestro, Detox and Flutter golden tests.
 - `visualci-pdfs`: How VisualCI renders, fingerprints and compares PDFs, page by page, in one pinned environment.
-- `visualci-playwright`: Send Playwright screenshots to VisualCI, with a baseline per browser project and a threshold for anti-aliasing.
+- `visualci-playwright`: Send Playwright screenshots to VisualCI with @visualci/playwright, a fixture for steady screenshots and a reporter that uploads them.
 - `visualci-review`: Connect a coding agent to VisualCI's MCP server, so it can read each change, check it against the code, and approve it or fix it.
 - `visualci-rspec-screenshots`: Compare screenshots from RSpec feature and system specs, and PDFs, JSON, HTML and text, with the visualci gem's matchers.
 - `visualci-rspec-snapshot`: Send rspec-snapshot files to VisualCI, so a changed snapshot waits for review instead of failing RSpec.
 - `visualci-semaphore`: Send VisualCI builds from Semaphore. The CLI reads the commit, branch and pull request from Semaphore's variables.
+- `visualci-storybook`: Screenshot every Storybook story at each viewport with @visualci/storybook and review the changes on VisualCI.
 - `visualci-syrupy`: Send syrupy snapshot files to VisualCI, so a changed snapshot waits for review instead of failing pytest.
 - `visualci-teamcity`: Send VisualCI builds from TeamCity, passing the commit, branch and pull request from TeamCity's parameters.
 - `visualci-travis`: Send VisualCI builds from Travis CI. The CLI reads the commit, branch and pull request from Travis's variables.

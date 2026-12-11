@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- A stand-in for a Storybook build's iframe.html: it renders the story the URL names the way Storybook marks it
+     (body.sb-show-main once rendered, body.sb-show-errordisplay with #error-message when it throws), and a play
+     function that finishes later. -->
+<html>
+  <head>
+    <style>
+      body { margin: 0; font: 16px sans-serif }
+      .stamp { color: #555 }
+      .played { position: absolute; top: 200px; left: 0; width: 50px; height: 50px; margin: 0; background: #f00 }
+    </style>
+  </head>
+  <body>
+    <div id="storybook-root"></div>
+    <pre id="error-message"></pre>
+    <script>
+      const id = new URLSearchParams(location.search).get('id')
+      const render = { phase: 'rendering' }
+      window.__STORYBOOK_PREVIEW__ = { currentRender: render }
+      setTimeout(() => {
+        if (id === 'broken--story') {
+          document.getElementById('error-message').textContent = 'Cannot read properties of undefined'
+          document.body.className = 'sb-show-errordisplay'
+          render.phase = 'errored'
+          return
+        }
+        document.getElementById('storybook-root').innerHTML =
+          `<button>${id}</button><p class="stamp">${new Date().toISOString()} ${Math.random()}</p>`
+        document.body.className = 'sb-show-main'
+        render.phase = 'playing'
+        // The play function adds a line after the story shows, and the screenshot must include it.
+        setTimeout(() => {
+          document.getElementById('storybook-root').insertAdjacentHTML('beforeend', '<p class="played"></p>')
+          render.phase = 'completed'
+        }, 300)
+      }, 50)
+    </script>
+  </body>
+</html>

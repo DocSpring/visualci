@@ -7,6 +7,12 @@
 Ask your agent: "Fetch https://visualci.com/install.md and follow it". It connects the MCP server (the one sign-in),
 finds what to send, creates the project, writes visualci.yml and adds CI (https://visualci.com/ci.md).
 
+## Browser screenshots: the npm packages
+
+- Playwright: `@visualci/playwright`, a `visualci.screenshot(name, { mask })` fixture and a reporter that uploads (https://visualci.com/docs/screenshots/playwright.md)
+- Cypress: `@visualci/cypress`, `cy.visualciScreenshot(name, { mask })` and a plugin that uploads (https://visualci.com/docs/screenshots/cypress.md)
+- Storybook: `@visualci/storybook`, `npx visualci-storybook storybook-static` shoots every story at each viewport (https://visualci.com/docs/screenshots/storybook.md)
+
 ## The demo
 
 https://app.visualci.com/visualci/demo is a public, read-only project with a review to look at (screenshots, a PDF page, JSON, HTML and text changes). Over MCP, `get_build` and `get_snapshot` work on `visualci/demo` for anyone signed in, and `whoami` names it while your own projects have no builds.

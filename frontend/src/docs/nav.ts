@@ -26,7 +26,7 @@ export const docsSections: DocsSection[] = [
   },
   {
     title: 'Visual tests',
-    slugs: ['screenshots', 'screenshots/playwright', 'screenshots/cypress', 'screenshots/rspec', 'screenshots/mobile', 'screenshots/deterministic', 'pdfs', 'local-runs'],
+    slugs: ['screenshots', 'screenshots/playwright', 'screenshots/cypress', 'screenshots/storybook', 'screenshots/rspec', 'screenshots/mobile', 'screenshots/deterministic', 'pdfs', 'local-runs'],
   },
   { title: 'Local VisualCI', slugs: ['local', 'local/review', 'local/fetch', 'local/github-actions', 'local/report', 'local/agents'] },
   {

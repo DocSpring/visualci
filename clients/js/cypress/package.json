@@ -1,0 +1,56 @@
+{
+  "name": "@visualci/cypress",
+  "version": "0.1.0",
+  "description": "VisualCI for Cypress: cy.visualciScreenshot takes steady screenshots, and a plugin uploads them for review.",
+  "keywords": [
+    "cypress",
+    "screenshots",
+    "visual regression",
+    "visual testing",
+    "visualci"
+  ],
+  "homepage": "https://visualci.com/docs/screenshots/cypress/",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DocSpring/visualci.git",
+    "directory": "clients/js/cypress"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    "./support": {
+      "types": "./dist/support.d.ts",
+      "default": "./dist/support.js"
+    },
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "pnpm build && node test/e2e/check.mjs"
+  },
+  "dependencies": {
+    "@visualci/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "cypress": "16.5.1",
+    "typescript": "^5",
+    "vitest": "^4.1.12"
+  },
+  "peerDependencies": {
+    "cypress": ">=12"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "visualci-js",
+  "private": true,
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "node scripts/check-versions.mjs && pnpm -r test"
+  },
+  "packageManager": "pnpm@10.34.5"
+}

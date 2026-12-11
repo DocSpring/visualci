@@ -322,58 +322,9 @@ and animations while it captures (`disableTimersAndAnimations`, on by default). 
 
 ## Storybook
 
-Screenshot every story with the [Storybook test runner](https://storybook.js.org/docs/writing-tests/test-runner),
-which visits each story in Playwright. In `.storybook/test-runner.ts`:
-
-```ts
-import { waitForPageReady, type TestRunnerConfig } from '@storybook/test-runner'
-
-const config: TestRunnerConfig = {
-  async preVisit(page) {
-    await page.setViewportSize({ width: 1280, height: 800 })
-    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
-  },
-  async postVisit(page, context) {
-    await waitForPageReady(page)
-    await page.evaluate(() => document.fonts.ready)
-    await page.screenshot({ path: `screenshots/${context.id}.png`, animations: 'disabled', caret: 'hide' })
-  },
-}
-
-export default config
-```
-
-Pin the clock and the data in `.storybook/preview.ts`, only when a test runner drives the browser, so stories still
-show live data when you browse them:
-
-```ts
-import MockDate from 'mockdate'
-import { faker } from '@faker-js/faker'
-
-if (navigator.webdriver) {
-  MockDate.set('2026-01-15T12:00:00Z')
-  faker.seed(1)
-}
-```
-
-Add the helpers once, as pinned dev dependencies, and commit `package.json` and the lockfile:
-
-```sh
-npm install --save-dev --save-exact concurrently@10.1.0 http-server@14.1.1 wait-on@9.5.1
-```
-
-In CI, run it against a static build, in the pinned image, with the timezone set, then upload. `npx --no-install` runs
-only what the project installed:
-
-```sh
-npx --no-install storybook build --quiet
-npx --no-install concurrently -k -s first \
-  "npx --no-install http-server storybook-static --port 6006 --silent" \
-  "npx --no-install wait-on tcp:6006 && TZ=UTC npx --no-install test-storybook --url http://127.0.0.1:6006"
-visualci upload --platform chromium-linux --threshold 0.1 screenshots
-```
-
-A story's id (`button--primary`) becomes its snapshot's name.
+[`@visualci/storybook`](/docs/screenshots/storybook/) shoots every story with these settings already: the viewport,
+time zone, locale, reduced motion, a fixed `Date`, a seeded `Math.random` and the steady rasterising flags. Seed the
+data your stories make up yourself.
 
 ## Vitest browser mode
 

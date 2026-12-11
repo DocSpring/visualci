@@ -1,40 +1,75 @@
 ---
 title: Playwright
-description: Send Playwright screenshots to VisualCI, with a baseline per browser project and a threshold for anti-aliasing.
+description: Send Playwright screenshots to VisualCI with @visualci/playwright, a fixture for steady screenshots and a reporter that uploads them.
 skill: visualci-playwright
-skill_description: Sends Playwright screenshots to VisualCI instead of toHaveScreenshot baselines in the repository: saving screenshots in tests, uploading them with a platform per browser project and a threshold, and reviewing changes. Use when a project uses Playwright (playwright.config, @playwright/test) and wants visual review with VisualCI. Not for Cypress or Capybara.
+skill_description: Sends Playwright screenshots to VisualCI instead of toHaveScreenshot baselines in the repository, with the @visualci/playwright package (a visualci.screenshot fixture with masks, and a reporter that uploads), or with page.screenshot and the CLI; sharded builds and reviewing changes. Use when a project uses Playwright (playwright.config, @playwright/test) and wants visual review with VisualCI. Not for Cypress or Capybara.
 ---
 
-Save screenshots in your tests where VisualCI can find them. The path, without `.png`, becomes the snapshot's name:
+Install `@visualci/playwright` and add its reporter beside your usual one:
+
+```sh
+npm install --save-dev @visualci/playwright
+```
 
 ```ts
-import { test } from '@playwright/test'
-
-test('signup form', async ({ page }, testInfo) => {
-  await page.goto('/signup')
-  await page.evaluate(() => document.fonts.ready)
-  await page.screenshot({
-    path: `screenshots/${testInfo.project.name}/signup_form.png`,
-    fullPage: true,
-    animations: 'disabled',
-    caret: 'hide',
-  })
+// playwright.config.ts
+export default defineConfig({
+  reporter: [['list'], ['@visualci/playwright/reporter']],
 })
 ```
 
-Upload each browser project as its own platform, after the tests:
+Import `test` from the package instead of `@playwright/test`, and take each screenshot with the `visualci` fixture:
+
+```ts
+import { test, expect } from '@visualci/playwright'
+
+test('signup form', async ({ page, visualci }) => {
+  await page.goto('/signup')
+  await visualci.screenshot('signup/form', { mask: ['.avatar', '[data-testid=clock]'] })
+})
+```
+
+`visualci.screenshot` waits for the page's fonts, moves the pointer aside, finishes animations and transitions, hides the text cursor and scrollbars, and covers each `mask` selector with a box. It takes the whole page; pass `fullPage: false` for the viewport. Each Playwright project is its own platform (`chromium-linux`, `webkit-linux`), with its own baseline.
+
+The reporter uploads the run's screenshots with the [CLI](/docs/quick-start/) when the tests end. In CI, set `VISUALCI_TOKEN` and create the build first, so every shard's screenshots go to one build:
+
+```sh
+export VISUALCI_BUILD_ID=$(visualci build create --shards 4)
+npx playwright test --shard 1/4   # each shard finalizes its own part
+```
+
+Without `VISUALCI_BUILD_ID`, a run with `VISUALCI_TOKEN` makes a [local build](/docs/local-runs/). Without a token nothing is sent, and the screenshots stay in `visualci-snapshots/`.
+
+Use this instead of `toHaveScreenshot`: the baselines live on VisualCI, a change waits for review instead of failing the test, and no PNGs are committed. `stabilize(page)` from the package pins `Date` and seeds `Math.random` before the page loads, and `STEADY_CHROMIUM_ARGS` are the [steady rasterising flags](/docs/screenshots/deterministic/#steady-rasterising) for `launchOptions.args`:
+
+```ts
+import { stabilize, STEADY_CHROMIUM_ARGS } from '@visualci/playwright'
+
+// playwright.config.ts: use: { launchOptions: { args: STEADY_CHROMIUM_ARGS } }
+test.beforeEach(async ({ page }) => stabilize(page))
+```
+
+[Deterministic screenshots](/docs/screenshots/deterministic/#playwright) covers the rest: the viewport, time zone, locale and blocking other sites.
+
+### Without the package
+
+Save screenshots where the CLI can find them; the path, without `.png`, becomes the snapshot's name. Then upload each browser project as its own platform:
+
+```ts
+await page.screenshot({
+  path: `screenshots/${testInfo.project.name}/signup_form.png`,
+  fullPage: true,
+  animations: 'disabled',
+  caret: 'hide',
+})
+```
 
 ```sh
 export VISUALCI_BUILD_ID=$(visualci build create)
 npx playwright test
 visualci upload --platform chromium-linux --threshold 0.1 screenshots/chromium
-visualci upload --platform webkit-linux --threshold 0.1 screenshots/webkit
 visualci build finalize
 ```
-
-`caret: 'hide'` keeps a focused field's blinking cursor out, `animations: 'disabled'` finishes animations and transitions, and `document.fonts.ready` waits for fonts: each otherwise shows as a change in one run and not the next.
-
-Use this instead of `toHaveScreenshot`: the baselines live on VisualCI, a change waits for review instead of failing the test, and no PNGs are committed. Hide content that changes on every run (times, avatars) with Playwright's `mask` option, or wait for animations to finish, before the screenshot. [Deterministic screenshots](/docs/screenshots/deterministic/#playwright) has a fixture that pins the clock, randomness and network. Launch Chromium with the [steady rasterising flags](/docs/screenshots/deterministic/#steady-rasterising) too, or rounded corners and icons can differ by a shade between runs.
 
 ## Pictures of other screens
 
@@ -72,8 +107,8 @@ The page's change then settles once the screens' changes are approved, as long a
 
 ## Retries
 
-With `retries` on, a test that fails and passes on a retry saves its screenshot again on each attempt, so the file
-`page.screenshot({ path })` leaves is the last attempt's: the one that passed.
+With `retries` on, a test that fails and passes on a retry takes its screenshot again on each attempt, and the last
+one taken is sent: the attempt that passed.
 
 If you keep `toHaveScreenshot` and its committed snapshots, don't collect images for VisualCI with
 `--update-snapshots`. In that mode a screenshot that differs is written over the snapshot and the test passes, so

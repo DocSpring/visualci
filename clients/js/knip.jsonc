@@ -1,0 +1,16 @@
+// Knip (unused files, dependencies and exports) for the JS test packages' workspace, run by CI's clients job after the
+// workspace's build. Unused files and dependencies fail it; unused exports are reported, and their count only goes down
+// (scripts/ci/unused_exports.txt). Ignore something here only with the reason beside it.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {},
+    "core": {},
+    // test/e2e is a Playwright Test project that test/playwright.test.ts runs by path (playwright test -c).
+    "playwright": { "entry": ["test/e2e/*.ts"] },
+    // test/e2e is a Cypress project that `pnpm e2e` runs (check.mjs runs cypress in that folder).
+    "cypress": { "entry": ["test/e2e/cypress.config.mjs", "test/e2e/cypress/**/*.js"] },
+    "storybook": {}
+  },
+  "rules": { "exports": "warn", "types": "warn" }
+}
