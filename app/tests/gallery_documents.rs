@@ -2,53 +2,37 @@
 //! page images, the approved version's own render, listed under the group's `documents`; a group without it publishes
 //! none of them.
 
-use crate::renderer::{claim, complete, png_of, put, uploads};
+use crate::gallery::header;
+pub(crate) use crate::gallery::{World, world};
+use crate::renderer::draw_next_as;
 use app::domain::{gallery, reviews};
-use app::models::{Build, CreditTransaction, Organization, Project};
-use app::testing::fixtures;
-use laravel::db;
+use app::models::Build;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
-
-pub(crate) struct World {
-    pub(crate) org: Organization,
-    project: Project,
-    token: String,
-}
-
-pub(crate) async fn world() -> laravel::Result<World> {
-    fixtures::blob_store().await?;
-    let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
-    let project = fixtures::project(&org, "web").await?;
-    let token = format!("vci_{}", laravel::str::uuid7().simple());
-    let (hash, project_id) = (app::models::token_hash(&token), project.id);
-    db::query!(
-        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
-         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
-    )
-    .insert()
-    .await?;
-    db::query!("UPDATE projects SET gallery_enabled = true WHERE id = {project_id}").update().await?;
-    let project = Project::find_or_fail(project_id).await?;
-    Ok(World { org, project, token })
-}
 
 fn pdf(text: &str) -> Vec<u8> {
     format!("%PDF-1.4 gallery test {text}").into_bytes()
 }
 
-fn png() -> Vec<u8> {
-    let img = image::RgbImage::from_pixel(8, 6, image::Rgb([255, 0, 0]));
-    let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
-    out.into_inner()
+/// A PDF test's builds, on [`World`].
+pub(crate) trait Pdfs {
+    async fn build_pdf(
+        &self,
+        app: &Application,
+        commit: &str,
+        parents: &[&str],
+        text: &str,
+        pdfs: bool,
+        seed: u8,
+    ) -> Build;
+    async fn credits(&self) -> i64;
 }
 
-impl World {
+impl Pdfs for World {
     /// A finished CI build on main of `samples/invoice.pdf` (with `text`) and `samples/home`, whose visualci.yml has one
     /// group over `samples/**`, with `pdfs` as given. A PDF not drawn before is drawn with two pages (`seed` their
     /// colour).
-    pub(crate) async fn build(
+    async fn build_pdf(
         &self,
         app: &Application,
         commit: &str,
@@ -69,7 +53,7 @@ impl World {
             .await;
         created.assert_ok();
         let id = created.json()["id"].as_str().unwrap().to_string();
-        let (pdf, png) = (pdf(text), png());
+        let (pdf, png) = (pdf(text), crate::gallery::png([255, 0, 0]));
         let (pdf_sha, png_sha) = (visualci_core::sha256_hex(&pdf), visualci_core::sha256_hex(&png));
         let registered = app
             .post(format!("/api/v1/builds/{id}/snapshots"))
@@ -95,7 +79,7 @@ impl World {
         }
         let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
         if done.json()["state"] == "processing" {
-            draw(app, seed).await;
+            draw_next_as(app, 2, seed, true).await;
         }
         let pid: laravel::str::Uuid = id.parse().unwrap();
         let build = Build::query().filter(Build::pid.eq(pid)).first().await.unwrap().unwrap();
@@ -103,43 +87,9 @@ impl World {
         build
     }
 
-    pub(crate) async fn credits(&self) -> i64 {
-        let rows = CreditTransaction::query()
-            .filter(CreditTransaction::organization_id.eq(self.org.id) & CreditTransaction::kind.eq("gallery"))
-            .get()
-            .await
-            .unwrap();
-        rows.iter().map(|r| -r.amount).sum()
+    async fn credits(&self) -> i64 {
+        self.gallery_credits().await.1
     }
-}
-
-/// Draw the next claimed render as two 8 px pages coloured by `seed`, each with a PDF fingerprint of its own: pages
-/// with the same fingerprint are the same drawing, compared as unchanged.
-async fn draw(app: &Application, seed: u8) {
-    let (render_id, token) = claim(app).await;
-    let pngs: Vec<Vec<u8>> = (0..2).map(|i| png_of([seed, i, 30, 255])).collect();
-    let refs: Vec<&[u8]> = pngs.iter().map(Vec::as_slice).collect();
-    let urls = uploads(app, render_id, &token, &refs).await;
-    for png in &pngs {
-        if let Some(url) = urls[visualci_core::sha256_hex(png)].as_str() {
-            put(url, png.clone(), "image/png").await;
-        }
-    }
-    let pages: Vec<Value> = pngs
-        .iter()
-        .map(|p| {
-            let sha = visualci_core::sha256_hex(p);
-            json!({
-                "image": sha, "image_fingerprint": visualci_core::image_hash::fingerprint_bytes(p).unwrap(),
-                "fingerprint": sha, "width": 8, "height": 8, "text": "",
-            })
-        })
-        .collect();
-    complete(app, render_id, &token, json!(pages)).await.assert_ok();
-}
-
-fn header(r: &laravel::testing::TestResponse, name: &str) -> String {
-    r.header(name).unwrap_or_default().to_string()
 }
 
 #[laravel::test]
@@ -151,7 +101,7 @@ async fn a_group_with_pdfs_publishes_each_pdf_and_its_page_images(app: Applicati
 async fn published(app: Application) -> laravel::Result<()> {
     let w = world().await?;
     let base = format!("/g/{}/web", w.org.slug);
-    let first = w.build(&app, "A", &[], "first", true, 1).await;
+    let first = w.build_pdf(&app, "A", &[], "first", true, 1).await;
 
     // The manifest: the image in `items` as always, and the PDF in `documents` with its two pages
     let manifest: Value = app.get(format!("{base}/gallery.json")).await.json().clone();
@@ -211,7 +161,7 @@ async fn published(app: Application) -> laravel::Result<()> {
     assert_eq!(listed["documents"][0]["url"], format!("{host}/samples/invoice.pdf"));
 
     // A changed PDF waits for its review: the approved one is still served
-    let changed = w.build(&app, "B", &["A"], "second", true, 50).await;
+    let changed = w.build_pdf(&app, "B", &["A"], "second", true, 50).await;
     assert_eq!(changed.review_state, "pending");
     let still = app.get(format!("{base}/samples/invoice.pdf")).await;
     assert_eq!(header(&still, "etag"), format!("\"{pdf_sha}\""), "an unapproved change isn't published");
@@ -227,7 +177,7 @@ async fn published(app: Application) -> laravel::Result<()> {
     );
 
     // Without `pdfs`, the group publishes its images only
-    w.build(&app, "C", &["B"], "second", false, 50).await;
+    w.build_pdf(&app, "C", &["B"], "second", false, 50).await;
     let manifest: Value = app.get(format!("{base}/gallery.json")).await.json().clone();
     assert!(manifest["groups"][0].get("documents").is_none(), "{manifest}");
     assert_eq!(manifest["groups"][0]["items"].as_array().map(Vec::len), Some(1));

@@ -9,7 +9,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-fn png(rgb: [u8; 3]) -> Vec<u8> {
+pub(crate) fn png(rgb: [u8; 3]) -> Vec<u8> {
     png_sized(8, 6, rgb)
 }
 
@@ -47,13 +47,13 @@ struct Built<'a> {
     gallery: Option<&'a str>,
 }
 
-struct World {
-    org: Organization,
-    project: Project,
-    token: String,
+pub(crate) struct World {
+    pub(crate) org: Organization,
+    pub(crate) project: Project,
+    pub(crate) token: String,
 }
 
-async fn world() -> laravel::Result<World> {
+pub(crate) async fn world() -> laravel::Result<World> {
     fixtures::blob_store().await?;
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
@@ -150,7 +150,7 @@ impl World {
     }
 
     /// The project's gallery rows: (rows, credits).
-    async fn gallery_credits(&self) -> (usize, i64) {
+    pub(crate) async fn gallery_credits(&self) -> (usize, i64) {
         let rows = CreditTransaction::query()
             .filter(CreditTransaction::organization_id.eq(self.org.id) & CreditTransaction::kind.eq("gallery"))
             .get()
@@ -160,7 +160,7 @@ impl World {
     }
 }
 
-fn header(r: &laravel::testing::TestResponse, name: &str) -> String {
+pub(crate) fn header(r: &laravel::testing::TestResponse, name: &str) -> String {
     r.header(name).unwrap_or_default().to_string()
 }
 

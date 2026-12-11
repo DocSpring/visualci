@@ -5,10 +5,17 @@
 
 use laravel::testing::prelude::*;
 
-#[laravel::test]
+/// The limit here: a few requests, so the test reaches it quickly (the suite's default is raised past any test).
+const PER_MINUTE: u8 = 5;
+
+fn limited() -> Application {
+    app::testing::configure().with_env("VISUALCI_GALLERY_PER_MINUTE", PER_MINUTE.to_string()).create()
+}
+
+#[laravel::test(app = limited)]
 async fn a_client_cant_choose_its_rate_limit_key_with_its_own_x_forwarded_for(app: Application) -> laravel::Result<()> {
     let client = "198.51.100.77";
-    for n in 0..120 {
+    for n in 0..PER_MINUTE {
         // A forged first entry, different every time; the proxy appended the real client after it.
         let forwarded = format!("1.2.3.{n}, {client}");
         let response =

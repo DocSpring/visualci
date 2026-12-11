@@ -2,7 +2,7 @@
 //! that costs nothing, and other addresses are still served. The suite raises the limit for every other test
 //! (`testing::configure`), so this one sets a small limit of its own, from an address no other test uses.
 
-use crate::gallery_documents::world;
+use crate::gallery_documents::{Pdfs, world};
 use laravel::testing::prelude::*;
 
 fn limited() -> Application {
@@ -16,7 +16,7 @@ async fn an_address_past_the_limit_gets_a_429_that_costs_nothing(app: Applicatio
 
 async fn limit(app: Application) -> laravel::Result<()> {
     let w = world().await?;
-    w.build(&app, "A", &[], "first", true, 1).await;
+    w.build_pdf(&app, "A", &[], "first", true, 1).await;
     let image = format!("/g/{}/web/samples/home.png", w.org.slug);
     // The counter is the process's, shared by every test here: an address of this test's own
     let last = laravel::str::uuid7().as_bytes()[15];

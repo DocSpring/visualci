@@ -1143,6 +1143,12 @@ async fn drawn_with_warnings(app: Application) -> laravel::Result<()> {
 
 /// Draw the next claimed render with `pages` pages (each its own PNG) and complete it: its id.
 pub(crate) async fn draw_next(app: &Application, pages: usize, seed: u8) -> i64 {
+    draw_next_as(app, pages, seed, false).await
+}
+
+/// [`draw_next`], with each page's PDF fingerprint its own (its PNG's hash) when `distinct`: pages with the same
+/// fingerprint are the same drawing, compared as unchanged.
+pub(crate) async fn draw_next_as(app: &Application, pages: usize, seed: u8, distinct: bool) -> i64 {
     let (render_id, claim_token) = claim(app).await;
     let pngs: Vec<Vec<u8>> = (0..pages).map(|i| png_of([seed, u8::try_from(i).unwrap(), 30, 255])).collect();
     let refs: Vec<&[u8]> = pngs.iter().map(Vec::as_slice).collect();
@@ -1152,7 +1158,16 @@ pub(crate) async fn draw_next(app: &Application, pages: usize, seed: u8) -> i64 
             put(url, png.clone(), "image/png").await;
         }
     }
-    let listed: Vec<Value> = pngs.iter().map(|p| page(p, "")).collect();
+    let listed: Vec<Value> = pngs
+        .iter()
+        .map(|p| {
+            let mut listed = page(p, "");
+            if distinct {
+                listed["fingerprint"] = json!(visualci_core::sha256_hex(p));
+            }
+            listed
+        })
+        .collect();
     complete(app, render_id, &claim_token, json!(listed)).await.assert_ok();
     render_id
 }
