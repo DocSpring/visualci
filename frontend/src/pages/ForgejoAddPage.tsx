@@ -34,11 +34,17 @@ export function ForgejoAddPage({ org, withOthers }: { org: string; withOthers: b
         Paste its address. It becomes a project in {o.name}, with a VisualCI status on its pull requests.
       </PickerHead>
       <form className="panel gitlab-add" onSubmit={submit}>
-        <p className="hint">
-          First add <strong className="mono">visualci</strong> to the repository as a collaborator with Write access
-          (<strong>Settings → Collaborators</strong>). On your own Forgejo, use the token of the user you made for
-          VisualCI instead.
-        </p>
+        {own ? (
+          <p className="hint">
+            First add the user you made for VisualCI to the repository as a collaborator with Write access
+            (<strong>Settings → Collaborators</strong>), then paste its token below.
+          </p>
+        ) : (
+          <p className="hint">
+            First add <strong className="mono">visualci</strong> to the repository as a collaborator with Write access
+            (<strong>Settings → Collaborators</strong>).
+          </p>
+        )}
         <Field label="Repository URL" htmlFor="forgejo-url" error={add.error ? withSettingsLink(errorMessage(add.error), url) : null}>
           <input
             id="forgejo-url"
