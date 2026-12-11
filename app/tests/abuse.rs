@@ -13,7 +13,7 @@ use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 
 const SECRET: &str = "github-webhook-test";
 
@@ -56,6 +56,12 @@ const GITHUB_HOOKS: &str = "140.82.112.0/20";
 async fn from_github() -> laravel::Result<()> {
     use laravel::time::ToSpan;
     laravel::cache::put("github:hook-addresses", vec![GITHUB_HOOKS.to_string()], 1.hours()).await
+}
+
+/// The cache key of a rate limit's count for `key`, as `laravel::rate_limit` names it (before the cache's prefix): the
+/// key's hash, so a bound on the limits' rows can't match them by name.
+fn bucket(key: &str) -> String {
+    format!("rate_limit:{}", hex::encode(&Sha256::digest(key.as_bytes())[..16]))
 }
 
 async fn send(app: &Application, kind: &str, body: String, signature: Option<String>) -> TestResponse {
@@ -265,10 +271,25 @@ async fn a_flood_from_unclaimed_installations_stays_bounded(app: Application) ->
     assert_eq!(count("projects").await?, 1, "only the claimed project");
     assert_eq!(count("access_rechecks").await?, rechecks_before);
     assert_eq!(count("user_repositories").await?, 0);
-    // The limits' own rows: one per installation and the two shared counts
-    let buckets: Option<i64> =
-        db::query!("SELECT COUNT(*) FROM cache WHERE key LIKE '%webhooks:github%'").scalar().await?;
-    assert!(buckets.unwrap_or(0) <= N as i64 + 3, "{buckets:?} rate limit rows");
+    // The limits' own rows: one per installation and the two shared counts, none for forged deliveries' installations,
+    // and no other count
+    let ours: Vec<String> = ["webhooks:github".to_string(), "webhooks:github:unclaimed".to_string()]
+        .into_iter()
+        .chain((0..N).map(|n| format!("webhooks:github:{}", 1000 + n)))
+        .map(|key| bucket(&key))
+        .collect();
+    let forged: Vec<String> = (0..N).map(|n| bucket(&format!("webhooks:github:{}", 900 + n))).collect();
+    let held: Vec<String> = db::query!("SELECT key FROM cache WHERE key LIKE '%rate_limit:%'")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get("key"))
+        .collect::<Result<_, _>>()?;
+    // The store adds the cache's prefix
+    let rows = |keys: &[String]| keys.iter().filter(|k| held.iter().any(|h| h.ends_with(k.as_str()))).count();
+    assert_eq!(rows(&ours), N + 2, "a count for each installation and the two shared ones");
+    assert_eq!(rows(&forged), 0, "no count for a forged delivery's installation");
+    assert_eq!(held.len(), N + 2, "no other count");
 
     // The claimed installation is acted on as before: a merge reaches its project, a membership change queues a recheck
     let merged = json!({
