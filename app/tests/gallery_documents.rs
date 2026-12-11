@@ -10,13 +10,13 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-struct World {
-    org: Organization,
+pub(crate) struct World {
+    pub(crate) org: Organization,
     project: Project,
     token: String,
 }
 
-async fn world() -> laravel::Result<World> {
+pub(crate) async fn world() -> laravel::Result<World> {
     fixtures::blob_store().await?;
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
@@ -48,7 +48,7 @@ impl World {
     /// A finished CI build on main of `samples/invoice.pdf` (with `text`) and `samples/home`, whose visualci.yml has one
     /// group over `samples/**`, with `pdfs` as given. A PDF not drawn before is drawn with two pages (`seed` their
     /// colour).
-    async fn build(
+    pub(crate) async fn build(
         &self,
         app: &Application,
         commit: &str,
@@ -103,7 +103,7 @@ impl World {
         build
     }
 
-    async fn credits(&self) -> i64 {
+    pub(crate) async fn credits(&self) -> i64 {
         let rows = CreditTransaction::query()
             .filter(CreditTransaction::organization_id.eq(self.org.id) & CreditTransaction::kind.eq("gallery"))
             .get()
