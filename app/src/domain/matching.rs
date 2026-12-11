@@ -379,7 +379,13 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         images.clear();
         theirs.sort_unstable_by_key(|&(near, their_build, _, _)| (near, std::cmp::Reverse(their_build)));
         let ours = page_changes(s.id).await?;
-        if ours.is_empty() {
+        // A page added or removed (no diff to compare) is a change nobody approved
+        let sid = s.id;
+        let changed: Option<i64> =
+            db::query!("SELECT COUNT(*) FROM snapshot_pages WHERE snapshot_id = {sid} AND state = 'changed'")
+                .scalar()
+                .await?;
+        if ours.is_empty() || changed != Some(ours.len() as i64) {
             continue;
         }
         let mut matched = None;
@@ -404,10 +410,10 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
         if let Some((their_build, their_baseline)) = matched {
             let id = s.id;
             // `updated_at` too: the build page rereads the rows changed since its last read (sc-10101). The approval's
-            // baseline row, for `matched::settle`.
+            // baseline row, for `matched::settle`, in a column of the server's own (`meta` is the uploader's).
             db::query!(
-                "UPDATE snapshots SET matches_build_id = {their_build}, updated_at = now(), \
-                   meta = meta || jsonb_build_object('matches_baseline', {their_baseline}) WHERE id = {id}"
+                "UPDATE snapshots SET matches_build_id = {their_build}, matches_baseline_id = {their_baseline}, \
+                   updated_at = now() WHERE id = {id}"
             )
             .update()
             .await?;

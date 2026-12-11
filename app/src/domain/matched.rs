@@ -17,10 +17,11 @@ use super::baselines::base_branch;
 use crate::models::{Build, Project, Snapshot};
 
 /// Approve the build's changed snapshots that match a merged pull request's approved change, with that approval,
-/// recorded as `inherited` from the build that made it, so a later rejection of that build withdraws them
-/// (`inherited::unsettle_on_rejection`). Runs in the conclusion's transaction, after `on_main::settle`. A snapshot
-/// waits for review when what it was compared with isn't an approved version, the approval was rejected since or its
-/// approver may no longer approve here, or a comment thread holds it; and nothing settles in a build with a failed
+/// recorded as `carried` from the build that made it (`inherited_from_build_id`), so a later rejection of that build
+/// withdraws them (`inherited::unsettle_on_rejection`). Runs in the conclusion's transaction, after `on_main::settle`.
+/// A snapshot waits for review when what it was compared with isn't an approved version, or its change touches a region
+/// the branch's own version changed; when the approval was rejected since or its approver may no longer approve here;
+/// or when a comment thread holds it (here or on the matched build's branch). Nothing settles in a build with a failed
 /// snapshot. Returns how many it approved.
 ///
 /// # Errors
@@ -33,23 +34,28 @@ pub async fn settle(build: &Build) -> laravel::Result<usize> {
     if build.branch == base_branch(build, &project) {
         return Ok(0);
     }
-    let id = build.id;
+    let (id, project_id, suite) = (build.id, build.project_id, build.name.as_str());
     let failed: Option<i32> =
         db::query!("SELECT 1 FROM snapshots WHERE build_id = {id} AND state = 'failed' LIMIT 1").scalar().await?;
     if failed.is_some() {
         return Ok(0);
     }
     // Compared with an approved version (one a baseline holds), and the approval it matched still standing: its
-    // baseline row, with no rejection of that snapshot on its branch or the matched build's since
+    // baseline row (this project's and suite's, for this snapshot, made by the matched build), with no rejection of
+    // that snapshot on its branch or the matched build's since
     let rows = db::query!(
         "SELECT s.id, s.matches_build_id, bl.approved_by, bl.review_id, s.base_snapshot_id, bs.state AS base_state, \
-           bb.branch AS base_branch FROM snapshots s \
+           bb.branch AS base_branch, mb.branch AS matched_branch FROM snapshots s \
          JOIN snapshots bs ON bs.id = s.base_snapshot_id JOIN builds bb ON bb.id = bs.build_id \
-         JOIN baselines bl ON bl.id = (s.meta->>'matches_baseline')::bigint \
+         JOIN baselines bl ON bl.id = s.matches_baseline_id AND bl.project_id = {project_id} \
+           AND bl.build_name = {suite} AND bl.name = s.name AND bl.platform = s.platform \
            AND bl.approval IN ('merged', 'review', 'carried') \
-         JOIN builds mb ON mb.id = s.matches_build_id \
-         WHERE s.build_id = {id} AND s.state = 'changed' AND s.review IS NULL AND NOT s.sourced \
-           AND EXISTS (SELECT 1 FROM baselines own WHERE own.snapshot_id = s.base_snapshot_id) \
+         LEFT JOIN reviews mr ON mr.id = bl.review_id \
+         JOIN builds mb ON mb.id = s.matches_build_id AND mb.project_id = {project_id} \
+         WHERE s.build_id = {id} AND COALESCE(mr.build_id, bl.build_id) = s.matches_build_id \
+           AND s.state = 'changed' AND s.review IS NULL AND NOT s.sourced \
+           AND EXISTS (SELECT 1 FROM baselines own WHERE own.project_id = {project_id} \
+             AND own.snapshot_id = s.base_snapshot_id) \
            AND NOT EXISTS (SELECT 1 FROM reviews r JOIN builds b3 ON b3.id = r.build_id \
              JOIN snapshots s3 ON s3.build_id = b3.id AND r.snapshot_ids @> jsonb_build_array(s3.id) \
              WHERE r.action = 'reject' AND b3.project_id = bl.project_id AND b3.branch IN (bl.branch, mb.branch) \
@@ -72,15 +78,24 @@ pub async fn settle(build: &Build) -> laravel::Result<usize> {
         }
         let s = Snapshot::find_or_fail(sid).await?;
         let key = [(s.name.clone(), s.platform.clone())];
-        let open = super::comments::open_on(build.project_id, &build.branch, &key).await?;
-        if open.iter().any(|t| super::comments::holds(t, &build.branch)) {
+        // A thread open here, or on the snapshot on the matched build's branch, as for composition
+        let matched_branch: String = r.try_get("matched_branch")?;
+        let mut held = false;
+        for branch in [&build.branch, &matched_branch] {
+            let open = super::comments::open_on(build.project_id, branch, &key).await?;
+            held |= open.iter().any(|t| super::comments::holds(t, &build.branch));
+        }
+        if held {
             continue;
         }
         db::query!("UPDATE snapshots SET review = 'approved', updated_at = now() WHERE id = {sid}").update().await?;
-        super::baselines::record(build, &[&s], approved_by, review_id, "inherited").await?;
+        // `carried`, so the pull request's merge takes the picture to its base branch (an `inherited` row stays
+        // behind: main's build after the merge would ask again for the pull request's own change); with the build it
+        // came from, so rejecting that build withdraws it
+        super::baselines::record(build, &[&s], approved_by, review_id, "carried").await?;
         db::query!(
             "UPDATE baselines SET inherited_from_build_id = {from} \
-             WHERE build_id = {id} AND snapshot_id = {sid} AND approval = 'inherited' AND inherited_from_build_id IS NULL"
+             WHERE build_id = {id} AND snapshot_id = {sid} AND approval = 'carried' AND inherited_from_build_id IS NULL"
         )
         .update()
         .await?;

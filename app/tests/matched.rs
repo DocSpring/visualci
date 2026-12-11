@@ -3,6 +3,7 @@
 //! approved sentence, over #763's own approved logo (11 Dec 2026). Anything more waits for a review.
 
 use app::models::Build;
+use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -97,5 +98,102 @@ async fn unreviewed(app: Application) -> laravel::Result<()> {
     let home = snapshot(&ours, "web/home").await?;
     assert_eq!(home.review, None);
     assert_ne!(ours.review_state, "approved");
+    Ok(())
+}
+
+/// The approval a match settles with is the server's own record of it, for this project and the matched build: an
+/// uploader's `meta` (a re-upload after the match was found) or a row from another project settles nothing.
+#[laravel::test]
+async fn a_match_pointing_at_another_approval_settles_nothing(app: Application) -> laravel::Result<()> {
+    Box::pin(forged(app)).await
+}
+
+async fn forged(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let theirs = merged_beside(&w, &app, true).await?;
+    let ours = pr_build(&w, &app, (5, "a2", "feat-a"), &["a1", "m1", "m0"], 1 | 2 | 4).await;
+    let home = snapshot(&ours, "web/home").await?.id;
+    // Another project's change approved by review, as a project token may
+    let other = world().await?;
+    other.build(&app, "o1", "main", &["o0"], &[("web/home", boxes(0))]).await;
+    let approved = pr_build(&other, &app, (1, "p1", "feat-o"), &["o1", "o0"], 2).await;
+    review_as(approved, None, "approve", &[]).await?;
+    let other_project = other.project.id;
+    let elsewhere: Option<i64> =
+        db::query!("SELECT id FROM baselines WHERE project_id = {other_project} AND approval = 'review' LIMIT 1")
+            .scalar()
+            .await?;
+    let elsewhere = elsewhere.expect("an approved row");
+    let settle = async || app::domain::matched::settle(&app::models::Build::find_or_fail(ours.id).await?).await;
+
+    // The uploader's meta names it, beside a match the server recorded
+    let matched = theirs.id;
+    db::query!(
+        "UPDATE snapshots SET matches_build_id = {matched}, \
+           meta = meta || jsonb_build_object('matches_baseline', {elsewhere}) WHERE id = {home}"
+    )
+    .update()
+    .await?;
+    assert_eq!(settle().await?, 0, "meta is the uploader's");
+    // Even the server's column pointing at another project's row
+    db::query!("UPDATE snapshots SET matches_baseline_id = {elsewhere} WHERE id = {home}").update().await?;
+    assert_eq!(settle().await?, 0, "another project's approval");
+    assert_eq!(snapshot(&ours, "web/home").await?.review, None);
+    Ok(())
+}
+
+/// The approval goes to main with the pull request's merge, as a reviewer's would (`baselines::record_merge`): an
+/// `inherited` approval stays behind, and main's builds would ask again for the pull request's own change.
+#[laravel::test]
+async fn the_approval_goes_to_main_with_the_pull_request_s_merge(app: Application) -> laravel::Result<()> {
+    Box::pin(merges(app)).await
+}
+
+async fn merges(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    merged_beside(&w, &app, true).await?;
+    let ours = pr_build(&w, &app, (5, "a2", "feat-a"), &["a1", "m1", "m0"], 1 | 2).await;
+    assert_eq!(ours.review_state, "approved");
+    let home = snapshot(&ours, "web/home").await?.id;
+    app::domain::baselines::record_merge(w.project.id, "feat-a", "main", "m3", Some("a2")).await?;
+    let pid = w.project.id;
+    let merged: Option<i64> = db::query!(
+        "SELECT COUNT(*) FROM baselines WHERE project_id = {pid} AND branch = 'main' AND approval = 'merged' \
+           AND commit_sha = 'm3' AND snapshot_id = {home}"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(merged, Some(1), "the picture both boxes make is main's with the merge");
+    Ok(())
+}
+
+/// A page the change adds or removes has no diff to compare with the merged change: it's one nobody approved, so the
+/// snapshot doesn't match, and waits.
+#[laravel::test]
+async fn a_page_added_beside_a_matching_page_doesnt_match(app: Application) -> laravel::Result<()> {
+    Box::pin(added_page(app)).await
+}
+
+async fn added_page(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    merged_beside(&w, &app, true).await?;
+    let ours = pr_build(&w, &app, (5, "a2", "feat-a"), &["a1", "m1", "m0"], 1 | 2).await;
+    let home = snapshot(&ours, "web/home").await?.id;
+    // The same change with a second page added after it (an inserted page: changed, with no diff), matched again
+    db::query!(
+        "UPDATE snapshots SET matches_build_id = NULL, matches_baseline_id = NULL, review = NULL WHERE id = {home}"
+    )
+    .update()
+    .await?;
+    db::query!(
+        "INSERT INTO snapshot_pages (snapshot_id, position, op, state, head_index, head_image, created_at, updated_at) \
+         SELECT snapshot_id, position + 1, 'inserted', 'changed', 1, head_image, now(), now() FROM snapshot_pages \
+         WHERE snapshot_id = {home} AND position = 0"
+    )
+    .insert()
+    .await?;
+    let store = app::testing::fixtures::blob_store().await?;
+    assert_eq!(app::domain::matching::mark(&store, &ours).await?, 0);
+    assert_eq!(snapshot(&ours, "web/home").await?.matches_build_id, None);
     Ok(())
 }
