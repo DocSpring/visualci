@@ -285,9 +285,14 @@
 
 .staged-command {
   display: inline-flex;
-  flex-shrink: 0;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+/* On a phone the command wraps inside the notice instead of pushing the page wider than the screen */
+.staged-command code {
+  overflow-wrap: anywhere;
 }
 
 /* The picker and the checklist while the listing after a GitHub sign-in runs, or after it failed */

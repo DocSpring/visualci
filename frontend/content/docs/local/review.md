@@ -42,7 +42,7 @@ Rejecting a snapshot you approved earlier in the same review takes the approval 
 
 After the first approval, the page says what's staged, and shows the command to commit it (`git commit -m "Update visual references"`) with a button that copies it:
 
-![After Approve all: both snapshots approved, and the notice that 2 files in references are staged](/docs/local/review-staged.png)
+![After Approve all: every snapshot approved, and the notice that 3 files in screenshots are staged, with the git commit command and its Copy button](/docs/local/review-staged.png)
 
 ## Two right answers: variants
 

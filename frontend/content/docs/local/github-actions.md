@@ -45,7 +45,7 @@ Pin the runner that takes the screenshots to an Ubuntu release (`ubuntu-24.04`),
 
 ## The comment
 
-![Local VisualCI's comment on a pull request: the changed card boxed with a before and after close-up, the added pricing page, and how to approve](/docs/local/comment.png)
+![Local VisualCI's comment on a pull request for run #28: the changed button boxed on the home page with a before and after close-up, the added sign-up page, and how to approve](/docs/local/comment.png)
 
 Its first line names the project, links the run that compared (`run #12`, the workflow's run number) and counts what changed, then says `waiting for approval` while there are changes, until a push with approved references compares clean. Nothing goes to VisualCI: the run is the workflow's own, with no VisualCI build or account behind it.
 
