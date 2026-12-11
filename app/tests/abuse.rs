@@ -13,7 +13,7 @@ use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 
 const SECRET: &str = "github-webhook-test";
 
@@ -46,14 +46,22 @@ fn signature(body: &str) -> String {
 
 /// One of GitHub's hook addresses ([`from_github`]).
 const GITHUB_HOOK: [u8; 4] = [140, 82, 112, 1];
+/// The range [`GITHUB_HOOK`] is in, cached as GitHub's hook addresses.
+const GITHUB_HOOKS: &str = "140.82.112.0/20";
 
-/// GitHub's hook addresses known, so deliveries from [`GITHUB_HOOK`] are read as GitHub's are in production, within
-/// its budget. From anywhere else, every test's deliveries in the binary would be one sender's, sharing its 2 MB of the
+/// GitHub's hook addresses known, so deliveries from [`GITHUB_HOOK`] are read within GitHub's budget, as production
+/// reads GitHub's (the list counts as stale, with no time it was read: nothing is refused). From anywhere else, every test's deliveries in the binary would be one sender's, sharing its 2 MB of the
 /// outside budget: past two bodies at once the rest got "503 busy", failing whichever tests ran together (#768's CI,
 /// 11 Dec 2026).
 async fn from_github() -> laravel::Result<()> {
     use laravel::time::ToSpan;
-    laravel::cache::put("github:hook-addresses", vec!["140.82.112.0/20".to_string()], 1.hours()).await
+    laravel::cache::put("github:hook-addresses", vec![GITHUB_HOOKS.to_string()], 1.hours()).await
+}
+
+/// The cache key of a rate limit's count for `key`, as `laravel::rate_limit` names it (before the cache's prefix): the
+/// key's hash, so a bound on the limits' rows can't match them by name.
+fn bucket(key: &str) -> String {
+    format!("rate_limit:{}", hex::encode(&Sha256::digest(key.as_bytes())[..16]))
 }
 
 async fn send(app: &Application, kind: &str, body: String, signature: Option<String>) -> TestResponse {
@@ -263,10 +271,25 @@ async fn a_flood_from_unclaimed_installations_stays_bounded(app: Application) ->
     assert_eq!(count("projects").await?, 1, "only the claimed project");
     assert_eq!(count("access_rechecks").await?, rechecks_before);
     assert_eq!(count("user_repositories").await?, 0);
-    // The limits' own rows: one per installation and the two shared counts
-    let buckets: Option<i64> =
-        db::query!("SELECT COUNT(*) FROM cache WHERE key LIKE '%webhooks:github%'").scalar().await?;
-    assert!(buckets.unwrap_or(0) <= N as i64 + 3, "{buckets:?} rate limit rows");
+    // The limits' own rows: one per installation and the two shared counts, none for forged deliveries' installations,
+    // and no other count
+    let ours: Vec<String> = ["webhooks:github".to_string(), "webhooks:github:unclaimed".to_string()]
+        .into_iter()
+        .chain((0..N).map(|n| format!("webhooks:github:{}", 1000 + n)))
+        .map(|key| bucket(&key))
+        .collect();
+    let forged: Vec<String> = (0..N).map(|n| bucket(&format!("webhooks:github:{}", 900 + n))).collect();
+    let held: Vec<String> = db::query!("SELECT key FROM cache WHERE key LIKE '%rate_limit:%'")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get("key"))
+        .collect::<Result<_, _>>()?;
+    // The store adds the cache's prefix
+    let rows = |keys: &[String]| keys.iter().filter(|k| held.iter().any(|h| h.ends_with(k.as_str()))).count();
+    assert_eq!(rows(&ours), N + 2, "a count for each installation and the two shared ones");
+    assert_eq!(rows(&forged), 0, "no count for a forged delivery's installation");
+    assert_eq!(held.len(), N + 2, "no other count");
 
     // The claimed installation is acted on as before: a merge reaches its project, a membership change queues a recheck
     let merged = json!({
@@ -318,8 +341,8 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     let project = claimed_installation().await?;
     let build = receiving(project, "abc123").await?;
     let events = laravel::event::fake();
-    // The drain runs when the test says: unfaked, each kept delivery's request would run one of its own, racing the
-    // test's (a delivery one of them holds is left for the next run: #768's CI, 11 Dec 2026)
+    // The drain runs when the test says: unfaked, each kept delivery's request runs one inline, acting on kept
+    // deliveries and taking the installation's count between the test's own steps (#768's CI, 11 Dec 2026)
     let jobs = laravel::queue::fake();
     let push = json!({ "ref": "refs/heads/main", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" } });
     let mut statuses = std::collections::BTreeMap::<u16, u32>::new();
@@ -334,6 +357,7 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     assert!(statuses.get(&200).copied().unwrap_or(0) >= PER_INSTALLATION, "{statuses:?}");
     assert!(statuses.get(&202).copied().unwrap_or(0) >= 3, "{statuses:?}");
     assert_eq!(statuses.get(&429), None, "never refused: GitHub wouldn't redeliver it");
+    let drains = jobs.pushed::<app::forge::deliveries::DrainDeferredWebhooks>().len();
     let run = json!({
         "action": "completed", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" },
         "workflow_run": { "head_sha": "abc123", "conclusion": "failure",
@@ -352,7 +376,8 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
         .body(body)
         .await;
     r.assert_status(202).assert_json_path("deferred", "kept, and acted on shortly in the order it came");
-    jobs.assert_pushed::<app::forge::deliveries::DrainDeferredWebhooks>();
+    // Kept behind the installation's waiting deliveries, and a drain queued for it
+    jobs.assert_pushed_times::<app::forge::deliveries::DrainDeferredWebhooks>(drains + 1);
     assert_eq!(app::models::Build::find_or_fail(build).await?.state, "receiving", "not yet");
     let kept: Option<i64> =
         db::query!("SELECT COUNT(*) FROM deferred_webhooks WHERE installation_id = '7'").scalar().await?;
@@ -360,9 +385,11 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     let status = app.get("/status").await.json().clone();
     assert!(status["oldest_deferred_webhook_seconds"].as_i64().is_some(), "{status}");
 
-    // Still over the limit, the drain acts on no more than the count has refilled since (a slow machine refills a few)
+    // Still over the limit, the drain acts on no more than the count has refilled since: a slow machine refills a few
+    // a second (3 at 200 a minute), so one that stalled for a second or two may act on every kept delivery
     let first = app::forge::deliveries::drain(&github_app(), &limits()).await?;
-    assert!(first.blocked >= 1, "{first:?}");
+    let all = i64::try_from(first.processed).unwrap_or(i64::MAX) >= kept.unwrap_or(0);
+    assert!(first.blocked >= 1 || all, "{first:?} of {kept:?}");
     // The limit allows more again: they're acted on, the failed run's build closed
     laravel::rate_limit::clear("webhooks:github:7").await?;
     let drained = app::forge::deliveries::drain(&github_app(), &limits()).await?;
