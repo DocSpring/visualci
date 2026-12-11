@@ -42,7 +42,20 @@ pub(crate) const fn repeated(bits: u8) -> [u8; 3] {
     [bits, 2, 254]
 }
 
+/// A white 128x64 page with a 16 px grey box top left, `darker` levels under white: too small to be a faint area, so
+/// a few levels darker is under a threshold.
+pub(crate) const fn grey_box(darker: u8) -> [u8; 3] {
+    [darker, 3, 254]
+}
+
 fn picture(rgb: [u8; 3]) -> Option<image::RgbImage> {
+    if let [darker, 3, 254] = rgb {
+        let mut img = image::RgbImage::from_pixel(128, 64, image::Rgb([255, 255, 255]));
+        for (px, py) in (0..16).flat_map(|px| (0..16).map(move |py| (px, py))) {
+            img.put_pixel(px, py, image::Rgb([255 - darker; 3]));
+        }
+        return Some(img);
+    }
     if let [bits, 2, 254] = rgb {
         let mut img = image::RgbImage::from_pixel(128, 64, image::Rgb([255, 255, 255]));
         for (bit, y) in [(1u8, 0u32), (2, 32)] {

@@ -139,7 +139,7 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
     let mut found = found_in(&rows)?;
     let project = crate::models::Project::find_or_fail(build.project_id).await?;
     let merged = merged_into_base(build, &project, &rejecting).await?;
-    for (key, approval, snapshot_id) in merged.into_iter().chain(super::carried_chain::found(build, &branches).await?) {
+    for (key, approval, snapshot_id) in merged.into_iter().chain(super::carried_chain::found(build, &project).await?) {
         if !found.iter().any(|(_, _, id)| *id == snapshot_id) {
             found.push((key, approval, snapshot_id));
         }

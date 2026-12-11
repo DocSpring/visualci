@@ -73,7 +73,7 @@ pub async fn source_branches(build: &Build) -> laravel::Result<Vec<String>> {
 }
 
 /// A pull request's head branch, from its newest CI build.
-async fn head_branch(project_id: i64, pr: i32) -> laravel::Result<Option<String>> {
+pub(super) async fn head_branch(project_id: i64, pr: i32) -> laravel::Result<Option<String>> {
     db::query!(
         "SELECT branch FROM builds WHERE project_id = {project_id} AND pr_number = {pr} AND mode = 'ci' \
            AND branch NOT LIKE 'gh-readonly-queue/%' ORDER BY id DESC LIMIT 1"
