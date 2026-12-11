@@ -268,6 +268,19 @@ async fn production_needs_github_stripe_and_email_configured() {
     assert!(message.contains("GITHUB_CLIENT_ID is required in production"), "{message}");
     assert!(!message.contains("VISUALCI_STRIPE_SECRET_KEY"), "{message}");
 
+    // ...but never on visualci.com's own deployment, where it would turn billing off for every customer
+    let on_visualci_com = in_production().with_envs([
+        ("VISUALCI_SITE_URL", "https://visualci.com"),
+        ("VISUALCI_APP_URL", "https://app.visualci.com"),
+        ("VISUALCI_API_URL", "https://api.visualci.com"),
+        ("VISUALCI_MCP_URL", "https://mcp.visualci.com"),
+        ("OAUTH_ISSUER", "https://mcp.visualci.com"),
+        ("OAUTH_AUTHORIZATION_ENDPOINT", "https://app.visualci.com/oauth/authorize"),
+        ("VISUALCI_SELF_HOSTED", "true"),
+    ]);
+    let message = on_visualci_com.create().boot().await.expect_err("refused on visualci.com").to_string();
+    assert!(message.contains("VISUALCI_SELF_HOSTED is set on visualci.com's own deployment"), "{message}");
+
     // Outside production they're optional
     let testing = app::testing::configure().with_envs([("VISUALCI_STRIPE_SECRET_KEY", "")]).create();
     testing.boot().await.expect("testing starts without Stripe");

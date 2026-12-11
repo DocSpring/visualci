@@ -166,6 +166,19 @@ fn production_never_runs_on_a_test_key() {
     assert!(app::billing::check(&unset, false, false).is_ok());
 }
 
+#[test]
+fn visualci_coms_own_deployment_is_never_self_hosted() {
+    use app::billing::check_self_hosted;
+    for url in ["https://app.visualci.com", "https://visualci.com/", "https://API.visualci.com:443", "mcp.visualci.com"]
+    {
+        assert!(check_self_hosted(true, &[url]).is_err(), "{url}");
+        assert!(check_self_hosted(false, &[url]).is_ok(), "{url}: not self-hosted, nothing to refuse");
+    }
+    for url in ["https://visualci.example.com", "https://notvisualci.com", "https://visualci.com.example.org"] {
+        assert!(check_self_hosted(true, &[url]).is_ok(), "{url}");
+    }
+}
+
 fn stripe_test_key() -> Application {
     app::testing::configure()
         .with_envs([("VISUALCI_STRIPE_WEBHOOK_SECRET", SECRET), ("VISUALCI_STRIPE_SECRET_KEY", "sk_test_x")])

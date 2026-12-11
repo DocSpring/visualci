@@ -72,6 +72,28 @@ pub fn self_hosted() -> bool {
         && laravel::config().get::<crate::config::SelfHosting>().is_some_and(|s| s.enabled)
 }
 
+/// At boot: `VISUALCI_SELF_HOSTED` is never set on VisualCI's own deployment, where it would make every customer
+/// unlimited and turn billing off without a word. Any of `urls` (the app's addresses) on visualci.com refuses it.
+///
+/// # Errors
+/// When the server is self-hosted and one of `urls` is visualci.com or a host under it.
+pub fn check_self_hosted(self_hosted: bool, urls: &[&str]) -> laravel::Result<()> {
+    if !self_hosted {
+        return Ok(());
+    }
+    for url in urls {
+        let host = url.split("://").nth(1).unwrap_or(url).split(['/', ':']).next().unwrap_or_default();
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        if host == "visualci.com" || host.ends_with(".visualci.com") {
+            return Err(laravel::Error::msg(format!(
+                "VISUALCI_SELF_HOSTED is set on visualci.com's own deployment ({url}): every organization would be \
+                 unlimited and billing off. Unset it."
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The plans anyone can choose (Staff isn't one of them).
 pub const PLANS: &[Plan] = &[FREE, TEAM];
 
