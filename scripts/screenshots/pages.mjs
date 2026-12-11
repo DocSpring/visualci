@@ -98,6 +98,10 @@ export function pages() {
     ['app/project/settings/gitlab-token', '/acme/web?tab=settings', true, ALL, { fill: { Repository: 'https://gitlab.acme.test/acme/web' }, hint: 'About access token' }],
     // Remove in the settings' ignored changes, then the toast with Undo (sc-11457): the window only, the request
     // answered in the browser (capture.mjs `action`)
+    // Review reminders (sc-12356): posted to a Slack channel, its webhook shown by its last four characters with its
+    // last post (Invoices), and turned off, the Slack form dimmed (the marketing site)
+    ['app/project/settings/review-reminders-slack', '/acme/invoices?tab=settings', true, ALL],
+    ['app/project/settings/review-reminders-off', '/acme/site?tab=settings', true, ALL],
     ['app/project/settings-removed', '/acme/web?tab=settings', true, ALL, { action: 'Remove' }],
     ['app/project/tokens', '/acme/web?tab=tokens', true, ALL],
     // The default branch's first build: its new snapshots became the baseline, with nothing to review (sc-11290)

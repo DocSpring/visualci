@@ -103,6 +103,20 @@ async fn after_15_minutes_the_people_who_can_approve_are_emailed_once(_app: Appl
     assert_eq!(email.subject, "3 changes wait for your review in acme/web, pull request #42");
     assert!(email.text.contains("Review the build: https://app.visualci.test/acme/web/builds/4"), "{}", email.text);
     assert!(email.text.contains("for pull request #42 (checkout), finished on "), "{}", email.text);
+    assert!(email.text.contains("at most once every 24 hours for each pull request."), "{}", email.text);
+    // A build with no pull request counts by its branch, and says so
+    let branch = app::notify::Kind::ReviewWaiting {
+        project: "web".into(),
+        build_number: 5,
+        branch: "main".into(),
+        pr_number: None,
+        changes: 1,
+        since: "11 December 2026 at 14:05 UTC".into(),
+    };
+    let email = app::notify::render(&branch, &about);
+    assert_eq!(email.subject, "1 change waits for your review in acme/web, main");
+    assert!(email.text.contains("for the main branch, finished on "), "{}", email.text);
+    assert!(email.text.contains("at most once every 24 hours for this branch."), "{}", email.text);
     assert_eq!(kind.preference(), Some(app::notify::Preference::ReviewWaiting));
     assert_eq!(review_reminders::reviewers(&t.project).await?, [t.ada.id, t.bea.id, di.id]);
     Ok(())
@@ -172,6 +186,13 @@ async fn one_reminder_per_pull_request_in_24_hours_naming_its_newest_build(_app:
     let named: Option<i64> =
         db::query!("SELECT build_id FROM review_reminders WHERE about LIKE '%:pr-5'").scalar().await?;
     assert_eq!(named, Some(newest));
+    // The branch with no pull request is keyed by its branch
+    let pid = p.id;
+    let main: Option<String> =
+        db::query!("SELECT about FROM review_reminders WHERE project_id = {pid} AND about LIKE '%:branch-%'")
+            .scalar()
+            .await?;
+    assert_eq!(main, Some(format!("{pid}:branch-main")));
     let mut ada: Vec<i64> =
         emailed().await?.into_iter().filter(|(to, _)| *to == t.ada.email).map(|(_, build)| build).collect();
     ada.sort_unstable();

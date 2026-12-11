@@ -536,9 +536,10 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
                          rejected its changes yet."
                     ),
                     format!(
-                        "You get this because you can approve in {path}. It comes at most once every 24 hours for \
-                         each pull request. Turn these emails off on your account page, or an admin can turn reminders \
-                         off in the project's settings."
+                        "You get this because you can approve in {path}. It comes at most once every 24 hours for {}. \
+                         Turn these emails off on your account page, or an admin can turn reminders off in the \
+                         project's settings.",
+                        if pr_number.is_some() { "each pull request" } else { "this branch" }
                     ),
                 ],
                 ("Review the build".into(), format!("{}/{path}/builds/{build_number}", about.app_url)),

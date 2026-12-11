@@ -60,6 +60,28 @@ async fn seeded() -> laravel::Result<()> {
         (ov.credits, ov.until.map(|d| d.to_string()), ov.label.as_str()),
         (3_000_000, Some("2027-06-01".into()), "Open source sponsorship")
     );
+    // Review reminders' two states (app/project/settings/review-reminders-slack and -off): Invoices posts to Slack, its
+    // webhook shown by its last four characters with a post five minutes before the screenshots' clock; the marketing
+    // site has them off.
+    let acme_id = Organization::query().filter(Organization::slug.eq("acme")).first().await?.expect("acme").id;
+    let project = |slug: &'static str| async move {
+        let p = app::models::Project::query()
+            .filter(app::models::Project::organization_id.eq(acme_id) & app::models::Project::slug.eq(slug))
+            .first()
+            .await?
+            .expect("a seeded project");
+        serde_json::to_value(app::domain::projects::Settings::of(&p).await?).map_err(laravel::Error::from)
+    };
+    let invoices = project("invoices").await?;
+    assert_eq!(invoices["review_reminders"], true);
+    assert_eq!(invoices["slack_webhook"]["url_ends_with"], "abcd", "{invoices}");
+    assert_eq!(invoices["slack_webhook"]["last_delivery"]["state"], "sent");
+    assert_eq!(invoices["slack_webhook"]["last_delivery"]["sent_at"], "2026-11-20T14:55:00Z");
+    let site = project("site").await?;
+    assert_eq!(
+        (&site["review_reminders"], &site["slack_webhook"]),
+        (&serde_json::json!(false), &serde_json::Value::Null)
+    );
     let builds = Build::query().order_by(Build::id.asc()).get().await?;
     assert!(builds.len() >= 7, "{} builds", builds.len());
     assert!(builds.iter().all(|b| b.state == "completed"), "every build concluded");

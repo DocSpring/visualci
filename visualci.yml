@@ -140,6 +140,12 @@ gallery:
     "screenshots/app/project/settings/gitlab-webhook/*":
       title: "GitLab webhook"
       description: "A linked project's webhook."
+    "screenshots/app/project/settings/review-reminders-slack/*":
+      title: "Review reminders in Slack"
+      description: "The channel's webhook and its last post."
+    "screenshots/app/project/settings/review-reminders-off/*":
+      title: "Review reminders off"
+      description: "Nothing is posted to Slack."
     "screenshots/app/project/tokens/*":
       title: "Project tokens"
       description: "Tokens for CI."

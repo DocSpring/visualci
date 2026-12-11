@@ -226,6 +226,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     gitlab::seed().await?;
     // Each state of the two quotas, after everything else for the same reason
     quotas::seed().await?;
+    setup::seed_review_reminders(invoices.id, site.id).await?;
     fix_ids_and_times().await
 }
 
