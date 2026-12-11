@@ -799,7 +799,9 @@ async fn verifying_render(app: &Application, token: &str, commit: &str, pngs: &[
 }
 
 /// The check reads the proofs without deleting them, so a run that stopped part-way (a 5xx, a deploy, its timeout) and
-/// is tried again still finds them; they go once the render is done.
+/// is tried again still finds them; they go once the render is done. Another claim's proof of the same PNG under the same
+/// render id (another test database's render: each counts from 1, and the tests share one bucket) stays: deleting it
+/// failed that render ("wasn't uploaded for this render") in a loaded run.
 #[laravel::test]
 async fn a_check_tried_again_after_stopping_part_way_still_finds_the_proofs(app: Application) -> laravel::Result<()> {
     Box::pin(proofs_kept(app)).await
@@ -816,10 +818,12 @@ async fn proofs_kept(app: Application) -> laravel::Result<()> {
     app::domain::blobs::register(&sha, i64::try_from(theirs.len()).unwrap(), "image/png").await?;
     db::query!("UPDATE blobs SET uploaded_at = now() WHERE sha256 = {sha}").update().await?;
     let jobs = laravel::queue::fake().only::<FinishRender>();
-    let (render_id, _) = verifying_render(&app, &token, "c1", &[theirs]).await;
+    let (render_id, _) = verifying_render(&app, &token, "c1", std::slice::from_ref(&theirs)).await;
     let render = Render::find_or_fail(render_id).await?;
     assert_eq!(render.uploads[&sha], "proof");
     let pages: Vec<renders::RenderPage> = serde_json::from_value(render.report.clone().unwrap()["pages"].clone())?;
+    let other = renders::proof_key(render_id, &"0".repeat(64), &sha);
+    put(&store.upload_url_for_key(&other, u64::try_from(theirs.len()).unwrap()), theirs.clone(), "image/png").await;
 
     // A run read the proofs and stopped before writing anything, twice.
     for _ in 0..2 {
@@ -827,8 +831,10 @@ async fn proofs_kept(app: Application) -> laravel::Result<()> {
     }
     let finished = renders::finish(render_id, &store).await?.expect("finished");
     assert_eq!(finished.state, "done", "{:?}", finished.error);
-    let key = renders::proof_key(render_id, &sha);
+    let key = renders::proof_key(render_id, render.claim_token_hash.as_deref().unwrap(), &sha);
     assert_eq!(store.verify_object(&key, &sha).await?, None, "the proof goes once the render is done");
+    assert!(store.verify_object(&other, &sha).await?.is_some(), "another claim's proof stays");
+    store.delete_object(&other).await?;
     drop(jobs);
     Ok(())
 }

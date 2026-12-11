@@ -147,9 +147,10 @@ pub async fn uploads(Params(id): Params<i64>, headers: HeaderMap, body: axum::bo
     if let Err(r) = renderer_token(&headers) {
         return r;
     }
-    if let Err(r) = claimed_render(&headers, id).await {
-        return r;
-    }
+    let claim = match claimed_render(&headers, id).await {
+        Ok(render) => render.claim_token_hash.unwrap_or_default(),
+        Err(r) => return r,
+    };
     let params: UploadsParams = match serde_json::from_slice(&body) {
         Ok(p) => p,
         Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid body", e.to_string()),
@@ -184,12 +185,11 @@ pub async fn uploads(Params(id): Params<i64>, headers: HeaderMap, body: axum::bo
             let blob = crate::domain::blobs::register(&f.sha256, f.size, &f.content_type).await?;
             if crate::domain::blobs::is_uploaded(&blob) {
                 // Already stored (perhaps another tenant's): the renderer shows it drew the same PNG by uploading the
-                // bytes to a key of this render's own, checked when it completes. The URL takes exactly the declared
-                // size.
+                // bytes to a key of this claim's own, checked when it completes. The URL takes the declared size.
                 let size = u64::try_from(f.size).unwrap_or_default();
                 urls.insert(
                     f.sha256.clone(),
-                    store.upload_url_for_key(&renders::proof_key(id, &f.sha256), size).into(),
+                    store.upload_url_for_key(&renders::proof_key(id, &claim, &f.sha256), size).into(),
                 );
                 kinds.insert(f.sha256.clone(), "proof".into());
             } else {

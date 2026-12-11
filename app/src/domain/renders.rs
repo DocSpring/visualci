@@ -510,7 +510,7 @@ async fn finish_held(render: Render, store: &crate::storage::BlobStore) -> larav
     };
     let Some(finished) = finished else { return Ok(None) };
     // The proofs go only once the render's outcome is written: a run that stopped part-way leaves them for the next.
-    delete_proofs(store, render.id, &proofs).await;
+    delete_proofs(store, &render, &proofs).await;
     wake_waiting(&finished).await?;
     Ok(Some(finished))
 }
@@ -563,10 +563,15 @@ fn proof_images(render: &Render, pages: &[RenderPage]) -> Vec<String> {
 }
 
 /// Delete a render's proof objects, [`CHECK_CONCURRENCY`] at a time. Best effort: one left behind is only a small object.
-async fn delete_proofs(store: &crate::storage::BlobStore, render_id: i64, proofs: &[String]) {
+async fn delete_proofs(store: &crate::storage::BlobStore, render: &Render, proofs: &[String]) {
     use futures_util::stream::{self, StreamExt};
+    let (render_id, claim) = (render.id, render.claim_token_hash.as_deref().unwrap_or_default());
     let results: Vec<_> = stream::iter(proofs.iter().cloned())
-        .map(|sha| async move { (store.delete_object(&proof_key(render_id, &sha)).await, sha) })
+        .map(|sha| async move {
+            // And the key without the claim, while check_images falls back to it (sc-12474 removes it).
+            let legacy = store.delete_object(&format!("proofs/{render_id}/{sha}")).await;
+            (store.delete_object(&proof_key(render_id, claim, &sha)).await.and(legacy), sha)
+        })
         .buffer_unordered(CHECK_CONCURRENCY)
         .collect()
         .await;
@@ -599,10 +604,15 @@ pub async fn check_images(
     if !missing.is_empty() {
         return Ok(Some(format!("page images not uploaded: {}", missing.join(", "))));
     }
-    let id = render.id;
+    let (id, claim) = (render.id, render.claim_token_hash.as_deref().unwrap_or_default());
     let proven: Vec<_> = stream::iter(proofs.clone())
         .map(|sha| async move {
-            let proven = store.verify_object(&proof_key(id, &sha), &sha).await;
+            // Else the key without the claim, for a render whose uploads came before the claim was in it (the deploy
+            // of 11 Dec 2026). sc-12474 removes it once that has shipped.
+            let proven = match store.verify_object(&proof_key(id, claim, &sha), &sha).await {
+                Ok(None) => store.verify_object(&format!("proofs/{id}/{sha}"), &sha).await,
+                proven => proven,
+            };
             (sha, proven)
         })
         .buffer_unordered(CHECK_CONCURRENCY)
@@ -754,10 +764,11 @@ pub async fn record_uploads(
     Ok(if updated == 1 { Ok(()) } else { Err(format!("a render uploads at most {MAX_UPLOADS} images")) })
 }
 
-/// The proof key a render uploads an already stored PNG to: its bytes show the renderer drew it.
+/// The proof key a render's claim uploads an already stored PNG to: its bytes show the renderer drew it. With the claim
+/// in it, no other render of the same id (each test database counts from 1, in one bucket) checks or deletes it.
 #[must_use]
-pub fn proof_key(render_id: i64, sha256: &str) -> String {
-    format!("proofs/{render_id}/{sha256}")
+pub fn proof_key(render_id: i64, claim_token_hash: &str, sha256: &str) -> String {
+    format!("proofs/{render_id}/{claim_token_hash}/{sha256}")
 }
 
 /// Whether `token` is the claim whose report this render already took (it's `verifying`, `done` or `failed` under that
