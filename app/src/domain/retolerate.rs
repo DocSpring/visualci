@@ -96,6 +96,26 @@ async fn locked(project: &Project, id: i64, dry_run: bool) -> laravel::Result<Re
     Ok(Ok(Settled { pages, snapshots, conclusion: build.conclusion, review_state: build.review_state }))
 }
 
+/// Completed builds still waiting for a review with a changed page that has a diff (in `project_id`, or every
+/// project's), oldest first, after the build `after` (0 for the start), at most `limit`. Builds whose changes are real
+/// stay pending, so a batch goes on past the last one it checked rather than starting at the oldest again.
+///
+/// # Errors
+/// On a database error.
+pub async fn pending(project_id: Option<i64>, after: i64, limit: i64) -> laravel::Result<Vec<i64>> {
+    let rows = db::query!(
+        "SELECT b.id FROM builds b WHERE b.state = 'completed' AND b.review_state = 'pending' \
+           AND ({project_id}::bigint IS NULL OR b.project_id = {project_id}) AND b.id > {after} \
+           AND EXISTS (SELECT 1 FROM snapshots s JOIN snapshot_pages p ON p.snapshot_id = s.id \
+             WHERE s.build_id = b.id AND s.state = 'changed' AND p.state = 'changed' AND p.op = 'changed' \
+               AND p.diff_id IS NOT NULL) \
+         ORDER BY b.id LIMIT {limit}"
+    )
+    .select()
+    .await?;
+    rows.iter().map(|r| r.try_get("id")).collect()
+}
+
 /// `snapshot`'s changed pages whose stored diff `max_changed` now allows. A page that changed size always counts,
 /// as when comparing.
 async fn tolerated_pages(

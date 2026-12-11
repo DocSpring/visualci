@@ -22,11 +22,13 @@ pub struct RetolerateArgs {
     /// Only say what would change.
     #[serde(default)]
     pub dry_run: bool,
+    /// For a batch: start after this build (an answer's `next_after`).
+    pub after: Option<i64>,
     /// Why, for the audit log.
     pub reason: String,
 }
 
-/// The most builds one `retolerate_build` call settles.
+/// The most builds one `retolerate_build` call checks: a batch that hits it answers `next_after`, to go on from.
 const MOST_BUILDS: i64 = 200;
 
 #[tool_router(router = build_tools, vis = "pub(super)")]
@@ -84,7 +86,7 @@ impl VisualCiAdmin {
     }
 
     #[tool(
-        description = "Settle finished builds again against today's tolerance (max_changed, and the 4 px default for screenshots): each changed page whose stored diff the tolerance now allows becomes within_tolerance, with no image work, and a build left with no changes concludes unchanged and needs no review. Only completed builds still waiting for a review; a reviewed build's decision stands. One build (project and build), a project's (project), or every project's (neither; at most 200 builds). dry_run says what would change. Needs a reason.",
+        description = "Settle finished builds again against today's tolerance (max_changed, and the 4 px default for screenshots). Each changed page whose stored diff the tolerance now allows becomes within_tolerance, and a build left with no changes concludes unchanged. Only completed builds waiting for a review. One build (project and build), a project's (project), or every project's (neither). A batch checks at most 200 builds: when it answers next_after, call again with after set to it. dry_run says what would change. Needs a reason.",
         annotations(
             title = "Settle builds again against today's tolerance",
             read_only_hint = false,
@@ -119,21 +121,9 @@ impl VisualCiAdmin {
                 };
                 vec![build.id]
             }
-            (None, pid) => db::query!(
-                "SELECT b.id FROM builds b WHERE b.state = 'completed' AND b.review_state = 'pending' \
-                   AND ({pid}::bigint IS NULL OR b.project_id = {pid}) \
-                   AND EXISTS (SELECT 1 FROM snapshots s JOIN snapshot_pages p ON p.snapshot_id = s.id \
-                     WHERE s.build_id = b.id AND s.state = 'changed' AND p.state = 'changed' AND p.op = 'changed' \
-                       AND p.diff_id IS NOT NULL) \
-                 ORDER BY b.id LIMIT {MOST_BUILDS}"
-            )
-            .select()
-            .await
-            .map_err(internal)?
-            .iter()
-            .map(|r| r.try_get("id"))
-            .collect::<Result<_, _>>()
-            .map_err(internal)?,
+            (None, pid) => {
+                crate::domain::retolerate::pending(pid, a.after.unwrap_or(0), MOST_BUILDS).await.map_err(internal)?
+            }
         };
         let single = a.build.is_some();
         let mut settled = Vec::new();
@@ -162,6 +152,12 @@ impl VisualCiAdmin {
                 }
             }
         }
-        Ok(structured(json!({ "checked": builds.len(), "dry_run": a.dry_run, "builds": settled })))
+        // A full batch may have more after it: builds whose changes are real stay pending, so the next call starts
+        // past the last one checked rather than at the oldest again.
+        let full = !single && i64::try_from(builds.len()).unwrap_or(i64::MAX) >= MOST_BUILDS;
+        let next_after = if full { builds.last().copied() } else { None };
+        Ok(structured(
+            json!({ "checked": builds.len(), "dry_run": a.dry_run, "builds": settled, "next_after": next_after }),
+        ))
     }
 }
