@@ -16,7 +16,7 @@ export function setupPrompt(project: string, api: string, mcp: string): string {
     '',
     '1. Read the setup guide with get_skill (name "visualci"), then the skill for this repository\'s CI provider.',
     '2. Find the screenshots, PDFs and snapshot files the tests already produce. If there are none, propose a few screenshots of the main screens and ask me before adding tests.',
-    `3. On GitHub Actions, give the workflow permissions id-token: write and contents: read: VisualCI's action signs in with the run's ID token, so no secret is needed. On any other CI, create a CI token with create_project_token for ${project} and save it as the CI secret VISUALCI_TOKEN. Never commit it.`,
+    `3. Create a CI token with create_project_token for ${project}, and save it as the CI secret VISUALCI_TOKEN (on GitHub Actions: gh secret set VISUALCI_TOKEN). Never commit it.`,
     `4. Add visualci.yml, and a VisualCI step in CI after the tests that produce those files.${
       api === 'https://api.visualci.com' ? '' : ` Set VISUALCI_API_URL=${api} in CI too.`
     }`,

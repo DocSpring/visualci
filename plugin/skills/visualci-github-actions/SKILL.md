@@ -1,6 +1,6 @@
 ---
 name: visualci-github-actions
-description: "Sets up VisualCI in GitHub Actions, including Blacksmith and Depot runners, with VisualCI's action (DocSpring/visualci-action): no secret (the run's OIDC ID token, `id-token: write`), what to upload, and matrix and parallel jobs, or with the CLI directly. Use when the user wants visual or snapshot review in GitHub Actions, or a project has .github/workflows and VisualCI. Not for other CI providers, or for writing the tests themselves."
+description: "Sets up VisualCI in GitHub Actions, including Blacksmith and Depot runners, with VisualCI's action (DocSpring/visualci-action): the token as a secret, what to upload, and matrix and parallel jobs, or with the CLI directly. Use when the user wants visual or snapshot review in GitHub Actions, or a project has .github/workflows and VisualCI. Not for other CI providers, or for writing the tests themselves."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/ci/github-actions.md
@@ -12,9 +12,10 @@ metadata:
 
 Replace x.y.z below with the newest release of the VisualCI CLI (https://github.com/DocSpring/visualci/releases/latest), and <sha256> with the checksum in that release's visualci-x86_64-unknown-linux-musl.tar.gz.sha256. The snippet checks the download against it before anything runs. The snippets are for x86_64 Linux: on arm64 Linux, use visualci-aarch64-unknown-linux-musl.tar.gz and its checksum instead.
 
-Install the VisualCI GitHub App on the repository ([Quick start](https://visualci.com/docs/quick-start.md#1-install-the-github-app)). It
-signs you in and makes the repository's project. Then add VisualCI's action to the job that runs your tests, after
-them. There's no secret to add:
+1. Install the VisualCI GitHub App on the repository ([Quick start](https://visualci.com/docs/quick-start.md#1-install-the-github-app)). It signs you in and makes the repository's project.
+2. Create a token on the project's **Tokens** tab and add it as the Actions secret `VISUALCI_TOKEN` (`gh secret set VISUALCI_TOKEN`).
+
+Then add VisualCI's action to the job that runs your tests, after them:
 
 ```yaml
 name: CI
@@ -22,24 +23,23 @@ on:
   pull_request: # one build per pull request commit
   push:
     branches: [main] # and one per merge to main: the baselines
-permissions:
-  id-token: write # VisualCI checks each run with GitHub: no token needed
-  contents: read
 jobs:
   test:
     runs-on: ubuntu-24.04 # fixed release: a new ubuntu-latest changes fonts, and every screenshot with it
     steps:
       - uses: actions/checkout@v7
-      - run: make test # your test command, writing snapshots instead of failing
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
+      - run: npm test -- -u # your test command, writing snapshots instead of failing
       - uses: DocSpring/visualci-action@v1
         if: ${{ !cancelled() }} # after failed tests too, never after a cancelled run
         with:
-          upload: screenshots # the folder your tests write screenshots or PDFs to
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: | # the folders your tests write images and PDFs to
+            src --from auto
+            screenshots --platform chromium-linux --threshold 0.1
 ```
-
-`upload` names what to send, one `visualci upload` per line: a folder of PNGs or PDFs, or `src --from auto` for
-Jest, Vitest, insta, syrupy or rspec-snapshot files. Leave it out to send the `uploads` in
-[visualci.yml](https://visualci.com/docs/reference/config.md).
 
 Pin the runner that takes the screenshots to an Ubuntu release (`ubuntu-24.04`), not `ubuntu-latest`: the fonts and system libraries a browser draws with come with the OS, so when GitHub moves `ubuntu-latest` to a new release, every screenshot changes against its baseline. Jobs that only send or finalize a build can stay on `ubuntu-latest`.
 
@@ -47,12 +47,11 @@ The action is [on the GitHub Marketplace](https://github.com/marketplace/actions
 
 Run it on `pull_request` and on pushes to your main branch only: with `push` on every branch too, each commit to a pull request runs twice and sends two builds.
 
-The action installs the CLI, creates the build, uploads and finalizes it. It fetches the history VisualCI needs
-itself, so `actions/checkout` needs no `fetch-depth` or `ref` ([Commit, branch and pull request](#commit-branch-and-pull-request)). It downloads the CLI from its GitHub release and runs `gh attestation verify` first, so it only runs an archive DocSpring/visualci's release workflow built. It uses the runner's GitHub CLI, or in a job whose `container:` image has none, downloads the GitHub CLI release the action pins and checks its SHA-256 first. Steps in an Alpine container need `bash` and `curl` installed. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](https://visualci.com/docs/reference/config.md). It signs in with the run's ID token ([How it signs in](#how-it-signs-in)), or with a project token from `token` or from `VISUALCI_TOKEN` in the workflow's or job's `env`, which wins when it's set. With neither `id-token: write` nor a token the step fails, naming both. The exceptions are where GitHub passes no repository secrets: a fork's pull request and runs in a fork get none, and Dependabot's pull requests get only Dependabot secrets. On a public repository whose project is open source, a fork's pull request is [sent without a token](#pull-requests-from-forks). The action skips the rest with a notice; [send a private repository's fork pull requests from a second workflow](#from-a-second-workflow), and add `VISUALCI_TOKEN` to the Dependabot secrets to review Dependabot's.
+The action installs the CLI, creates the build, uploads and finalizes it. It downloads the CLI from its GitHub release and runs `gh attestation verify` first, so it only runs an archive DocSpring/visualci's release workflow built. It uses the runner's GitHub CLI, or in a job whose `container:` image has none, downloads the GitHub CLI release the action pins and checks its SHA-256 first. Steps in an Alpine container need `bash` and `curl` installed. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](https://visualci.com/docs/reference/config.md). Without a token the step fails, so a misnamed secret can't pass quietly. The token comes from `token`, or from `VISUALCI_TOKEN` in the workflow's or job's `env`. The exceptions are where GitHub passes no repository secrets: a fork's pull request and runs in a fork get none, and Dependabot's pull requests get only Dependabot secrets. On a public repository whose project is open source, a fork's pull request is [sent without a token](#pull-requests-from-forks). The action skips the rest with a notice; [send a private repository's fork pull requests from a second workflow](#from-a-second-workflow), and add `VISUALCI_TOKEN` to the Dependabot secrets to review Dependabot's.
 
 | Input | What it does |
 | --- | --- |
-| `token` | A project token, else `VISUALCI_TOKEN` from `env`. Not needed with `id-token: write` (see above for the runs it skips). |
+| `token` | The project token, else `VISUALCI_TOKEN` from `env`. With neither, the step fails (see above for the runs it skips). |
 | `upload` | What to send, one `visualci upload` argument line per line. |
 | `name` | The build's name, one per suite, each with its own GitHub check. Default `default`. |
 | `wait` | Wait for the result, and fail the step when the project's CI mode says CI should fail. |
@@ -74,6 +73,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
       # ... checkout and tests ...
       - uses: DocSpring/visualci-action@v1
         with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
           finalize: false
           upload: screenshots/${{ matrix.browser }} --platform ${{ matrix.browser }}-linux
   visualci:
@@ -81,47 +81,13 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: DocSpring/visualci-action@v1
         with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
           finalize-only: true
 ```
-
-Each job signs in with its own ID token, and all of a run's jobs with the same `name` get the same build.
-
-## How it signs in
-
-With `permissions: id-token: write`, a job can ask GitHub for an OIDC ID token: a short-lived token, signed by GitHub,
-that names the repository, the run, the event, the branch and the commit. With no project token set, the action asks
-for one whose audience is VisualCI's API (`https://api.visualci.com`, or `VISUALCI_API_URL` for a self-hosted
-install) and sends it to VisualCI. VisualCI checks:
-
-- the signature, with GitHub's published keys, the issuer (`https://token.actions.githubusercontent.com`), the
-  audience, and that the token is current and at most 15 minutes old;
-- that the repository, by GitHub's repository id (which renames keep), is linked to a project, and that the project's
-  VisualCI GitHub App installation can see it with the owner the token names;
-- that the run's event is `push`, `pull_request`, `merge_group`, `workflow_dispatch` or `schedule`, which only people
-  who can write to the repository (or GitHub itself) start. Every other event is refused: anyone can start an
-  `issue_comment`, `issues` or `watch` run by commenting or starring;
-- that the build is the run's own: its commit and branch, and on a pull request, its number and the head commit the
-  run was made for, from the repository itself, not a fork.
-
-Any workflow in the linked repository with `id-token: write` and one of those events can send builds to the project:
-linking a repository to a project trusts the workflows its writers add.
-
-Then it makes the run's build, billed to the project's organization as any build is, and gives the job a token for
-that build alone, good for six hours, to upload to and finalize it. That token can't approve changes, read other
-builds or change settings. A run attempt makes at most 20 builds, one per `name`.
-
-A fork's pull request gets no ID token in its `pull_request` run, so it never signs in this way: it uses the
-[fork path](#pull-requests-from-forks) on a public open-source project, or a [second workflow](#from-a-second-workflow).
-
-A project token still works everywhere, and wins when it's set. You need one for events outside the list above
-(`pull_request_target` and `workflow_run` run with your secrets for events a fork can start), in other CI providers,
-on GitHub Enterprise Cloud with a custom OIDC issuer (not supported yet), and for the
-[CLI directly](#with-the-cli-directly) outside the action, unless you pass `--token-file` as shown there.
-
-To add one, create it on the project's **Tokens** tab, add it as the Actions secret
-`VISUALCI_TOKEN` (`gh secret set VISUALCI_TOKEN`), and pass `token: ${{ secrets.VISUALCI_TOKEN }}` to the action.
 
 ## Pull requests from forks
 
@@ -177,6 +143,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7 # your default branch: the fork's commits are only fetched
+        with:
+          fetch-depth: 0
       - uses: DocSpring/visualci-action@v1
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
@@ -196,15 +164,9 @@ the artifact's files; it never runs anything from it.
 
 On a `pull_request` event, `GITHUB_SHA` is a merge commit GitHub made. The CLI reads the branch's own commit and the pull request number from the event payload (`GITHUB_EVENT_PATH`) instead, so the check lands on the branch's commit. On other events it reads `GITHUB_SHA`. The branch comes from `GITHUB_HEAD_REF` on pull requests and `GITHUB_REF_NAME` otherwise. On a `merge_group` event it reads the group's commit from the payload, and the branch is the queue's own (`gh-readonly-queue/main/pr-7-…`), which names the pull request: it sends no pull request number ([GitHub merge queue](#github-merge-queue)).
 
-`actions/checkout` checks out GitHub's merge commit on a pull request (the pull request merged into its base branch),
-so the tests run on what would merge. The CLI sends the pull request head's ancestors, then the base branch's newer
-commits, so VisualCI finds the nearest approved ancestor and counts the base branch's newer approvals too.
+The checkout step above checks out that same commit, so the history the CLI sends starts from it.
 
-`actions/checkout` fetches only that one commit. In GitHub Actions the CLI then fetches the rest of its history itself
-(`git fetch --unshallow`, with the credentials checkout leaves for later steps), so the workflow needs no
-`fetch-depth: 0`. If that fetch fails (a checkout with `persist-credentials: false` on a private repository, say), the
-build goes on with a warning, and VisualCI compares with what it can find: give `actions/checkout` `fetch-depth: 0` in
-that case.
+`fetch-depth: 0` gives the CLI the commit's history, which it sends so VisualCI can find the nearest approved ancestor.
 
 ## Make the check required
 
@@ -236,7 +198,7 @@ on:
     branches: [main]
 ```
 
-`actions/checkout` already checks out the queue's commit: `github.sha` is that commit on a `merge_group` run. Then, in the ruleset from [Make the check required](#make-the-check-required), tick **Require merge queue** as well.
+The checkout step above already checks out the queue's commit: `github.sha` is that commit on a `merge_group` run. Then, in the ruleset from [Make the check required](#make-the-check-required), tick **Require merge queue** as well.
 
 A queue's build compares with the branch the queue merges into, and carries the approvals its pull requests' builds made. A change approved on its pull request, and the same in the queue, is approved there, so the queue doesn't wait for a second review. So is an approved `visualci.yml` item: the same settings against the same base settings.
 
@@ -257,6 +219,9 @@ jobs:
       VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - uses: dorny/paths-filter@v3
         id: changes
         with:
@@ -335,8 +300,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - uses: DocSpring/visualci-action@v1
         with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
           skip-reason: ${{ needs.plan.outputs.reason }}
 ```
 
@@ -365,6 +334,9 @@ jobs:
       VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - name: Install VisualCI
         run: |
           curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/vx.y.z/visualci-x86_64-unknown-linux-musl.tar.gz
@@ -380,10 +352,6 @@ jobs:
           visualci upload --from auto src tests
           visualci build finalize
 ```
-
-Without the secret, give the job `permissions: id-token: write` and create the build with
-`visualci build create --token-file "$RUNNER_TEMP/visualci-token"`: it signs in with the run's ID token and writes
-the build's own token to that file, for the later steps' `VISUALCI_TOKEN`.
 
 ### Parallel jobs
 

@@ -30,13 +30,13 @@ exit ${status:-0}
 
 `--from insta`, `--from jest`, `--from vitest`, `--from syrupy` or `--from rspec` instead of `auto` reads every `.snap` and `.ambr` file under the paths as that framework's, so list only that framework's directories (another framework's file stops the upload). In a large repository, list only the directories that hold snapshots. insta's pending `.snap.new` files are skipped when scanning directories.
 
-With the GitHub Action, as a step after your test step, run even when the tests fail, in a job with `permissions:
-id-token: write` ([GitHub Actions](/docs/ci/github-actions/)):
+With the GitHub Action, as a step after your test step, run even when the tests fail:
 
 ```yaml
-- uses: DocSpring/visualci-action@v1
+- uses: DocSpring/visualci/clients/github-action@v0
   if: ${{ !cancelled() }}
   with:
+    token: ${{ secrets.VISUALCI_TOKEN }}
     upload: --from auto .
 ```
 
