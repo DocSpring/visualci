@@ -1,5 +1,5 @@
-//! A finished build's changed pages, settled again against today's tolerance (`max_changed`, with its default for
-//! screenshots). A page's state is decided when the build is compared, so a build compared before a tolerance applied
+//! A finished build's changed pages, settled again against today's tolerance (`max_changed`, and its 4 px default for
+//! screenshots; PDFs, text and JSON have no default, so without a `max_changed` they're never settled). A page's state is decided when the build is compared, so a build compared before a tolerance applied
 //! (the 4 px default, Dec 2026) still asks for a review of a change the rules now pass. This re-reads each changed
 //! page's stored diff with the build's settings as they are now ([`super::diffs::state_of`], as comparing does), with
 //! no image work. A snapshot left with no changed page is unchanged, and the build is recounted
@@ -31,8 +31,15 @@ pub struct Settled {
 /// `Ok(Err(message))` for a build that isn't waiting for a review, or whose stored settings no longer read;
 /// `Err` on a database error.
 pub async fn apply(project: &Project, build: Build, dry_run: bool) -> laravel::Result<Result<Settled, String>> {
-    super::processing::lock(build.id).await?;
-    let build = Build::find_or_fail(build.id).await?;
+    // One transaction, under the build's advisory lock, as reviews take it: a review can't land between the check and
+    // the writes, and a failure part-way leaves the build as it was. Inside another transaction it's a savepoint.
+    let id = build.id;
+    db::transaction(async move |_| locked(project, id, dry_run).await).await
+}
+
+async fn locked(project: &Project, id: i64, dry_run: bool) -> laravel::Result<Result<Settled, String>> {
+    super::processing::lock(id).await?;
+    let build = Build::find_or_fail(id).await?;
     if build.state != "completed" || build.review_state != "pending" {
         let now = if build.state == "completed" {
             format!("{}, not waiting for a review", build.review_state.replace('_', " "))

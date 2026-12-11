@@ -48,6 +48,16 @@ async fn settle_again(app: Application) -> laravel::Result<()> {
     assert_eq!((speck.state.as_str(), page_states(&speck).await?), ("unchanged", vec!["within_tolerance".to_string()]));
     assert_eq!(snapshot(2, "five").await?.state, "changed");
 
+    // All or nothing: a write that fails part-way (here the build's recount) leaves every row as it was.
+    db::query!("ALTER TABLE builds ADD CONSTRAINT refuse_for_test CHECK (conclusion <> 'unchanged') NOT VALID")
+        .statement()
+        .await?;
+    assert!(retolerate::apply(&project, build(3).await?, false).await.is_err(), "the recount is refused");
+    let speck = snapshot(3, "speck").await?;
+    assert_eq!((speck.state.as_str(), page_states(&speck).await?), ("changed", vec!["changed".to_string()]));
+    assert_eq!(build(3).await?.review_state, "pending");
+    db::query!("ALTER TABLE builds DROP CONSTRAINT refuse_for_test").statement().await?;
+
     // Build 3: nothing is left to review.
     let three = retolerate::apply(&project, build(3).await?, false).await?.expect("build 3 waits for a review");
     assert_eq!(
