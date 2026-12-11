@@ -40,8 +40,8 @@
 //!
 //! The build's "visualci.yml" item (its settings against its base's) carries the same way, though it keeps no baseline:
 //! when an earlier build on the branch approved exactly these settings against exactly the same base settings, and
-//! every build since kept them (`carry_config`, sc-10997): one with no item kept them when its own settings are the
-//! same (compared with the approved build itself, it had nothing to approve: `kept_since`). It's stricter than a snapshot's: a build in between that
+//! every build since kept them (`carry_config`, sc-10997): one with no item kept them when its own settings are
+//! the same (compared with the approved build itself, it had nothing to approve: `kept_since`). It's stricter than a snapshot's: a build in between that
 //! rejected them blocks it whenever that review was made, and so does a rejection made after the approval in any build of
 //! the branch. A pull request merged into the branch since the build's anchor counts as the branch here
 //! (`merged_since_anchor`): its approved settings are the branch's now. The check names who approved it, until someone
@@ -315,22 +315,27 @@ async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel:
                      AND (s3.source_fingerprint <> s.source_fingerprint OR s3.review IS NOT DISTINCT FROM 'rejected')) \
                  OR (s3.source_fingerprint = s.source_fingerprint AND s3.review = 'rejected' \
                      AND s3.updated_at > r.created_at))) \
-         ORDER BY b2.id DESC, r.id DESC LIMIT 1"
+         ORDER BY b2.id DESC, r.id DESC"
     )
     .select()
     .await?;
-    let Some(row) = found.into_iter().next() else { return Ok(0) };
+    let project = crate::models::Project::find_or_fail(build.project_id).await?;
+    // The newest approval whose branch kept its settings since: a queue build's pull requests each have their own
+    let mut kept = None;
+    for row in found {
+        let (settings, approved_in, approved_on) = (
+            row.try_get::<String>("source_fingerprint")?,
+            row.try_get::<i64>("approved_in")?,
+            row.try_get::<String>("approved_on")?,
+        );
+        if kept_since(build, &project, (&approved_on, approved_in, upto), &settings).await? {
+            kept = Some(row);
+            break;
+        }
+    }
+    let Some(row) = kept else { return Ok(0) };
     let (snapshot_id, approved_by, review_id) =
         (row.try_get::<i64>("id")?, row.try_get::<Option<i64>>("user_id")?, row.try_get::<i64>("review_id")?);
-    let project = crate::models::Project::find_or_fail(build.project_id).await?;
-    let (settings, approved_in, approved_on) = (
-        row.try_get::<String>("source_fingerprint")?,
-        row.try_get::<i64>("approved_in")?,
-        row.try_get::<String>("approved_on")?,
-    );
-    if !kept_since(build, &project, (&approved_on, approved_in, upto), &settings).await? {
-        return Ok(0);
-    }
     // An open thread on visualci.yml needs an answer before its settings are approved, as with any snapshot
     let config = [(super::snapshots::CONFIG_NAME.to_string(), super::snapshots::CONFIG_PLATFORM.to_string())];
     for branch in &branches {
@@ -354,7 +359,9 @@ async fn carry_config(build: &Build, branches: &[String], upto: i64) -> laravel:
 /// Whether every completed build of the approval's branch since it (`(branch, approved build, upto)`) that has no
 /// visualci.yml item kept the approved settings (`settings`, the item's fingerprint). A build with no item hides no more
 /// than its base: one compared with the approved build itself kept them (a merge queue build, compared with main, shows
-/// them again: #761's journeys suite, 11 Dec 2026), and one that went back to stricter settings didn't.
+/// them again: #761's journeys suite, 11 Dec 2026), and one that went back to stricter settings didn't. Its settings are
+/// worked out again from its visualci.yml and the project's settings now: a project change since makes them differ,
+/// which only waits for a review.
 async fn kept_since(
     build: &Build,
     project: &crate::models::Project,
@@ -363,8 +370,9 @@ async fn kept_since(
 ) -> laravel::Result<bool> {
     let (project_id, name, environment, before) =
         (build.project_id, build.name.as_str(), build.environment.as_str(), build.id);
+    // One build per distinct visualci.yml: the settings depend only on it and the project
     let ids: Vec<i64> = db::query!(
-        "SELECT b3.id FROM builds b3 WHERE b3.project_id = {project_id} AND b3.name = {name} AND b3.branch = {branch} \
+        "SELECT DISTINCT ON (b3.config::TEXT) b3.id FROM builds b3 WHERE b3.project_id = {project_id} AND b3.name = {name} AND b3.branch = {branch} \
            AND b3.environment = {environment} AND b3.mode = 'ci' AND b3.state = 'completed' \
            AND b3.id > {after} AND b3.id < {before} AND b3.id <= {upto} \
            AND NOT EXISTS (SELECT 1 FROM snapshots s3 WHERE s3.build_id = b3.id AND s3.platform = 'visualci')"

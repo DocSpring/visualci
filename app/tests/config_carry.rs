@@ -356,5 +356,20 @@ async fn a_pull_requests_approved_visualci_yml_carries_to_its_merge_queue_build(
         run(&format!("gh-readonly-queue/main/pr-8-{}", "b".repeat(40)), None, "q8", &["c1", "r2", "r1"], rule("a*"))
             .await;
     assert_eq!(item(&queue).await?, Some(None), "settings dropped since their approval wait for review");
+
+    // #7 then #8 in one group: #8's newer approval doesn't count, since it went back, but #7's still carries. #7's
+    // entry has a change waiting for review, so #8's compares with main, not with it.
+    let entry = json!({ "commit": "g7", "branch": format!("gh-readonly-queue/main/pr-7-{}", "c".repeat(40)),
+        "name": "pdf", "config": rule("a*"), "parent_commits": ["c1", "f2", "f1"] });
+    assert_eq!(run_with(&app, &token, entry, &[("a.png", [0, 255, 0])]).await.review_state, "pending");
+    let group = run(
+        &format!("gh-readonly-queue/main/pr-8-{}", "d".repeat(40)),
+        None,
+        "g8",
+        &["g7", "r2", "r1", "c1"],
+        rule("a*"),
+    )
+    .await;
+    assert_eq!(item(&group).await?, Some(Some("approved".into())), "#7's approval carries to the group's build");
     Ok(())
 }
