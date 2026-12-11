@@ -1,8 +1,8 @@
 // What VisualCI works with today, for the landing page's integrations (Integrations.tsx): the tests that make the
-// files, the CI that sends them, the coding agents that review them, each linked to its setup guide. Only what has a
-// guide and works now goes here (Nathan, 11 Dec 2026, after Percy's row of SDKs). The logos are symbols in
-// public/integrations.svg, named by `icon`, so their paths never reach the page's script; the sprite test rebuilds that
-// file from Simple Icons and integration-marks.ts and fails when it's out of date.
+// files and the CI that sends them, each linked to its setup guide. Only what has a guide and works now goes here
+// (Nathan, 11 Dec 2026, after Percy's row of SDKs), and no coding agents (Nathan, 11 Dec 2026). The logos are symbols
+// in public/integrations.svg, named by `icon`, so their paths never reach the page's script; the sprite test fails
+// when that file is out of date (`node scripts/integrations-sprite.mjs` rebuilds it).
 export type Logo = { name: string; icon: string; viewBox: string; guide: string }
 
 /** A Simple Icons logo, by its slug. */
@@ -42,16 +42,7 @@ const ciLogos: Logo[] = [
   si('Travis CI', 'travisci', '/docs/ci/travis/'),
 ]
 
-const agentLogos: Logo[] = [
-  si('Claude Code', 'claude', '/docs/agents/#connect'),
-  own('Codex', 'openai', '0 0 16 16', '/docs/agents/#connect'),
-  si('Cursor', 'cursor', '/docs/skills/#the-plugin'),
-  si('Gemini CLI', 'googlegemini', '/docs/skills/#the-plugin'),
-  own('VS Code', 'vscode', '0 0 24 24', '/docs/agents/#connect'),
-]
-
 export const integrationRows: { id: string; title: string; logos: Logo[] }[] = [
   { id: 'tests', title: 'Test frameworks', logos: frameworkLogos },
   { id: 'ci', title: 'CI providers', logos: ciLogos },
-  { id: 'agents', title: 'Coding agents', logos: agentLogos },
 ]
