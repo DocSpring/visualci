@@ -61,8 +61,8 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 - **Links are checked** by lychee (`lychee.toml`): CI's `clients` job checks every page, file and `#anchor` the built
   site links to, offline, so a broken internal link fails the build that makes it. The Audit workflow checks every link
   on the live site, outside ones included, each night. Exclude a link in `lychee.toml` only with the reason beside it.
-- **CLI releases carry build provenance**: release.yml's build job attests each archive
-  (`actions/attest-build-provenance`), so `gh attestation verify visualci-<target>.tar.gz -R DocSpring/visualci`
+- **CLI releases carry build provenance**: release.yml's attest job attests every archive in one call, tried three
+  times (`actions/attest`), so `gh attestation verify visualci-<target>.tar.gz -R DocSpring/visualci`
   proves a download was built by this repo's release workflow. The commit it names is main's tip when the release
   started, which can be later than the commit built if someone pushed meanwhile. Keep the attestation step when changing how the
   archives are built or named. Allow a word or turn a lint rule off for a file only in those
