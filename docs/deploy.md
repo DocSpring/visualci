@@ -89,6 +89,16 @@ Codeberg (sc-8518) takes five variables, all from the `visualci` 1Password vault
 The bot's own sign-in is `visualci-codeberg-bot-login`. `VISUALCI_FORGEJO_URL` stays at its default,
 `https://codeberg.org`.
 
+What the bot's account (`visualci`) and its organization (`visualcihq`) may host is set by Codeberg's
+[Terms of Use](https://codeberg.org/Codeberg/org/src/branch/main/TermsOfUse.md):
+
+- Never push a project written mostly by an AI agent there (§2(1)7 bans those and names Claude). The live end-to-end
+  repository is a small fixture: `visualci.yml`, one checked-in PDF or PNG, a short Forgejo Actions workflow and a
+  licence.
+- Repositories are public: private ones are only for what a free software project needs (§2(1)2).
+- Profiles say what the account does and nothing promotional (§4(3)).
+- Test the larger paths (the sync, renames, unlinking) against a self-hosted Forgejo container, never on Codeberg.
+
 ## Network
 
 - visualci.com: the Cloudflare Worker `visualci-site` (DocSpring Products account) with static assets, on the zone
