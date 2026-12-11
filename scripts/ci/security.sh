@@ -2,7 +2,8 @@
 # CI's security job, and `mise run ci:security`: the workflows (actionlint, zizmor), spelling (typos), JS/TS (oxlint),
 # shell scripts (ShellCheck), source files' length, lint suppressions, duplicated code (jscpd, a ratchet), the copy
 # people read (banned phrases and a length budget), the Dockerfiles (hadolint), the merge script's and the PDF
-# allowlist's tests, main's required checks against ci.yml's jobs, PDFs not on .pdf-allowlist, and secrets
+# allowlist's tests, main's required checks against ci.yml's jobs, PDFs not on .pdf-allowlist, the MCP golden's skill list
+# against plugin/skills (no Rust build), and secrets
 # (Betterleaks) in the commits since the base (scripts/ci/checks.sh: CI's BASE, else where this branch left
 # origin/main). mise.toml pins the tools.
 #
@@ -40,6 +41,8 @@ check duplication-tests python3 -m unittest scripts/ci/test_duplication.py
 check required-checks-tests python3 -m unittest scripts/ci/test_required_checks.py
 check image-digest-tests python3 -m unittest scripts/ci/test_image_digest.py
 check unpack-visual-tests python3 -m unittest scripts/ci/test_unpack_visual.py
+check skills-golden scripts/ci/check_skills_golden.py
+check skills-golden-tests python3 -m unittest scripts/ci/test_check_skills_golden.py
 # Main's ruleset requires every job that runs on pull requests (it reads the rules with GH_TOKEN)
 if [ -n "$base" ]; then
   check required-checks scripts/ci/check_required_checks.py --base "$base"

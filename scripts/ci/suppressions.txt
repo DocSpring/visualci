@@ -53,6 +53,7 @@ scripts/agents/previews/config-only.sh shellcheck disable=SC2154 -- url and proj
 scripts/ci/test_migration_safety.py noqa: E402 -- the import has to follow the sys.path change that finds the module
 scripts/ci/test_pdf_allowlist.py noqa: E402 -- the import has to follow the sys.path change that finds the module
 scripts/ci/test_check_md_width.py noqa: E402 -- the import has to follow the sys.path change that finds the module
+scripts/ci/test_check_skills_golden.py noqa: E402 -- the import has to follow the sys.path change that finds the module
 scripts/agents/previews/pdf-text-masks.sh shellcheck disable=SC2154 -- a setup script preview.sh sources: url, project_token and VISUALCI_RENDERER_VERSION are preview.sh's
 crates/visualci-core/src/derived.rs #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss) -- a browser box's fractional pixels, rounded to whole ones after checking each is between 0 and MAX_MASK_PIXELS
 app/database/migrations/2027_01_02_000000_default_diff_options.rs squawk-ignore ban-drop-not-null -- the previous version never reads a NULL: the columns keep their defaults for its inserts, and only this version writes NULL, in projects and organizations made after it deploys
