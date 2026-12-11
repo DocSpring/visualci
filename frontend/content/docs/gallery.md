@@ -47,9 +47,8 @@ jobs:
     runs-on: ubuntu-24.04 # fixed release: a new ubuntu-latest changes fonts, and every screenshot with it
     steps:
       # … take the screenshots
-      - uses: DocSpring/visualci-action@v1
+      - uses: DocSpring/visualci-action@v1 # with the workflow's id-token: write permission
         with:
-          token: ${{ secrets.VISUALCI_TOKEN }}
           upload: screenshots --platform chromium-linux
           wait: true
   site:
