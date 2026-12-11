@@ -91,7 +91,7 @@ async fn carried_is_no_step(app: Application) -> laravel::Result<()> {
 
 /// Two steps each under the threshold can't add up to a change over it that carries: neither is an approved changed
 /// snapshot, so neither is a step, and the queue build, compared with main's version, shows the whole change for review.
-/// (The pull request's own second build compares with its first, unchanged, version, so it passes: the queue catches it.)
+/// (The pull request's own second build already waits: `domain::drift`, tested in `drift.rs`.)
 #[laravel::test]
 async fn steps_under_the_threshold_dont_add_up_unreviewed(app: Application) -> laravel::Result<()> {
     Box::pin(under_threshold(app)).await
@@ -106,8 +106,7 @@ async fn under_threshold(app: Application) -> laravel::Result<()> {
     Box::pin(w.finish(&app, &id)).await;
     // 20 levels darker, then 20 more: each under 0.1 (a grey delta of about 200 of the 352 it allows)
     for (sha, parents, darker) in [("a1", vec!["m1", "m0"], 20), ("a2", vec!["a1", "m1", "m0"], 40)] {
-        let b = pr_build(&app, &w, (sha, "feat-a", "main", 5), &parents, grey_box(darker), threshold.clone()).await;
-        assert_ne!(snapshot(&b, "web/home").await?.state, "changed", "{sha} is under the threshold");
+        pr_build(&app, &w, (sha, "feat-a", "main", 5), &parents, grey_box(darker), threshold.clone()).await;
     }
     // 40 levels darker than main's is over it: the queue build waits for review
     let id =

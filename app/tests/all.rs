@@ -50,6 +50,7 @@ mod demo;
 mod derived;
 mod device;
 mod downloads;
+mod drift;
 mod emails;
 mod fingerprints;
 mod flaky;
