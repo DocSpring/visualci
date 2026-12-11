@@ -129,7 +129,11 @@ describe('upload', () => {
   })
 
   it('warns, never throws, when the CLI fails', () => {
-    const { env } = run({ VISUALCI_TOKEN: 't', VISUALCI_BUILD_ID: '42', VISUALCI_CLI: '/bin/false' })
+    // A stub that fails, not /bin/false: macOS has only /usr/bin/false
+    const failing = join(mkdtempSync(join(tmpdir(), 'visualci-core-')), 'visualci')
+    writeFileSync(failing, '#!/bin/sh\nexit 1\n')
+    chmodSync(failing, 0o755)
+    const { env } = run({ VISUALCI_TOKEN: 't', VISUALCI_BUILD_ID: '42', VISUALCI_CLI: failing })
     queue({ name: 'home' }, png, env)
     expect(upload({ env, log: quiet })).toMatchObject({
       count: 1,
