@@ -31,10 +31,10 @@ npm login
 it, and playwright before storybook. npm asks for a one-time code on each.
 
 ```sh
-npm publish packs/visualci-core-0.1.0.tgz --access public
-npm publish packs/visualci-playwright-0.1.0.tgz --access public
-npm publish packs/visualci-cypress-0.1.0.tgz --access public
-npm publish packs/visualci-storybook-0.1.0.tgz --access public
+npm publish ./packs/visualci-core-0.1.0.tgz --access public
+npm publish ./packs/visualci-playwright-0.1.0.tgz --access public
+npm publish ./packs/visualci-cypress-0.1.0.tgz --access public
+npm publish ./packs/visualci-storybook-0.1.0.tgz --access public
 ```
 
 Then, for each of the four packages, open its settings page and add the trusted publisher:

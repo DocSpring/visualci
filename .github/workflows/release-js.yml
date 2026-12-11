@@ -81,5 +81,5 @@ jobs:
               echo "@visualci/$p $version is already on npm"
               continue
             fi
-            npm publish "packs/visualci-$p-$version.tgz" --access public --provenance
+            npm publish "./packs/visualci-$p-$version.tgz" --access public --provenance
           done
