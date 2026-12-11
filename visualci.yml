@@ -3,6 +3,15 @@
 # approved version on main. The manifest is https://app.visualci.com/g/docspring/visualci/gallery.json. Only the app is
 # published: the landing page and the docs home are taken to catch regressions, not to show. Each app screenshot has
 # a 2x copy (`…-2x`, scripts/screenshots/capture.mjs) for high-density screens.
+# Anti-aliased pixels don't count on the screens that show screenshots in rounded frames. Chromium draws such an
+# image's edge a shade different depending on its decode state, so a frame's corners changed a few pixels between runs
+# and held up the merge queue (10 Dec 2026: local-report/image, 36 px; app/project/settings-removed 2x, 2 px). Every
+# other snapshot counts them, from the project's settings.
+anti_aliasing:
+  "screenshots/local-report/**": ignore
+  "screenshots/local-review/**": ignore
+  "screenshots/app/snapshot/**": ignore
+  "screenshots/app/project/settings-removed/**": ignore
 gallery:
   groups:
     - name: App

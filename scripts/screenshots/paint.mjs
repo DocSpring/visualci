@@ -1,5 +1,19 @@
 // Shared by the screenshot scripts (capture.mjs, journeys.mjs): bringing a page to a steady state before its shot.
 
+/** Every image decoded the same way before a shot: switched to `decoding="sync"` and each `decode()` awaited. The app's
+ * images are `decoding="async"`, and Chromium drew a decoded image's edge a shade different from one still decoding,
+ * so a rounded frame's corners varied between runs (10 Dec 2026, local-report/image: 36 px). */
+export async function decodeImages(page) {
+  await page.evaluate(() =>
+    Promise.all(
+      [...document.images].map((img) => {
+        img.decoding = 'sync'
+        return img.decode().catch(() => {})
+      }),
+    ),
+  )
+}
+
 /** A loaded image below the first screen (lazy, decoding="async") isn't painted in a full-page shot until it has been
  * on screen: the landing page's gallery figure came out an empty frame. Each image is brought on screen, given a
  * moment and decoded, then the page goes back to the top. In capture.mjs, run last, after `unstick`. */
