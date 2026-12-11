@@ -1,6 +1,6 @@
 ---
 title: Compare VisualCI
-description: How VisualCI compares with UI Verify, Chromatic, Percy, Applitools, Argos, Happo, Meticulous, Playwright and BackstopJS, with feature tables, prices and sources.
+description: How VisualCI compares with UI Verify, Chromatic, Percy, Applitools, Argos, Happo, Meticulous, Playwright, BackstopJS and Lost Pixel, with feature tables, prices and sources.
 ---
 
 _Each comparison was checked against the other product's own pages on 1 December 2026._
@@ -26,6 +26,8 @@ does more, the page says so.
 
 - [VisualCI vs Playwright toHaveScreenshot](/compare/playwright/): screenshot assertions built into Playwright Test.
 - [VisualCI vs BackstopJS](/compare/backstopjs/): an open-source screenshot comparison CLI.
+- [VisualCI vs Lost Pixel](/compare/lost-pixel/): open-source Storybook and page screenshots, being sunset, with a
+  migration guide.
 
 ## What sets VisualCI apart
 
@@ -40,7 +42,5 @@ does more, the page says so.
 
 ## Others
 
-- **Lost Pixel** announced on 22 April 2026 that it is joining Figma and sunsetting the product, and its repository is
-  archived. Screenshots from Storybook, Playwright or Cypress tests can go to VisualCI with the CLI.
 - **reg-suit** compares images you capture and publishes a report to S3 or Google Cloud Storage. It's MIT licensed.
 - **Diffy** compares environments by URL, for Drupal and WordPress agencies.

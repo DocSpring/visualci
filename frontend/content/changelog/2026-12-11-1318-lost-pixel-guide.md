@@ -1,0 +1,1 @@
+Moving from Lost Pixel: a guide that keeps Lost Pixel's engine for screenshots, imports your baselines as the first build and matches its thresholds, and a Lost Pixel comparison. [Moving from Lost Pixel](/docs/screenshots/lost-pixel/)

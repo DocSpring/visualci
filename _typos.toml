@@ -15,6 +15,8 @@ extend-ignore-re = [
   "\"thresold: ",
   # Possessives in Rust identifiers (close_the_branchs_builds, each_repositorys_collaborators); still typos in prose.
   "\\w+_(branchs|repositorys)_\\w+",
+  # Lost Pixel's own option name, spelled that way in its config (docs/screenshots/lost-pixel.md).
+  "flakynessRetries",
   # HTTP methods as verbs in prose (PATCHed, POSTed), which typos splits at the case change.
   "\\b(PATCH|POST|PUT|GET)ed\\b",
 ]
