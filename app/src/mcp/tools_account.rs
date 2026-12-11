@@ -23,7 +23,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "The organizations this token can reach, with each one's projects, the caller's role, and its plan and credits used this month.",
+        description = "The organizations this token can reach, with each one's projects, the caller's role, and its plan and credits used this month: `usage.summary` says which projects draw on the plan's credits and which on the open source pool.",
         annotations(
             title = "List organizations",
             read_only_hint = true,
@@ -66,7 +66,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "An organization: its members (role admin, member or read, and where each one's access came from: `github` when it follows their permission on the linked repositories, `invite`, `staff` or `created`), its projects (with each one's latest build), its plan, the credits used this month with what each thing costs (a snapshot check, a text diff, an image diff, a PDF page drawn) and its last 50 builds' usage. Choosing a plan and paying are left to a person in the web app.",
+        description = "An organization: its members (role admin, member or read, and where each one's access came from: `github` when it follows their permission on the linked repositories, `invite`, `staff` or `created`), its projects (with each one's latest build), its plan, the credits used this month (`usage.summary` says which projects draw on which quota) with what each thing costs and its last 50 builds' usage. Choosing a plan and paying are left to a person in the web app.",
         annotations(
             title = "Get organization",
             read_only_hint = true,

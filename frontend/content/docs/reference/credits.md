@@ -68,9 +68,13 @@ A project is public exactly when its linked repository is: there's no setting. L
 project is public, so anyone can see its builds and an open source one uses the open source credits at once. If the
 repository goes private, the project does too.
 
-Nobody applies. The billing page shows the open source credits used this month, and the Usage tab shows each
-project's credits. If a repository's licence changes, the project uses the plan's credits from then on, and the
-billing page says so.
+Nobody applies. The organization's page and its billing page show the two quotas side by side, each named for the
+projects that draw on it: the plan's credits for private projects, and the open source credits for open source ones.
+An organization with only open source projects sees only the open source credits, until they're used up for the month
+and its builds use the plan's. The MCP server's `get_organization` says the same in `usage.summary`.
+
+The Usage tab shows each project's credits. If a repository's licence changes, the project uses the plan's credits
+from then on, and the billing page says so.
 
 A public project shows its builds to everyone, but only its organization's members review them. On GitHub, Maintain
 makes a VisualCI admin, so every maintainer can approve by default; to have only some of them approve (or to keep new

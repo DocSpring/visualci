@@ -1,0 +1,1 @@
+Your organization's page and billing page show its two monthly quotas side by side, each named for the projects that draw on it: your plan's credits for private projects, and the 1,000,000 free open source credits a month that open source projects use first. An organization with only open source projects sees only the open source quota.

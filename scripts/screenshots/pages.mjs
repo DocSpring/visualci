@@ -12,6 +12,8 @@ const NEWCOMER_EMAIL = 'katherine@example.com'
 const GITLAB_EMAIL = 'mary@example.com'
 /** Dorothy, new and signed in only with GitLab: her own organization, no project yet (demo/gitlab.rs). */
 const GITLAB_NEWCOMER_EMAIL = 'dorothy@example.com'
+/** Hedy, the admin of an organization for each state of the two monthly quotas (app/src/domain/demo/quotas.rs). */
+const QUOTAS_EMAIL = 'hedy@example.com'
 
 /** The changelog's screenshot shows only the days up to this one, so a pull request's new entry doesn't change it (each
  * one changed all four shots, and again after every rebase). CI refuses a new entry dated before yesterday, so no pull
@@ -211,6 +213,18 @@ export function pages() {
     ['app/billing/free', '/side-project/billing', true, ALL],
     // A Team organization with its month and its pack credits used up: the notice (Grace is Studio's admin)
     ['app/billing/out-of-credits', '/studio/billing', MEMBER_EMAIL, ALL],
+    // The two quotas, each named for the projects that draw on it: only open source (the pool alone), the pool used
+    // up, and both kinds. Private only is Acme's above, and a newcomer's is Katherine's.
+    ['app/quotas/orgs', '/', QUOTAS_EMAIL, ALL],
+    ...[
+      ['open-source', 'parsekit'],
+      ['pool-full', 'openmaps'],
+      ['both', 'northwind'],
+    ].flatMap(([state, org]) => [
+      [`app/quotas/${state}`, `/${org}`, QUOTAS_EMAIL, ALL],
+      [`app/quotas/${state}/billing`, `/${org}/billing`, QUOTAS_EMAIL, ALL],
+    ]),
+    ['app/quotas/newcomer/billing', '/katherine/billing', NEWCOMER_EMAIL, ALL],
     ['app/account', '/account', true, ALL],
     // `visualci login`'s approval page: a code waiting (its read answered in the browser, so its minutes left don't
     // follow the server's clock), one approved already, and one that expired

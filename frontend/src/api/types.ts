@@ -1,5 +1,5 @@
 // Shapes of the `/api/ui` and `/auth` JSON responses. Kept by hand, next to the server's `controllers/ui.rs`.
-import type { CreditOverride } from '../lib/credits'
+import type { CreditPack, ProjectUsage, Usage } from './usage-types'
 import type { ApprovedElsewhere, Composed, MovedLine, Rejected } from './hint-types'
 export type { ApprovedElsewhere, MovedLine } from './hint-types'
 import type { BuildNote, Thread } from './thread-types'
@@ -39,48 +39,14 @@ export type Plan = {
   credit_packs: boolean
 }
 
-/** A prepaid pack of credits, used after the month's allowance. */
-export type CreditPack = { credits: number; price_cents: number; reload_below: number }
-
-/** Credits for each kind of work a build does. */
-export type CreditRates = { snapshot_check: number; text_diff: number; image_diff: number; rendered_page: number }
-
-/** An organization's plan and this month's credits. */
-export type Usage = {
-  plan: Plan
-  credits_this_month: number
-  included_credits: number
-  pack_credits: number
-  credit_pack: CreditPack
-  auto_reload_packs: number
-  reloads_this_month: number
-  rates: CreditRates
-  renews_at: string | null
-  out_of_credits: boolean
-  /** The Staff plan: no allowance or limit. */
-  unlimited?: boolean
-  /** A failed payment, to fix in Stripe's portal. */
-  billing_problem?: string | null
-  /** Automatic reloads stopped after a failed payment, until an admin saves the limit again. */
-  reloads_paused?: boolean
-  /** The open source pool: open source projects use it before the plan. */
-  open_source: { pool: number; used: number; projects: number }
-  /** Staff raised the monthly credits, until a date or with no end date: `included_credits` is this while it applies. */
-  credit_override?: CreditOverride
-}
-
-/** This month's credits for one project, and how many came from the open source pool. */
-export type ProjectUsage = {
-  project: string
+export type OrgSummary = {
+  slug: string
   name: string
-  open_source: boolean
-  /** Deleted this month: what it used still counts. */
-  deleted: boolean
-  credits: number
-  open_source_credits: number
+  role: Role
+  plan: { id: string; name: string }
+  /** Every project is open source, so the open source pool pays for its builds (domain/quotas.rs). */
+  open_source_only?: boolean
 }
-
-export type OrgSummary = { slug: string; name: string; role: Role; plan: { id: string; name: string } }
 
 export type Me = {
   user: { name: string; email: string; login: string | null; identities: Identity[]; avatar_url: string | null }

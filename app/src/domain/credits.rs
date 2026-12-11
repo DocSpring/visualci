@@ -547,6 +547,17 @@ pub async fn usage(org: &crate::models::Organization) -> laravel::Result<serde_j
     let used = used_this_month(org.id).await?;
     let live = credit_overrides::live(org.id).await?;
     let allowance = credit_overrides::allowance(plan.included_credits, live.as_ref());
+    let (pool_used, oss) = (pool_used_this_month(org.id).await?, open_source_projects(org.id).await?);
+    let q = super::quotas::Quota {
+        plan_name: plan.name,
+        unlimited: plan.unlimited,
+        included_credits: allowance,
+        plan_used: used,
+        plan_projects: super::quotas::plan_projects(org.id).await?,
+        pool_used,
+        open_source_projects: oss,
+    };
+    let quotas = super::quotas::shown(oss, q.plan_projects, pool_used, used);
     let mut usage = serde_json::json!({
         "plan": plan,
         "credits_this_month": used,
@@ -560,12 +571,17 @@ pub async fn usage(org: &crate::models::Organization) -> laravel::Result<serde_j
         "out_of_credits": !plan.unlimited && used >= allowance && org.credits_balance <= 0,
         "unlimited": plan.unlimited,
         "billing_problem": org.billing_problem,
-        // The open source pool: shown when the organization has open source projects or used the pool this month.
+        // The open source pool: open source projects use it before the plan.
         "open_source": {
             "pool": OPEN_SOURCE_POOL,
-            "used": pool_used_this_month(org.id).await?,
-            "projects": open_source_projects(org.id).await?,
+            "used": pool_used,
+            "projects": oss,
         },
+        // Which quotas to show (`plan`, `open_source`), the projects on the plan, and a sentence saying which projects
+        // draw on which: the web app and the MCP server show the same (domain::quotas).
+        "quotas": quotas,
+        "plan_projects": q.plan_projects,
+        "summary": super::quotas::summary(&quotas, &q),
         "reloads_paused": org.reloads_paused_at.is_some(),
     });
     if let Some(o) = live.filter(|_| !plan.unlimited) {

@@ -143,6 +143,30 @@ gallery:
     "screenshots/app/project/tokens/*":
       title: "Project tokens"
       description: "Tokens for CI."
+    "screenshots/app/quotas/both/*":
+      title: "Private and open source"
+      description: "Both quotas, each named for its projects."
+    "screenshots/app/quotas/both/billing/*":
+      title: "Billing, both quotas"
+      description: "The plan's credits and the open source pool, side by side."
+    "screenshots/app/quotas/newcomer/billing/*":
+      title: "Billing, new organization"
+      description: "Both quotas, before the first project."
+    "screenshots/app/quotas/open-source/*":
+      title: "Open source organization"
+      description: "Only the open source quota."
+    "screenshots/app/quotas/open-source/billing/*":
+      title: "Billing, open source only"
+      description: "1,000,000 free credits a month, on any plan."
+    "screenshots/app/quotas/orgs/*":
+      title: "Organizations, open source"
+      description: "An open source organization says so."
+    "screenshots/app/quotas/pool-full/*":
+      title: "Open source pool used up"
+      description: "Its builds use the plan's credits."
+    "screenshots/app/quotas/pool-full/billing/*":
+      title: "Billing, pool used up"
+      description: "Until it renews, the plan's credits pay."
     "screenshots/app/repositories/*":
       title: "Add a repository"
       description: "Pick from your GitHub repositories."
