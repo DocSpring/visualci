@@ -20,7 +20,9 @@ A repository on a Forgejo or Gitea you run yourself links with a token instead: 
 ## Link the repository
 
 1. Sign in to [VisualCI](https://app.visualci.com) with Codeberg. You need to be an admin of the repository: its owner,
-   or an organization owner on Codeberg.
+   or an organization owner on Codeberg. Codeberg's consent page says every app will be able to write to all your
+   account information, whatever the app asks for. VisualCI asks only for the scopes listed under that line:
+   `read:user` and `read:repository`.
 2. On Codeberg, add `visualci` to the repository as a collaborator with Write access (**Settings → Collaborators**).
 3. In your VisualCI organization, choose **Add a Codeberg repository** and paste the repository's address.
 
