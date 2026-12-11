@@ -30,7 +30,7 @@ export function LocalMeta({ build }: { build: BuildDetail }) {
   );
 }
 
-/** After approving: the files are only staged, so say what's left to do. */
+/** After approving: the files are only staged, so say what's left to do, with the commit command shown and copyable. */
 export function StagedNotice({ build }: { build: BuildDetail }) {
   const staged = build.local?.staged ?? [];
   if (!staged.length) return null;
@@ -49,7 +49,10 @@ export function StagedNotice({ build }: { build: BuildDetail }) {
           ))}
         </Help>
       </p>
-      <CopyButton text={command} name={`Copy ${command}`} />
+      <span className="staged-command">
+        <code className="mono">{command}</code>
+        <CopyButton text={command} name={`Copy ${command}`} />
+      </span>
     </div>
   );
 }

@@ -4,7 +4,11 @@
 // px wide, light and dark, as `local-report/<page>/<width>-<theme>.png` under --out, beside capture.mjs's shots. It
 // fails when the page shows an error or offers to review. And `visualci review` of the same run fetched from CI, as
 // `local-review/fetched/…`, `fetched-fork/…` (a fork's run, reviewed at a later commit) and `fetched-other-commit/…`
-// (the repository's own run, reviewed at a later commit).
+// (the repository's own run, reviewed at a later commit). `local-review/staged/…` is that review after Approve all,
+// with the notice that says what's staged and the command to commit it; `local-review/staged/1280-light-2x.png` is
+// the docs' frontend/public/docs/local/review-staged.png. `local-comment/pull-request/635-light-2x.png` is the pull
+// request comment of a run with 1 changed, 1 added and 1 unchanged (local-comment.mjs), and the docs'
+// frontend/public/docs/local/comment.png.
 //
 //   node report-shots.mjs --cli <path to visualci> [--out out/shots]
 //
@@ -17,6 +21,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { draw, imagesLoaded, review, SCREENS } from './local-app-screens.mjs'
+import { showComment, writeComment } from './local-comment.mjs'
 import { chromium } from 'playwright'
 import { STEADY_RASTER } from './raster.mjs'
 import { decodeImages } from './paint.mjs'
@@ -47,6 +52,12 @@ async function settled(page) {
   await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 15_000 })
   await decodeImages(page)
   await page.evaluate(() => document.fonts.ready)
+}
+
+/** The review page's notice after approving, with the commit command shown as text. */
+async function stagedShown(page) {
+  await page.locator('.staged-notice').getByText('git commit -m "Update visual references"', { exact: true })
+    .waitFor({ timeout: 15_000 })
 }
 
 /** An invoice page, 850x1100, with `total` as its amount due: the PDF's pages. */
@@ -189,6 +200,20 @@ try {
   servers.push(await fetched(run('my-app', references, files, bin), bin, { fork: true, moved: true }))
   servers.push(await fetched(run('my-app', references, files, bin), bin, { moved: true }))
   const [plain, fork, otherCommit] = servers
+  // Approved once, by the first shot of it; the others open it after
+  const staged = await fetched(run('my-app', references, files, bin), bin)
+  servers.push(staged)
+  let approved = false
+  // The pull request comment of a run with one of each: home changed, signup added, settings unchanged
+  const small = run('my-app', { 'home.png': home, 'settings.png': settings }, {
+    'home.png': files['home.png'], 'settings.png': settings, 'signup.png': files['signup.png'],
+  }, bin)
+  const smallRoot = dirname(dirname(small))
+  const commentDir = join(scratch, 'comment')
+  const markdown = writeComment(cli, smallRoot, environment(smallRoot, bin), commentDir, fail)
+  if (!markdown.includes('[run #28](') || !markdown.includes('1 changed, 1 added, 1 unchanged')) {
+    fail(`the comment isn't the one the docs show:\n${markdown}`)
+  }
 
   for (const theme of ['light', 'dark']) {
     for (const width of [1440, 390]) {
@@ -253,6 +278,21 @@ try {
         await page.screenshot({ path, fullPage: true })
       }
 
+      // After Approve all: what's staged, and the commit command beside its Copy button
+      await page.goto(staged.link)
+      await page.getByText('screenshots/home', { exact: true }).first().waitFor({ timeout: 15_000 })
+      if (!approved) {
+        await page.getByRole('button', { name: /^Approve all$/ }).click()
+        approved = true
+      }
+      await stagedShown(page)
+      await imagesLoaded(page, 3)
+      await page.addStyleTag({ content: NO_MOTION })
+      await settled(page)
+      const stagedPath = join(out, 'local-review', 'staged', `${width}-${theme}.png`)
+      mkdirSync(dirname(stagedPath), { recursive: true })
+      await page.screenshot({ path: stagedPath, fullPage: true })
+
       await open(empty)
       await page.getByText('screenshots/home', { exact: true }).first().waitFor({ state: 'attached', timeout: 15_000 })
       await imagesLoaded(page, 0)
@@ -261,6 +301,24 @@ try {
       await context.close()
     }
   }
+  // The docs' images: the staged review at 1280 by 860 at 2x, as the review docs show it, and the comment
+  const docs = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2 })
+  const tab = await docs.newPage()
+  await tab.goto(staged.link)
+  await stagedShown(tab)
+  await imagesLoaded(tab, 3)
+  await tab.addStyleTag({ content: NO_MOTION })
+  await settled(tab)
+  await tab.screenshot({ path: join(out, 'local-review', 'staged', '1280-light-2x.png') })
+  await docs.close()
+  // A comment column about as wide as GitHub's, at 2x: 1270 px, as the docs show it
+  const github = await browser.newContext({ viewport: { width: 635, height: 100 }, deviceScaleFactor: 2 })
+  const comment = await github.newPage()
+  await showComment(comment, commentDir, markdown)
+  await decodeImages(comment)
+  mkdirSync(join(out, 'local-comment', 'pull-request'), { recursive: true })
+  await comment.screenshot({ path: join(out, 'local-comment', 'pull-request', '635-light-2x.png'), fullPage: true })
+  await github.close()
   console.log(`report-shots: ${out}/local-report`)
 } finally {
   for (const server of servers) server.child.kill()

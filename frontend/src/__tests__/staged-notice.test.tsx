@@ -16,6 +16,12 @@ describe('the staged notice', () => {
     expect(screen.getByRole('status').textContent).toMatch(/^Staged 2 files in screenshots\/\. Commit them with your change\./)
   })
 
+  it('shows the commit command beside its Copy button', () => {
+    render(<StagedNotice build={build(['screenshots/home.png'])} />)
+    expect(screen.getByText('git commit -m "Update visual references"').tagName).toBe('CODE')
+    expect(screen.getByRole('button', { name: 'Copy git commit -m "Update visual references"' })).toBeTruthy()
+  })
+
   it('shows nothing before anything is staged', () => {
     const { container } = render(<StagedNotice build={build([])} />)
     expect(container.textContent).toBe('')

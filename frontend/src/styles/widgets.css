@@ -271,14 +271,28 @@
   background: var(--color-surface);
 }
 
-/* `visualci review` after approving: what was staged, and the commit command to copy at the right */
+/* `visualci review` after approving: what was staged, and the commit command with its Copy button at the right (below
+   it when the line is too narrow for both) */
 .staged-notice {
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
 }
 
 .staged-notice p {
   margin: 0;
+}
+
+.staged-command {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* On a phone the command wraps inside the notice instead of pushing the page wider than the screen */
+.staged-command code {
+  overflow-wrap: anywhere;
 }
 
 /* The picker and the checklist while the listing after a GitHub sign-in runs, or after it failed */

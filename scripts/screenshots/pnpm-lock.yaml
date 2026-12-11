@@ -8,11 +8,19 @@ importers:
 
   .:
     dependencies:
+      marked:
+        specifier: 18.4.0
+        version: 18.4.0
       playwright:
         specifier: 1.65.1
         version: 1.65.1
 
 packages:
+
+  marked@18.4.0:
+    resolution: {integrity: sha512-evbvoaiBPFO2lk2kSkIbrwjPMuX/HjKyefPdZbtwccsJWY91xlLF/SzB5hRsAOwStztmKC09i+IGsUcTYMt//A==}
+    engines: {node: '>= 20'}
+    hasBin: true
 
   playwright-core@1.65.1:
     resolution: {integrity: sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==}
@@ -25,6 +33,8 @@ packages:
     hasBin: true
 
 snapshots:
+
+  marked@18.4.0: {}
 
   playwright-core@1.65.1: {}
 

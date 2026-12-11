@@ -14,8 +14,8 @@ Local VisualCI compares the screenshots and PDFs your tests write with reference
 
 It uses VisualCI's own comparison: the same thresholds, anti-aliasing handling and masks as the hosted service, read from the same [visualci.yml](https://visualci.com/docs/reference/config.md). PDFs are drawn with your installed MuPDF.
 
-1. Install the CLI: `curl -fsSL https://visualci.com/install.sh | sh` (more ways in the [CLI reference](https://visualci.com/docs/reference/cli.md)).
-2. Run your tests, then `visualci init` in your repository. It finds where your tests write files and where their references are, and writes visualci.yml.
+1. Install the CLI: `curl -fsSL https://visualci.com/install.sh | sh`. It installs `visualci` in `/usr/local/bin`, and says which version it replaces if one is there. If you can't write there without sudo, install it in your home folder instead with `curl -fsSL https://visualci.com/install.sh | VISUALCI_INSTALL_DIR=$HOME/.local/bin sh`, and put `$HOME/.local/bin` on your `PATH`. More ways are in the [CLI reference](https://visualci.com/docs/reference/cli.md).
+2. Run your tests, then `visualci init` in your repository. It finds where your tests write files and where their references are, and writes visualci.yml. Commit visualci.yml with your references: `visualci verify` reads it in CI too.
 3. Change something, run your tests again, then `visualci verify`.
 4. Look at what changed with [`visualci review`](https://visualci.com/docs/local/review.md), or have an agent do it with [`visualci mcp --local`](https://visualci.com/docs/local/agents.md).
 5. In CI, add the [GitHub Action in local mode](https://visualci.com/docs/local/github-actions.md): it comments on each pull request with what changed.
@@ -45,7 +45,7 @@ local:
       complete: true
 ```
 
-Each mapping has a comment saying what it found.
+Each mapping has a comment saying what it found. Commit visualci.yml: CI's `visualci verify` and `visualci fetch` read it.
 
 `visualci init --print` prints the mappings without writing anything. Run your tests once first, so there are new files for it to find.
 

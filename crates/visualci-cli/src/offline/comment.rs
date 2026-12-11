@@ -8,12 +8,17 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use visualci_core::local::manifest::{Manifest, Snapshot, copy_path};
 use visualci_core::local::{Kind, State};
-use visualci_report::comment::{Change, MAX_IMAGES, MAX_REMOVED, Stats, Suite, render_with};
+use visualci_report::comment::{Change, MAX_IMAGES, MAX_REMOVED, Stats, Suite, Words, render_with};
 use visualci_report::md::join;
 
-/// The comment's last line: how to approve, since Local VisualCI's comment has no service to approve on.
-const FOOTER: &str = "Updated on each push. To approve, run <code>visualci fetch</code> then <code>visualci review</code> in \
-your checkout, or give an agent <code>visualci mcp --local</code>.";
+/// Local VisualCI's words: the suite's line links the CI run ("run #7"), since there's no VisualCI build, and the last
+/// line says how to approve, since there's no service to approve on.
+const WORDS: Words<'static> = Words {
+    run: "run",
+    pending: "waiting for approval",
+    footer: "Updated on each push. To approve, check out this branch and run <code>visualci fetch</code> then \
+<code>visualci review</code>, or give an agent <code>visualci mcp --local</code>.",
+};
 
 /// The comment's file in --out.
 pub const COMMENT: &str = "comment.md";
@@ -39,10 +44,10 @@ pub struct CommentArgs {
     /// The suite's name, when a repository has more than one.
     #[arg(long, default_value = "default")]
     pub name: String,
-    /// The run's number, shown as the build's.
+    /// The CI run's number, shown in the comment.
     #[arg(long, default_value_t = 0)]
     pub number: i32,
-    /// Where the run's results and report are, linked as the build.
+    /// Where the run's results and report are, linked from the run's number.
     #[arg(long, default_value = "")]
     pub run_url: String,
     /// The forge's short name for a pull request.
@@ -119,7 +124,7 @@ pub(crate) fn write(results: &Path, manifest: &Manifest, args: &CommentArgs, pro
         pr_vs_base: None,
         review: None,
     };
-    let body = render_with(&[suite], &args.request, FOOTER);
+    let body = render_with(&[suite], &args.request, &WORDS);
     std::fs::write(args.out.join(COMMENT), &body)?;
     Ok(body)
 }
