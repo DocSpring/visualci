@@ -18,7 +18,8 @@ pub struct NotCarried {
     pub pr_number: Option<i32>,
     /// `base`: the base branch changed the snapshot since that build (named by the pull request whose merge did, when
     /// one did: "PR #536 changed this on main"). `queue`: a pull request ahead in the queue
-    /// changed it. `steps`: that build approved it over the pull request's own earlier version. `version`: that
+    /// changed it. `steps`: that build approved it over the pull request's own earlier version, and the steps don't
+    /// lead back to the base (one was rejected or withdrawn since, `carried_chain`). `version`: that
     /// build approved other content. `rejected`: that build's newest review of it rejected it. A removal's reasons are
     /// a change's, its base the version it removes.
     pub reason: &'static str,

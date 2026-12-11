@@ -238,7 +238,7 @@ on:
 
 `actions/checkout` already checks out the queue's commit: `github.sha` is that commit on a `merge_group` run. Then, in the ruleset from [Make the check required](#make-the-check-required), tick **Require merge queue** as well.
 
-A queue's build compares with the branch the queue merges into, and carries the approvals its pull requests' builds made. A change approved on its pull request, and the same in the queue, is approved there, so the queue doesn't wait for a second review. So is an approved `visualci.yml` item: the same settings against the same base settings.
+A queue's build compares with the branch the queue merges into, and carries the approvals its pull requests' builds made. A change approved on its pull request, and the same in the queue, is approved there, so the queue doesn't wait for a second review. That includes a change approved in steps, such as a fix approved over the pull request's earlier version. So is an approved `visualci.yml` item: the same settings against the same base settings.
 
 A screenshot that several queued pull requests changed in different places settles the same way. A change no queued pull request approved as it is (two pull requests that changed the same part of a screenshot, say) waits for review, and its pull request says so.
 
