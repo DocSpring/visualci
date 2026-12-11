@@ -86,7 +86,7 @@ impl VisualCiAdmin {
     }
 
     #[tool(
-        description = "Settle finished builds again against today's tolerance (max_changed, and the 4 px default for screenshots): each changed page whose stored diff the tolerance now allows becomes within_tolerance, with no image work, and a build left with no changes concludes unchanged and needs no review. Only completed builds still waiting for a review; a reviewed build's decision stands. One build (project and build), a project's (project), or every project's (neither). A batch checks at most 200 builds, oldest first: when it answers next_after, call again with after set to it. dry_run says what would change. Needs a reason.",
+        description = "Settle finished builds again against today's tolerance (max_changed, and the 4 px default for screenshots). Each changed page whose stored diff the tolerance now allows becomes within_tolerance, and a build left with no changes concludes unchanged. Only completed builds waiting for a review. One build (project and build), a project's (project), or every project's (neither). A batch checks at most 200 builds: when it answers next_after, call again with after set to it. dry_run says what would change. Needs a reason.",
         annotations(
             title = "Settle builds again against today's tolerance",
             read_only_hint = false,
