@@ -303,9 +303,10 @@ fi
 
 while :; do
   left=$(( deadline - $(date +%s) ))
-  if [ "$left" -le 0 ] || ! read -r -t "$left" -u 3 cmd reply; then
-    echo "held for $hold minutes without a merge: releasing"; exit 5
-  fi
+  if [ "$left" -le 0 ]; then echo "held for $hold minutes without a merge: releasing"; exit 5; fi
+  # At most 5 s per read: bash can miss a TERM that arrives just as read starts waiting, and then ran its trap only
+  # when the read timed out, up to MERGE_PR_HOLD later (4 of 600 in a probe; test_merge_pr's SIGTERM test, 12 Dec 2026)
+  read -r -t $(( left < 5 ? left : 5 )) -u 3 cmd reply || continue
   case $cmd in
     go)
       out=$(check 2>&1; echo "__done=$verdict")
