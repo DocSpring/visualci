@@ -54,6 +54,7 @@ mod drift;
 mod emails;
 mod fingerprints;
 mod flaky;
+mod forge_client;
 mod forge_events;
 mod forge_reports;
 mod forge_sync;

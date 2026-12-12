@@ -116,10 +116,18 @@ pub fn so_far() -> u32 {
     CALLS.try_with(|calls| calls.load(Ordering::Relaxed)).unwrap_or(0)
 }
 
-/// The application's HTTP client: the framework's defaults, counting each request to GitHub's API.
+/// How long the client keeps an idle connection for reuse: less than the shortest keep-alive a server commonly uses
+/// (5 s in Node and Apache; nginx's is 75 s). A server that closes an idle connection just as the client reuses it
+/// fails the call with "connection closed before message completed", and the client can't tell whether a POST was
+/// read, so it can't retry it (12 Dec 2026, build 5678: a setup page's installation token). Calls made together, as in
+/// a request or a job, still share their connection.
+pub const POOL_IDLE: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// The application's HTTP client: the framework's defaults, idle connections dropped after [`POOL_IDLE`], counting each
+/// request to GitHub's API.
 #[must_use]
 pub fn client() -> Client {
-    Client::new().before_sending(|request| {
+    Client::new().configure_transport(|transport| transport.pool_idle_timeout(POOL_IDLE)).before_sending(|request| {
         if let Ok(url) = request.url() {
             count(url.as_str());
         }
