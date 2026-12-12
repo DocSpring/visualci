@@ -42,6 +42,23 @@ describe('the plugin', () => {
     expect(readFileSync(entry.path, 'utf8')).toBe('png')
   })
 
+  it('compares two captures, and records in the meta when they took more than two or never settled', () => {
+    const tasks = registered().task as Record<string, Handler>
+    const [a, b, c] = ['a.png', 'b.png', 'c.png'].map((f) => join(dir, f))
+    writeFileSync(a, 'one')
+    writeFileSync(b, 'one')
+    writeFileSync(c, 'two')
+    expect([tasks['visualci:same']([a, b]), tasks['visualci:same']([a, c])]).toEqual([true, false])
+    tasks['visualci:queue']({ name: 'still', path: a, browser: 'chrome', captures: 2, settled: true })
+    tasks['visualci:queue']({ name: 'loading', path: a, browser: 'chrome', captures: 3, settled: true })
+    tasks['visualci:queue']({ name: 'ticking', path: c, browser: 'chrome', captures: 5, settled: false })
+    const meta = readFileSync(join(dir, 'snaps', 'manifest.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l).meta)
+    expect(meta).toEqual([undefined, { settled_after_captures: 3 }, { unsettled_after_captures: 5 }])
+  })
+
   it('names a screenshot Cypress saved no file for', () => {
     const task = (registered().task as Record<string, Handler>)['visualci:queue']
     expect(() => task({ name: 'home', path: '', browser: 'chrome' })).toThrow('Cypress saved no file for home')

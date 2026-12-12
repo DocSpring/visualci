@@ -76,6 +76,8 @@ async fn build(
 struct Sent<'a> {
     pr: Option<i32>,
     unstable: &'a [&'a str],
+    /// Meta sent with the snapshots named, as a test client sends it.
+    meta: &'a [(&'a str, serde_json::Value)],
 }
 
 /// [`build`], sent as [`Sent`] says.
@@ -88,7 +90,7 @@ async fn build_for(
     files: &[(&str, [u8; 3], u8)],
     sent: Sent<'_>,
 ) -> Build {
-    let Sent { pr, unstable } = sent;
+    let Sent { pr, unstable, meta } = sent;
     let auth = format!("Bearer {token}");
     let mut body = json!({ "commit": commit, "branch": branch, "parent_commits": parents });
     if branch != "main" {
@@ -104,11 +106,15 @@ async fn build_for(
     let mut bodies = Vec::new();
     for (name, rgb, tweak) in files {
         let bytes = png(*rgb, *tweak);
-        list.push(json!({
+        let mut item = json!({
             "name": name, "kind": "image", "sha256": visualci_core::sha256_hex(&bytes), "size": bytes.len(),
             "content_type": "image/png", "fingerprint": visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
             "unstable": unstable.contains(name),
-        }));
+        });
+        if let Some((_, m)) = meta.iter().find(|(n, _)| n == name) {
+            item["meta"] = m.clone();
+        }
+        list.push(item);
         bodies.push(bytes);
     }
     let registered = app
@@ -767,4 +773,24 @@ async fn person(login: &str) -> laravel::Result<app::models::User> {
     let email = format!("{login}@example.com");
     laravel::model::create!(app::models::User { pid: laravel::str::uuid7(), name: login, email: email, staff: false })
         .await
+}
+
+/// sc-12728: a test client took screenshots until two in a row matched. One that never settled is marked unstable
+/// (`capture`), so it's reviewed like any change; one that settled late is no change of its own, and get_build counts it.
+#[laravel::test]
+async fn captures_that_never_settled_are_unstable_and_late_ones_are_counted(app: Application) -> laravel::Result<()> {
+    Box::pin(client_captures(app)).await
+}
+
+async fn client_captures(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/b", BLUE, 0), ("web/c", BLUE, 0)]).await;
+    let meta = [("web/a", json!({ "unsettled_after_captures": 5 })), ("web/b", json!({ "settled_after_captures": 3 }))];
+    let files = [("web/a", GREEN, 0), ("web/b", BLUE, 0), ("web/c", BLUE, 0)];
+    let b = build_for(&app, &token, "main", "m2", &["m1"], &files, Sent { meta: &meta, ..Sent::default() }).await;
+    assert_eq!(unstable(&b, "web/a").await.as_deref(), Some("capture"));
+    assert_eq!((unstable(&b, "web/b").await, unstable(&b, "web/c").await), (None, None));
+    assert_eq!(b.conclusion.as_deref(), Some("changes"), "web/a is still a change to review");
+    assert_eq!(app::domain::unstable::settled_late(b.id).await?, 1);
+    Ok(())
 }

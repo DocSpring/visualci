@@ -8,7 +8,8 @@ import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, 
 import { CommentButton, CommentHint, CommentsProvider, PageThreads } from '../components/Comments'
 import { QueryState } from '../components/QueryState'
 import { useExpiredRefetch } from '../components/PresignedImg'
-import { BaselinePill, Button, Kbd, Pill, ReviewPill, SnapshotHints, StatePill, SteadyLabel } from '../components/ui'
+import { BaselinePill, Button, Kbd, Pill, ReviewPill, StatePill, SteadyLabel } from '../components/ui'
+import { SnapshotHints } from '../components/SnapshotHints'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { PageActions, type PageAction } from '../components/PageActions'
 import { IgnoredBy } from '../components/IgnoredBy'
@@ -155,8 +156,7 @@ export function SnapshotPage() {
   )
   const stops = text ? text.hunks.length : pages.length
   const viewer = showsViewer(isText, pages.length)
-  // Every page unchanged, or only one side with pages (a PDF that went to none or came from none): no views of a
-  // change and no highlight, only the images
+  // Every page unchanged, or pages on one side only (a PDF that went to or came from none): just the images
   const ops = pages.map(shownOp)
   const onlyOneSide = viewer && oneSided(ops)
   const comparing = viewer && showsComparison(ops) && !onlyOneSide

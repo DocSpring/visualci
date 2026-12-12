@@ -34,6 +34,9 @@ assert.equal(entries[0].name, 'signup/form')
 assert.equal(entries[0].threshold, 0.1)
 assert.match(entries[0].platform, /^electron-/)
 assert.ok(existsSync(entries[0].path), 'the queued file exists')
+// It took screenshots until two in a row matched: the first under its name, the second beside it
+assert.ok(existsSync(join(here, 'cypress/screenshots/page.cy.js/signup/form~1.png')), 'a second capture was compared')
+assert.equal(entries[0].meta?.unsettled_after_captures, undefined, 'a still page settles')
 assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
   `upload --manifest ${join(snaps, 'manifest.jsonl')} --build 42`,
   'build finalize --build 42',

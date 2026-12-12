@@ -19,7 +19,10 @@ Options:
   --story-timeout 30000          ms one story may take to render
   --fail-on-error                exit 1 when a story fails to render (it's
                                  always sent to VisualCI as failed)
-  --no-upload                    queue the screenshots, don't upload them`
+  --no-upload                    queue the screenshots, don't upload them
+  --no-settle                    one screenshot a story, not until two in a
+                                 row match (faster; a story still loading
+                                 can then show as a change)`
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -34,6 +37,7 @@ async function main() {
       'story-timeout': { type: 'string' },
       'fail-on-error': { type: 'boolean' },
       'no-upload': { type: 'boolean' },
+      'no-settle': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   })
@@ -51,6 +55,7 @@ async function main() {
     storyTimeout: values['story-timeout'] ? Number(values['story-timeout']) : undefined,
     platform: values.platform,
     upload: !values['no-upload'],
+    settle: !values['no-settle'],
   })
   console.error(
     `visualci: ${result.shot} screenshot(s)${result.failed.length ? `, ${result.failed.length} failed to render` : ''}`,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { BuildResult, Pill, ReviewPill, SnapshotHints, StatCounts, StatePill, UNSTABLE, UnstablePill } from '../components/ui'
+import { BuildResult, Pill, ReviewPill, StatCounts, StatePill } from '../components/ui'
+import { SnapshotHints, UNSTABLE, UnstablePill } from '../components/SnapshotHints'
 import type { BuildSummary, ReviewState, SnapshotState, Stats } from '../api/types'
 import { renderStatic } from './render'
 
@@ -50,7 +51,7 @@ describe('pills', () => {
 })
 
 describe('UnstablePill', () => {
-  it.each(['runs', 'rerun'] as const)('says unstable, with a (?) that explains %s', (how) => {
+  it.each(['runs', 'rerun', 'capture'] as const)('says unstable, with a (?) that explains %s', (how) => {
     const div = document.createElement('div')
     div.append(renderStatic(<UnstablePill how={how} />))
     const html = div.innerHTML

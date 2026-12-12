@@ -38,7 +38,8 @@ async fn seeded() -> laravel::Result<()> {
             ("maplab".to_string(), "free".to_string()),
             ("nebula".to_string(), "free".to_string()),
             ("relay".to_string(), "free".to_string()),
-            ("lumen".to_string(), "free".to_string())
+            ("lumen".to_string(), "free".to_string()),
+            ("kestrel".to_string(), "free".to_string())
         ]
     );
     // Lumen's pull request: the footer change on four docs pages is one group, the changelog's own change apart

@@ -2,6 +2,7 @@
 //! may not be the code's. Two ways to know it, each a value of `snapshots.unstable`:
 //! - [`RUNS`]: the CLI ran the tests more than once (`visualci test --runs N`) and the snapshot came out differently
 //!   between runs; it says so when it registers the snapshot.
+//! - [`CAPTURE`]: the test client took screenshots until two in a row matched, and none did.
 //! - [`RERUN`]: another build of the same commit, name and environment had other content for it ([`mark_reruns`]),
 //!   marked in both builds.
 //!
@@ -23,6 +24,9 @@ use crate::storage::BlobStore;
 pub const RUNS: &str = "runs";
 /// Another build of the same commit differed.
 pub const RERUN: &str = "rerun";
+/// The client's captures never settled: no two screenshots in a row matched (its meta's
+/// `unsettled_after_captures`, sc-12728).
+pub const CAPTURE: &str = "capture";
 
 /// How many of the newest other builds of the same commit a build is compared with.
 const OTHER_BUILDS: i64 = 5;
@@ -32,6 +36,21 @@ const MAX_SNAPSHOTS: usize = 5_000;
 
 /// At most this many of a build's unstable snapshots are read for a cause: each downloads and decodes two images.
 const MAX_CLASSIFIED: usize = 20;
+
+/// How many of a build's own snapshots settled only after more captures than two (`meta.settled_after_captures`):
+/// the client sent the steady capture, so none is a change, but each one slowed the run.
+///
+/// # Errors
+/// On a database error.
+pub async fn settled_late(build_id: i64) -> laravel::Result<i64> {
+    db::query!(
+        "SELECT COUNT(*) FROM snapshots WHERE build_id = {build_id} AND NOT carried_forward \
+         AND jsonb_exists(meta, 'settled_after_captures')"
+    )
+    .scalar::<Option<i64>>()
+    .await
+    .map(|n| n.flatten().unwrap_or(0))
+}
 
 /// Mark as unstable ([`RERUN`]) the snapshots whose content differs between this build and another build of the same
 /// commit, name, environment and mode, in both builds. Only completed builds are compared, and only the snapshots each

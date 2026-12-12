@@ -315,6 +315,11 @@ impl VisualCi {
         if shallow == Some(true) {
             out["shallow_history"] = json!(true);
         }
+        // Screenshots whose capture wobbled before it settled: sent steady, not a change (sc-12728)
+        let settled_late = domain::unstable::settled_late(build.id).await.map_err(internal)?;
+        if settled_late > 0 {
+            out["settled_late"] = json!(settled_late);
+        }
         out["ci_mode"] = json!(settings.ci_mode());
         out["diff_options"] = json!(
             options

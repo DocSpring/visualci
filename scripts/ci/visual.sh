@@ -117,7 +117,8 @@ EOF
   (cd "$root/scripts/screenshots" && exec setsid node report-shots.mjs --cli "$cli" --out "$out/screenshots") >"$out/report-shots.log" 2>&1 &
   report_pid=$!
   trap 'kill $server_pid $worker_pid 2>/dev/null; kill -- "-$report_pid" 2>/dev/null || true' EXIT
-  (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"})
+  # One capture a shot: settling took 88 s for 894 shots on #832 and none settled late (images are awaited already)
+  (cd "$root/scripts/screenshots" && VISUALCI_SETTLE=off node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"})
   (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
   local report_status=0
   wait "$report_pid" || report_status=$?

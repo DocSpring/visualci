@@ -43,6 +43,8 @@ it('signup form', () => {
 
 `cy.visualciScreenshot` waits for the page's fonts and images (lazy ones too), finishes animations and transitions, hides the text cursor and scrollbars, and covers each `mask` selector with a black box. It takes the whole page; pass `capture: 'viewport'` for the viewport. Each browser is its own platform (`chrome-linux`, `electron-linux`), with its own baseline.
 
+Then it takes screenshots until two in a row match, and sends the steady one. The second comes at once. While they differ, it waits 100, 250, then 500 ms before each next one. A page still loading settles within that, and its snapshot's meta says how many it took. One that never settles is sent marked unstable, for someone to check. The second screenshot adds one screenshot's time to each snapshot. On a large suite, `settle: false` takes one screenshot.
+
 The plugin uploads the run's screenshots with the [CLI](https://visualci.com/docs/quick-start.md) when the run ends. In CI, set `VISUALCI_TOKEN` and create the build first:
 
 ```sh

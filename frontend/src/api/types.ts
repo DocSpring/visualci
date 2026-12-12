@@ -370,7 +370,7 @@ export type SnapshotRow = {
   /** Its content differed on another run of the commit, or flipped back and forth over recent builds: a hint only. */
   flaky: boolean
   /** It came out differently between runs of this commit: `runs` in the CLI's own runs, `rerun` in another build. */
-  unstable?: 'runs' | 'rerun' | null
+  unstable?: 'runs' | 'rerun' | 'capture' | null
   /** The likely cause the two captures' pixels suggest, and what to change in the test (sc-12728). */
   unstable_fix?: string | null
   /** A change back to the content this earlier build had: a revert, or a flip the history can't tell from one. */
@@ -556,7 +556,7 @@ export type SnapshotData = {
     /** Text snapshots: the ignore rules applied to both sides, and where each came from. */
     ignore_rules?: AppliedIgnoreRule[] | null
     /** The build page's hints: see SnapshotRow. */
-    unstable?: 'runs' | 'rerun' | null
+    unstable?: 'runs' | 'rerun' | 'capture' | null
     unstable_fix?: string | null
     flaky?: boolean
     same_as_build?: number

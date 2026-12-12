@@ -26,6 +26,7 @@ mod rejected;
 mod same_change;
 mod setup;
 mod spent;
+mod unstable;
 
 use content::*;
 
@@ -111,8 +112,8 @@ pub const SCREENSHOTS_EMAIL: &str = "ada@example.com";
 /// Fill an empty database with the fixed dataset VisualCI's own screenshots are taken against (`scripts/screenshots`,
 /// the CI's visual job): organizations on Team and Free (one out of credits), five projects, builds covering every kind
 /// of change (the demo's web builds, invoices with a missing PDF, a blog), tokens and credit usage. Afterwards every
-/// id the pages show (UUIDs, token prefixes) and every timestamp is fixed, so the same code gives the same pixels on
-/// every run.
+/// id the pages show (UUIDs, token prefixes) and every timestamp is fixed, so the same code gives the same pixels each
+/// run.
 ///
 /// A new seeded state adds only its own shots: put it in a project of its own, or where no count or list another shot
 /// shows takes it in. One more build of acme/web changes the builds counts and lists, the landing page among them
@@ -210,8 +211,9 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     link_lost::seed().await?;
     // From here on, each seed is for shots of its own: its builds' times come after the others' and never move them
     let spread_until: i64 = db::query!("SELECT COALESCE(MAX(id), 0) FROM builds").scalar().await?.unwrap_or(0);
-    // Lumen's change groups (sc-12357)
+    // Lumen's change groups (sc-12357), then Kestrel's unstable snapshots (sc-12728)
     Box::pin(seeder.same_change()).await?;
+    Box::pin(seeder.unstable()).await?;
     fix_ids_and_times(spread_until).await
 }
 
@@ -388,8 +390,7 @@ fn outcome(r: Result<Build, Result<super::builds::Invalid, laravel::Error>>) -> 
 }
 
 impl Seeder<'_> {
-    /// The web app: a baseline, an unchanged build, a PR with every kind of change, and a branch whose change
-    /// `reviewer` approves.
+    /// The web app: a baseline, an unchanged build, a PR with every kind of change, and a branch `reviewer` approves.
     async fn web_builds(&self, web: &Project, reviewer: i64) -> laravel::Result<()> {
         let base = web_items;
         let (c1, c2) = (content::WEB_C1, content::WEB_C2);

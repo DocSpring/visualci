@@ -2,7 +2,7 @@
 // when built), which is why @playwright/test can be an optional peer: the Storybook runner uses this module with
 // `playwright` and no test runner.
 
-import { platformFor, queue } from '@visualci-com/core'
+import { captureMeta, platformFor, queue, steady } from '@visualci-com/core'
 import { settleImages } from '@visualci-com/core/browser'
 import type { Locator, Page } from '@playwright/test'
 
@@ -22,6 +22,11 @@ export interface ScreenshotOptions {
   css?: string
   /** Wait until the network has been quiet for half a second first (a page that polls never is). */
   waitForNetworkIdle?: boolean
+  /**
+   * Take screenshots until two in a row match, and send the steady one (the default). `false` takes one: a little
+   * faster, but a page still loading can then show as a change.
+   */
+  settle?: boolean
 }
 
 /** Scrollbars differ between machines and appear mid-run: they're hidden for the screenshot. */
@@ -43,7 +48,8 @@ export const STEADY_CHROMIUM_ARGS = [
 
 /**
  * Take a screenshot once the page is steady and queue it for VisualCI: fonts and images loaded (lazy images too), the
- * pointer out of the way, CSS animations and transitions finished, the text cursor and scrollbars hidden. Returns the
+ * pointer out of the way, CSS animations and transitions finished, the text cursor and scrollbars hidden. Screenshots
+ * are taken until two in a row match (`settle`), and the snapshot's meta says when that took more than two. Returns the
  * queued file's path.
  */
 export async function screenshot(page: Page, name: string, options: ScreenshotOptions = {}): Promise<string> {
@@ -52,15 +58,27 @@ export async function screenshot(page: Page, name: string, options: ScreenshotOp
   if (options.waitForNetworkIdle) await page.waitForLoadState('networkidle')
   // A pointer left over a link or button shows its hover state in one run and not the next.
   await page.mouse.move(0, 0)
-  const image = await page.screenshot({
-    fullPage: options.fullPage ?? true,
-    animations: 'disabled',
-    caret: 'hide',
-    mask: (options.mask ?? []).map((m) => (typeof m === 'string' ? page.locator(m) : m)),
-    style: `${STEADY_CSS}\n${options.css ?? ''}`,
-  })
+  const mask = (options.mask ?? []).map((m) => (typeof m === 'string' ? page.locator(m) : m))
+  const take = () =>
+    page.screenshot({
+      fullPage: options.fullPage ?? true,
+      animations: 'disabled',
+      caret: 'hide',
+      mask,
+      style: `${STEADY_CSS}\n${options.css ?? ''}`,
+    })
+  const captured = await steady(take, options.settle ?? true)
   const browser = page.context().browser()?.browserType().name() ?? 'chromium'
-  return queue({ name, platform: options.platform ?? platformFor(browser), threshold: options.threshold }, image)
+  const meta = captureMeta(captured)
+  return queue(
+    {
+      name,
+      platform: options.platform ?? platformFor(browser),
+      threshold: options.threshold,
+      ...(Object.keys(meta).length ? { meta } : {}),
+    },
+    captured.image,
+  )
 }
 
 export interface StabilizeOptions {
