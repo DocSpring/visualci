@@ -436,7 +436,7 @@ impl Status {
                 Self { repository_public: true, open_source: true, note: format!("Public, {l}.") }
             }
             Some(l) if l != "NOASSERTION" => Self::no(true, format!("Its licence ({l}) isn't OSI-approved.")),
-            _ => Self::from_file(named.is_some(), file),
+            _ => super::licence_fork::status(repo, file).unwrap_or_else(|| Self::from_file(named.is_some(), file)),
         }
     }
 

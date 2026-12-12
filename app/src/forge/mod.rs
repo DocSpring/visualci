@@ -29,6 +29,7 @@ pub mod licence_bundled;
 pub mod licence_choice;
 pub mod licence_either;
 pub mod licence_exception;
+pub mod licence_fork;
 pub mod licence_manifest;
 pub mod licence_parts;
 pub mod licence_preamble;

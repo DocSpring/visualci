@@ -224,3 +224,27 @@ fn an_spdx_summary_with_its_licences_texts_in_the_repository_is_open_source() {
     let s = Status::of(&noassertion, Some(&summary.read().expect("the licence texts load")));
     assert!(!s.open_source, "{s:?}");
 }
+
+#[test]
+fn a_fork_without_a_licence_file_names_its_parents_licence() {
+    let fork = |parent_licence: serde_json::Value| {
+        json!({
+            "private": false, "license": null, "fork": true, "default_branch": "v3",
+            "parent": { "full_name": "antvis/L7", "license": parent_licence },
+        })
+    };
+    let s = Status::of(&fork(json!({ "spdx_id": "MIT" })), None);
+    assert!(s.repository_public && !s.open_source, "only its own licence counts");
+    assert_eq!(
+        s.note,
+        "Its repository is a fork of antvis/L7, which is MIT, but the fork's branch (v3) has no licence file. Copy \
+         antvis/L7's licence file into it."
+    );
+    // A parent GitHub names no licence for, or a repository that isn't a fork: the note as before
+    for repo in [fork(json!({ "spdx_id": "NOASSERTION" })), fork(serde_json::Value::Null)] {
+        assert!(Status::of(&repo, None).note.starts_with("GitHub finds no licence"), "{repo}");
+    }
+    let mut not_fork = fork(json!({ "spdx_id": "MIT" }));
+    not_fork["fork"] = json!(false);
+    assert!(Status::of(&not_fork, None).note.starts_with("GitHub finds no licence"));
+}
