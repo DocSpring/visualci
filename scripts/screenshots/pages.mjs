@@ -14,7 +14,6 @@ const GITLAB_EMAIL = 'mary@example.com'
 const CODEBERG_EMAIL = 'joan@example.com'
 /** Dorothy, new and signed in only with GitLab: her own organization, no project yet (demo/gitlab.rs). */
 const GITLAB_NEWCOMER_EMAIL = 'dorothy@example.com'
-const CODEBERG_NEWCOMER_EMAIL = 'radia@example.com'
 /** Hedy, the admin of an organization for each state of the two monthly quotas (app/src/domain/demo/quotas.rs). */
 const QUOTAS_EMAIL = 'hedy@example.com'
 
@@ -236,7 +235,6 @@ export function pages() {
     // closes a hint as it opens)
     ['app/org/gitlab-newcomer', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL],
     ['app/org/gitlab-newcomer/link-hint', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL, { tap: 'Already use VisualCI with another sign-in?' }],
-    ['app/org/codeberg-newcomer', '/radia', CODEBERG_NEWCOMER_EMAIL, ALL],
     // The organization's settings, for its admin and (read-only) for a member whose access follows GitHub
     ['app/org/settings', '/acme/settings', true, ALL],
     // A field's hint, open: the slug's

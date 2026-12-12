@@ -32,6 +32,9 @@ export function parsePage(slug, source) {
     navTitle: meta.nav_title || meta.title,
     description: meta.description,
     skill: meta.skill ? { name: meta.skill, description: meta.skill_description } : null,
+    // Left out of the sidebar on purpose (`unlisted: true`): built at its address for those who have its link, but
+    // not indexed, and not in llms.txt or the sitemap. A feature offered only on request (Codeberg) documents itself so.
+    unlisted: meta.unlisted === 'true',
     body: match[2].trim(),
   }
 }

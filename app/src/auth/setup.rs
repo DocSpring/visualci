@@ -92,7 +92,7 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
     let has = |forge: &str| forges.iter().any(|f| f == forge);
     let first = match (has("github"), has("gitlab"), has("forgejo")) {
         (false, true, _) => GITLAB_FIRST,
-        (false, false, true) => FORGEJO_FIRST,
+        (false, false, true) if crate::config::forgejo_sign_in() => FORGEJO_FIRST,
         _ => "install_github_app",
     };
     let mut steps = Vec::new();

@@ -540,8 +540,9 @@ long. Exchanges are counted per repository an hour. The CLI completes a shallow 
 
 ## Access and forges
 
-A **forge** is where a project's repository lives: GitHub and GitLab (gitlab.com; self-managed instances next, sc-8515),
-Bitbucket (sc-8516), Azure DevOps (sc-8517) and Gitea/Forgejo (sc-8518) later. `app/src/forge/` is the one
+A **forge** is where a project's repository lives: GitHub and GitLab (gitlab.com and self-managed instances). Other
+forges are built only on request (12 Dec 2026). Codeberg and Forgejo (sc-8518) are built, with sign-in off unless
+`VISUALCI_FORGEJO_SIGN_IN` is set. `app/src/forge/` is the one
 interface the rest of the app uses, with a forge-neutral kind (`ForgeKind::Github`, `ForgeKind::Gitlab`, one variant per
 forge) and a module per forge's API, covering:
 

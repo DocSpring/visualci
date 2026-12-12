@@ -86,6 +86,8 @@ Codeberg (sc-8518) takes five variables, all from the `visualci` 1Password vault
 | `FORGEJO_HOOKS_CLIENT_ID`, `FORGEJO_HOOKS_CLIENT_SECRET` | `visualci-codeberg-hook-oauth-app`: `client_id`, `credential`. The application that adds a repository's webhook with its admin's one-time permission (`write:repository`), redirect `https://app.visualci.com/auth/forgejo-hooks/callback` |
 | `VISUALCI_FORGEJO_BOT_TOKEN` | `visualci-codeberg-bot-token`: `credential`. The bot's access token (`write:repository`, `write:issue`, `read:user`), for statuses, comments and the hourly sync |
 
+Production leaves `VISUALCI_FORGEJO_SIGN_IN` unset (off), so no Codeberg sign-in is offered: VisualCI offers GitHub and GitLab, and other forges only on request (12 Dec 2026). Everything above stays configured for the people who already signed in with Codeberg.
+
 The bot's own sign-in is `visualci-codeberg-bot-login`. `VISUALCI_FORGEJO_URL` stays at its default,
 `https://codeberg.org`.
 

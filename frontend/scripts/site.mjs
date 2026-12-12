@@ -58,8 +58,13 @@ async function walk(dir) {
 const files = new Set(await walk(out))
 // ---- sitemap.xml: every HTML page (not the 404 or the Markdown copies), and a robots.txt that names it. Cloudflare's
 // managed robots.txt (content signals) is served ahead of ours.
+// An unlisted docs page (scripts/prerender.mjs) is noindex: it stays out of the sitemap and llms.txt
+const noindex = new Set()
+for (const f of files) {
+  if (f.endsWith('.html') && (await readFile(join(out, f), 'utf8')).includes('<meta name="robots" content="noindex" />')) noindex.add(f)
+}
 const pageUrls = [...files]
-  .filter((f) => f.endsWith('.html') && f !== '404.html')
+  .filter((f) => f.endsWith('.html') && f !== '404.html' && !noindex.has(f))
   .map((f) => `https://visualci.com/${f === 'index.html' ? '' : f.slice(0, -'index.html'.length)}`)
   .sort()
 await writeFile(
@@ -84,7 +89,9 @@ const pages = [...files].filter((f) => f.startsWith('docs/') && f.endsWith('/ind
 for (const page of ['docs/index.html', ...pages]) {
   const slug = page === 'docs/index.html' ? 'index' : page.slice('docs/'.length, -'/index.html'.length)
   if (!files.has(`docs/${slug}.md`)) problems.push(`docs/${slug}/ has no docs/${slug}.md`)
-  if (!llms.includes(`https://visualci.com/docs/${slug}.md`)) problems.push(`llms.txt doesn't link docs/${slug}.md`)
+  if (!noindex.has(page) && !llms.includes(`https://visualci.com/docs/${slug}.md`)) {
+    problems.push(`llms.txt doesn't link docs/${slug}.md`)
+  }
 }
 // /screenshots/ (VisualCI's own gallery, prerendered from its manifest) and its Markdown copy, linked from llms.txt.
 if (!files.has('screenshots/index.html') || !files.has('screenshots.md')) problems.push('/screenshots/ or its Markdown copy is missing')

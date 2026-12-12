@@ -1,9 +1,11 @@
 ---
 title: Codeberg and Forgejo
+unlisted: true
 description: Send VisualCI builds from Forgejo Actions or Woodpecker, and get a VisualCI status and comment on each pull request on Codeberg or your own Forgejo.
-skill: visualci-codeberg
-skill_description: Sets up VisualCI for a repository on Codeberg, or on a Forgejo or Gitea you run yourself. Covers adding VisualCI's bot as a collaborator and linking the repository, linking a repository on your own Forgejo with a token, the webhook, and the commit status and pull request comment it posts. Also covers Forgejo Actions and Woodpecker pipelines (the token as a secret, installing the CLI, creating the build, uploading snapshots and finalizing) and making the status block merges. Use when the user wants visual or snapshot review on Codeberg, Forgejo or Gitea, or a project has .forgejo/workflows or .woodpecker and VisualCI. Not for GitHub or GitLab, or for writing the tests themselves.
 ---
+
+> [!NOTE]
+> VisualCI offers Codeberg and Forgejo only on request. Email support@visualci.com to have it turned on. This page is for repositories already linked.
 
 A repository on [Codeberg](https://codeberg.org) links to VisualCI through VisualCI's bot, `visualci`. Once it's linked:
 

@@ -89,9 +89,6 @@ gallery:
     "screenshots/app/org/*":
       title: "Organization"
       description: "Its projects, and how to get started."
-    "screenshots/app/org/codeberg-newcomer/*":
-      title: "New organization, Codeberg"
-      description: "It starts with a Codeberg repository."
     "screenshots/app/org/gitlab-newcomer/*":
       title: "New organization, GitLab"
       description: "It starts with a GitLab project."

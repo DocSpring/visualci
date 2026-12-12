@@ -117,7 +117,7 @@ function DevSignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string
         </form>
       )}
       {!forges.length && !dev_login && (
-        <p className="muted">No sign-in method is configured on this server. Set up GitHub, GitLab or Codeberg sign-in.</p>
+        <p className="muted">No sign-in method is configured on this server. Set up GitHub or GitLab sign-in.</p>
       )}
     </div>
   )
