@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { BuildResult, Pill, ReviewPill, SnapshotHints, StatCounts, StatePill, UNSTABLE, UnstablePill } from '../components/ui'
+import { BuildResult, Pill, ReviewPill, StatCounts, StatePill } from '../components/ui'
+import { SnapshotHints, UNSTABLE, UnstablePill } from '../components/SnapshotHints'
 import type { BuildSummary, ReviewState, SnapshotState, Stats } from '../api/types'
 import { renderStatic } from './render'
 

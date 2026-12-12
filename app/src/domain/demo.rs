@@ -26,6 +26,7 @@ mod rejected;
 mod same_change;
 mod setup;
 mod spent;
+mod unstable;
 
 use content::*;
 

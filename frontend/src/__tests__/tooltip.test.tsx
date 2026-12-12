@@ -2,7 +2,8 @@ import type { ReactElement } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Hint, Tooltip, TooltipProvider } from '../components/Tooltip'
-import { Help, Pill, UNSTABLE, UnstablePill } from '../components/ui'
+import { Help, Pill } from '../components/ui'
+import { UNSTABLE, UnstablePill } from '../components/SnapshotHints'
 
 // jsdom has no ResizeObserver, which Radix's positioning uses to follow its anchor.
 beforeAll(() => {

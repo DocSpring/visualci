@@ -332,6 +332,12 @@ gallery:
     "screenshots/app/snapshot/unchanged-text/*":
       title: "Unchanged text"
       description: "Matches its base."
+    "screenshots/app/snapshot/unstable-capture/*":
+      title: "Unstable, never settled"
+      description: "No two screenshots in a row matched."
+    "screenshots/app/snapshot/unstable-cause/*":
+      title: "Unstable, with a likely cause"
+      description: "What to fix in the test."
     "screenshots/app/snapshot/within-tolerance/*":
       title: "Within tolerance"
       description: "37 changed pixels, of 200 allowed."

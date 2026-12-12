@@ -157,6 +157,9 @@ export function pages() {
     ['app/snapshot/not-carried', snapshot('web', 6, 'settings/1440-light'), true, ALL],
     // A page within the project's tolerance (37 changed pixels of 200): its label says how close it came
     ['app/snapshot/within-tolerance', snapshot('web', 3, 'pricing/1440-light'), true, ALL],
+    // Unstable snapshots (sc-12728), the (?) open: a rerun's likely cause, and captures that never settled
+    ['app/snapshot/unstable-cause', onBranch('web', 'hero-image', 'signup/1440-light'), true, ALL, { hint: 'What does unstable mean?' }],
+    ['app/snapshot/unstable-capture', onBranch('web', 'live-counter', 'signup/1440-light'), true, ALL, { hint: 'What does unstable mean?' }],
     // A page that moved from Letter to A4: its size is the change, named as paper sizes, with no boxes
     ['app/snapshot/size-changed', snapshot('invoices', 2, 'invoice_typical.pdf'), true, ALL],
     // A PDF with no pages, whose base had one: "No pages", a change, never a failure

@@ -31,7 +31,7 @@ test('signup form', async ({ page, visualci }) => {
 
 `visualci.screenshot` waits for the page's fonts and images (lazy ones too), moves the pointer aside, finishes animations and transitions, hides the text cursor and scrollbars, and covers each `mask` selector with a box. It takes the whole page; pass `fullPage: false` for the viewport. Each Playwright project is its own platform (`chromium-linux`, `webkit-linux`), with its own baseline.
 
-Then it takes screenshots until two in a row match, and sends the steady one. The second comes at once. While they differ, it waits 100, 250, then 500 ms before each next one. A page still loading settles within that, and its snapshot's meta says how many it took. One that never settles is sent marked unstable, for someone to check. `settle: false` takes one screenshot.
+Then it takes screenshots until two in a row match, and sends the steady one. The second comes at once. While they differ, it waits 100, 250, then 500 ms before each next one. A page still loading settles within that, and its snapshot's meta says how many it took. One that never settles is sent marked unstable, for someone to check. The second screenshot adds about 100 ms to each one. On a large suite, `settle: false` takes one screenshot.
 
 The reporter uploads the run's screenshots with the [CLI](/docs/quick-start/) when the tests end. In CI, set `VISUALCI_TOKEN` and create the build first, so every shard's screenshots go to one build:
 
