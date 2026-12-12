@@ -34,7 +34,7 @@ fn ada() -> social::FakeUser {
 
 /// How the team's sign-up email says this account signed up (sc-12727).
 async fn signup_via_of(email: &str) -> laravel::Result<Option<String>> {
-    Ok(db::query!("SELECT signup_via FROM users WHERE email = {email}").scalar().await?)
+    db::query!("SELECT signup_via FROM users WHERE email = {email}").scalar().await
 }
 
 async fn identities_of(user_id: i64) -> laravel::Result<i64> {
