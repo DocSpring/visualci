@@ -215,6 +215,9 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
             title = format!("{} rejected as flaky: re-capture", count(stats.changes(), "change", "changes"));
         }
         summary.push_str(&format!("\n\n{}", hint.full()));
+    } else if let Some(likely) = crate::domain::unstable::advice(build.id, false).await? {
+        // Unstable changes whose captures suggest a likely cause: what to fix in the test (sc-12728)
+        summary.push_str(&format!("\n\n{likely}"));
     }
     // Who reviewed it: an agent for its person reads as the agent, never as the person's own review
     if let Some(r) = crate::domain::reviews::shown(build.id, 1).await?.into_iter().next() {

@@ -5,6 +5,9 @@
 //! - [`RERUN`]: another build of the same commit, name and environment had other content for it ([`mark_reruns`]),
 //!   marked in both builds.
 //!
+//! A rerun's two captures are also read for what likely made them differ (`unstable_cause`, sc-12728), from their
+//! pixels ([`visualci_core::unstable_cause`]): only a guess, so it's worded as likely, and null when unclear.
+//!
 //! Neither changes a conclusion or a review: it's for whoever reviews. A snapshot unchanged from its baseline counts as
 //! the baseline's content (within the project's threshold); two changed versions count as the same only when their
 //! content is identical.
@@ -14,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use laravel::db;
 
 use crate::models::Build;
+use crate::storage::BlobStore;
 
 /// The CLI's runs differed.
 pub const RUNS: &str = "runs";
@@ -26,12 +30,15 @@ const OTHER_BUILDS: i64 = 5;
 /// Above this many snapshots a build isn't compared with its reruns: the rows read grow with snapshots times builds.
 const MAX_SNAPSHOTS: usize = 5_000;
 
+/// At most this many of a build's unstable snapshots are read for a cause: each downloads and decodes two images.
+const MAX_CLASSIFIED: usize = 20;
+
 /// Mark as unstable ([`RERUN`]) the snapshots whose content differs between this build and another build of the same
 /// commit, name, environment and mode, in both builds. Only completed builds are compared, and only the snapshots each
 /// one sent (never one carried forward from an earlier build). A snapshot already unstable keeps its value. Run once a
 /// build has concluded, outside its transaction; a failure is logged, never the build's.
-pub async fn mark_reruns(build: &Build) {
-    if let Err(e) = try_mark_reruns(build).await {
+pub async fn mark_reruns(build: &Build, store: &BlobStore) {
+    if let Err(e) = try_mark_reruns(build, store).await {
         tracing::warn!(build = build.id, error = %e, "marking unstable snapshots failed");
     }
 }
@@ -40,7 +47,7 @@ pub async fn mark_reruns(build: &Build) {
 ///
 /// # Errors
 /// On a database error.
-pub async fn try_mark_reruns(build: &Build) -> laravel::Result<u64> {
+pub async fn try_mark_reruns(build: &Build, store: &BlobStore) -> laravel::Result<u64> {
     let (project_id, name, commit, environment, mode, id) = (
         build.project_id,
         build.name.as_str(),
@@ -82,9 +89,10 @@ pub async fn try_mark_reruns(build: &Build) -> laravel::Result<u64> {
     builds.push(id);
     let history = sent_versions(&builds, &keys).await?;
     let mut marks: HashMap<i64, Vec<String>> = HashMap::new();
-    for ((name, platform), seen) in differing(&history, id) {
-        for build_id in seen {
-            marks.entry(build_id).or_default().push(key(&name, &platform));
+    let found = differing(&history, id);
+    for ((name, platform), seen) in &found {
+        for &build_id in seen {
+            marks.entry(build_id).or_default().push(key(name, platform));
         }
     }
     let mut marked = 0;
@@ -96,7 +104,67 @@ pub async fn try_mark_reruns(build: &Build) -> laravel::Result<u64> {
         .update()
         .await?;
     }
+    for ((name, platform), builds) in found.iter().take(MAX_CLASSIFIED) {
+        if let Some(&other) = builds.iter().find(|&&b| b != id) {
+            classify(store, (id, other), name, platform, builds).await?;
+        }
+    }
     Ok(marked)
+}
+
+/// What the build's unstable changes likely have in common, as one line for the check: the count and the advice, when
+/// every change with a cause has the same one. `rejected_as_flaky`: only the changes rejected as flaky.
+///
+/// # Errors
+/// On a database error.
+pub async fn advice(build_id: i64, rejected_as_flaky: bool) -> laravel::Result<Option<String>> {
+    let rows = db::query!(
+        "SELECT unstable_cause, COUNT(*) AS n FROM snapshots WHERE build_id = {build_id} \
+         AND unstable_cause IS NOT NULL AND state IN ('changed', 'added', 'removed') \
+         AND (NOT {rejected_as_flaky} OR (review = 'rejected' AND rejected_reason = 'flaky')) GROUP BY unstable_cause"
+    )
+    .select()
+    .await?;
+    let [row] = rows.as_slice() else { return Ok(None) };
+    let cause: String = row.try_get("unstable_cause")?;
+    let n: i64 = row.try_get("n")?;
+    let Some(cause) = visualci_core::unstable_cause::Cause::parse(&cause) else { return Ok(None) };
+    let what = if n == 1 { "1 unstable change".to_string() } else { format!("{n} unstable changes") };
+    Ok(Some(format!("{what}. {}", cause.advice())))
+}
+
+/// Read the two captures of `name` on `platform` in builds `pair` for a likely cause, and store it on the rows of
+/// `builds` that are unstable and have none yet. Only images are read; a capture that's missing from the store is
+/// left without a cause.
+async fn classify(
+    store: &BlobStore,
+    (id, other): (i64, i64),
+    name: &str,
+    platform: &str,
+    builds: &[i64],
+) -> laravel::Result<()> {
+    let blobs: Vec<String> = db::query!(
+        "SELECT source_blob FROM snapshots WHERE build_id IN ({id}, {other}) AND name = {name} \
+         AND platform = {platform} AND kind = 'image' AND source_blob IS NOT NULL ORDER BY build_id"
+    )
+    .select()
+    .await?
+    .iter()
+    .filter_map(|r| r.try_get("source_blob").ok())
+    .collect();
+    let [a, b] = blobs.as_slice() else { return Ok(()) };
+    let (Ok(a), Ok(b)) = (store.get(a).await, store.get(b).await) else { return Ok(()) };
+    let cause = laravel::task::spawn_blocking(move || visualci_core::unstable_cause::cause_of_files(&a, &b))
+        .await
+        .map_err(|e| laravel::Error::msg(format!("reading why {name} differed: {e}")))?;
+    let Some(cause) = cause.map(visualci_core::unstable_cause::Cause::as_str) else { return Ok(()) };
+    db::query!(
+        "UPDATE snapshots SET unstable_cause = {cause}, updated_at = now() WHERE build_id IN ({...builds}) \
+         AND name = {name} AND platform = {platform} AND unstable IS NOT NULL AND unstable_cause IS NULL"
+    )
+    .update()
+    .await?;
+    Ok(())
 }
 
 /// The version of each snapshot in `keys` that each of `builds` sent, as [`super::flaky::versions_in`] reads it (an

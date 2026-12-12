@@ -1,0 +1,1 @@
+An unstable snapshot whose captures differed because an image hadn't loaded in one of them now says so. The unstable tooltip, the check and the MCP tools name the likely cause, with what to change in the test.

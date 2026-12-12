@@ -45,6 +45,9 @@ pub struct Snapshot {
     /// Its content differed between runs at the same commit: `runs` (the CLI's runs) or `rerun` (another build), null
     /// when not known to (`crate::domain::unstable`).
     pub unstable: Option<String>,
+    /// What likely made an unstable snapshot's captures differ, from their pixels (`visualci_core::unstable_cause`);
+    /// null when they don't say clearly.
+    pub unstable_cause: Option<String>,
 }
 
 /// Every snapshot of a build, its own and those read from the build a group is sourced from (`effective_snapshots`,
@@ -81,4 +84,5 @@ pub struct EffectiveSnapshot {
     pub matches_build_id: Option<i64>,
     pub sourced: bool,
     pub unstable: Option<String>,
+    pub unstable_cause: Option<String>,
 }

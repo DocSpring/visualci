@@ -243,11 +243,16 @@ pub async fn hints_of(build: &Build, only: Option<&crate::models::Snapshot>) -> 
 }
 
 /// Add a snapshot's hints to its JSON as the build page and the MCP tools show them: `unstable` (`runs` or `rerun`)
-/// when its content differed between runs at the same commit ([`super::unstable`]), whatever its state; and for a change
+/// when its content differed between runs at the same commit ([`super::unstable`]), whatever its state, with
+/// `unstable_cause` and `unstable_fix` when its pixels suggest why; and for a change
 /// only, `flaky: true`, or `same_as_build` with the number of the earlier build whose content it came back to.
 pub fn show(hints: &Hints, s: &crate::models::Snapshot, into: &mut serde_json::Value) {
     if let Some(unstable) = &s.unstable {
         into["unstable"] = unstable.as_str().into();
+        if let Some(cause) = s.unstable_cause.as_deref().and_then(visualci_core::unstable_cause::Cause::parse) {
+            into["unstable_cause"] = cause.as_str().into();
+            into["unstable_fix"] = cause.advice().into();
+        }
     }
     if !super::snapshots::is_change(s) {
         return;
