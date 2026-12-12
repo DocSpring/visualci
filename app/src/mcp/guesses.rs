@@ -1,6 +1,8 @@
 //! Agents' near misses, answered rather than refused: an argument named as another tool's output names it (`number`
 //! from `list_builds` for `get_build`'s `build`), and a project the caller can't see, answered with the ones it can.
-//! Counted from agents' calls on 8–9 Dec 2026 (sc-11821): 58 of 872 were refused for these and sent again.
+//! Counted from agents' calls on 8–9 Dec 2026 (sc-11821): 58 of 872 were refused for these and sent again. A project
+//! named as its forge names the repository is found through the repository it's linked to, and a build's name is
+//! answered with its project (sc-12744: 26 refusals on 2–12 Dec).
 
 use laravel::db;
 use rmcp::model::{CallToolResponse, ContentBlock as Content};
@@ -14,6 +16,7 @@ const NAMES: &[(&[&str], &str, &str)] = &[
     (&[], "organization", "org"),
     (&["get_snapshot", "snapshot_history", "review_page"], "snapshot", "name"),
     (&["support_send"], "message", "description"),
+    (&[], "state", "states"),
 ];
 
 /// Rename the arguments sent under a name agents reach for to the tool's own, when the tool takes that argument, has
@@ -58,38 +61,97 @@ pub(crate) fn with_notes(
     }
 }
 
-/// "no project acme/web that you can see", with up to five projects the caller can see, the closest first: a project
-/// of the same name, then one in the same organization, then the rest by name.
-pub(crate) async fn not_found(principal: &Principal, wanted: &str) -> laravel::Result<String> {
-    let mut message = format!("no project {wanted} that you can see");
-    let Some(user) = principal.user() else { return Ok(message) };
+/// A project the caller can see: its id, `org/project` and the repository it's linked to.
+struct Seen {
+    id: i64,
+    org: String,
+    project: String,
+    repository: Option<String>,
+}
+
+/// The projects the caller can see: its organizations' (every one, for staff through the admin connection).
+async fn visible(principal: &Principal) -> laravel::Result<(Vec<Seen>, i64, bool)> {
+    let Some(user) = principal.user() else { return Ok((vec![], 0, false)) };
     let user_id = user.id;
     let staff = user.staff && matches!(principal, Principal::User { via: Via::Admin { .. }, .. });
-    let rows = if staff {
-        db::query!(
-            "SELECT o.slug AS org, p.slug AS project FROM projects p JOIN organizations o ON o.id = p.organization_id \
-             WHERE p.deleted_at IS NULL"
-        )
-        .select()
-        .await?
+    let rows = db::query!(
+        "SELECT p.id, o.slug AS org, p.slug AS project, p.repository_url FROM projects p \
+         JOIN organizations o ON o.id = p.organization_id WHERE p.deleted_at IS NULL AND ({staff} OR EXISTS \
+         (SELECT 1 FROM memberships m WHERE m.organization_id = o.id AND m.user_id = {user_id})) \
+         ORDER BY o.slug, p.slug"
+    )
+    .select()
+    .await?;
+    let mut seen = Vec::with_capacity(rows.len());
+    for r in rows {
+        seen.push(Seen {
+            id: r.try_get("id")?,
+            org: r.try_get("org")?,
+            project: r.try_get("project")?,
+            repository: r.try_get("repository_url")?,
+        });
+    }
+    Ok((seen, user_id, staff))
+}
+
+/// Whether `url`, a project's linked repository, is `wanted` as its forge names it: exactly the URL's path after the
+/// host (`owner/repo`, or a GitLab group's `group/sub/repo`), whatever the case and with or without `.git`. Never a
+/// part of it: the project found is the one write tools act on.
+fn is_repository(url: &str, wanted: &str) -> bool {
+    let clean = |s: &str| s.trim_matches('/').trim_end_matches(".git").trim_end_matches('/').to_ascii_lowercase();
+    let wanted = clean(wanted);
+    let path = url.split_once("://").map_or(url, |(_, rest)| rest).split_once('/').map_or("", |(_, path)| path);
+    wanted.contains('/') && clean(path) == wanted
+}
+
+/// A project named `wanted` (`org/project`) that the caller can't see by that name: the one project it can see
+/// that's linked to the repository so named (`DocSpring/visualci`), or why not. The refusal says what was likely
+/// meant: the projects linked to that repository, when there are several; the projects with builds of that name
+/// (`journeys` is a build's name, not a project's); the one project of that name; or up to five it can see.
+pub(crate) async fn resolve(principal: &Principal, wanted: &str) -> laravel::Result<Result<i64, String>> {
+    let (seen, user_id, staff) = visible(principal).await?;
+    let linked: Vec<&Seen> =
+        seen.iter().filter(|s| s.repository.as_deref().is_some_and(|url| is_repository(url, wanted))).collect();
+    if let [one] = linked.as_slice() {
+        return Ok(Ok(one.id));
+    }
+    let mut message = format!("no project {wanted} that you can see");
+    let named = |list: &[&Seen]| list.iter().map(|s| format!("{}/{}", s.org, s.project)).collect::<Vec<_>>().join(", ");
+    if linked.len() > 1 {
+        message.push_str(&format!(". The repository {wanted} is linked to {}: name one of them", named(&linked)));
+        return Ok(Err(message));
+    }
+    let (_, name) = wanted.split_once('/').unwrap_or(("", wanted));
+    let with_builds: Vec<String> = if name.is_empty() {
+        vec![]
     } else {
         db::query!(
             "SELECT o.slug AS org, p.slug AS project FROM projects p JOIN organizations o ON o.id = p.organization_id \
-             JOIN memberships m ON m.organization_id = o.id AND m.user_id = {user_id} WHERE p.deleted_at IS NULL"
+         WHERE p.deleted_at IS NULL AND ({staff} OR EXISTS (SELECT 1 FROM memberships m \
+         WHERE m.organization_id = o.id AND m.user_id = {user_id})) \
+         AND EXISTS (SELECT 1 FROM builds b WHERE b.project_id = p.id AND b.name = {name}) ORDER BY 1, 2 LIMIT 3"
         )
         .select()
         .await?
+        .iter()
+        .map(|r| Ok(format!("{}/{}", r.try_get::<String>("org")?, r.try_get::<String>("project")?)))
+        .collect::<laravel::Result<_>>()?
     };
-    let mut seen = Vec::with_capacity(rows.len());
-    for r in rows {
-        seen.push((r.try_get::<String>("org")?, r.try_get::<String>("project")?));
+    if !with_builds.is_empty() {
+        message.push_str(&format!(". {name} is a build name in {}: use that project", with_builds.join(", ")));
+        return Ok(Err(message));
     }
-    let closest = closest(wanted, seen);
+    let same: Vec<&Seen> = seen.iter().filter(|s| s.project == name).collect();
+    if let [one] = same.as_slice() {
+        message.push_str(&format!(". Did you mean {}/{}?", one.org, one.project));
+        return Ok(Err(message));
+    }
+    let closest = closest(wanted, seen.into_iter().map(|s| (s.org, s.project)).collect());
     if !closest.is_empty() {
         message.push_str(". Projects you can see: ");
         message.push_str(&closest.join(", "));
     }
-    Ok(message)
+    Ok(Err(message))
 }
 
 /// Up to five `org/project` names, ranked against the one wanted.
@@ -112,6 +174,18 @@ mod tests {
 
     fn args(v: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
         v.as_object().cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_repository_is_matched_as_its_forge_names_it() {
+        assert!(is_repository("https://github.com/DocSpring/visualci", "docspring/visualci"));
+        assert!(is_repository("https://github.com/DocSpring/visualci.git", "DocSpring/visualci.git"));
+        assert!(is_repository("https://gitlab.com/group/sub/repo/", "group/sub/repo"));
+        assert!(!is_repository("https://github.com/DocSpring/visualci-journeys", "docspring/visualci"));
+        assert!(!is_repository("https://github.com/other/docspring/visualci2", "docspring/visualci"));
+        assert!(!is_repository("https://github.com/DocSpring/visualci", ""));
+        assert!(!is_repository("https://github.com/DocSpring/visualci", "visualci"));
+        assert!(!is_repository("https://gitlab.com/group/sub/repo", "sub/repo"));
     }
 
     #[test]

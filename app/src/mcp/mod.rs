@@ -306,10 +306,14 @@ impl VisualCi {
                     Some(p) => p.public || principal.role_in(p).await.map_err(internal)?.is_some(),
                     None => false,
                 };
-                let Some(p) = found.filter(|_| visible) else {
-                    return Ok(Err(guesses::not_found(&principal, arg).await.map_err(internal)?));
-                };
-                Ok(Ok(p))
+                if let Some(p) = found.filter(|_| visible) {
+                    return Ok(Ok(p));
+                }
+                // Named as the forge names its repository, or not at all: what was likely meant (sc-12744)
+                match guesses::resolve(&principal, arg).await.map_err(internal)? {
+                    Ok(id) => Ok(Ok(Project::find_or_fail(id).await.map_err(internal)?)),
+                    Err(message) => Ok(Err(message)),
+                }
             }
         }
     }
