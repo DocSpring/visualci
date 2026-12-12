@@ -89,6 +89,28 @@ name and environment had other content for it, marked in both builds. A snapshot
 the baseline's content; two changed versions count as the same only when they're identical. Like the hint, it never
 changes a build's result.
 
+## When a change is flaky or unstable
+
+A change marked **unstable** came out differently in two captures of the same commit, so its test isn't steady yet.
+One marked **flaky?** may not be steady. To find out, re-run the CI job on the same commit: VisualCI compares the
+rerun's build with the first and marks each snapshot that came out differently as unstable, in both builds. Neither
+mark approves or ignores anything.
+
+When the two captures show what likely happened, VisualCI says so: in the unstable pill's (?), in `unstable_fix` from
+`get_snapshot`, and in the check. Today it recognises an image that hadn't loaded when one capture was taken.
+
+How to capture again depends on what takes the screenshots:
+
+| What takes them | How to capture again |
+| --- | --- |
+| VisualCI's Playwright, Cypress or Storybook client | Nothing to add. Each screenshot is taken until two in a row match, and one that never settles is marked unstable. |
+| Your own script | Take each screenshot [once the page stops changing](#take-a-screenshot-when-the-page-has-stopped-changing). To catch the rest in one job, run `visualci test --runs 2 --upload -- <command>`. |
+| A mobile app | Run `visualci test --runs 2 --upload -- <command>` around the test command, and mask the [parts that differ on every run](/docs/screenshots/mobile/#parts-that-differ-on-every-run). |
+| PDFs | Run the tests twice and compare the output with `visualci compare-runs <dir1> <dir2>`. Mask the [dates and times the PDF prints](/docs/pdfs/#fingerprints). |
+
+`visualci test --runs 2` runs the command twice, marks each snapshot that differed as unstable, and sends the last
+run. It takes twice as long, so use it while you look for the cause.
+
 ## Fonts
 
 Text is most of a screenshot, and fonts are the most common difference between machines.

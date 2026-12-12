@@ -311,6 +311,9 @@ gallery:
     "screenshots/app/snapshot/onion/*":
       title: "Onion skin"
       description: "This build over the baseline, see-through."
+    "screenshots/app/snapshot/flaky/*":
+      title: "Maybe flaky"
+      description: "Re-run the job to find out."
     "screenshots/app/snapshot/history/*":
       title: "Snapshot history"
       description: "Each build that changed a snapshot."

@@ -185,6 +185,8 @@ ignore:
     region: { bottom: 150 }   # pixels of the screenshot: about 50 pt on a 3x device
 ```
 
+To find what else differs between runs, see [When a change is flaky or unstable](https://visualci.com/docs/screenshots/deterministic.md#when-a-change-is-flaky-or-unstable).
+
 ## Then
 
 Send the build from your CI provider's guide ([GitHub Actions](https://visualci.com/docs/ci/github-actions.md),

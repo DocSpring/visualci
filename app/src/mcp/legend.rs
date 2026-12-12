@@ -16,7 +16,8 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
         "This change's content differed on another run of the same commit, or flipped back and forth over the recent \
          builds of its branch or the default branch. Often something that differs between runs (the time, an \
          animation, a late font) rather than a real change: check it before approving, and make the test \
-         deterministic.",
+         deterministic. To find out, re-run the CI job on the same commit: VisualCI marks each snapshot that comes \
+         out differently `unstable`.",
     ),
     (
         "unstable",

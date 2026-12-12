@@ -1,0 +1,1 @@
+A change marked flaky? or unstable now says what to do. The check, the (?) and the MCP answers say to re-run the job on the same commit to find out, and the [deterministic screenshots](/docs/screenshots/deterministic/#when-a-change-is-flaky-or-unstable) guide says how to capture again for scripts, mobile apps and PDFs.

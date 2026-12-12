@@ -1,7 +1,9 @@
 //! The screenshots' unstable snapshots (sc-12728): Margaret, admin of Kestrel, an organization of her own so no other
 //! shot changes. Its `web` project's main build has the signup page. Pull request #1 (`hero-image`) changed it in a
 //! rerun that caught an image before it loaded (`rerun`, with that likely cause), and #2 (`live-counter`) in captures
-//! that never settled (`capture`). Each is shot with its (?) open (`app/snapshot/unstable-cause`, `-capture`).
+//! that never settled (`capture`). Each is shot with its (?) open (`app/snapshot/unstable-cause`, `-capture`). On #3
+//! (`chart-flip`) it came back to the version it had two builds before (A, B, A), so it's marked flaky?
+//! (`app/snapshot/flaky`).
 
 use laravel::db;
 use laravel::model::create;
@@ -45,6 +47,14 @@ impl Seeder<'_> {
             if marked != 1 {
                 return Err(laravel::Error::msg(format!("seed: {branch} has no {NAME} to mark unstable")));
             }
+        }
+        let flip = [
+            ("d4e5f60718293a4b5c6d7e8f9012345678a1b2c3", 6),
+            ("b2c3d4e5f60718293a4b5c6d7e8f9012345678a1", 7),
+            ("c3d4e5f60718293a4b5c6d7e8f9012345678a1b2", 6),
+        ];
+        for (commit, cards) in flip {
+            Box::pin(self.build(&web, commit, "chart-flip", Some(3), &[main], signup(cards))).await?;
         }
         Ok(())
     }

@@ -162,6 +162,8 @@ export function pages() {
     // Unstable snapshots (sc-12728), the (?) open: a rerun's likely cause, and captures that never settled
     ['app/snapshot/unstable-cause', snapshot('web', 2, 'signup/1440-light', 'kestrel'), UNSTABLE_EMAIL, ALL, { hint: 'What does unstable mean?' }],
     ['app/snapshot/unstable-capture', snapshot('web', 3, 'signup/1440-light', 'kestrel'), UNSTABLE_EMAIL, ALL, { hint: 'What does unstable mean?' }],
+    // A change that came back to the version it had two builds before (A, B, A): flaky?, its tooltip open (sc-12728)
+    ['app/snapshot/flaky', snapshot('web', 6, 'signup/1440-light', 'kestrel'), UNSTABLE_EMAIL, ALL, { hover: '.pill:has-text("flaky?")' }],
     // A page that moved from Letter to A4: its size is the change, named as paper sizes, with no boxes
     ['app/snapshot/size-changed', snapshot('invoices', 2, 'invoice_typical.pdf'), true, ALL],
     // A PDF with no pages, whose base had one: "No pages", a change, never a failure
