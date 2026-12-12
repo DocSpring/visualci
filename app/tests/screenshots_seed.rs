@@ -279,15 +279,22 @@ async fn seeded() -> laravel::Result<()> {
     let line = app::domain::on_main::summary(all).await?;
     let want = format!("These 2 changes are already on main (build #{main}), approved there.");
     assert_eq!((all.review_state.as_str(), line), ("approved", Some(want)));
-    // Fixed ids and prefixes.
-    // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
-    // its own row's id.
+    // Fixed ids and prefixes. An organization's and a project's pid come from their slugs, never their row ids, so a
+    // seed added for one screenshot leaves the UUIDs other screenshots show (a Codeberg webhook's URL) as they were.
     let mismatched: i64 =
-        db::query!("SELECT COUNT(*) FROM organizations WHERE pid <> md5('organizations:' || id)::uuid")
+        db::query!("SELECT COUNT(*) FROM organizations WHERE pid <> md5('organizations:' || slug)::uuid")
             .scalar()
             .await?
             .unwrap_or(1);
-    assert_eq!(mismatched, 0, "every organization's pid comes from its id");
+    assert_eq!(mismatched, 0, "every organization's pid comes from its slug");
+    // nebula/comet's, which the Codeberg webhook shots show
+    let pinned: Option<bool> = db::query!(
+        "SELECT p.pid = md5('projects:nebula/comet')::uuid FROM projects p JOIN organizations o ON o.id = p.organization_id \
+         WHERE o.slug = 'nebula' AND p.slug = 'comet'"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(pinned, Some(true), "nebula/comet's pid comes from its slugs");
     let prefix: String = db::query!("SELECT token_prefix FROM user_tokens LIMIT 1").scalar().await?.unwrap();
     assert!(prefix.starts_with("vcu_") && prefix.len() == 10, "{prefix}");
     // A second run refuses: it needs an empty database.
