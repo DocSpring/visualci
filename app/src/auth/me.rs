@@ -268,7 +268,8 @@ pub fn signup_text(
 ) -> String {
     let mut lines = vec![
         format!("New sign-up: {who}"),
-        format!("Signed up with: {}", signup_via.unwrap_or("unknown")),
+        // Accounts made before sc-12727 have none, and nothing fills it in for them
+        format!("Signed up with: {}", signup_via.unwrap_or("not recorded")),
         format!("Heard about VisualCI from: {heard}"),
     ];
     for org in orgs {
@@ -412,14 +413,16 @@ mod tests {
     fn the_team_email_says_who_how_and_what_they_asked_for() {
         let text = signup_text(
             "Ada (@ada) <ada@example.com>",
-            Some("github, from an MCP client's sign-in"),
+            Some("GitHub, from an MCP client's sign-in"),
             "AI assistant: Claude",
             &["ada".into()],
             &["Buildkite with Cypress".into()],
             "https://app.visualci.com",
         );
         assert!(text.contains("New sign-up: Ada (@ada) <ada@example.com>"), "{text}");
-        assert!(text.contains("Signed up with: github, from an MCP client's sign-in"));
+        assert!(text.contains("Signed up with: GitHub, from an MCP client's sign-in"));
+        let before = signup_text("Ada", None, "", &[], &[], "https://app.visualci.com");
+        assert!(before.contains("Signed up with: not recorded"), "{before}");
         assert!(text.contains("Heard about VisualCI from: AI assistant: Claude"));
         assert!(text.contains("Organization: https://app.visualci.com/ada"));
         assert!(text.contains("Buildkite with Cypress"));

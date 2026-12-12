@@ -69,6 +69,8 @@ async fn a_codeberg_sign_in_follows_its_repositories_and_stores_the_refresh_toke
             .await?
             .expect("an identity");
     assert_eq!(row.try_get::<String>("site")?, "", "Codeberg's addresses are trusted like gitlab.com's");
+    let how: Option<String> = db::query!("SELECT signup_via FROM users WHERE id = {user_id}").scalar().await?;
+    assert_eq!(how.as_deref(), Some("Codeberg"), "the team's sign-up email names the forge (sc-12727)");
     let sealed: String = row.try_get("refresh_token_enc")?;
     assert!(!sealed.contains("refresh-2"), "sealed");
     let stored = laravel::crypt::decrypt_string(&sealed).unwrap_or_default();
