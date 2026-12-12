@@ -77,7 +77,8 @@ async fn visible(principal: &Principal) -> laravel::Result<(Vec<Seen>, i64, bool
     let rows = db::query!(
         "SELECT p.id, o.slug AS org, p.slug AS project, p.repository_url FROM projects p \
          JOIN organizations o ON o.id = p.organization_id WHERE p.deleted_at IS NULL AND ({staff} OR EXISTS \
-         (SELECT 1 FROM memberships m WHERE m.organization_id = o.id AND m.user_id = {user_id}))"
+         (SELECT 1 FROM memberships m WHERE m.organization_id = o.id AND m.user_id = {user_id})) \
+         ORDER BY o.slug, p.slug"
     )
     .select()
     .await?;
