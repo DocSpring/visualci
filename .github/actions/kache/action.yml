@@ -1,0 +1,71 @@
+name: Compile cache (kache)
+description: >-
+  kache as Cargo's rustc wrapper, reading the R2 bucket every machine shares (else the GitHub Actions cache). Its
+  daemon can fail to start ("refusing to continue with a silently cold cache", merge-group run 49003598792): the
+  setup is tried twice, and if both fail the job builds without the cache rather than failing.
+inputs:
+  manifest-key:
+    description: >-
+      One manifest per kind of build (kache's prefetch list and its shards), so clippy's doesn't overwrite the
+      tests'. Each project's manifest keys start with its name.
+    required: true
+  bucket:
+    description: vars.KACHE_BUCKET
+    required: true
+  endpoint:
+    description: vars.KACHE_ENDPOINT
+    required: true
+  access-key-id:
+    description: The read-write key on main, the read-only key everywhere else.
+    required: true
+  secret-access-key:
+    description: The secret of access-key-id.
+    required: true
+runs:
+  using: composite
+  steps:
+    # Only main writes the cache: the read-write key is a secret of the kache-write environment, which only main may
+    # use, so a pull request (whatever its ci.yml says) gets the read-only key. The bucket (docspring-kache, near
+    # GitHub's runners) is shared by every DocSpring Rust project under one prefix: its entries are addressed by their
+    # inputs, so sharing them is safe. For the same reason a writer could poison every project's builds (an entry's
+    # content isn't checked against its key), so the read-write key goes only to main-branch jobs of DocSpring's own
+    # repositories, in a protected environment; forks and repositories that run outside contributors' code on main
+    # get the read-only key at most.
+    - id: first
+      continue-on-error: true
+      uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      with:
+        version: "2.4.0"
+        cache-key-prefix: kache-${{ github.job }}
+        save-cache: ${{ github.ref == 'refs/heads/main' }}
+        pr-comment: false
+        s3-bucket: ${{ inputs.bucket }}
+        s3-endpoint: ${{ inputs.endpoint }}
+        s3-region: auto
+        s3-prefix: rust
+        manifest-key: ${{ inputs.manifest-key }}
+        s3-access-key-id: ${{ inputs.access-key-id }}
+        s3-secret-access-key: ${{ inputs.secret-access-key }}
+    - id: second
+      if: steps.first.outcome == 'failure'
+      continue-on-error: true
+      uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      with:
+        version: "2.4.0"
+        cache-key-prefix: kache-${{ github.job }}
+        save-cache: ${{ github.ref == 'refs/heads/main' }}
+        pr-comment: false
+        s3-bucket: ${{ inputs.bucket }}
+        s3-endpoint: ${{ inputs.endpoint }}
+        s3-region: auto
+        s3-prefix: rust
+        manifest-key: ${{ inputs.manifest-key }}
+        s3-access-key-id: ${{ inputs.access-key-id }}
+        s3-secret-access-key: ${{ inputs.secret-access-key }}
+    # Both failed: an empty RUSTC_WRAPPER turns the wrapper off for the rest of the job (Cargo reads an empty one as
+    # none), so the build is cold, slower and still correct.
+    - if: steps.first.outcome == 'failure' && steps.second.outcome == 'failure'
+      shell: bash
+      run: |
+        echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+        echo "::warning::kache didn't start twice; this job builds without the compile cache"

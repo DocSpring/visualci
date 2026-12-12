@@ -37,29 +37,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
-      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
-      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      # Compile cache (kache, as Cargo's rustc wrapper), tried twice, else a cold build: .github/actions/kache
+      - uses: ./.github/actions/kache
         with:
-          version: "2.4.0"
-          cache-key-prefix: kache-${{ github.job }}
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          pr-comment: false
-          s3-bucket: ${{ vars.KACHE_BUCKET }}
-          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
-          s3-region: auto
-          s3-prefix: rust
-          # One manifest per kind of build (kache's prefetch list and its shards), so clippy's doesn't overwrite the
-          # tests'. visual-capture and journeys build the same binaries and share one. The bucket (docspring-kache, near
-          # GitHub's runners) is shared by every DocSpring Rust project under one prefix: its entries are addressed by
-          # their inputs, so sharing them is safe; each project's manifest keys start with its name. For the same reason
-          # a writer could poison every project's builds (an entry's content isn't checked against its key), so the
-          # read-write key goes only to main-branch jobs of DocSpring's own repositories, in a protected environment;
-          # forks and repositories that run outside contributors' code on main get the read-only key at most.
           manifest-key: visualci-clippy
-          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
-          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
+          bucket: ${{ vars.KACHE_BUCKET }}
+          endpoint: ${{ vars.KACHE_ENDPOINT }}
+          access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: scripts/ci/rust.sh
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
@@ -103,22 +88,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
-      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
-      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      # Compile cache (kache, as Cargo's rustc wrapper), tried twice, else a cold build: .github/actions/kache
+      - uses: ./.github/actions/kache
         with:
-          version: "2.4.0"
-          cache-key-prefix: kache-${{ github.job }}
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          pr-comment: false
-          s3-bucket: ${{ vars.KACHE_BUCKET }}
-          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
-          s3-region: auto
-          s3-prefix: rust
           manifest-key: visualci-app-test
-          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
-          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
+          bucket: ${{ vars.KACHE_BUCKET }}
+          endpoint: ${{ vars.KACHE_ENDPOINT }}
+          access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: scripts/ci/rust.sh
       # Postgres logs connections and slow statements, and the runner's load is printed, so a test that fails at the
       # database says why (scripts/ci/postgres_diagnostics.sh)
@@ -402,22 +379,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
-      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
-      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      # Compile cache (kache, as Cargo's rustc wrapper), tried twice, else a cold build: .github/actions/kache
+      - uses: ./.github/actions/kache
         with:
-          version: "2.4.0"
-          cache-key-prefix: kache-${{ github.job }}
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          pr-comment: false
-          s3-bucket: ${{ vars.KACHE_BUCKET }}
-          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
-          s3-region: auto
-          s3-prefix: rust
           manifest-key: visualci-crates-test
-          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
-          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
+          bucket: ${{ vars.KACHE_BUCKET }}
+          endpoint: ${{ vars.KACHE_ENDPOINT }}
+          access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: aqua:taiki-e/cargo-llvm-cov
@@ -467,22 +436,15 @@ jobs:
       - run: scripts/ci/s3.sh
       # The Compare two PDFs page's shots run crates/visualci-wasm in the browser (frontend/scripts/wasm.mjs builds it)
       - run: scripts/ci/rust.sh wasm32-unknown-unknown
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
-      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
-      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      # Compile cache (kache, as Cargo's rustc wrapper), tried twice, else a cold build: .github/actions/kache
+      - uses: ./.github/actions/kache
         with:
-          version: "2.4.0"
-          cache-key-prefix: kache-${{ github.job }}
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          pr-comment: false
-          s3-bucket: ${{ vars.KACHE_BUCKET }}
-          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
-          s3-region: auto
-          s3-prefix: rust
+          # visual-capture and journeys build the same binaries and share one manifest
           manifest-key: visualci-dev-bins
-          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
-          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
+          bucket: ${{ vars.KACHE_BUCKET }}
+          endpoint: ${{ vars.KACHE_ENDPOINT }}
+          access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       # The app the screenshots are taken against; the CLI is built below, once its screens are
       - run: cargo build --locked -p visualci-app --bin visualci-app
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -687,19 +649,15 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
       - run: scripts/ci/s3.sh
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      # Compile cache (kache, as Cargo's rustc wrapper), tried twice, else a cold build: .github/actions/kache
+      - uses: ./.github/actions/kache
         with:
-          version: "2.4.0"
-          cache-key-prefix: kache-${{ github.job }}
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          pr-comment: false
-          s3-bucket: ${{ vars.KACHE_BUCKET }}
-          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
-          s3-region: auto
-          s3-prefix: rust
+          # visual-capture and journeys build the same binaries and share one manifest
           manifest-key: visualci-dev-bins
-          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
-          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
+          bucket: ${{ vars.KACHE_BUCKET }}
+          endpoint: ${{ vars.KACHE_ENDPOINT }}
+          access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: cargo build --locked -p visualci-app --bin visualci-app
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
@@ -878,22 +836,14 @@ jobs:
         working-directory: clients/gallery/hugo
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
       - run: scripts/ci/rust.sh wasm32-unknown-unknown
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
-      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
-      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      # Compile cache (kache, as Cargo's rustc wrapper), tried twice, else a cold build: .github/actions/kache
+      - uses: ./.github/actions/kache
         with:
-          version: "2.4.0"
-          cache-key-prefix: kache-${{ github.job }}
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          pr-comment: false
-          s3-bucket: ${{ vars.KACHE_BUCKET }}
-          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
-          s3-region: auto
-          s3-prefix: rust
           manifest-key: visualci-wasm
-          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
-          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
+          bucket: ${{ vars.KACHE_BUCKET }}
+          endpoint: ${{ vars.KACHE_ENDPOINT }}
+          access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       # The gallery's Rust renderer, after the compile cache is set up (its own workspace): the contract's golden fixtures, Askama included, and clippy.
       - run: cargo test --locked --all-features && cargo clippy --locked --all-features --all-targets -- -D warnings
         working-directory: clients/gallery/rust
@@ -1078,19 +1028,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      # Compile cache (kache, as Cargo's rustc wrapper), tried twice, else a cold build: .github/actions/kache
+      - uses: ./.github/actions/kache
         with:
-          version: "2.4.0"
-          cache-key-prefix: kache-${{ github.job }}
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          pr-comment: false
-          s3-bucket: ${{ vars.KACHE_BUCKET }}
-          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
-          s3-region: auto
-          s3-prefix: rust
           manifest-key: visualci-release
-          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
-          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
+          bucket: ${{ vars.KACHE_BUCKET }}
+          endpoint: ${{ vars.KACHE_ENDPOINT }}
+          access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: cargo build --release --locked -p visualci-app --bin visualci-app
         env:
           BUILD_SHA: ${{ github.sha }}
