@@ -55,8 +55,11 @@ if [ "$suite" = app ] && [ $# -eq 0 ]; then
     "${cov[@]}" --test "$test" >"$logs/$test.log" 2>&1 &
     pids+=($!) names+=("$test")
   done
+  # The library's unit tests too: 50 s before tests/all.rs started (12 Dec 2026, sc-11988)
+  "${cov[@]}" --lib >"$logs/lib.log" 2>&1 &
+  pids+=($!) names+=(lib)
   failed=()
-  "${cov[@]}" --lib --bins --test app || failed+=(app)
+  "${cov[@]}" --bins --test app || failed+=(app)
   for i in "${!pids[@]}"; do
     wait "${pids[$i]}" || failed+=("${names[$i]}")
     cat "$logs/${names[$i]}.log"
