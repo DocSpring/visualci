@@ -429,6 +429,14 @@ async fn completion_checked(app: Application) -> laravel::Result<()> {
     r.assert_ok();
     assert_eq!(r.json()["state"], "failed");
 
+    // Its bytes at the key without the claim, as proofs were stored before 11 Dec 2026 (sc-12474): no longer a proof
+    let (render_id, claim_token) = fresh().await;
+    uploads(&app, render_id, &claim_token, &[&theirs]).await;
+    store.put_object(&format!("proofs/{render_id}/{their_sha}"), theirs.clone().into(), "image/png").await?;
+    let r = complete(&app, render_id, &claim_token, json!([page(&theirs, "")])).await;
+    r.assert_ok();
+    assert_eq!(r.json()["state"], "failed");
+
     // Drawn for real (the same PNG, uploaded to the proof key): done. The proof URL takes exactly the declared size.
     let (render_id, claim_token) = fresh().await;
     let urls = uploads(&app, render_id, &claim_token, &[&theirs]).await;
