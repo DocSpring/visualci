@@ -171,3 +171,40 @@ async fn a_copied_page_waits_as_its_project_and_check_needs_a_gitlab_sign_in(app
     check.assert_status(400).assert_json_path("description", SIGNED_OUT);
     Ok(())
 }
+
+/// A server whose bot is on its own GitLab (`VISUALCI_GITLAB_URL`), not gitlab.com. The host is this test's alone:
+/// the GitLabs whose URLs parse are the process's, shared by every test.
+fn self_managed() -> Application {
+    app::testing::configure()
+        .with_env("VISUALCI_GITLAB_BOT_TOKEN", "bot-token")
+        .with_env("VISUALCI_GITLAB_URL", "http://gitlab.self-managed.test:8929")
+        .create()
+}
+
+#[laravel::test(app = self_managed)]
+async fn a_project_on_the_bots_own_gitlab_links(app: Application) -> laravel::Result<()> {
+    let (ada, _) = people(false).await?;
+    let id = ada.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({id}, 'gitlab', 'http://gitlab.self-managed.test:8929', '2002', 'ada', now(), now())"
+    )
+    .insert()
+    .await?;
+    let _gitlab = client::fake()
+        .with(
+            "gitlab.self-managed.test:8929/api/v4/projects/acme%2Fweb",
+            json!({ "id": 9, "permissions": { "project_access": { "access_level": 30 } } }),
+        )
+        .with(
+            "gitlab.self-managed.test:8929/api/v4/projects/acme%2Fweb/members/all/2002",
+            json!({ "access_level": 40 }),
+        );
+    let url = json!({ "url": "http://gitlab.self-managed.test:8929/acme/web" });
+    let linked = app.post("/api/ui/orgs/acme/gitlab-projects").acting_as(&ada).json(url).await;
+    linked
+        .assert_ok()
+        .assert_json_path("state", "linked")
+        .assert_json_path("url", "http://gitlab.self-managed.test:8929/acme/web");
+    Ok(())
+}

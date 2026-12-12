@@ -94,6 +94,8 @@ pub fn configure() -> ApplicationBuilder {
             )?;
             http::hosts::check(config.section::<config::HostUrls>(), production)?;
             forge::check_github(config)?;
+            // The bot's GitLab, when it isn't gitlab.com: its project URLs parse as GitLab's (sc-11971)
+            forge::register_gitlab_instance(&config.section::<config::Gitlab>().url);
             let self_hosted = config.section::<config::SelfHosting>().enabled;
             billing::check(config.section::<config::Stripe>(), production, self_hosted)?;
             let hosts = config.section::<config::HostUrls>();
