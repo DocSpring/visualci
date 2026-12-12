@@ -43,6 +43,11 @@ claude plugin install visualci@visualci
 
 Or `npx skills add https://visualci.com`. See https://visualci.com/docs/skills/.
 
+## Self-hosting
+
+The server is written in [Laravel Rust](https://laravel.com/rust) and ships as one Docker image (`docker/app.Dockerfile`).
+It needs Postgres, an S3-compatible bucket and a machine for the renderers. See https://visualci.com/docs/self-hosting/.
+
 ## License
 
 Apache-2.0: see [LICENSE](LICENSE). The hosted service is available at https://visualci.com.

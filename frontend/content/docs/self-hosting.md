@@ -14,7 +14,7 @@ VisualCI is open source under Apache-2.0, in one repository: [github.com/DocSpri
 
 ## The server
 
-Run the image four ways, with the same environment:
+The server is written in [Laravel Rust](https://laravel.com/rust), so its commands are Laravel's. Run the image four ways, with the same environment:
 
 | Command | What it does |
 | --- | --- |

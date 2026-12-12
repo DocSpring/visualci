@@ -99,6 +99,7 @@ Each line stands alone, for forms with a features list.
 - Ruby helpers for RSpec (`visualci` gem).
 - Open source under Apache-2.0: server, CLI and fingerprint library. Self-hostable with Postgres, an S3-compatible
   bucket and a machine for the renderers.
+- The server is written in Laravel Rust (https://laravel.com/rust).
 
 ## Pricing
 
@@ -169,7 +170,7 @@ Public open source projects get 1,000,000 credits a month free, on any plan.
 
 **Is it open source?**
 Yes. The server, CLI and fingerprint library are Apache-2.0, in https://github.com/DocSpring/visualci. Self-hosting
-needs Postgres, an S3-compatible bucket and a machine for the renderers.
+needs Postgres, an S3-compatible bucket and a machine for the renderers. The server is written in Laravel Rust.
 
 **Who makes it?**
 DocSpring, which has generated PDFs for its customers since 2017. VisualCI grew out of DocSpring's own PDF test
