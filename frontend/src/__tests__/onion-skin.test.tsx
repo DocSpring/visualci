@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
-import { CommentsProvider } from '../components/Comments'
 import { OnionOpacity, PageImages } from '../components/PageImages'
 import { OpacityPick } from '../components/Onion'
 import { ViewModes } from '../components/ViewModes'
 import type { PageRow } from '../api/types'
 import type { SnapshotMode } from '../lib/snapshotModes'
+import { renderWithComments } from './render'
 
 const page: PageRow = {
   position: 0,
@@ -48,17 +47,7 @@ function Harness({ mode }: { mode: SnapshotMode }) {
   )
 }
 
-function view(mode: SnapshotMode) {
-  const client = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } })
-  return render(
-    <QueryClientProvider client={client}>
-      <CommentsProvider org="acme" project="web" build={3} snapshotId="s1" threads={[]} compared={{ kind: 'baseline' }}
-        previousBuild={null} showPrevious={() => {}} canComment canResolve>
-        <Harness mode={mode} />
-      </CommentsProvider>
-    </QueryClientProvider>,
-  )
-}
+const view = (mode: SnapshotMode) => renderWithComments(<Harness mode={mode} />)
 
 // sc-12364: the onion skin blends the two images and nothing else. No markers or labels are drawn on the image.
 describe('the onion skin', () => {

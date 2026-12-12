@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { CommentButton, CommentHint, CommentsProvider, PageThreads } from '../components/Comments'
+import { cleanup, fireEvent } from '@testing-library/react'
+import { CommentButton, CommentHint, PageThreads } from '../components/Comments'
 import { PageImages } from '../components/PageImages'
 import type { PageRow } from '../api/types'
+import { renderWithComments } from './render'
 
 // Both images are 800×1600 pixels, and jsdom lays every element out as a 400×800 box at the origin: a press at
 // (100, 200) is a quarter of the way across and down, so the comment's pixels are (200, 400) on whichever image it goes on.
@@ -37,27 +37,13 @@ afterEach(() => {
 })
 
 function view(mode: 'side' | 'diff' | 'slider' | 'base' | 'head') {
-  const client = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } })
-  return render(
-    <QueryClientProvider client={client}>
-      <CommentsProvider
-        org="acme"
-        project="web"
-        build={3}
-        snapshotId="s1"
-        threads={[]}
-        compared={{ kind: 'baseline' }}
-        previousBuild={null}
-        showPrevious={() => {}}
-        canComment
-        canResolve
-      >
-        <CommentButton page={0} />
-        <CommentHint page={0} extra="It goes on the image where you press." />
-        <PageImages page={page} mode={mode} highlight="off" onExpired={() => {}} name="dashboard/390-light" kind="image" />
-        <PageThreads page={0} />
-      </CommentsProvider>
-    </QueryClientProvider>,
+  return renderWithComments(
+    <>
+      <CommentButton page={0} />
+      <CommentHint page={0} extra="It goes on the image where you press." />
+      <PageImages page={page} mode={mode} highlight="off" onExpired={() => {}} name="dashboard/390-light" kind="image" />
+      <PageThreads page={0} />
+    </>,
   )
 }
 

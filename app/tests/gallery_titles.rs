@@ -1,12 +1,12 @@
 //! visualci.yml's `gallery.entries`: each published image's title and description are in the manifest; a build that
 //! sends a screenshot the gallery publishes with no title says so in its warnings, or with `gallery.strict` fails.
 
-use app::models::{Build, Organization};
+use app::models::Organization;
 use app::testing::fixtures;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-use crate::ci_builds::{png, send};
+use crate::ci_builds::{built, png, send};
 
 /// A CI build on main of one image per name, with this `gallery` section, finalized: the finalize response's JSON.
 async fn build(app: &Application, token: &str, commit: &str, gallery: Value, names: &[&str]) -> Value {
@@ -40,9 +40,7 @@ async fn titles(app: Application) -> laravel::Result<()> {
     // Titled by the longest matching key (an exact name first), one untitled: a warning names it.
     let names = ["web/billing-light", "web/billing-dark", "web/newSession", "private/x"];
     let done = build(&app, &token, "A", gallery(false), &names).await;
-    assert_eq!(done["state"], "completed", "{done}");
-    let pid: laravel::str::Uuid = done["id"].as_str().unwrap().parse().unwrap();
-    let a = Build::query().filter(Build::pid.eq(pid)).first().await?.unwrap();
+    let a = built(&done).await;
     let warnings = app::domain::build_settings::warnings_of(&project, &a);
     let untitled: Vec<&String> = warnings.iter().filter(|w| w.contains("gallery screenshot has no title")).collect();
     assert_eq!(untitled, ["1 gallery screenshot has no title: web/newSession"], "{warnings:?}");
