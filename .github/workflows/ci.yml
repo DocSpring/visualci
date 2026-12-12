@@ -128,6 +128,7 @@ jobs:
       # The second part's coverage profiles, for the first's report. overwrite: a re-run of this part replaces them.
       - if: matrix.part == 2
         run: |
+          mkdir -p tmp
           cd target/llvm-cov-target
           tar czf "$GITHUB_WORKSPACE/tmp/app-profiles.tgz" -- *.profraw
           ls -lh "$GITHUB_WORKSPACE/tmp/app-profiles.tgz"
@@ -152,7 +153,7 @@ jobs:
           path: tmp/app-profiles
       - if: matrix.part == 1
         run: |
-          mkdir tmp/app-profiles/x
+          mkdir -p tmp/app-profiles/x
           tar xzf tmp/app-profiles/app-profiles.tgz -C tmp/app-profiles/x
           for f in tmp/app-profiles/x/*.profraw; do mv "$f" "target/llvm-cov-target/part2-${f##*/}"; done
           scripts/ci/coverage.sh report app

@@ -118,7 +118,8 @@ EOF
   # (it took 1.9 minutes after it, on the CI's critical path; sc-11988). Its log is printed once it's done.
   # In a process group of its own, so a failed capture stops it with the `visualci review` servers it started (killed
   # on its own, node exits without stopping them, and they'd outlive the run on a build box)
-  local report_pid=
+  # Not local: the EXIT trap reads it after this function has returned
+  report_pid=
   if [ "$scale" != 2 ]; then
     (cd "$root/scripts/screenshots" && exec setsid node report-shots.mjs --cli "$cli" --out "$out/screenshots") >"$out/report-shots.log" 2>&1 &
     report_pid=$!
