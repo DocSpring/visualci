@@ -62,7 +62,11 @@ pub fn inline_script_hashes(html: &str) -> Vec<String> {
 /// origin, for a development server; production's is HTTPS, which `https:` covers).
 #[must_use]
 pub fn policy(hashes: &[String], storage: Option<&str>) -> String {
-    let scripts = std::iter::once("'self'".to_string())
+    // 'wasm-unsafe-eval' lets a page compile WebAssembly (the Compare two PDFs tool's crates/visualci-wasm, which the
+    // app serves with the rest of the site) and nothing else: eval and new Function stay blocked.
+    let scripts = ["'self'", "'wasm-unsafe-eval'"]
+        .into_iter()
+        .map(str::to_string)
         .chain([ANALYTICS.to_string(), CLOUDFLARE_SCRIPT.to_string()])
         .chain(hashes.iter().cloned())
         .collect::<Vec<_>>()
@@ -188,7 +192,7 @@ mod tests {
         let p = policy(&["'sha256-abc'".into()], Some("http://docspring-dev.hs:5190"));
         assert!(
             p.contains(
-                "script-src 'self' https://pa.docspring.com https://static.cloudflareinsights.com 'sha256-abc';"
+                "script-src 'self' 'wasm-unsafe-eval' https://pa.docspring.com https://static.cloudflareinsights.com 'sha256-abc';"
             ),
             "{p}"
         );
@@ -200,8 +204,16 @@ mod tests {
             "{p}"
         );
         assert!(p.contains("frame-ancestors 'none'"));
-        assert!(!p.contains("unsafe-eval") && !p.contains("form-action"));
+        assert!(!p.contains("'unsafe-eval'") && !p.contains("form-action"));
         assert_eq!(origin("http://Docspring-Dev.hs:5190/bucket").as_deref(), Some("http://docspring-dev.hs:5190"));
+    }
+
+    #[test]
+    fn the_policy_lets_the_compare_pdfs_tool_run_its_wasm_but_not_eval() {
+        let p = policy(&["'sha256-abc'".into()], None);
+        let scripts = p.split("; ").find(|d| d.starts_with("script-src ")).expect("a script-src");
+        assert!(scripts.split(' ').any(|s| s == "'wasm-unsafe-eval'"), "{p}");
+        assert!(!scripts.split(' ').any(|s| s == "'unsafe-eval'"), "{p}");
     }
 
     #[test]

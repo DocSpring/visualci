@@ -41,6 +41,11 @@
   border-style: solid;
 }
 
+/* The file that couldn't be read (the error under the buttons names it) */
+.pdf-drop[data-invalid] {
+  border-color: var(--color-removed);
+}
+
 .pdf-drop strong {
   color: var(--color-ink);
 }
@@ -76,6 +81,16 @@
 @media (max-width: 640px) {
   .pdf-drops {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A phone wraps the text changes' long lines rather than cutting them off at the panel's edge */
+  .pdf-compare .td-line {
+    min-width: 0;
+  }
+
+  .pdf-compare .td-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }
 
