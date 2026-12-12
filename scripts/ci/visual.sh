@@ -112,9 +112,11 @@ EOF
   curl -fsS "http://127.0.0.1:$port/up" >/dev/null || { tail -50 "$out/server.log"; exit 1; }
   # `visualci report`'s page, opened from the file the CLI writes: it needs no server, so it runs beside capture.mjs
   # (it took 1.9 minutes after it, on the CI's critical path; sc-11988). Its log is printed once it's done.
-  (cd "$root/scripts/screenshots" && exec node report-shots.mjs --cli "$cli" --out "$out/screenshots") >"$out/report-shots.log" 2>&1 &
+  # In a process group of its own, so a failed capture stops it with the `visualci review` servers it started (killed
+  # on its own, node exits without stopping them, and they'd outlive the run on a build box)
+  (cd "$root/scripts/screenshots" && exec setsid node report-shots.mjs --cli "$cli" --out "$out/screenshots") >"$out/report-shots.log" 2>&1 &
   report_pid=$!
-  trap 'kill $server_pid $worker_pid $report_pid 2>/dev/null || true' EXIT
+  trap 'kill $server_pid $worker_pid 2>/dev/null; kill -- "-$report_pid" 2>/dev/null || true' EXIT
   (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"})
   (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
   local report_status=0
