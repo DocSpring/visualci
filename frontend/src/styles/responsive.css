@@ -6,7 +6,8 @@
   }
 }
 
-/* On a phone the view modes fill one row (tighter, no keyboard hints) and wrap only on the narrowest screens. */
+/* On a phone the six view modes are two rows of three equal buttons (tighter, no keyboard hints): one row cut their
+   labels short. */
 @media (max-width: 640px) {
   .review-bar .seg {
     flex-wrap: wrap;
@@ -14,7 +15,8 @@
   }
 
   .review-bar .view-modes {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
   }
 

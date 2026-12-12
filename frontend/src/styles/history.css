@@ -1,0 +1,118 @@
+/* A snapshot's history (sc-12364): one row a build, its image beside its labels and values, newest first. */
+
+/* The link to it under the snapshot's name */
+.history-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.history-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.history-step {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+/* The snapshot page it came from */
+.history-step[data-current] {
+  border-color: var(--color-accent);
+}
+
+/* A text snapshot has no image: its labels take the row */
+.history-step:not(:has(.history-image)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.history-image {
+  display: block;
+  align-self: start;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--color-sunken);
+}
+
+.history-image:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Tall pages and phone screenshots stop at a screen's height: the page they link to shows them whole */
+.history-shot {
+  display: block;
+  max-height: 360px;
+  overflow: hidden;
+}
+
+.history-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.history-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 120px;
+  font-size: var(--text-sm);
+}
+
+.history-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.history-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.history-facts dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.history-facts dt {
+  color: var(--color-muted);
+}
+
+.history-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.history-more {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* On a phone the image goes above its labels, the width of the row */
+@media (max-width: 640px) {
+  .history-step {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
-import { ArrowLeftIcon, CaretDownIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, KeyboardIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowLeftIcon, CaretDownIcon, ClockCounterClockwiseIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, KeyboardIcon, XIcon } from '@phosphor-icons/react'
 import { useBuild } from '../api/build'
 import { useReview, useSnapshot } from '../api/hooks'
 import { usePageAction, useUndoPageAction } from '../api/pageExceptions'
@@ -10,7 +10,6 @@ import { QueryState } from '../components/QueryState'
 import { useExpiredRefetch } from '../components/PresignedImg'
 import { BaselinePill, Button, Kbd, Pill, ReviewPill, SnapshotHints, StatePill, SteadyLabel } from '../components/ui'
 import { Hint, Tooltip } from '../components/Tooltip'
-import { Select } from '../components/Select'
 import { PageActions, type PageAction } from '../components/PageActions'
 import { IgnoredBy } from '../components/IgnoredBy'
 import { toast, toastFailed } from '../components/Toast'
@@ -20,46 +19,31 @@ import { usePersistentState } from '../lib/theme'
 import { ShortcutHelp } from '../components/ShortcutHelp'
 import { approvedElsewhereLabel, becameBaseline, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from '../lib/review'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
-import { HIGHLIGHTS, type Highlight } from '../components/Regions'
+import type { Highlight } from '../components/Regions'
 import { RegionCount } from '../components/FaintAreas'
 import { MovedHint } from '../components/MovedBlocks'
 import { OneSide, RenderWarning } from '../components/RenderWarning'
 import { sizeChange } from '../lib/paper'
 import { opLabel, pageCount, pageTitle, pageTone, pillLabel, shownOp, startsCollapsed, toleratedPixels } from '../lib/pageLabels'
 import { usePageInView } from '../lib/usePageInView'
-import { NEW, OLD, OldSide, PageImages } from '../components/PageImages'
+import { OLD, OldSide, OnionOpacity, PageImages } from '../components/PageImages'
+import { ViewModes, ViewPick } from '../components/ViewModes'
 import { SourceRectsContext, sourceRectsOf } from '../components/SourceRects'
 import { SNAPSHOT_MODES, type SnapshotMode, oneSided, showsComparison, showsViewer } from '../lib/snapshotModes'
 import { useModeHighlight } from '../lib/highlightPrefs'
 import { ZOOMS, ZoomContext, zoomLabel, type Zoom } from '../lib/zoom'
 import { NotCarriedLabel } from '../components/NotCarriedLabel'
+import { LOCAL } from '../lib/local'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
 
 const MODES = SNAPSHOT_MODES
 type Mode = SnapshotMode
-const modeLabel: Record<Mode, string> = {
-  side: 'Side by side',
-  diff: 'Diff',
-  slider: 'Slider',
-  base: OLD,
-  head: NEW,
-}
-const modeHint: Record<Mode, string> = {
-  side: 'The baseline and this build next to each other, with the changes marked on both.',
-  diff: 'One image with the changed pixels marked in colour.',
-  slider: 'This build over the baseline: drag the divider to wipe between them.',
-  base: 'The approved baseline on its own.',
-  head: "This build's image on its own.",
-}
 const zoomHint: Record<Zoom, string> = {
   fit: 'Fit the images to the screen.',
   '100': 'Show the images at their own size.',
   '200': 'Show the images at twice their size.',
 }
-
-const highlightLabel: Record<Highlight, string> = { boxes: 'Boxes', outline: 'Outline', dim: 'Dim the rest', off: 'Off' }
-const HIGHLIGHT_OPTIONS = HIGHLIGHTS.map((h) => ({ value: h, label: highlightLabel[h] }))
 
 const stateRank: Record<SnapshotState, number> = {
   changed: 0,
@@ -132,6 +116,9 @@ export function SnapshotPage() {
   // Every image on the page shares one zoom; each snapshot opens fitted to the screen.
   const [zoom, setZoom] = useState<Zoom>('fit')
   const zoomValue = useMemo(() => ({ zoom, setZoom }), [zoom])
+  // The onion skin's opacity, one for every page (sc-12364)
+  const [opacity, setOpacity] = useState(50)
+  const onion = useMemo(() => ({ opacity, setOpacity }), [opacity])
   // `h` turns the highlight off and back on to the style it had.
   const lastHighlight = useRef<Highlight>(highlight === 'off' ? 'boxes' : highlight)
   useEffect(() => {
@@ -230,6 +217,7 @@ export function SnapshotPage() {
           break
         case '4':
         case '5':
+        case '6':
         case '1':
         case '2':
         case '3':
@@ -241,7 +229,7 @@ export function SnapshotPage() {
           setZoom((z) => ZOOMS[(ZOOMS.indexOf(z) + 1) % ZOOMS.length])
           break
         case 'h':
-          if (!comparing) return
+          if (!comparing || mode === 'onion') return
           setHighlight((h) => (h === 'off' ? lastHighlight.current : 'off'))
           break
         case 'a':
@@ -269,7 +257,7 @@ export function SnapshotPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, stops, isText, comparing, goTo, setMode, setHighlight, canReview, review.isPending, doReview, next, prev, navigate, org, project, number])
+  }, [active, stops, isText, comparing, mode, goTo, setMode, setHighlight, canReview, review.isPending, doReview, next, prev, navigate, org, project, number])
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { snapshot, moved_lines } = q.data
@@ -293,6 +281,7 @@ export function SnapshotPage() {
     >
     <OldSide.Provider value={comparedPrevious ? `Build #${previous.build}` : OLD}>
     <ZoomContext.Provider value={zoomValue}>
+    <OnionOpacity.Provider value={onion}>
     <SourceRectsContext.Provider value={sourceRectsOf(snapshot, current?.derived?.state === 'moved')}>
     <div className="review">
       <div className="review-bar" ref={reviewBar}>
@@ -309,10 +298,11 @@ export function SnapshotPage() {
               <ReviewPill review={snapshot.review} />
               <SnapshotHints s={snapshot} />
               {snapshot.platform && <span className="mono muted">{snapshot.platform}</span>}
-              {!isText && snapshot.kind !== 'image' && pages.length > 0 && (
-                <span className="muted">
-                  {pageCount(pages)}
-                </span>
+              {!isText && snapshot.kind !== 'image' && pages.length > 0 && <span className="muted">{pageCount(pages)}</span>}
+              {!LOCAL && (
+                <Link to="/$org/$project/builds/$number/snapshots/$id/history" params={{ org, project, number, id }} className="history-link">
+                  <ClockCounterClockwiseIcon size={14} /> History
+                </Link>
               )}
               {previous && (
                 <span className="compared-with">
@@ -340,18 +330,7 @@ export function SnapshotPage() {
           </div>
         </div>
 
-        {comparing && (
-        <div className="seg view-modes" role="radiogroup" aria-label="View mode">
-          {MODES.map((m, i) => (
-            <Tooltip key={m} content={modeHint[m]} side="bottom">
-              <button type="button" role="radio" aria-checked={mode === m} className="seg-btn" onClick={() => setMode(m)}>
-                {modeLabel[m]}
-                <Kbd>{i + 1}</Kbd>
-              </button>
-            </Tooltip>
-          ))}
-        </div>
-        )}
+        {comparing && <ViewModes mode={mode} setMode={setMode} />}
 
         {viewer && (
           <div className="seg seg-sm zoom-pick" role="radiogroup" aria-label="Zoom">
@@ -366,15 +345,9 @@ export function SnapshotPage() {
         )}
 
         <div className="review-bar-end">
-          {!isText && pages.length > 0 && <CommentButton page={pages[Math.max(0, active)]?.position ?? 0} />}
-          {comparing && (
-            <span className="highlight-pick">
-              <span aria-hidden>Highlight</span>
-              <Tooltip content={<>How the changed regions are marked on the images. <Kbd>h</Kbd> turns the marks off and on.</>}>
-                <Select size="sm" className="select-fit" aria-label="Highlight" value={highlight} onValueChange={setHighlight} options={HIGHLIGHT_OPTIONS} />
-              </Tooltip>
-            </span>
-          )}
+          {/* The onion skin draws nothing over the images, comment pins included */}
+          {!isText && pages.length > 0 && !(comparing && mode === 'onion') && <CommentButton page={pages[Math.max(0, active)]?.position ?? 0} />}
+          {comparing && <ViewPick mode={mode} highlight={highlight} setHighlight={setHighlight} />}
           <span className="pager">
             <SiblingLink org={org} project={project} number={number} s={prev} dir="prev" />
             <span className="mono muted pager-pos">
@@ -538,6 +511,7 @@ export function SnapshotPage() {
       )}
     </div>
     </SourceRectsContext.Provider>
+    </OnionOpacity.Provider>
     </ZoomContext.Provider>
     </OldSide.Provider>
     </CommentsProvider>

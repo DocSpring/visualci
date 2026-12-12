@@ -127,6 +127,7 @@ mod self_hosting;
 mod setup;
 mod shown_regions;
 mod sign_in;
+mod snapshot_history;
 mod staff;
 mod staff_commands;
 mod stale_checks;

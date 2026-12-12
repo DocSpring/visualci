@@ -46,5 +46,5 @@ frontend/src/api/types.ts 600
 frontend/src/components/Comments.tsx 600
 frontend/src/pages/BillingPage.tsx 600
 frontend/src/pages/ProjectPage.tsx 1100
-frontend/src/pages/SnapshotPage.tsx 800
+frontend/src/pages/SnapshotPage.tsx 759
 scripts/screenshots/journeys.mjs 700

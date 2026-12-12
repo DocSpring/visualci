@@ -261,6 +261,39 @@ svg.regions-dim {
   width: 100%;
 }
 
+/* The onion skin (sc-12364): the two images stacked, the new one at the review bar's opacity. Nothing to drag. */
+.onion-stage {
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.onion-stage img {
+  pointer-events: none;
+}
+
+.opacity-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.opacity-range {
+  width: 120px;
+  accent-color: var(--color-accent);
+}
+
+/* Holds the width of "100%", so the control doesn't shift as the value changes */
+.opacity-value {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-2);
+}
+
 .slider-top {
   position: absolute;
   inset: 0;
@@ -293,10 +326,6 @@ svg.regions-dim {
   margin-left: -1px;
   background: var(--color-accent);
   pointer-events: none;
-}
-
-.slider-line[data-fade] {
-  background: transparent;
 }
 
 /* The grab handle on the divider: it drags the divider even while a comment is being placed. Halfway down a short
