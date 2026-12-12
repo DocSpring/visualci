@@ -138,7 +138,21 @@ async fn a_project_whose_linker_or_bot_lost_access_is_unlinked(_app: Application
         db::query!("SELECT forge_installation FROM projects WHERE id = {project}").scalar().await?;
     assert_eq!(installation, Some(None));
     assert_eq!(roles().await?, Vec::new());
+    let (lost, waits) = lost(project).await?;
+    assert_eq!(
+        lost.as_deref(),
+        Some("ada doesn't maintain acme/web any more. Someone who does can relink it in Settings.")
+    );
+    assert_eq!(waits, None, "the bot still reaches it");
     Ok(())
+}
+
+/// What the project page says about the lost link, and the GitLab project it waits on the bot for.
+async fn lost(project: i64) -> laravel::Result<(Option<String>, Option<String>)> {
+    let row =
+        db::query!("SELECT link_lost, gitlab_pending_url FROM projects WHERE id = {project}").select_one().await?;
+    let row = row.expect("the project");
+    Ok((row.try_get("link_lost")?, row.try_get("gitlab_pending_url")?))
 }
 
 #[laravel::test]
@@ -152,6 +166,13 @@ async fn the_bot_removed_unlinks_the_project(_app: Application) -> laravel::Resu
     let linked_by: Option<Option<i64>> =
         db::query!("SELECT linked_by FROM projects WHERE id = {project}").scalar().await?;
     assert_eq!(linked_by, Some(None));
+    // The page says so with the fix, and waits for the bot: "Check again" links it once the bot is back
+    let (lost, waits) = lost(project).await?;
+    assert_eq!(
+        lost.as_deref(),
+        Some("VisualCI's bot can't reach acme/web any more. Invite @visualci to it as a Developer.")
+    );
+    assert_eq!(waits.as_deref(), Some("https://gitlab.com/acme/web"));
     Ok(())
 }
 

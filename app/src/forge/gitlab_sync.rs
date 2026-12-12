@@ -184,7 +184,8 @@ async fn sync_site(
                     linker_level,
                     "unlinked: the bot or its linker lost access"
                 );
-                super::sync::unlink(p.id).await?;
+                let why = if bot_level < 30 { super::link_lost::Lost::Reach } else { super::link_lost::Lost::Linker };
+                super::link_lost::unlink_lost(p.id, why).await?;
                 lost.insert(p.id);
             }
         }

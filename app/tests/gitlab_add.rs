@@ -208,3 +208,29 @@ async fn a_project_on_the_bots_own_gitlab_links(app: Application) -> laravel::Re
         .assert_json_path("url", "http://gitlab.self-managed.test:8929/acme/web");
     Ok(())
 }
+
+/// The bot removed: the sync's unlink says so on the project with the fix, and waits for the bot again, so "Check
+/// again" links it once the bot is back, and the line goes (sc-11971).
+#[laravel::test(app = gitlab)]
+async fn a_link_the_bot_lost_says_so_until_check_again_links_it(app: Application) -> laravel::Result<()> {
+    let (ada, _) = people(true).await?;
+    let add = "/api/ui/orgs/acme/gitlab-projects";
+    let maintainer = gitlab_says(Some(40));
+    app.post(add).acting_as(&ada).json(json!({ "url": "https://gitlab.com/acme/web" })).await.assert_ok();
+    drop(maintainer);
+    let web = Project::query().filter(Project::slug.eq("web")).first().await?.expect("web");
+    app::forge::link_lost::unlink_lost(web.id, app::forge::link_lost::Lost::Reach).await?;
+
+    let settings = app.get("/api/ui/orgs/acme/projects/web").acting_as(&ada).await.assert_ok().json().clone();
+    let lost = "VisualCI's bot can't reach acme/web any more. Invite @visualci to it as a Developer.";
+    assert_eq!(settings["project"]["link_lost"], lost, "{settings}");
+    assert_eq!(settings["project"]["gitlab_pending_url"], "https://gitlab.com/acme/web", "{settings}");
+
+    let _back = gitlab_says(Some(40));
+    let check = "/api/ui/orgs/acme/projects/web/gitlab-check";
+    app.post(check).acting_as(&ada).json(json!({})).await.assert_ok().assert_json_path("state", "linked");
+    let settings = app.get("/api/ui/orgs/acme/projects/web").acting_as(&ada).await.assert_ok().json().clone();
+    assert!(settings["project"].get("link_lost").is_none(), "{settings}");
+    assert_eq!(settings["project"]["forge_app_installed"], true, "{settings}");
+    Ok(())
+}

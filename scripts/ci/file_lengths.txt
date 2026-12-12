@@ -20,7 +20,7 @@ app/src/forge/deliveries.rs 800
 app/src/forge/github_app.rs 578
 app/src/forge/installations.rs 1100
 app/src/forge/open_source.rs 643
-app/src/forge/webhooks.rs 1064
+app/src/forge/webhooks.rs 1042
 app/src/http/api/builds.rs 600
 app/src/mcp/admin.rs 1000
 app/src/mcp/args.rs 600

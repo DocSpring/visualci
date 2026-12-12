@@ -231,6 +231,14 @@ async fn a_repository_the_bot_cant_write_to_is_unlinked(_app: Application) -> la
     let installation: Option<Option<String>> =
         db::query!("SELECT forge_installation FROM projects WHERE id = {id}").scalar().await?;
     assert_eq!(installation, Some(None));
+    let lost: Option<Option<String>> = db::query!("SELECT link_lost FROM projects WHERE id = {id}").scalar().await?;
+    assert_eq!(
+        lost.flatten().as_deref(),
+        Some(
+            "VisualCI's bot can't write to acme/web any more. Add @visualci to it as a collaborator with Write access, \
+             then relink it in Settings."
+        )
+    );
     Ok(())
 }
 
