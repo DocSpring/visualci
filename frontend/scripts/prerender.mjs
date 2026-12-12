@@ -66,12 +66,22 @@ const files = await pageSlugs()
 for (const slug of slugs) {
   if (!files.includes(slug)) throw new Error(`src/docs/nav.ts lists ${slug}, but content/docs/${slug}.md is missing`)
 }
+const unlisted = []
 for (const file of files) {
-  if (!slugs.includes(file)) throw new Error(`content/docs/${file}.md isn't in the sidebar (src/docs/nav.ts)`)
+  if (slugs.includes(file)) continue
+  const page = await readPage(file)
+  if (!page.unlisted) {
+    throw new Error(`content/docs/${file}.md isn't in the sidebar (src/docs/nav.ts), nor marked unlisted: true`)
+  }
+  if (page.skill) throw new Error(`content/docs/${file}.md is unlisted, so it can't be a skill`)
+  unlisted.push(page)
 }
 const pages = await Promise.all(
   slugs.map((slug) => readPage(slug)),
 )
+for (const page of pages) {
+  if (page.unlisted) throw new Error(`content/docs/${page.slug}.md says unlisted: true, but the sidebar lists it`)
+}
 const bySlug = new Map(pages.map((p) => [p.slug, p]))
 const nav = docsSections.map((s) => ({
   title: s.title,
@@ -109,9 +119,11 @@ const markdownCopy = (page) =>
     absoluteLinks(page.body),
   ].join('\n\n') + '\n'
 
+// An unlisted page's tag: scripts/site.mjs leaves a page with it out of the sitemap.
+const NOINDEX = '<meta name="robots" content="noindex" />'
 const escapeAttr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 const template = await readFile(join(dist, 'docs.html'), 'utf8')
-for (const page of pages) {
+for (const page of [...pages, ...unlisted]) {
   const data = {
     slug: page.slug,
     title: page.title,
@@ -132,6 +144,7 @@ for (const page of pages) {
   html = fill(html, '<!--docs-url-->', `${SITE}${docsPath(page.slug)}`, 'docs.html')
   html = fill(html, '<!--docs-data-->', `<script id="docs-data" type="application/json">${json}</script>`, 'docs.html')
   html = fill(html, SITE_OG, await writeOg(`docs/${page.slug}`, { section: 'Docs', title: page.title, line: page.description }), 'docs.html')
+  if (page.unlisted) html = fill(html, '</head>', `${NOINDEX}\n  </head>`, 'docs.html')
   const htmlFile = page.slug === 'index' ? join(dist, 'docs/index.html') : join(dist, 'docs', page.slug, 'index.html')
   await mkdir(dirname(htmlFile), { recursive: true })
   await writeFile(htmlFile, html)
