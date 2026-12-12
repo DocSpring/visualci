@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(budget("PATCH", "/api/ui/orgs/acme/projects/web/builds").0, DEFAULT_BUDGET);
         assert_eq!(budget("POST", "/github/setup").0, DEFAULT_BUDGET);
         assert_eq!(budget("POST", "/mcp").0, LINK_BUDGET);
-        assert_eq!(budget("POST", "/mcp/admin").0, DEFAULT_BUDGET);
+        assert_eq!(budget("POST", "/mcp/admin").0, LINK_BUDGET, "recheck_project checks a repository live");
         assert_eq!(budget("POST", "/api/v1/builds/oidc").0, 6);
     }
 }
