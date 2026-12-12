@@ -212,6 +212,8 @@ pub struct ReviewParams {
     snapshot_ids: Option<Vec<Uuid>>,
     /// `added`, `changed` or `matching`: only the build's new, changed, or matching snapshots.
     only: Option<String>,
+    /// A change group's id: the snapshots whose change is the same (`domain::change_groups`).
+    group: Option<String>,
     /// Why: the review's note.
     note: Option<String>,
     /// With `approve`: resolve the branch's open build-level threads first ("Resolve and approve").
@@ -261,9 +263,14 @@ pub async fn review(
             let build = domain::builds::wait_until_reviewable(build, crate::mcp::MAX_WAIT)
                 .await?
                 .map_err(UiError::bad_request)?;
-            let ids = match (p.snapshot_ids, p.only.as_deref()) {
-                (Some(_), Some(_)) => return Err(UiError::bad_request("pass snapshot_ids or only, not both")),
-                (Some(pids), None) => Some(
+            if [p.snapshot_ids.is_some(), p.only.is_some(), p.group.is_some()].iter().filter(|g| **g).count() > 1 {
+                return Err(UiError::bad_request("pass one of snapshot_ids, only and group"));
+            }
+            let ids = match (p.snapshot_ids, p.only.as_deref(), p.group.as_deref()) {
+                (_, _, Some(group)) => {
+                    Some(domain::change_groups::members(build.id, group).await?.map_err(UiError::bad_request)?)
+                }
+                (Some(pids), _, _) => Some(
                     snaps::of_build(build.id)
                         .await?
                         .into_iter()
@@ -271,8 +278,10 @@ pub async fn review(
                         .map(|s| s.id)
                         .collect(),
                 ),
-                (None, Some(only)) => Some(snaps::picked_by(build.id, only).await?.map_err(UiError::bad_request)?),
-                (None, None) => None,
+                (None, Some(only), None) => {
+                    Some(snaps::picked_by(build.id, only).await?.map_err(UiError::bad_request)?)
+                }
+                (None, None, None) => None,
             };
             let via = domain::reviews::Via::default();
             let reviewed = domain::review_notes::review_resolving(

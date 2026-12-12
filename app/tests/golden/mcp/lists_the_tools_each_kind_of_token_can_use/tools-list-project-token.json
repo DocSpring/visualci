@@ -1224,7 +1224,7 @@
         "readOnlyHint": false,
         "title": "Review build"
       },
-      "description": "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\". Reject a flaky change with `reason: \"flaky\"` (`rejected` says how to clear it).",
+      "description": "Approve or reject a build's changes, some snapshots' changes (`snapshots`), only its new or only its changed ones (`only`), or a change group's (`group`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\". Reject a flaky change with `reason: \"flaky\"` (`rejected` says how to clear it).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1248,7 +1248,14 @@
             ]
           },
           "comment": {
-            "description": "With `reject`: why (Markdown), so the next person or agent sees what's wrong. With `snapshots` or `only`, a\ncomment thread on each rejected snapshot; otherwise one thread on the build. Approving is refused while a\nthread on the snapshot, or the build's, is open.",
+            "description": "With `reject`: why (Markdown), so the next person or agent sees what's wrong. With `snapshots`, `only` or\n`group`, a comment thread on each rejected snapshot; otherwise one thread on the build. Approving is refused\nwhile a thread on the snapshot, or the build's, is open.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "description": "A change group's id from `get_build`'s `change_groups`: every snapshot with that same change, in one call.\nNot with `snapshots` or `only`.",
             "type": [
               "string",
               "null"

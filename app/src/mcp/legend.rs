@@ -60,11 +60,24 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
          it changed elsewhere, or where it draws a source that didn't change. `moved`: its rectangles aren't its \
          approved version's. `outside` and `moved` need a review like any change.",
     ),
+    (
+        "change_group",
+        "The id of the change group this snapshot is in: other snapshots of the build changed in exactly the same way \
+         (the same changed areas, with the same pixels before and after, wherever they are on the page). \
+         `change_groups` lists each group once. Review them all with `review` and `group`.",
+    ),
 ];
 
 /// Fields of the build itself, and what each one means.
 const BUILD_FIELDS: &[(&str, &str)] = &[
     ("config", "The visualci.yml the build was sent. Null when it had none: the project's settings applied."),
+    (
+        "change_groups",
+        "Changed snapshots that changed in exactly the same way (a shared header or a font), each group once: its \
+         `id`, how many snapshots it has (`count`), how many wait for review (`unreviewed`) and the first names. \
+         Look at one member with get_snapshot, then approve or reject them all with `review` and `group`. A snapshot \
+         with a change of its own beside the shared one isn't in the group.",
+    ),
     (
         "suite_groups",
         "The CI client sent its suite in groups. `same_files_as_base`: groups whose files matched their approved \

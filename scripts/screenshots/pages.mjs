@@ -14,6 +14,8 @@ const GITLAB_EMAIL = 'mary@example.com'
 const CODEBERG_EMAIL = 'joan@example.com'
 // Relay's admin: a link a sync lost on each forge (sc-11971)
 const LINK_LOST_EMAIL = 'annie@example.com'
+/** Evelyn, admin of Lumen: a pull request whose footer change is the same on four docs pages (demo/same_change.rs). */
+const SAME_CHANGE_EMAIL = 'evelyn@example.com'
 /** Dorothy, new and signed in only with GitLab: her own organization, no project yet (demo/gitlab.rs). */
 const GITLAB_NEWCOMER_EMAIL = 'dorothy@example.com'
 /** Hedy, the admin of an organization for each state of the two monthly quotas (app/src/domain/demo/quotas.rs). */
@@ -141,6 +143,9 @@ export function pages() {
     ['app/build/rejected-carried', buildOnBranch('web', 'footer-copy'), true, ALL],
     // A build whose CI runner moved to a newer Ubuntu than its baseline's: the warning says to pin runs-on
     ['app/build/runner-os-changed', buildOnBranch('web', 'runner-upgrade'), true, ALL],
+    // The same change on four snapshots, one row with its count and one approve (sc-12357), and that row opened
+    ['app/build/change-group', '/lumen/docs/builds/2', SAME_CHANGE_EMAIL, ALL],
+    ['app/build/change-group-open', '/lumen/docs/builds/2', SAME_CHANGE_EMAIL, ALL, { clicks: ['Same change in 4 snapshots'] }],
     ['app/snapshot/image', snapshot('web', 3, 'dashboard/1440-light'), true, ALL],
     ['app/snapshot/pdf', snapshot('web', 3, 'receipt.pdf'), true, ALL],
     // The receipt's masked print time, on page 2 (folded: it shows no change), with its hint open (opened by keyboard,

@@ -1,4 +1,4 @@
-import type { ApprovedElsewhere, ReviewState, SnapshotReview, SnapshotRow, SnapshotState } from '../api/types'
+import type { ApprovedElsewhere, ChangeGroup, ReviewState, SnapshotReview, SnapshotRow, SnapshotState } from '../api/types'
 import { usePersistentState } from './theme'
 
 type ReviewBuild = { review_state: ReviewState }
@@ -41,3 +41,23 @@ export function approvedElsewhereLabel(e: ApprovedElsewhere) {
 /** "local-mac" → "Mac", "local-linux" → "Linux", "ci" → "CI". */
 export const environmentLabel = (env: string) =>
   env === 'ci' ? 'CI' : env === 'local-mac' ? 'Mac' : env === 'local-linux' ? 'Linux' : env
+
+/** A list's entries with each change group's members together, at its first member's place: one snapshot, or a group
+ * of two or more that changed in exactly the same way (sc-12357). A group with one member in this list shows as that
+ * snapshot. */
+export type ListEntry = { snapshot: SnapshotRow } | { group: ChangeGroup; members: SnapshotRow[] }
+
+export function withChangeGroups(list: SnapshotRow[], groups: ChangeGroup[] | undefined): ListEntry[] {
+  const byId = new Map((groups ?? []).map((g) => [g.id, g]))
+  const members = new Map<string, SnapshotRow[]>()
+  for (const s of list) {
+    if (s.change_group && byId.has(s.change_group)) members.set(s.change_group, [...(members.get(s.change_group) ?? []), s])
+  }
+  const out: ListEntry[] = []
+  for (const s of list) {
+    const shared = s.change_group ? members.get(s.change_group) : undefined
+    if (!shared || shared.length < 2) out.push({ snapshot: s })
+    else if (shared[0] === s) out.push({ group: byId.get(s.change_group!)!, members: shared })
+  }
+  return out
+}

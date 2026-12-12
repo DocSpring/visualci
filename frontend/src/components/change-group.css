@@ -1,0 +1,43 @@
+/* A change group's row (sc-12357): a button like a snapshot's link, its members' rows below it when open. */
+.change-group-toggle {
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The thumbnail of a stack: a second card edge behind the first member's picture */
+.change-group-thumb {
+  position: relative;
+  display: grid;
+}
+
+.change-group-thumb::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate(4px, -4px);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-sunken);
+}
+
+.change-group-thumb > * {
+  position: relative;
+}
+
+.change-group-caret {
+  margin-left: 6px;
+  vertical-align: middle;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.change-group-toggle[aria-expanded='true'] .change-group-caret {
+  transform: rotate(180deg);
+}
+
+.change-group-members {
+  grid-column: 1 / -1;
+  margin: 0 0 var(--space-3) var(--space-6);
+}

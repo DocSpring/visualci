@@ -9,7 +9,7 @@ use crate::domain::review_notes::Request;
 #[tool_router(router = reviews_tools, vis = "pub(super)")]
 impl VisualCi {
     #[tool(
-        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\". Reject a flaky change with `reason: \"flaky\"` (`rejected` says how to clear it).",
+        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), only its new or only its changed ones (`only`), or a change group's (`group`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds. Agents sharing one token: pass `agent` with your own name, so the review reads \"<agent> for <person>\". Reject a flaky change with `reason: \"flaky\"` (`rejected` says how to clear it).",
         annotations(title = "Review build", read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn review(
@@ -26,17 +26,20 @@ impl VisualCi {
         // Straight after a run the build may still be comparing: wait for it rather than refusing.
         let build = refuse!(domain::builds::wait_until_reviewable(build, MAX_WAIT));
         let all = snaps::of_build(build.id).await.map_err(internal)?;
-        let ids = match (&args.snapshots, args.only.as_deref()) {
-            (Some(_), Some(_)) => return Ok(tool_error("pass `snapshots` or `only`, not both")),
-            (Some(names), None) => {
+        if [args.snapshots.is_some(), args.only.is_some(), args.group.is_some()].iter().filter(|g| **g).count() > 1 {
+            return Ok(tool_error("pass one of `snapshots`, `only` and `group`"));
+        }
+        let ids = match (&args.snapshots, args.only.as_deref(), args.group.as_deref()) {
+            (_, _, Some(group)) => Some(refuse!(domain::change_groups::members(build.id, group))),
+            (Some(names), _, _) => {
                 // A name that isn't in the build is a mistake to say, never an empty review.
                 if let Some(missing) = names.iter().find(|n| !all.iter().any(|s| &s.name == *n)) {
                     return Ok(tool_error(format!("no snapshot {missing:?} in build {}", build.number)));
                 }
                 Some(all.iter().filter(|s| names.contains(&s.name)).map(|s| s.id).collect())
             }
-            (None, Some(only)) => Some(refuse!(snaps::picked_by(build.id, only))),
-            (None, None) => None,
+            (None, Some(only), None) => Some(refuse!(snaps::picked_by(build.id, only))),
+            (None, None, None) => None,
         };
         if args.comment.is_some() && args.action != "reject" {
             return Ok(tool_error("a comment goes with `reject`; to comment otherwise, use post_comment"));

@@ -15,6 +15,7 @@ mod content;
 mod derived;
 mod gallery;
 mod gitlab;
+mod invoices;
 mod left_out;
 mod link_lost;
 mod newcomer;
@@ -22,6 +23,7 @@ mod page_exceptions;
 mod queue;
 mod quotas;
 mod rejected;
+mod same_change;
 mod setup;
 mod spent;
 
@@ -192,34 +194,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     Box::pin(seeder.rejected(&web, ada.id)).await?;
     // Last of web's builds, so the others' numbers stay
     Box::pin(seeder.runner_os_changed(&web)).await?;
-    let c1 = "e5f60718293a4b5c6d7e8f9012345678901a2b3c";
-    Box::pin(seeder.build(
-        &invoices,
-        c1,
-        "main",
-        None,
-        &[],
-        vec![
-            Item::Pdf { name: "invoice_typical.pdf", pages: on_paper(receipt(false), LETTER) },
-            Item::Pdf { name: "credit_note.pdf", pages: on_paper(receipt(false), LETTER) },
-        ],
-    ))
-    .await?;
-    Box::pin(seeder.build(
-        &invoices,
-        "f60718293a4b5c6d7e8f9012345678901a2b3c4d",
-        "main",
-        None,
-        &[c1],
-        vec![
-            // The invoice moved from Letter to A4: a page whose size changed, which has no boxes.
-            Item::Pdf { name: "invoice_typical.pdf", pages: on_paper(receipt(false), A4) },
-            Item::MissingPdf { name: "invoice_long.pdf" },
-            // A PDF with no pages: a result, compared as having none (a change from its base's page).
-            Item::Pdf { name: "credit_note.pdf", pages: vec![] },
-        ],
-    ))
-    .await?;
+    Box::pin(seeder.invoice_builds(&invoices)).await?;
     Box::pin(seeder.blog_gallery(&blog)).await?;
     // Acme's marketing site, last so no other row's id moves: pictures of other snapshots (`demo::derived`)
     let site = seed_project(&acme, "site", "Marketing site").await?;
@@ -233,6 +208,8 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     codeberg::seed().await?;
     // Relay's lost links (sc-11971): after Nebula, so no other row's id moves
     link_lost::seed().await?;
+    // Lumen's change groups (sc-12357): after Relay, so no other row's id moves
+    Box::pin(seeder.same_change()).await?;
     fix_ids_and_times().await
 }
 

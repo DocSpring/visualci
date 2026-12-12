@@ -109,7 +109,8 @@ pub async fn show_build(
             let inherited = domain::inherited::of_build(&build, project).await?;
             // Its changes the base branch already has: read once, for the rows and the line
             let on_main = domain::on_main::of_build(&build).await?;
-            let rows = rows_of(&build, member, &list, &sizes, inherited.as_ref(), on_main.clone()).await?;
+            let groups = domain::change_groups::of_build(build.id).await?;
+            let rows = rows_of(&build, member, &list, &sizes, inherited.as_ref(), on_main.clone(), &groups).await?;
             let base_number = match build.base_build_id {
                 Some(id) => Build::find(id).await?.map(|b| b.number),
                 None => None,
@@ -157,6 +158,14 @@ pub async fn show_build(
             summary["inherited"] = json!(inherited.as_ref().map(domain::inherited::Inherited::json));
             // A large suite's groups (sc-8868): how many matched their baselines and were carried forward.
             summary["groups"] = json!(domain::groups::summary(&build).await?);
+            // The same change on several snapshots, each group once: its id, size and how many wait for review.
+            summary["change_groups"] = json!(
+                groups
+                    .groups
+                    .iter()
+                    .map(|g| json!({ "id": g.id, "count": g.snapshot_ids.len(), "unreviewed": g.unreviewed }))
+                    .collect::<Vec<_>>()
+            );
             // Rejected: how to clear it, and where a carried rejection came from (sc-10003)
             summary["rejected"] = json!(domain::rejections::of_build(&build).await?.as_ref().map(|h| h.json()));
             let mut out = json!({
@@ -189,6 +198,7 @@ async fn rows_of(
     sizes: &HashMap<i64, detail::ChangeSize>,
     inherited: Option<&domain::inherited::Inherited>,
     mut on_main: HashMap<i64, domain::on_main::OnMain>,
+    groups: &domain::change_groups::Groups,
 ) -> Result<Vec<serde_json::Value>> {
     let store = BlobStore::current().await?;
     let unchanged: Vec<i64> = list.iter().filter(|s| s.state == "unchanged").map(|s| s.id).collect();
@@ -279,6 +289,8 @@ async fn rows_of(
             "composed": domain::composition::of_snapshot(s),
             "derived": derived.remove(&s.id),
             "on_main_unreviewed": inherited.is_some_and(|i| i.snapshot_ids.contains(&s.id)),
+            // The same change as other snapshots of the build: shown and reviewed with them (sc-12357).
+            "change_group": groups.of_snapshot.get(&s.id),
         });
         // `flaky`, or `same_as_build`: the earlier build whose content it came back to.
         domain::flaky::show(&hints, s, &mut row);
