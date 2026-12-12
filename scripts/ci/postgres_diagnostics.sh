@@ -20,6 +20,9 @@ case $mode in
       -c "ALTER SYSTEM SET log_disconnections = on" \
       -c "ALTER SYSTEM SET log_min_duration_statement = 1000" \
       -c "ALTER SYSTEM SET log_lock_waits = on" \
+      -c "ALTER SYSTEM SET fsync = off" \
+      -c "ALTER SYSTEM SET full_page_writes = off" \
+      -c "ALTER SYSTEM SET synchronous_commit = off" \
       -c "SELECT pg_reload_conf()" >/dev/null
     echo "Postgres now logs connections, disconnections, lock waits and statements over 1 s"
     echo "Runner: $(nproc) CPUs, load average $(cut -d' ' -f1-3 /proc/loadavg)"
