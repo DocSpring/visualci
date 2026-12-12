@@ -1,0 +1,1 @@
+Open source projects on gitlab.com now use the open source credits, like those on github.com: a public gitlab.com project with an OSI-approved licence counts. VisualCI reads the licence when you link the project, and checks again daily.

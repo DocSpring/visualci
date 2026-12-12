@@ -222,7 +222,14 @@ async fn sync_site(
         // The project follows its repository's visibility (sc-12351): public exactly when GitLab says it is.
         match gitlab::project_facts(base, &p.token, &p.reference).await {
             Ok(Some(facts)) => {
-                super::visibility::follow_repository(p.id, facts.public).await?;
+                // Made public or private on gitlab.com: whether it's open source is checked again at once (sc-12722),
+                // as GitHub's `repository` webhook does. A self-managed GitLab's projects are never open source.
+                if super::visibility::follow_repository(p.id, facts.public).await?
+                    && installation == gitlab::BOT
+                    && gitlab::site_of(base).is_empty()
+                {
+                    super::open_source_refresh::RefreshOpenSource { project_id: p.id }.dispatch().await?;
+                }
                 super::default_branch::follow(p.id, &facts.default_branch).await?;
             }
             Ok(None) => {}

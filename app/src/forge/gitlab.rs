@@ -225,6 +225,59 @@ pub async fn project_facts(base: &str, token: &str, path: &str) -> laravel::Resu
     }))
 }
 
+/// A project as GitLab describes it, with its licence (`?license=true`: `license.key`, and `license_url` for the file it
+/// read it from), for the open source check (`open_source`, sc-12722). `None` when the token can't see it.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn project_with_licence(base: &str, token: &str, reference: &str) -> laravel::Result<Option<Value>> {
+    get(base, token, &format!("/projects/{}?license=true", project_id(reference))).await
+}
+
+/// The names of the files at the root of a project's `branch`, at most 100.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn root_files(base: &str, token: &str, reference: &str, branch: &str) -> laravel::Result<Vec<String>> {
+    let branch = project_id(branch);
+    let tree =
+        get(base, token, &format!("/projects/{}/repository/tree?ref={branch}&per_page=100", project_id(reference)))
+            .await?;
+    Ok(tree
+        .and_then(|t| t.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter(|f| f["type"] == "blob")
+        .filter_map(|f| f["name"].as_str().map(str::to_string))
+        .collect())
+}
+
+/// A file's text on `branch` (at most 200 KB: a larger one is no licence), or `None` when it isn't there.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token, or the file isn't base64.
+pub async fn file_text(
+    base: &str,
+    token: &str,
+    reference: &str,
+    branch: &str,
+    path: &str,
+) -> laravel::Result<Option<String>> {
+    use base64::Engine;
+    let (id, file, branch) = (project_id(reference), project_id(path), project_id(branch));
+    let Some(answer) = get(base, token, &format!("/projects/{id}/repository/files/{file}?ref={branch}")).await? else {
+        return Ok(None);
+    };
+    if answer["size"].as_u64().is_some_and(|s| s > 200_000) {
+        return Ok(None);
+    }
+    let Some(content) = answer["content"].as_str() else { return Ok(None) };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(content.split_whitespace().collect::<String>())
+        .map_err(|e| laravel::Error::msg(format!("GitLab file {path}: {e}")))?;
+    Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+}
+
 /// How a project gives VisualCI access: invite the bot as a Developer.
 #[must_use]
 pub fn install_hint(base: &str, bot: &str, path: &str) -> String {

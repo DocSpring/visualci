@@ -33,6 +33,7 @@ pub mod licence_exception;
 pub mod licence_manifest;
 pub mod licence_parts;
 pub mod licence_preamble;
+pub mod licence_words;
 pub mod link;
 pub mod link_lost;
 pub mod open_source;

@@ -91,6 +91,7 @@ mod oauth;
 mod oidc_builds;
 mod on_main;
 mod onboarding;
+mod open_source_gitlab;
 mod org_billing_email;
 mod org_settings;
 mod organizations;
