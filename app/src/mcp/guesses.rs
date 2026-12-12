@@ -93,12 +93,14 @@ async fn visible(principal: &Principal) -> laravel::Result<(Vec<Seen>, i64, bool
     Ok((seen, user_id, staff))
 }
 
-/// Whether `url`, a project's linked repository, is `wanted` as its forge names it (`owner/repo`, or a GitLab
-/// group's `group/sub/repo`), whatever the case and with or without `.git`.
+/// Whether `url`, a project's linked repository, is `wanted` as its forge names it: exactly the URL's path after the
+/// host (`owner/repo`, or a GitLab group's `group/sub/repo`), whatever the case and with or without `.git`. Never a
+/// part of it: the project found is the one write tools act on.
 fn is_repository(url: &str, wanted: &str) -> bool {
-    let url = url.trim_end_matches('/').trim_end_matches(".git").to_ascii_lowercase();
-    let wanted = wanted.trim_matches('/').trim_end_matches(".git").to_ascii_lowercase();
-    !wanted.is_empty() && url.ends_with(&format!("/{wanted}"))
+    let clean = |s: &str| s.trim_matches('/').trim_end_matches(".git").trim_end_matches('/').to_ascii_lowercase();
+    let wanted = clean(wanted);
+    let path = url.split_once("://").map_or(url, |(_, rest)| rest).split_once('/').map_or("", |(_, path)| path);
+    wanted.contains('/') && clean(path) == wanted
 }
 
 /// A project named `wanted` (`org/project`) that the caller can't see by that name: the one project it can see
@@ -181,6 +183,8 @@ mod tests {
         assert!(!is_repository("https://github.com/DocSpring/visualci-journeys", "docspring/visualci"));
         assert!(!is_repository("https://github.com/other/docspring/visualci2", "docspring/visualci"));
         assert!(!is_repository("https://github.com/DocSpring/visualci", ""));
+        assert!(!is_repository("https://github.com/DocSpring/visualci", "visualci"));
+        assert!(!is_repository("https://gitlab.com/group/sub/repo", "sub/repo"));
     }
 
     #[test]
