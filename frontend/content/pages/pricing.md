@@ -43,9 +43,9 @@ A PDF that changes is drawn again, every page of it. A PDF that didn't change co
 
 ## Free for open source
 
-A project linked to a public GitHub repository with an OSI-approved licence is open source. Each organization gets
-{{pricing.open_source_pool}} credits a month for its open source projects, on Free and on Team. Nobody applies: VisualCI reads
-the licence when you link the repository. [Open source projects](/docs/reference/credits/#open-source-projects) says
+A project linked to a public github.com or gitlab.com repository with an OSI-approved licence is open source. Each
+organization gets {{pricing.open_source_pool}} credits a month for its open source projects, on Free and on Team. Nobody
+applies: VisualCI reads the licence when you link the repository. [Open source projects](/docs/reference/credits/#open-source-projects) says
 which licences count.
 
 ## Free without an account

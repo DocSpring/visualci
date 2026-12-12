@@ -15,15 +15,17 @@ pub struct RefreshOpenSource {
 #[job]
 impl RefreshOpenSource {
     async fn handle(self) -> laravel::Result<()> {
-        let Some(app) = laravel::config().get::<GithubApp>().cloned() else { return Ok(()) };
-        super::calls::in_job("RefreshOpenSource", super::open_source::refresh(&app, self.project_id)).await?;
+        // A gitlab.com project's check needs no GitHub App
+        let app = laravel::config().get::<GithubApp>().cloned();
+        let refresh = super::open_source::refresh_project(app.as_ref(), self.project_id);
+        super::calls::in_job("RefreshOpenSource", refresh).await?;
         Ok(())
     }
 }
 
 /// Whether `url` is the repository `project` already links, which isn't linked again. A GitHub repository's visibility
 /// and licence are then checked again in a queued job: linking it again is how a person asks for that. (A GitLab
-/// project's are checked with sc-8634.)
+/// project's are checked by the hourly GitLab sync, and a gitlab.com project's licence daily, sc-12722.)
 ///
 /// # Errors
 /// When the job can't be queued.

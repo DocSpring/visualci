@@ -46,8 +46,8 @@ source credits renew on the 1st of each month (UTC) on every plan, even when Tea
 
 A project is open source when:
 
-- it's linked to a public repository on github.com with an OSI-approved licence. VisualCI takes the licence GitHub
-  names; when GitHub can't name it (it says NOASSERTION), VisualCI reads the licence file, which counts when it's an
+- it's linked to a public repository on github.com or gitlab.com with an OSI-approved licence. VisualCI takes the
+  licence GitHub or GitLab names; when it can't name one (GitHub says NOASSERTION), VisualCI reads the licence file, which counts when it's an
   OSI-approved licence word for word apart from its copyright lines (a licence with changed terms doesn't). A file that
   points to licences instead of being one also counts when the licences' texts are in the repository word for word: a
   GNU notice in the FSF's own words ("you can redistribute it and/or modify it under the terms of the GNU Lesser General
@@ -61,8 +61,10 @@ A project is open source when:
   any of the following licenses, at your choice:") counts when one option links to an OSI licence's text in the
   repository and says nothing that narrows it. An OSI licence with a licence exception above or below it that only
   grants more counts too (the GNU GPL with SPDX's CGAL, Classpath or GCC runtime exception, the Apache License with
-  the LLVM exception). It checks when you link the repository (link it again to check now), when GitHub says it changed,
-  and once a day.
+  the LLVM exception). On gitlab.com, only a licence file that is a licence on its own counts: a notice that points to
+  texts elsewhere in the repository needs GitHub for now. VisualCI checks when you link the repository (link it again to
+  check now), when GitHub says it changed or GitLab's hourly check sees it made public or private, and once a day. A
+  project on a self-managed GitLab never counts as open source.
 
 A project is public exactly when its linked repository is: there's no setting. Link a public repository and the
 project is public, so anyone can see its builds and an open source one uses the open source credits at once. If the
