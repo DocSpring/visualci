@@ -78,6 +78,12 @@ async fn a_link_whose_linker_lost_maintain_is_removed(_app: Application) -> lara
         .await?
         .flatten();
     assert_eq!(installation, None);
+    let lost: Option<String> =
+        db::query!("SELECT link_lost FROM projects WHERE id = {project}").scalar::<Option<String>>().await?.flatten();
+    assert_eq!(
+        lost.as_deref(),
+        Some("Ada doesn't maintain acme/web any more. Someone who does can relink it in Settings.")
+    );
     // Her write access still makes her a member
     let role: Option<String> =
         db::query!("SELECT role FROM memberships WHERE organization_id = {org} AND user_id = {ada_id}")
@@ -410,6 +416,16 @@ async fn a_repository_the_installation_cant_read_doesnt_stop_the_sync(_app: Appl
     assert_eq!(installation_of(renamed).await?.as_deref(), Some("7"));
     assert_eq!(installation_of(transferred).await?, None, "unlinked as unseen");
     assert_eq!(synced.unlinked, 1, "{synced:?}");
+    let lost: Option<String> = db::query!("SELECT link_lost FROM projects WHERE id = {transferred}")
+        .scalar::<Option<String>>()
+        .await?
+        .flatten();
+    assert_eq!(
+        lost.as_deref(),
+        Some(
+            "VisualCI's GitHub App can't see acme/lib any more. Add the repository to the app's installation on GitHub."
+        )
+    );
     Ok(())
 }
 

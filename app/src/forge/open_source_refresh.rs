@@ -28,7 +28,8 @@ impl RefreshOpenSource {
 /// # Errors
 /// When the job can't be queued.
 pub async fn same_link(project: &crate::models::Project, url: &str) -> laravel::Result<bool> {
-    if project.repository_url.as_deref() != Some(url.trim()) {
+    // A link a sync lost (`link_lost`) links again when its repository is saved as it was
+    if project.repository_url.as_deref() != Some(url.trim()) || project.link_lost.is_some() {
         return Ok(false);
     }
     if project.forge.as_deref().is_none_or(|f| f == "github") {

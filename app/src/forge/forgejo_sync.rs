@@ -178,7 +178,7 @@ async fn repository(p: &Linked, synced: &mut Synced) -> laravel::Result<bool> {
     let writes = repo.as_ref().and_then(forgejo::permission_of).is_some_and(|w| w >= Permission::Write);
     let Some(repo) = repo.filter(|_| writes) else {
         tracing::info!(project_id = p.id, "unlinked: VisualCI can't write to its Forgejo repository any more");
-        super::sync::unlink(p.id).await?;
+        super::link_lost::unlink_lost(p.id, super::link_lost::Lost::Reach).await?;
         synced.unlinked += 1;
         return Ok(false);
     };

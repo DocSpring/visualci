@@ -24,7 +24,7 @@ use sha2::Sha256;
 
 use super::Repository;
 use super::events::{BranchClosed, BranchReopened, PullRequestMerged, RepositoryVisibilityChanged};
-use super::github_app;
+use super::link_lost::Lost;
 use super::webhook_body::{BodyError, MAX_BODY, read_body};
 use super::webhook_senders::{Forge, Sender};
 use crate::config::{GithubApp, Limits};
@@ -49,11 +49,13 @@ pub enum ForgeEvent {
         repository: Repository,
         branch: String,
     },
-    /// The App was installed on these repositories (`installation` set) or removed from them (`None`).
+    /// The App was installed on these repositories (`installation` set) or removed from them (`None`, and `lost` says
+    /// how, for the projects' pages).
     Installation {
         installation: Option<String>,
         previous: Option<String>,
         repositories: Vec<Repository>,
+        lost: Option<super::link_lost::Lost>,
     },
     /// These people's access may have changed (GitHub user IDs): on one repository (its GitHub ID) when the delivery
     /// names one, otherwise on any the installation covers.
@@ -187,21 +189,25 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent, String> {
             installation,
             previous: None,
             repositories: repositories(&event["repositories"]),
+            lost: None,
         },
         ("installation", "deleted" | "suspend") => ForgeEvent::Installation {
             installation: None,
             previous: installation,
             repositories: repositories(&event["repositories"]),
+            lost: Some(if action == "suspend" { Lost::Suspended } else { Lost::Uninstalled }),
         },
         ("installation_repositories", "added") => ForgeEvent::Installation {
             installation,
             previous: None,
             repositories: repositories(&event["repositories_added"]),
+            lost: None,
         },
         ("installation_repositories", "removed") => ForgeEvent::Installation {
             installation: None,
             previous: installation,
             repositories: repositories(&event["repositories_removed"]),
+            lost: Some(Lost::Reach),
         },
         // Made public or private, or edited: projects linked to it follow at once
         ("repository", "publicized" | "privatized" | "edited") => match repository(event) {
@@ -266,10 +272,10 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent, String> {
 }
 
 /// A project linked to a repository.
-struct Linked {
-    id: i64,
-    organization_id: i64,
-    installation: Option<String>,
+pub(super) struct Linked {
+    pub(super) id: i64,
+    pub(super) organization_id: i64,
+    pub(super) installation: Option<String>,
 }
 
 /// The GitHub projects linked to a repository: by GitHub's permanent ID when the delivery has it (a renamed repository
@@ -281,7 +287,7 @@ async fn linked(repository: &Repository) -> laravel::Result<Vec<Linked>> {
 
 /// The GitHub projects linked to any of these repositories, as [`linked`] finds them, in two queries however many
 /// there are (an installation's delivery lists every repository it was granted).
-async fn linked_any(repositories: &[Repository]) -> laravel::Result<Vec<Linked>> {
+pub(super) async fn linked_any(repositories: &[Repository]) -> laravel::Result<Vec<Linked>> {
     if repositories.is_empty() {
         return Ok(Vec::new());
     }
@@ -899,36 +905,8 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
                 None => json!({ "moved": 0, "installation": "stale" }),
             }
         }
-        ForgeEvent::Installation { installation, previous, repositories } => {
-            let mut changes = Vec::new();
-            for p in linked_any(&repositories).await? {
-                // Removal only from the installation being removed; a project already on another keeps it
-                if previous.is_some() && p.installation != previous {
-                    continue;
-                }
-                if p.installation == installation {
-                    continue;
-                }
-                changes.push(p);
-            }
-            // A stale or redelivered "created" mustn't attach an installation that's gone
-            if !changes.is_empty()
-                && let Some(id) = &installation
-                && !inline_github(github_app::installation_exists(app, id)).await?
-            {
-                return Ok(json!({ "ignored": "no such installation" }));
-            }
-            let mut affected = HashSet::new();
-            for p in &changes {
-                let (id, to) = (p.id, installation.clone());
-                db::query!("UPDATE projects SET forge_installation = {to}, updated_at = now() WHERE id = {id}")
-                    .update()
-                    .await?;
-                affected.insert(p.organization_id);
-            }
-            recheck_organizations(affected.into_iter().collect()).await?;
-            let changed = changes.len();
-            if installation.is_some() { json!({ "linked": changed }) } else { json!({ "unlinked": changed }) }
+        ForgeEvent::Installation { installation, previous, repositories, lost } => {
+            super::installation_event::handle(app, installation, previous.as_ref(), &repositories, lost).await?
         }
         ForgeEvent::Access { .. } if !claimed => json!({ "ignored": "unclaimed installation" }),
         ForgeEvent::Access { installation, repository_id, people } => {
@@ -989,7 +967,7 @@ pub async fn inline_github<T>(call: impl std::future::Future<Output = laravel::R
 }
 
 /// Recheck everyone whose membership in these organizations GitHub decides.
-async fn recheck_organizations(orgs: Vec<i64>) -> laravel::Result<()> {
+pub(super) async fn recheck_organizations(orgs: Vec<i64>) -> laravel::Result<()> {
     let mut users = HashSet::new();
     for org in orgs {
         let rows = db::query!("SELECT user_id FROM memberships WHERE organization_id = {org} AND source = 'github'")

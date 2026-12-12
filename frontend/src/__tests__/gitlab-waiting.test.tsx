@@ -10,11 +10,11 @@ const { GitlabWaiting } = await import('../components/GitlabWaiting')
 const mockPost = vi.mocked(post)
 const CHECK = '/api/ui/orgs/orbit/projects/rover/gitlab-check'
 
-function view() {
+function view(props: { bot?: string; lead?: string } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <GitlabWaiting org="orbit" project="rover" url="https://gitlab.com/orbit/rover" />
+      <GitlabWaiting org="orbit" project="rover" url="https://gitlab.com/orbit/rover" {...props} />
     </QueryClientProvider>,
   )
 }
@@ -56,5 +56,13 @@ describe('a GitLab project waiting for the bot (sc-11968)', () => {
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith({ to: '/$org/$project', params: { org: 'orbit', project: 'rover' }, search: { tab: 'settings' } }),
     )
+  })
+
+  it('names a self-managed GitLab’s bot, and says why when a sync lost the link (sc-11971)', () => {
+    const lead = 'VisualCI’s bot can’t reach orbit/rover any more. Invite @ci-bot to it as a Developer.'
+    view({ bot: 'ci-bot', lead })
+    expect(screen.getByRole('heading', { name: 'Invite @ci-bot to orbit/rover' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Invite @ci-bot on GitLab' })).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe(lead)
   })
 })

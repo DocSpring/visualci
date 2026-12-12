@@ -9,7 +9,8 @@ import { Button } from './ui'
  * "Check again" and whenever this tab comes back into view, so someone who just invited the bot needn't click. Once
  * linked, it opens the project's settings, where its webhook is the next step.
  */
-export function GitlabWaiting({ org, project, url }: { org: string; project: string; url: string }) {
+/** `lead`: why it waits again, when a sync found the bot gone (`link_lost`). `bot`: the bot's username to invite. */
+export function GitlabWaiting({ org, project, url, bot = 'visualci', lead }: { org: string; project: string; url: string; bot?: string; lead?: string }) {
   const navigate = useNavigate()
   const check = useCheckGitlabProject(org, project)
   const path = url.replace(/^https?:\/\/[^/]+\//, '')
@@ -46,14 +47,22 @@ export function GitlabWaiting({ org, project, url }: { org: string; project: str
   }, [])
   return (
     <div className="panel gitlab-waiting">
-      <h2>Invite @visualci to {path}</h2>
-      <p className="muted">
-        VisualCI’s bot posts a status and a comment on each merge request. Add @visualci to the project as a Developer, then come back
-        here.
-      </p>
+      <h2>
+        {`Invite @${bot} to `}
+        {path}
+      </h2>
+      {lead ? (
+        <p className="notice" data-tone="changed" role="status">
+          {lead}
+        </p>
+      ) : (
+        <p className="muted">
+          {`VisualCI’s bot posts a status and a comment on each merge request. Add @${bot} to the project as a Developer, then come back here.`}
+        </p>
+      )}
       <div className="setup-row">
         <a className="btn btn-primary" href={`${url}/-/project_members`} target="_blank" rel="noreferrer">
-          Invite @visualci on GitLab
+          {`Invite @${bot} on GitLab`}
         </a>
         <Button loading={check.isPending} onClick={run}>
           Check again
@@ -65,7 +74,7 @@ export function GitlabWaiting({ org, project, url }: { org: string; project: str
               {errorMessage(check.error)}
             </span>
           ) : check.data?.state === 'waiting' ? (
-            <span className="muted">@visualci isn’t on the project yet.</span>
+            <span className="muted">{`@${bot} isn’t on the project yet.`}</span>
           ) : null}
         </span>
       </div>

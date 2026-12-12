@@ -125,12 +125,30 @@ gallery:
     "screenshots/app/project/gitlab-waiting/*":
       title: "GitLab project, waiting"
       description: "Waiting for VisualCI's bot to be added."
+    "screenshots/app/project/link-lost/github/*":
+      title: "GitHub link lost"
+      description: "The App can't see the repository any more."
+    "screenshots/app/project/link-lost/gitlab/*":
+      title: "GitLab link lost"
+      description: "VisualCI's bot was removed from the project."
+    "screenshots/app/project/link-lost/codeberg/*":
+      title: "Codeberg link lost"
+      description: "VisualCI's bot can't write to the repository."
     "screenshots/app/project/settings/*":
       title: "Project settings"
       description: "Thresholds, review rules and the gallery."
     "screenshots/app/project/settings-removed/*":
       title: "Ignored change removed"
       description: "Undo, right after removing it."
+    "screenshots/app/project/settings/link-lost/github/*":
+      title: "GitHub link lost, settings"
+      description: "Link it again once the App sees it."
+    "screenshots/app/project/settings/link-lost/gitlab/*":
+      title: "GitLab link lost, settings"
+      description: "No token field while the bot is waited for."
+    "screenshots/app/project/settings/link-lost/codeberg/*":
+      title: "Codeberg link lost, settings"
+      description: "Link it again once the bot can write."
     "screenshots/app/project/settings/badges/*":
       title: "README badges"
       description: "A public project's badges, ready to paste."

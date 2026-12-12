@@ -12,6 +12,8 @@ const NEWCOMER_EMAIL = 'katherine@example.com'
 const GITLAB_EMAIL = 'mary@example.com'
 /** Joan, signed in only with Codeberg, admin of Nebula (demo/codeberg.rs). */
 const CODEBERG_EMAIL = 'joan@example.com'
+// Relay's admin: a link a sync lost on each forge (sc-11971)
+const LINK_LOST_EMAIL = 'annie@example.com'
 /** Dorothy, new and signed in only with GitLab: her own organization, no project yet (demo/gitlab.rs). */
 const GITLAB_NEWCOMER_EMAIL = 'dorothy@example.com'
 /** Hedy, the admin of an organization for each state of the two monthly quotas (app/src/domain/demo/quotas.rs). */
@@ -213,6 +215,14 @@ export function pages() {
     ['app/repositories/gitlab-waiting', '/orbit/repositories?source=gitlab&waiting=rover', GITLAB_EMAIL, ALL],
     ['app/project/gitlab-waiting', '/orbit/rover', GITLAB_EMAIL, ALL],
     ['app/project/settings/gitlab-webhook', '/orbit/lander?tab=settings', GITLAB_EMAIL, ALL],
+    // A link a sync lost (sc-11971): the project's page says why with the fix, and its settings offer to link it again
+    // (GitLab's waits for the bot, with Check again)
+    ['app/project/link-lost/github', '/relay/beacon', LINK_LOST_EMAIL, ALL],
+    ['app/project/settings/link-lost/github', '/relay/beacon?tab=settings', LINK_LOST_EMAIL, ALL],
+    ['app/project/link-lost/gitlab', '/relay/probe', LINK_LOST_EMAIL, ALL],
+    ['app/project/settings/link-lost/gitlab', '/relay/probe?tab=settings', LINK_LOST_EMAIL, ALL],
+    ['app/project/link-lost/codeberg', '/relay/signal', LINK_LOST_EMAIL, ALL],
+    ['app/project/settings/link-lost/codeberg', '/relay/signal?tab=settings', LINK_LOST_EMAIL, ALL],
     // Codeberg (sc-8518): Joan, signed in only with Codeberg, gets the Codeberg page; a repository VisualCI's bot can't
     // write to yet says what to do (answered in the browser); a linked repository's CI setup and its webhook, waiting
     // for its admin, then back from the one-click setup

@@ -65,6 +65,7 @@ mod gallery_documents;
 mod gallery_limit;
 mod gallery_titles;
 mod github_calls;
+mod github_link_lost;
 mod gitlab_add;
 mod gitlab_instance_projects;
 mod gitlab_instances;

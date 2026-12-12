@@ -26,6 +26,7 @@ use laravel::schedule::{self, Schedule};
 
 use super::Permission;
 use super::github_app;
+use super::link_lost::Lost;
 use super::reach::{self, Reach, Refresh};
 use crate::config::GithubApp;
 
@@ -258,6 +259,8 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
     )
     .select()
     .await?;
+    // The App can't see these repositories any more: unseen by ID, or with no answer for its collaborators
+    let mut gone: Vec<i64> = unseen.to_vec();
     let mut lost: Vec<i64> = unseen.to_vec();
     for r in rows {
         let (id, repository_id, linker): (i64, Option<String>, Option<String>) =
@@ -272,19 +275,24 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
             .and_then(|linker| reach.repositories.get(&repository_id).and_then(|people| people.get(linker)));
         if !permission.is_some_and(|p| *p >= Permission::Maintain) {
             lost.push(id);
+            if !reach.repositories.contains_key(&repository_id) {
+                gone.push(id);
+            }
         }
     }
     lost.sort_unstable();
     lost.dedup();
     for &id in &lost {
         tracing::info!(project_id = id, "unlinked: its linker lost access, or the App can't see the repository");
-        unlink(id).await?;
+        let why = if gone.contains(&id) { Lost::Reach } else { Lost::Linker };
+        super::link_lost::unlink_lost(id, why).await?;
     }
     Ok(lost.len())
 }
 
-/// Unlink a project whose linker lost access, or whose repository the forge's app or bot can no longer reach: it posts
-/// nothing more, and its organization's people stop getting roles through it.
+/// Unlink a project: it posts nothing more, and its organization's people stop getting roles through it. An admin
+/// removing the server it's on uses this; a sync that finds the link lost uses [`super::link_lost::unlink_lost`],
+/// which says why.
 ///
 /// # Errors
 /// On a database error.

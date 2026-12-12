@@ -77,7 +77,19 @@ export function ProjectPage() {
         </div>
       </div>
 
-      {q.data.role === 'admin' && p.gitlab_pending_url && <GitlabWaiting org={org} project={project} url={p.gitlab_pending_url} />}
+      {q.data.role === 'admin' && p.gitlab_pending_url && (
+        <GitlabWaiting org={org} project={project} url={p.gitlab_pending_url} bot={p.gitlab_bot} lead={p.link_lost} />
+      )}
+      {member && p.link_lost && !(q.data.role === 'admin' && p.gitlab_pending_url) && (
+        <div className="notice project-notice" data-tone="changed" role="status">
+          <span>{p.link_lost}</span>
+          {p.link_lost_fix && (
+            <a className="btn btn-sm" href={p.link_lost_fix.url} {...(p.link_lost_fix.url.startsWith('/') ? {} : { target: '_blank', rel: 'noreferrer' })}>
+              {p.link_lost_fix.label}
+            </a>
+          )}
+        </div>
+      )}
       {member && p.notice && <ProjectNotice org={org} project={project} notice={p.notice} canDismiss={q.data.role === 'admin'} />}
 
       <nav className="tabs" aria-label="Project sections">
@@ -514,6 +526,19 @@ function Settings({
             value={draft.repository_url ?? ''}
             onChange={(e) => set('repository_url', e.target.value.trim() || null)}
           />
+          {/* A link a sync lost relinks with the same URL, once the fix on the project's page is done */}
+          {settings.link_lost && !settings.gitlab_pending_url && settings.repository_url && draft.repository_url === settings.repository_url && (
+            <p className="hint">
+              <Button
+                type="button"
+                size="sm"
+                loading={update.isPending}
+                onClick={() => update.mutate({ repository_url: settings.repository_url ?? '' }, saveCallbacks)}
+              >
+                Link again
+              </Button>
+            </p>
+          )}
           {!settings.repository_url && seenInCi && draft.repository_url !== seenInCi && (
             <p className="hint">
               CI builds come from <span className="mono">{seenInCi.replace(/^https:\/\//, '')}</span>.{' '}
@@ -523,7 +548,8 @@ function Settings({
             </p>
           )}
         </Field>
-        {selfManaged(draft) && (
+        {/* Waiting for VisualCI's bot: inviting it is the fix, not a token */}
+        {selfManaged(draft) && !(settings.gitlab_pending_url && draft.repository_url === settings.repository_url) && (
           <Field
             label="Access token"
             htmlFor="s-token"

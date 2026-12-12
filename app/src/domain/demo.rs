@@ -16,6 +16,7 @@ mod derived;
 mod gallery;
 mod gitlab;
 mod left_out;
+mod link_lost;
 mod newcomer;
 mod page_exceptions;
 mod queue;
@@ -230,6 +231,8 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     setup::seed_review_reminders(invoices.id, site.id).await?;
     // Nebula, Codeberg's newcomer (sc-8518): last of all, so no other row's id moves
     codeberg::seed().await?;
+    // Relay's lost links (sc-11971): after Nebula, so no other row's id moves
+    link_lost::seed().await?;
     fix_ids_and_times().await
 }
 

@@ -15,7 +15,7 @@ use sha2::Sha256;
 
 const SECRET: &str = "github-webhook-test";
 
-fn github() -> Application {
+pub(crate) fn github() -> Application {
     app::testing::configure()
         .with_envs([
             ("VISUALCI_GITHUB_WEBHOOK_SECRET", SECRET),
@@ -33,7 +33,7 @@ fn github_app() -> app::config::GithubApp {
     }
 }
 
-async fn deliver(app: &Application, kind: &str, event: serde_json::Value) -> laravel::testing::TestResponse {
+pub(crate) async fn deliver(app: &Application, kind: &str, event: serde_json::Value) -> laravel::testing::TestResponse {
     let body = event.to_string();
     let mut mac = Hmac::<Sha256>::new_from_slice(SECRET.as_bytes()).unwrap();
     mac.update(body.as_bytes());
@@ -48,7 +48,7 @@ async fn deliver(app: &Application, kind: &str, event: serde_json::Value) -> lar
 }
 
 /// Ada, GitHub account 1001 (`ada`), with her own organization `ada`, as signing up makes it.
-async fn ada() -> laravel::Result<(User, Organization)> {
+pub(crate) async fn ada() -> laravel::Result<(User, Organization)> {
     let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
     let id = ada.id;
     db::query!(

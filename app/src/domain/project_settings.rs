@@ -19,6 +19,10 @@ pub struct Settings {
     /// Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gitlab_pending_url: Option<String>,
+    /// The username of VisualCI's GitLab bot to invite, while it's waited for (`visualci` on gitlab.com, a
+    /// self-managed GitLab's own otherwise). Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gitlab_bot: Option<String>,
     /// When the project's own GitLab access token expires (`2027-12-01`), for a project linked with one; its members
     /// see only this, never the token. Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -59,6 +63,13 @@ pub struct Settings {
     pub open_source_granted: Option<String>,
     /// A change VisualCI made on its own (made private when its repository went private), until it's dismissed.
     pub notice: Option<String>,
+    /// Why a sync unlinked it, with the fix (the bot or app can't reach the repository, or its linker doesn't maintain
+    /// it), until it's linked again, for its members. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_lost: Option<String>,
+    /// The link that fixes it, when it's one click away (`forge::link_lost::fix`). Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_lost_fix: Option<crate::forge::link_lost::Fix>,
     pub default_branch: String,
     pub ci_mode: String,
     pub renderer: String,
@@ -89,6 +100,7 @@ impl From<&Project> for Settings {
             repository_url: p.repository_url.clone(),
             forge_app_installed: p.forge_installation.is_some(),
             gitlab_pending_url: None,
+            gitlab_bot: None,
             forge_token_expires_on: None,
             forge_webhook_at: p.forge_webhook_at.map(|d| d.to_string()),
             gallery_enabled: p.gallery_enabled,
@@ -106,6 +118,8 @@ impl From<&Project> for Settings {
             open_source_withdrawn: p.open_source_withdrawn,
             open_source_granted: p.open_source_granted_reason.clone(),
             notice: p.notice.clone(),
+            link_lost: None,
+            link_lost_fix: None,
             default_branch: p.default_branch.clone(),
             ci_mode: p.ci_mode.clone(),
             renderer: p.renderer.clone(),
@@ -147,6 +161,9 @@ impl Settings {
                 .scalar()
                 .await?;
         let forge_token_expires_on = expires.filter(|d| !d.is_empty());
+        let gitlab_bot = gitlab_pending_url
+            .as_ref()
+            .and_then(|_| laravel::config().get::<crate::config::Gitlab>().map(|g| g.bot_username.clone()));
         Ok(Self {
             forge_token_expires_on,
             cant_approve: names(rules.blocked),
@@ -154,6 +171,9 @@ impl Settings {
             webhook,
             slack_webhook,
             gitlab_pending_url,
+            gitlab_bot,
+            link_lost: p.link_lost.clone(),
+            link_lost_fix: crate::forge::link_lost::fix(p).await?,
             ..Self::from(p)
         })
     }

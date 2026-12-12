@@ -327,7 +327,7 @@ async fn unlink_lost(
         };
         if lost {
             tracing::info!(project_id = id, user_id, "unlinked: its linker isn't an admin of the repository any more");
-            super::sync::unlink(id).await?;
+            super::link_lost::unlink_lost(id, super::link_lost::Lost::Linker).await?;
         }
     }
     Ok(())

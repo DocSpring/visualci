@@ -1,0 +1,1 @@
+When VisualCI loses access to a project's repository, the project's page now says what to do. That covers a removed GitHub App or bot and a token that stopped working. Settings has a Link again button for when it's fixed.
