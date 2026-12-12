@@ -439,6 +439,7 @@ jobs:
       # Compile cache (kache, as Cargo's rustc wrapper), tried twice, else a cold build: .github/actions/kache
       - uses: ./.github/actions/kache
         with:
+          # visual-capture and journeys build the same binaries and share one manifest
           manifest-key: visualci-dev-bins
           bucket: ${{ vars.KACHE_BUCKET }}
           endpoint: ${{ vars.KACHE_ENDPOINT }}
@@ -651,6 +652,7 @@ jobs:
       # Compile cache (kache, as Cargo's rustc wrapper), tried twice, else a cold build: .github/actions/kache
       - uses: ./.github/actions/kache
         with:
+          # visual-capture and journeys build the same binaries and share one manifest
           manifest-key: visualci-dev-bins
           bucket: ${{ vars.KACHE_BUCKET }}
           endpoint: ${{ vars.KACHE_ENDPOINT }}
