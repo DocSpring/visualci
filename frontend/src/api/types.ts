@@ -343,6 +343,8 @@ export type SnapshotRow = {
   /** The base's page count: differs from `pages` when the document gained or lost pages. */
   base_pages: number
   changed_pages: number
+  tolerated_pages: number
+  not_compared_pages: number
   /** The change's size: the largest share of a page (or lines) changed, and how many pixels (or lines). Biggest first. */
   change: { fraction: number; amount: number } | null
   /** An unchanged snapshot that differs from its baseline only where a mask covers it, or within the threshold. */
