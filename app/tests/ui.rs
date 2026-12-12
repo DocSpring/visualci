@@ -500,3 +500,68 @@ async fn taken_and_missing(app: Application) -> laravel::Result<()> {
     r.assert_status(404);
     Ok(())
 }
+
+/// A project page's `has_documents` (the PDFs tab): true once any of its builds had a document, and another project's
+/// documents don't count. It's asked from the project's builds through `snapshots_documents_by_build`, never by reading
+/// every snapshot (sc-11292).
+#[laravel::test]
+async fn a_project_has_documents_once_one_of_its_builds_had_one(app: Application) -> laravel::Result<()> {
+    let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
+    let admin = person("Admin").await?;
+    fixtures::member(&org, &admin, "admin").await?;
+    let (shots, pdfs) = (fixtures::project(&org, "shots").await?, fixtures::project(&org, "pdfs").await?);
+    for (project, kinds) in [(&shots, ["image", "text"]), (&pdfs, ["image", "document"])] {
+        let id = project.id;
+        let build: i64 = db::query!(
+            "INSERT INTO builds (pid, project_id, number, commit_sha, branch, created_at, updated_at) \
+             VALUES (gen_random_uuid(), {id}, 1, 'abc', 'main', now(), now()) RETURNING id"
+        )
+        .scalar()
+        .await?
+        .expect("the build");
+        for kind in kinds {
+            db::query!(
+                "INSERT INTO snapshots (pid, build_id, name, kind, source_fingerprint, created_at, updated_at) \
+                 VALUES (gen_random_uuid(), {build}, {kind}, {kind}, '', now(), now())"
+            )
+            .update()
+            .await?;
+        }
+    }
+    let has = |slug: &'static str| {
+        let url = format!("/api/ui/orgs/{}/projects/{slug}", org.slug);
+        let request = app.get(url).acting_as(&admin);
+        async move { request.await.json()["has_documents"].clone() }
+    };
+    assert_eq!(has("pdfs").await, json!(true));
+    assert_eq!(has("shots").await, json!(false), "the other project's document isn't this one's");
+    // The index the check probes is there
+    let indexed: Option<bool> =
+        db::query!("SELECT indisvalid FROM pg_index WHERE indexrelid = 'snapshots_documents_by_build'::regclass")
+            .scalar()
+            .await?;
+    assert_eq!(indexed, Some(true));
+    Ok(())
+}
+
+/// JSON answers over 1 KB leave the app gzipped when the client takes gzip, as Cloudflare does: a big project's answer
+/// crossed to Cloudflare at 216 KB, where gzipped it's 10 KB (sc-11292). Small answers and the HTML shell go as they
+/// were, and so does everything for a client that doesn't ask.
+#[laravel::test]
+async fn big_json_answers_leave_the_app_gzipped(app: Application) -> laravel::Result<()> {
+    demo_world().await?;
+    let project = "/api/ui/orgs/visualci/projects/demo";
+    let gzipped = app.get(project).header("accept-encoding", "gzip").await;
+    gzipped.assert_ok();
+    assert_eq!(gzipped.header("content-encoding"), Some("gzip"));
+    assert!(gzipped.header("server-timing").is_some(), "the timings are still sent");
+    let plain = app.get(project).await;
+    assert_eq!(plain.header("content-encoding"), None);
+    assert!(plain.text().len() > 1024, "the answer is big enough to compress: {}", plain.text().len());
+    // A small answer, and the app's HTML shell
+    let small = app.get("/api/ui/me").header("accept", "application/json").header("accept-encoding", "gzip").await;
+    assert_eq!((small.status().as_u16(), small.header("content-encoding")), (401, None));
+    let shell = app.get("/visualci/demo").header("accept-encoding", "gzip").await;
+    assert_eq!(shell.header("content-encoding"), None, "{:?}", shell.header("content-type"));
+    Ok(())
+}

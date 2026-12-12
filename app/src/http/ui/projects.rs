@@ -69,11 +69,13 @@ pub async fn create_project(auth: Auth<User>, Params(org): Params<String>, Body(
 }
 
 /// Whether any of the project's builds has had a PDF: PDF settings mean nothing to a project of screenshots and text.
+/// Asked from the project's builds, each probing `snapshots_documents_by_build`: a join from the snapshots side read
+/// every project's snapshots (sc-11292).
 async fn has_documents(project: &Project) -> Result<bool> {
     let id = project.id;
     Ok(db::query!(
-        "SELECT EXISTS (SELECT 1 FROM snapshots s JOIN builds b ON b.id = s.build_id \
-           WHERE b.project_id = {id} AND s.kind = 'document')"
+        "SELECT EXISTS (SELECT 1 FROM builds b WHERE b.project_id = {id} \
+           AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND s.kind = 'document'))"
     )
     .scalar::<bool>()
     .await?
