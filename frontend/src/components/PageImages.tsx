@@ -30,6 +30,15 @@ export const NEW = LOCAL ? 'New' : 'This build'
 /** What the old side is called: the baseline ("Base"), or the previous build while comparing with it. */
 export const OldSide = createContext(OLD)
 
+/**
+ * The onion skin's opacity (sc-12364): how much of this build shows over the baseline, in percent, shared by every page
+ * of the snapshot so one control (`OpacityPick`) sets them all.
+ */
+export const OnionOpacity = createContext<{ opacity: number; setOpacity: (v: number) => void }>({
+  opacity: 50,
+  setOpacity: () => {},
+})
+
 function Missing({ text }: { text: string }) {
   return <div className="missing">{text}</div>
 }
@@ -218,9 +227,19 @@ export function PageImages({
     )
   }
 
-  if (mode === 'slider' && bothSides) {
+  if ((mode === 'slider' || mode === 'onion') && bothSides) {
     return (
-      <Slider page={p} highlight={highlight} onExpired={onExpired} name={name} scale={scale} base={baseSize} head={headSize} onLoad={note} />
+      <Slider
+        page={p}
+        highlight={highlight}
+        onExpired={onExpired}
+        name={name}
+        scale={scale}
+        base={baseSize}
+        head={headSize}
+        onLoad={note}
+        onion={mode === 'onion'}
+      />
     )
   }
 
@@ -237,6 +256,11 @@ export function PageImages({
   )
 }
 
+/**
+ * The new version over the old on one canvas. Slider: a divider to drag between them. Onion skin (sc-12364): the new
+ * version at the opacity the review bar sets (`OpacityPick`), with nothing drawn over the two images: no regions, no
+ * pins, no divider.
+ */
 function Slider({
   page: p,
   highlight,
@@ -246,6 +270,7 @@ function Slider({
   base,
   head,
   onLoad,
+  onion,
 }: {
   page: PageRow
   highlight: Highlight
@@ -255,10 +280,11 @@ function Slider({
   base: Size | undefined
   head: Size | undefined
   onLoad: (side: 'base' | 'head') => (e: SyntheticEvent<HTMLImageElement>) => void
+  onion: boolean
 }) {
   const old = useContext(OldSide)
   const { zoom } = useContext(ZoomContext)
-  const [fade, setFade] = useState(false)
+  const { opacity } = useContext(OnionOpacity)
   // A resized page or screenshot: both images sit top-left on a canvas the size of the larger one, at one scale, so
   // the line compares like with like; the area one of them doesn't cover shows as a checkerboard.
   const canvas = base && head ? canvasOf(base, head) : undefined
@@ -269,21 +295,23 @@ function Slider({
       ? { position: 'absolute', top: 0, left: 0, width: `${(size[0] / canvas[0]) * 100}%`, height: 'auto' }
       : { width: '100%' }
   const width = canvas ? shotWidth(canvas, scale, zoom) : undefined
+  const stageStyle: CSSProperties = {
+    ...(canvas ? { aspectRatio: `${canvas[0]} / ${canvas[1]}` } : {}),
+    ...(width ? { width: zoom === 'fit' ? `min(100%, ${width})` : width } : {}),
+  }
+  const baseImg = (
+    <PresignedImg src={p.base_url!} alt={`${name}, ${old.toLowerCase()}`} draggable={false} onExpired={onExpired} onLoad={onLoad('base')} className="slider-img" style={place(base)} />
+  )
+  const headImg = (
+    <PresignedImg src={p.head_url!} alt={`${name}, this build`} draggable={false} onExpired={onExpired} onLoad={onLoad('head')} className="slider-img" style={place(head)} />
+  )
   return (
     <div className="frames frames-one" style={columns([width])}>
       <figure className="frame">
         <figcaption>
           <span className="frame-label" data-tone="accent">
-            {fade ? `${old}, fading to ${NEW.toLowerCase()}` : `${old} | ${NEW}`}
+            {onion ? `${NEW} over the ${old.toLowerCase()}` : `${old} | ${NEW}`}
           </span>
-          <div className="seg seg-sm" role="radiogroup" aria-label="Slider style">
-            <button type="button" role="radio" aria-checked={!fade} className="seg-btn" onClick={() => setFade(false)}>
-              Swipe
-            </button>
-            <button type="button" role="radio" aria-checked={fade} className="seg-btn" onClick={() => setFade(true)}>
-              Fade
-            </button>
-          </div>
           {resized && base && head && (
             <span className="muted mono slider-sizes">
               {base[0]}×{base[1]} → {head[0]}×{head[1]}
@@ -291,43 +319,44 @@ function Slider({
           )}
         </figcaption>
         <div className="shot-scroll" data-zoom={zoom}>
+          {onion ? (
+            <span className={['shot', 'onion-stage', resized && 'slider-resized'].filter(Boolean).join(' ')} style={stageStyle}>
+              {baseImg}
+              <span className="slider-top" style={{ opacity: opacity / 100 }}>
+                {headImg}
+              </span>
+            </span>
+          ) : (
           <SliderStage
-            fade={fade}
-            label={fade ? `How much of this build shows over the ${old.toLowerCase()}` : `Divider between the ${old.toLowerCase()} and this build`}
+            label={`Divider between the ${old.toLowerCase()} and this build`}
             className={resized ? 'slider-resized' : undefined}
-            style={{
-              ...(canvas ? { aspectRatio: `${canvas[0]} / ${canvas[1]}` } : {}),
-              ...(width ? { width: zoom === 'fit' ? `min(100%, ${width})` : width } : {}),
-            }}
-            base={
-              <PresignedImg src={p.base_url!} alt={`${name}, ${old.toLowerCase()}`} draggable={false} onExpired={onExpired} onLoad={onLoad('base')} className="slider-img" style={place(base)} />
-            }
-            head={
-              <PresignedImg src={p.head_url!} alt={`${name}, this build`} draggable={false} onExpired={onExpired} onLoad={onLoad('head')} className="slider-img" style={place(head)} />
-            }
+            style={stageStyle}
+            base={baseImg}
+            head={headImg}
           >
             {(pos) => (
               <>
                 <Overlays page={p} style={highlight} />
                 {/* Each side's pins show, and take presses, on its own side of the divider: a comment goes on the image
-                    where the press starts, and on the line counts as this build. In Fade, comments go on this build. */}
+                    where the press starts, and on the line counts as this build. */}
                 <SidePins
                   page={p.position}
                   side="base"
                   size={base}
                   canvas={canvas}
-                  clip={fade || !base || !canvas ? 'inset(0 100% 0 0)' : `inset(0 ${100 - Math.min(100, pos / (base[0] / canvas[0]))}% 0 0)`}
+                  clip={!base || !canvas ? 'inset(0 100% 0 0)' : `inset(0 ${100 - Math.min(100, pos / (base[0] / canvas[0]))}% 0 0)`}
                 />
                 <SidePins
                   page={p.position}
                   side="head"
                   size={head}
                   canvas={canvas}
-                  clip={fade || !head || !canvas ? undefined : `inset(0 0 0 ${Math.min(100, pos / (head[0] / canvas[0]))}%)`}
+                  clip={!head || !canvas ? undefined : `inset(0 0 0 ${Math.min(100, pos / (head[0] / canvas[0]))}%)`}
                 />
               </>
             )}
           </SliderStage>
+          )}
         </div>
       </figure>
     </div>

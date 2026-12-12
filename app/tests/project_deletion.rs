@@ -7,14 +7,8 @@ use app::domain::{credits, project_deletion};
 use app::models::{Blob, Build, Organization, Project, Snapshot, User};
 use app::testing::fixtures;
 use laravel::db;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
-
-async fn person(name: &str) -> laravel::Result<User> {
-    let email = format!("{}@example.com", laravel::str::uuid7());
-    create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: false }).await
-}
 
 /// An organization with an admin and a member, and its project `web` with a CI token.
 struct World {
@@ -28,8 +22,8 @@ struct World {
 async fn world() -> laravel::Result<World> {
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
-    let admin = person("Admin").await?;
-    let member = person("Member").await?;
+    let admin = fixtures::person("Admin").await?;
+    let member = fixtures::person("Member").await?;
     fixtures::member(&org, &admin, "admin").await?;
     fixtures::member(&org, &member, "member").await?;
     let token = format!("vci_{}", laravel::str::uuid7().simple());
@@ -114,7 +108,7 @@ async fn past_the_window(project_id: i64) -> laravel::Result<()> {
 #[laravel::test]
 async fn only_admins_delete_a_project_with_its_name_typed(app: Application) -> laravel::Result<()> {
     let w = world().await?;
-    let outsider = person("Outsider").await?;
+    let outsider = fixtures::person("Outsider").await?;
     delete_as(&app, &outsider, &path(&w), "web").await.assert_status(404);
     delete_as(&app, &w.member, &path(&w), "web").await.assert_status(403);
     delete_as(&app, &w.admin, &path(&w), "not it").await.assert_status(400).assert_see("type the project's name");

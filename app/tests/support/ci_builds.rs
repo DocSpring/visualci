@@ -1,5 +1,7 @@
 //! Helpers the integration tests share: a solid-colour PNG, and a CI build sent through the API as a CI job sends one.
 
+use app::models::Build;
+
 use app::testing::fixtures;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -41,4 +43,11 @@ pub async fn send(app: &Application, token: &str, build: Value, files: &[(&str, 
         }
     }
     app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone()
+}
+
+/// The build a finalize answer (`send`'s) names, once it completed.
+pub async fn built(done: &Value) -> Build {
+    assert_eq!(done["state"], "completed", "{done}");
+    let pid: laravel::str::Uuid = done["id"].as_str().unwrap().parse().unwrap();
+    Build::query().filter(Build::pid.eq(pid)).first().await.unwrap().unwrap()
 }

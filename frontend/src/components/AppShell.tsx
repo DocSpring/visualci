@@ -1,7 +1,8 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
-import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router'
 import { ChatTextIcon, CreditCardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, PaperPlaneTiltIcon, SignOutIcon, UsersIcon } from '@phosphor-icons/react'
 import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
+import { useSnapshotHistory } from '../api/history'
 import { errorMessage } from '../api/client'
 import { Avatar, Button, ErrorBox, Skeleton } from './ui'
 import { Logo } from './Logo'
@@ -123,8 +124,26 @@ function SnapshotCrumb({ org, project, number, id }: { org: string; project: str
   return <span className="crumb-current mono">{snap?.snapshot.name ?? 'Snapshot'}</span>
 }
 
+/** On a snapshot's history page: the snapshot, back to it, then History. Its name comes from the history's answer, so
+ *  the page doesn't load the snapshot's whole comparison for a name. */
+function HistoryCrumbs({ org, project, number, id }: { org: string; project: string; number: number; id: string }) {
+  const name = useSnapshotHistory(org, project, number, id).data?.snapshot.name ?? 'Snapshot'
+  return (
+    <>
+      <Link to="/$org/$project/builds/$number/snapshots/$id" params={{ org, project, number, id }} className="mono">
+        {name}
+      </Link>
+      <span className="crumb-sep" aria-hidden>
+        /
+      </span>
+      <span className="crumb-current">History</span>
+    </>
+  )
+}
+
 function Crumbs() {
   const p = useParams({ strict: false }) as { org?: string; project?: string; number?: number; id?: string }
+  const history = useLocation().pathname.endsWith('/history')
   const items: ReactNode[] = []
   if (p.org) {
     items.push(
@@ -153,7 +172,13 @@ function Crumbs() {
     )
   }
   if (p.org && p.project && p.number !== undefined && p.id) {
-    items.push(<SnapshotCrumb key="snap" org={p.org} project={p.project} number={p.number} id={p.id} />)
+    items.push(
+      history ? (
+        <HistoryCrumbs key="snap" org={p.org} project={p.project} number={p.number} id={p.id} />
+      ) : (
+        <SnapshotCrumb key="snap" org={p.org} project={p.project} number={p.number} id={p.id} />
+      ),
+    )
   }
   if (items.length === 0) return null
   return (

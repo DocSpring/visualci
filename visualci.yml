@@ -302,6 +302,18 @@ gallery:
     "screenshots/app/snapshot/slider/*":
       title: "Slider view"
       description: "Drag between base and head."
+    "screenshots/app/snapshot/onion/*":
+      title: "Onion skin"
+      description: "This build over the baseline, see-through."
+    "screenshots/app/snapshot/history/*":
+      title: "Snapshot history"
+      description: "Each build that changed a snapshot."
+    "screenshots/app/snapshot/history/one/*":
+      title: "Snapshot history, one build"
+      description: "A snapshot added once."
+    "screenshots/app/snapshot/history/empty/*":
+      title: "Snapshot history, empty"
+      description: "A snapshot that only ever failed."
     "screenshots/app/snapshot/text/*":
       title: "Text snapshot"
       description: "A line-by-line diff."

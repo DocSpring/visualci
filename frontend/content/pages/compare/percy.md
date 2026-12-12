@@ -19,7 +19,7 @@ screen sizes, and App Percy covers mobile apps on real devices. VisualCI compare
 | JSON, HTML and text snapshots | Yes. Jest, Vitest, insta, syrupy and rspec-snapshot files upload as they are | Not found on Percy's pages |
 | Agents review changes over MCP | Yes | Yes, through BrowserStack's MCP server, with a Percy licence |
 | AI on the vendor's side | None. Your own agent reviews | A Visual Review Agent highlights the changes that matter, and AI summaries of changes |
-| Review | Side by side, diff image or slider, approve or reject | Approve or request changes, grouped snapshots, Jira and Figma integrations |
+| Review | Side by side, diff image, slider or onion skin, approve or reject | Approve or request changes, grouped snapshots, Jira and Figma integrations |
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | The CLI is public; the service isn't open source |
 | Self-hosting | Yes, with Postgres, an S3-compatible bucket and a machine for the renderers | Not offered |
 | SSO | Sign in with GitHub | On Enterprise |
