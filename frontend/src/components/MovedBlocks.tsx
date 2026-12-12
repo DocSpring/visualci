@@ -1,19 +1,18 @@
 import type { DiffResult, Moved, PageRow } from '../api/types'
 import { plural } from '../lib/format'
 import { placed } from './Regions'
-import { Hint } from './Tooltip'
+import { Hint, Tooltip } from './Tooltip'
 
 type Size = [number, number]
 
-/** "↓ 20 px", "↑ 8 px" or, moved by a fraction of a pixel, "↑ 23.4 px": how far a block moved, all its label says (the
- * legend says what a moved block is). */
+/** "↓ 20 px", "↑ 8 px" or, moved by a fraction of a pixel, "↑ 23.4 px": how far a block moved, in its hover's hint. */
 function movedLabel(m: Moved): string {
   const px = Math.abs(m.dy + (m.fraction ?? 0) / 8)
   return `${m.dy > 0 ? '↓' : '↑'} ${m.fraction ? px.toFixed(1) : px} px`
 }
 
 /**
- * The blocks a page's diff found moved (sc-9079), outlined in green with how far each moved: they match where they
+ * The blocks a page's diff found moved (sc-9079), outlined in green, with nothing over the image (hovering one says how far it moved): they match where they
  * came from, so they're neither boxed nor counted. In this build's pixels; on the baseline's image (`side` "base") each
  * is drawn where it was. `size` is the image's size, the diff's canvas by default.
  */
@@ -29,13 +28,12 @@ export function MovedBlocks({ page, size, side }: { page: PageRow; size?: Size; 
         const bottom = Math.min(height, y + m.height)
         if (bottom <= y || y < 0) return null
         return (
-          <span
-            key={i}
-            className={y === 0 ? 'moved-block moved-block-at-top' : 'moved-block'}
-            style={placed({ x: m.x, y, width: Math.min(m.width, width - m.x), height: bottom - y }, [width, height])}
-          >
-            <span className="moved-block-label">{movedLabel(m)}</span>
-          </span>
+          <Tooltip key={i} content={`Moved ${movedLabel(m)}, and matches where it came from.`}>
+            <span
+              className="moved-block"
+              style={placed({ x: m.x, y, width: Math.min(m.width, width - m.x), height: bottom - y }, [width, height])}
+            />
+          </Tooltip>
         )
       })}
     </span>

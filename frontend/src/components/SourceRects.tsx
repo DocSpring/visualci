@@ -1,9 +1,10 @@
 // Where a derived picture (visualci.yml `derived`, a landing page showing the app's screens) draws each of its sources,
-// outlined over this build's image with the source's name, so whoever approves a rule's picture sees what each part of
-// it stands for.
+// outlined over this build's image, with the source's name on hovering it, so whoever approves a rule's picture sees what
+// each part of it stands for without a label covering the picture.
 import { createContext, useContext } from 'react'
 import type { DerivedRect } from '../api/types'
 import { placed, type Highlight } from './Regions'
+import { Tooltip } from './Tooltip'
 
 /** The snapshot's rectangles and when they show: `always` on an added picture or one whose rectangles moved, `boxes`
  * on a changed one, with the Boxes highlight. */
@@ -27,9 +28,9 @@ export function SourceRects({ size, highlight }: { size?: [number, number]; high
   return (
     <span className="source-rects">
       {shown.rects.map((r, i) => (
-        <span key={i} className="source-rect" style={placed(r, size)}>
-          <span className="source-rect-name">{r.source}</span>
-        </span>
+        <Tooltip key={i} content={r.source}>
+          <span className="source-rect" style={placed(r, size)} />
+        </Tooltip>
       ))}
     </span>
   )

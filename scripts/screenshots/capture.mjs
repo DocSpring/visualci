@@ -146,6 +146,18 @@ async function tapHint(page, name) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
 
+/** Rest the mouse on the first element `selector` finds (an outline over a page's image), scrolled to first, and wait
+ * for its tooltip to open. */
+async function hoverHint(page, selector) {
+  const target = page.locator(selector).first()
+  await target.scrollIntoViewIfNeeded()
+  // A tooltip closes on scroll, and the scroll's event arrives a frame later: hover once it has
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await target.hover()
+  await page.getByRole('tooltip').waitFor()
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+}
+
 /** Type into the fields so labelled, for a state that sends nothing (a repository address being edited). */
 async function fillFields(page, fields) {
   for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value)
@@ -413,6 +425,7 @@ async function main() {
       await openHint(page, shot.hint)
     }
     else if (shot.tap) await tapHint(page, shot.tap)
+    else if (shot.hover) await hoverHint(page, shot.hover)
     else if (shot.action) await takeAction(page, shot.action)
     else if (shot.clicks) {
       if (shot.fill) await fillFields(page, shot.fill)
@@ -424,7 +437,7 @@ async function main() {
     }
     const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
     await mkdir(dirname(file), { recursive: true })
-    await page.screenshot({ path: file, fullPage: !shot.hint && !shot.tap && !shot.action && !shot.clicks, animations: 'disabled', caret: 'hide' })
+    await page.screenshot({ path: file, fullPage: !shot.hint && !shot.tap && !shot.hover && !shot.action && !shot.clicks, animations: 'disabled', caret: 'hide' })
     await page.close()
     count++
   }

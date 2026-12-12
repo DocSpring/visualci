@@ -38,7 +38,7 @@ Or set it in the project's **Settings** tab, or by snapshot glob with `threshold
 
 On a pull request, small changes can't add up unseen. A screenshot or PDF page that passed because it's under the threshold is measured from the last version someone reviewed, or the base branch's. A PDF counts that version only when the same renderer, engine and DPI drew it. Two steps each under the threshold that add up to more wait for review.
 
-A threshold is for small, scattered differences. A solid area whose colour changed a little everywhere (a fill going from light grey to white) still counts as a change, even when every pixel is under the threshold. It has to be at least 32 × 32 px, with three quarters of its pixels about 4 grey levels apart or more. The summary calls it "a faint change across 960 × 112 px", and `get_snapshot` lists each area as `faint`.
+A threshold is for small, scattered differences. A solid area whose colour changed a little everywhere (a fill going from light grey to white) still counts as a change, even when every pixel is under the threshold. It has to be at least 32 × 32 px, with three quarters of its pixels about 4 grey levels apart or more. The page outlines it with a dashed line and counts it as one region, and hovering the outline says what it is. `get_snapshot` lists each area as `faint`.
 
 When a change pushes the rest of a page down (a line of text added, a banner shown above the content), the content below it hasn't changed, only moved. VisualCI finds blocks that moved up or down and compares them with where they came from. The snapshot page outlines each one in green with how far it moved ("↓ 20 px").
 
