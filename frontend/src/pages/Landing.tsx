@@ -442,6 +442,9 @@ export function Landing() {
                 Postgres, an S3-compatible bucket, and a machine for the renderers, which run sandboxed with no network
                 access.
               </p>
+              <p>
+                The server is written in <a href="https://laravel.com/rust">Laravel Rust</a> and ships as one Docker image.
+              </p>
             </div>
             <div className="lp-stack">
               <h3>Start with your own tests</h3>
