@@ -1,12 +1,12 @@
 import { type ReactNode, useState } from 'react'
-import { CaretDownIcon, CheckIcon, StackIcon, XIcon } from '@phosphor-icons/react'
+import { CaretDownIcon, CheckIcon, XIcon } from '@phosphor-icons/react'
 import type { useReview } from '../api/hooks'
 import type { BuildDetail, ChangeGroup, SnapshotRow } from '../api/types'
 import { plural } from '../lib/format'
 import { reviewable } from '../lib/review'
 import { Pill, ReviewPill } from './ui'
 import { ImageThumb } from './Thumbs'
-import { Tooltip } from './Tooltip'
+import { Help, Tooltip } from './Tooltip'
 import './change-group.css'
 
 /** One row for snapshots that changed in exactly the same way (sc-12357): the first one's thumbnail, how many there
@@ -44,27 +44,29 @@ export function ChangeGroupItem({
     group.count === 2 ? `${first.name} and ${members[1]?.name}` : `${first.name}, ${members[1]?.name} and ${others} more`
   return (
     <li className="snap-item change-group" data-review={one ?? undefined}>
-      <button
-        type="button"
-        className="snap-link change-group-toggle"
-        aria-expanded={open}
-        aria-label={`Same change in ${plural(group.count, 'snapshot')}`}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="change-group-thumb">
+      <div className="snap-link">
+        <button
+          type="button"
+          className="change-group-toggle change-group-thumb"
+          tabIndex={-1}
+          aria-hidden
+          onClick={() => setOpen(!open)}
+        >
           <ImageThumb s={first} large onExpired={onExpired} />
-        </span>
+        </button>
         <span className="snap-body">
           <span className="snap-name">
-            Same change in {plural(group.count, 'snapshot')}
-            <CaretDownIcon size={13} weight="bold" className="change-group-caret" aria-hidden />
+            <button type="button" className="change-group-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+              Same change in {plural(group.count, 'snapshot')}
+              <CaretDownIcon size={13} weight="bold" className="change-group-caret" aria-hidden />
+            </button>
+            <Help label="About change groups">
+              Approving or rejecting here covers all {group.count}. Open the group to review them one by one.
+            </Help>
           </span>
           <span className="snap-sub muted mono">{names}</span>
-          <span className="snap-sub muted">
-            <StackIcon size={13} aria-hidden /> Approving or rejecting here covers all {group.count}.
-          </span>
         </span>
-      </button>
+      </div>
       <span className="snap-side">
         {one !== undefined ? (
           <ReviewPill review={one} />
