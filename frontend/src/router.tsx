@@ -10,6 +10,7 @@ import { BillingPage } from './pages/BillingPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ProjectPage, type ProjectTab } from './pages/ProjectPage'
 import { PullPage } from './pages/PullPage'
+import { HistoryPage } from './pages/HistoryPage'
 import { buildRoutes } from './buildRoutes'
 import { AccountPage } from './pages/AccountPage'
 import { StaffFeedbackPage } from './pages/StaffFeedbackPage'
@@ -121,9 +122,20 @@ const pullRoute = createRoute({
   component: PullPage,
 })
 
+// A snapshot's history (sc-12364): the hosted app's only, since `visualci review` serves one build
+const historyRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org/$project/builds/$number/snapshots/$id/history',
+  params: {
+    parse: (p) => ({ ...p, number: Number(p.number) }),
+    stringify: (p) => ({ ...p, number: String(p.number) }),
+  },
+  component: HistoryPage,
+})
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
-  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, repositoriesRoute, settingsRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, repositoriesRoute, settingsRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute, historyRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

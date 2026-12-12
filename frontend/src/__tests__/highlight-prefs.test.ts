@@ -9,8 +9,8 @@ describe('the Highlight per view mode', () => {
   afterEach(() => localStorage.clear())
 
   it('starts Side by side and Diff with boxes and every other mode off', () => {
-    expect(SNAPSHOT_MODES.map(readHighlight)).toEqual(['boxes', 'boxes', 'off', 'off', 'off'])
-    expect(HIGHLIGHT_DEFAULTS).toEqual({ side: 'boxes', diff: 'boxes', slider: 'off', base: 'off', head: 'off' })
+    expect(SNAPSHOT_MODES.map(readHighlight)).toEqual(['boxes', 'boxes', 'off', 'off', 'off', 'off'])
+    expect(HIGHLIGHT_DEFAULTS).toEqual({ side: 'boxes', diff: 'boxes', slider: 'off', base: 'off', head: 'off', onion: 'off' })
   })
 
   it('keeps each mode under its own key', () => {
@@ -20,12 +20,13 @@ describe('the Highlight per view mode', () => {
       'vci-highlight-slider',
       'vci-highlight-base',
       'vci-highlight-head',
+      'vci-highlight-onion',
     ])
   })
 
   it("doesn't spread the old shared value to every mode", () => {
     localStorage.setItem('vci-highlight', 'outline')
-    expect(SNAPSHOT_MODES.map(readHighlight)).toEqual(['boxes', 'boxes', 'off', 'off', 'off'])
+    expect(SNAPSHOT_MODES.map(readHighlight)).toEqual(['boxes', 'boxes', 'off', 'off', 'off', 'off'])
   })
 
   it("keeps a Diff choice of off made before boxes became its default", () => {

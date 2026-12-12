@@ -14,6 +14,7 @@ pub mod comments;
 pub mod downloads;
 pub mod forgejo_projects;
 pub mod gitlab_projects;
+pub mod history;
 pub mod page_exceptions;
 pub mod projects;
 
@@ -31,6 +32,7 @@ pub fn routes(route: &mut Router) {
     forgejo_projects::routes(route);
     gitlab_projects::routes(route);
     builds::routes(route);
+    history::routes(route);
     comments::routes(route);
     downloads::routes(route);
     page_exceptions::routes(route);

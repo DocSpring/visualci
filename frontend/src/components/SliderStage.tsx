@@ -2,16 +2,15 @@ import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerE
 import { CaretLeftIcon, CaretRightIcon } from '@phosphor-icons/react'
 
 /**
- * Two versions of an image on top of each other, compared by dragging. Swipe: the new version shows right of a
- * divider, and pressing anywhere on the image moves the divider there and drags it. Fade: the same drag sets how much
- * of the new version shows. While a comment is being placed (a layer with `data-placing`), a press there makes the
+ * Two versions of an image on top of each other, compared by dragging: the new version shows right of a divider, and
+ * pressing anywhere on the image moves the divider there and drags it. (Blending the two is the onion skin, a view of
+ * its own: `PageImages`.) While a comment is being placed (a layer with `data-placing`), a press there makes the
  * comment instead, and the divider moves by its handle. Arrow keys move it in steps when it has focus (Shift for
  * bigger steps, Home and End to the ends).
  */
 export function SliderStage({
   base,
   head,
-  fade = false,
   label,
   className,
   style,
@@ -21,7 +20,6 @@ export function SliderStage({
   base: ReactNode
   /** The new version, laid over it. */
   head: ReactNode
-  fade?: boolean
   /** What the control is for screen readers: "Divider between the baseline and this build". */
   label: string
   className?: string
@@ -83,7 +81,6 @@ export function SliderStage({
       ref={stage}
       className={['shot', 'slider-stage', className].filter(Boolean).join(' ')}
       style={style}
-      data-fade={fade || undefined}
       role="slider"
       tabIndex={0}
       aria-label={label}
@@ -91,7 +88,7 @@ export function SliderStage({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(pos)}
-      aria-valuetext={fade ? `${Math.round(pos)}% of the new version` : `Divider at ${Math.round(pos)}%`}
+      aria-valuetext={`Divider at ${Math.round(pos)}%`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={stop}
@@ -101,7 +98,7 @@ export function SliderStage({
       onDragStart={(e) => e.preventDefault()}
     >
       {base}
-      <span className="slider-top" style={fade ? { opacity: pos / 100 } : { clipPath: `inset(0 0 0 ${pos}%)` }}>
+      <span className="slider-top" style={{ clipPath: `inset(0 0 0 ${pos}%)` }}>
         {head}
       </span>
       {typeof children === 'function' ? children(pos) : children}
@@ -109,7 +106,7 @@ export function SliderStage({
           lay out and repaint a line as tall as the page at each step, in whole pixels. */}
       <span className="slider-rail" aria-hidden>
         <span className="slider-track" style={{ transform: `translateX(${pos}%)` }}>
-          <span className="slider-line" data-fade={fade || undefined}>
+          <span className="slider-line">
             <span className="slider-handle">
               <CaretLeftIcon size={12} weight="bold" />
               <CaretRightIcon size={12} weight="bold" />

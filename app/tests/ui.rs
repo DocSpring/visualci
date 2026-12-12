@@ -7,14 +7,8 @@ use app::domain::demo;
 use app::models::{Build, Organization, Project, User};
 use app::testing::fixtures;
 use laravel::db;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
-
-async fn person(name: &str) -> laravel::Result<User> {
-    let email = format!("{}@example.com", laravel::str::uuid7());
-    create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: false }).await
-}
 
 /// The demo, rebuilt: a public project with four builds, one waiting for review.
 async fn demo_world() -> laravel::Result<(Project, User, Build)> {
@@ -69,7 +63,7 @@ async fn reads_the_demo(app: Application) -> laravel::Result<()> {
         .json(review.clone())
         .await
         .assert_status(401);
-    let outsider = person("Outsider").await?;
+    let outsider = fixtures::person("Outsider").await?;
     let refused = app
         .post(format!("{base}/builds/{}/review", pending.number))
         .acting_as(&outsider)
@@ -97,7 +91,7 @@ async fn an_admin_makes_a_project_public_and_outsiders_only_read_it(app: Applica
 
 async fn makes_public(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;
-    let owner = person("Owner").await?;
+    let owner = fixtures::person("Owner").await?;
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     fixtures::member(&org, &owner, "admin").await?;
     let project = fixtures::project(&org, "default").await?;
@@ -125,7 +119,7 @@ async fn makes_public(app: Application) -> laravel::Result<()> {
     app.get(&base).await.assert_status(404);
 
     // Nobody makes it public (sc-12351): not an outsider, and not its owner.
-    let outsider = person("Outsider").await?;
+    let outsider = fixtures::person("Outsider").await?;
     let public = json!({ "public": true });
     let refused =
         app.patch(&base).acting_as(&outsider).header("sec-fetch-site", "same-origin").json(public.clone()).await;
@@ -187,7 +181,7 @@ async fn read_only_members_look_but_do_not_change(app: Application) -> laravel::
 async fn read_only(app: Application) -> laravel::Result<()> {
     let (project, owner, pending) = demo_world().await?;
     let org = Organization::find_or_fail(project.organization_id).await?;
-    let bob = person("Bob").await?;
+    let bob = fixtures::person("Bob").await?;
     fixtures::member(&org, &bob, "read").await?;
     let base = "/api/ui/orgs/visualci/projects/demo";
 
@@ -381,7 +375,7 @@ fn github(role: &str) -> laravel::http::client::HttpFake {
 
 /// Ada (GitHub 1001), admin of `acme` and its project `web`.
 async fn ada_and_web() -> laravel::Result<(User, Project)> {
-    let ada = person("Ada").await?;
+    let ada = fixtures::person("Ada").await?;
     let id = ada.id;
     db::query!(
         "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
@@ -407,7 +401,7 @@ async fn settings_page_links(app: Application) -> laravel::Result<()> {
     let base = "/api/ui/orgs/acme/projects/web";
     let link = |m: bool| json!({ "repository_url": "https://github.com/acme/web", "move_link": m });
 
-    let reader = person("Reader").await?;
+    let reader = fixtures::person("Reader").await?;
     let acme = Organization::query().filter(Organization::slug.eq("acme")).first().await?.unwrap();
     fixtures::member(&acme, &reader, "read").await?;
     let r = app.patch(base).acting_as(&reader).header("sec-fetch-site", "same-origin").json(link(false)).await;
@@ -507,7 +501,7 @@ async fn taken_and_missing(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn a_project_has_documents_once_one_of_its_builds_had_one(app: Application) -> laravel::Result<()> {
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
-    let admin = person("Admin").await?;
+    let admin = fixtures::person("Admin").await?;
     fixtures::member(&org, &admin, "admin").await?;
     let (shots, pdfs) = (fixtures::project(&org, "shots").await?, fixtures::project(&org, "pdfs").await?);
     for (project, kinds) in [(&shots, ["image", "text"]), (&pdfs, ["image", "document"])] {
@@ -580,7 +574,7 @@ async fn the_public_list_is_a_read_of_its_own_for_members(app: Application) -> l
     assert!(list.json().get("enabled").is_some(), "{}", list.json());
     // Someone outside the organization, signed in or not, doesn't get it, though the project is public
     app.get(format!("{base}/gallery")).header("accept", "application/json").await.assert_status(401);
-    let outsider = person("Outsider").await?;
+    let outsider = fixtures::person("Outsider").await?;
     let refused = app.get(format!("{base}/gallery")).acting_as(&outsider).await;
     assert!(refused.status().is_client_error(), "{}", refused.status());
     Ok(())

@@ -5,7 +5,7 @@ import { BuildPage } from './pages/BuildPage'
 import { SnapshotPage } from './pages/SnapshotPage'
 import { SNAPSHOT_MODES, type SnapshotMode } from './lib/snapshotModes'
 
-/** A snapshot page's search: ?mode=side|diff|slider|base|head opens it in that view (and remembers it, like the
+/** A snapshot page's search: ?mode=side|diff|slider|base|head|onion opens it in that view (and remembers it, like the
  * buttons); ?against=previous compares with the branch's previous build instead of the baseline; ?thread=<id> selects
  * a comment thread. */
 function snapshotSearch(search: Record<string, unknown>): { mode?: SnapshotMode; against?: 'previous'; thread?: string } {

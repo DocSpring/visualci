@@ -313,7 +313,46 @@ async fn seeded() -> laravel::Result<()> {
     }
     let prefix: String = db::query!("SELECT token_prefix FROM user_tokens LIMIT 1").scalar().await?.unwrap();
     assert!(prefix.starts_with("vcu_") && prefix.len() == 10, "{prefix}");
+    // The history pages' shots (app/snapshot/history/*): signup's many steps, each kind of decision among them;
+    // checkout added once; invoice_long.pdf, which only ever failed, none
+    let kinds = |steps: &[app::domain::snapshot_history::Step]| -> Vec<String> {
+        steps
+            .iter()
+            .map(|s| s.decided.as_ref().map_or("none".into(), |d| serde_json::to_value(d).unwrap()["kind"].to_string()))
+            .collect()
+    };
+    let signup = history_of("web", "signup-button", "signup/1440-light").await?;
+    assert!(signup.len() >= 8, "{} steps", signup.len());
+    for kind in ["\"review\"", "\"inherited\"", "\"automatic\"", "\"rejection_carried\""] {
+        assert!(kinds(&signup).iter().any(|k| k == kind), "signup's history has a {kind} step: {:?}", kinds(&signup));
+    }
+    assert_eq!(history_of("web", "checkout-redesign", "checkout/1440-light").await?.len(), 1);
+    assert_eq!(history_of("invoices", "main", "invoice_long.pdf").await?.len(), 0);
     // A second run refuses: it needs an empty database.
     assert!(app::domain::demo::screenshots_seed(&store, "1").await.is_err());
     Ok(())
+}
+
+/// The history of an acme snapshot, read from the newest build of `branch` that has it.
+async fn history_of(
+    project: &str,
+    branch: &str,
+    name: &str,
+) -> laravel::Result<Vec<app::domain::snapshot_history::Step>> {
+    let id: Option<i64> = db::query!(
+        "SELECT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id JOIN projects p ON p.id = b.project_id \
+         JOIN organizations o ON o.id = p.organization_id \
+         WHERE o.slug = 'acme' AND p.slug = {project} AND b.branch = {branch} AND s.name = {name} \
+         ORDER BY b.number DESC LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    let build = Build::find_or_fail(id.unwrap_or_else(|| panic!("no {branch} build of {project} with {name}"))).await?;
+    let snapshot = Snapshot::query()
+        .filter(Snapshot::build_id.eq(build.id))
+        .filter(Snapshot::name.eq(name))
+        .first()
+        .await?
+        .unwrap();
+    Ok(app::domain::snapshot_history::of(&snapshot, &build).await?.0)
 }

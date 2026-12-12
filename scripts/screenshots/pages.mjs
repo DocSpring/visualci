@@ -184,10 +184,17 @@ export function pages() {
     ['app/snapshot/unchanged-image', snapshot('web', 5, 'dashboard/1440-light'), true, ALL],
     ['app/snapshot/unchanged-pdf', snapshot('web', 5, 'receipt.pdf'), true, ALL],
     ['app/snapshot/unchanged-text', snapshot('web', 5, 'cli/help.txt'), true, ALL],
+    // A snapshot's history (sc-12364): signup's many builds (rejected on three PRs, approved, inherited, added on
+    // main), checkout added once, and invoice_long.pdf, which only ever failed. screenshots_seed.rs checks all three.
+    ['app/snapshot/history', async (api) => `${await onBranch('web', 'signup-button', 'signup/1440-light')(api)}/history`, true, ALL],
+    ['app/snapshot/history/one', async (api) => `${await snapshot('web', 3, 'checkout/1440-light')(api)}/history`, true, ALL],
+    ['app/snapshot/history/empty', async (api) => `${await snapshot('invoices', 2, 'invoice_long.pdf')(api)}/history`, true, ALL],
     // The slider and diff views, last of the snapshot pages: a ?mode= link is remembered, like the buttons.
     ['app/snapshot/slider', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=slider`, true, ALL],
     // The diff view: its own Highlight, starting with boxes like Side by side.
     ['app/snapshot/diff', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=diff`, true, ALL],
+    // The onion skin: this build over the baseline at half opacity, nothing drawn on the images
+    ['app/snapshot/onion', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=onion`, true, ALL],
     // The repository picker: 60 of Acme's 1,260 repositories, so it says search finds the rest (web already a project,
     // some only written to, some archived), a search that offers signing in again to search GitHub,
     // and side-project's pick half made

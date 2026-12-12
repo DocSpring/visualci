@@ -14,6 +14,8 @@ export const HIGHLIGHT_DEFAULTS: Record<SnapshotMode, Highlight> = {
   slider: 'off',
   base: 'off',
   head: 'off',
+  // The onion skin blends the two images and draws nothing over them: it has no highlight
+  onion: 'off',
 }
 
 /**
