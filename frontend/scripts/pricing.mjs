@@ -7,10 +7,10 @@ const n = (v) => v.toLocaleString('en-US')
 const dollars = (cents) => `$${n(cents / 100)}`
 const c = pricing.credits
 
-/** A worked example: a suite, its runs a month, and how many snapshots change in a run. */
+/** A worked example: a suite's screenshots, its builds a month, and how many screenshots change in a build. */
 const EXAMPLES = [
-  { suite: 'A web app', screenshots: 200, builds: 100, changed: 5 },
-  { suite: 'A larger web app', screenshots: 400, builds: 300, changed: 10 },
+  { screenshots: 200, builds: 100, changed: 5 },
+  { screenshots: 400, builds: 300, changed: 10 },
 ]
 const PDF_EXAMPLE = { pdfs: 50, pages: 4, builds: 100, changed: 2 }
 
@@ -31,19 +31,21 @@ const planFor = (credits) =>
       ? `Team (${dollars(pricing.team.price_cents)})`
       : 'Team and packs'
 
+/** Four columns, so a phone shows the credits and the plan without scrolling: what each suite does goes in its first
+ * cell. */
 function examples() {
   const rows = EXAMPLES.map((e) => {
     const credits = screenshotCredits(e)
-    return `| ${e.suite}: ${n(e.screenshots)} screenshots | ${n(e.builds)} | ${n(e.changed)} screenshots | ${n(e.screenshots * e.builds)} | ${n(credits)} | ${planFor(credits)} |`
+    const suite = `${n(e.builds)} builds a month of ${n(e.screenshots)} screenshots. ${n(e.changed)} change in each.`
+    return `| ${suite} | ${n(e.screenshots * e.builds)} | ${n(credits)} | ${planFor(credits)} |`
   })
   const p = PDF_EXAMPLE
   const pdf = pdfCredits(p)
-  rows.push(
-    `| ${n(p.pdfs)} PDFs of ${n(p.pages)} pages | ${n(p.builds)} | One page in ${n(p.changed)} PDFs | ${n(p.pdfs * p.pages * p.builds)} | ${n(pdf)} | ${planFor(pdf)} |`,
-  )
+  const suite = `${n(p.builds)} builds a month of ${n(p.pdfs)} PDFs. Each has ${n(p.pages)} pages, and one page changes in ${n(p.changed)} of them.`
+  rows.push(`| ${suite} | ${n(p.pdfs * p.pages * p.builds)} | ${n(pdf)} | ${planFor(pdf)} |`)
   return [
-    '| Suite | Builds a month | Changed in each build | Screenshots or pages a month | Credits a month | Plan |',
-    '| --- | --- | --- | --- | --- | --- |',
+    '| Suite | Screenshots or pages a month | Credits a month | Plan |',
+    '| --- | --- | --- | --- |',
     ...rows,
   ].join('\n')
 }
