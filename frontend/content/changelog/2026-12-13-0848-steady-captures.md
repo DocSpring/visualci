@@ -1,0 +1,1 @@
+The Playwright, Cypress and Storybook packages now take screenshots until two in a row match, and send the steady one. A page that never settles is marked unstable. Turn it off with settle: false, or --no-settle in Storybook.

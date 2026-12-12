@@ -91,6 +91,31 @@ describe('screenshot', () => {
     delete process.env.VISUALCI_SNAPSHOTS_DIR
   })
 
+  it('says when a page never settled between captures, and takes one capture with settle off', async () => {
+    const { snaps, manifest } = folder()
+    process.env.VISUALCI_SNAPSHOTS_DIR = snaps
+    const page = await browser.newPage({ viewport: { width: 200, height: 100 } })
+    // A counter that changes every few milliseconds: no two captures match
+    await page.setContent(
+      '<p id="n">0</p><script>let i = 0; setInterval(() => { document.getElementById("n").textContent = ++i }, 5)</script>',
+    )
+    const started = Date.now()
+    const path = await screenshot(page, 'ticking')
+    const settling = Date.now() - started
+    await screenshot(page, 'ticking-once', { settle: false })
+    await page.close()
+    const [ticking, once] = manifest()
+    expect(ticking).toEqual({
+      name: 'ticking',
+      path,
+      platform: expect.any(String),
+      meta: { unsettled_after_captures: 5 },
+    })
+    expect(once.meta).toBeUndefined()
+    expect(settling).toBeGreaterThanOrEqual(850) // its waits: 100, 250 and 500 ms
+    delete process.env.VISUALCI_SNAPSHOTS_DIR
+  })
+
   it('pins the clock and Math.random', async () => {
     const page = await browser.newPage()
     await stabilize(page, { time: '2026-03-01T09:30:00Z' })

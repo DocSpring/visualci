@@ -60,7 +60,8 @@ pub struct SnapshotParams {
     #[serde(default)]
     pub error: Option<String>,
     /// The CLI ran the tests more than once (`visualci test --runs N`) and this snapshot came out differently between
-    /// runs (sc-10697): it's marked unstable (`runs`). The build's conclusion doesn't change.
+    /// runs (sc-10697): it's marked unstable (`runs`). The build's conclusion doesn't change. A client's captures that
+    /// never settled (`meta.unsettled_after_captures`) mark it `capture`.
     #[serde(default)]
     pub unstable: bool,
 }
@@ -359,7 +360,10 @@ pub async fn register_all(
                 environment: super::environments::for_kind(p.kind(), &build.environment),
                 state: if p.error.is_some() { "failed" } else { "pending" },
                 error: p.error.as_deref(),
-                unstable: p.unstable.then_some(super::unstable::RUNS),
+                unstable: p
+                    .unstable
+                    .then_some(super::unstable::RUNS)
+                    .or_else(|| p.meta.get("unsettled_after_captures").is_some().then_some(super::unstable::CAPTURE)),
             }
         })
         .collect();

@@ -50,7 +50,7 @@ describe('pills', () => {
 })
 
 describe('UnstablePill', () => {
-  it.each(['runs', 'rerun'] as const)('says unstable, with a (?) that explains %s', (how) => {
+  it.each(['runs', 'rerun', 'capture'] as const)('says unstable, with a (?) that explains %s', (how) => {
     const div = document.createElement('div')
     div.append(renderStatic(<UnstablePill how={how} />))
     const html = div.innerHTML

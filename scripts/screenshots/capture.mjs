@@ -6,7 +6,7 @@
 //
 // Pages must come out the same on every run of unchanged code (`node stable.mjs` checks): the browser's clock is frozen
 // at the seed's NOW, animations and transitions are off, and each shot waits for the network, fonts and images.
-import { appendFile, mkdir, readFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 
@@ -15,6 +15,7 @@ import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../fro
 import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
 import { decodeImages, paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
+import { settler } from './settle.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
 import { SAMPLE_PDFS } from './sample-pdfs.mjs'
 import { unstick } from './unstick.mjs'
@@ -337,6 +338,7 @@ async function main() {
   }
 
   let count = 0
+  const steady = settler()
   let ownDrawn = null
   // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
   // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
@@ -475,7 +477,8 @@ async function main() {
     }
     const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
     await mkdir(dirname(file), { recursive: true })
-    await page.screenshot({ path: file, fullPage: !shot.hint && !shot.tap && !shot.hover && !shot.action && !shot.clicks, animations: 'disabled', caret: 'hide' })
+    const fullPage = !shot.hint && !shot.tap && !shot.hover && !shot.action && !shot.clicks
+    await writeFile(file, await steady.capture(() => page.screenshot({ fullPage, animations: 'disabled', caret: 'hide' }), `${name}/${variant}`))
     await page.close()
     count++
   }
@@ -484,6 +487,7 @@ async function main() {
   if (failures.length) throw new Error(failures.join('; '))
   if (missing.size && !opts.only) throw new Error(`the site shows gallery images this run didn't take: ${[...missing].join(', ')}`)
   console.log(`${count} screenshots in ${opts.out}`)
+  console.log(steady.report())
 }
 
 main().catch((e) => {

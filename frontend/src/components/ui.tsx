@@ -24,6 +24,7 @@ export function Pill({ tone = 'neutral', children, hint }: { tone?: Tone; childr
 export const UNSTABLE = {
   runs: "It differed between this build's own test runs (visualci test --runs), so the change may be the test's, not the code's. Check before approving.",
   rerun: "Another build of this commit came out differently: maybe a clock, an animation or a font, not the code. Check before approving.",
+  capture: 'It kept changing while it was captured: no two screenshots in a row matched. Something was still loading or moving. Check before approving.',
 } as const
 
 /** How it was found, before the likely cause the server read from the two captures (`unstable_fix`). */

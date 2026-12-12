@@ -33,6 +33,8 @@ export interface RunOptions {
   platform?: string
   /** Upload when the run ends (the default; nothing is sent without VISUALCI_TOKEN). */
   upload?: boolean
+  /** Take screenshots until two in a row match, and send the steady one (the default). */
+  settle?: boolean
   /** Launch the browser yourself (a different channel, a remote one); it's left open. */
   browser?: Browser
   log?: (line: string) => void
@@ -102,7 +104,7 @@ export async function run(options: RunOptions): Promise<RunResult> {
               await page.setViewportSize(viewport)
               const error = await open(page, served.url, story.id, timeout)
               if (error) fail(error)
-              else await screenshot(page, name, { platform })
+              else await screenshot(page, name, { platform, settle: options.settle })
             } catch (e) {
               fail((e as Error).message.split('\n')[0])
             } finally {

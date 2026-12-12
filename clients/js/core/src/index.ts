@@ -11,6 +11,8 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 
+export { SETTLE_WAITS_MS, captureMeta, steady, type Steady } from './steady.js'
+
 export interface Snapshot {
   /** The snapshot's name on VisualCI. Slashes group snapshots (`signup/dark`). */
   name: string

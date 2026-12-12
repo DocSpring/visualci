@@ -28,6 +28,8 @@ Each story is a snapshot named by its title and name (`Forms/Signup/Empty`), wit
 
 It waits for each story's play function to finish. A story that throws, or takes longer than `--story-timeout` (30 seconds), is sent as failed with its error, which fails the build on VisualCI. The command still exits 0 unless you pass `--fail-on-error`.
 
+Then it takes screenshots until two in a row match, and sends the steady one. The second comes at once. While they differ, it waits 100, 250, then 500 ms before each next one. A page still loading settles within that, and its snapshot's meta says how many it took. One that never settles is sent marked unstable, for someone to check. `--no-settle` takes one screenshot a story.
+
 In CI, set `VISUALCI_TOKEN`, and the run uploads its screenshots with the [CLI](https://visualci.com/docs/quick-start.md) and finalizes the build. Run it in the same pinned image each time: see [Platforms](https://visualci.com/docs/screenshots.md#platforms).
 
 ```sh

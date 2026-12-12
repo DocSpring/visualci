@@ -93,6 +93,12 @@ const BUILD_FIELDS: &[(&str, &str)] = &[
          `a/b/c/story` is in group `a/b`. The snapshots' own states decide what to review.",
     ),
     (
+        "settled_late",
+        "How many screenshots changed between the client's first captures and then settled: two in a row matched, and \
+         that one was sent. A page still loading (an image arriving), not a change. Each one's meta has \
+         `settled_after_captures`. Many of them slow the run: wait for what loads before the screenshot.",
+    ),
+    (
         "timed_out",
         "Closed because nothing arrived for the project's `receive_timeout_minutes`. Its CI job most likely stopped \
          before finalizing: re-run the job.",
