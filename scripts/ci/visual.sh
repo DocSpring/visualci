@@ -14,7 +14,9 @@
 # requirements installed, after its bin/assets), Hugo, frontend's packages and Playwright's Chromium and WebKit.
 # Settings: PORT (5151), DATABASE_URL (a database this script drops and recreates), VISUALCI_S3_ENDPOINT and
 # VISUALCI_S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON snapshots), VISUALCI_TOKEN, and
-# CAPTURE_ONLY to take only the shots whose names contain it (one shot, on a build box).
+# CAPTURE_ONLY to take only the shots whose names contain it (one shot, on a build box), and CAPTURE_SCALE for one of
+# CI's two capture jobs: 1 takes every 1x shot, report-shots.mjs's and the site files, 2 the app's 2x shots and
+# checks.mjs's checks (about 6 minutes in one job, on the CI's critical path; sc-11988). Unset, it does both.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -54,7 +56,9 @@ make_bucket() {
 capture() {
   # A new state folder with no gallery title fails here, in seconds, not after the capture and the upload. Not with
   # CAPTURE_ONLY: a one-page capture is often a new page taken to look at before it has its title.
-  [ -n "${CAPTURE_ONLY-}" ] || VISUALCI_CLI=$cli "$root/scripts/ci/gallery_titles.sh"
+  local scale=${CAPTURE_SCALE-}
+  case $scale in '' | 1 | 2) ;; *) echo "CAPTURE_SCALE=$scale: 1, 2 or unset" >&2; exit 2 ;; esac
+  [ -n "${CAPTURE_ONLY-}" ] || [ "$scale" = 2 ] || VISUALCI_CLI=$cli "$root/scripts/ci/gallery_titles.sh"
   rm -rf "$out" "$run"
   mkdir -p "$out" "$run/storage/app" "$run/storage/framework" "$run/storage/logs"
   # The app serves the built React app and the site from its public folder.
@@ -114,12 +118,18 @@ EOF
   # (it took 1.9 minutes after it, on the CI's critical path; sc-11988). Its log is printed once it's done.
   # In a process group of its own, so a failed capture stops it with the `visualci review` servers it started (killed
   # on its own, node exits without stopping them, and they'd outlive the run on a build box)
-  (cd "$root/scripts/screenshots" && exec setsid node report-shots.mjs --cli "$cli" --out "$out/screenshots") >"$out/report-shots.log" 2>&1 &
-  report_pid=$!
-  trap 'kill $server_pid $worker_pid 2>/dev/null; kill -- "-$report_pid" 2>/dev/null || true' EXIT
+  # Not local: the EXIT trap reads it after this function has returned
+  report_pid=
+  if [ "$scale" != 2 ]; then
+    (cd "$root/scripts/screenshots" && exec setsid node report-shots.mjs --cli "$cli" --out "$out/screenshots") >"$out/report-shots.log" 2>&1 &
+    report_pid=$!
+    trap 'kill $server_pid $worker_pid 2>/dev/null; kill -- "-$report_pid" 2>/dev/null || true' EXIT
+  fi
   # One capture a shot: settling took 88 s for 894 shots on #832 and none settled late (images are awaited already)
-  (cd "$root/scripts/screenshots" && VISUALCI_SETTLE=off node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"})
-  (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
+  (cd "$root/scripts/screenshots" && VISUALCI_SETTLE=off node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"} ${scale:+--scale "$scale"})
+  [ "$scale" = 1 ] || (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
+  # The 2x job's part ends here: the report's shots, the site files and the cards are the 1x job's
+  [ "$scale" != 2 ] || return 0
   local report_status=0
   wait "$report_pid" || report_status=$?
   cat "$out/report-shots.log"

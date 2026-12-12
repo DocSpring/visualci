@@ -55,10 +55,22 @@ jobs:
 
   # The app (app/, Laravel Rust, the root workspace's visualci-app). Its tests also render every customer email as HTML
   # and text for the visual job. clippy covers it in the lint job (formatting is the pre-commit hook's, lefthook.yml).
+  # app/'s tests in two parts on two runners, half the tests each (scripts/ci/coverage.sh): 9 minutes on one runner were
+  # on the CI's critical path (sc-11988). The first part keeps the required check's name, `app`, and fails when the
+  # second does: it waits for the second's coverage profiles and reports on both.
   app:
+    name: ${{ matrix.part == 1 && 'app' || 'app (2/2)' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+      actions: read # the first part waits for the second's profiles (scripts/ci/wait_artifact.sh)
     services:
       postgres:
         image: ghcr.io/docspring/visualci/mirror/postgres:17@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7
@@ -107,11 +119,44 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: aqua:taiki-e/cargo-llvm-cov
-      # app/'s tests under cargo-llvm-cov, failing below their coverage floor (scripts/ci/coverage.sh)
+      # This part's half of app/'s tests under cargo-llvm-cov (scripts/ci/coverage.sh)
       - run: scripts/ci/coverage.sh app
         env:
+          COVERAGE_SHARD: ${{ matrix.part }}/2
           VISUALCI_APP_TEST_DATABASE_URL: postgres://visualci:visualci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_app_test
           VISUALCI_EMAIL_SNAPSHOTS: ${{ github.workspace }}/tmp/email-snapshots
+      # The second part's coverage profiles, for the first's report. overwrite: a re-run of this part replaces them.
+      - if: matrix.part == 2
+        run: |
+          mkdir -p tmp
+          cd target/llvm-cov-target
+          tar czf "$GITHUB_WORKSPACE/tmp/app-profiles.tgz" -- *.profraw
+          ls -lh "$GITHUB_WORKSPACE/tmp/app-profiles.tgz"
+      - if: matrix.part == 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app-profiles
+          path: tmp/app-profiles.tgz
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      # The report on both parts' profiles, failing below the coverage floor. Their files are named by process id,
+      # which two runners can share: the second's get a prefix.
+      - if: matrix.part == 1
+        run: scripts/ci/wait_artifact.sh app-profiles "app (2/2)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: matrix.part == 1
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: app-profiles
+          path: tmp/app-profiles
+      - if: matrix.part == 1
+        run: |
+          mkdir -p tmp/app-profiles/x
+          tar xzf tmp/app-profiles/app-profiles.tgz -C tmp/app-profiles/x
+          for f in tmp/app-profiles/x/*.profraw; do mv "$f" "target/llvm-cov-target/part2-${f##*/}"; done
+          scripts/ci/coverage.sh report app
       - if: failure()
         run: scripts/ci/postgres_diagnostics.sh failure "$POSTGRES_CONTAINER"
         env:
@@ -119,12 +164,15 @@ jobs:
       # The blob store's own account of a failed run (a bucket that went missing, a restart): RustFS logs to stdout.
       - if: failure()
         run: docker logs "s3-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB" 2>&1 | tail -n 300
+      # Each part's emails, from the email tests of tests/all.rs it ran, which may be none; `visual` sends them all and
+      # fails when there are none
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: email-snapshots
+          name: email-snapshots-${{ matrix.part }}
           path: tmp/email-snapshots
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 7
+          overwrite: true
 
   # The CLI changed since its last release without a version bump: the docs would describe a CLI nobody can download.
   # Not needed by deploy, so it never holds back a release.
@@ -316,7 +364,7 @@ jobs:
   # skipped as a whole reports one unexpanded name, so main's ruleset requires this gate instead: it fails unless each
   # passed or was skipped. scripts/ci/check_required_checks.py keeps its needs and the ruleset in step with this file.
   matrices:
-    needs: [action-os, action-install, action-container]
+    needs: [action-os, action-install, action-container, app, visual-capture]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -409,7 +457,16 @@ jobs:
   # snapshots, app/'s JSON golden files and the emails from `app`, sent as one build to the docspring/visualci project.
   # visual-capture takes the screenshots that need the app server and visual-gallery the rest while `app` runs its tests,
   # and `visual` sends them with app's emails once all three are done.
+  # In two parts on two runners, each against its own copy of the seeded app (scripts/ci/visual.sh's CAPTURE_SCALE):
+  # every 1x shot, the report's and the site files in one, the app's 2x shots and the browser checks in the other. One
+  # runner took 6.5 minutes for them, on the CI's critical path (sc-11988). The 1x part keeps the required check's
+  # name; `visual` fails unless both parts passed.
   visual-capture:
+    name: ${{ matrix.scale == 1 && 'visual-capture' || 'visual-capture (2x)' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [1, 2]
     # Pinned, not ubuntu-latest or CI_RUNNER: the screenshots' fonts and Playwright's system packages come with the OS,
     # so another release changes every baseline (and ubuntu-26.04 lacks packages Playwright asks for, Dec 2026).
     runs-on: ubuntu-24.04
@@ -462,7 +519,8 @@ jobs:
         with:
           node-version: "24"
       # plugin/skills/ is generated from the docs pages: fail when someone edited one without the other.
-      - run: node scripts/skills.mjs --check
+      - if: matrix.scale == 1
+        run: node scripts/skills.mjs --check
         working-directory: frontend
       # The site and app, and `visualci review`'s and `visualci report`'s screens (dist-local), which the CLI embeds
       - run: pnpm install --frozen-lockfile && pnpm build && pnpm build:local
@@ -470,7 +528,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
       # The CLI on its own (so it's the one users get), with its screens: the report's shots open the page it writes
-      - run: cargo build --locked -p visualci-cli
+      # (the 1x part's)
+      - if: matrix.scale == 1
+        run: cargo build --locked -p visualci-cli
         env:
           VISUALCI_REQUIRE_UI: "1"
       - uses: ./.github/actions/playwright
@@ -478,25 +538,31 @@ jobs:
           save: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/ci/visual.sh capture
         env:
+          CAPTURE_SCALE: ${{ matrix.scale }}
           DATABASE_URL: postgres://loco:loco@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_screenshots
-      # What `visual` sends from here, in one file: the screenshots and site files, and the CLI this commit built,
-      # without its debug info
-      - run: |
+      # What `visual` sends from here, in one file: from the 1x part the screenshots and site files, and the CLI this
+      # commit built, without its debug info; from the 2x part its screenshots
+      - if: matrix.scale == 1
+        run: |
           strip -o tmp/visualci target/debug/visualci
           tar czf tmp/visual-capture.tgz tmp/visual tmp/visualci
-          ls -lh tmp/visual-capture.tgz
+      - if: matrix.scale == 2
+        run: tar czf tmp/visual-capture.tgz tmp/visual/screenshots
+      - run: ls -lh tmp/visual-capture.tgz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: visual-capture
+          name: visual-capture-${{ matrix.scale }}x
           path: tmp/visual-capture.tgz
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: visual
+          name: visual-${{ matrix.scale }}x
           path: tmp/visual
           retention-days: 7
+          overwrite: true
 
   # The visual build's parts that need no app server (scripts/ci/visual.sh gallery), beside visual-capture: the gallery
   # library's shots, its touch checks, its framework sites and the component snapshots, about 3 minutes that were on
@@ -582,18 +648,25 @@ jobs:
           fetch-depth: 101
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: visual-capture
-          path: tmp
+          name: visual-capture-1x
+          path: tmp/capture-1x
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: visual-capture-2x
+          path: tmp/capture-2x
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: visual-gallery
           path: tmp
-      # Both halves into one tree, failing when either has no screenshots or both have the same file
-      - run: scripts/ci/unpack_visual.sh tmp/visual-capture.tgz tmp/visual-gallery.tgz
+      # The three parts into one tree, failing when one has no screenshots or two have the same file
+      - run: scripts/ci/unpack_visual.sh tmp/capture-1x/visual-capture.tgz tmp/capture-2x/visual-capture.tgz tmp/visual-gallery.tgz
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: email-snapshots
+          pattern: email-snapshots-*
+          merge-multiple: true
           path: tmp/email-snapshots
+      - run: |
+          [ -n "$(ls -A tmp/email-snapshots 2>/dev/null)" ] || { echo "::error::No email snapshots from either app part"; exit 1; }
       # VisualCI's own GitHub Action (clients/github-action), with the CLI this commit built.
       - uses: ./clients/github-action
         with:

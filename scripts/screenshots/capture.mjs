@@ -2,7 +2,7 @@
 // `visualci-app screenshots:seed` (app/src/domain/demo.rs). Each page is taken at 1440 and 390 px
 // wide, light and dark, as `<page>/<width>-<theme>.png` under the output folder, for `visualci upload`.
 //
-//   node capture.mjs [--base-url http://127.0.0.1:5151] [--out out/shots] [--only <substring>]
+//   node capture.mjs [--base-url http://127.0.0.1:5151] [--out out/shots] [--only <substring>] [--scale 1|2]
 //
 // Pages must come out the same on every run of unchanged code (`node stable.mjs` checks): the browser's clock is frozen
 // at the seed's NOW, animations and transitions are off, and each shot waits for the network, fonts and images.
@@ -52,13 +52,14 @@ async function ownGallery(out) {
 }
 
 function args() {
-  const out = { baseUrl: 'http://127.0.0.1:5151', out: 'out/shots', only: null }
+  const out = { baseUrl: 'http://127.0.0.1:5151', out: 'out/shots', only: null, scale: null }
   const argv = process.argv.slice(2)
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i].replace(/^--/, '').replace(/-(\w)/g, (_, c) => c.toUpperCase())
     if (!(key in out)) throw new Error(`unknown option ${argv[i]}`)
     out[key] = argv[++i]
   }
+  if (out.scale !== null && !['1', '2'].includes(out.scale)) throw new Error(`--scale ${out.scale}: 1 or 2`)
   return out
 }
 
@@ -348,6 +349,9 @@ async function main() {
       .flatMap(([name, target, signedIn, variants, shot = {}]) => {
         return variants.flatMap((v) => scalesOf(name).map((scale) => ({ name, target, signedIn, variant: v, scale, shot })))
       })
+      // `--scale`: CI's two capture jobs, one taking every 1x shot (the app's, then the site's, whose figures are the
+      // app's 1x shots) and one the app's 2x shots (sc-11988)
+      .filter((job) => opts.scale === null || job.scale === Number(opts.scale))
   // The app's pages first, all of them: the site's figures show this run's screenshots of them (the gallery route
   // above). Within each group, CAPTURE_WORKERS pages at once, each in its own tab: 3 by default, which takes CI's
   // capture from about 320 s to 125 s with every screenshot byte for byte the same as one at a time (#567).

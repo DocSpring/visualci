@@ -41,9 +41,13 @@ while [[ ! $day > $today ]]; do
 done
 
 # Jobs that fail when a job they need failed (ci.yml's visual: "Nothing to send" when app, visual-capture or
-# visual-gallery didn't pass): "<workflow / job>" and the jobs it needs. Such a failure is counted once, against the job it needs, and listed
-# apart, so the budget points at the cause.
-declare -A needs=(["CI / visual"]="app visual-capture visual-gallery")
+# visual-gallery didn't pass; app, which reports on its second part's tests too): "<workflow / job>" and the jobs it
+# needs, separated by |. Such a failure is counted once, against the job it needs, and listed apart, so the budget
+# points at the cause.
+declare -A needs=(
+  ["CI / visual"]="app|app (2/2)|visual-capture|visual-capture (2x)|visual-gallery"
+  ["CI / app"]="app (2/2)"
+)
 
 # One line per job that failed in an earlier attempt of a run that ended green: "<run>\t<workflow / job>\t<branch>\t<url>".
 # A failure that followed from a needed job's, in the same attempt, goes to cascades.tsv instead.
@@ -57,7 +61,8 @@ while IFS=$'\t' read -r run attempts workflow branch url; do
       [ -n "$job" ] || continue
       line=$(printf '%s\t%s / %s\t%s\t%s' "$run" "$workflow" "$job" "$branch" "$url")
       cascade=
-      for need in ${needs["$workflow / $job"]:-}; do
+      IFS='|' read -ra needed <<<"${needs["$workflow / $job"]:-}"
+      for need in "${needed[@]}"; do
         grep -qxF "$need" <<<"$failed" && cascade=$need
       done
       if [ -n "$cascade" ]; then

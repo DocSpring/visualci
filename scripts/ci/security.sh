@@ -43,6 +43,7 @@ check duplication-tests python3 -m unittest scripts/ci/test_duplication.py
 check required-checks-tests python3 -m unittest scripts/ci/test_required_checks.py
 check image-digest-tests python3 -m unittest scripts/ci/test_image_digest.py
 check unpack-visual-tests python3 -m unittest scripts/ci/test_unpack_visual.py
+check wait-artifact-tests python3 -m unittest scripts/ci/test_wait_artifact.py
 check skills-golden scripts/ci/check_skills_golden.py
 check skills-golden-tests python3 -m unittest scripts/ci/test_check_skills_golden.py
 # Main's ruleset requires every job that runs on pull requests (it reads the rules with GH_TOKEN)
