@@ -339,6 +339,11 @@
   margin-top: 1px;
 }
 
+/* A build's warning: the amber notice's sign, in its colour */
+.notice-warning-icon {
+  color: var(--color-changed);
+}
+
 .empty {
   display: grid;
   justify-items: start;

@@ -22,16 +22,20 @@ describe("a build's warning", () => {
   })
 
   it('lists untitled gallery screenshots on one line, with a (?) saying how to title them', () => {
-    const text = 'Untitled in the gallery: home, about +3 more'
-    const { container } = render(<BuildWarning org="acme" project="web" text={text} />)
-    expect(container.querySelector('.notice > span')?.textContent).toBe(text)
-    expect(container.querySelector('.help [aria-label="How do I title them?"]')).not.toBeNull()
+    for (const text of ['5 gallery screenshots have no title: home, about, pricing +2 more', '1 gallery screenshot has no title: home']) {
+      const { container } = render(<BuildWarning org="acme" project="web" text={text} />)
+      expect(container.querySelector('.notice > span')?.textContent).toBe(text)
+      expect(container.querySelector('.help [aria-label="How do I title them?"]')).not.toBeNull()
+    }
   })
 
   it('shows any other warning as it is, with no (?)', () => {
     const text = 'Tests skipped: build #4 compared under this visualci.yml.'
     const { container } = render(<BuildWarning org="acme" project="web" text={text} />)
     expect(container.textContent).toBe(text)
+    // Every warning is the amber notice, with its sign
+    expect(container.querySelector('.notice')?.getAttribute('data-tone')).toBe('changed')
+    expect(container.querySelector('.notice-warning-icon')).not.toBeNull()
     expect(container.querySelector('a')).toBeNull()
     expect(container.querySelector('.help')).toBeNull()
   })
