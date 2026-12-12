@@ -115,7 +115,8 @@ pub fn screen_of(name: &str) -> &str {
 }
 
 /// The screens the names show, each once in order of first appearance, with a folder every one of them starts with
-/// left off (`screenshots/`): what a reader titles, one entry per screen.
+/// left off (`screenshots/`) when there are two or more: what a reader titles, one entry per screen. One screen keeps
+/// its whole name, which no other shares.
 fn screens<'n>(names: &[&'n str]) -> Vec<&'n str> {
     let mut keys: Vec<&str> = Vec::new();
     for key in names.iter().map(|&n| screen_of(n)) {
@@ -132,7 +133,7 @@ fn screens<'n>(names: &[&'n str]) -> Vec<&'n str> {
             }
             f
         });
-    let cut = if shared.is_empty() { 0 } else { shared.len() + 1 };
+    let cut = if shared.is_empty() || keys.len() < 2 { 0 } else { shared.len() + 1 };
     keys.into_iter().map(|k| &k[cut..]).collect()
 }
 
@@ -206,7 +207,7 @@ mod tests {
         assert!(untitled_warning(&[]).is_none());
         assert_eq!(
             untitled_error(&["web/a"]),
-            "gallery.strict is on, and 1 gallery screenshot has no title: a. Title them in visualci.yml's gallery.entries."
+            "gallery.strict is on, and 1 gallery screenshot has no title: web/a. Title them in visualci.yml's gallery.entries."
         );
     }
 
@@ -238,7 +239,7 @@ mod tests {
         // One folder shared by every screen is left off; a screen's own folder isn't
         assert_eq!(screens(&["screenshots/app/a/1440-dark", "screenshots/app/b/390-light"]), ["a", "b"]);
         assert_eq!(screens(&["web/x-dark", "ios/x-dark"]), ["web/x", "ios/x"]);
-        assert_eq!(screens(&["screenshots/app/billing/1440-dark"]), ["billing"]);
+        assert_eq!(screens(&["screenshots/app/billing/1440-dark"]), ["screenshots/app/billing"]);
     }
 
     #[test]

@@ -615,7 +615,7 @@ async fn stored_config_fails_the_build(app: Application) -> laravel::Result<()> 
     let done = finalize(&app, &token, &four).await;
     assert_eq!(done["state"], "completed", "{done}");
     let warnings = done["warnings"].to_string();
-    assert!(warnings.contains("Build #1's visualci.yml, which this build's settings are compared with"), "{warnings}");
+    assert!(warnings.contains("Build #1's visualci.yml no longer validates ("), "{warnings}");
     Ok(())
 }
 

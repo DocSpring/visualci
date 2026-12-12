@@ -45,7 +45,7 @@ async fn titles(app: Application) -> laravel::Result<()> {
     let a = Build::query().filter(Build::pid.eq(pid)).first().await?.unwrap();
     let warnings = app::domain::build_settings::warnings_of(&project, &a);
     let untitled: Vec<&String> = warnings.iter().filter(|w| w.contains("gallery screenshot has no title")).collect();
-    assert_eq!(untitled, ["1 gallery screenshot has no title: newSession"], "{warnings:?}");
+    assert_eq!(untitled, ["1 gallery screenshot has no title: web/newSession"], "{warnings:?}");
 
     let m: Value = app.get(format!("/g/{}/web/gallery.json", org.slug)).await.json().clone();
     let items = m["groups"][0]["items"].as_array().unwrap();
@@ -60,7 +60,10 @@ async fn titles(app: Application) -> laravel::Result<()> {
     let failed = build(&app, &token, "B", gallery(true), &names).await;
     assert_eq!(failed["state"], "failed", "{failed}");
     assert_eq!(failed["error_code"], "gallery_untitled", "{failed}");
-    assert!(failed["error"].as_str().unwrap().contains("1 gallery screenshot has no title: newSession."), "{failed}");
+    assert!(
+        failed["error"].as_str().unwrap().contains("1 gallery screenshot has no title: web/newSession."),
+        "{failed}"
+    );
 
     // Every screenshot titled: strict passes, with no warning.
     let mut all = gallery(true);

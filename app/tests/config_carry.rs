@@ -142,7 +142,7 @@ async fn a_shared_visualci_ymls_rule_for_another_suites_snapshots_does_not_warn(
     let warnings = web.warnings.to_string();
     assert!(!warnings.contains("\\\"invoice*\\\""), "the pdf suite's rule doesn't warn in the web suite: {warnings}");
     assert!(
-        warnings.contains("\\\"nowhere*\\\" in visualci.yml matched no snapshot in this build or any other suite"),
+        warnings.contains("The ignore rule for \\\"nowhere*\\\" matched no snapshot."),
         "a rule that matches nothing anywhere still warns: {warnings}"
     );
     Ok(())

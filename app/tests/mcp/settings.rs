@@ -118,7 +118,7 @@ async fn visualci_yml_overrides(app: Application) -> laravel::Result<()> {
     let loose =
         Build::query().filter(Build::project_id.eq(project.id) & Build::number.eq(number)).first().await?.unwrap();
     assert_eq!(BuildSettings::new(&project, &loose).expect("the stored config validates").ci_mode(), "strict");
-    assert!(loose.warnings.to_string().contains("only make the mode"), "{}", loose.warnings);
+    assert!(loose.warnings.to_string().contains("is looser than the project's strict"), "{}", loose.warnings);
 
     // A file that hides more than its base's needs review; one that hides less doesn't.
     let make = |config: Value| {

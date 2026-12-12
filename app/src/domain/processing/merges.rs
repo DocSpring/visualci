@@ -226,14 +226,10 @@ pub(super) async fn from_merges(
                 out.waiting = true;
                 return Ok(out);
             }
-            let used = pr.build.as_ref().map_or_else(
-                || "none of its builds".to_string(),
-                |b| format!("build #{}, of an earlier commit", b.number),
-            );
+            // One line, naming what was used instead; the build page explains it in a (?)
+            let used = pr.build.as_ref().map_or_else(|| "none".to_string(), |b| format!("build #{}", b.number));
             out.warnings.push(format!(
-                "Build #{} of {}, at the pull request's last commit, hadn't finished {MERGE_WAIT_MINUTES} minutes \
-                 after this build, so what the pull request merged at this commit is taken from {used}, and this \
-                 build waits for a review.",
+                "Waits for a review: build #{} of {} hadn't finished, so {used} stands in for it.",
                 unfinished.number, pr.head_branch
             ));
             out.hold = true;

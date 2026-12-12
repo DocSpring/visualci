@@ -106,8 +106,7 @@ pub fn stored_config(build: &Build) -> Result<Option<Config>, ConfigInvalid> {
 pub use super::config_keys::comparing_config;
 
 /// The warning for a build whose visualci.yml asks for a gallery the project has turned off (or never turned on).
-pub const GALLERY_OFF: &str = "visualci.yml's gallery names screenshots to publish, but this project's gallery is off, \
-     so none of them is public. Turn the gallery on in the project's settings (gallery_enabled) to publish them.";
+pub const GALLERY_OFF: &str = "The gallery is off, so the screenshots visualci.yml publishes aren't public.";
 
 /// The warnings to show with a build: the ones stored when it was created and processed, and, when its stored
 /// `visualci.yml` no longer validates and the build didn't already fail for it, that problem first. Used by every view
@@ -130,11 +129,8 @@ pub fn warnings_of(project: &Project, build: &Build) -> Vec<String> {
     {
         out.insert(
             0,
-            format!(
-                "visualci.yml no longer validates: {}. This build was compared before the file stopped validating, \
-                 and is now shown with the project's settings; send the build again to compare it with a valid file.",
-                e.reason
-            ),
+            // One line: the build page explains it in a (?)
+            format!("visualci.yml no longer validates: {}.", e.reason),
         );
     }
     out
@@ -353,9 +349,9 @@ impl<'a> BuildSettings<'a> {
         if let Some(m) = self.config.as_ref().and_then(|c| c.ci_mode)
             && strictness(m.as_str()) < strictness(&self.project.ci_mode)
         {
+            // The file can only make the mode stricter: the build page says so in a (?)
             out.push(format!(
-                "visualci.yml sets ci_mode: {}, but the project's mode is {}. The file can only make the mode \
-                 stricter, so {} applies.",
+                "visualci.yml's ci_mode: {} is looser than the project's {}, so {} applies.",
                 m.as_str(),
                 self.project.ci_mode,
                 self.project.ci_mode
@@ -393,12 +389,8 @@ impl<'a> BuildSettings<'a> {
             .unmatched_rules(all)
             .into_iter()
             .map(|rule| {
-                format!(
-                    "The ignore rule for {:?} in visualci.yml matched no snapshot in this build or any other suite of \
-                     the project. Globs match snapshot names as VisualCI shows them, without the root of the uploaded \
-                     path.",
-                    rule.snapshots
-                )
+                // One line: the build page explains it in a (?)
+                format!("The ignore rule for {:?} matched no snapshot.", rule.snapshots)
             })
             .collect())
     }
