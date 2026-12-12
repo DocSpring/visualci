@@ -257,15 +257,27 @@ pub struct SnapshotArgs {
     /// For text, JSON and HTML: `head`, `base` or `all` adds that whole version's text.
     pub images: Option<String>,
     /// Scale images down to this width in pixels (default 1200). Large ones come back as JPEG; a very tall one is scaled
-    /// to at most 24 million pixels (crop: changed to read it closely).
+    /// to at most 24 million pixels (`crop` or `region` to read it closely).
     pub max_width: Option<u32>,
     /// `changed` crops each image to the changed regions with a margin, for a close look at a small change on a tall
     /// page.
     pub crop: Option<String>,
+    /// Only this part of each image, at full size, to read small text or a thin row: `{x, y, width, height}` in the
+    /// image's own pixels (as "scaled down from" and the changed regions give them). Instead of `crop`.
+    pub region: Option<RegionArg>,
     /// What the new side is compared with: `baseline` (the default, what review uses), `previous` (the newest earlier
     /// build of this snapshot on the branch: did a fix answer a comment there?), or an earlier build's number on the
     /// branch. Only `baseline` decides the review; the others are a view.
     pub against: Option<String>,
+}
+
+// A rectangle of an image, in its own pixels (described on `SnapshotArgs::region`).
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+pub struct RegionArg {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -355,71 +367,6 @@ pub struct ReviewArgs {
     pub agent: Option<String>,
     /// With `reject`: `flaky`, for a change that differs between runs, not in the code. Re-capture to clear it.
     pub reason: Option<String>,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ListCommentsArgs {
-    /// `org/project`. Optional with a project token.
-    pub project: Option<String>,
-    /// A build: its branch's threads are listed (threads follow the branch).
-    pub build: BuildRef,
-    /// Only this snapshot's threads (its name, or its id from `get_build`).
-    #[serde(default, deserialize_with = "crate::domain::snapshot_names::deserialize_opt")]
-    pub snapshot: Option<String>,
-    #[serde(default)]
-    pub platform: String,
-    /// Also resolved threads. Default: open ones only.
-    #[serde(default)]
-    pub include_resolved: bool,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct PostCommentArgs {
-    /// `org/project`. Optional with a project token.
-    pub project: Option<String>,
-    /// The build being looked at.
-    pub build: BuildRef,
-    /// To reply: the thread's id. Leave out to start a thread.
-    pub thread: Option<String>,
-    /// To start a thread: the snapshot's name (or its id from `get_build`).
-    #[serde(default, deserialize_with = "crate::domain::snapshot_names::deserialize_opt")]
-    pub snapshot: Option<String>,
-    #[serde(default)]
-    pub platform: String,
-    /// The page's position (from `get_snapshot`); leave out for the whole snapshot.
-    pub page: Option<i32>,
-    /// `head` (the new image, the default) or `base`.
-    pub side: Option<String>,
-    /// Where on the image: `{"kind": "image"}` (the default), `{"kind": "point", "x": 410, "y": 96}` or
-    /// `{"kind": "box", "x": 120, "y": 80, "w": 300, "h": 140}`, in pixels of that side's image from its top left:
-    /// the same units as `regions` in `get_snapshot`, so a region can be pinned as it is.
-    pub anchor: Option<crate::domain::comments::Anchor>,
-    /// Markdown.
-    pub body: String,
-    /// Your own name (your session or tab), when several agents share one token: shown as "<agent> for <person>".
-    pub agent: Option<String>,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct CommentIdArgs {
-    /// `org/project`. Optional with a project token.
-    pub project: Option<String>,
-    /// The comment's id.
-    pub comment: String,
-    /// The new text (Markdown), for `update_comment`.
-    pub body: Option<String>,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ResolveArgs {
-    /// `org/project`. Optional with a project token.
-    pub project: Option<String>,
-    /// The thread's id.
-    pub thread: String,
-    /// `false` reopens it. Default `true`.
-    pub resolved: Option<bool>,
-    /// Your own name (your session or tab), when several agents share one token: shown as "<agent> for <person>".
-    pub agent: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
