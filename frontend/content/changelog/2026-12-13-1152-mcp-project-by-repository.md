@@ -1,0 +1,1 @@
+VisualCI's MCP server finds a project by the repository it's linked to: `acme/web` on GitHub works as the project's name. When an agent gives a build's name in place of a project's, the answer names the project that has those builds.

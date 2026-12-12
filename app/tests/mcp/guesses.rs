@@ -32,12 +32,67 @@ async fn names_agents_reach_for_run_with_a_note_and_a_missing_project_lists_the_
     let (err, both) = call(&app, TEST, u, "get_build", json!({ "project": project, "number": 1, "build": 1 })).await;
     assert!(err && both.as_str().unwrap().starts_with("get_build doesn't take `number`."), "{both}");
 
-    // A project the caller can't see: the ones it can, the same name first.
+    // `state` for get_build's `states`.
+    let (_, raw) = raw_call(&app, u, "get_build", json!({ "project": project, "build": 1, "state": "changed" })).await;
+    assert_eq!(raw["content"][0]["text"], "Read `state` as `states`: get_build takes `states`.", "{raw}");
+
+    // A project the caller can't see by that name: the one project of the same name.
     let (err, missing) = call(&app, TEST, u, "get_project", json!({ "project": "elsewhere/pdfs" })).await;
     assert!(err, "{missing}");
     assert_eq!(
         missing.as_str().unwrap(),
-        format!("no project elsewhere/pdfs that you can see. Projects you can see: {0}/pdfs, {0}/shots", f.org)
+        format!("no project elsewhere/pdfs that you can see. Did you mean {}/pdfs?", f.org)
+    );
+    // Nothing alike: the projects it can see.
+    let (_, missing) = call(&app, TEST, u, "get_project", json!({ "project": "elsewhere/docs" })).await;
+    assert_eq!(
+        missing.as_str().unwrap(),
+        format!("no project elsewhere/docs that you can see. Projects you can see: {0}/pdfs, {0}/shots", f.org)
+    );
+    Ok(())
+}
+
+/// sc-12744: a project named as its forge names the repository is found through the repository it's linked to, and
+/// a build's name is answered with the project that has those builds.
+#[laravel::test]
+async fn a_project_is_found_by_its_repository_and_a_build_name_names_its_project(
+    app: Application,
+) -> laravel::Result<()> {
+    const TEST: &str = "a_project_is_found_by_its_repository_and_a_build_name_names_its_project";
+    let f = fixture().await?;
+    let (u, p) = (&f.user_token, &f.project_token);
+    let id = f.project_id;
+    let url = "https://github.com/Acme-Corp/pdf-lib";
+    db::query!("UPDATE projects SET forge = 'github', repository_url = {url} WHERE id = {id}").update().await?;
+    let (err, found) = call(&app, TEST, u, "get_project", json!({ "project": "acme-corp/pdf-lib" })).await;
+    assert!(!err, "{found}");
+    assert_eq!(found["project"], format!("{}/pdfs", f.org), "{found}");
+
+    let build = json!({ "commit": "abc", "branch": "main", "name": "journeys" });
+    let (err, build) = call(&app, TEST, p, "create_build", build).await;
+    assert!(!err, "{build}");
+    let (err, missing) = call(&app, TEST, u, "list_builds", json!({ "project": "visualci/journeys" })).await;
+    assert!(err, "{missing}");
+    assert_eq!(
+        missing.as_str().unwrap(),
+        format!(
+            "no project visualci/journeys that you can see. journeys is a build name in {}/pdfs: use that project",
+            f.org
+        )
+    );
+
+    // Two projects linked to the same repository: both named, neither chosen.
+    let org_id = f.organization_id;
+    db::query!("UPDATE projects SET repository_url = {url} WHERE organization_id = {org_id}").update().await?;
+    let (err, both) = call(&app, TEST, u, "get_project", json!({ "project": "Acme-Corp/pdf-lib" })).await;
+    assert!(err, "{both}");
+    assert_eq!(
+        both.as_str().unwrap(),
+        format!(
+            "no project Acme-Corp/pdf-lib that you can see. The repository Acme-Corp/pdf-lib is linked to {0}/pdfs, \
+             {0}/shots: name one of them",
+            f.org
+        )
     );
     Ok(())
 }

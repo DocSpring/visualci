@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "project": "Acme-Corp/pdf-lib"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no project Acme-Corp/pdf-lib that you can see. The repository Acme-Corp/pdf-lib is linked to <org:1>/pdfs, <org:1>/shots: name one of them",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
