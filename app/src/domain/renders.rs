@@ -567,11 +567,7 @@ async fn delete_proofs(store: &crate::storage::BlobStore, render: &Render, proof
     use futures_util::stream::{self, StreamExt};
     let (render_id, claim) = (render.id, render.claim_token_hash.as_deref().unwrap_or_default());
     let results: Vec<_> = stream::iter(proofs.iter().cloned())
-        .map(|sha| async move {
-            // And the key without the claim, while check_images falls back to it (sc-12474 removes it).
-            let legacy = store.delete_object(&format!("proofs/{render_id}/{sha}")).await;
-            (store.delete_object(&proof_key(render_id, claim, &sha)).await.and(legacy), sha)
-        })
+        .map(|sha| async move { (store.delete_object(&proof_key(render_id, claim, &sha)).await, sha) })
         .buffer_unordered(CHECK_CONCURRENCY)
         .collect()
         .await;
@@ -606,15 +602,7 @@ pub async fn check_images(
     }
     let (id, claim) = (render.id, render.claim_token_hash.as_deref().unwrap_or_default());
     let proven: Vec<_> = stream::iter(proofs.clone())
-        .map(|sha| async move {
-            // Else the key without the claim, for a render whose uploads came before the claim was in it (the deploy
-            // of 11 Dec 2026). sc-12474 removes it once that has shipped.
-            let proven = match store.verify_object(&proof_key(id, claim, &sha), &sha).await {
-                Ok(None) => store.verify_object(&format!("proofs/{id}/{sha}"), &sha).await,
-                proven => proven,
-            };
-            (sha, proven)
-        })
+        .map(|sha| async move { (sha.clone(), store.verify_object(&proof_key(id, claim, &sha), &sha).await) })
         .buffer_unordered(CHECK_CONCURRENCY)
         .collect()
         .await;
