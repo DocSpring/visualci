@@ -75,6 +75,10 @@ pub fn configure_without_test_logs() -> ApplicationBuilder {
             // at the default 10 connections each, a CI runner's threads asked Postgres for more than its 100 and tests
             // failed at boot with "pool timed out" (sc-9385). A test needs a few at most.
             ("DB_MAX_CONNECTIONS", "4"),
+            // A test's app waits up to 30 seconds for a connection, not production's 5. The suite's test binaries all
+            // start at once, each building its database copies, and on a loaded CI runner Postgres took 18 seconds per
+            // CREATE DATABASE: apps booting beside them failed with "pool timed out" (run 49020609798, sc-11988).
+            ("VISUALCI_DB_ACQUIRE_TIMEOUT", "30"),
             ("VISUALCI_S3_BUCKET", "visualci-test"),
             ("VISUALCI_S3_ACCESS_KEY_ID", "visualci"),
             ("VISUALCI_S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
