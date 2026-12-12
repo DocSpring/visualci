@@ -271,7 +271,7 @@ async fn finish_sign_in(
         record_waitlist(&identity, &via).await?;
         return Ok(waitlist_page(&identity));
     }
-    let (user, created) = user_for_sign_in(&identity, link_to).await?;
+    let (user, created) = user_for_sign_in(&identity, link_to, &via).await?;
     if created {
         SignedUp { user_id: user.id, via: via.clone() }.dispatch().await?;
     }
@@ -485,7 +485,7 @@ async fn is_new_person(id: &Identity, link_to: Option<&User>) -> laravel::Result
 
 /// The user a sign-in belongs to, and whether it was made just now. An identity that's already someone else's can't
 /// be linked to the signed-in user.
-async fn user_for_sign_in(id: &Identity, link_to: Option<&User>) -> laravel::Result<(User, bool)> {
+async fn user_for_sign_in(id: &Identity, link_to: Option<&User>, via: &str) -> laravel::Result<(User, bool)> {
     if let Some(owner) = identity_owner(id).await? {
         if link_to.is_some_and(|u| u.id != owner) {
             return Err(laravel::abort_with(
@@ -508,7 +508,7 @@ async fn user_for_sign_in(id: &Identity, link_to: Option<&User>) -> laravel::Res
         Some(u) => (u, false),
         None => match user_by_email(id).await? {
             Some(u) => (u, false),
-            None => (new_user(id).await?, true),
+            None => (new_user(id, via).await?, true),
         },
     };
     let (user_id, forge, site, forge_id, login) =
@@ -522,7 +522,7 @@ async fn user_for_sign_in(id: &Identity, link_to: Option<&User>) -> laravel::Res
     Ok((user, created))
 }
 
-async fn new_user(id: &Identity) -> laravel::Result<User> {
+async fn new_user(id: &Identity, via: &str) -> laravel::Result<User> {
     // An account with no trusted address gets a placeholder unique to the forge account
     let email = id
         .trusted_emails()
@@ -539,10 +539,24 @@ async fn new_user(id: &Identity) -> laravel::Result<User> {
         staff: false,
     })
     .await?;
-    // "How did you hear about VisualCI?" is asked once, after sign-up; the team's email waits for it
-    let user_id = user.id;
-    db::query!("UPDATE users SET heard_about_pending = true WHERE id = {user_id}").update().await?;
+    // "How did you hear about VisualCI?" is asked once, after sign-up; the team's email waits for it. It also says how
+    // they signed up (sc-12727: nothing wrote this after the Loco server went, so every notice said "unknown")
+    let (user_id, signed_up) = (user.id, signup_via(id, via));
+    db::query!("UPDATE users SET heard_about_pending = true, signup_via = {signed_up} WHERE id = {user_id}")
+        .update()
+        .await?;
     Ok(user)
+}
+
+/// How someone signed up, for the team's sign-up email: the forge (with its address when it's a self-managed one),
+/// and whether an MCP client's sign-in brought them (`via` is `web` or `mcp: <client>`).
+fn signup_via(id: &Identity, via: &str) -> String {
+    let forge = match id.forge {
+        ForgeKind::Forgejo if id.site.is_empty() => forge::forgejo::name(),
+        kind => kind.label(),
+    };
+    let place = if id.site.is_empty() { forge.to_string() } else { format!("{forge} at {}", id.site) };
+    if via.starts_with("mcp") { format!("{place}, from an MCP client's sign-in") } else { place }
 }
 
 async fn record_waitlist(id: &Identity, source: &str) -> laravel::Result<()> {

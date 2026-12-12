@@ -32,6 +32,11 @@ fn ada() -> social::FakeUser {
     social::User::fake("gh-1").name("Ada Lovelace").raw(json!({ "login": "ada" })).verified_email("ada@example.com")
 }
 
+/// How the team's sign-up email says this account signed up (sc-12727).
+async fn signup_via_of(email: &str) -> laravel::Result<Option<String>> {
+    Ok(db::query!("SELECT signup_via FROM users WHERE email = {email}").scalar().await?)
+}
+
 async fn identities_of(user_id: i64) -> laravel::Result<i64> {
     Ok(db::query!("SELECT count(*) FROM identities WHERE user_id = {user_id}").scalar::<i64>().await?.unwrap_or(0))
 }
@@ -52,6 +57,7 @@ async fn a_new_person_gets_an_account_and_returns_where_they_started(app: Applic
     assert_eq!(user.name, "Ada Lovelace");
     assert!(user.email_verified_at.is_some());
     assert_eq!(identities_of(user.id).await?, 1);
+    assert_eq!(signup_via_of("ada@example.com").await?.as_deref(), Some("GitHub"));
     app.get("/auth/session")
         .with_cookies_from(&done)
         .await
@@ -67,6 +73,21 @@ async fn a_new_person_gets_an_account_and_returns_where_they_started(app: Applic
     let again = app.get("/auth/github/callback").await;
     again.assert_redirect_to("/");
     assert_eq!(User::query().count().await?, 1);
+    // A returning sign-in never rewrites how they signed up, even through an MCP client
+    let mcp = app.get("/auth/github?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dclaude").await;
+    app.get("/auth/github/callback").with_cookies_from(&mcp).await.assert_redirect();
+    assert_eq!(signup_via_of("ada@example.com").await?.as_deref(), Some("GitHub"));
+    Ok(())
+}
+
+/// The team's email says when an MCP client's authorization brought someone new.
+#[laravel::test]
+async fn a_sign_up_from_an_mcp_client_says_so(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let start = app.get("/auth/github?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dclaude").await;
+    app.get("/auth/github/callback").with_cookies_from(&start).await.assert_redirect();
+    assert_eq!(signup_via_of("ada@example.com").await?.as_deref(), Some("GitHub, from an MCP client's sign-in"));
     Ok(())
 }
 
@@ -178,6 +199,7 @@ async fn gitlab_sign_in_reads_a_confirmed_address_and_the_projects(app: Applicat
     let login: Option<String> =
         db::query!("SELECT login FROM identities WHERE forge = 'gitlab' AND user_id = {user_id}").scalar().await?;
     assert_eq!(login.as_deref(), Some("grace"));
+    assert_eq!(signup_via_of("grace@example.com").await?.as_deref(), Some("GitLab"));
     Ok(())
 }
 
@@ -245,6 +267,12 @@ async fn a_self_managed_gitlabs_addresses_match_no_account(app: Application) -> 
     assert_eq!(linked, Some(0), "its admins can set any address");
     let site: Option<String> = db::query!("SELECT site FROM identities WHERE forge_user_id = 'gl-9'").scalar().await?;
     assert_eq!(site.as_deref(), Some("https://gitlab.example.com"));
+    let how: Option<String> = db::query!(
+        "SELECT u.signup_via FROM users u JOIN identities i ON i.user_id = u.id WHERE i.forge_user_id = 'gl-9'"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(how.as_deref(), Some("GitLab at https://gitlab.example.com"));
     Ok(())
 }
 
