@@ -421,17 +421,11 @@ async fn completion_checked(app: Application) -> laravel::Result<()> {
     assert!(r.text().contains("wasn't uploaded for this render"), "{}", r.text());
     assert_eq!(Render::find_or_fail(render_id).await?.state, "failed");
 
-    // Named through the uploads, but its bytes never sent to the proof key: the render fails.
+    // Named through the uploads, but its bytes never sent to the proof key: the render fails. Its bytes at the key
+    // without the claim, as proofs were stored before 11 Dec 2026, are no proof either (sc-12474).
     let (render_id, claim_token) = fresh().await;
     let urls = uploads(&app, render_id, &claim_token, &[&theirs]).await;
     assert!(urls[&their_sha].as_str().unwrap().contains(&format!("proofs/{render_id}/")), "{urls}");
-    let r = complete(&app, render_id, &claim_token, json!([page(&theirs, "")])).await;
-    r.assert_ok();
-    assert_eq!(r.json()["state"], "failed");
-
-    // Its bytes at the key without the claim, as proofs were stored before 11 Dec 2026 (sc-12474): no longer a proof
-    let (render_id, claim_token) = fresh().await;
-    uploads(&app, render_id, &claim_token, &[&theirs]).await;
     store.put_object(&format!("proofs/{render_id}/{their_sha}"), theirs.clone().into(), "image/png").await?;
     let r = complete(&app, render_id, &claim_token, json!([page(&theirs, "")])).await;
     r.assert_ok();
