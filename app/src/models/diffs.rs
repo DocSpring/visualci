@@ -21,4 +21,7 @@ pub struct Diff {
     /// Its images for the pull request comment, made on first use: `{"shas": [boxed, before, after], "moved": bool}`
     /// (`forge::pr_comment`).
     pub comment_images: Option<serde_json::Value>,
+    /// Its change by content, for grouping a build's same changes (`domain::change_groups`): empty when it can't have
+    /// one, null until worked out.
+    pub change_key: Option<String>,
 }

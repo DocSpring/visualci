@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How many of a change group's names `get_build` lists: enough to tell what it is, never the whole suite.
+const CHANGE_GROUP_NAMES: usize = 5;
+
 #[tool_router(router = builds_tools, vis = "pub(super)")]
 impl VisualCi {
     #[tool(
@@ -162,6 +165,7 @@ impl VisualCi {
         let on_main = domain::on_main::of_build(&build).await.map_err(internal)?;
         let derived = domain::derived::of_build(&build).await.map_err(internal)?;
         let inherited = domain::inherited::of_build(&build, &project).await.map_err(internal)?;
+        let change_groups = domain::change_groups::of_build(build.id).await.map_err(internal)?;
         let snapshot_url = |e: &domain::baselines::ApprovedElsewhere| {
             format!("{project_url}/builds/{}/snapshots/{}", e.build, e.snapshot_id)
         };
@@ -252,6 +256,10 @@ impl VisualCi {
                 // changed outside where it shows them
                 item["derived"] = json!(d);
             }
+            if let Some(group) = change_groups.of_snapshot.get(&s.id) {
+                // The same change as other snapshots of the build: `change_groups` lists it, `review` takes it
+                item["change_group"] = json!(group);
+            }
             domain::flaky::show(&hints, &s, &mut item);
             if let Some(format) = snaps::text_format(&s) {
                 item["format"] = json!(format.as_str());
@@ -332,6 +340,18 @@ impl VisualCi {
         let threads = comments::list(project.id, &build.branch, None, false).await.map_err(internal)?;
         if !threads.is_empty() {
             out["open_comment_threads"] = json!(threads);
+        }
+        if !change_groups.groups.is_empty() {
+            out["change_groups"] = json!(
+                change_groups
+                    .groups
+                    .iter()
+                    .map(|g| json!({
+                        "id": g.id, "count": g.snapshot_ids.len(), "unreviewed": g.unreviewed,
+                        "snapshots": g.names.iter().take(CHANGE_GROUP_NAMES).collect::<Vec<_>>(),
+                    }))
+                    .collect::<Vec<_>>()
+            );
         }
         super::legend::add(&mut out, &items, fields.is_none());
         // A page that wouldn't fit an agent's context (fit) stops early, and says where the next one starts

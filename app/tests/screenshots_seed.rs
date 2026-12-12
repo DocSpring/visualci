@@ -37,9 +37,23 @@ async fn seeded() -> laravel::Result<()> {
             ("northwind".to_string(), "free".to_string()),
             ("maplab".to_string(), "free".to_string()),
             ("nebula".to_string(), "free".to_string()),
-            ("relay".to_string(), "free".to_string())
+            ("relay".to_string(), "free".to_string()),
+            ("lumen".to_string(), "free".to_string())
         ]
     );
+    // Lumen's pull request: the footer change on four docs pages is one group, the changelog's own change apart
+    // (app/build/change-group, sc-12357)
+    let lumen = Organization::query().filter(Organization::slug.eq("lumen")).first().await?.expect("lumen");
+    let lumen_id = lumen.id;
+    let pr: Option<i64> = db::query!(
+        "SELECT b.id FROM builds b JOIN projects p ON p.id = b.project_id \
+         WHERE p.organization_id = {lumen_id} AND b.branch = 'new-footer'"
+    )
+    .scalar()
+    .await?;
+    let groups = app::domain::change_groups::of_build(pr.expect("the pull request's build")).await?;
+    let names: Vec<Vec<String>> = groups.groups.iter().map(|g| g.names.clone()).collect();
+    assert_eq!(names, [["docs/api", "docs/configuration", "docs/getting-started", "docs/install"]]);
     // Studio has no pack credits and a month's 1,000,000 used, dated in the screenshots' month (their clock, 20 November):
     // its billing page shows the out-of-credits notice (app/billing/out-of-credits).
     let studio = Organization::query().filter(Organization::slug.eq("studio")).first().await?.expect("studio");

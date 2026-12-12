@@ -41,3 +41,4 @@ export function approvedElsewhereLabel(e: ApprovedElsewhere) {
 /** "local-mac" → "Mac", "local-linux" → "Linux", "ci" → "CI". */
 export const environmentLabel = (env: string) =>
   env === 'ci' ? 'CI' : env === 'local-mac' ? 'Mac' : env === 'local-linux' ? 'Linux' : env
+
