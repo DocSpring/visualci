@@ -146,7 +146,7 @@ async fn covered(images: &mut Images<'_>, ours: &PageChange, theirs: &PageChange
 
 /// Each region's pixels in an image file, read a row at a time; `None` when it isn't an image or a region reaches past
 /// its edge.
-fn pixels_in(file: &[u8], regions: &[Region]) -> Option<Vec<Vec<u8>>> {
+pub(super) fn pixels_in(file: &[u8], regions: &[Region]) -> Option<Vec<Vec<u8>>> {
     let read = |rows: &mut Rows<'_>| -> Result<Option<Vec<Vec<u8>>>, RowsFailed> {
         let bottom = regions.iter().map(|r| r.y.saturating_add(r.height)).max().unwrap_or(0);
         if bottom > rows.height() || regions.iter().any(|r| r.x.saturating_add(r.width) > rows.width()) {

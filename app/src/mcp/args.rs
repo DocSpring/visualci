@@ -337,9 +337,12 @@ pub struct ReviewArgs {
     /// Only the build's `added` (new) snapshots, only its `changed` ones, or only its `matching` ones (changes made
     /// only of changes merged pull requests approved: `get_build`'s `matches`), in one call. Not with `snapshots`.
     pub only: Option<String>,
-    /// With `reject`: why (Markdown), so the next person or agent sees what's wrong. With `snapshots` or `only`, a
-    /// comment thread on each rejected snapshot; otherwise one thread on the build. Approving is refused while a
-    /// thread on the snapshot, or the build's, is open.
+    /// A change group's id from `get_build`'s `change_groups`: every snapshot with that same change, in one call.
+    /// Not with `snapshots` or `only`.
+    pub group: Option<String>,
+    /// With `reject`: why (Markdown), so the next person or agent sees what's wrong. With `snapshots`, `only` or
+    /// `group`, a comment thread on each rejected snapshot; otherwise one thread on the build. Approving is refused
+    /// while a thread on the snapshot, or the build's, is open.
     pub comment: Option<String>,
     /// With `approve`: first resolve the branch's open build-level threads (a rejection's comment), once its note is
     /// answered. Threads on single snapshots still need resolve_comment.

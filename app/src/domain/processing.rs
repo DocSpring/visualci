@@ -940,6 +940,10 @@ async fn warnings_of(
     if let Err(e) = super::matching::mark(store, build).await {
         tracing::warn!(build = id, error = %e, "matching approved changes");
     }
+    // The same change on several snapshots is shown and reviewed once (`change_groups`). A failure costs the groups.
+    if let Err(e) = super::change_groups::mark(store, id).await {
+        tracing::warn!(build = id, error = %e, "working out change keys");
+    }
     // A merge queue build's changes made only of its pull requests' approved changes settle (`composition`)
     if let Err(e) = super::composition::mark(store, build).await {
         tracing::warn!(build = id, error = %e, "settling by composition");

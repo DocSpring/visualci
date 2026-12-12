@@ -77,6 +77,12 @@ gallery:
     "screenshots/app/build/runner-os-changed/*":
       title: "Build, runner OS changed"
       description: "Expect font changes after a new Ubuntu."
+    "screenshots/app/build/change-group/*":
+      title: "Build, same change grouped"
+      description: "One approval for four pages."
+    "screenshots/app/build/change-group-open/*":
+      title: "Build, change group opened"
+      description: "The pages that share the change."
     "screenshots/app/device/approved/*":
       title: "CLI sign-in, approved"
       description: "visualci login, approved."

@@ -37,6 +37,7 @@ mod branches;
 mod build_forge_links;
 mod bundle_uploads;
 mod carried_steps;
+mod change_groups;
 #[path = "support/ci_builds.rs"]
 mod ci_builds;
 mod composition;

@@ -14,6 +14,7 @@ pub mod bundle_store;
 pub mod bundles;
 pub mod carried_approvals;
 mod carried_chain;
+pub mod change_groups;
 pub mod changeset;
 pub mod closing;
 pub mod comments;
