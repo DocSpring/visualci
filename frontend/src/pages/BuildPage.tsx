@@ -24,7 +24,8 @@ import { KeptGroup, ThumbGrid, keptGroups } from '../components/Thumbs'
 import { Hint, Tooltip } from '../components/Tooltip'
 import { FollowsNotice, useShownBuild } from '../components/FollowsNotice'
 import { SnapshotItem, isConfigItem } from '../components/SnapshotItem'
-import { baselineBuild, environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder } from '../lib/review'
+import { ChangeGroupItem } from '../components/ChangeGroupItem'
+import { baselineBuild, environmentLabel, REVIEW_ORDERS, compareForReview, useReviewOrder, withChangeGroups } from '../lib/review'
 import { BranchName } from '../components/BranchName'
 import { changeRequestWords } from '../lib/forges'
 import { LOCAL } from '../lib/local'
@@ -65,7 +66,7 @@ export function BuildPage() {
   const review = useReview(org, project, shown)
   // The review's note (sc-8799): every review action on this page sends it, and it clears once one is made.
   const note = useReviewNote()
-  const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching'; resolve?: boolean }) =>
+  const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching'; group?: string; resolve?: boolean }) =>
     review.mutate({ ...v, note: note.value }, { onSuccess: reviewed(note.clear), onError: toastFailed })
   const onExpired = useExpiredRefetch(q.refetch)
   const [order, setOrder] = useReviewOrder()
@@ -92,11 +93,21 @@ export function BuildPage() {
   const canReviewSnapshots = q.data.can_review !== false && !q.data.review_refused
   const configItems = q.data.snapshots.filter(isConfigItem)
   const onMain = q.data.snapshots.filter((s) => s.already_on_main && !isConfigItem(s))
-  const snapList = (items: SnapshotRow[]) => (
+  const item = (s: SnapshotRow) => (
+    <SnapshotItem key={s.id} org={org} project={project} build={build} s={s} onExpired={onExpired} review={review} send={send} canReview={canReviewSnapshots} held={noted ? HELD : undefined} />
+  )
+  // Changed snapshots that changed in exactly the same way are one row, reviewed at once (sc-12357)
+  const snapList = (items: SnapshotRow[], grouped = false) => (
     <ul className="snap-list">
-      {items.map((s) => (
-        <SnapshotItem key={s.id} org={org} project={project} build={build} s={s} onExpired={onExpired} review={review} send={send} canReview={canReviewSnapshots} held={noted ? HELD : undefined} />
-      ))}
+      {(grouped ? withChangeGroups(items, build.change_groups) : items.map((s) => ({ snapshot: s }))).map((e) =>
+        'group' in e ? (
+          <ChangeGroupItem key={e.group.id} build={build} group={e.group} members={e.members} onExpired={onExpired} review={review} send={send} canReview={canReviewSnapshots} held={noted ? HELD : undefined}>
+            {e.members.map(item)}
+          </ChangeGroupItem>
+        ) : (
+          item(e.snapshot)
+        ),
+      )}
     </ul>
   )
   const kept = keptGroups(byState.get('unchanged') ?? [], configItems.length > 0)
@@ -271,7 +282,7 @@ export function BuildPage() {
                 )}
               </div>
             </div>
-            {snapList(list)}
+            {snapList(list, g.state === 'changed')}
           </section>
         )
       })}

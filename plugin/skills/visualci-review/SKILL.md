@@ -169,6 +169,7 @@ Two flags in `get_build` mark changes a pull request's agent shouldn't judge as 
 
 - `on_main_unreviewed: true`: the default branch has the same change waiting for review in its newest build, and `inherited` counts these. Review them on the default branch's build, not the pull request's.
 - `matches`: two pull requests changed the same screen and merged separately, so the build shows a change made only of regions one of them approved (the same box, with the same old and new pixels). On a pull request's build it's approved as that pull request's, unless the branch changed that region itself. Elsewhere, `review` with `only: "matching"` approves those snapshots in one call.
+- `change_group`: other snapshots of the build changed in exactly the same way (the same changed areas, with the same old and new pixels, wherever they are on the page), such as a shared header or a new font. `change_groups` lists each group once, with its count and its first names. Look at one member with `get_snapshot`, then `review` with `group` approves or rejects them all in one call. A snapshot with a change of its own beside the shared one isn't in the group.
 
 ### A pull request merged before its review
 

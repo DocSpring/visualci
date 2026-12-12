@@ -373,7 +373,12 @@ export type SnapshotRow = {
   unstable?: 'runs' | 'rerun' | null
   /** A change back to the content this earlier build had: a revert, or a flip the history can't tell from one. */
   same_as_build?: number
+  /** The change group it's in: other snapshots of the build changed in exactly the same way (`change_groups`). */
+  change_group?: string | null
 }
+
+/** Snapshots of a build that changed in exactly the same way, shown once and reviewed in one action. */
+export type ChangeGroup = { id: string; count: number; unreviewed: number }
 
 export type BuildDetail = BuildSummary & {
   /** `visualci review`'s run only: the references folder, whether the working tree had uncommitted changes, and the
@@ -392,6 +397,8 @@ export type BuildDetail = BuildSummary & {
    * as a push run beside it), `covered` (a rerun that sent nothing) or `behind` (sent nothing, behind it unapproved). */
   follows?: { build: number; kind: 'twin' | 'covered' | 'behind' | null } | null
   base_build_number: number | null
+  /** Its change groups, the largest first: each one's snapshots changed in exactly the same way. */
+  change_groups?: ChangeGroup[]
   ci_mode: CiMode
   error: string | null
   /** The visualci.yml the build was sent, as JSON; null when it had none. */
