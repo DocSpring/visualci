@@ -67,6 +67,9 @@ pub struct Settings {
     /// it), until it's linked again, for its members. Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link_lost: Option<String>,
+    /// The link that fixes it, when it's one click away (`forge::link_lost::fix`). Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_lost_fix: Option<crate::forge::link_lost::Fix>,
     pub default_branch: String,
     pub ci_mode: String,
     pub renderer: String,
@@ -116,6 +119,7 @@ impl From<&Project> for Settings {
             open_source_granted: p.open_source_granted_reason.clone(),
             notice: p.notice.clone(),
             link_lost: None,
+            link_lost_fix: None,
             default_branch: p.default_branch.clone(),
             ci_mode: p.ci_mode.clone(),
             renderer: p.renderer.clone(),
@@ -169,6 +173,7 @@ impl Settings {
             gitlab_pending_url,
             gitlab_bot,
             link_lost: p.link_lost.clone(),
+            link_lost_fix: crate::forge::link_lost::fix(p).await?,
             ..Self::from(p)
         })
     }

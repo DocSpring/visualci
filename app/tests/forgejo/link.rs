@@ -239,6 +239,10 @@ async fn a_repository_the_bot_cant_write_to_is_unlinked(_app: Application) -> la
              then relink it in Settings."
         )
     );
+    let project = app::models::Project::find(id).await?.expect("the project");
+    let fix = app::forge::link_lost::fix(&project).await?.expect("a link to the fix");
+    assert_eq!(fix.url, "https://codeberg.org/acme/web/settings/collaboration");
+    assert_eq!(fix.label, "Add @visualci on Codeberg");
     Ok(())
 }
 

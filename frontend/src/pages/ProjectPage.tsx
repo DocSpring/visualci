@@ -81,9 +81,14 @@ export function ProjectPage() {
         <GitlabWaiting org={org} project={project} url={p.gitlab_pending_url} bot={p.gitlab_bot} lead={p.link_lost} />
       )}
       {member && p.link_lost && !(q.data.role === 'admin' && p.gitlab_pending_url) && (
-        <p className="notice project-notice" data-tone="changed" role="status">
-          {p.link_lost}
-        </p>
+        <div className="notice project-notice" data-tone="changed" role="status">
+          <span>{p.link_lost}</span>
+          {p.link_lost_fix && (
+            <a className="btn btn-sm" href={p.link_lost_fix.url} {...(p.link_lost_fix.url.startsWith('/') ? {} : { target: '_blank', rel: 'noreferrer' })}>
+              {p.link_lost_fix.label}
+            </a>
+          )}
+        </div>
       )}
       {member && p.notice && <ProjectNotice org={org} project={project} notice={p.notice} canDismiss={q.data.role === 'admin'} />}
 

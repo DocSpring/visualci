@@ -47,20 +47,22 @@ export function GitlabWaiting({ org, project, url, bot = 'visualci', lead }: { o
   }, [])
   return (
     <div className="panel gitlab-waiting">
-      <h2>Invite @{bot} to {path}</h2>
+      <h2>
+        {`Invite @${bot} to `}
+        {path}
+      </h2>
       {lead ? (
         <p className="notice" data-tone="changed" role="status">
           {lead}
         </p>
       ) : (
         <p className="muted">
-          VisualCI’s bot posts a status and a comment on each merge request. Add @{bot} to the project as a Developer, then come back
-          here.
+          {`VisualCI’s bot posts a status and a comment on each merge request. Add @${bot} to the project as a Developer, then come back here.`}
         </p>
       )}
       <div className="setup-row">
         <a className="btn btn-primary" href={`${url}/-/project_members`} target="_blank" rel="noreferrer">
-          Invite @{bot} on GitLab
+          {`Invite @${bot} on GitLab`}
         </a>
         <Button loading={check.isPending} onClick={run}>
           Check again
@@ -72,7 +74,7 @@ export function GitlabWaiting({ org, project, url, bot = 'visualci', lead }: { o
               {errorMessage(check.error)}
             </span>
           ) : check.data?.state === 'waiting' ? (
-            <span className="muted">@{bot} isn’t on the project yet.</span>
+            <span className="muted">{`@${bot} isn’t on the project yet.`}</span>
           ) : null}
         </span>
       </div>

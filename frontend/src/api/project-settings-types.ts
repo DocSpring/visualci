@@ -15,6 +15,8 @@ export type ProjectSettings = {
   gitlab_bot?: string
   /** Why a sync unlinked it, with the fix, until it's linked again (left out otherwise; members only). */
   link_lost?: string
+  /** The link that fixes it, when it's one click away (the GitHub App's settings, a repository's collaborators). */
+  link_lost_fix?: { label: string; url: string }
   /** When the project's own GitLab access token expires (`2027-12-01`); left out without one. The token is never sent. */
   forge_token_expires_on?: string
   /** When the forge's webhook last delivered a verified event, or VisualCI added it (GitLab). */

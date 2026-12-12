@@ -59,6 +59,8 @@ pub struct Project {
     pub notice: Option<String>,
     /// Why a sync unlinked it, with the fix (`forge::link_lost::unlink_lost`), until it's linked again.
     pub link_lost: Option<String>,
+    /// What `link_lost` is about (`forge::link_lost::Lost::as_str`, or `token`), which picks the fix's link.
+    pub link_lost_reason: Option<String>,
     pub linked_by: Option<i64>,
     /// Whether a project token may approve, accept a variant or ignore a change (off by default: tokens upload).
     #[default]

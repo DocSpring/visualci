@@ -60,7 +60,7 @@ pub async fn link_repository(
     if url.trim().is_empty() {
         db::query!(
             "UPDATE projects SET forge = NULL, repository_url = NULL, repository_id = NULL, forge_installation = NULL, \
-               forge_token_enc = NULL, forge_token_expires_on = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, link_lost = NULL, updated_at = now() WHERE id = {id}"
+               forge_token_enc = NULL, forge_token_expires_on = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, link_lost = NULL, link_lost_reason = NULL, updated_at = now() WHERE id = {id}"
         )
         .update()
         .await?;
@@ -194,7 +194,7 @@ pub async fn link_repository(
         "UPDATE projects SET forge = {forge}, repository_url = {repo_url}, repository_id = {repo_id}, \
            forge_installation = {installation}, forge_token_enc = {token_enc}, \
            forge_token_expires_on = {expires_on}::date, forge_token_warned_on = NULL, forge_webhook_at = NULL, gitlab_webhook_secret_enc = NULL, gitlab_pending_url = NULL, \
-           linked_by = {user_id}, link_lost = NULL, updated_at = now() WHERE id = {id}"
+           linked_by = {user_id}, link_lost = NULL, link_lost_reason = NULL, updated_at = now() WHERE id = {id}"
     )
     .update()
     .await;

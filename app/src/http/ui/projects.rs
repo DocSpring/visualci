@@ -111,8 +111,10 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
                 Vec::new()
             };
             let seen_in_ci = if member { projects::repository_seen_in_ci(project).await? } else { None };
-            // A GitLab project's webhook: its URL, and its secret for admins (made the first time one looks)
-            let gitlab_webhook = if project.forge.as_deref() == Some("gitlab") {
+            // A linked GitLab project's webhook: its URL, and its secret for admins (made the first time one looks). None
+            // while it isn't linked (a link a sync lost, or waiting for the bot): it couldn't be added then
+            let linked = project.forge_installation.is_some();
+            let gitlab_webhook = if linked && project.forge.as_deref() == Some("gitlab") {
                 let secret =
                     if role == Role::Admin { Some(crate::forge::gitlab_webhook::secret(project).await?) } else { None };
                 Some(json!({ "url": crate::forge::gitlab_webhook::url(project), "secret": secret }))
@@ -120,7 +122,7 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
                 None
             };
             // A Forgejo repository's: the same, and where an admin adds it with one click (`auth::forgejo_hooks`)
-            let forgejo_webhook = if project.forge.as_deref() == Some("forgejo") {
+            let forgejo_webhook = if linked && project.forge.as_deref() == Some("forgejo") {
                 let secret =
                     if role == Role::Admin { Some(crate::forge::gitlab_webhook::secret(project).await?) } else { None };
                 let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();

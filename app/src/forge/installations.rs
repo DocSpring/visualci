@@ -356,6 +356,16 @@ pub async fn from_webhook(kind: &str, event: &Value) -> laravel::Result<Value> {
     }
 }
 
+/// Where an installation's repositories are chosen: the App's settings on GitHub (behind GitHub's password prompt).
+#[must_use]
+pub fn settings_url(account_type: &str, login: &str, id: &str) -> String {
+    if account_type == "Organization" {
+        format!("https://github.com/organizations/{login}/settings/installations/{id}")
+    } else {
+        format!("https://github.com/settings/installations/{id}")
+    }
+}
+
 /// The installations a person can reach, for the checklist's "already installed" offers: each one's ID, account and
 /// the organization it was set up for (`null` until it is).
 ///
@@ -703,12 +713,7 @@ pub async fn picker(
     .map(|r| {
         let id = r.try_get::<String>("installation_id")?;
         let login = r.try_get::<String>("account_login")?;
-        // Where its repositories are chosen: the App's settings on GitHub (behind GitHub's password prompt)
-        let settings_url = if r.try_get::<String>("account_type")? == "Organization" {
-            format!("https://github.com/organizations/{login}/settings/installations/{id}")
-        } else {
-            format!("https://github.com/settings/installations/{id}")
-        };
+        let settings_url = settings_url(&r.try_get::<String>("account_type")?, &login, &id);
         Ok(json!({
             "installation_id": id,
             "account_login": login,

@@ -69,6 +69,8 @@ async fn a_project_waits_for_the_bot_then_links_once_it_and_its_maintainer_are_f
     assert_eq!((web.forge.as_deref(), web.repository_url.as_deref()), (None, None), "nothing linked before the bot");
     let settings = app.get("/api/ui/orgs/acme/projects/web").acting_as(&ada).await.assert_ok().json().clone();
     assert_eq!(settings["project"]["gitlab_pending_url"], "https://gitlab.com/acme/web", "{settings}");
+    assert!(settings["gitlab_webhook"].is_null(), "no webhook to set up while the bot can't reach it: {settings}");
+    assert!(settings["project"].get("link_lost_fix").is_none(), "the waiting panel's invite button is the fix");
     // Adding it again comes back to the same project; checking before the invitation still waits
     app.post(add)
         .acting_as(&ada)
@@ -232,5 +234,6 @@ async fn a_link_the_bot_lost_says_so_until_check_again_links_it(app: Application
     let settings = app.get("/api/ui/orgs/acme/projects/web").acting_as(&ada).await.assert_ok().json().clone();
     assert!(settings["project"].get("link_lost").is_none(), "{settings}");
     assert_eq!(settings["project"]["forge_app_installed"], true, "{settings}");
+    assert!(settings["gitlab_webhook"].is_object(), "linked again, its webhook can be set up: {settings}");
     Ok(())
 }

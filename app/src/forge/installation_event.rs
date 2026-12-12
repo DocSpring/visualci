@@ -47,7 +47,8 @@ pub(super) async fn handle(
         let (id, to) = (p.id, installation.clone());
         db::query!(
             "UPDATE projects SET forge_installation = {to}, \
-               link_lost = CASE WHEN {to}::text IS NULL THEN link_lost END, updated_at = now() WHERE id = {id}"
+               link_lost = CASE WHEN {to}::text IS NULL THEN link_lost END, \
+               link_lost_reason = CASE WHEN {to}::text IS NULL THEN link_lost_reason END, updated_at = now() WHERE id = {id}"
         )
         .update()
         .await?;
