@@ -46,7 +46,8 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
  * `{ unfold }`: clicking the folded page so titled, when the hint is on a page that starts folded), or `{ hover }`: of
  * the window with the mouse on the first element that CSS selector finds and its tooltip open, or
  * `{ action }`: of the window after clicking the button so named, with its toast, or `{ clicks }`: of the window after
- * clicking the buttons so named, in order, none of which sends anything, or `{ hold }`: the page while its
+ * clicking the buttons so named, in order, none of which sends anything, or `{ pdfs }`: the Compare two PDFs page after
+ * comparing the sample files so named (sample-pdfs.mjs) in the pickers so labelled, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
  * state)]. */
 export function pages() {
@@ -92,6 +93,11 @@ export function pages() {
     ['blog/index', '/blog/', false, ALL],
     ['blog/post', '/blog/weasyprint-case-study/', false, ALL],
     ['changelog', '/changelog/', false, ALL],
+    // Compare two PDFs (crates/visualci-wasm in the browser): nothing chosen, two versions of an invoice compared (page 1
+    // changed, page 2 the same), and a text file named like a PDF (sample-pdfs.mjs)
+    ['tools/compare-pdfs', '/tools/compare-pdfs/', false, ALL],
+    ['tools/compare-pdfs/compared', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'invoice-v2.pdf' } }],
+    ['tools/compare-pdfs/error', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'notes.pdf' } }],
     ['app/orgs', '/', true, ALL],
     ['app/org', '/acme', true, ALL],
     ['app/project/builds', '/acme/web', true, ALL],

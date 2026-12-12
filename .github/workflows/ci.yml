@@ -465,6 +465,8 @@ jobs:
       # S3 storage for the seeded blobs: RustFS (Apache-2.0), since MinIO's images are no longer public. A step rather
       # than a service, so the job doesn't wait on a health check the image doesn't define.
       - run: scripts/ci/s3.sh
+      # The Compare two PDFs page's shots run crates/visualci-wasm in the browser (frontend/scripts/wasm.mjs builds it)
+      - run: scripts/ci/rust.sh wasm32-unknown-unknown
       # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
       # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
       # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.

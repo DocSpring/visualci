@@ -16,6 +16,7 @@ import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
 import { decodeImages, paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
+import { SAMPLE_PDFS } from './sample-pdfs.mjs'
 import { unstick } from './unstick.mjs'
 
 const GALLERY_PATH = new URL(GALLERY).pathname
@@ -163,6 +164,26 @@ async function fillFields(page, fields) {
   for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value)
   // Tabbing to the hint then starts from the top of the page, not from the field
   await page.mouse.click(1, 1)
+}
+
+/** The Compare two PDFs page with files chosen (`shot.pdfs`: picker label → a SAMPLE_PDFS name) and compared, in the
+ * browser. Two PDFs must give results and anything else the error: a site built without its wasm gives the error for
+ * every pair, and that fails the shot rather than passing as the compared state. Nothing is sent; the page only
+ * fetches its wasm. */
+async function comparePdfs(page, files) {
+  for (const [label, name] of Object.entries(files)) {
+    const buffer = SAMPLE_PDFS[name].bytes()
+    await page.locator('label.pdf-drop', { hasText: label }).locator('input[type=file]').setInputFiles({ name, mimeType: 'application/pdf', buffer })
+  }
+  await page.getByRole('button', { name: 'Compare', exact: true }).click()
+  const results = Object.values(files).every((name) => SAMPLE_PDFS[name].pdf)
+  const outcome = page.locator('.pdf-results, .pdf-compare [role=alert]').first()
+  await outcome.waitFor({ timeout: 60_000 })
+  if (results && !(await page.locator('.pdf-results').count())) {
+    throw new Error(`comparing two PDFs gave an error: ${await outcome.innerText()}`)
+  }
+  if (!results && !(await page.locator('.pdf-compare [role=alert]').count())) throw new Error('a file that isn\'t a PDF compared')
+  await settle(page)
 }
 
 /** Click the buttons so named, in order, for a state that sends nothing (a note's field open, a comment being placed),
@@ -427,6 +448,11 @@ async function main() {
     else if (shot.tap) await tapHint(page, shot.tap)
     else if (shot.hover) await hoverHint(page, shot.hover)
     else if (shot.action) await takeAction(page, shot.action)
+    else if (shot.pdfs) {
+      await comparePdfs(page, shot.pdfs)
+      await unstick(page)
+      await paint(page)
+    }
     else if (shot.clicks) {
       if (shot.fill) await fillFields(page, shot.fill)
       await clickThrough(page, shot.clicks, Object.keys(shot.answer ?? {}))
