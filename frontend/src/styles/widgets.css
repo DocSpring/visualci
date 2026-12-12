@@ -313,6 +313,14 @@
   margin-bottom: var(--space-4);
 }
 
+/* On a phone, the button (a lost link's fix, Dismiss) goes under the text, so the text keeps the notice's width */
+@media (max-width: 640px) {
+  .project-notice {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 .notice[data-tone='removed'] {
   background: var(--color-removed-soft);
   border-color: transparent;
