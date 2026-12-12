@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SnapshotRow } from '../api/types'
-import { withChangeGroups } from '../lib/review'
+import { withChangeGroups } from '../lib/changeGroups'
 
 const row = (name: string, change_group: string | null = null) => ({ id: name, name, change_group }) as SnapshotRow
 
