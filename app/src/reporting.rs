@@ -17,7 +17,9 @@
 //! response still owed to it: "failed to send pending response during drain" (VISUALCI-PROD-SERVER-P: a
 //! `subscriptions/listen` stream whose client closed it, as every listening client does when it exits), and "fail to
 //! response message" when its error is "channel closed" (VISUALCI-PROD-SERVER-S: a request's client left before its
-//! answer). The response has no one to go to, and nothing on the server failed.
+//! answer). The response has no one to go to, and nothing on the server failed. So does "response send task failed
+//! during drain" when its error is a cancelled task (VISUALCI-PROD-SERVER-T: a rollout's process exiting while rmcp
+//! drained a response; listen streams now end at `SIGTERM`, `mcp::listen`). A send task that panicked still reports.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -250,8 +252,17 @@ const NOT_SENT: &str = "fail to response message";
 /// The error of a response sent to a client that has gone.
 const CHANNEL_CLOSED: &str = "channel closed";
 
-/// Whether an error line is rmcp's [`CLIENT_GONE`], or its [`NOT_SENT`] with the error [`CHANNEL_CLOSED`]: neither is a
-/// failure of ours. Any other error sending a response still reports.
+/// rmcp's line when a response's send task ended without finishing; only a [`cancelled`] task is the process exiting.
+const SEND_TASK_FAILED: &str = "response send task failed during drain";
+
+/// Whether an error is tokio's `JoinError` for a cancelled task ("task 28059 was cancelled"), not one that panicked.
+fn cancelled(error: &str) -> bool {
+    error.strip_prefix("task ").and_then(|rest| rest.strip_suffix(" was cancelled")).is_some_and(|id| !id.contains(' '))
+}
+
+/// Whether an error line is rmcp's [`CLIENT_GONE`], its [`NOT_SENT`] with the error [`CHANNEL_CLOSED`], or its
+/// [`SEND_TASK_FAILED`] for a [`cancelled`] task: none is a failure of ours. Any other error sending a response still
+/// reports.
 fn client_gone(event: &tracing::Event<'_>) -> bool {
     #[derive(Default)]
     struct Fields {
@@ -282,6 +293,7 @@ fn client_gone(event: &tracing::Event<'_>) -> bool {
     match fields.message.as_deref() {
         Some(CLIENT_GONE) => true,
         Some(NOT_SENT) => fields.error.as_deref() == Some(CHANNEL_CLOSED),
+        Some(SEND_TASK_FAILED) => fields.error.as_deref().is_some_and(cancelled),
         _ => false,
     }
 }
