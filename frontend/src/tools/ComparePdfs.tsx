@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { SliderStage } from '../components/SliderStage'
 import { FilePdfIcon } from '@phosphor-icons/react'
 import { Button, Pill } from '../components/ui'
-import { comparePdfs, release, renderPage, type ComparedPage, type Comparison } from './comparePdfs'
+import { UnreadablePdfs, comparePdfs, release, renderPage, type ComparedPage, type Comparison } from './comparePdfs'
 import type { LineChange } from './pdfWasm'
 
 const MODES = [
@@ -14,7 +14,7 @@ const MODES = [
 ] as const
 type Mode = (typeof MODES)[number][0]
 
-function FilePicker({ label, file, onFile }: { label: string; file: File | null; onFile: (f: File) => void }) {
+function FilePicker({ label, file, invalid, onFile }: { label: string; file: File | null; invalid: boolean; onFile: (f: File) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   return (
@@ -22,6 +22,7 @@ function FilePicker({ label, file, onFile }: { label: string; file: File | null;
       className="pdf-drop"
       data-over={over || undefined}
       data-filled={file ? true : undefined}
+      data-invalid={invalid || undefined}
       onDragOver={(e) => {
         e.preventDefault()
         setOver(true)
@@ -220,21 +221,26 @@ function UnchangedPages({ pages, headFile }: { pages: ComparedPage[]; headFile: 
   )
 }
 
+const pageCount = (n: number) => `${n} ${n === 1 ? 'page' : 'pages'}`
+
 function Summary({ c }: { c: Comparison }) {
   if (c.identical && !c.pages.length) return <p className="notice">The two files are the same, byte for byte.</p>
   if (c.identical) return <p className="notice">Every page looks the same. The files differ only inside (their metadata or how they're built).</p>
   const count = (op: ComparedPage['op']) => c.pages.filter((p) => p.op === op).length
-  const parts = [
-    [count('changed'), 'changed'],
-    [count('inserted'), 'added'],
-    [count('removed'), 'removed'],
-    [count('unchanged'), 'unchanged'],
-  ]
+  const parts = (
+    [
+      [count('changed'), 'changed'],
+      [count('inserted'), 'added'],
+      [count('removed'), 'removed'],
+      [count('unchanged'), 'unchanged'],
+    ] as const
+  )
     .filter(([n]) => n)
-    .map(([n, word]) => `${n} ${n === 1 ? 'page' : 'pages'} ${word}`)
+    .map(([n, word]) => `${pageCount(n)} ${word}`)
   return (
     <p className="notice" data-tone="accent">
-      {parts.join(', ')}. Old: {c.basePages} {c.basePages === 1 ? 'page' : 'pages'}; new: {c.headPages}.
+      {parts.join(', ')}.
+      {c.basePages !== c.headPages && ` Old has ${pageCount(c.basePages)}, new has ${c.headPages}.`}
     </p>
   )
 }
@@ -243,7 +249,8 @@ export function ComparePdfs() {
   const [base, setBase] = useState<File | null>(null)
   const [head, setHead] = useState<File | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // The message, and which files it's about (their boxes in the error colour)
+  const [error, setError] = useState<{ message: string; files: ('base' | 'head')[] } | null>(null)
   const [result, setResult] = useState<Comparison | null>(null)
   const [mode, setMode] = useState<Mode>('side')
   useEffect(() => () => release(result), [result])
@@ -255,18 +262,24 @@ export function ComparePdfs() {
     try {
       setResult(await comparePdfs(base, head, setBusy))
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (e instanceof UnreadablePdfs) setError({ message: e.message, files: e.files })
+      else setError({ message: `Couldn’t compare them: ${e instanceof Error ? e.message : String(e)}`, files: [] })
     } finally {
       setBusy(null)
     }
   }
 
+  // A new file clears the last error with the box it marked
+  const pick = (set: (f: File) => void) => (f: File) => {
+    set(f)
+    setError(null)
+  }
   const changed = result?.pages.filter((p) => p.op !== 'unchanged') ?? []
   return (
     <div className="pdf-compare">
       <div className="pdf-drops">
-        <FilePicker label="Old PDF" file={base} onFile={setBase} />
-        <FilePicker label="New PDF" file={head} onFile={setHead} />
+        <FilePicker label="Old PDF" file={base} invalid={!!error?.files.includes('base')} onFile={pick(setBase)} />
+        <FilePicker label="New PDF" file={head} invalid={!!error?.files.includes('head')} onFile={pick(setHead)} />
       </div>
       <div className="pdf-compare-actions">
         <Button variant="primary" disabled={!base || !head} loading={!!busy} onClick={() => void run()}>
@@ -276,7 +289,7 @@ export function ComparePdfs() {
       </div>
       {error && (
         <p className="field-error" role="alert">
-          Couldn’t compare them: {error}
+          {error.message}
         </p>
       )}
       {result && (

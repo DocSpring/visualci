@@ -80,6 +80,13 @@ export async function renderPage(file: File, n: number): Promise<string> {
   }
 }
 
+/** Which of the two files pdf.js couldn't open, named in the message ("notes.pdf isn't a PDF we can read."). */
+export class UnreadablePdfs extends Error {
+  constructor(readonly files: ('base' | 'head')[], names: string[]) {
+    super(names.length === 1 ? `${names[0]} isn't a PDF we can read.` : `${names.join(' and ')} aren't PDFs we can read.`)
+  }
+}
+
 export async function comparePdfs(
   baseFile: File,
   headFile: File,
@@ -94,7 +101,10 @@ export async function comparePdfs(
   // pdf.js takes ownership of what it's given, so it gets copies.
   const tasks = [getDocument({ data: new Uint8Array(baseBytes.slice(0)) }), getDocument({ data: new Uint8Array(headBytes.slice(0)) })]
   try {
-    const [base, head] = await Promise.all(tasks.map((t) => t.promise))
+    const opened = await Promise.allSettled(tasks.map((t) => t.promise))
+    const unreadable = (['base', 'head'] as const).filter((_, i) => opened[i].status === 'rejected')
+    if (unreadable.length) throw new UnreadablePdfs(unreadable, unreadable.map((f) => (f === 'base' ? baseFile : headFile).name))
+    const [base, head] = opened.map((o) => (o as PromiseFulfilledResult<PDFDocumentProxy>).value)
     const summary = { baseName: baseFile.name, headName: headFile.name, basePages: base.numPages, headPages: head.numPages }
     if (baseFp.bytes_sha256 === headFp.bytes_sha256) {
       return { ...summary, identical: true, pages: [] }
