@@ -323,7 +323,7 @@ async fn seeded() -> laravel::Result<()> {
     };
     let signup = history_of("web", "signup-button", "signup/1440-light").await?;
     assert!(signup.len() >= 8, "{} steps", signup.len());
-    for kind in ["\"review\"", "\"inherited\"", "\"automatic\""] {
+    for kind in ["\"review\"", "\"inherited\"", "\"automatic\"", "\"rejection_carried\""] {
         assert!(kinds(&signup).iter().any(|k| k == kind), "signup's history has a {kind} step: {:?}", kinds(&signup));
     }
     assert_eq!(history_of("web", "checkout-redesign", "checkout/1440-light").await?.len(), 1);

@@ -52,6 +52,7 @@ describe('a snapshot history', () => {
       step(5, { decided: { kind: 'review', action: 'approve', by: 'Grace' } }),
       step(4, { decided: { kind: 'carried' } }),
       step(3, { decided: { kind: 'inherited', build: 2 } }),
+      step(8, { review: 'rejected', decided: { kind: 'rejection_carried', build: 2 } }),
       step(1, { state: 'added' }),
     ])
     const facts = (b: number) => within(row(b)).getAllByRole('definition').map((d) => d.textContent)
@@ -65,6 +66,8 @@ describe('a snapshot history', () => {
     expect(facts(5)).toContain('Grace')
     expect(facts(4)[1]).toMatch(/^Carried over/)
     expect(facts(3)[1]).toMatch(/^On build #2/)
+    expect(within(row(8)).getByText('Rejected')).toBeTruthy()
+    expect(facts(8)[1]).toMatch(/^On build #2/)
     expect(facts(1)[1]).toMatch(/^Automatically/)
   })
 

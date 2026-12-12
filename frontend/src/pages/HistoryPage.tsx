@@ -166,6 +166,13 @@ function decisionFact(d: HistoryDecided) {
           <Help label="Approved on another build?">The base branch&rsquo;s build approved this change.</Help>
         </Fact>
       )
+    case 'rejection_carried':
+      return (
+        <Fact label="Rejected">
+          {d.build != null ? `On build #${d.build}` : 'On an earlier build'}{' '}
+          <Help label="Rejected on another build?">An earlier build of this branch rejected the same change.</Help>
+        </Fact>
+      )
     case 'automatic':
       return (
         <Fact label="Approved">

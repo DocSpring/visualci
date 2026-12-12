@@ -25,6 +25,8 @@ pub enum Decided {
     Inherited { build: Option<i32> },
     /// Approved without a review: the default branch's first build.
     Automatic,
+    /// Still the change a review rejected in an earlier build of the branch (`build`), so the rejection carried over.
+    RejectionCarried { build: Option<i32> },
 }
 
 #[derive(Serialize, Debug)]
@@ -94,6 +96,7 @@ pub async fn of(snapshot: &Snapshot, build: &Build) -> laravel::Result<(Vec<Step
             // Approved with its build rather than on its own (the default branch's first build): only the baseline
             // the build recorded says so
             (None, _) => approvals.remove(&s.build_id),
+            (Some("rejected"), _) => Some(Decided::RejectionCarried { build: rejected_before(s, b).await? }),
             _ => None,
         };
         steps.push(Step {
@@ -138,6 +141,23 @@ async fn reviews_of(rows: &[Snapshot]) -> laravel::Result<HashMap<i64, (String, 
         out.insert(id, (action, super::reviews::by_row(&r)?));
     }
     Ok(out)
+}
+
+/// The newest earlier build of `build`'s branch in which a review rejected this snapshot: where a rejection that
+/// carried over (`reruns::keep_rejections`, which doesn't record it) was made.
+async fn rejected_before(s: &Snapshot, build: &Build) -> laravel::Result<Option<i32>> {
+    let (name, platform, id) = (&s.name, &s.platform, build.id);
+    let (project_id, suite, branch) = (build.project_id, &build.name, &build.branch);
+    db::query!(
+        "SELECT b.number FROM snapshots s JOIN builds b ON b.id = s.build_id \
+         WHERE s.name = {name} AND s.platform = {platform} AND s.review = 'rejected' \
+           AND b.project_id = {project_id} AND b.name = {suite} AND b.branch = {branch} AND b.id < {id} \
+           AND EXISTS (SELECT 1 FROM reviews r WHERE r.build_id = b.id AND r.action = 'reject' \
+                       AND r.snapshot_ids @> jsonb_build_array(s.id)) \
+         ORDER BY b.id DESC LIMIT 1"
+    )
+    .scalar()
+    .await
 }
 
 /// How each build's approval of this snapshot was recorded, when no review in the build made it.

@@ -12,6 +12,8 @@ export type HistoryDecided =
   | { kind: 'inherited'; build: number | null }
   /** The default branch's first build, approved without review */
   | { kind: 'automatic' }
+  /** Still the change a review rejected in an earlier build of the branch */
+  | { kind: 'rejection_carried'; build: number | null }
 
 /** A build that added, changed or removed the snapshot, and its image then. */
 export type HistoryStep = {

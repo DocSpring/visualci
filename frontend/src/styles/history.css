@@ -89,7 +89,8 @@
 
 .history-facts dl {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  /* One width in every card, enough for its longest label ("Approved by"), so the values line up down the page */
+  grid-template-columns: 7em minmax(0, 1fr);
   gap: var(--space-1) var(--space-4);
   margin: 0;
   font-size: var(--text-sm);
