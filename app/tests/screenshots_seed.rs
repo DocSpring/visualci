@@ -39,7 +39,35 @@ async fn seeded() -> laravel::Result<()> {
             ("nebula".to_string(), "free".to_string()),
             ("relay".to_string(), "free".to_string()),
             ("lumen".to_string(), "free".to_string()),
-            ("kestrel".to_string(), "free".to_string())
+            ("kestrel".to_string(), "free".to_string()),
+            ("almanac".to_string(), "free".to_string())
+        ]
+    );
+    // Almanac's pull request sets pages: "1,last". The statement's page 3 isn't compared beside its changed first page
+    // (app/snapshot/not-compared), and the annual report, which differs only on page 3, is unchanged
+    // (app/build/not-compared)
+    let rows = db::query!(
+        "SELECT s.name, s.state, string_agg(sp.state, ',' ORDER BY sp.position) AS pages FROM snapshots s \
+         JOIN builds b ON b.id = s.build_id JOIN projects p ON p.id = b.project_id \
+         JOIN organizations o ON o.id = p.organization_id JOIN snapshot_pages sp ON sp.snapshot_id = s.id \
+         WHERE o.slug = 'almanac' AND b.branch = 'summary-pages' GROUP BY s.name, s.state ORDER BY s.name"
+    )
+    .select()
+    .await?;
+    let states: Vec<(String, String, String)> = rows
+        .iter()
+        .map(|r| Ok((r.try_get("name")?, r.try_get("state")?, r.try_get("pages")?)))
+        .collect::<laravel::Result<_>>()?;
+    assert_eq!(
+        states,
+        [
+            (
+                "annual-report.pdf".into(),
+                "unchanged".into(),
+                "unchanged,unchanged,not_compared,unchanged,unchanged".into()
+            ),
+            ("statement.pdf".into(), "changed".into(), "changed,unchanged,not_compared,unchanged,unchanged".into()),
+            ("visualci.yml".into(), "changed".into(), "changed".into()),
         ]
     );
     // Lumen's pull request: the footer change on four docs pages is one group, the changelog's own change apart
