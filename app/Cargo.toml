@@ -84,6 +84,10 @@ path = "tests/sentry.rs"
 name = "shutdown"
 path = "tests/shutdown.rs"
 
+[[test]]
+name = "mcp_listen_sigterm"
+path = "tests/mcp_listen_sigterm.rs"
+
 [dependencies]
 # Pinned exactly: each 0.x minor of Laravel Rust may break, and upgrades are deliberate.
 laravel-rust = { version = "=0.1.4", features = ["database-postgres", "minijinja"] }

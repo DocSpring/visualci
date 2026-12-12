@@ -5,6 +5,10 @@
 //! at once that the list changed, and the client fetches the new one. A listen that isn't across a deploy costs the
 //! client one extra `tools/list`.
 //!
+//! A deploy's `SIGTERM` ends every stream at once (`domain::shutdown::sigterm`), with its result: the request finishes
+//! within the pod's graceful shutdown, instead of being cut off at its end with the response half sent
+//! (VISUALCI-PROD-SERVER-T), and the client listens again on a new process sooner.
+//!
 //! The stream counts against the live streams' limits (`crate::http::live`: per web process, per principal), and ends
 //! after their lifetime (`VISUALCI_LIVE_STREAM_SECONDS`), so the client listens again and its access is checked again.
 
@@ -42,6 +46,7 @@ async fn stream(context: SubscriptionContext) -> Result<(), ErrorData> {
     tokio::select! {
         () = context.cancelled() => {}
         () = tokio::time::sleep(lifetime(&limits)) => {}
+        () = crate::domain::shutdown::sigterm() => {}
     }
     Ok(())
 }

@@ -60,6 +60,40 @@ pub fn terminated() -> bool {
     STOPPING.load(Ordering::SeqCst)
 }
 
+/// Resolves once this process receives `SIGTERM`, for a web process's long streams. An MCP listen ends then, so the
+/// rollout's graceful shutdown sees its request finish, rather than cutting it off when the grace period runs out and
+/// cancelling its response mid-send (VISUALCI-PROD-SERVER-T). Unlike [`watch`], it stops no build run. Where `SIGTERM`
+/// can't be heard, it never resolves.
+pub async fn sigterm() {
+    static RECEIVED: OnceLock<tokio::sync::watch::Receiver<bool>> = OnceLock::new();
+    let mut received = RECEIVED.get_or_init(hear_sigterm).clone();
+    if received.wait_for(|got| *got).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// The listener behind [`sigterm`], started once, on the runtime of the first call (a web process's, for its life).
+fn hear_sigterm() -> tokio::sync::watch::Receiver<bool> {
+    let (heard, received) = tokio::sync::watch::channel(false);
+    #[cfg(unix)]
+    match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        // A bare task is enough: it only waits for the signal, and needs no app context.
+        Ok(mut terminate) => {
+            tokio::spawn(async move {
+                if terminate.recv().await.is_some() {
+                    let _ = heard.send(true);
+                }
+            });
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "can't listen for SIGTERM; MCP listen streams run until shutdown cuts them off")
+        }
+    }
+    #[cfg(not(unix))]
+    drop(heard);
+    received
+}
+
 /// How long a run may go on after `SIGTERM`: `VISUALCI_FINISH_RUNS_WITHIN_SECONDS` (`config::Processing`).
 /// Runs check between snapshots, so the pod's grace beyond this must cover one snapshot's comparison and the queueing.
 fn finish_within() -> Duration {

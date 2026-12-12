@@ -56,6 +56,31 @@ async fn an_mcp_client_leaving_mid_response_isnt_reported(app: Application) -> l
     Ok(())
 }
 
+/// VISUALCI-PROD-SERVER-T: rmcp logs "response send task failed during drain" when a response's send task ends
+/// without finishing (rmcp 3.12's service.rs:1851, `tracing::error!(%error, ...)`, with tokio's `JoinError`). A task
+/// cancelled as the process exits stays in the log; one that panicked still reaches Sentry.
+#[laravel::test(app = app::testing::create_without_test_logs)]
+async fn a_response_send_task_cancelled_at_exit_isnt_reported(app: Application) -> laravel::Result<()> {
+    let cancelled = tokio::spawn(std::future::pending::<()>());
+    cancelled.abort();
+    let cancelled = cancelled.await.expect_err("an aborted task");
+    assert!(cancelled.is_cancelled(), "{cancelled}");
+    let panicked = tokio::spawn(async { panic!("boom") }).await.expect_err("a panicked task");
+    assert!(panicked.is_panic(), "{panicked}");
+    install_logging(&app);
+    let events = sentry::test::with_captured_events(|| {
+        let error = cancelled;
+        tracing::error!(target: "rmcp::service", %error, "response send task failed during drain");
+        let error = panicked;
+        tracing::error!(target: "rmcp::service", %error, "response send task failed during drain");
+        tracing::error!(target: "rmcp::service", error = "task 7 was cancelled by someone", "response send task failed during drain");
+    });
+    let errors: Vec<String> = events.iter().map(|e| format!("{:?}", e.contexts.get("Rust Tracing Fields"))).collect();
+    assert_eq!(events.len(), 2, "only the panic and the unknown error: {errors:?}");
+    assert!(errors[0].contains("panicked"), "{errors:?}");
+    Ok(())
+}
+
 /// VISUALCI-PROD-SERVER-S: rmcp logs "fail to response message" when a request's response can't be sent. With the
 /// error "channel closed" its client left before the answer, which stays in the log; any other error sending it, and
 /// the same words from anywhere else, still reach Sentry. Each line is rmcp 3.12's own call (service.rs:1581,
