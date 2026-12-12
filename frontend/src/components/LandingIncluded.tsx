@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react'
+
 import { siteUrl } from '../lib/hosts'
 
 /** What VisualCI already does that the sections above don't show, each linked to its docs (sc-12361). Every item is a
  * feature that works today: check its docs page before adding one. */
-const ITEMS: { title: string; text: string; href: string }[] = [
+const ITEMS: { title: string; text: ReactNode; href: string }[] = [
   {
     title: 'GitLab, self-managed too',
     text: 'Link projects on gitlab.com or on a GitLab you run yourself.',
@@ -20,7 +22,12 @@ const ITEMS: { title: string; text: string; href: string }[] = [
   },
   {
     title: 'Flaky screenshots',
-    text: 'Changes that flip between runs are marked. visualci stability runs your tests several times to find them.',
+    text: (
+      <>
+        Changes that flip between runs are marked. <code>visualci stability</code> runs your tests several times to find
+        them.
+      </>
+    ),
     href: '/docs/screenshots/deterministic/#find-whats-flaky',
   },
   {
