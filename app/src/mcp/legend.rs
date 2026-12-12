@@ -79,10 +79,17 @@ const BUILD_FIELDS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Adds `legend` to a `get_build` answer: each flag or field it has, with its meaning. Nothing when it has none.
-pub(super) fn add(answer: &mut Value) {
-    let snapshots = answer["snapshots"].as_array().cloned().unwrap_or_default();
+/// What a listed snapshot's missing fields mean, when the list leaves out the empty ones (sc-8891).
+const LEAN: &str = "Each listed snapshot leaves out fields that are null, false, 0 or empty: no `review` means it \
+                    hasn't been reviewed, and no `approved_elsewhere` means none.";
+
+/// Adds `legend` to a `get_build` answer: each flag or field it has, with its meaning, for the listed `snapshots`.
+/// `lean`: the list leaves out empty fields, which the legend says. Nothing when there's nothing to explain.
+pub(super) fn add(answer: &mut Value, snapshots: &[Value], lean: bool) {
     let mut legend = serde_json::Map::new();
+    if lean && !snapshots.is_empty() {
+        legend.insert("snapshots".to_string(), json!(LEAN));
+    }
     for (flag, meaning) in SNAPSHOT_FLAGS {
         if snapshots.iter().any(|s| !s[*flag].is_null()) {
             legend.insert((*flag).to_string(), json!(meaning));
@@ -107,17 +114,20 @@ mod tests {
         let mut answer = json!({
             "config": null,
             "timed_out": true,
-            "snapshots": [{ "name": "a", "flaky": true, "approved_elsewhere": null }, { "name": "b" }],
         });
-        add(&mut answer);
+        let snapshots = [json!({ "name": "a", "flaky": true, "approved_elsewhere": null }), json!({ "name": "b" })];
+        add(&mut answer, &snapshots, false);
         let keys: Vec<&String> = answer["legend"].as_object().unwrap().keys().collect();
         assert_eq!(keys, ["flaky", "timed_out"]);
+        // A lean list says what its missing fields mean
+        add(&mut answer, &snapshots, true);
+        assert!(answer["legend"]["snapshots"].as_str().unwrap().contains("hasn't been reviewed"));
     }
 
     #[test]
     fn an_answer_with_no_flags_has_no_legend() {
-        let mut answer = json!({ "config": null, "snapshots": [{ "name": "a", "approved_elsewhere": null }] });
-        add(&mut answer);
+        let mut answer = json!({ "config": null });
+        add(&mut answer, &[json!({ "name": "a", "approved_elsewhere": null })], false);
         assert!(answer.get("legend").is_none());
     }
 }

@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"base_build\":1,\"blocked\":null,\"branch\":\"feat\",\"ci_mode\":\"review\",\"commit\":\"9b5caa85b1e5\",\"conclusion\":\"changes\",\"config\":null,\"created_at\":\"<time:1>\",\"diff_options\":[],\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":2,\"open_comment_threads\":[{\"comments\":[{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"The footer lost its **links**.\",\"created_at\":\"<time:2>\",\"id\":\"<uuid:2>\",\"updated_at\":\"<time:2>\"}],\"id\":\"<uuid:3>\",\"resolved\":false,\"resolved_at\":null,\"scope\":\"build\",\"snapshot\":null,\"started_in_build\":2}],\"passed\":false,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"rejected\":{\"flaky\":false,\"from_build\":null,\"full\":\"A rejected change fails this suite's check until a build sends this suite's snapshots again: builds that skip this suite carry the rejection. Push a fix, or if the change was flaky, re-run this suite's capture on the newest commit.\",\"short\":\"Rejected: push a fix, or re-run the capture if it was flaky\"},\"result\":\"rejected\",\"review_state\":\"rejected\",\"reviewable\":true,\"reviews\":[{\"action\":\"reject\",\"by\":\"a project token (ci)\",\"created_at\":\"<time:3>\",\"note\":null,\"snapshots\":2}],\"snapshots\":[{\"approved_elsewhere\":null,\"base_pages\":1,\"change\":{\"amount\":2,\"fraction\":1.0},\"changed_pages\":1,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:4>\",\"kind\":\"text\",\"lines_added\":1,\"lines_removed\":1,\"matched_environment\":null,\"moved_lines\":0,\"name\":\"footer\",\"pages\":1,\"platform\":\"\",\"review\":\"rejected\",\"state\":\"changed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:4>\"},{\"approved_elsewhere\":null,\"base_pages\":1,\"change\":{\"amount\":2,\"fraction\":1.0},\"changed_pages\":1,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:5>\",\"kind\":\"text\",\"lines_added\":1,\"lines_removed\":1,\"matched_environment\":null,\"moved_lines\":0,\"name\":\"greeting\",\"pages\":1,\"platform\":\"\",\"review\":\"rejected\",\"state\":\"changed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:5>\"}],\"state\":\"completed\",\"stats\":{\"added\":0,\"changed\":2,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":2,\"unchanged\":0},\"summary\":\"footer: +1 −1 lines; greeting: +1 −1 lines\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
+        "text": "{\"base_build\":1,\"blocked\":null,\"branch\":\"feat\",\"ci_mode\":\"review\",\"commit\":\"9b5caa85b1e5\",\"conclusion\":\"changes\",\"config\":null,\"created_at\":\"<time:1>\",\"diff_options\":[],\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"legend\":{\"snapshots\":\"Each listed snapshot leaves out fields that are null, false, 0 or empty: no `review` means it hasn't been reviewed, and no `approved_elsewhere` means none.\"},\"mode\":\"ci\",\"name\":\"default\",\"number\":2,\"open_comment_threads\":[{\"comments\":[{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"The footer lost its **links**.\",\"created_at\":\"<time:2>\",\"id\":\"<uuid:2>\",\"updated_at\":\"<time:2>\"}],\"id\":\"<uuid:3>\",\"resolved\":false,\"resolved_at\":null,\"scope\":\"build\",\"snapshot\":null,\"started_in_build\":2}],\"passed\":false,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"rejected\":{\"flaky\":false,\"from_build\":null,\"full\":\"A rejected change fails this suite's check until a build sends this suite's snapshots again: builds that skip this suite carry the rejection. Push a fix, or if the change was flaky, re-run this suite's capture on the newest commit.\",\"short\":\"Rejected: push a fix, or re-run the capture if it was flaky\"},\"result\":\"rejected\",\"review_state\":\"rejected\",\"reviewable\":true,\"reviews\":[{\"action\":\"reject\",\"by\":\"a project token (ci)\",\"created_at\":\"<time:3>\",\"note\":null,\"snapshots\":2}],\"snapshots\":[{\"base_pages\":1,\"change\":{\"amount\":2,\"fraction\":1.0},\"changed_pages\":1,\"format\":\"text\",\"id\":\"<uuid:4>\",\"kind\":\"text\",\"lines_added\":1,\"lines_removed\":1,\"name\":\"footer\",\"pages\":1,\"review\":\"rejected\",\"state\":\"changed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:4>\"},{\"base_pages\":1,\"change\":{\"amount\":2,\"fraction\":1.0},\"changed_pages\":1,\"format\":\"text\",\"id\":\"<uuid:5>\",\"kind\":\"text\",\"lines_added\":1,\"lines_removed\":1,\"name\":\"greeting\",\"pages\":1,\"review\":\"rejected\",\"state\":\"changed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:5>\"}],\"state\":\"completed\",\"stats\":{\"added\":0,\"changed\":2,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":2,\"unchanged\":0},\"summary\":\"footer: +1 −1 lines; greeting: +1 −1 lines\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
         "type": "text"
       }
     ],
@@ -25,6 +25,9 @@
       "error": null,
       "error_code": null,
       "id": "<uuid:1>",
+      "legend": {
+        "snapshots": "Each listed snapshot leaves out fields that are null, false, 0 or empty: no `review` means it hasn't been reviewed, and no `approved_elsewhere` means none."
+      },
       "mode": "ci",
       "name": "default",
       "number": 2,
@@ -74,49 +77,37 @@
       ],
       "snapshots": [
         {
-          "approved_elsewhere": null,
           "base_pages": 1,
           "change": {
             "amount": 2,
             "fraction": 1.0
           },
           "changed_pages": 1,
-          "environment": "",
-          "error": null,
           "format": "text",
           "id": "<uuid:4>",
           "kind": "text",
           "lines_added": 1,
           "lines_removed": 1,
-          "matched_environment": null,
-          "moved_lines": 0,
           "name": "footer",
           "pages": 1,
-          "platform": "",
           "review": "rejected",
           "state": "changed",
           "url": "https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:4>"
         },
         {
-          "approved_elsewhere": null,
           "base_pages": 1,
           "change": {
             "amount": 2,
             "fraction": 1.0
           },
           "changed_pages": 1,
-          "environment": "",
-          "error": null,
           "format": "text",
           "id": "<uuid:5>",
           "kind": "text",
           "lines_added": 1,
           "lines_removed": 1,
-          "matched_environment": null,
-          "moved_lines": 0,
           "name": "greeting",
           "pages": 1,
-          "platform": "",
           "review": "rejected",
           "state": "changed",
           "url": "https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:5>"

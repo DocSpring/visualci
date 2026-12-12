@@ -60,6 +60,13 @@
               "null"
             ]
           },
+          "images": {
+            "description": "`sheet` (the default): the grid as one image. `links`: no image, and each snapshot gets week-long links to its\nfirst page's images (`head`, and `base` when changed or removed) with their sizes in bytes, to save and check.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "limit": {
             "description": "How many per sheet, at most 48. Default 24.",
             "format": "uint32",
@@ -541,6 +548,13 @@
               "string"
             ]
           },
+          "fields": {
+            "description": "Only these fields of each listed snapshot, comma-separated, such as `name,state,change,url`. By default every\nfield that has a value: one that's null, false, 0 or empty is left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "include_unchanged": {
             "default": false,
             "description": "Also list unchanged snapshots (by default they're only counted).",
@@ -574,6 +588,13 @@
           },
           "project": {
             "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "states": {
+            "description": "Only snapshots in these states, comma-separated, from `changed`, `added`, `removed`, `failed`, `unchanged` and\n`ignored`. By default those that need attention (and unchanged ones with `include_unchanged`).",
             "type": [
               "string",
               "null"
