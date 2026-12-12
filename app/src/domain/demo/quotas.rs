@@ -5,6 +5,8 @@
 //! - **Parsekit:** only open source projects, using the pool (`app/quotas/open-source`).
 //! - **Open Maps:** only open source, the pool used up, so its builds use the plan (`app/quotas/pool-full`).
 //! - **Northwind:** a private project and an open source one (`app/quotas/both`).
+//! - **Maplab:** its fork of antvis/L7 stopped counting as open source, since the fork's branch has no licence file: the
+//!   billing page's notice (`app/quotas/fork-without-licence`, sc-12057).
 
 use laravel::db;
 
@@ -28,16 +30,45 @@ pub(super) async fn seed() -> laravel::Result<()> {
     let sdk = open_source(&northwind, "sdk", "SDK").await?;
     spend(&app, 8_200, 0).await?;
     spend(&sdk, 42_000, 42_000).await?;
+
+    let maplab = seed_org("maplab", "Maplab", hedy).await?;
+    fork_without_licence(&maplab, "l7", "L7").await?;
+    Ok(())
+}
+
+/// A project whose repository is a fork of antvis/L7 (MIT) with no licence file on its branch: it stopped counting as
+/// open source, with the note and billing notice the check gives (forge::open_source_notes).
+async fn fork_without_licence(org: &Organization, slug: &str, name: &str) -> laravel::Result<()> {
+    let repo = serde_json::json!({
+        "private": false, "license": null, "fork": true, "default_branch": "v3",
+        "parent": { "full_name": "antvis/L7", "license": { "spdx_id": "MIT" } },
+    });
+    let note = crate::forge::open_source::Status::of(&repo, None).note;
+    let notice = crate::forge::open_source_notes::lost(slug, &note);
+    public_on_github(org, slug, name, false, &note).await?;
+    let org_id = org.id;
+    db::query!("UPDATE organizations SET billing_problem = {notice} WHERE id = {org_id}").update().await?;
     Ok(())
 }
 
 /// A project linked to a public GitHub repository under the MIT licence: open source, and public here.
 async fn open_source(org: &Organization, slug: &str, name: &str) -> laravel::Result<Project> {
+    public_on_github(org, slug, name, true, "Public, MIT.").await
+}
+
+/// A project linked to a public GitHub repository, public here, open source or not with the check's `note`.
+async fn public_on_github(
+    org: &Organization,
+    slug: &str,
+    name: &str,
+    open: bool,
+    note: &str,
+) -> laravel::Result<Project> {
     let project = seed_project(org, slug, name).await?;
     let (id, url) = (project.id, format!("https://github.com/{}/{slug}", org.slug));
     db::query!(
         "UPDATE projects SET forge = 'github', repository_url = {url}, forge_installation = '1', \
-           repository_public = true, open_source = true, open_source_note = 'Public, MIT.', public = true \
+           repository_public = true, open_source = {open}, open_source_note = {note}, public = true \
          WHERE id = {id}"
     )
     .update()

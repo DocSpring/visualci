@@ -264,6 +264,8 @@ export function pages() {
       [`app/quotas/${state}/billing`, `/${org}/billing`, QUOTAS_EMAIL, ALL],
     ]),
     ['app/quotas/newcomer/billing', '/katherine/billing', NEWCOMER_EMAIL, ALL],
+    // A fork that stopped counting as open source: the notice names its parent's licence and the branch (sc-12057)
+    ['app/quotas/fork-without-licence/billing', '/maplab/billing', QUOTAS_EMAIL, ALL],
     ['app/account', '/account', true, ALL],
     // `visualci login`'s approval page: a code waiting (its read answered in the browser, so its minutes left don't
     // follow the server's clock), one approved already, and one that expired

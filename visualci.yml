@@ -170,6 +170,9 @@ gallery:
     "screenshots/app/quotas/both/billing/*":
       title: "Billing, both quotas"
       description: "The plan's credits and the open source pool, side by side."
+    "screenshots/app/quotas/fork-without-licence/billing/*":
+      title: "Billing, a fork without a licence"
+      description: "Why a fork stopped counting as open source, and the fix."
     "screenshots/app/quotas/newcomer/billing/*":
       title: "Billing, new organization"
       description: "Both quotas, before the first project."

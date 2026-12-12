@@ -35,6 +35,7 @@ async fn seeded() -> laravel::Result<()> {
             ("parsekit".to_string(), "free".to_string()),
             ("openmaps".to_string(), "free".to_string()),
             ("northwind".to_string(), "free".to_string()),
+            ("maplab".to_string(), "free".to_string()),
             ("nebula".to_string(), "free".to_string())
         ]
     );
@@ -49,6 +50,15 @@ async fn seeded() -> laravel::Result<()> {
     .scalar()
     .await?;
     assert_eq!((studio.plan.as_str(), studio.credits_balance, used), ("team", 0, Some(1_000_000)));
+    // The fork that lost the open source pool: its notice, as the check writes it (sc-12057)
+    let maplab = Organization::query().filter(Organization::slug.eq("maplab")).first().await?.expect("maplab");
+    assert_eq!(
+        maplab.billing_problem.as_deref(),
+        Some(
+            "l7 is no longer an open source project: antvis/L7 is MIT, but this fork's v3 branch has no licence file. \
+             Add antvis/L7's licence file to v3. Its builds use the plan's credits from now on."
+        )
+    );
     // The newcomer's organization: the App installed, no project, the survey waiting (app/org/newcomer)
     let katherine = Organization::query().filter(Organization::slug.eq("katherine")).first().await?.expect("katherine");
     let setup = app::auth::setup::state(katherine.id, None).await?;
