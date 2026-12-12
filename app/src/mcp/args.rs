@@ -182,6 +182,12 @@ pub struct BuildArgs {
     /// List at most this many snapshots, 1 to 200. Default 30. Longer lists also come grouped by state and name
     /// prefix, so a build with hundreds of new snapshots reads in one answer.
     pub limit: Option<u32>,
+    /// Only snapshots in these states, comma-separated, from `changed`, `added`, `removed`, `failed`, `unchanged` and
+    /// `ignored`. By default those that need attention (and unchanged ones with `include_unchanged`).
+    pub states: Option<String>,
+    /// Only these fields of each listed snapshot, comma-separated, such as `name,state,change,url`. By default every
+    /// field that has a value: one that's null, false, 0 or empty is left out.
+    pub fields: Option<String>,
     /// `change` (the default): changed snapshots with the largest change first, then added, removed, failed and the
     /// rest. `name`: by name.
     #[serde(default)]
@@ -277,6 +283,9 @@ pub struct ContactSheetArgs {
     pub limit: Option<u32>,
     /// Thumbnails per row, 1 to 8. Default 4.
     pub columns: Option<u32>,
+    /// `sheet` (the default): the grid as one image. `links`: no image, and each snapshot gets week-long links to its
+    /// first page's images (`head`, and `base` when changed or removed) with their sizes in bytes, to save and check.
+    pub images: Option<String>,
     /// `change` (the default): the largest change first, then added and removed. `name`: by name.
     #[serde(default)]
     pub order: crate::domain::detail::ReviewOrder,

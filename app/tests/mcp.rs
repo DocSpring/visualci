@@ -354,6 +354,18 @@ async fn get_build_pages_long_lists_and_get_snapshot_finds_a_unique_name_without
     assert_eq!(rest["snapshots"].as_array().unwrap().len(), 12);
     assert!(rest["next_offset"].is_null());
 
+    // Only some states, and only some fields: a misspelt field is named (sc-8891)
+    let state = got["snapshots"][0]["state"].clone();
+    let only = json!({ "build": "1", "states": state, "fields": "name,state,title", "limit": 200 });
+    let (err, lean) = call(&app, TEST, t, "get_build", only).await;
+    assert!(!err, "{lean}");
+    let listed = lean["snapshots"].as_array().unwrap();
+    assert_eq!(listed.len(), 42, "every snapshot is {state}");
+    assert!(listed.iter().all(|s| s.as_object().unwrap().keys().collect::<Vec<_>>() == ["name", "state"]), "{lean}");
+    assert_eq!(lean["unknown_fields"], json!(["title"]));
+    let (_, none) = call(&app, TEST, t, "get_build", json!({ "build": "1", "states": "removed" })).await;
+    assert_eq!(none["snapshots"], json!([]));
+
     // A name on two platforms needs one; a wrong platform says which there are.
     let (err, e) = call(&app, TEST, t, "get_snapshot", json!({ "build": "1", "name": "twice" })).await;
     assert!(err && e.to_string().contains("several platforms"), "{e}");

@@ -193,3 +193,42 @@ async fn backslashes_in_snapshot_names_are_stored_as_slashes(app: Application) -
     assert_eq!(found["name"], "screens/login", "{found}");
     Ok(())
 }
+
+/// `contact_sheet` with `images: "links"` sends no picture: each snapshot gets week-long links to its first page's
+/// images with their sizes, for an agent to save and check itself (sc-8891).
+#[laravel::test]
+async fn a_contact_sheet_gives_links_in_place_of_its_picture(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (err, build) = call(&app, &token, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    assert!(!err, "{build}");
+    let shot = png([10, 200, 30]);
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let files = json!([{ "name": "screens/login", "content_base64": b64.encode(&shot), "filename": "login.png" }]);
+    let (err, up) = call(&app, &token, "upload_snapshots", json!({ "build": 1, "files": files })).await;
+    assert!(!err, "{up}");
+    let (err, done) = call(&app, &token, "finalize_build", json!({ "build": 1 })).await;
+    assert!(!err, "{done}");
+
+    let sheet = |images: &str| {
+        let args = json!({ "build": 1, "images": images });
+        app.post("/mcp")
+            .header("authorization", format!("Bearer {token}"))
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "contact_sheet", "arguments": args } }))
+            .header("accept", "application/json, text/event-stream")
+    };
+    let content = |r: &laravel::testing::TestResponse| {
+        let answer = r.json();
+        answer["result"]["content"].as_array().cloned().unwrap_or_else(|| panic!("{answer}"))
+    };
+    let picture = content(&sheet("sheet").await);
+    assert_eq!(picture.iter().map(|c| c["type"].clone()).collect::<Vec<_>>(), [json!("text"), json!("image")]);
+    let linked = content(&sheet("links").await);
+    assert_eq!(linked.len(), 1, "no picture: {linked:?}");
+    let list: Value = serde_json::from_str(linked[0]["text"].as_str().unwrap()).expect("JSON");
+    let images = &list["snapshots"][0]["images"];
+    assert!(images["head"]["url"].as_str().unwrap().starts_with("http"), "{images}");
+    assert_eq!(images["head"]["bytes"], json!(shot.len()), "{images}");
+    assert!(images["base"].is_null(), "an added snapshot has no old version: {images}");
+    Ok(())
+}

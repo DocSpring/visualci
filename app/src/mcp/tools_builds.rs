@@ -143,11 +143,16 @@ impl VisualCi {
         let org = Self::organization_of(&project).await?.slug;
         let project_url = format!("{}/{org}/{}", app_url(), project.slug);
         let build_url = format!("{project_url}/builds/{}", build.number);
+        let states = args.states.as_deref().map(comma_list);
+        let fields = args.fields.as_deref().map(comma_list);
         let mut listed: Vec<Snapshot> = snaps::of_build(build.id)
             .await
             .map_err(internal)?
             .into_iter()
-            .filter(|s| args.include_unchanged || snaps::is_change(s) || s.state == "failed")
+            .filter(|s| match &states {
+                Some(states) => states.contains(&s.state),
+                None => args.include_unchanged || snaps::is_change(s) || s.state == "failed",
+            })
             .collect();
         let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
         detail::sort_for_review(&mut listed, &sizes, args.order);
@@ -259,8 +264,13 @@ impl VisualCi {
                     }
                 }
             }
+            lean(&mut item, fields.as_deref());
             items.push(item);
         }
+        // A field asked for that no listed snapshot has: most likely misspelt
+        let unknown: Vec<&String> = (fields.iter().flatten())
+            .filter(|f| !items.is_empty() && !items.iter().any(|i| i.get(f.as_str()).is_some()))
+            .collect();
         let mut out = Self::build_json(&project, &build, Self::role_in(&rc, &project).await?.is_some()).await?;
         if let Some(base) = build.base_build_id {
             out["base_build"] = json!(Build::find(base).await.map_err(internal)?.map(|b| b.number));
@@ -345,6 +355,9 @@ impl VisualCi {
             }
         }
         out["snapshots"] = json!(items);
+        if !unknown.is_empty() {
+            out["unknown_fields"] = json!(unknown);
+        }
         Ok(structured(out))
     }
 
@@ -361,14 +374,8 @@ impl VisualCi {
         let Some(build) = Self::find_build(&project, &args.build).await? else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
-        let states: Vec<String> = args
-            .states
-            .as_deref()
-            .unwrap_or("changed,added")
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
+        let states = comma_list(args.states.as_deref().unwrap_or("changed,added"));
+        let links = args.images.as_deref() == Some("links");
         let mut all: Vec<Snapshot> = snaps::of_build(build.id)
             .await
             .map_err(internal)?
@@ -385,16 +392,26 @@ impl VisualCi {
         let build_url = format!("{}/{org}/{}/builds/{}", app_url(), project.slug, build.number);
         let pages = domain::pages::of_many(None, &page).await.map_err(internal)?;
         let columns = args.columns.unwrap_or(4).clamp(1, 8);
-        let mut sources = Vec::with_capacity(page.len());
+        let firsts: Vec<_> =
+            page.iter().map(|s| pages.get(&s.id).and_then(|p| p.iter().min_by_key(|p| p.position))).collect();
+        let shown = |p: &domain::pages::Page| p.head_image.clone().or_else(|| p.base_image.clone());
+        let sources: Vec<Option<String>> = firsts.iter().map(|p| p.and_then(shown)).collect();
+        let bytes = if links { image_sizes(&firsts).await.map_err(internal)? } else { Default::default() };
         let mut list = Vec::with_capacity(page.len());
-        for (i, s) in page.iter().enumerate() {
-            let first = pages.get(&s.id).and_then(|p| p.iter().min_by_key(|p| p.position));
-            sources.push(first.and_then(|p| p.head_image.clone().or_else(|| p.base_image.clone())));
-            list.push(json!({
+        for (i, (s, first)) in page.iter().zip(&firsts).enumerate() {
+            let mut entry = json!({
                 "n": offset + i + 1, "name": s.name, "platform": s.platform, "state": s.state, "review": s.review,
                 "change": sizes.get(&s.id),
                 "url": format!("{build_url}/snapshots/{}", s.pid),
-            }));
+            });
+            if links && let Some(p) = first {
+                let link = |sha: &Option<String>| {
+                    sha.as_ref()
+                        .and_then(|sha| Some(json!({ "url": store.embed_url(sha).ok()?, "bytes": bytes.get(sha) })))
+                };
+                entry["images"] = json!({ "head": link(&p.head_image), "base": link(&p.base_image) });
+            }
+            list.push(entry);
         }
         let header = json!({
             "build": build.number,
@@ -405,7 +422,7 @@ impl VisualCi {
             "snapshots": list,
         });
         let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
-        if !sources.is_empty() {
+        if !links && !sources.is_empty() {
             // One file at a time, made into its small thumbnail straight away: never all the files, or their decodes,
             // at once (sc-10076).
             let store = &store;
@@ -415,4 +432,33 @@ impl VisualCi {
         }
         Ok(CallToolResult::success(content))
     }
+}
+
+/// A comma-separated list's items, trimmed, without empty ones.
+fn comma_list(s: &str) -> Vec<String> {
+    s.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+/// A listed snapshot with only the `fields` asked for, or, by default, without those that are null, false, 0 or an empty string: the
+/// list stays short enough to read in one answer (sc-8891).
+fn lean(item: &mut serde_json::Value, fields: Option<&[String]>) {
+    let Some(map) = item.as_object_mut() else { return };
+    match fields {
+        Some(fields) => map.retain(|k, _| fields.iter().any(|f| f == k)),
+        None => map.retain(|_, v| !(v.is_null() || *v == json!(false) || *v == json!(0) || *v == json!(""))),
+    }
+}
+
+/// The sizes in bytes of the first pages' images, by hash, in one query.
+async fn image_sizes(
+    firsts: &[Option<&domain::pages::Page>],
+) -> laravel::Result<std::collections::HashMap<String, i64>> {
+    use crate::models::Blob;
+    let shas: Vec<String> =
+        firsts.iter().flatten().flat_map(|p| [p.head_image.clone(), p.base_image.clone()]).flatten().collect();
+    if shas.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let blobs = Blob::query().filter(Blob::sha256.is_in(shas)).get().await?;
+    Ok(blobs.into_iter().map(|b| (b.sha256, b.size)).collect())
 }
