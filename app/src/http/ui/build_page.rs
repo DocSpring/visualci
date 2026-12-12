@@ -245,15 +245,20 @@ async fn rows_of(
     for s in list {
         let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
         let changed = pages.iter().filter(|p| p.state == "changed").count();
+        let tolerated_pages = pages.iter().filter(|p| p.state == "within_tolerance").count();
+        let not_compared = pages.iter().filter(|p| p.state == "not_compared").count();
         let counts = crate::domain::pages::side_counts(pages.iter().map(|p| (p.base_index, p.head_index)));
         let thumb_sha = thumb_of(s).filter(|sha| stored.contains_key(sha));
         let thumb = thumb_sha.as_ref().and_then(|sha| store.download_url(sha).ok());
         let thumb_color = thumb.as_ref().and(thumb_sha.as_ref()).and_then(|sha| stored.get(sha).cloned().flatten());
         // Text snapshots: lines added and removed by the change, for the build's list.
         let text_stats = (s.kind == "text").then(|| lines.get(&s.id).copied().unwrap_or((0, 0)));
-        // Unchanged only because a mask, or the threshold, hid how its pages differ (sc-10932).
+        // Unchanged only because a mask, or the threshold, hid how its pages differ (sc-10932), or `pages` left out the
+        // pages that differ (sc-12360).
         let hidden = (s.state == "unchanged")
-            .then(|| ["masked", "within_threshold"].into_iter().find(|h| pages.iter().any(|p| p.state == *h)))
+            .then(|| {
+                ["masked", "within_threshold", "not_compared"].into_iter().find(|h| pages.iter().any(|p| p.state == *h))
+            })
             .flatten();
         let mut row = json!({
             "id": s.pid,
@@ -275,6 +280,9 @@ async fn rows_of(
             "pages": crate::domain::pages::shown_count(counts),
             "base_pages": counts.0,
             "changed_pages": changed,
+            // The pages a tolerance let through and the ones `pages` left out, for the row's count (pageCountOf)
+            "tolerated_pages": tolerated_pages,
+            "not_compared_pages": not_compared,
             "change": sizes.get(&s.id),
             // An unchanged snapshot with pages within its tolerance: the changed pixels they let through.
             "within_tolerance": tolerated.get(&s.id).filter(|_| s.state == "unchanged"),

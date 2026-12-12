@@ -1,6 +1,6 @@
 ---
 name: visualci-config
-description: "Writes and edits visualci.yml: ignore rules scoped to snapshot globs (JSON paths and regular expressions for text, masked regions and rectangles for screenshots, text patterns masked on PDF pages), thresholds, a tolerance for how much of a page may change, PDF rendering, the CI mode and what to upload. Use when the user wants to ignore volatile values such as timestamps or IDs, leave a part of a screenshot that differs on every run (a status bar, a tab bar's glass effect) out of the diff, mask a date or object address printed in a PDF, change thresholds or the CI mode, or keep VisualCI settings in the repository. Not for per-snapshot ignores in a single test."
+description: "Writes and edits visualci.yml: ignore rules scoped to snapshot globs (JSON paths and regular expressions for text, masked regions and rectangles for screenshots, text patterns masked on PDF pages), thresholds, a tolerance for how much of a page may change, which pages of a long PDF to compare, PDF rendering, the CI mode and what to upload. Use when the user wants to ignore volatile values such as timestamps or IDs, leave a part of a screenshot that differs on every run (a status bar, a tab bar's glass effect) out of the diff, mask a date or object address printed in a PDF, change thresholds or the CI mode, or keep VisualCI settings in the repository. Not for per-snapshot ignores in a single test."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/reference/config.md
@@ -31,6 +31,8 @@ anti_aliasing:
   "screenshots/charts/**": count
 max_changed:
   "screenshots/charts/**": 200px
+pages:
+  "pdfs/reports/**": 1-3,last
 pdf:
   engine: pdfbox
   dpi: 140
@@ -61,6 +63,7 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | `threshold` | How different a pixel's colour may be before it counts as changed, from 0 to 1, checked pixel by pixel. 0 compares exactly. 0.01 lets a pixel move about 2 to 3 levels (out of 255) in a grey, 0.05 about 13, and 0.1 about 26. It never counts pixels: one pixel past the threshold is a change, unless `max_changed` allows it. A solid area that changed a little at every pixel counts even under it ([faint changes](https://visualci.com/docs/screenshots.md#thresholds)). One number for every snapshot, or a map of snapshot globs to thresholds. When several globs match, the longest glob (by its length in characters) wins. Without one, a screenshot is compared at 0.05 and a PDF exactly. |
 | `anti_aliasing` | Whether pixels that look like anti-aliasing (a text or shape edge drawn a shade lighter or darker) count as changes: `ignore` or `count`. `ignore` skips them at any threshold, 0 included. One value for every snapshot, or a map of snapshot globs to values (the longest glob wins). Without one, screenshots ignore them and PDFs count them. |
 | `max_changed` | How much of a page may change and still not count as a change: a pixel count (`200px`) or a percentage of the page (`0.5%`), counted after the threshold and masks. One value, or a map of snapshot globs to values (the longest glob wins). Without one, a screenshot may change 4 pixels and a PDF none. See [Tolerance](#tolerance). |
+| `pages` | Which of a PDF's pages to compare: page numbers, ranges and `last`, separated by commas (`1-3,last`), or `all`. One value, or a map of snapshot globs to values (the longest glob wins). Without one, every page is compared. See [Pages](#pages). |
 | `pdf.engine` | `pdfbox` or `mutool`. |
 | `pdf.dpi` | Render resolution, 36 to 600. |
 | `ci_mode` | `review`, `wait` or `strict`. The file can only make the project's mode stricter (in that order); a looser value is ignored, with a warning on the build. See [GitLab CI](https://visualci.com/docs/ci/gitlab.md#without-the-bot). |
@@ -146,6 +149,25 @@ When nothing sets a tolerance, a screenshot may change 4 pixels. A GPU or browse
 
 A tolerance can let a real change through: a small change, such as a digit in a total, may change fewer pixels than the limit. Keep it as small as works, and scope it to the snapshots that need it.
 
+## Pages
+
+`pages` compares only some of a PDF's pages, for long documents where the pages that matter are a known few (a report's summary and totals, say):
+
+```yaml
+pages:
+  "pdfs/reports/**": 1-3,last   # the first three pages and the last
+  "pdfs/statements/**": 1
+```
+
+- Pages are numbered from 1. `last` is each document's own last page, so a report that grows a page still compares its new last page with the old one.
+- Every page is still drawn and lined up with its base, so a page inserted near the start doesn't shift the rest out of their pairs. A page pair is compared when either side is selected.
+- A page outside the selection that differs from its base is `not compared`: shown on the snapshot's page (`state: not_compared` in `get_snapshot`), but never a change to review. A page outside it that hasn't changed is unchanged.
+- A build is charged for every page drawn, as without `pages`.
+- When a later build compares those pages again (a wider `pages`, or none), it shows every change they had since they were last compared.
+- Images and text snapshots are a single page, so `pages` doesn't apply to them.
+- Local VisualCI compares the same pages.
+- CLI versions up to 0.2.94 refuse a file with `pages` as having an unknown field.
+
 ## Derived snapshots
 
 A page that shows screenshots of your own app changes whenever those screens do. Once a screen's change is approved, there's nothing left to review in the picture of it. `derived` says which snapshots are such pictures and what they show:
@@ -180,7 +202,7 @@ A derived snapshot is never a source, of its own rule or another one. When sever
 
 ## Local VisualCI
 
-`local` holds [Local VisualCI](https://visualci.com/docs/local.md)'s settings. `threshold`, `anti_aliasing`, `max_changed` and `ignore`'s image masks apply to it as to the hosted service.
+`local` holds [Local VisualCI](https://visualci.com/docs/local.md)'s settings. `threshold`, `anti_aliasing`, `max_changed`, `pages` and `ignore`'s image masks apply to it as to the hosted service.
 
 | Field | What it does |
 | --- | --- |
@@ -199,7 +221,7 @@ Each mapping is one of three kinds ([Mappings](https://visualci.com/docs/local.m
 
 ## Changes to the file are reviewed
 
-The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold, anti-aliasing newly ignored, a new or larger `max_changed`, any change to `derived`), the build gets a `visualci.yml` item next to its snapshots. It shows the rules, thresholds and tolerances before and after, and it has to be approved like any other change.
+The file can change what counts as a change, so a pull request can't use it to let changes through unseen. A build gets a `visualci.yml` item to review when its settings could hide something its base build's would show. That's a new or wider rule, a new masked area, a higher threshold, anti-aliasing newly ignored, a new or larger `max_changed`, fewer `pages`, or any change to `derived`. The item shows the rules, thresholds and tolerances before and after, and it has to be approved like any other change.
 
 Removing rules or lowering a threshold or tolerance needs no review, unless removing a tolerance leaves its snapshots with a larger one (a broader glob's, or the project's).
 

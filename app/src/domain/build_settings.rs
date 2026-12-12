@@ -308,6 +308,13 @@ impl<'a> BuildSettings<'a> {
         self.tolerance(snapshot).map(|(limit, _)| limit)
     }
 
+    /// The pages of a document compared (`pages` in the file: the longest matching glob's), or `None` for every page.
+    /// Images and text are one page each, so they have none.
+    pub fn pages(&self, snapshot: &Snapshot) -> Option<visualci_core::page_selection::Pages> {
+        let file = self.config.as_ref().and_then(|c| c.pages.as_ref())?;
+        file.for_snapshot(&snapshot.name).filter(|p| snapshot.kind == "document" && !p.is_all()).cloned()
+    }
+
     /// [`Self::max_changed`], and whether it's the default a screenshot gets when nothing sets one (shown as such).
     pub fn tolerance(&self, snapshot: &Snapshot) -> Option<(MaxChanged, bool)> {
         let file = self.config.as_ref().and_then(|c| c.max_changed.as_ref());

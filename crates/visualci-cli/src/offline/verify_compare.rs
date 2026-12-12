@@ -253,8 +253,28 @@ fn compare_pdf(ctx: &mut Ctx, f: &Found, folder: &str, docs: &[Doc], head: Optio
     let name = f.name();
     let (options, mask, max_changed) =
         (ctx.rules.options(name, Kind::Pdf), ctx.rules.mask(name), ctx.rules.max_changed(name));
+    // `pages` (sc-12360): a page outside the selection on both sides isn't compared, as hosted
+    let selection = ctx.rules.pages(name);
+    let left_out = |i: usize| {
+        selection.as_ref().is_some_and(|p| !p.selects(i, new_pages.len()) && !p.selects(i, reference_pages.len()))
+    };
     let mut out = Vec::new();
     for (i, new) in new_pages.iter().enumerate() {
+        if left_out(i) {
+            let same = reference_pages.get(i).is_some_and(|r| r == new);
+            let state = if same { State::Unchanged } else { State::NotCompared };
+            let mut page = page_of(i as u32 + 1, PageResult { state, variant: None, diff: None });
+            keep(
+                ctx,
+                folder,
+                &mut page,
+                Some((new, "png")),
+                reference_pages.get(i).map(|b| (b.as_slice(), "png")),
+                None,
+            )?;
+            out.push(page);
+            continue;
+        }
         let accepted: Vec<Accepted> =
             drawn.iter().filter_map(|(v, p)| p.get(i).map(|bytes| Accepted { variant: *v, bytes })).collect();
         let (result, overlay) = local::compare_page(new, &accepted, options, &mask, max_changed)
@@ -268,6 +288,9 @@ fn compare_pdf(ctx: &mut Ctx, f: &Found, folder: &str, docs: &[Doc], head: Optio
     }
     for (i, bytes) in reference_pages.iter().enumerate().skip(new_pages.len()) {
         let mut page = removed(i as u32 + 1);
+        if left_out(i) {
+            page.state = State::NotCompared;
+        }
         keep(ctx, folder, &mut page, None, Some((bytes, "png")), None)?;
         out.push(page);
     }

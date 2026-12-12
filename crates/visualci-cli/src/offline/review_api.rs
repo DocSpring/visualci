@@ -64,6 +64,7 @@ fn row_state(state: State) -> (&'static str, Option<&'static str>) {
         State::Removed => ("removed", None),
         State::Masked => ("unchanged", Some("masked")),
         State::WithinThreshold => ("unchanged", Some("within_threshold")),
+        State::NotCompared => ("unchanged", Some("not_compared")),
         State::Unchanged | State::WithinTolerance | State::Variant => ("unchanged", None),
     }
 }
@@ -189,6 +190,7 @@ fn page_row(token: &str, e: &Entry, p: &PageView) -> Value {
         State::Masked => ("unchanged", "masked"),
         State::WithinTolerance => ("unchanged", "within_tolerance"),
         State::Variant => ("unchanged", "variant"),
+        State::NotCompared => ("changed", "not_compared"),
     };
     let has_head = p.has_head() && state != State::Removed;
     let has_base = p.page.reference_file.is_some();

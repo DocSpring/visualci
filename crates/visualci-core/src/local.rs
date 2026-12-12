@@ -275,6 +275,13 @@ impl Rules<'_> {
         self.config.and_then(|c| c.max_changed.as_ref()).and_then(|t| t.for_snapshot(name))
     }
 
+    /// A document's pages to compare, as hosted: the file's `pages` for its name; `None` compares every page.
+    #[must_use]
+    pub fn pages(&self, name: &str) -> Option<crate::page_selection::Pages> {
+        let file = self.config.and_then(|c| c.pages.as_ref())?;
+        file.for_snapshot(name).filter(|p| !p.is_all()).cloned()
+    }
+
     /// A screenshot's tolerance: the file's, else the few pixels a screenshot gets when nothing sets one, as hosted.
     #[must_use]
     pub fn screenshot_max_changed(&self, name: &str) -> MaxChanged {
@@ -301,6 +308,8 @@ pub enum State {
     Added,
     /// A reference with nothing from this run.
     Removed,
+    /// Differs from the reference, on a page `pages` in visualci.yml leaves out (sc-12360).
+    NotCompared,
 }
 
 impl State {

@@ -1,5 +1,5 @@
 //! The screenshots' setup data beside the builds: the repository picker's installations and listings, and the web
-//! app's webhook with its last delivery.
+//! app's webhook with its last delivery, and the tokens.
 
 use laravel::db;
 
@@ -159,5 +159,27 @@ pub(super) async fn seed_review_reminders(slack_project_id: i64, off_project_id:
     .await?;
     let off = off_project_id;
     db::query!("UPDATE projects SET review_reminders = false WHERE id = {off}").update().await?;
+    Ok(())
+}
+
+/// A token (its plaintext is never needed: the screenshots show only its prefix, fixed afterwards).
+pub(super) async fn seed_token(table: &str, owner: i64, name: &str, prefix: &str) -> laravel::Result<()> {
+    let token = format!("{prefix}_{}", laravel::str::uuid7().simple());
+    let hash = crate::models::token_hash(&token);
+    if table == "user_tokens" {
+        db::query!(
+            "INSERT INTO user_tokens (user_id, name, token_hash, token_prefix, created_at, updated_at) \
+             VALUES ({owner}, {name}, {hash}, {prefix}, now(), now())"
+        )
+        .insert()
+        .await?;
+    } else {
+        db::query!(
+            "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+             VALUES ({owner}, {name}, {hash}, {prefix}, now(), now())"
+        )
+        .insert()
+        .await?;
+    }
     Ok(())
 }

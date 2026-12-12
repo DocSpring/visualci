@@ -83,6 +83,9 @@ gallery:
     "screenshots/app/build/change-group-open/*":
       title: "Build, change group opened"
       description: "The pages that share the change."
+    "screenshots/app/build/not-compared/*":
+      title: "Build, pages left out"
+      description: "A report that differs only on pages it doesn't compare."
     "screenshots/app/device/approved/*":
       title: "CLI sign-in, approved"
       description: "visualci login, approved."
@@ -287,6 +290,9 @@ gallery:
     "screenshots/app/snapshot/moved-pdf-changed/*":
       title: "A change above moved content"
       description: "The longer paragraph boxed, the rest moved."
+    "screenshots/app/snapshot/not-compared/*":
+      title: "Pages not compared"
+      description: "visualci.yml compares pages 1 and last."
     "screenshots/app/snapshot/no-pages/*":
       title: "PDF with no pages"
       description: "A change, not a failure."

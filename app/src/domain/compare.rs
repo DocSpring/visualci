@@ -6,11 +6,15 @@ use visualci_core::align::{PageOp, align_pages};
 use visualci_core::snapshot_text::{self, Format};
 
 use super::build_settings::BuildSettings;
-use super::pages::{self, Page};
+use super::pages::{self};
 use super::renders::RenderPage;
 use super::snapshots::{CONFIG_NAME, CONFIG_PLATFORM, text_format};
 use crate::models::{Blob, IgnoredChange, Project, Snapshot, Variant};
 use crate::storage::BlobStore;
+
+#[path = "compare_rows.rs"]
+mod rows;
+use rows::page_row;
 
 /// The exact-match passes below take a baseline row `bl` only when it's current for the snapshot's build: the same
 /// suite, a CI approval on the build's base branch (`baselines::base_branch`: a merge queue's base from its branch's
@@ -60,30 +64,6 @@ pub async fn snapshot_pages(snapshot: &Snapshot, store: &BlobStore) -> laravel::
                 text,
             }])
         }
-    }
-}
-
-fn page_row(
-    position: usize,
-    op: &str,
-    state: &str,
-    head: Option<(usize, &RenderPage)>,
-    base: Option<(usize, &RenderPage)>,
-    diff_id: Option<i64>,
-) -> Page {
-    let image = |p: &RenderPage| (!p.image.is_empty()).then(|| p.image.clone());
-    let index = |i: usize| i32::try_from(i).unwrap_or(i32::MAX);
-    Page {
-        position: index(position),
-        op: op.to_string(),
-        state: state.to_string(),
-        head_index: head.map(|(i, _)| index(i)),
-        base_index: base.map(|(i, _)| index(i)),
-        head_image: head.and_then(|(_, p)| image(p)),
-        base_image: base.and_then(|(_, p)| image(p)),
-        head_text: head.map(|(_, p)| p.text.clone()),
-        base_text: base.map(|(_, p)| p.text.clone()),
-        diff_id,
     }
 }
 
@@ -187,12 +167,17 @@ async fn compare_once(
         has_text.then_some(head_text.as_slice()),
     );
 
+    let selection = settings.pages(snapshot);
     let options = settings.diff_options(snapshot);
     let mask = settings.image_mask(snapshot);
     let max_changed = settings.max_changed(snapshot);
     let (mut changed, mut ignored) = (false, false);
     let mut matched_environment: Option<String> = None;
     for (position, op) in ops.iter().enumerate() {
+        if let Some(row) = rows::left_out(selection.as_ref(), position, *op, &base_pages, &head_pages) {
+            rows.push(row);
+            continue;
+        }
         let row = match *op {
             PageOp::Unchanged { base: b, head: h } => {
                 page_row(position, "unchanged", "unchanged", Some((h, &head_pages[h])), Some((b, &base_pages[b])), None)

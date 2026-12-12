@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { opLabel, pageCount, pageTone, pillLabel, startsCollapsed } from '../lib/pageLabels'
+import { opLabel, pageCount, pageCountOf, pageTone, pillLabel, shownOp, startsCollapsed } from '../lib/pageLabels'
 import type { PageRow, TextLine } from '../api/types'
 
 const page = (state: PageRow['state'], text_diff: TextLine[] = []): PageRow => ({
@@ -102,6 +102,21 @@ describe('the header page count', () => {
     expect(pageCount([at('changed'), at('within_tolerance'), at('unchanged', 'unchanged')])).toBe('1 of 3 pages changed, 1 within tolerance')
     expect(pageCount([at('changed', 'inserted'), at('unchanged', 'unchanged')])).toBe('1 of 2 pages changed')
     expect(pageCount([at('masked'), at('unchanged', 'unchanged')])).toBe('2 pages')
+  })
+  it('a document `pages` in visualci.yml narrowed (sc-12360)', () => {
+    const skipped = (op: PageRow['op']) => at('not_compared', op)
+    expect(pageCount([at('changed'), skipped('changed'), skipped('inserted'), at('unchanged', 'unchanged')])).toBe(
+      '1 of 4 pages changed, 2 not compared',
+    )
+    expect(pageCount([skipped('changed'), at('unchanged', 'unchanged')])).toBe('1 of 2 pages not compared')
+    expect(pageCount([at('within_tolerance'), skipped('changed'), at('unchanged', 'unchanged')])).toBe(
+      '1 of 3 pages within tolerance, 1 not compared',
+    )
+    // The build page's row, from the counts alone, says what the snapshot page's header says
+    expect(pageCountOf({ total: 4, differ: 1, tolerated: 0, skipped: 2 })).toBe('1 of 4 pages changed, 2 not compared')
+    expect(opLabel(skipped('inserted'))).toBe('not compared')
+    expect(pageTone(skipped('changed'))).toBe('neutral')
+    expect(shownOp(skipped('inserted'))).toBe('unchanged')
   })
 })
 

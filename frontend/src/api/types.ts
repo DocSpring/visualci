@@ -343,10 +343,12 @@ export type SnapshotRow = {
   /** The base's page count: differs from `pages` when the document gained or lost pages. */
   base_pages: number
   changed_pages: number
+  tolerated_pages: number
+  not_compared_pages: number
   /** The change's size: the largest share of a page (or lines) changed, and how many pixels (or lines). Biggest first. */
   change: { fraction: number; amount: number } | null
   /** An unchanged snapshot that differs from its baseline only where a mask covers it, or within the threshold. */
-  hidden?: 'masked' | 'within_threshold' | null
+  hidden?: 'masked' | 'within_threshold' | 'not_compared' | null
   /** Within `max_changed` (the limit, `200px` or `0.5%`): the changed pixels let through. Shown apart, never hidden. */
   within_tolerance?: number | null
   max_changed?: string | null
@@ -483,7 +485,7 @@ export type Moved = { x: number; y: number; width: number; height: number; dy: n
 
 export type PageOp = 'unchanged' | 'changed' | 'inserted' | 'removed'
 /** `masked`: the images differ only inside masked areas, so the page counts as unchanged. */
-export type PageState = 'unchanged' | 'changed' | 'ignored' | 'variant' | 'within_threshold' | 'masked' | 'within_tolerance'
+export type PageState = 'unchanged' | 'changed' | 'ignored' | 'variant' | 'within_threshold' | 'masked' | 'within_tolerance' | 'not_compared'
 
 /** A line of a text diff, with its 1-based line numbers in the base and head (an added line has no base line). */
 export type TextLine = { tag: '+' | '-' | ' '; text: string; base_line?: number; head_line?: number }
