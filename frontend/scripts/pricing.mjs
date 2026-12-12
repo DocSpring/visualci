@@ -15,12 +15,12 @@ const EXAMPLES = [
 const PDF_EXAMPLE = { pdfs: 50, pages: 4, builds: 100, changed: 2 }
 
 /** Credits a month for a screenshot suite: each screenshot checked, plus an image diff for each one that changed. */
-export const screenshotCredits = ({ screenshots, builds, changed }) =>
+const screenshotCredits = ({ screenshots, builds, changed }) =>
   builds * (screenshots * c.snapshot_check + changed * c.image_diff)
 
 /** Credits a month for PDFs: each checked; a changed PDF's pages drawn again, with one image diff for its changed page.
  * The pages' text diffs cost nothing. */
-export const pdfCredits = ({ pdfs, pages, builds, changed }) =>
+const pdfCredits = ({ pdfs, pages, builds, changed }) =>
   builds * (pdfs * c.snapshot_check + changed * (pages * c.rendered_page + c.image_diff))
 
 /** Which plan covers a month's credits. */
