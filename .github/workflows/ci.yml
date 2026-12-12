@@ -164,12 +164,13 @@ jobs:
       # The blob store's own account of a failed run (a bucket that went missing, a restart): RustFS logs to stdout.
       - if: failure()
         run: docker logs "s3-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB" 2>&1 | tail -n 300
-      # Each part's emails (its half of tests/all.rs's email tests); `visual` sends both
+      # Each part's emails, from the email tests of tests/all.rs it ran, which may be none; `visual` sends them all and
+      # fails when there are none
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: email-snapshots-${{ matrix.part }}
           path: tmp/email-snapshots
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 7
           overwrite: true
 
@@ -664,6 +665,8 @@ jobs:
           pattern: email-snapshots-*
           merge-multiple: true
           path: tmp/email-snapshots
+      - run: |
+          [ -n "$(ls -A tmp/email-snapshots 2>/dev/null)" ] || { echo "::error::No email snapshots from either app part"; exit 1; }
       # VisualCI's own GitHub Action (clients/github-action), with the CLI this commit built.
       - uses: ./clients/github-action
         with:
