@@ -16,7 +16,7 @@ export function ShortcutHelp({ onClose, canReview, isText, comparing }: { onClos
         { keys: <><Kbd>j</Kbd> <Kbd>k</Kbd></>, label: 'Next and previous page' },
         ...(comparing
           ? [
-              { keys: <><Kbd>1</Kbd> to <Kbd>5</Kbd></>, label: 'Side by side, diff, slider, baseline, this build' },
+              { keys: <><Kbd>1</Kbd> to <Kbd>6</Kbd></>, label: 'Side by side, diff, slider, baseline, this build, onion skin' },
               { keys: <Kbd>h</Kbd>, label: 'Turn the highlight of changed regions off or on' },
             ]
           : []),

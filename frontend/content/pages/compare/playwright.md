@@ -20,7 +20,7 @@ lets your coding agent review each change.
 | A Mac and a Linux CI machine | Each platform tag keeps its own baseline. PDFs are rendered by VisualCI, so they match everywhere | The docs advise taking baselines in the same environment that checks them |
 | When a change is found | CI passes and the GitHub check waits for approval. `strict` mode fails CI instead | The assertion fails the test |
 | Approving a change | Your agent approves it over MCP, or a person does in the web app. Every approval is recorded on the build | Re-run with `--update-snapshots` and commit the new images |
-| Reviewing a diff | Side by side, diff image or slider in the web app; images and changed regions over MCP | Diff, actual and expected images in UI Mode or the HTML report |
+| Reviewing a diff | Side by side, diff image, slider or onion skin in the web app, and each snapshot's history; images and changed regions over MCP | Diff, actual and expected images in UI Mode or the HTML report |
 | PDFs | Yes, with a text diff for every page | No |
 | JSON, HTML and text snapshots | Yes. Jest, Vitest, insta, syrupy and rspec-snapshot files upload as they are | `toMatchSnapshot` compares text, and ARIA snapshots store the accessibility tree |
 | Cost | Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits | Free |

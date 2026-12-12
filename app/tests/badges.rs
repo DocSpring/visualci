@@ -9,7 +9,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
-use crate::ci_builds::{png, send};
+use crate::ci_builds::{built, png, send};
 
 struct World {
     org: Organization,
@@ -40,10 +40,7 @@ impl World {
         let files: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, rgb)| (*n, png(*rgb))).collect();
         let build =
             json!({ "name": "default", "commit": commit, "branch": branch, "parent_commits": parents, "mode": "ci" });
-        let done = send(app, &self.token, build, &files).await;
-        assert_eq!(done["state"], "completed", "{done}");
-        let pid: laravel::str::Uuid = done["id"].as_str().unwrap().parse().unwrap();
-        Build::query().filter(Build::pid.eq(pid)).first().await.unwrap().unwrap()
+        built(&send(app, &self.token, build, &files).await).await
     }
 
     fn path(&self, file: &str) -> String {

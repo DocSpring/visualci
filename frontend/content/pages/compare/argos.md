@@ -22,7 +22,7 @@ rendered on its side, and uploads the snapshot files your tests already write.
 | AI on the vendor's side | None | None: "comparisons are deterministic pixel and text diffs" |
 | When a change is found | CI passes and the GitHub check waits for approval. `strict` mode fails CI instead | The check reports failure until someone approves or rejects. It can report pending instead |
 | Flaky screenshots | A threshold and an anti-aliasing setting; ignore rules for text | A flakiness score per test, ignore by diff fingerprint, auto-ignore of recurring flakes |
-| Review | Side by side, diff image or slider, approve or reject | Side by side and overlay, comments pinned to pixels, several reviewers, a PR comment |
+| Review | Side by side, diff image, slider or onion skin, approve or reject | Side by side and overlay, comments pinned to pixels, several reviewers, a PR comment |
 | Forges | GitHub checks | GitHub and GitLab |
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | The whole platform, MIT |
 | Self-hosting | Yes, with a guide | The repository has a Dockerfile; no self-hosting guide is published |

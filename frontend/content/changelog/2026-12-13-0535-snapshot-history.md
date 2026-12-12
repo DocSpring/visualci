@@ -1,0 +1,1 @@
+Each snapshot has a History page: every build that changed it, who approved or rejected each change, and its image then. A sixth view, Onion skin (key 6), shows this build over the baseline with an opacity slider. The slider view no longer has its own Fade.

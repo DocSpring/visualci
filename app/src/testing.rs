@@ -209,4 +209,13 @@ pub mod fixtures {
     pub async fn member(organization: &Organization, user: &User, role: &str) -> laravel::Result<Membership> {
         create!(Membership { organization_id: organization.id, user_id: user.id, role: role, source: "created" }).await
     }
+
+    /// A user named `name`, with an email no other test uses.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn person(name: &str) -> laravel::Result<User> {
+        let email = format!("{}@example.com", laravel::str::uuid7());
+        create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: false }).await
+    }
 }

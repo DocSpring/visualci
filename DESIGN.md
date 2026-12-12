@@ -109,7 +109,8 @@ here.
 | Disabled buttons | An action that can't run yet | A neutral fill (`--color-hover`) with muted ink, whatever the variant, so it never reads as half-active. **(goal, with #411's `Hint`)** It says why, beside it or as a hint ("Enter an email to invite"), or it isn't shown |
 | Input (`.input`) | Text | 34 px, the same box as a button. A `Field` gives its label, help and error |
 | Select (`Select.tsx`) | Picking one of several values | **(in review: #476)** 34 px or 28 px (`size="sm"`), Radix underneath. CI refuses a native `<select>` in `frontend/` |
-| Segmented control (`.seg`) | One of 2 to about 5 options shown at once | Replaces radio rows. `.seg-sm` in toolbars |
+| Segmented control (`.seg`) | One of 2 to 6 options shown at once | Replaces radio rows. `.seg-sm` in toolbars. The snapshot's six view modes are two rows of three on a phone |
+| Range (`OpacityPick`) | A value along a scale, set by dragging | A label, a (?) and the value beside it in tabular figures, which holds the width of its longest (`100%`). The onion skin's opacity, for now the only one |
 | Help (`Help`) | What a setting or a column means | A "?" beside the label. **(in review: #411)** Radix tooltips app-wide (`Tooltip`, `Hint`), replacing `title` attributes |
 | Pill (`Pill`, `StatePill`, `ReviewPill`) | A state: changed, added, removed, approved, waiting | Sans, soft fill, `--text-xs`. A pill and its row's text never say the same thing |
 | Card and table (`.table-wrap`) | Lists of builds, snapshots, members, tokens | Rule border, `--radius`, no shadow. A table scrolls sideways in its own box on a phone |
