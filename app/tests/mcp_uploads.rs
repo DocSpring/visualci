@@ -232,3 +232,56 @@ async fn a_contact_sheet_gives_links_in_place_of_its_picture(app: Application) -
     assert!(images["base"].is_null(), "an added snapshot has no old version: {images}");
     Ok(())
 }
+
+/// sc-12745: `region` returns that part of each image at full size, to read small text without cropping the image
+/// yourself; with `crop` too it's refused, and a region outside the image says so.
+#[laravel::test]
+async fn get_snapshot_returns_a_region_at_full_size(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (err, build) = call(&app, &token, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    assert!(!err, "{build}");
+    let image = image::RgbaImage::from_pixel(3000, 2000, image::Rgba([200, 30, 30, 255]));
+    let mut shot = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut shot), image::ImageFormat::Png).expect("a PNG encodes");
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let files = json!([{ "name": "home", "content_base64": b64.encode(&shot), "filename": "home.png" }]);
+    let (err, up) = call(&app, &token, "upload_snapshots", json!({ "build": 1, "files": files })).await;
+    assert!(!err, "{up}");
+    let (err, done) = call(&app, &token, "finalize_build", json!({ "build": 1 })).await;
+    assert!(!err, "{done}");
+
+    let region = json!({ "x": 100, "y": 50, "width": 240, "height": 120 });
+    let result = raw(&app, &token, json!({ "build": 1, "name": "home", "images": "head", "region": region })).await;
+    assert_eq!(result["isError"], json!(false), "{result}");
+    let content = result["content"].as_array().expect("content");
+    let label = content.iter().filter_map(|c| c["text"].as_str()).find(|t| t.starts_with("image (")).expect("a label");
+    assert!(label.contains("the region 240x120 at 100,50") && !label.contains("scaled"), "{label}");
+    let data = content.iter().find_map(|c| c["data"].as_str()).expect("an image");
+    let cut = image::load_from_memory(&b64.decode(data).expect("base64")).expect("decodes");
+    assert_eq!((cut.width(), cut.height()), (240, 120), "full size, not scaled to max_width");
+
+    let outside = json!({ "x": 5000, "y": 0, "width": 10, "height": 10 });
+    let result = raw(&app, &token, json!({ "build": 1, "name": "home", "images": "head", "region": outside })).await;
+    let text = result["content"].to_string();
+    assert!(text.contains("the region is outside it") && !text.contains("\"data\""), "{result}");
+
+    let both = json!({ "build": 1, "name": "home", "crop": "changed", "region": region });
+    let (err, refused) = call(&app, &token, "get_snapshot", both).await;
+    assert!(err, "{refused}");
+    assert_eq!(refused, "pass `crop` or `region`, not both");
+    Ok(())
+}
+
+/// get_snapshot's whole `result`, every content block.
+async fn raw(app: &Application, token: &str, args: Value) -> Value {
+    let response = app
+        .post("/mcp")
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "get_snapshot", "arguments": args } }))
+        .header("accept", "application/json, text/event-stream")
+        .await;
+    response.assert_ok();
+    response.json()["result"].clone()
+}

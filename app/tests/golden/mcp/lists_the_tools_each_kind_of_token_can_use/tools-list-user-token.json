@@ -768,7 +768,7 @@
             ]
           },
           "max_width": {
-            "description": "Scale images down to this width in pixels (default 1200). Large ones come back as JPEG; a very tall one is scaled\nto at most 24 million pixels (crop: changed to read it closely).",
+            "description": "Scale images down to this width in pixels (default 1200). Large ones come back as JPEG; a very tall one is scaled\nto at most 24 million pixels (`crop` or `region` to read it closely).",
             "format": "uint32",
             "minimum": 0,
             "type": [
@@ -801,6 +801,41 @@
             "description": "`org/project`. Optional with a project token.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "region": {
+            "description": "Only this part of each image, at full size, to read small text or a thin row: `{x, y, width, height}` in the\nimage's own pixels (as \"scaled down from\" and the changed regions give them). Instead of `crop`.",
+            "properties": {
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "x": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "y": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": [
+              "object",
               "null"
             ]
           }

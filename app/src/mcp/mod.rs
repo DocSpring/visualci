@@ -7,6 +7,7 @@
 
 pub mod admin;
 pub mod args;
+pub mod args_comments;
 pub mod args_org;
 mod arguments;
 mod client_name;
@@ -45,6 +46,7 @@ use serde_json::json;
 use tower::ServiceExt;
 
 use self::args::*;
+use self::args_comments::*;
 use self::args_org::UpdateOrgArgs;
 use self::instructions::INSTRUCTIONS;
 use crate::auth::{Principal, Role};

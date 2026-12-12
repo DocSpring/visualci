@@ -1,4 +1,5 @@
-//! Images for MCP answers, sized for an agent to read: scaled to a width, optionally cropped to what changed, and
+//! Images for MCP answers, sized for an agent to read: scaled to a width, optionally cropped to what changed or to a
+//! region the agent names, and
 //! re-encoded as JPEG when a PNG would be large. And contact sheets: many snapshots' thumbnails in one image.
 
 use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
@@ -25,6 +26,25 @@ pub fn crop_box(regions: &[Region], width: u32, height: u32) -> Option<Region> {
     let x1 = (x1 + CROP_MARGIN).min(width).max(x0 + 1);
     let y1 = (y1 + CROP_MARGIN).min(height).max(y0 + 1);
     Some(Region { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
+}
+
+/// What to cut an image to before scaling it.
+#[derive(Debug, Clone)]
+pub enum Crop {
+    /// The changed regions, with a margin.
+    Changed(Vec<Region>),
+    /// A region the agent named, in the image's own pixels, as far as it lies inside the image.
+    Exact(Region),
+}
+
+/// `region` inside `width` × `height`, or `None` when none of it is.
+pub fn within(region: Region, width: u32, height: u32) -> Option<Region> {
+    if region.x >= width || region.y >= height || region.width == 0 || region.height == 0 {
+        return None;
+    }
+    let x1 = region.x.saturating_add(region.width).min(width);
+    let y1 = region.y.saturating_add(region.height).min(height);
+    Some(Region { x: region.x, y: region.y, width: x1 - region.x, height: y1 - region.y })
 }
 
 /// The most pixels an image in an answer has: 1200 × 20000, a tall full-page screenshot at the default width. A taller
@@ -57,13 +77,23 @@ pub fn output_size(width: u32, height: u32, max_width: u32) -> (u32, u32) {
 /// a floating-point copy: image's `resize_exact` builds an intermediate of the input's width × the output's height ×
 /// 16 bytes, 384 MB for a 1440 × 20000 screenshot at 1200 wide, and with the decode and the output one get_snapshot
 /// passed a web pod's 512 MiB (sc-10076). Blocking and memory-heavy: call it through [`prepare_off_thread`].
-pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> Prepared {
+pub fn prepare(bytes: &[u8], crop: Option<&Crop>, max_width: u32) -> Prepared {
     let Ok(mut img) = visualci_core::image_hash::decode(bytes) else {
-        return Prepared { bytes: bytes.to_vec(), media_type: "image/png", scaled_from: None };
+        return Prepared { bytes: bytes.to_vec(), media_type: "image/png", scaled_from: None, outside: false };
     };
-    if let Some(regions) = crop
-        && let Some(b) = crop_box(regions, img.width(), img.height())
-    {
+    let (width, height) = (img.width(), img.height());
+    let cut = match crop {
+        Some(Crop::Changed(regions)) => crop_box(regions, width, height),
+        Some(Crop::Exact(region)) => {
+            let Some(cut) = within(*region, width, height) else {
+                let outside = Prepared { bytes: vec![], media_type: "image/png", scaled_from: None, outside: true };
+                return outside;
+            };
+            Some(cut)
+        }
+        None => None,
+    };
+    if let Some(b) = cut {
         img = img.crop_imm(b.x, b.y, b.width, b.height);
     }
     let (w, h) = output_size(img.width(), img.height(), max_width);
@@ -73,7 +103,7 @@ pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> Prepare
         img = img.thumbnail_exact(w, h);
     }
     let (bytes, media_type) = encode(&img);
-    Prepared { bytes, media_type, scaled_from }
+    Prepared { bytes, media_type, scaled_from, outside: false }
 }
 
 /// An image ready for an answer.
@@ -84,21 +114,19 @@ pub struct Prepared {
     /// The size it had (after any crop) when it was scaled down: fine detail may be lost, and a crop to the changes
     /// shows it at full size. `None` when it goes out at its own size.
     pub scaled_from: Option<(u32, u32)>,
+    /// The region named lies outside this image (a base page smaller than the head): no image to send.
+    pub outside: bool,
 }
 
 /// [`prepare`] on a blocking thread, one at a time per process ([`crate::image_work`]).
 ///
 /// # Errors
 /// When the blocking thread stops (a panic decoding a malformed image).
-pub async fn prepare_off_thread(
-    bytes: Vec<u8>,
-    crop: Option<Vec<Region>>,
-    max_width: u32,
-) -> laravel::Result<Prepared> {
+pub async fn prepare_off_thread(bytes: Vec<u8>, crop: Option<Crop>, max_width: u32) -> laravel::Result<Prepared> {
     let permit = crate::image_work::permit("scale an image").await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        prepare(&bytes, crop.as_deref(), max_width)
+        prepare(&bytes, crop.as_ref(), max_width)
     })
     .await
     .map_err(|e| laravel::Error::msg(format!("scaling an image stopped: {e}")))
@@ -295,9 +323,23 @@ mod tests {
         // Clamped to the image.
         let edge = [Region { x: 0, y: 990, width: 10, height: 10 }];
         assert_eq!(crop_box(&edge, 1000, 1000), Some(Region { x: 0, y: 958, width: 42, height: 42 }));
-        let bytes = prepare(&png(1000, 1000), Some(&regions), 1200).bytes;
+        let bytes = prepare(&png(1000, 1000), Some(&Crop::Changed(regions.to_vec())), 1200).bytes;
         let img = image::load_from_memory(&bytes).unwrap();
         assert_eq!((img.width(), img.height()), (284, 119));
+    }
+
+    #[test]
+    fn a_named_region_is_cut_at_full_size_and_kept_inside_the_image() {
+        let r = |x, y, width, height| Region { x, y, width, height };
+        assert_eq!(within(r(100, 200, 50, 40), 1000, 1000), Some(r(100, 200, 50, 40)));
+        assert_eq!(within(r(980, 990, 50, 40), 1000, 1000), Some(r(980, 990, 20, 10)));
+        assert_eq!(within(r(1000, 0, 10, 10), 1000, 1000), None);
+        assert_eq!(within(r(0, 0, 0, 10), 1000, 1000), None);
+        let prepared = prepare(&png(3000, 3000), Some(&Crop::Exact(r(10, 10, 400, 300))), 1200);
+        assert_eq!(prepared.scaled_from, None, "a region narrower than max_width goes out at its own size");
+        let img = image::load_from_memory(&prepared.bytes).expect("decodes");
+        assert_eq!((img.width(), img.height()), (400, 300));
+        assert!(prepare(&png(100, 100), Some(&Crop::Exact(r(200, 0, 10, 10))), 1200).outside);
     }
 
     #[test]

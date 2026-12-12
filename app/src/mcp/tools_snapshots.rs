@@ -13,6 +13,12 @@ impl VisualCi {
         Parameters(args): Parameters<SnapshotArgs>,
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
+        if args.region.is_some() && args.crop.is_some() {
+            return Ok(tool_error("pass `crop` or `region`, not both"));
+        }
+        if args.region.is_some_and(|r| r.width == 0 || r.height == 0) {
+            return Ok(tool_error("a region needs a width and a height"));
+        }
         let project = need!(Self::project(&rc, args.project.as_deref()));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
@@ -234,24 +240,40 @@ impl VisualCi {
                     "base" => vec![("base", &p.base_image)],
                     _ => vec![("base", &p.base_image), ("head", &p.head_image), ("diff", &p.overlay_image)],
                 };
-                let regions = (args.crop.as_deref() == Some("changed"))
-                    .then(|| p.diff.as_ref().map(|d| d.regions.clone()).filter(|r| !r.is_empty()))
-                    .flatten();
+                let crop = match args.region {
+                    Some(r) => Some(images::Crop::Exact(visualci_core::diff::Region {
+                        x: r.x,
+                        y: r.y,
+                        width: r.width,
+                        height: r.height,
+                    })),
+                    None => (args.crop.as_deref() == Some("changed"))
+                        .then(|| p.diff.as_ref().map(|d| d.regions.clone()).filter(|r| !r.is_empty()))
+                        .flatten()
+                        .map(images::Crop::Changed),
+                };
                 for (kind, sha) in sides {
                     let Some(sha) = sha else { continue };
                     let bytes = store.get(sha).await.map_err(internal)?;
                     let prepared = images::prepare_off_thread(
                         bytes,
-                        regions.clone(),
+                        crop.clone(),
                         args.max_width.unwrap_or(images::DEFAULT_MAX_WIDTH).clamp(100, 4000),
                     )
                     .await
                     .map_err(internal)?;
-                    let cropped = if regions.is_some() { ", cropped to the changes" } else { "" };
+                    if prepared.outside {
+                        content.push(Content::text(format!("{label} ({}), {kind}: the region is outside it", p.op)));
+                        continue;
+                    }
+                    let cropped = match (&crop, args.region) {
+                        (_, Some(r)) => format!(", the region {}x{} at {},{}", r.width, r.height, r.x, r.y),
+                        (Some(_), None) => ", cropped to the changes".to_string(),
+                        (None, None) => String::new(),
+                    };
                     // Say when it was scaled down, from what: fine detail may be lost, and a crop shows it whole.
                     let scaled = prepared.scaled_from.map_or_else(String::new, |(w, h)| {
-                        let crop =
-                            if regions.is_some() { "" } else { "; crop: changed shows the changes at full size" };
+                        let crop = if crop.is_some() { "" } else { "; region or crop: changed shows it at full size" };
                         format!(", scaled down from {w}x{h}{crop}")
                     });
                     content.push(Content::text(format!("{label} ({}), {kind}{cropped}{scaled}:", p.op)));
