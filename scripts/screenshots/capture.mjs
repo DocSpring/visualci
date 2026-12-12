@@ -61,8 +61,9 @@ function args() {
   return out
 }
 
-async function settle(page) {
-  await page.waitForLoadState('networkidle')
+/** Every image on the page loaded (lazy ones switched to eager) and decoded. A shot calls it again after its clicks,
+ * hint or action: what those render (a change group's thumbnails, opened by a click) loads only then. */
+async function loadImages(page) {
   // Lazy images below the fold (or hidden by the other theme) never load on their own: load them all now, so a full-page
   // shot doesn't catch them half-loaded.
   const pending = await page.evaluate(async () => {
@@ -81,6 +82,11 @@ async function settle(page) {
   })
   if (pending.length) throw new Error(`images still loading after 10s: ${pending.join(', ')}`)
   await decodeImages(page)
+}
+
+async function settle(page) {
+  await page.waitForLoadState('networkidle')
+  await loadImages(page)
   await page.waitForLoadState('networkidle')
   // Loading states that outlast network idle (a query retrying) would make a flaky shot: wait them out.
   await page.waitForFunction(() => !document.querySelector('.spinner, .skeleton, [aria-busy="true"]'), null, { timeout: 15_000 })
@@ -460,6 +466,12 @@ async function main() {
     else {
       await unstick(page)
       await paint(page)
+    }
+    // What the steps above rendered (a click's thumbnails), read, loaded and painted; a held page's reads wait on purpose
+    if (!shot.hold) {
+      await page.waitForFunction(() => !document.querySelector('.spinner, .skeleton, [aria-busy="true"]'), null, { timeout: 15_000 })
+      await loadImages(page)
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     }
     const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
     await mkdir(dirname(file), { recursive: true })
