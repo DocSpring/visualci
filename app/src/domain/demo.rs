@@ -20,6 +20,7 @@ mod left_out;
 mod link_lost;
 mod newcomer;
 mod page_exceptions;
+mod pages_left_out;
 mod queue;
 mod quotas;
 mod rejected;
@@ -160,9 +161,9 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
         .await?;
     let web = Project::find_or_fail(web_id).await?;
     let invoices = seed_project(&acme, "invoices", "Invoices").await?;
-    seed_token("project_tokens", web.id, "GitHub Actions", "vci").await?;
-    seed_token("project_tokens", invoices.id, "CircleCI", "vci").await?;
-    seed_token("user_tokens", ada.id, "Claude Code", "vcu").await?;
+    setup::seed_token("project_tokens", web.id, "GitHub Actions", "vci").await?;
+    setup::seed_token("project_tokens", invoices.id, "CircleCI", "vci").await?;
+    setup::seed_token("user_tokens", ada.id, "Claude Code", "vcu").await?;
 
     // Side project: the Free plan, one project, with its monthly credits raised by staff (a credit override) until a
     // date after the screenshots' clock (`VISUALCI_NOW`, 20 November 2026).
@@ -211,9 +212,10 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     link_lost::seed().await?;
     // From here on, each seed is for shots of its own: its builds' times come after the others' and never move them
     let spread_until: i64 = db::query!("SELECT COALESCE(MAX(id), 0) FROM builds").scalar().await?.unwrap_or(0);
-    // Lumen's change groups (sc-12357), then Kestrel's unstable snapshots (sc-12728)
+    // Lumen's change groups (sc-12357), Kestrel's unstable snapshots (sc-12728), Almanac's pages left out (sc-12360)
     Box::pin(seeder.same_change()).await?;
     Box::pin(seeder.unstable()).await?;
+    Box::pin(seeder.pages_left_out()).await?;
     fix_ids_and_times(spread_until).await
 }
 
@@ -238,28 +240,6 @@ async fn seed_org(slug: &str, name: &str, admin: i64) -> laravel::Result<Organiz
 
 async fn seed_project(org: &Organization, slug: &str, name: &str) -> laravel::Result<Project> {
     create!(Project { pid: laravel::str::uuid7(), organization_id: org.id, slug: slug, name: name }).await
-}
-
-/// A token (its plaintext is never needed: the screenshots show only its prefix, fixed afterwards).
-async fn seed_token(table: &str, owner: i64, name: &str, prefix: &str) -> laravel::Result<()> {
-    let token = format!("{prefix}_{}", laravel::str::uuid7().simple());
-    let hash = crate::models::token_hash(&token);
-    if table == "user_tokens" {
-        db::query!(
-            "INSERT INTO user_tokens (user_id, name, token_hash, token_prefix, created_at, updated_at) \
-             VALUES ({owner}, {name}, {hash}, {prefix}, now(), now())"
-        )
-        .insert()
-        .await?;
-    } else {
-        db::query!(
-            "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
-             VALUES ({owner}, {name}, {hash}, {prefix}, now(), now())"
-        )
-        .insert()
-        .await?;
-    }
-    Ok(())
 }
 
 /// Every UUID, token prefix and timestamp the pages show. A person's, an organization's, a project's and a build's UUID

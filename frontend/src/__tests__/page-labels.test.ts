@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { opLabel, pageCount, pageTone, pillLabel, startsCollapsed } from '../lib/pageLabels'
+import { opLabel, pageCount, pageTone, pillLabel, shownOp, startsCollapsed } from '../lib/pageLabels'
 import type { PageRow, TextLine } from '../api/types'
 
 const page = (state: PageRow['state'], text_diff: TextLine[] = []): PageRow => ({
@@ -114,6 +114,7 @@ describe('the header page count', () => {
     )
     expect(opLabel(skipped('inserted'))).toBe('not compared')
     expect(pageTone(skipped('changed'))).toBe('neutral')
+    expect(shownOp(skipped('inserted'))).toBe('unchanged')
   })
 })
 

@@ -41,9 +41,10 @@ function toleranceAmount(pixels: number, fraction: number, limit: string) {
 
 const opTone: Record<PageRow['op'], Tone> = { changed: 'changed', inserted: 'added', removed: 'removed', unchanged: 'neutral' }
 
-/** The page's operation as shown: a changed page that draws the same pixels shows as unchanged. */
+/** The page's operation as shown: a changed page that draws the same pixels shows as unchanged, and so does a page
+ * `pages` in visualci.yml left out (its pill says "not compared"). */
 export function shownOp(p: PageRow): PageRow['op'] {
-  return p.op === 'changed' && p.state === 'unchanged' ? 'unchanged' : p.op
+  return (p.op === 'changed' && p.state === 'unchanged') || p.state === 'not_compared' ? 'unchanged' : p.op
 }
 
 /** States of a page that drew differently but shows no change: what differed was masked out, or someone ignored it. */
@@ -60,7 +61,6 @@ export function startsCollapsed(p: PageRow, pages: PageRow[]): boolean {
 
 export function pageTone(p: PageRow): Tone {
   if (p.state === 'within_tolerance') return 'info'
-  if (p.state === 'not_compared') return 'neutral'
   return opTone[shownOp(p)]
 }
 
