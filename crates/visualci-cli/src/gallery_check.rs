@@ -94,8 +94,7 @@ mod tests {
         ];
         let error = verdict(c.gallery.as_ref(), &names).expect_err("fails");
         // Only what a group publishes, once each: 390 and the landing page aren't in the group
-        assert!(error.contains("1 screenshot the gallery publishes has no title"), "{error}");
-        assert!(error.contains("screenshots/app/quotas/both/1440-light"), "{error}");
+        assert!(error.contains("1 gallery screenshot has no title: screenshots/app/quotas/both."), "{error}");
         assert!(!error.contains("390-light") && !error.contains("landing"), "{error}");
     }
 
@@ -111,7 +110,7 @@ mod tests {
         assert_eq!(verdict(c.gallery.as_ref(), &["screenshots/app/org/1440-light"]), Ok(None));
         let c = config(false);
         let warning = verdict(c.gallery.as_ref(), &["screenshots/app/new/1440-light"]).expect("passes");
-        assert!(warning.is_some_and(|w| w.contains("screenshots/app/new/1440-light")));
+        assert_eq!(warning.as_deref(), Some("1 gallery screenshot has no title: screenshots/app/new"));
         let none: Config = crate::config_file::parse("{}").expect("a config");
         assert!(verdict(none.gallery.as_ref(), &["screenshots/app/new/1440-light"]).is_ok());
     }

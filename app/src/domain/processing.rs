@@ -894,14 +894,12 @@ async fn warnings_of(
             .filter(|s| is_change(s) && merge.from.get(&(s.name.clone(), s.platform.clone())) == Some(&pr_build.id))
             .count();
         if n > 0 {
+            // One line: the build page explains it in a (?)
             warnings.push(format!(
-                "{n} {} this run didn't send {} from build #{} of {}, the pull request merged at this commit: its jobs \
-                 ran there, and {} compared with this branch's baseline here.",
-                if n == 1 { "snapshot" } else { "snapshots" },
-                if n == 1 { "is" } else { "are" },
+                "{n} {} from build #{} of {}, merged at this commit.",
+                if n == 1 { "change" } else { "changes" },
                 pr_build.number,
                 pr_build.branch,
-                if n == 1 { "its change is" } else { "its changes are" },
             ));
         }
     }
@@ -916,8 +914,7 @@ async fn warnings_of(
         // say so in the build's warnings.
         let base_settings = BuildSettings::new(project, &base).unwrap_or_else(|invalid| {
             warnings.push(format!(
-                "Build #{}'s visualci.yml, which this build's settings are compared with, no longer validates ({}), \
-                 so they were compared with the project's settings instead.",
+                "Build #{}'s visualci.yml no longer validates ({}): compared with the project's settings.",
                 base.number, invalid.reason
             ));
             BuildSettings::of_project(project)

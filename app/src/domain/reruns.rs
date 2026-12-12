@@ -59,15 +59,11 @@ use previous::{branch_previous, previous_on_branch};
 pub use warnings::{behind_warning, covered_warning, follow_kind, followed_in, twin_warning};
 
 /// The warning on a subset build that carries the branch's previous build's unapproved changes for the snapshots it
-/// didn't send.
+/// didn't send: one line, which the build page explains in a (?).
 #[must_use]
 pub fn unreviewed_carry_warning(count: usize, number: i32) -> String {
-    let (snapshots, were) = if count == 1 { ("snapshot", "was") } else { ("snapshots", "were") };
-    format!(
-        "{count} {snapshots} this run didn't send {were} changed, added or removed in build #{number}, this branch's \
-         last build of the suite, and not approved, so this build carries that change and compares it with the \
-         baseline: review it here (a rejected change stays rejected)."
-    )
+    let changes = if count == 1 { "change" } else { "changes" };
+    format!("Carries {count} unapproved {changes} from build #{number}.")
 }
 
 /// How long nothing must have arrived for an unfinished earlier build before an empty rerun finalizes it.
@@ -79,10 +75,8 @@ pub const ADOPTED_PREFIX: &str = "Finalized by build #";
 /// The warning on an unfinished build that an empty rerun finalized.
 #[must_use]
 pub fn adopted_warning(number: i32) -> String {
-    format!(
-        "{ADOPTED_PREFIX}{number}: this run's jobs sent their snapshots but the job that finalizes never ran (a \
-         failed job before it?), and build #{number}, a rerun of the failed jobs, sent this suite nothing."
-    )
+    // One line: the build page explains it in a (?)
+    format!("{ADOPTED_PREFIX}{number}, a rerun that sent nothing.")
 }
 
 /// Whether the build said nothing about what it holds: it was sent no snapshots ([`sent`]) and matched no groups. A
@@ -272,11 +266,8 @@ pub const WAIT_FOR_PREVIOUS_MINUTES: i32 = 30;
 /// The warning on a subset build that stopped waiting for the branch's previous build of its suite.
 #[must_use]
 pub fn unfinished_previous_warning(number: i32) -> String {
-    format!(
-        "Build #{number}, this branch's last build of the suite, was still being compared (or was never finalized) \
-         after {WAIT_FOR_PREVIOUS_MINUTES} minutes, so VisualCI couldn't tell whether the snapshots this run didn't \
-         send have unreviewed changes there: this build waits for a review instead of passing on the old baseline."
-    )
+    // One line: the build page explains it in a (?)
+    format!("Waits for a review: build #{number} hadn't finished after {WAIT_FOR_PREVIOUS_MINUTES} minutes.")
 }
 
 /// Whether a CI subset build should wait, processing, for the branch's previous build of its suite (or the build that

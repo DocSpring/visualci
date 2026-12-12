@@ -45,7 +45,7 @@ async fn merged_unreviewed(app: Application) -> laravel::Result<()> {
     );
     assert_eq!(merged.review_state, "pending", "the changes wait for a review on main");
     let said = warnings(&merged);
-    let expected = format!("2 snapshots this run didn't send are from build #{} of feature", f1.number);
+    let expected = format!("2 changes from build #{} of feature", f1.number);
     assert!(said.iter().any(|w| w.starts_with(&expected)), "{said:?}");
     let summary = app::domain::summary::summary_line(&merged).await?.unwrap_or_default();
     assert!(summary.contains(&format!("changes merged from feature (as of build #{})", f1.number)), "{summary}");
@@ -219,7 +219,7 @@ async fn stops_waiting(app: Application) -> laravel::Result<()> {
         said.iter().any(|w| w.contains("hadn't finished") && w.contains(&format!("build #{}", f1.number))),
         "{said:?}"
     );
-    assert!(said.iter().any(|w| w.starts_with("1 snapshot this run didn't send is from")), "{said:?}");
+    assert!(said.iter().any(|w| w.starts_with("1 change from build #")), "{said:?}");
     // Reviewed, so the next build on main doesn't carry its change as unreviewed (#280).
     w.approve(merged).await;
 
@@ -395,7 +395,7 @@ async fn removed_and_failed(app: Application) -> laravel::Result<()> {
         ]
     );
     let said = warnings(&merged);
-    assert!(said.iter().any(|w| w.starts_with("2 snapshots this run didn't send are from")), "{said:?}");
+    assert!(said.iter().any(|w| w.starts_with("2 changes from build #")), "{said:?}");
     assert!(said.iter().any(|w| w.contains("failed in the pull request") && w.contains("web/contact")), "{said:?}");
     Ok(())
 }
