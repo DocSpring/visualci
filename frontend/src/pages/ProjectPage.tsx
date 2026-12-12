@@ -11,7 +11,7 @@ import { QueryState } from '../components/QueryState'
 import { ProjectSkeleton } from '../components/PageSkeletons'
 import { eager, soon } from '../lib/eager'
 import { isSetUp, markSetUp } from '../lib/newcomer'
-import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
+import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, Skeleton, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
 import { PageExceptions } from '../components/PageExceptions'
@@ -143,7 +143,8 @@ function publicCount(screenshots: number, pdfs: number): string {
 /** What the project makes public: the manifest and each screenshot's and PDF's URL, from a read of its own. */
 function PublicList({ org, project }: { org: string; project: string }) {
   const q = useProjectGallery(org, project)
-  if (!q.data) return <p className="hint">{q.isError ? 'The public list couldn’t be loaded.' : 'Loading the public list…'}</p>
+  if (q.isError) return <p className="hint">The public list couldn’t be loaded.</p>
+  if (!q.data) return <Skeleton lines={2} />
   const gallery = q.data
   const documents = gallery.documents ?? []
   if (!gallery.enabled) return <p className="hint">The gallery is off: nothing is public.</p>
