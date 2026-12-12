@@ -1,0 +1,1 @@
+Labels no longer cover the screenshot on the diff page. Hover an outline to see what it marks: an area that changed slightly everywhere, how far a block moved, or which screen a derived picture shows there. An area that changed slightly counts as one region.

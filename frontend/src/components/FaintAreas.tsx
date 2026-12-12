@@ -1,14 +1,14 @@
 import type { DiffResult, PageRow, Region } from '../api/types'
 import { plural } from '../lib/format'
 import { placed, regionsOn } from './Regions'
-import { Hint } from './Tooltip'
+import { Tooltip } from './Tooltip'
 
 type Size = [number, number]
 
 /**
  * The solid areas a page's diff found changed faintly (sc-11840): every pixel under the threshold, but the whole block
- * a little different, so it counts. Outlined with a dashed line and labelled "faint", around the boxes of the pixels
- * that changed. `size` is the image's size, the diff's canvas by default.
+ * a little different, so it counts. Outlined with a dashed line around the boxes of the pixels that changed, with
+ * nothing over the image: hovering the area says what the outline is. `size` is the image's size, the diff's canvas by default.
  */
 export function FaintAreas({ page, size }: { page: PageRow; size?: Size }) {
   const d = page.diff
@@ -17,9 +17,9 @@ export function FaintAreas({ page, size }: { page: PageRow; size?: Size }) {
   return (
     <span className="faint-areas" aria-hidden>
       {regionsOn(d.faint, [width, height]).map((a, i) => (
-        <span key={i} className="faint-area" style={placed(a, [width, height])}>
-          <span className="faint-area-label">faint</span>
-        </span>
+        <Tooltip key={i} content="Changed slightly across the whole area, each pixel under your threshold.">
+          <span className="faint-area" style={placed(a, [width, height])} />
+        </Tooltip>
       ))}
     </span>
   )
@@ -32,21 +32,8 @@ export function isFaint(r: Region, diff: DiffResult): boolean {
   )
 }
 
-/**
- * The page's region count, with its faint areas counted once: "2 regions", "a faint change across 960 × 112 px",
- * "2 faint areas", or "3 regions, 2 of them faint".
- */
+/** The page's region count, "2 regions", with each faint area one region however many boxes its pixels made. */
 export function RegionCount({ diff }: { diff: DiffResult }) {
-  const total = diff.regions.length
-  const faint = diff.regions.filter((r) => isFaint(r, diff)).length
-  const areas = diff.faint?.length ?? 0
-  if (!total && !areas) return null
-  if (!areas) return <span>{plural(total, 'region')}</span>
-  const [one] = diff.faint!
-  const text = faint < total ? `${plural(total, 'region')}, ${faint} of them faint` : areas > 1 ? `${areas} faint areas` : `a faint change across ${one.width} × ${one.height} px`
-  return (
-    <Hint content="Dashed: an area that changed a little everywhere, each pixel under the threshold.">
-      {text}
-    </Hint>
-  )
+  const count = diff.regions.filter((r) => !isFaint(r, diff)).length + (diff.faint?.length ?? 0)
+  return count ? <span>{plural(count, 'region')}</span> : null
 }

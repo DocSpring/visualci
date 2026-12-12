@@ -234,8 +234,11 @@ gallery:
       title: "Diff view"
       description: "Changed pixels on their own."
     "screenshots/app/snapshot/faint-area/*":
-      title: "Faint areas"
-      description: "Changes under the threshold, labelled."
+      title: "Slight changes"
+      description: "Changes under the threshold, outlined."
+    "screenshots/app/snapshot/faint-area/hover/*":
+      title: "Slight change, hovered"
+      description: "What the dashed outline means."
     "screenshots/app/snapshot/html/*":
       title: "HTML snapshot"
       description: "Rendered, with its source diff."

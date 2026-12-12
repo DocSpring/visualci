@@ -43,7 +43,8 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
 
 /** The pages: [name, path or async (api) => path, signed in? (true for Ada, or another seeded person's email),
  * variants, and optionally `{ hint }`: the shot is of the window with the hint on the control so labelled open (after
- * `{ unfold }`: clicking the folded page so titled, when the hint is on a page that starts folded), or
+ * `{ unfold }`: clicking the folded page so titled, when the hint is on a page that starts folded), or `{ hover }`: of
+ * the window with the mouse on the first element that CSS selector finds and its tooltip open, or
  * `{ action }`: of the window after clicking the button so named, with its toast, or `{ clicks }`: of the window after
  * clicking the buttons so named, in order, none of which sends anything, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
@@ -156,8 +157,10 @@ export function pages() {
     ['app/snapshot/moved-pdf', snapshot('site', 2, 'press/feature-sheet.pdf'), true, ALL],
     // A paragraph a line longer: its changed lines boxed, everything below one block moved down 61.3 px
     ['app/snapshot/moved-pdf-changed', snapshot('site', 2, 'press/fact-sheet.pdf'), true, ALL],
-    // A FAQ's answer panels a shade lighter, under the threshold everywhere: two faint areas, dashed and labelled.
+    // A FAQ's answer panels a shade lighter, under the threshold everywhere: two faint areas, dashed with nothing over the
+    // image, each one region in the counts; and the tooltip on hovering one, which says what it is.
     ['app/snapshot/faint-area', snapshot('site', 2, 'docs/faq'), true, ALL],
+    ['app/snapshot/faint-area/hover', snapshot('site', 2, 'docs/faq'), true, ALL, { hover: '.faint-area' }],
     // An ignored page in a later build: who ignored it, when, and Remove beside it (#563)
     ['app/snapshot/ignored', onBranch('web', 'receipt-totals', 'receipt.pdf'), true, ALL],
     // The toast after a page action, with Undo: the window only. The action's request is answered in the browser, so
