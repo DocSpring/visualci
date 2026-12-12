@@ -189,7 +189,8 @@ pub fn check_github(config: &laravel::config::Config) -> laravel::Result<()> {
     )))
 }
 
-/// Recognise a GitLab instance's project URLs.
+/// Recognise a GitLab instance's project URLs: the bot's GitLab (`VISUALCI_GITLAB_URL`) at boot, so a self-managed one's
+/// projects can be added. gitlab.com's parse without it.
 pub fn register_gitlab_instance(base_url: &str) {
     let base = base_url.trim().trim_end_matches('/').to_ascii_lowercase();
     if base.is_empty() || base == "https://gitlab.com" {
