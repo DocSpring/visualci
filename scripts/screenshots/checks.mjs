@@ -109,22 +109,22 @@ try {
     await ctx.close()
   }
   {
+    // One context per sign-in, made once: tabs asking for the same one at once share its promise
     const contexts = {}
-    const context = async (signedIn) => {
-      if (contexts[signedIn]) return contexts[signedIn]
-      const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 390, height: 844 } })
-      if (signedIn) {
-        const res = await ctx.request.post('/auth/dev-login', { data: { email: signInEmail(signedIn) } })
-        if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
-      }
-      contexts[signedIn] = ctx
-      return ctx
-    }
+    const context = (signedIn) =>
+      (contexts[signedIn] ??= (async () => {
+        const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 390, height: 844 } })
+        if (signedIn) {
+          const res = await ctx.request.post('/auth/dev-login', { data: { email: signInEmail(signedIn) } })
+          if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
+        }
+        return ctx
+      })())
     const wide = []
     let checked = 0
-    for (const [name, target, signedIn, , shot = {}] of pages()) {
-      // A text file isn't a page: the browser would download it
-      if (shot.text) continue
+    // A text file isn't a page: the browser would download it
+    const queue = pages().filter(([, , , , shot = {}]) => !shot.text)
+    const check = async ([name, target, signedIn]) => {
       const ctx = await context(signedIn)
       const api = async (path) => {
         const res = await ctx.request.get(path)
@@ -166,7 +166,16 @@ try {
       checked++
       await page.close()
     }
-    for (const ctx of Object.values(contexts)) await ctx.close()
+    // CAPTURE_WORKERS pages at once, as capture.mjs takes them: one at a time took about 1.5 minutes of CI's critical
+    // path (sc-11988)
+    const workers = Number(process.env.CAPTURE_WORKERS || 3)
+    await Promise.all(
+      Array.from({ length: workers }, async () => {
+        for (let next = queue.shift(); next; next = queue.shift()) await check(next)
+      }),
+    )
+    for (const ctx of await Promise.all(Object.values(contexts))) await ctx.close()
+    wide.sort()
     if (wide.length) throw new Error(`pages wider than a 390px phone (cut off at the edge):\n  ${wide.join('\n  ')}`)
     console.log(`phone width: none of ${checked} pages is wider than 390px`)
   }
