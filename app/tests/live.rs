@@ -17,7 +17,9 @@ fn database() -> String {
 async fn a_committed_notification_reaches_subscribers() {
     let url = database();
     let mut rx = app::live::subscribe(&url);
-    assert!(app::live::ready(&url, Duration::from_secs(10)).await, "the listener LISTENs");
+    // 30 s: the listener connects while the suite's other binaries build their database copies, which took a loaded
+    // CI runner's Postgres past 10 (run 49020609798)
+    assert!(app::live::ready(&url, Duration::from_secs(30)).await, "the listener LISTENs");
     // Connecting tells subscribers to re-read everything, since anything sent before is gone
     assert!(app::live::arrives(&mut rx, app::live::EVERYTHING, Duration::from_secs(5)).await);
     let mut other = sqlx::PgConnection::connect(&url).await.expect("the test database");
