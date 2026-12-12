@@ -1,4 +1,3 @@
-import * as Sentry from '@sentry/react'
 import type { Org, Setup } from './types'
 
 /**
@@ -9,11 +8,12 @@ import type { Org, Setup } from './types'
  */
 export function checkedSetup(setup: Setup, org: string): Setup {
   if (Array.isArray(setup.github)) return setup
-  Sentry.captureMessage('setup.github missing from an organization answer', {
-    level: 'warning',
-    tags: { org },
-    extra: { keys: Object.keys(setup ?? {}) },
-  })
+  // Sentry loaded when it reports: this module is in the API hooks the landing page and the docs load, which don't
+  // report errors (sc-12734)
+  const keys = Object.keys(setup ?? {})
+  void import('@sentry/react').then((Sentry) =>
+    Sentry.captureMessage('setup.github missing from an organization answer', { level: 'warning', tags: { org }, extra: { keys } }),
+  )
   return { ...setup, github: [] }
 }
 

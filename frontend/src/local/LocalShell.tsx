@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Navigate, Outlet, useRouterState } from '@tanstack/react-router'
 import { ApiError } from '../api/client'
-import { Logo } from '../components/Logo'
+import { AppLogo } from '../components/AppLogo'
 import { Spinner } from '../components/ui'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Toaster } from '../components/Toast'
@@ -18,7 +18,7 @@ export function LocalShell() {
   return (
     <div className="app">
       <header className="topbar">
-        <Logo />
+        <AppLogo />
         <span className="muted">
           {REPORT ? 'Report' : 'Local'}
           {info.data ? ` · ${info.data.project}` : ''}

@@ -45,7 +45,7 @@ export function SiteFooter() {
       <div className="lp-wrap">
         <div className="site-footer">
           <div className="site-footer-brand">
-            <Logo plain />
+            <Logo />
             <p>Visual and snapshot testing for AI agents.</p>
           </div>
           {columns.map((c) => (

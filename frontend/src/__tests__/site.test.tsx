@@ -27,7 +27,7 @@ describe('site', () => {
   })
   it('logo', () => {
     // The linked logo needs the router; the plain one is what the landing page and docs show.
-    expect(renderStatic(<><Logo plain /><Mark size={32} /></>)).toMatchSnapshot()
+    expect(renderStatic(<><Logo /><Mark size={32} /></>)).toMatchSnapshot()
   })
   it('docs page', () => {
     expect(renderStatic(<DocsPage page={page} />)).toMatchSnapshot()
