@@ -333,7 +333,7 @@ impl VisualCi {
         if !threads.is_empty() {
             out["open_comment_threads"] = json!(threads);
         }
-        super::legend::add(&mut out);
+        super::legend::add(&mut out, &items, fields.is_none());
         // A page that wouldn't fit an agent's context (fit) stops early, and says where the next one starts
         // (with room for the paging fields, which say where it stopped)
         out["groups"] = groups;
