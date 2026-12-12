@@ -45,15 +45,9 @@ export function ChangeGroupItem({
   return (
     <li className="snap-item change-group" data-review={one ?? undefined}>
       <div className="snap-link">
-        <button
-          type="button"
-          className="change-group-toggle change-group-thumb"
-          tabIndex={-1}
-          aria-hidden
-          onClick={() => setOpen(!open)}
-        >
+        <span className="change-group-thumb">
           <ImageThumb s={first} large onExpired={onExpired} />
-        </button>
+        </span>
         <span className="snap-body">
           <span className="snap-name">
             <button type="button" className="change-group-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
