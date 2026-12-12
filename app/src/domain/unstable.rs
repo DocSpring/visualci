@@ -152,6 +152,52 @@ pub async fn advice(build_id: i64, rejected_as_flaky: bool) -> laravel::Result<O
     Ok(Some(format!("{what}. {}", cause.advice())))
 }
 
+/// The check's lines for changes with no likely cause (sc-12728): what to do about the unstable ones, and how to find
+/// out about the ones that may be flaky (the `flaky?` hint). Run when [`advice`] has nothing to say.
+///
+/// # Errors
+/// On a database error.
+pub async fn recapture(build: &Build) -> laravel::Result<Option<String>> {
+    let id = build.id;
+    let unstable = db::query!(
+        "SELECT name, platform FROM snapshots WHERE build_id = {id} AND unstable IS NOT NULL \
+         AND state IN ('changed', 'added', 'removed')"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|r| Ok((r.try_get("name")?, r.try_get("platform")?)))
+    .collect::<laravel::Result<HashSet<(String, String)>>>()?;
+    let maybe = super::flaky::flaky_in(build).await?.difference(&unstable).count();
+    Ok(recapture_lines(unstable.len(), maybe))
+}
+
+/// [`recapture`]'s text for `unstable` changes found to differ and `maybe` more that may be flaky.
+fn recapture_lines(unstable: usize, maybe: usize) -> Option<String> {
+    let mut lines = Vec::new();
+    if unstable > 0 {
+        lines.push(if unstable == 1 {
+            "1 unstable change: it came out differently in two captures of the same commit. Make the test steady \
+             before approving it."
+                .to_string()
+        } else {
+            format!(
+                "{unstable} unstable changes: they came out differently in two captures of the same commit. Make the \
+                 tests steady before approving them."
+            )
+        });
+    }
+    if maybe > 0 {
+        let what =
+            if maybe == 1 { "1 change may be flaky".to_string() } else { format!("{maybe} changes may be flaky") };
+        lines.push(format!(
+            "{what}. Re-run this job on the same commit to find out: VisualCI marks each snapshot that comes out \
+             differently as unstable."
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n\n"))
+}
+
 /// Read the two captures of `name` on `platform` in builds `pair` for a likely cause, and store it on the rows of
 /// `builds` that are unstable and have none yet. Only images are read; a capture that's missing from the store is
 /// left without a cause.
@@ -262,5 +308,27 @@ mod tests {
             builds.sort_unstable();
         }
         assert_eq!(found, vec![(("differs".to_string(), String::new()), vec![1, 3])]);
+    }
+
+    #[test]
+    fn the_check_says_what_to_do_about_unstable_changes_and_how_to_check_flaky_ones() {
+        assert_eq!(recapture_lines(0, 0), None);
+        assert_eq!(
+            recapture_lines(1, 0).as_deref(),
+            Some(
+                "1 unstable change: it came out differently in two captures of the same commit. Make the test steady \
+                 before approving it."
+            )
+        );
+        assert_eq!(
+            recapture_lines(0, 2).as_deref(),
+            Some(
+                "2 changes may be flaky. Re-run this job on the same commit to find out: VisualCI marks each snapshot \
+                 that comes out differently as unstable."
+            )
+        );
+        let both = recapture_lines(3, 1).unwrap_or_default();
+        assert!(both.starts_with("3 unstable changes: they came out"), "{both}");
+        assert!(both.contains("Make the tests steady before approving them.\n\n1 change may be flaky."), "{both}");
     }
 }

@@ -47,7 +47,7 @@ export function SnapshotHints({
       ) : s.flaky && (
         <Pill
           tone="neutral"
-          hint="It flipped back and forth over this branch's recent builds: maybe the time, an animation or a font, not a real change. Check before approving."
+          hint="It flipped back and forth over recent builds: maybe the time or an animation. Re-run this job on the same commit to find out."
         >
           flaky?
         </Pill>

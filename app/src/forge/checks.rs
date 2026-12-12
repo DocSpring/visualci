@@ -218,6 +218,9 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
     } else if let Some(likely) = crate::domain::unstable::advice(build.id, false).await? {
         // Unstable changes whose captures suggest a likely cause: what to fix in the test (sc-12728)
         summary.push_str(&format!("\n\n{likely}"));
+    } else if let Some(recapture) = crate::domain::unstable::recapture(build).await? {
+        // Changes that differed between captures, or may: what to do, or how to find out (sc-12728)
+        summary.push_str(&format!("\n\n{recapture}"));
     }
     // Who reviewed it: an agent for its person reads as the agent, never as the person's own review
     if let Some(r) = crate::domain::reviews::shown(build.id, 1).await?.into_iter().next() {

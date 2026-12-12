@@ -209,6 +209,9 @@ async fn default_branch(app: Application) -> laravel::Result<()> {
     let pr = build(&app, &token, "feature", "f1", &p, &[("web/a", GREEN, 0), ("web/b", BLUE, 0)]).await;
     assert_eq!((state(&pr, "web/a").await, state(&pr, "web/b").await), ("changed".into(), "changed".into()));
     assert_eq!(flaky(&pr).await, ["web/a"], "web/b's change is the branch's own");
+    // sc-12728: the check says how to find out
+    let line = app::domain::unstable::recapture(&pr).await?.unwrap_or_default();
+    assert!(line.starts_with("1 change may be flaky. Re-run this job on the same commit to find out"), "{line}");
     Ok(())
 }
 
@@ -584,6 +587,11 @@ async fn marked_by_rerun(app: Application) -> laravel::Result<()> {
     assert_eq!((unstable(&first, "web/b").await, unstable(&again, "web/b").await), (None, None));
     assert_eq!(unstable(&again, "web/c").await.as_deref(), Some("runs"), "the CLI's own finding stays");
     assert_eq!(unstable(&first, "web/c").await.as_deref(), Some("rerun"));
+    // sc-12728: the check says what to do about web/c (web/a is within the threshold there, so unchanged), and counts
+    // nothing as only maybe flaky
+    let line = app::domain::unstable::recapture(&first).await?.unwrap_or_default();
+    assert!(line.starts_with("1 unstable change: it came out differently"), "{line}");
+    assert!(!line.contains("may be flaky"), "{line}");
     Ok(())
 }
 

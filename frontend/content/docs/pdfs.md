@@ -61,6 +61,8 @@ When `compare-runs` reports PDFs that draw the same but whose embedded fonts sti
 
 A date, a time or an object's address that the PDF itself prints differs on every run, and no fingerprint can leave it out. Mask it with `pdf_text_patterns` in an ignore rule ([Masking text on PDF pages](/docs/reference/config/#masking-text-on-pdf-pages)): wherever matching text is drawn, the page's pixels aren't compared.
 
+A page VisualCI marks flaky or unstable has something like this in it: see [When a change is flaky or unstable](/docs/screenshots/deterministic/#when-a-change-is-flaky-or-unstable).
+
 ## What a change looks like
 
 For each changed page, `get_snapshot` (and the web app) shows:
