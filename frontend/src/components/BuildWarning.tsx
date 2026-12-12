@@ -18,22 +18,22 @@ const NOTES: [RegExp, string, string][] = [
   [
     /^Carries \d+ unapproved changes? from build #\d+\.$/,
     'What does it carry?',
-    "This run didn't send these snapshots, and this branch's last build of the suite changed, added or removed them without an approval. They're compared with the baseline here, so review them in this build. A rejected change stays rejected.",
+    "This run didn't send them. This branch's last build changed them without approval, so review them here. Rejected changes stay rejected.",
   ],
   [
     /^Waits for a review: build #\d+ hadn't finished after/,
     'Why does it wait?',
-    "That build is this branch's last build of the suite. Until it finishes, VisualCI can't tell whether the snapshots this run didn't send changed there, so this build doesn't pass on the old baseline.",
+    "Until this branch's last build finishes, VisualCI can't tell whether the snapshots this run didn't send changed there, so this build doesn't pass.",
   ],
   [
     /^Waits for a review: build #\d+ of .+ hadn't finished, so/,
     'Why does it wait?',
-    "That build ran at the last commit of a pull request merged here. It hadn't finished a few minutes after this one, so this build compares an earlier build's snapshots and waits for a review.",
+    "It ran at the last commit of a pull request merged here, so this build compares an earlier build's snapshots instead.",
   ],
   [
     /^Finalized by build #\d+, a rerun that sent nothing\.$/,
     'What happened?',
-    "This run's jobs sent their snapshots, but the job that finalizes never ran: perhaps a job before it failed. The rerun of the failed jobs finalized it.",
+    "This run's jobs sent their snapshots, but the job that finalizes never ran, perhaps after a failed job. The rerun finalized it.",
   ],
   [
     /^\d+ changes? from build #\d+ of .+, merged at this commit\.$/,
@@ -48,12 +48,12 @@ const NOTES: [RegExp, string, string][] = [
   [
     /^visualci\.yml no longer validates: /,
     'What does this mean?',
-    "This build was compared before the file stopped validating, and is now shown with the project's settings. Send the build again to compare it with a valid file.",
+    "This build was compared before the file stopped validating, and is shown with the project's settings. Send it again to use a valid file.",
   ],
   [
     /^The ignore rule for .+ matched no snapshot\.$/,
     'Why not?',
-    "It matched nothing in this build or any other suite of the project. Globs match snapshot names as VisualCI shows them, without the root of the uploaded path.",
+    "Not in this build or any other suite. Globs match snapshot names as VisualCI shows them, without the uploaded path's root.",
   ],
   [/ci_mode: .+ is looser than the project's/, 'Why?', 'visualci.yml can only make the mode stricter.'],
 ]
