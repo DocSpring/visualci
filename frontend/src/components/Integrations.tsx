@@ -12,10 +12,7 @@ export function Integrations() {
           <p className="lp-ci-title" id={`lp-int-${row.id}`}>
             {row.title}
           </p>
-          <ul
-            className={row.perRow ? `lp-ci-logos lp-ci-per-row-${row.perRow}` : 'lp-ci-logos'}
-            aria-labelledby={`lp-int-${row.id}`}
-          >
+          <ul className="lp-ci-logos" aria-labelledby={`lp-int-${row.id}`}>
             {row.logos.map((logo) => (
               <li key={logo.name}>
                 <a href={siteUrl(logo.guide)} aria-label={`${logo.name} setup guide`}>
