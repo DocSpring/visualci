@@ -429,7 +429,7 @@ export function Landing() {
                 Open source projects get {PRICES.openSourcePool} credits a month on any plan.
               </p>
               <p>
-                <a href={siteUrl('/pricing/')}>See pricing</a>, with what a month of screenshots or PDFs costs.
+                See what a month costs on the <a href={siteUrl('/pricing/')}>pricing page</a>.
               </p>
             </div>
           </div>

@@ -25,7 +25,7 @@ const ITEMS: { title: string; text: string; href: string }[] = [
   },
   {
     title: 'Faint changes and moved blocks',
-    text: 'A colour shift under the threshold still counts. Content pushed down the page shows as moved.',
+    text: 'A colour shift under the threshold still counts as a change. Content pushed down the page shows as moved.',
     href: '/docs/screenshots/#thresholds',
   },
   {

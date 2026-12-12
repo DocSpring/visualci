@@ -21,7 +21,6 @@ const frameworkLogos: Logo[] = [
   si('Jest', 'jest', '/docs/snapshots/jest/'),
   si('Vitest', 'vitest', '/docs/snapshots/vitest/'),
   si('pytest', 'pytest', '/docs/snapshots/syrupy/'),
-  si('insta', 'rust', '/docs/snapshots/insta/'),
   si('iOS', 'apple', `${MOBILE}#ios`),
   si('Android', 'android', `${MOBILE}#android`),
   si('React Native', 'react', `${MOBILE}#react-native-detox`),
