@@ -1,0 +1,31 @@
+{
+  "arguments": {
+    "after": 2,
+    "limit": 2
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"projects\":[{\"created_at\":\"<time:1>\",\"forge\":\"gitlab\",\"forge_app_installed\":true,\"latest_build\":null,\"open_source\":false,\"open_source_note\":\"Its repository is private.\",\"project\":\"acme/web\",\"public\":false,\"repository_checked_at\":null,\"repository_url\":\"https://gitlab.com/acme/web\"}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "projects": [
+        {
+          "created_at": "<time:1>",
+          "forge": "gitlab",
+          "forge_app_installed": true,
+          "latest_build": null,
+          "open_source": false,
+          "open_source_note": "Its repository is private.",
+          "project": "acme/web",
+          "public": false,
+          "repository_checked_at": null,
+          "repository_url": "https://gitlab.com/acme/web"
+        }
+      ]
+    }
+  }
+}

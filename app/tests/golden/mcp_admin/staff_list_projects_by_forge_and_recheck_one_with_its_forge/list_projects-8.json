@@ -1,0 +1,49 @@
+{
+  "arguments": {
+    "limit": 2
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"next_after\":2,\"projects\":[{\"created_at\":\"<time:1>\",\"forge\":null,\"forge_app_installed\":false,\"latest_build\":null,\"open_source\":false,\"open_source_note\":null,\"project\":\"beta/app\",\"public\":false,\"repository_checked_at\":null,\"repository_url\":null},{\"created_at\":\"<time:1>\",\"forge\":\"github\",\"forge_app_installed\":true,\"latest_build\":{\"branch\":\"main\",\"created_at\":\"<time:1>\",\"name\":\"default\",\"number\":1,\"state\":\"completed\"},\"open_source\":true,\"open_source_note\":\"Public, MIT.\",\"project\":\"acme/docs\",\"public\":true,\"repository_checked_at\":null,\"repository_url\":\"https://github.com/acme/docs\"}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "next_after": 2,
+      "projects": [
+        {
+          "created_at": "<time:1>",
+          "forge": null,
+          "forge_app_installed": false,
+          "latest_build": null,
+          "open_source": false,
+          "open_source_note": null,
+          "project": "beta/app",
+          "public": false,
+          "repository_checked_at": null,
+          "repository_url": null
+        },
+        {
+          "created_at": "<time:1>",
+          "forge": "github",
+          "forge_app_installed": true,
+          "latest_build": {
+            "branch": "main",
+            "created_at": "<time:1>",
+            "name": "default",
+            "number": 1,
+            "state": "completed"
+          },
+          "open_source": true,
+          "open_source_note": "Public, MIT.",
+          "project": "acme/docs",
+          "public": true,
+          "repository_checked_at": null,
+          "repository_url": "https://github.com/acme/docs"
+        }
+      ]
+    }
+  }
+}

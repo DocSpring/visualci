@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "project": "beta/app",
+    "reason": "a test"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "beta/app isn't linked to a repository: there's nothing to ask",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "forge": "svn"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "forge is one of github, gitlab, forgejo, none, not \"svn\"",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

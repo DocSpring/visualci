@@ -64,6 +64,7 @@ pub const BUDGETS: &[(&str, &str, u32, &str)] = &[
     ),
     ("PATCH", "/api/ui/orgs/*/projects/*", LINK_BUDGET, "updating a project may link its repository, checked live"),
     ("POST", "/mcp", LINK_BUDGET, "the update_project tool may link a repository, checked live"),
+    ("POST", "/mcp/admin", LINK_BUDGET, "staff's recheck_project checks a repository's visibility and licence live"),
     (
         "POST",
         "/api/v1/builds/oidc",

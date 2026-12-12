@@ -1,0 +1,30 @@
+{
+  "arguments": {
+    "forge": "none"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"projects\":[{\"created_at\":\"<time:1>\",\"forge\":null,\"forge_app_installed\":false,\"latest_build\":null,\"open_source\":false,\"open_source_note\":null,\"project\":\"beta/app\",\"public\":false,\"repository_checked_at\":null,\"repository_url\":null}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "projects": [
+        {
+          "created_at": "<time:1>",
+          "forge": null,
+          "forge_app_installed": false,
+          "latest_build": null,
+          "open_source": false,
+          "open_source_note": null,
+          "project": "beta/app",
+          "public": false,
+          "repository_checked_at": null,
+          "repository_url": null
+        }
+      ]
+    }
+  }
+}

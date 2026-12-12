@@ -212,7 +212,7 @@ static CALLS: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
 
 /// Call an admin tool, check the answer against tests/golden/mcp_admin/<test>/<tool>[-n].json, and return (is_error,
 /// structured content or the first text block).
-async fn call(app: &Application, test: &str, token: &str, tool: &str, args: Value) -> (bool, Value) {
+pub(crate) async fn call(app: &Application, test: &str, token: &str, tool: &str, args: Value) -> (bool, Value) {
     let response =
         rpc(app, "/mcp/admin", token, "tools/call", json!({ "name": tool, "arguments": args.clone() })).await;
     response.assert_ok();
