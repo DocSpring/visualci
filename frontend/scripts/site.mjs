@@ -156,6 +156,7 @@ for (const f of [...files].filter((f) => /\.(md|html|txt)$/.test(f))) {
   const text = await readFile(join(out, f), 'utf8')
   if (text.includes('{{cli_version}}')) problems.push(`${f} still says {{cli_version}}`)
   if (text.includes('{{cli_sha256}}')) problems.push(`${f} still says {{cli_sha256}}`)
+  if (text.includes('{{pricing.')) problems.push(`${f} still has a {{pricing.*}} placeholder (scripts/pricing.mjs)`)
   for (const m of text.matchAll(/echo "([0-9a-f]{64})  visualci\.tar\.gz"/g)) shas.add(m[1])
   if (!f.endsWith('.md')) continue
   for (const m of text.matchAll(/VISUALCI_VERSION=v?([0-9][0-9.]*[0-9])/g)) pins.add(m[1])

@@ -21,7 +21,7 @@ the PDFs, screenshots and snapshot files they produce, and your coding agent rev
 | PDFs | Yes, with a text diff for every page | No |
 | JSON, HTML and text snapshots | Yes | No |
 | Licence | Apache-2.0 | MIT |
-| Cost | Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits | Free |
+| Cost | Free: {{pricing.free_credits}} credits a month. Team: {{pricing.team_price}} a month for {{pricing.team_credits}} credits | Free |
 | Maintenance | Maintained by DocSpring | The README says it "needs a new maintainer/owner" |
 
 ## When to choose BackstopJS

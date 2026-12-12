@@ -39,7 +39,6 @@ const ciLogos: Logo[] = [
   si('Bitbucket', 'bitbucket', '/docs/ci/bitbucket/'),
   si('Semaphore', 'semaphoreci', '/docs/ci/semaphore/'),
   si('TeamCity', 'teamcity', '/docs/ci/teamcity/'),
-  si('Bitrise', 'bitrise', '/docs/ci/other/'),
   si('Travis CI', 'travisci', '/docs/ci/travis/'),
 ]
 

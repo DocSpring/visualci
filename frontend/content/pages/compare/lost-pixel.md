@@ -29,7 +29,7 @@ engine for the screenshots and imports your baselines as the first build.
 | JSON, HTML and text snapshots | Yes | No |
 | Forges | GitHub and GitLab | GitHub, for its platform's checks |
 | Licence | Apache-2.0 | MIT (the engine) |
-| Cost | Free: 25,000 credits a month, plus 1,000,000 for public open source projects. Team: $29 a month for 1,000,000 credits | The engine is free. The platform lists Hobby free, then $100, $250 and $670 a month |
+| Cost | Free: {{pricing.free_credits}} credits a month, plus {{pricing.open_source_pool}} for public open source projects. Team: {{pricing.team_price}} a month for {{pricing.team_credits}} credits | The engine is free. The platform lists Hobby free, then $100, $250 and $670 a month |
 | Status | Maintained by DocSpring | Being sunset; repository archived; last release November 2024 |
 
 ## When to keep Lost Pixel

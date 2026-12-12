@@ -23,7 +23,7 @@ lets your coding agent review each change.
 | Reviewing a diff | Side by side, diff image, slider or onion skin in the web app, and each snapshot's history; images and changed regions over MCP | Diff, actual and expected images in UI Mode or the HTML report |
 | PDFs | Yes, with a text diff for every page | No |
 | JSON, HTML and text snapshots | Yes. Jest, Vitest, insta, syrupy and rspec-snapshot files upload as they are | `toMatchSnapshot` compares text, and ARIA snapshots store the accessibility tree |
-| Cost | Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits | Free |
+| Cost | Free: {{pricing.free_credits}} credits a month. Team: {{pricing.team_price}} a month for {{pricing.team_credits}} credits | Free |
 | Licence | Apache-2.0 | Apache-2.0 |
 
 ## Using them together

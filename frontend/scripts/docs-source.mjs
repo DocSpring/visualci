@@ -1,6 +1,7 @@
 // The docs pages' Markdown source (content/docs), shared by scripts/prerender.mjs (the site) and scripts/skills.mjs
 // (the agent skills generated from the pages).
 import { readdir, readFile } from 'node:fs/promises'
+import { fillPricing } from './pricing.mjs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -14,6 +15,8 @@ export const markdownPath = (slug) => `/docs/${slug}.md`
 /** `---` front matter with `key: value` lines, then the body. A page that's also an agent skill has `skill` (its
  * name) and `skill_description`; `nav_title` names it in the sidebar when its title is longer. */
 export function parsePage(slug, source) {
+  // Prices and credit costs come from the app (scripts/pricing.mjs)
+  source = fillPricing(source, `${slug}.md`)
   const match = source.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
   if (!match) throw new Error(`content/docs/${slug}.md has no front matter`)
   const meta = {}

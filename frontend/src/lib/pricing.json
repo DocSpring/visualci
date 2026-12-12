@@ -1,0 +1,28 @@
+{
+  "free": {
+    "name": "Free",
+    "price_cents": 0,
+    "included_credits": 25000,
+    "credit_packs": false
+  },
+  "team": {
+    "name": "Team",
+    "price_cents": 2900,
+    "included_credits": 1000000,
+    "credit_packs": true
+  },
+  "pack": {
+    "credits": 500000,
+    "price_cents": 1500,
+    "reload_below": 100000,
+    "max_auto_reload_packs": 50
+  },
+  "open_source_pool": 1000000,
+  "credits": {
+    "snapshot_check": 1,
+    "group_check": 1,
+    "text_diff": 5,
+    "image_diff": 10,
+    "rendered_page": 20
+  }
+}

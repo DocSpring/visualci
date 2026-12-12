@@ -25,13 +25,13 @@ reject changes.
 | When a change is found | CI passes and the GitHub check waits for approval. `strict` mode fails CI instead | The check is red until the differences are approved |
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | The SDK is ISC; the service isn't open source |
 | Self-hosting | Yes, with Postgres, an S3-compatible bucket and a machine for the renderers | Not offered |
-| Pricing | Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits | Not published; you book a demo |
+| Pricing | Free: {{pricing.free_credits}} credits a month. Team: {{pricing.team_price}} a month for {{pricing.team_credits}} credits | Not published; you book a demo |
 
 ## Pricing
 
-**VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
-per changed text snapshot, and 20 per PDF page drawn. Free has 25,000 credits a month. Team is $29 a month for
-1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+**VisualCI** charges credits for work done: {{pricing.credits_snapshot_check}} per snapshot checked, {{pricing.credits_image_diff}} per changed screenshot or PDF page compared, {{pricing.credits_text_diff}}
+per changed text snapshot, and {{pricing.credits_rendered_page}} per PDF page drawn. Free has {{pricing.free_credits}} credits a month. Team is {{pricing.team_price}} a month for
+{{pricing.team_credits}} credits, with packs of {{pricing.pack_credits}} credits for {{pricing.pack_price}}. Public open source projects get {{pricing.open_source_pool}} credits a
 month free, on any plan.
 
 **Meticulous** doesn't publish prices. Its site offers a demo. As of 1 December 2026.

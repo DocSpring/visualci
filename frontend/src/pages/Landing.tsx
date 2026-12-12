@@ -16,6 +16,8 @@ import { GalleryGrid } from '../components/GalleryGrid'
 import { GalleryImage } from '../components/GalleryImage'
 import { demoUrl } from '../lib/demo'
 import { AgentSession, Terminal } from './LandingSessions'
+import { LandingIncluded } from '../components/LandingIncluded'
+import { PRICES } from '../lib/pricing'
 
 export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
   // A production build asks the app only whether this browser is signed in (the landing page and docs are a static
@@ -62,7 +64,7 @@ function SiteLinks() {
       <a href="#snapshots">Snapshot tests</a>
       <a href="#pages">Page diffs</a>
       <a href="#local">Local</a>
-      <a href="#pricing">Pricing</a>
+      <a href={siteUrl('/pricing/')}>Pricing</a>
       <a href="https://github.com/DocSpring/visualci">GitHub</a>
     </>
   )
@@ -256,7 +258,10 @@ export function Landing() {
               </div>
               <div className="lp-feature">
                 <h3>A text diff for every page</h3>
-                <p>The renderer extracts each page’s text. You see the lines that were added and removed, not only the pixels.</p>
+                <p>
+                  Percy, Applitools, SmartUI and Sauce Visual compare PDF pages as images. VisualCI also shows the lines
+                  each page gained and lost, at no extra cost.
+                </p>
               </div>
               <div className="lp-feature">
                 <h3>Lines that moved to another page</h3>
@@ -409,25 +414,22 @@ export function Landing() {
           </div>
         </section>
 
+        <LandingIncluded />
+
         <section className="lp-section" id="pricing">
           <div className="lp-wrap">
             <div className="lp-stack">
               <h2>Priced for the size of your test suite</h2>
               <p>
-                Builds use credits: 1 for each snapshot checked, 5 for a text diff, 10 for an image diff and 20 for a
-                PDF page drawn. Pages VisualCI has drawn before are never drawn again, and in a large run each group of
-                snapshots that didn't change costs 1 credit.
+                Builds use credits for the work they do. A screenshot that didn’t change costs {PRICES.credits.snapshot_check}{' '}
+                credit, and a PDF page VisualCI has drawn is never drawn again.
               </p>
               <p>
-                Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits. More credits cost $15 for 500,000.
+                Free has {PRICES.freeCredits} credits a month. Team is {PRICES.teamPrice} a month for {PRICES.teamCredits}.
+                Open source projects get {PRICES.openSourcePool} credits a month on any plan.
               </p>
               <p>
-                Free for open source: <a href={siteUrl('/docs/reference/credits/#open-source-projects')}>1,000,000 credits a month</a> for public open
-                source projects.
-              </p>
-              <p>
-                <a href={siteUrl('/docs/local/')}>Local VisualCI</a> is free: it runs in the CLI, with no account and no
-                credits.
+                <a href={siteUrl('/pricing/')}>See pricing</a>, with what a month of screenshots or PDFs costs.
               </p>
             </div>
           </div>
