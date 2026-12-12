@@ -35,8 +35,6 @@ const ciLogos: Logo[] = [
   own('Blacksmith', 'blacksmith', '0 0 32 32', RUNNERS),
   own('Depot', 'depot', '0 0 512 512', RUNNERS),
   si('GitLab CI', 'gitlab', '/docs/ci/gitlab/'),
-  si('Forgejo Actions', 'forgejo', '/docs/ci/codeberg/#forgejo-actions'),
-  own('Woodpecker', 'woodpecker', '67.27 33.169 284.538 253.96', '/docs/ci/codeberg/#woodpecker'),
   si('Jenkins', 'jenkins', '/docs/ci/jenkins/'),
   si('Bitbucket', 'bitbucket', '/docs/ci/bitbucket/'),
   si('Semaphore', 'semaphoreci', '/docs/ci/semaphore/'),
@@ -45,9 +43,9 @@ const ciLogos: Logo[] = [
   si('Travis CI', 'travisci', '/docs/ci/travis/'),
 ]
 
-/** On a wide screen every row's logos share one grid of 12 columns, so the rows line up; `perRow: 7` starts a new
- * line after every seventh logo (CI providers: 14, in two even rows). */
-export const integrationRows: { id: string; title: string; logos: Logo[]; perRow?: 7 }[] = [
+/** On a wide screen every row's logos share one grid of 12 columns, so the rows line up: keep each row to 12 logos, one
+ * line (Nathan, 12 Dec 2026: the CI row's 14 wrapped onto two). */
+export const integrationRows: { id: string; title: string; logos: Logo[] }[] = [
   { id: 'tests', title: 'Test frameworks', logos: frameworkLogos },
-  { id: 'ci', title: 'CI providers', logos: ciLogos, perRow: 7 },
+  { id: 'ci', title: 'CI providers', logos: ciLogos },
 ]
