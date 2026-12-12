@@ -296,6 +296,21 @@ async fn seeded() -> laravel::Result<()> {
     .scalar()
     .await?;
     assert_eq!(pinned, Some(true), "nebula/comet's pid comes from its slugs");
+    // Relay's lost links each link to their fix (app/project/link-lost/*): GitHub's to the installation, still there
+    for (slug, url) in [
+        ("beacon", "https://github.com/organizations/relay/settings/installations/4"),
+        ("signal", "https://codeberg.org/relay/signal/settings/collaboration"),
+    ] {
+        let id: Option<i64> = db::query!(
+            "SELECT p.id FROM projects p JOIN organizations o ON o.id = p.organization_id \
+             WHERE o.slug = 'relay' AND p.slug = {slug}"
+        )
+        .scalar()
+        .await?;
+        let project = app::models::Project::find(id.expect(slug)).await?.expect(slug);
+        let fix = app::forge::link_lost::fix(&project).await?.map(|f| f.url);
+        assert_eq!(fix.as_deref(), Some(url), "relay/{slug}'s fix");
+    }
     let prefix: String = db::query!("SELECT token_prefix FROM user_tokens LIMIT 1").scalar().await?.unwrap();
     assert!(prefix.starts_with("vcu_") && prefix.len() == 10, "{prefix}");
     // A second run refuses: it needs an empty database.

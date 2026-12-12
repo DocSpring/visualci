@@ -1,7 +1,8 @@
 //! Links a sync lost (sc-11971): Annie, admin of Relay, an organization of her own so no other shot changes. Its
 //! `beacon` (GitHub) lost the App, `probe` (GitLab) lost VisualCI's bot and waits for it again, and `signal`
-//! (Codeberg) lost the bot. Each page says why with the fix (`app/project/link-lost/*`), and each settings page offers
-//! to link it again (`app/project/settings/link-lost/*`).
+//! (Codeberg) lost the bot. Each page says why with a link to the fix (`app/project/link-lost/*`): the App, still
+//! installed on Relay's account (installation 4), or the repository's collaborators. Each settings page offers to link
+//! it again (`app/project/settings/link-lost/*`).
 
 use laravel::db;
 use laravel::model::create;
@@ -17,6 +18,14 @@ pub(super) async fn seed() -> laravel::Result<()> {
     let id = annie.id;
     db::query!("UPDATE users SET signup_notified_at = now() WHERE id = {id}").update().await?;
     let relay = seed_org("relay", "Relay", id).await?;
+    // The GitHub App is still installed on Relay's account, so beacon's fix links to the installation's settings
+    let relay_id = relay.id;
+    db::query!(
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type, organization_id) \
+         VALUES ('4', '5006', 'relay', 'Organization', {relay_id})"
+    )
+    .insert()
+    .await?;
     let bots = ("visualci".to_string(), "visualci".to_string());
     for (slug, name, forge, url) in [
         ("beacon", "Beacon", "github", "https://github.com/relay/beacon"),
@@ -28,7 +37,7 @@ pub(super) async fn seed() -> laravel::Result<()> {
         let lost = lost_message(Some(forge), Some(url), installation, None, Lost::Reach, &bots);
         let waits = (forge == "gitlab").then_some(url);
         db::query!(
-            "UPDATE projects SET forge = {forge}, repository_url = {url}, link_lost = {lost}, \
+            "UPDATE projects SET forge = {forge}, repository_url = {url}, link_lost = {lost}, link_lost_reason = 'reach', \
                gitlab_pending_url = {waits} WHERE id = {project_id}"
         )
         .update()
