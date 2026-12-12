@@ -35,6 +35,7 @@ async fn seeded() -> laravel::Result<()> {
             ("parsekit".to_string(), "free".to_string()),
             ("openmaps".to_string(), "free".to_string()),
             ("northwind".to_string(), "free".to_string()),
+            ("maplab".to_string(), "free".to_string()),
             ("nebula".to_string(), "free".to_string())
         ]
     );
@@ -49,6 +50,15 @@ async fn seeded() -> laravel::Result<()> {
     .scalar()
     .await?;
     assert_eq!((studio.plan.as_str(), studio.credits_balance, used), ("team", 0, Some(1_000_000)));
+    // The fork that lost the open source pool: its notice, as the check writes it (sc-12057)
+    let maplab = Organization::query().filter(Organization::slug.eq("maplab")).first().await?.expect("maplab");
+    assert_eq!(
+        maplab.billing_problem.as_deref(),
+        Some(
+            "l7 is no longer an open source project: antvis/L7 is MIT, but this fork's v3 branch has no licence file. \
+             Add antvis/L7's licence file to v3. Its builds use the plan's credits from now on."
+        )
+    );
     // The newcomer's organization: the App installed, no project, the survey waiting (app/org/newcomer)
     let katherine = Organization::query().filter(Organization::slug.eq("katherine")).first().await?.expect("katherine");
     let setup = app::auth::setup::state(katherine.id, None).await?;
@@ -269,15 +279,22 @@ async fn seeded() -> laravel::Result<()> {
     let line = app::domain::on_main::summary(all).await?;
     let want = format!("These 2 changes are already on main (build #{main}), approved there.");
     assert_eq!((all.review_state.as_str(), line), ("approved", Some(want)));
-    // Fixed ids and prefixes.
-    // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
-    // its own row's id.
+    // Fixed ids and prefixes. An organization's and a project's pid come from their slugs, never their row ids, so a
+    // seed added for one screenshot leaves the UUIDs other screenshots show (a Codeberg webhook's URL) as they were.
     let mismatched: i64 =
-        db::query!("SELECT COUNT(*) FROM organizations WHERE pid <> md5('organizations:' || id)::uuid")
+        db::query!("SELECT COUNT(*) FROM organizations WHERE pid <> md5('organizations:' || slug)::uuid")
             .scalar()
             .await?
             .unwrap_or(1);
-    assert_eq!(mismatched, 0, "every organization's pid comes from its id");
+    assert_eq!(mismatched, 0, "every organization's pid comes from its slug");
+    // nebula/comet's, which the Codeberg webhook shots show
+    let pinned: Option<bool> = db::query!(
+        "SELECT p.pid = md5('projects:nebula/comet')::uuid FROM projects p JOIN organizations o ON o.id = p.organization_id \
+         WHERE o.slug = 'nebula' AND p.slug = 'comet'"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(pinned, Some(true), "nebula/comet's pid comes from its slugs");
     let prefix: String = db::query!("SELECT token_prefix FROM user_tokens LIMIT 1").scalar().await?.unwrap();
     assert!(prefix.starts_with("vcu_") && prefix.len() == 10, "{prefix}");
     // A second run refuses: it needs an empty database.

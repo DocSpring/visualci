@@ -278,13 +278,18 @@ async fn seed_token(table: &str, owner: i64, name: &str, prefix: &str) -> larave
     Ok(())
 }
 
-/// Every UUID, token prefix and timestamp the pages show, set from the row's id (ids are fixed in a fresh database).
+/// Every UUID, token prefix and timestamp the pages show. A person's, an organization's, a project's and a build's UUID
+/// come from what names it (an email, a slug, a build's number), never its row id, so a seed added for one screenshot
+/// doesn't change the UUIDs others show (a Codeberg webhook's URL has its project's). The rest go by the row's id
+/// (ids are fixed in a fresh database).
 async fn fix_ids_and_times() -> laravel::Result<()> {
     db::query!(
-        "UPDATE users SET pid = md5('users:' || id)::uuid;
-         UPDATE organizations SET pid = md5('organizations:' || id)::uuid;
-         UPDATE projects SET pid = md5('projects:' || id)::uuid;
-         UPDATE builds SET pid = md5('builds:' || id)::uuid;
+        "UPDATE users SET pid = md5('users:' || email)::uuid;
+         UPDATE organizations SET pid = md5('organizations:' || slug)::uuid;
+         UPDATE projects p SET pid = md5('projects:' || o.slug || '/' || p.slug \
+           || CASE WHEN p.deleted_at IS NULL THEN '' ELSE ':' || p.id END)::uuid \
+           FROM organizations o WHERE o.id = p.organization_id;
+         UPDATE builds b SET pid = md5('builds:' || p.pid || '#' || b.number)::uuid FROM projects p WHERE p.id = b.project_id;
          UPDATE snapshots SET pid = md5('snapshots:' || id)::uuid;
          UPDATE users SET created_at = timestamptz '2026-10-21 09:00:00+00', updated_at = timestamptz '2026-10-21 09:00:00+00';
          UPDATE organizations SET created_at = timestamptz '2026-10-21 09:00:00+00', updated_at = timestamptz '2026-10-21 09:00:00+00';

@@ -436,7 +436,7 @@ impl Status {
                 Self { repository_public: true, open_source: true, note: format!("Public, {l}.") }
             }
             Some(l) if l != "NOASSERTION" => Self::no(true, format!("Its licence ({l}) isn't OSI-approved.")),
-            _ => Self::from_file(named.is_some(), file),
+            _ => super::open_source_notes::status(repo, file).unwrap_or_else(|| Self::from_file(named.is_some(), file)),
         }
     }
 
@@ -587,10 +587,7 @@ async fn record(p: &Project, status: &Status) -> laravel::Result<bool> {
     let changed = super::visibility::follow_repository(id, status.repository_public).await?;
     let (org, now) = (p.organization_id, laravel::now().timestamp().as_second());
     if lost_pool {
-        let problem = format!(
-            "{} is no longer an open source project: {} Its builds use the plan's credits from now on.",
-            p.slug, status.note
-        );
+        let problem = super::open_source_notes::lost(&p.slug, &status.note);
         db::query!("UPDATE organizations SET billing_problem = {problem}, updated_at = now() WHERE id = {org}")
             .update()
             .await?;
