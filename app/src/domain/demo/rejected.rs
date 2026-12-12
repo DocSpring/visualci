@@ -33,8 +33,7 @@ fn changed(index: usize, cards: u32) -> Vec<Item> {
 
 impl Seeder<'_> {
     /// `signup-button` rejected; `chart-legend` rejected as flaky; `footer-copy` rejected, then pushed again with CI
-    /// sending only the dashboard: the partial build carries the rejection, and names the build it came from. Then the
-    /// unstable snapshots' branches ([`Seeder::unstable`]).
+    /// sending only the dashboard: the partial build carries the rejection, and names the build it came from.
     pub(super) async fn rejected(&self, web: &Project, reviewer: i64) -> laravel::Result<()> {
         let signup = "293a4b5c6d7e8f9012345678901a2b3c4d5e6f70";
         let build = self.build(web, signup, "signup-button", Some(49), &[WEB_C2, WEB_C1], changed(3, 3)).await?;
@@ -54,6 +53,6 @@ impl Seeder<'_> {
         let id = partial.id;
         laravel::db::query!("UPDATE builds SET subset = true WHERE id = {id}").update().await?;
         Box::pin(self.finish(Build::find_or_fail(id).await?)).await?;
-        Box::pin(self.unstable(web)).await
+        Ok(())
     }
 }
