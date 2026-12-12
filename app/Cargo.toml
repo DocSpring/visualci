@@ -131,6 +131,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["s
 include_dir = "0.7"
 rmcp = { version = "3.12", features = ["server", "transport-streamable-http-server", "macros"] }
 tower = { version = "0.5", features = ["util"] }
+flate2 = "1"
 url = "2"
 # README badges in shields.io's styles and text widths (domain::badges); our own logo, so no Simple Icons
 shields = { version = "1.8", default-features = false }

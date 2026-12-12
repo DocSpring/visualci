@@ -2,8 +2,8 @@ import { useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { keys, useCreateToken, useDeleteProject, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
-import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, Renderer } from '../api/types'
+import { keys, useCreateToken, useDeleteProject, useDeleteToken, useProject, useProjectGallery, useUpdateProject } from '../api/hooks'
+import type { BuildSummary, CiMode, ProjectData, ProjectSettings, Renderer } from '../api/types'
 import type { ProjectChange } from '../api/project-settings-types'
 import { errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
@@ -11,7 +11,7 @@ import { QueryState } from '../components/QueryState'
 import { ProjectSkeleton } from '../components/PageSkeletons'
 import { eager, soon } from '../lib/eager'
 import { isSetUp, markSetUp } from '../lib/newcomer'
-import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
+import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, Skeleton, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
 import { PageExceptions } from '../components/PageExceptions'
@@ -125,7 +125,6 @@ export function ProjectPage() {
           settings={p}
           seenInCi={q.data.repository_seen_in_ci}
           canEdit={q.data.role === 'admin'}
-          gallery={q.data.gallery}
           gitlabWebhook={q.data.gitlab_webhook ?? null}
           forgejoWebhook={q.data.forgejo_webhook ?? null}
           hookOutcome={hook}
@@ -153,8 +152,12 @@ function publicCount(screenshots: number, pdfs: number): string {
   return `${parts.join(' and ')} ${screenshots + pdfs === 1 ? 'is' : 'are'} public.`
 }
 
-/** What the project makes public: the manifest and each screenshot's and PDF's URL. */
-function PublicList({ gallery }: { gallery: PublicGallery }) {
+/** What the project makes public: the manifest and each screenshot's and PDF's URL, from a read of its own. */
+function PublicList({ org, project }: { org: string; project: string }) {
+  const q = useProjectGallery(org, project)
+  if (q.isError) return <p className="hint">The public list couldn’t be loaded.</p>
+  if (!q.data) return <Skeleton lines={2} />
+  const gallery = q.data
   const documents = gallery.documents ?? []
   if (!gallery.enabled) return <p className="hint">The gallery is off: nothing is public.</p>
   if (!gallery.manifest_url)
@@ -405,7 +408,6 @@ function Settings({
   settings,
   seenInCi,
   canEdit,
-  gallery,
   gitlabWebhook,
   forgejoWebhook,
   hookOutcome,
@@ -415,7 +417,6 @@ function Settings({
   settings: ProjectSettings
   seenInCi: string | null
   canEdit: boolean
-  gallery: PublicGallery
   gitlabWebhook: ForgeHook | null
   forgejoWebhook: (ForgeHook & { setup_url: string | null }) | null
   hookOutcome?: string
@@ -738,7 +739,7 @@ function Settings({
             <strong>Publish the gallery</strong>
           </span>
         </label>
-        <PublicList gallery={gallery} />
+        <PublicList org={org} project={project} />
       </fieldset>
 
       {settings.public && <ReadmeBadges org={org} project={settings.slug} />}

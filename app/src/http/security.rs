@@ -127,13 +127,15 @@ pub fn check(config: &laravel::config::Config, production: bool) -> laravel::Res
     Ok(())
 }
 
-/// Global middleware: adds the headers a response doesn't already have, and drops `x-powered-by`.
+/// Global middleware: adds the headers a response doesn't already have, drops `x-powered-by`, and gzips what
+/// `compress` takes.
 #[middleware]
 pub async fn security_headers(request: Request, next: Next) -> Response {
     let gallery = request.path().starts_with("/g/");
     let assets = request.path().starts_with("/assets/");
     // The service worker: checked on every navigation, so a fix or its kill switch reaches browsers at once
     let worker = request.path() == "/sw.js";
+    let gzip = super::compress::wanted(&request);
     let mut response = next.run(request).await;
     let h = response.headers_mut();
     h.remove("x-powered-by");
@@ -168,7 +170,8 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
     let h = response.headers_mut();
     let policy = POLICY.get().cloned().unwrap_or(HeaderValue::from_static("default-src 'self'"));
     h.entry(header::CONTENT_SECURITY_POLICY).or_insert(policy);
-    response
+    // Last: JSON, scripts and styles leave the app gzipped (sc-11292)
+    super::compress::gzip(gzip, response).await
 }
 
 #[cfg(test)]

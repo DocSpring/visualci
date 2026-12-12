@@ -18,6 +18,7 @@ use crate::models::{Project, ProjectToken, User};
 pub fn routes(route: &mut Router) {
     route.post("/api/ui/orgs/{org}/projects", create_project);
     route.get("/api/ui/orgs/{org}/projects/{project}", show_project);
+    route.get("/api/ui/orgs/{org}/projects/{project}/gallery", show_gallery);
     route.patch("/api/ui/orgs/{org}/projects/{project}", update_project);
     route.delete("/api/ui/orgs/{org}/projects/{project}", delete_project);
     route.post("/api/ui/orgs/{org}/projects/{project}/gitlab-webhook", add_gitlab_webhook);
@@ -69,11 +70,13 @@ pub async fn create_project(auth: Auth<User>, Params(org): Params<String>, Body(
 }
 
 /// Whether any of the project's builds has had a PDF: PDF settings mean nothing to a project of screenshots and text.
+/// Asked from the project's builds, each probing `snapshots_documents_by_build`: a join from the snapshots side read
+/// every project's snapshots (sc-11292).
 async fn has_documents(project: &Project) -> Result<bool> {
     let id = project.id;
     Ok(db::query!(
-        "SELECT EXISTS (SELECT 1 FROM snapshots s JOIN builds b ON b.id = s.build_id \
-           WHERE b.project_id = {id} AND s.kind = 'document')"
+        "SELECT EXISTS (SELECT 1 FROM builds b WHERE b.project_id = {id} \
+           AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND s.kind = 'document'))"
     )
     .scalar::<bool>()
     .await?
@@ -145,8 +148,21 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
                 "has_documents": has_documents(project).await?,
                 "gitlab_webhook": gitlab_webhook,
                 "forgejo_webhook": forgejo_webhook,
-                "gallery": crate::domain::gallery::public_list(&app_url(), &viewer.org.slug, project).await?,
             }))
+        }
+        .await,
+    )
+}
+
+/// `GET /api/ui/orgs/{org}/projects/{project}/gallery` (members): what the project makes public, for its Settings tab.
+/// Its own read, not part of the project's: a big gallery's list is 158 KB of JSON, built and sent on every view of
+/// the project's pages before (sc-11292).
+pub async fn show_gallery(auth: Auth<User>, Params((org, project)): Params<(String, String)>) -> Response {
+    respond(
+        async {
+            let user = required(&auth).await?;
+            let (org, project, _) = member_project(&user, &org, &project).await?;
+            Ok(crate::domain::gallery::public_list(&app_url(), &org.slug, &project).await?)
         }
         .await,
     )
