@@ -5,7 +5,7 @@ import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '
 import { useSnapshotHistory } from '../api/history'
 import { errorMessage } from '../api/client'
 import { Avatar, Button, ErrorBox, Skeleton } from './ui'
-import { Logo } from './Logo'
+import { AppLogo } from './AppLogo'
 import { appUrl } from '../lib/hosts'
 import { isDemoPath } from '../lib/demo'
 import { SignIn } from './SignIn'
@@ -199,7 +199,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="app">
       <header className="topbar">
-        <Logo />
+        <AppLogo />
         <Crumbs />
         <div className="topbar-end">
           <ThemeToggle />
@@ -331,7 +331,7 @@ export function AppGate() {
   if (!me.data) {
     return (
       <div className="gate">
-        <Logo />
+        <AppLogo />
         <h1>Sign in to continue</h1>
         <p className="muted">You need to be signed in to see this page.</p>
         <SignIn compact returnTo={window.location.pathname + window.location.search} />
@@ -348,7 +348,7 @@ export function AppGate() {
 export function NotFound() {
   return (
     <div className="gate">
-      <Logo />
+      <AppLogo />
       <h1>Page not found</h1>
       <p className="muted">There’s nothing at this address, or you don’t have access to it.</p>
       <Link to="/" className="btn btn-secondary">

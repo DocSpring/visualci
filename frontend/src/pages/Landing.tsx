@@ -75,7 +75,7 @@ export function Landing() {
     <div className="landing">
       <header className="lp-nav">
         <div className="lp-wrap lp-nav-inner">
-          <Logo plain />
+          <Logo />
           <nav className="lp-links" aria-label="Sections">
             <SiteLinks />
           </nav>

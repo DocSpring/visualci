@@ -18,19 +18,23 @@ vi.mock('@sentry/react', () => ({ captureMessage: vi.fn() }))
 afterEach(() => vi.mocked(captureMessage).mockClear())
 
 describe('checkedSetup', () => {
-  it('reads an answer without github as none set up, and reports it as a warning', () => {
+  it('reads an answer without github as none set up, and reports it as a warning', async () => {
     const checked = checkedSetup(setup, 'acme')
     expect(checked.github).toEqual([])
     expect(checked.install_url).toBe(setup.install_url)
-    expect(captureMessage).toHaveBeenCalledWith(
-      'setup.github missing from an organization answer',
-      expect.objectContaining({ level: 'warning', tags: { org: 'acme' } }),
+    // Sentry is loaded when it reports, so the report comes a moment later
+    await vi.waitFor(() =>
+      expect(captureMessage).toHaveBeenCalledWith(
+        'setup.github missing from an organization answer',
+        expect.objectContaining({ level: 'warning', tags: { org: 'acme' } }),
+      ),
     )
   })
 
-  it('leaves a full answer as it is, and reports nothing', () => {
+  it('leaves a full answer as it is, and reports nothing', async () => {
     const full = { ...setup, github: [{ installation_id: '7', account_login: 'acme', result: null }] }
     expect(checkedSetup(full, 'acme')).toBe(full)
+    await new Promise((r) => setTimeout(r, 50))
     expect(captureMessage).not.toHaveBeenCalled()
   })
 

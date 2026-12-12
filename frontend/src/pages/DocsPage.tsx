@@ -95,7 +95,7 @@ export function DocsPage({ page }: { page: DocsPageData }) {
     <div className="landing docs">
       <header className="lp-nav">
         <div className="lp-wrap lp-nav-inner">
-          <Logo plain />
+          <Logo />
           <nav className="lp-links" aria-label="Site">
             <DocsLinks current={page.slug} />
           </nav>
