@@ -13,15 +13,23 @@ pub use laravel::http::client;
 pub use laravel::model::create;
 pub use laravel::testing::prelude::*;
 
-/// Codeberg configured as production configures it: the bot, the sign-in application and the hooks one.
+/// Codeberg configured with its sign-in offered: the bot, the sign-in application and the hooks one.
 pub fn forgejo() -> Application {
+    configured().with_env("VISUALCI_FORGEJO_SIGN_IN", "true").create()
+}
+
+/// Codeberg configured as production configures it since 12 Dec 2026: everything set up, sign-in not offered.
+pub fn forgejo_unoffered() -> Application {
+    configured().create()
+}
+
+fn configured() -> laravel::foundation::ApplicationBuilder {
     app::testing::configure()
         .with_env("VISUALCI_FORGEJO_BOT_TOKEN", "bot-token")
         .with_env("FORGEJO_CLIENT_ID", "sign-in-id")
         .with_env("FORGEJO_CLIENT_SECRET", "sign-in-secret")
         .with_env("FORGEJO_HOOKS_CLIENT_ID", "hooks-id")
         .with_env("FORGEJO_HOOKS_CLIENT_SECRET", "hooks-secret")
-        .create()
 }
 
 pub async fn person(name: &str, email: &str) -> laravel::Result<User> {

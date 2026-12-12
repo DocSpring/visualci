@@ -161,6 +161,34 @@ async fn the_sign_in_page_offers_codeberg(app: Application) -> laravel::Result<(
     Ok(())
 }
 
+/// Codeberg's sign-in isn't offered unless `VISUALCI_FORGEJO_SIGN_IN` is on (12 Dec 2026: GitHub and GitLab, other
+/// forges only on request): no button on the sign-in page or the site's, and a Codeberg-only person's checklist starts
+/// with the GitHub App, with no `forgejo_url` for agents. `/auth/forgejo` still works for someone who has a Codeberg
+/// sign-in already.
+#[laravel::test(app = forgejo_unoffered)]
+async fn codeberg_sign_in_is_not_offered_unless_turned_on(app: Application) -> laravel::Result<()> {
+    let page = app.get("/login").await;
+    page.assert_ok();
+    assert!(!page.text().contains("Codeberg") && !page.text().contains("/auth/forgejo"), "{}", page.text());
+    app.get("/auth/providers").await.assert_ok().assert_json_path("forges", json!([]));
+    app.get("/auth/forgejo").await.assert_redirect();
+
+    let joan = person("Joan", "joan@example.com").await?;
+    let joan_id = joan.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({joan_id}, 'forgejo', '', '3001', 'joan', now(), now())"
+    )
+    .insert()
+    .await?;
+    let org = fixtures::organization("nebula").await?;
+    fixtures::member(&org, &joan, "admin").await?;
+    let setup = app::auth::setup::for_agents(org.id, Some(joan.pid)).await?;
+    assert_eq!(setup["next"], "install_github_app", "{setup}");
+    assert!(setup.get("forgejo_url").is_none(), "{setup}");
+    Ok(())
+}
+
 async fn grace_admin() -> laravel::Result<User> {
     let grace = person("Grace", "grace@example.com").await?;
     fixtures::member(&fixtures::organization("acme").await?, &grace, "admin").await?;

@@ -9,7 +9,6 @@ VisualCI runs after your tests in the CI you already use. Every provider does th
 - [CircleCI](/docs/ci/circleci/), including parallel jobs that share one build.
 - [Buildkite](/docs/ci/buildkite/)
 - [GitLab CI](/docs/ci/gitlab/), with merge requests.
-- [Codeberg and Forgejo](/docs/ci/codeberg/), with Forgejo Actions or Woodpecker.
 - [Jenkins](/docs/ci/jenkins/), with multibranch pipelines.
 - [Bitbucket Pipelines](/docs/ci/bitbucket/)
 - [Semaphore](/docs/ci/semaphore/)

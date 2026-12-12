@@ -62,4 +62,15 @@ pub struct Forgejo {
     /// The bot's username, for telling people whom to add.
     #[env("VISUALCI_FORGEJO_BOT_USERNAME", default = "visualci")]
     pub bot_username: String,
+    /// Offers signing in with Codeberg (the sign-in pages' button, and a Codeberg repository as a newcomer's first
+    /// step). Off by default: VisualCI offers GitHub and GitLab, and other forges only on request.
+    /// Someone who already signed in with Codeberg keeps their access, and `/auth/forgejo` still works for them.
+    #[env("VISUALCI_FORGEJO_SIGN_IN", default = false)]
+    pub sign_in: bool,
+}
+
+/// Whether signing in with Codeberg is offered ([`Forgejo::sign_in`]).
+#[must_use]
+pub fn forgejo_sign_in() -> bool {
+    laravel::config().get::<Forgejo>().is_some_and(|f| f.sign_in)
 }

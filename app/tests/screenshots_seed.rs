@@ -35,8 +35,7 @@ async fn seeded() -> laravel::Result<()> {
             ("parsekit".to_string(), "free".to_string()),
             ("openmaps".to_string(), "free".to_string()),
             ("northwind".to_string(), "free".to_string()),
-            ("nebula".to_string(), "free".to_string()),
-            ("radia".to_string(), "free".to_string())
+            ("nebula".to_string(), "free".to_string())
         ]
     );
     // Studio has no pack credits and a month's 1,000,000 used, dated in the screenshots' month (their clock, 20 November):

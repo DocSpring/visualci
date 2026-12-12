@@ -104,6 +104,7 @@ Forgejo (and Gitea, which shares its API): Codeberg, or a Forgejo of your own. S
 | `VISUALCI_FORGEJO_URL` | string | `https://codeberg.org` | The Forgejo VisualCI's OAuth applications and bot are on. |
 | `VISUALCI_FORGEJO_BOT_TOKEN` | string |  | Secret. The bot's access token, with `write:repository`, `write:issue` and `read:user`: commit statuses, pull request comments and the hourly sync. |
 | `VISUALCI_FORGEJO_BOT_USERNAME` | string | `visualci` | The bot's username, for telling people whom to add. |
+| `VISUALCI_FORGEJO_SIGN_IN` | boolean | `false` | Offers signing in with Codeberg (the sign-in pages' button, and a Codeberg repository as a newcomer's first step). Off by default: VisualCI offers GitHub and GitLab, and other forges only on request. Someone who already signed in with Codeberg keeps their access, and `/auth/forgejo` still works for them. |
 
 ## Email
 

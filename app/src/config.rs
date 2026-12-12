@@ -13,7 +13,7 @@
 use envschema::{Group, Settings, Variable};
 
 mod forges;
-pub use forges::{Forgejo, GithubApp, Gitlab};
+pub use forges::{Forgejo, GithubApp, Gitlab, forgejo_sign_in};
 
 /// The prefix of every VisualCI setting.
 pub const PREFIX: &str = "VISUALCI_";

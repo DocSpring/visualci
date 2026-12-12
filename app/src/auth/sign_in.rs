@@ -382,7 +382,12 @@ pub async fn session(
 /// the framework's social login reads).
 #[must_use]
 pub fn forges(social: &Social) -> Vec<&'static str> {
-    ["github", "gitlab", "forgejo"].into_iter().filter(|forge| social.client(forge).is_some()).collect()
+    // Codeberg only when offered (`VISUALCI_FORGEJO_SIGN_IN`): its sign-in still works for who has it, unlisted
+    ["github", "gitlab", "forgejo"]
+        .into_iter()
+        .filter(|forge| social.client(forge).is_some())
+        .filter(|forge| *forge != "forgejo" || crate::config::forgejo_sign_in())
+        .collect()
 }
 
 /// `GET /auth/providers`: the sign-in buttons the web app shows.
