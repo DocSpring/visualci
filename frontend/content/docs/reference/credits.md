@@ -7,11 +7,11 @@ Builds use credits. Work VisualCI has done before is never done again: a PDF pag
 
 | Work | Credits |
 | --- | --- |
-| A snapshot checked | 1 |
-| A group of snapshots unchanged since its baseline (runs of 500 or more snapshots) | 1 |
-| A text diff (a text, JSON or HTML snapshot that changed) | 5 |
-| An image diff (a changed page or screenshot) | 10 |
-| A PDF page drawn | 20 |
+| A snapshot checked | {{pricing.credits_snapshot_check}} |
+| A group of snapshots unchanged since its baseline (runs of 500 or more snapshots) | {{pricing.credits_group_check}} |
+| A text diff (a text, JSON or HTML snapshot that changed) | {{pricing.credits_text_diff}} |
+| An image diff (a changed page or screenshot) | {{pricing.credits_image_diff}} |
+| A PDF page drawn | {{pricing.credits_rendered_page}} |
 | A [public gallery](/docs/gallery/) image sent by VisualCI's servers (Cloudflare's cache answers the rest for free) | 1 |
 
 Snapshots a skipped shard didn't send (`--subset`) cost nothing.
@@ -21,8 +21,8 @@ Snapshots a skipped shard didn't send (`--subset`) cost nothing.
 A run of 500 or more snapshots sends hashes first. Before sending any files, the CLI sends a hash of the whole run
 and one hash per group of names, and VisualCI compares them with the build's baselines:
 
-- **Nothing changed:** the run's hash matches its baseline's, so nothing is sent, and the build costs 1 credit.
-- **Some groups changed:** each group whose hash matches its baseline costs 1 credit, whatever its size, and isn't
+- **Nothing changed:** the run's hash matches its baseline's, so nothing is sent, and the build costs {{pricing.credits_group_check}} credit.
+- **Some groups changed:** each group whose hash matches its baseline costs {{pricing.credits_group_check}} credit, whatever its size, and isn't
   sent. The changed groups' snapshots are sent and charged as usual, 1 per snapshot checked plus any diffs.
 
 A name's group is its path without the last two segments: `pdf/forms/w9/page-1` is in `pdf/forms`. To group by fewer
@@ -35,12 +35,12 @@ credits, and the changed group's 14 snapshots cost 14 credits plus 10 for the im
 
 ## Plans
 
-- **Free:** 25,000 credits a month. When they're used up, builds stop being compared until the allowance renews at midnight UTC on the 1st.
-- **Team:** $29 a month for 1,000,000 credits, then credit packs. Team's credits renew at midnight UTC on the subscription's billing day each month (the day it started), not on the 1st. Moving from Free to Team mid-month starts Team's month then, with its full 1,000,000 credits. Moving back to Free counts every credit used that calendar month, on either plan, against Free's 25,000.
+- **Free:** {{pricing.free_credits}} credits a month. When they're used up, builds stop being compared until the allowance renews at midnight UTC on the 1st.
+- **Team:** {{pricing.team_price}} a month for {{pricing.team_credits}} credits, then credit packs. Team's credits renew at midnight UTC on the subscription's billing day each month (the day it started), not on the 1st. Moving from Free to Team mid-month starts Team's month then, with its full {{pricing.team_credits}} credits. Moving back to Free counts every credit used that calendar month, on either plan, against Free's {{pricing.free_credits}}.
 
 ## Open source projects
 
-Each organization gets 1,000,000 credits a month for its open source projects, on any plan. Their builds use these
+Each organization gets {{pricing.open_source_pool}} credits a month for its open source projects, on any plan. Their builds use these
 first, then the plan's credits and packs like any other project. Private projects use the plan's credits. The open
 source credits renew on the 1st of each month (UTC) on every plan, even when Team's credits renew on its billing day.
 
@@ -85,10 +85,10 @@ A large open source project that needs more can ask us (reply to any VisualCI em
 
 ## Credit packs
 
-On Team, a pack is 500,000 credits for $15, paid up front. Pack credits don't expire. Builds use the month's allowance first, then pack credits.
+On Team, a pack is {{pricing.pack_credits}} credits for {{pricing.pack_price}}, paid up front. Pack credits don't expire. Builds use the month's allowance first, then pack credits.
 
 - **Buy packs** on the organization's billing page, 1 to 20 at a time.
-- **Automatic reloads** are off until an admin turns them on. Then they buy a pack with the default card (the billing page's Payment methods tab) when fewer than 100,000 credits are left, up to the number of packs a month the admin chose (1 to 50). A declined card pauses them until the card is updated and the limit saved again.
+- **Automatic reloads** are off until an admin turns them on. Then they buy a pack with the default card (the billing page's Payment methods tab) when fewer than {{pricing.pack_reload_below}} credits are left, up to the number of packs a month the admin chose (1 to {{pricing.pack_max_auto_reload}}). A declined card pauses them until the card is updated and the limit saved again.
 
 An organization that has used its allowance and has no pack credits gets a failed build that says so, instead of a comparison, and its billing contact gets an email once a month with a link to buy a pack (or, on Free, to upgrade). A build that runs out part-way stops there the same way, between batches of snapshots or PDF pages: what it already did is charged, and the rest isn't done. On Free, what a build used past the allowance is never owed. On Team, the next pack pays for it.
 

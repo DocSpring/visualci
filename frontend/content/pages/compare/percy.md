@@ -23,21 +23,21 @@ screen sizes, and App Percy covers mobile apps on real devices. VisualCI compare
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | The CLI is public; the service isn't open source |
 | Self-hosting | Yes, with Postgres, an S3-compatible bucket and a machine for the renderers | Not offered |
 | SSO | Sign in with GitHub | On Enterprise |
-| Free plan | 25,000 credits a month, plus 1,000,000 for open source projects | 5,000 screenshots a month |
-| First paid plan | Team, $29 a month for 1,000,000 credits | Desktop, $199 a month billed annually for 10,000 screenshots |
+| Free plan | {{pricing.free_credits}} credits a month, plus {{pricing.open_source_pool}} for open source projects | 5,000 screenshots a month |
+| First paid plan | Team, {{pricing.team_price}} a month for {{pricing.team_credits}} credits | Desktop, $199 a month billed annually for 10,000 screenshots |
 
 ## Pricing
 
-**VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
-per changed text snapshot, and 20 per PDF page drawn. Free has 25,000 credits a month. Team is $29 a month for
-1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+**VisualCI** charges credits for work done: {{pricing.credits_snapshot_check}} per snapshot checked, {{pricing.credits_image_diff}} per changed screenshot or PDF page compared, {{pricing.credits_text_diff}}
+per changed text snapshot, and {{pricing.credits_rendered_page}} per PDF page drawn. Free has {{pricing.free_credits}} credits a month. Team is {{pricing.team_price}} a month for
+{{pricing.team_credits}} credits, with packs of {{pricing.pack_credits}} credits for {{pricing.pack_price}}. Public open source projects get {{pricing.open_source_pool}} credits a
 month free, on any plan.
 
 **Percy** charges per screenshot. Free has 5,000 a month. Desktop starts at $199 a month, billed annually, for 10,000
 screenshots, with 25,000 and custom tiers; extra screenshots cost $0.036. Desktop & Mobile starts at $599 a month,
 billed annually, with extra screenshots at $0.048. Enterprise is priced by quote.
 
-For 35,000 screenshots a month with 2,000 changes, VisualCI uses at most 55,000 credits (less when a run of 500 or more sends only the groups that changed), which fits the $29 Team plan. On
+For 35,000 screenshots a month with 2,000 changes, VisualCI uses at most {{pricing.screenshot_credits:35000:2000}} credits (less when a run of 500 or more sends only the groups that changed), which fits the {{pricing.team_price}} Team plan. On
 Percy, that volume is above the Desktop plan's 10,000 and 25,000 tiers. Prices as of 1 December 2026.
 
 ## When to choose Percy
@@ -55,7 +55,7 @@ Percy, that volume is above the Desktop plan's 10,000 and 25,000 tiers. Prices a
 - You have Jest, Vitest, insta, syrupy or rspec-snapshot files and want them reviewed outside the test run.
 - You want your coding agent to review changes, with no AI run on the testing service's side.
 - You want to run the service yourself, under Apache-2.0.
-- Cost per screenshot matters: Team is $29 a month for 1,000,000 credits.
+- Cost per screenshot matters: Team is {{pricing.team_price}} a month for {{pricing.team_credits}} credits.
 
 ## FAQ
 

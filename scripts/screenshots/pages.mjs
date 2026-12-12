@@ -94,6 +94,8 @@ export function pages() {
     ['blog/index', '/blog/', false, ALL],
     ['blog/post', '/blog/weasyprint-case-study/', false, ALL],
     ['changelog', '/changelog/', false, ALL],
+    // Plans, credit costs, worked examples and questions (sc-12361); every number comes from the app's plans
+    ['pricing', '/pricing/', false, ALL],
     // Compare two PDFs (crates/visualci-wasm in the browser): nothing chosen, two versions of an invoice compared (page 1
     // changed, page 2 the same), and a text file named like a PDF (sample-pdfs.mjs)
     ['tools/compare-pdfs', '/tools/compare-pdfs/', false, ALL],

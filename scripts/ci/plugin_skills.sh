@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 inputs=(frontend/content/docs frontend/scripts/skills.mjs frontend/scripts/docs-source.mjs
-  frontend/scripts/cli-version.mjs frontend/public/favicon.svg)
+  frontend/scripts/cli-version.mjs frontend/scripts/pricing.mjs frontend/src/lib/pricing.json frontend/public/favicon.svg)
 outputs=(plugin .claude-plugin .cursor-plugin gemini-extension.json GEMINI.md)
 if [ -z "$(git diff --cached --name-only -- "${inputs[@]}" "${outputs[@]}")" ]; then
   exit 0

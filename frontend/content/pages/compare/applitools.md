@@ -25,21 +25,21 @@ differently: Applitools compares with Visual AI, VisualCI with pixel and text di
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | No |
 | Self-hosting | Yes, with Postgres, an S3-compatible bucket and a machine for the renderers | Private cloud, or on-premises as an Enterprise add-on |
 | SSO and compliance | Sign in with GitHub. No SAML SSO or SOC 2 report | SOC 2 Type II and ISO 27001; SAML SSO on Enterprise, an add-on on Professional |
-| Free plan | 25,000 credits a month, plus 1,000,000 for open source projects | A free trial |
-| First paid plan | Team, $29 a month for 1,000,000 credits | Starter, $667 a month, paid annually |
+| Free plan | {{pricing.free_credits}} credits a month, plus {{pricing.open_source_pool}} for open source projects | A free trial |
+| First paid plan | Team, {{pricing.team_price}} a month for {{pricing.team_credits}} credits | Starter, $667 a month, paid annually |
 
 ## Pricing
 
-**VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
-per changed text snapshot, and 20 per PDF page drawn. Free has 25,000 credits a month. Team is $29 a month for
-1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+**VisualCI** charges credits for work done: {{pricing.credits_snapshot_check}} per snapshot checked, {{pricing.credits_image_diff}} per changed screenshot or PDF page compared, {{pricing.credits_text_diff}}
+per changed text snapshot, and {{pricing.credits_rendered_page}} per PDF page drawn. Free has {{pricing.free_credits}} credits a month. Team is {{pricing.team_price}} a month for
+{{pricing.team_credits}} credits, with packs of {{pricing.pack_credits}} credits for {{pricing.pack_price}}. Public open source projects get {{pricing.open_source_pool}} credits a
 month free, on any plan.
 
 **Applitools** has a free trial and no free plan. Starter is $667 a month, paid annually, for 100,000 component
 checkpoints or 1,000 page checkpoints, with unlimited users. Professional and Enterprise are priced by quote.
 
-A month of 5,000 PDF pages costs at most 155,000 credits on VisualCI, even if every page were new and changed: 20 to
-draw each page, 10 to compare it, and 1 per document checked. That fits the $29 Team plan. Pages VisualCI has drawn
+A month of 5,000 PDF pages costs at most {{pricing.pdf_page_credits:5000}} credits on VisualCI, even if every page were new and changed: {{pricing.credits_rendered_page}} to
+draw each page, {{pricing.credits_image_diff}} to compare it, and {{pricing.credits_snapshot_check}} per document checked. That fits the {{pricing.team_price}} Team plan. Pages VisualCI has drawn
 before aren't drawn again. Prices as of 1 December 2026.
 
 ## When to choose Applitools
@@ -51,7 +51,7 @@ before aren't drawn again. Prices as of 1 December 2026.
 ## When to choose VisualCI
 
 - PDFs are most of what you test, and you want a text diff for every page and an inserted page shown as one new page.
-- You want a free plan, or a paid plan at $29 a month.
+- You want a free plan, or a paid plan at {{pricing.team_price}} a month.
 - You want the source code, and to run the service yourself under Apache-2.0.
 - You have Jest, Vitest, insta, syrupy or rspec-snapshot files and want them reviewed with your PDFs and screenshots.
 

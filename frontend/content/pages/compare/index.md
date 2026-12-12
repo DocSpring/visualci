@@ -37,8 +37,8 @@ does more, the page says so.
 - **No AI on our side.** VisualCI runs no AI models. Your own agent reviews, so your files never reach an AI provider
   through VisualCI.
 - **Open source.** The server, CLI and fingerprint library are Apache-2.0, with a self-hosting guide.
-- **Price.** Free has 25,000 credits a month. Team is $29 a month for 1,000,000 credits. Public open source
-  projects get 1,000,000 credits a month free, on any plan.
+- **Price.** Free has {{pricing.free_credits}} credits a month. Team is {{pricing.team_price}} a month for {{pricing.team_credits}} credits. Public open source
+  projects get {{pricing.open_source_pool}} credits a month free, on any plan.
 
 ## Others
 
