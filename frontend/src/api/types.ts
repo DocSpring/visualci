@@ -311,8 +311,6 @@ export type ProjectData = {
   gitlab_webhook?: { url: string; secret: string | null } | null
   /** A Forgejo repository's webhook, and where an admin adds it in one click. */
   forgejo_webhook?: { url: string; secret: string | null; setup_url: string | null } | null
-  /** What's public: the gallery's manifest and each published screenshot. */
-  gallery: PublicGallery
 }
 
 export type SnapshotState = 'unchanged' | 'changed' | 'added' | 'removed' | 'ignored' | 'failed' | 'pending'

@@ -565,3 +565,23 @@ async fn big_json_answers_leave_the_app_gzipped(app: Application) -> laravel::Re
     assert_eq!(shell.header("content-encoding"), None, "{:?}", shell.header("content-type"));
     Ok(())
 }
+
+/// What a project makes public is its own read, for members (the Settings tab), and no longer part of the project's
+/// read: a big gallery's list was 158 KB of JSON on every view of a project or build page (sc-11292).
+#[laravel::test]
+async fn the_public_list_is_a_read_of_its_own_for_members(app: Application) -> laravel::Result<()> {
+    let (_, owner, _) = demo_world().await?;
+    let base = "/api/ui/orgs/visualci/projects/demo";
+    let project = app.get(base).acting_as(&owner).await;
+    project.assert_ok();
+    assert!(project.json().get("gallery").is_none(), "the project's read leaves the list out");
+    let list = app.get(format!("{base}/gallery")).acting_as(&owner).await;
+    list.assert_ok();
+    assert!(list.json().get("enabled").is_some(), "{}", list.json());
+    // Someone outside the organization, signed in or not, doesn't get it, though the project is public
+    app.get(format!("{base}/gallery")).header("accept", "application/json").await.assert_status(401);
+    let outsider = person("Outsider").await?;
+    let refused = app.get(format!("{base}/gallery")).acting_as(&outsider).await;
+    assert!(refused.status().is_client_error(), "{}", refused.status());
+    Ok(())
+}

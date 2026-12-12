@@ -9,7 +9,7 @@
 use std::io::Write;
 
 use axum::body::{Body, HttpBody};
-use axum::http::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, VARY};
+use axum::http::header::{ACCEPT_ENCODING, ACCEPT_RANGES, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, ETAG, VARY};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use laravel::http::{IntoResponse, Request, Response};
 
@@ -17,6 +17,11 @@ use laravel::http::{IntoResponse, Request, Response};
 const TYPES: [&str; 4] = ["application/json", "text/javascript", "application/javascript", "text/css"];
 /// Sizes compressed, in bytes: below, gzip's header outweighs what it saves; above, it's no answer of ours.
 const SIZES: std::ops::RangeInclusive<u64> = 1024..=16 * 1024 * 1024;
+
+/// A strong ETag made weak (`"x"` → `W/"x"`); `None` when it's weak already.
+fn weakened(etag: &str) -> Option<HeaderValue> {
+    if etag.starts_with("W/") { None } else { HeaderValue::from_str(&format!("W/{etag}")).ok() }
+}
 
 /// Whether an answer's content type is one of [`TYPES`].
 fn compressible(headers: &HeaderMap) -> bool {
@@ -41,12 +46,14 @@ pub fn wanted(request: &Request) -> bool {
     request.header(ACCEPT_ENCODING).is_some_and(takes_gzip)
 }
 
-/// The answer gzipped, when the client takes it (`wanted`) and it's one of [`TYPES`], of a known size in [`SIZES`].
+/// The answer gzipped, when the client takes it (`wanted`) and it's a 200 of one of [`TYPES`], of a known size in
+/// [`SIZES`]. A 206 (a range of a script) and every other status go as they were.
 /// `security_headers` finishes every answer with it: a middleware of its own made the chain one step deeper, which in
 /// a debug build overflowed the deepest test's stack (finalizing a fork's build).
 pub async fn gzip(wanted: bool, response: Response) -> Response {
     let size = response.body().size_hint().exact();
     if !wanted
+        || response.status() != StatusCode::OK
         || !compressible(response.headers())
         || response.headers().contains_key(CONTENT_ENCODING)
         || !size.is_some_and(|s| SIZES.contains(&s))
@@ -64,6 +71,11 @@ pub async fn gzip(wanted: bool, response: Response) -> Response {
     parts.headers.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
     parts.headers.append(VARY, HeaderValue::from_static("accept-encoding"));
     parts.headers.remove(CONTENT_LENGTH);
+    // Ranges and a strong ETag name the uncompressed bytes: the gzipped body gets a weak ETag and no ranges
+    parts.headers.remove(ACCEPT_RANGES);
+    if let Some(weak) = parts.headers.get(ETAG).and_then(|e| e.to_str().ok()).and_then(weakened) {
+        parts.headers.insert(ETAG, weak);
+    }
     Response::new(axum::http::Response::from_parts(parts, Body::from(zipped)))
 }
 
@@ -86,6 +98,30 @@ mod tests {
         {
             assert!(!of(kind), "{kind}");
         }
+    }
+
+    fn answer(status: StatusCode, etag: &str) -> Response {
+        let body = "x".repeat(4096);
+        let headers = [(CONTENT_TYPE, "text/javascript"), (ETAG, etag), (ACCEPT_RANGES, "bytes")];
+        Response::new((status, headers, body))
+    }
+
+    #[tokio::test]
+    async fn gzips_a_200_with_a_weak_etag_and_leaves_a_206_alone() {
+        let zipped = gzip(true, answer(StatusCode::OK, "\"6b1d.5b153\"")).await;
+        let h = zipped.headers();
+        assert_eq!(h.get(CONTENT_ENCODING).unwrap(), "gzip");
+        assert_eq!(h.get(ETAG).unwrap(), "W/\"6b1d.5b153\"");
+        assert!(h.get(ACCEPT_RANGES).is_none());
+        let weak = gzip(true, answer(StatusCode::OK, "W/\"a\"")).await;
+        assert_eq!(weak.headers().get(ETAG).unwrap(), "W/\"a\"");
+        for status in [StatusCode::PARTIAL_CONTENT, StatusCode::NOT_MODIFIED, StatusCode::NOT_FOUND] {
+            let left = gzip(true, answer(status, "\"b\"")).await;
+            assert!(left.headers().get(CONTENT_ENCODING).is_none(), "{status}");
+            assert_eq!(left.headers().get(ETAG).unwrap(), "\"b\"", "{status}");
+        }
+        let unasked = gzip(false, answer(StatusCode::OK, "\"c\"")).await;
+        assert!(unasked.headers().get(CONTENT_ENCODING).is_none());
     }
 
     #[test]

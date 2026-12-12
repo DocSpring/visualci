@@ -18,6 +18,7 @@ import type {
   Org,
   PlansData,
   ProjectData,
+  PublicGallery,
   Providers,
   InstallationSetUp,
   RepositoryImport,
@@ -41,6 +42,7 @@ export const keys = {
   providers: ['providers'] as const,
   org: (org: string) => ['org', org] as const,
   project: (org: string, project: string) => ['project', org, project] as const,
+  projectGallery: (org: string, project: string) => ['project-gallery', org, project] as const,
   build: (org: string, project: string, n: number) => ['build', org, project, n] as const,
   snapshot: (org: string, project: string, n: number, id: string) => ['snapshot', org, project, n, id] as const,
   plans: ['plans'] as const,
@@ -99,6 +101,14 @@ export function useProject(org: string, project: string, options: { enabled?: bo
     staleTime: 10_000, // not read again by a page opening just after the gate's probe; the stream reads changes
     refetchInterval: (q) =>
       q.state.data?.builds.some((b) => live(b.state)) ? (streaming ? STREAM_BACKSTOP : 4000) : false,
+  })
+}
+
+/** What the project makes public (members, its Settings tab): a read of its own, not part of the project's. */
+export function useProjectGallery(org: string, project: string) {
+  return useQuery({
+    queryKey: keys.projectGallery(org, project),
+    queryFn: () => get<PublicGallery>(`${projectPath(org, project)}/gallery`),
   })
 }
 
@@ -192,6 +202,8 @@ export function useUpdateProject(org: string, project: string) {
     onSuccess: (settings) => {
       qc.setQueryData<ProjectData>(keys.project(org, project), (d) => (d ? { ...d, project: settings } : d))
       qc.invalidateQueries({ queryKey: keys.org(org) })
+      // Turning the gallery on or off changes what's public
+      qc.invalidateQueries({ queryKey: keys.projectGallery(org, project) })
     },
   })
 }
