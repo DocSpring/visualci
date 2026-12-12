@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 const RENDERER: &str = "Bearer renderer-test-token";
 
-async fn project_token() -> laravel::Result<String> {
+pub(super) async fn project_token() -> laravel::Result<String> {
     let org = fixtures::organization(&format!("pages-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
     let project = fixtures::project(&org, "web").await?;
     let token = format!("vci_{}", laravel::str::uuid7().simple());
@@ -25,7 +25,7 @@ async fn project_token() -> laravel::Result<String> {
     Ok(token)
 }
 
-fn png(rgb: [u8; 3]) -> Vec<u8> {
+pub(super) fn png(rgb: [u8; 3]) -> Vec<u8> {
     let image = image::RgbaImage::from_pixel(16, 16, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
     let mut bytes = Vec::new();
     image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
@@ -40,12 +40,13 @@ pub(super) async fn put(url: &str, bytes: Vec<u8>, content_type: &str) {
 /// Send a build on `main` of one PDF, `pdf`, and finalize it: it waits for its render. `pdf_text_masks` sends with it
 /// too.
 pub(super) async fn send(app: &Application, token: &str, commit: &str, parent: &str, pdf: &[u8]) {
+    send_with(app, token, json!({ "commit": commit, "branch": "main", "parent_commits": [parent] }), pdf).await;
+}
+
+/// [`send`], with the build's own fields (its visualci.yml as `config`, say).
+pub(super) async fn send_with(app: &Application, token: &str, build: Value, pdf: &[u8]) {
     let auth = format!("Bearer {token}");
-    let created = app
-        .post("/api/v1/builds")
-        .header("authorization", &auth)
-        .json(json!({ "commit": commit, "branch": "main", "parent_commits": [parent] }))
-        .await;
+    let created = app.post("/api/v1/builds").header("authorization", &auth).json(build).await;
     created.assert_ok();
     let id = created.json()["id"].as_str().unwrap().to_string();
     let snapshot = json!({
@@ -65,7 +66,7 @@ pub(super) async fn send(app: &Application, token: &str, commit: &str, parent: &
 }
 
 /// Claim the next render and complete it with these pages: each its PNG and the PDF fingerprint of what it draws.
-async fn render_next(app: &Application, pages: &[(&[u8], &str)]) {
+pub(super) async fn render_next(app: &Application, pages: &[(&[u8], &str)]) {
     let pages: Vec<(&[u8], &str, &str)> = pages.iter().map(|&(png, fingerprint)| (png, fingerprint, "")).collect();
     render_with_text(app, &pages).await;
 }
@@ -117,7 +118,7 @@ async fn render_with_text(app: &Application, pages: &[(&[u8], &str, &str)]) {
 }
 
 /// The build's snapshot's state, and its pages' states in order.
-async fn result(number: i32) -> laravel::Result<(String, Vec<String>)> {
+pub(super) async fn result(number: i32) -> laravel::Result<(String, Vec<String>)> {
     let build = Build::query().filter(Build::number.eq(number)).first().await?.expect("the build");
     let snapshot = app::domain::snapshots::named_in_build(build.id, "invoice").await?.into_iter().next().expect("it");
     let pages = SnapshotPage::query()

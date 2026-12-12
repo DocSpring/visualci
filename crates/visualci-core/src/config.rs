@@ -48,6 +48,9 @@ pub struct Config {
     /// the page, after the threshold and masks. One value, or a map of snapshot globs to values (the longest wins).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_changed: Option<crate::tolerance::Tolerance>,
+    /// A document's pages to compare (`1-3,last`), or a map of snapshot globs to them: the longest wins. Unset, all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<crate::page_selection::PageSelection>,
     /// How PDFs are rendered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdf: Option<PdfConfig>,
@@ -639,6 +642,7 @@ impl Config {
             _ => {}
         }
         self.max_changed.as_ref().map_or(Ok(()), crate::tolerance::Tolerance::validate)?;
+        self.pages.as_ref().map_or(Ok(()), crate::page_selection::PageSelection::validate)?;
         self.anti_aliasing.as_ref().map_or(Ok(()), crate::anti_aliasing::AntiAliasingRule::validate)?;
         if let Some(dpi) = self.pdf.as_ref().and_then(|p| p.dpi)
             && !(36..=600).contains(&dpi)

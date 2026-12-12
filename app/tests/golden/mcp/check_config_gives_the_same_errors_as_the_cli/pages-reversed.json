@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "path": "ci/visualci.yml",
+    "text": "pages:\n  \"reports/**\": 3-1\n"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"error\":\"the range \\\"3-1\\\" in pages ends before it starts\",\"path\":\"ci/visualci.yml\",\"valid\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "error": "the range \"3-1\" in pages ends before it starts",
+      "path": "ci/visualci.yml",
+      "valid": false
+    }
+  }
+}

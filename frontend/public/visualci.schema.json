@@ -267,6 +267,36 @@
       "pattern": "^\\s*(\\d+\\s*px|\\d+(\\.\\d+)?\\s*%)\\s*$",
       "type": "string"
     },
+    "PageSelection": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Pages",
+          "description": "One selection for every document."
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Pages"
+          },
+          "description": "Selections by snapshot glob: `{ \"reports/**\": \"1-3,last\" }`.",
+          "type": "object"
+        }
+      ],
+      "description": "`pages` in visualci.yml: one selection for every document, or selections by snapshot glob, where the longest\nmatching glob wins."
+    },
+    "Pages": {
+      "description": "`all`, or page numbers, ranges and `last` separated by commas: `1-3,last`.",
+      "examples": [
+        "1-3,last",
+        "1",
+        "all"
+      ],
+      "minimum": 1,
+      "pattern": "^\\s*(all|(last|[1-9]\\d*(\\s*-\\s*[1-9]\\d*)?)(\\s*,\\s*(last|[1-9]\\d*(\\s*-\\s*[1-9]\\d*)?))*)\\s*$",
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
     "PdfConfig": {
       "additionalProperties": false,
       "properties": {
@@ -542,6 +572,17 @@
         }
       ],
       "description": "How much of a page may change and still count as unchanged (shown as within tolerance): `200px` or `0.5%` of\nthe page, after the threshold and masks. One value, or a map of snapshot globs to values (the longest wins)."
+    },
+    "pages": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PageSelection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A document's pages to compare (`1-3,last`), or a map of snapshot globs to them: the longest wins. Unset, all."
     },
     "pdf": {
       "anyOf": [

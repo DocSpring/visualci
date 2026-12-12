@@ -16,7 +16,7 @@ differently: Applitools compares with Visual AI, VisualCI with pixel and text di
 | --- | --- | --- |
 | Web screenshots | Yes. Your tests take them; each platform keeps its own baseline | Yes, across browsers and devices |
 | Native mobile apps | Screenshots you upload, with a platform tag | Yes; real iOS and Android devices as an Enterprise add-on |
-| PDFs | Rendered by VisualCI with PDFBox or mutool, pages matched by content, a text diff for every page | Checked against a baseline with Visual AI, with text checks on chosen pages and fillable form fields |
+| PDFs | Rendered by VisualCI with PDFBox or mutool, pages matched by content, a text diff for every page, and the pages you choose | Checked against a baseline with Visual AI, with text checks on chosen pages and fillable form fields |
 | JSON, HTML and text snapshots | Yes. Jest, Vitest, insta, syrupy and rspec-snapshot files upload as they are | Not found on Applitools' pages |
 | Storybook and Figma | No | Yes |
 | How images are compared | Pixel diffs with a threshold and an anti-aliasing setting | Visual AI |

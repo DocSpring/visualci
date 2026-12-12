@@ -1,6 +1,7 @@
 //! Whether a build's settings could hide a change its base build's would show ([`BuildSettings::hides_more_than`]),
 //! and the settings shown when they do ([`BuildSettings::review_settings`]).
 
+use visualci_core::page_selection::{PageSelection, Pages};
 use visualci_core::tolerance::MaxChanged;
 
 use super::BuildSettings;
@@ -36,6 +37,9 @@ impl BuildSettings<'_> {
         if let Some(a) = self.config.as_ref().and_then(|c| c.anti_aliasing.as_ref()) {
             out["anti_aliasing"] = serde_json::json!(a);
         }
+        if let Some(p) = self.config.as_ref().and_then(|c| c.pages.as_ref()) {
+            out["pages"] = serde_json::json!(p);
+        }
         if let Some(c) = self.config.as_ref().filter(|c| !c.derived.is_empty()) {
             out["derived"] = serde_json::json!(c.derived);
         }
@@ -43,8 +47,8 @@ impl BuildSettings<'_> {
     }
 
     /// Whether these settings could hide a change the base build's settings would show: an ignore rule (glob and path,
-    /// pattern, PDF text pattern, region or rectangle) the base didn't have, any change to `derived`, or a higher threshold
-    /// or wider `max_changed` for some glob.
+    /// pattern, PDF text pattern, region or rectangle) the base didn't have, any change to `derived`, or a higher threshold,
+    /// wider `max_changed` or fewer `pages` for some glob.
     pub fn hides_more_than(&self, base: &BuildSettings<'_>) -> bool {
         let pairs = |s: &BuildSettings<'_>| -> std::collections::HashSet<(String, String)> {
             s.rules
@@ -91,6 +95,18 @@ impl BuildSettings<'_> {
         if self.anti_aliasing_globs().iter().any(|(g, ignored)| *ignored && !base_ignores(g)) {
             return true;
         }
+        // Fewer pages compared, both ways round as below (sc-12360)
+        let covers = |by: &BuildSettings<'_>, glob: &str, other: Option<&Pages>| match (by.pages_for_glob(glob), other)
+        {
+            (None, _) => true,
+            (Some(p), None) => p.is_all(),
+            (Some(p), Some(o)) => p.covers(o),
+        };
+        if self.pages_by_glob().iter().any(|(g, _)| !covers(self, g, base.pages_for_glob(g).as_ref()))
+            || base.pages_by_glob().iter().any(|(g, p)| !covers(self, g, Some(p)))
+        {
+            return true;
+        }
         // Both ways round: a new or larger entry, and an entry removed so that its snapshots fall back to a larger one
         // (a broader glob's, or the project's).
         self.tolerances().iter().any(|(g, t)| t.wider_than(base.tolerance_for_glob(g).as_ref()))
@@ -106,6 +122,16 @@ impl BuildSettings<'_> {
             Some(AntiAliasingRule::ByGlob(map)) => map.iter().map(|(g, a)| (g.clone(), a.ignored())).collect(),
             None => vec![],
         }
+    }
+
+    fn pages_by_glob(&self) -> Vec<(String, Pages)> {
+        self.config.as_ref().and_then(|c| c.pages.as_ref()).map(PageSelection::by_glob).unwrap_or_default()
+    }
+
+    /// The pages a glob's documents get: the file's entry for exactly that glob, else its `**`; `None` is every page.
+    fn pages_for_glob(&self, glob: &str) -> Option<Pages> {
+        let all = self.pages_by_glob();
+        all.iter().find(|(g, _)| g == glob).or_else(|| all.iter().find(|(g, _)| g == "**")).map(|(_, p)| p.clone())
     }
 
     fn tolerance_for_glob(&self, glob: &str) -> Option<MaxChanged> {

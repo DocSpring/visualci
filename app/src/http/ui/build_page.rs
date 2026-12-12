@@ -251,9 +251,12 @@ async fn rows_of(
         let thumb_color = thumb.as_ref().and(thumb_sha.as_ref()).and_then(|sha| stored.get(sha).cloned().flatten());
         // Text snapshots: lines added and removed by the change, for the build's list.
         let text_stats = (s.kind == "text").then(|| lines.get(&s.id).copied().unwrap_or((0, 0)));
-        // Unchanged only because a mask, or the threshold, hid how its pages differ (sc-10932).
+        // Unchanged only because a mask, or the threshold, hid how its pages differ (sc-10932), or `pages` left out the
+        // pages that differ (sc-12360).
         let hidden = (s.state == "unchanged")
-            .then(|| ["masked", "within_threshold"].into_iter().find(|h| pages.iter().any(|p| p.state == *h)))
+            .then(|| {
+                ["masked", "within_threshold", "not_compared"].into_iter().find(|h| pages.iter().any(|p| p.state == *h))
+            })
             .flatten();
         let mut row = json!({
             "id": s.pid,

@@ -60,7 +60,7 @@ export function KeptGroup({
 }
 
 /** What hid an unchanged snapshot's difference, as its tile says it. */
-const hiddenLabel = { masked: 'masked', within_threshold: 'within threshold' } as const
+const hiddenLabel = { masked: 'masked', within_threshold: 'within threshold', not_compared: 'not compared' } as const
 
 /** Snapshots as a grid of thumbnails, each linking to its page; a hidden one says what hid it, and one within
  * tolerance how many pixels it let through. */

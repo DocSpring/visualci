@@ -103,6 +103,18 @@ describe('the header page count', () => {
     expect(pageCount([at('changed', 'inserted'), at('unchanged', 'unchanged')])).toBe('1 of 2 pages changed')
     expect(pageCount([at('masked'), at('unchanged', 'unchanged')])).toBe('2 pages')
   })
+  it('a document `pages` in visualci.yml narrowed (sc-12360)', () => {
+    const skipped = (op: PageRow['op']) => at('not_compared', op)
+    expect(pageCount([at('changed'), skipped('changed'), skipped('inserted'), at('unchanged', 'unchanged')])).toBe(
+      '1 of 4 pages changed, 2 not compared',
+    )
+    expect(pageCount([skipped('changed'), at('unchanged', 'unchanged')])).toBe('1 of 2 pages not compared')
+    expect(pageCount([at('within_tolerance'), skipped('changed'), at('unchanged', 'unchanged')])).toBe(
+      '1 of 3 pages within tolerance, 1 not compared',
+    )
+    expect(opLabel(skipped('inserted'))).toBe('not compared')
+    expect(pageTone(skipped('changed'))).toBe('neutral')
+  })
 })
 
 // A page that shows no change starts folded when another page has one, so the first page open is the change (the

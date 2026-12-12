@@ -7,6 +7,8 @@ const textDiffers = (p: PageRow) => p.text_diff.some((l) => l.tag !== ' ')
 /** The page's pill. A page whose PDF changed but draws the same pixels says what differed: "text changed" (a change to
  * review, such as an invisible OCR layer redone; builds before 8 Dec 2026 called it unchanged) or "same pixels". */
 export function opLabel(p: PageRow) {
+  // Left out by `pages` in visualci.yml: it differs, but nobody asked for it to be compared
+  if (p.state === 'not_compared') return 'not compared'
   if (p.op === 'changed') {
     if (p.state === 'changed' && !p.diff && textDiffers(p)) return 'text changed'
     if (p.state === 'changed' && p.diff?.size_changed) return 'size changed'
@@ -45,7 +47,7 @@ export function shownOp(p: PageRow): PageRow['op'] {
 }
 
 /** States of a page that drew differently but shows no change: what differed was masked out, or someone ignored it. */
-const noChange: PageRow['state'][] = ['masked', 'ignored']
+const noChange: PageRow['state'][] = ['masked', 'ignored', 'not_compared']
 
 /**
  * Whether a document's page starts folded: it shows no change (unchanged, or changed only where it's masked or
@@ -58,26 +60,28 @@ export function startsCollapsed(p: PageRow, pages: PageRow[]): boolean {
 
 export function pageTone(p: PageRow): Tone {
   if (p.state === 'within_tolerance') return 'info'
+  if (p.state === 'not_compared') return 'neutral'
   return opTone[shownOp(p)]
 }
 
 // States of a page that differs but needs no review: its change was masked, ignored, within the threshold or the
-// tolerance, or matched an approved variant.
-const passed: PageRow['state'][] = ['ignored', 'variant', 'within_threshold', 'masked', 'within_tolerance']
+// tolerance, matched an approved variant, or `pages` left it out.
+const passed: PageRow['state'][] = ['ignored', 'variant', 'within_threshold', 'masked', 'within_tolerance', 'not_compared']
 
 /** A document's page count in its header, worded as the build's list words it: "1 page changed", "2 of 3 pages
  * changed", "1 page within tolerance", "1 of 3 pages changed, 1 within tolerance". Only a page that needs review has
- * changed. An image has no pages, so its header shows no count. */
+ * changed. Pages that differ but `pages` in visualci.yml left out are counted after: "1 of 200 pages changed, 196 not
+ * compared". An image has no pages, so its header shows no count. */
 export function pageCount(pages: PageRow[]): string {
   const total = pages.length
   const differ = pages.filter((p) => shownOp(p) !== 'unchanged' && !passed.includes(p.state)).length
   const tolerated = pages.filter((p) => p.state === 'within_tolerance').length
+  const skipped = pages.filter((p) => p.state === 'not_compared').length
   const of = (count: number) => (total === 1 ? plural(count, 'page') : `${n(count)} of ${plural(total, 'page')}`)
-  if (differ) {
-    const line = `${of(differ)} changed`
-    return tolerated ? `${line}, ${n(tolerated)} within tolerance` : line
-  }
-  return tolerated ? `${of(tolerated)} within tolerance` : plural(total, 'page')
+  const parts = differ ? [`${of(differ)} changed`] : []
+  if (tolerated) parts.push(parts.length ? `${n(tolerated)} within tolerance` : `${of(tolerated)} within tolerance`)
+  if (skipped) parts.push(parts.length ? `${n(skipped)} not compared` : `${of(skipped)} not compared`)
+  return parts.length ? parts.join(', ') : plural(total, 'page')
 }
 
 /** The pixels changed on the pages `max_changed` let through, or undefined when it let none through. */

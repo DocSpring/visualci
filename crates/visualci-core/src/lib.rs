@@ -21,6 +21,7 @@ pub mod manifest;
 pub mod moves;
 mod moves_subpixel;
 mod overlay_png;
+pub mod page_selection;
 pub mod pdf;
 pub mod pdf_budget;
 pub mod pdf_text;
