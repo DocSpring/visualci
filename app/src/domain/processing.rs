@@ -484,7 +484,7 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     // it waits for a review.
     let hold = unreviewed.as_ref().is_some_and(|u| u.unfinished.is_some() || u.held.is_some()) || bases.merge.hold;
     let concluded = boxed(|| settle(build.id, &project.default_branch, base_build_id, has_base, hold, warnings)).await;
-    super::unstable::mark_reruns(&build).await;
+    super::unstable::mark_reruns(&build, store).await;
     // Where a slow run's time went: uploads and fingerprints, comparing, and the rest up to the conclusion.
     tracing::info!(
         build = build.id,

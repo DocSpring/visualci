@@ -19,6 +19,13 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
          deterministic.",
     ),
     (
+        "unstable",
+        "Its content differed between captures at the same commit: `runs` when the CLI's own runs differed, `rerun` \
+         when another build of the commit had other content. The change may not be the code's: re-capture before \
+         approving. `unstable_cause` is a guess from the two captures' pixels, and `unstable_fix` says what to change \
+         in the test.",
+    ),
+    (
         "same_as_build",
         "A change back to the content build N had: a revert, or a flip whose baseline moved in between, which the \
          history can't tell apart. Check whether the change meant to undo something.",

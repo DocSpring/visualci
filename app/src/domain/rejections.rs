@@ -64,6 +64,8 @@ pub async fn flaky_of(build_id: i64) -> laravel::Result<Vec<(String, String)>> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hint {
     pub flaky: bool,
+    /// What the changes rejected as flaky likely have in common ([`super::unstable::advice`]).
+    likely: Option<String>,
     pub from_build: Option<i32>,
     suite: String,
     job_url: Option<String>,
@@ -82,8 +84,9 @@ pub async fn of_build(build: &Build) -> laravel::Result<Option<Hint>> {
     if let Some(covered) = build.covered_by_build_id
         && let Some(covered) = Build::find(covered).await?
     {
-        let flaky = all_flaky(covered.id).await?;
-        return Ok(Some(Hint { flaky, from_build: Some(covered.number), suite: build.name.clone(), job_url }));
+        let (flaky, likely) = (all_flaky(covered.id).await?, super::unstable::advice(covered.id, true).await?);
+        let suite = build.name.clone();
+        return Ok(Some(Hint { flaky, likely, from_build: Some(covered.number), suite, job_url }));
     }
     let id = build.id;
     let reviewed_here: Option<i64> =
@@ -104,7 +107,8 @@ pub async fn of_build(build: &Build) -> laravel::Result<Option<Hint>> {
             .flatten()
         }
     };
-    Ok(Some(Hint { flaky: all_flaky(id).await?, from_build, suite: build.name.clone(), job_url }))
+    let (flaky, likely) = (all_flaky(id).await?, super::unstable::advice(id, true).await?);
+    Ok(Some(Hint { flaky, likely, from_build, suite: build.name.clone(), job_url }))
 }
 
 /// Whether a build has rejected changes and every one was rejected as flaky.
@@ -155,7 +159,7 @@ impl Hint {
                 "The changes were rejected as flaky. To clear them, re-run {suite}'s capture on the newest commit: a \
                  build that sends {suite}'s snapshots again compares them afresh. Until then, builds that skip {suite} \
                  carry the rejection, and its check fails."
-            )
+            ) + &self.likely.as_ref().map_or_else(String::new, |l| format!(" {l}"))
         } else {
             format!(
                 "A rejected change fails {suite}'s check until a build sends {suite}'s snapshots again: builds that \
@@ -181,7 +185,7 @@ mod tests {
     use super::*;
 
     fn hint(flaky: bool, from_build: Option<i32>, suite: &str) -> Hint {
-        Hint { flaky, from_build, suite: suite.into(), job_url: None }
+        Hint { flaky, likely: None, from_build, suite: suite.into(), job_url: None }
     }
 
     #[test]
@@ -208,6 +212,11 @@ mod tests {
         let flaky = flaky.full();
         assert!(flaky.starts_with("The changes were rejected as flaky. To clear them, re-run this suite's capture"));
         assert!(flaky.ends_with(" This build's CI job: https://ci.example/job/1"), "{flaky}");
+        // With a likely cause from the captures' pixels, it says what to fix before the job
+        let mut likely = hint(true, None, "default");
+        likely.likely = Some("1 unstable change. Likely an image that hadn't loaded.".into());
+        assert!(likely.full().ends_with("its check fails. 1 unstable change. Likely an image that hadn't loaded."));
+        assert!(!hint(false, None, "default").full().contains("Likely"), "only with a cause");
     }
 
     #[test]

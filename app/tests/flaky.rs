@@ -18,7 +18,9 @@ fn png(rgb: [u8; 3], tweak: u8) -> Vec<u8> {
     let mut img = image::RgbImage::from_pixel(200, 150, image::Rgb([255, 255, 255]));
     for x in 90..110 {
         for y in 60..80 {
-            img.put_pixel(x, y, image::Rgb(rgb));
+            // PHOTO draws detail in the square, a picture where GREY is its placeholder
+            let shade = u8::try_from((x * 37 + y * 91) % 200 + 20).unwrap();
+            img.put_pixel(x, y, image::Rgb(if rgb == PHOTO { [shade; 3] } else { rgb }));
         }
     }
     img.put_pixel(0, 0, image::Rgb([255 - tweak; 3]));
@@ -33,6 +35,9 @@ const BLUE: [u8; 3] = [0, 0, 255];
 const YELLOW: [u8; 3] = [255, 255, 0];
 const CYAN: [u8; 3] = [0, 255, 255];
 const MAGENTA: [u8; 3] = [255, 0, 255];
+/// A placeholder's flat grey, and a picture's detail in its place ([`png`]).
+const GREY: [u8; 3] = [230, 230, 230];
+const PHOTO: [u8; 3] = [1, 2, 3];
 
 async fn project_token() -> laravel::Result<String> {
     fixtures::blob_store().await?;
@@ -573,6 +578,48 @@ async fn marked_by_rerun(app: Application) -> laravel::Result<()> {
     assert_eq!((unstable(&first, "web/b").await, unstable(&again, "web/b").await), (None, None));
     assert_eq!(unstable(&again, "web/c").await.as_deref(), Some("runs"), "the CLI's own finding stays");
     assert_eq!(unstable(&first, "web/c").await.as_deref(), Some("rerun"));
+    Ok(())
+}
+
+/// sc-12728: a rerun whose screenshot showed a picture once and its flat placeholder the other time is likely an image
+/// that hadn't loaded. Both builds' rows say so, with what to fix, in the hints get_build and get_snapshot show and in
+/// the check's line. Two flat colours give no cause: the pixels don't say.
+#[laravel::test]
+async fn a_rerun_that_caught_an_image_before_it_loaded_says_so(app: Application) -> laravel::Result<()> {
+    Box::pin(cause_of_rerun(app)).await
+}
+
+async fn cause_of_rerun(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    build(&app, &token, "main", "m1", &[], &[("web/a", GREY, 0), ("web/b", BLUE, 0)]).await;
+    let first = build(&app, &token, "main", "m2", &["m1"], &[("web/a", PHOTO, 0), ("web/b", RED, 0)]).await;
+    let again = build(&app, &token, "main", "m2", &["m1"], &[("web/a", GREY, 0), ("web/b", GREEN, 0)]).await;
+    let cause = |build: &Build, name: &'static str| {
+        let id = build.id;
+        async move {
+            db::query!("SELECT unstable_cause FROM snapshots WHERE build_id = {id} AND name = {name}")
+                .scalar::<Option<String>>()
+                .await
+                .unwrap()
+                .flatten()
+        }
+    };
+    assert_eq!(cause(&first, "web/a").await.as_deref(), Some("image_not_loaded"));
+    assert_eq!(cause(&again, "web/a").await.as_deref(), Some("image_not_loaded"), "both builds");
+    assert_eq!(unstable(&first, "web/b").await.as_deref(), Some("rerun"));
+    assert_eq!(cause(&first, "web/b").await, None, "two flat colours say nothing");
+    let all = app::domain::snapshots::of_build(first.id).await?;
+    let mut shown = json!({});
+    flaky::show(&flaky::hints(&first).await?, all.iter().find(|s| s.name == "web/a").unwrap(), &mut shown);
+    assert_eq!(shown["unstable_cause"], "image_not_loaded");
+    assert!(shown["unstable_fix"].as_str().unwrap().starts_with("Likely an image that hadn't loaded"), "{shown}");
+    let mut plain = json!({});
+    flaky::show(&flaky::hints(&first).await?, all.iter().find(|s| s.name == "web/b").unwrap(), &mut plain);
+    assert!(plain.get("unstable_cause").is_none() && plain.get("unstable_fix").is_none(), "{plain}");
+    // The check's line: web/b has no cause, so the one cause is web/a's
+    let line = app::domain::unstable::advice(first.id, false).await?.unwrap();
+    assert!(line.starts_with("1 unstable change. Likely an image that hadn't loaded"), "{line}");
+    assert_eq!(app::domain::unstable::advice(first.id, true).await?, None, "nothing was rejected as flaky");
     Ok(())
 }
 

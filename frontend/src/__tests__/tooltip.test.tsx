@@ -1,7 +1,8 @@
+import type { ReactElement } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Hint, Tooltip, TooltipProvider } from '../components/Tooltip'
-import { Help, Pill } from '../components/ui'
+import { Help, Pill, UNSTABLE, UnstablePill } from '../components/ui'
 
 // jsdom has no ResizeObserver, which Radix's positioning uses to follow its anchor.
 beforeAll(() => {
@@ -205,6 +206,20 @@ describe('Help and Pill', () => {
     const button = screen.getByRole('button', { name: 'About the slug' })
     act(() => button.focus())
     expect(described(button)?.textContent).toBe('Part of every address.')
+  })
+
+  it("names an unstable snapshot's likely cause when the server read one, else says what unstable means", () => {
+    const fix = "Likely an image that hadn't loaded when one capture was taken: wait for images to load before the screenshot."
+    const tip = (pill: ReactElement) => {
+      cleanup()
+      render(pill)
+      const button = screen.getByRole('button', { name: 'What does unstable mean?' })
+      act(() => button.focus())
+      return described(button)?.textContent
+    }
+    expect(tip(<UnstablePill how="rerun" fix={fix} />)).toBe(`Another build of this commit came out differently. ${fix}`)
+    expect(tip(<UnstablePill how="runs" fix={fix} />)).toBe(`It differed between this build's own test runs. ${fix}`)
+    expect(tip(<UnstablePill how="rerun" />)).toBe(UNSTABLE.rerun)
   })
 
   it('makes a pill with a hint something you can focus or tap, and leaves a plain pill as text', () => {
