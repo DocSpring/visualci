@@ -38,7 +38,8 @@ function keys() {
 /** For one key's different texts on a page (one popover per repository row), a name for each from the words only it
  * has (`read`, `write`), never a counter: a row's place on the page changes with the data. */
 export function variants(texts) {
-  const words = texts.map((t) => slug(t).split('-').filter(Boolean))
+  // Every word, not slug's first 48 characters: what differs is often at the end
+  const words = texts.map((t) => t.toLowerCase().replace(/\d+/g, ' ').split(/[^a-z0-9]+/).filter(Boolean))
   const everywhere = words.reduce((common, w) => common.filter((x) => w.includes(x)))
   const names = words.map((w) => w.filter((x) => !everywhere.includes(x)).slice(0, 4).join('-') || 'help')
   if (new Set(names).size !== names.length)

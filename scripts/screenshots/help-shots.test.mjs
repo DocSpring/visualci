@@ -12,6 +12,8 @@ test("a key drops 'About' and any count a heading shows", () => {
 test('one label with several texts is named by the words only each has', () => {
   const texts = ['You have read access, so you can only view it.', 'You have write access, so you can only view it.']
   assert.deepEqual(variants(texts), ['read', 'write'])
+  const long = (access) => `Only an admin or maintainer of the repository can add it. You have ${access} access.`
+  assert.deepEqual(variants([long('write'), long('read')]), ['write', 'read'], 'past the first 48 characters')
 })
 
 test('texts no word tells apart are refused rather than numbered', () => {
