@@ -73,22 +73,27 @@ pub fn sniff(bytes: &[u8]) -> Option<&'static str> {
 const METADATA: [&str; 3] = ["docProps/core.xml", "docProps/app.xml", "meta.xml"];
 
 /// The most an archive's parts may come to, uncompressed, before [`fingerprint`] gives up on reading them (an archive
-/// built to expand without end).
+/// built to expand without end). Reading that much takes a second or two; memory stays small, since each part is
+/// hashed as it's read.
 #[cfg(feature = "office")]
 const MAX_UNPACKED: u64 = 1024 * 1024 * 1024;
 
 /// An Office file's content fingerprint: the SHA-256 of its parts' names and contents, in name order, leaving out
 /// the parts that change on every save ([`METADATA`] and `Thumbnails/`). A document saved again with nothing changed
-/// keeps its fingerprint, so its run needs no upload and no render. An archive that can't be read, or expands past
-/// [`MAX_UNPACKED`], has the SHA-256 of its bytes: the renderer then reports what's wrong with it.
+/// leaves its fingerprint as it was, so its run needs no upload and no render. An archive that can't be read, or
+/// expands past [`MAX_UNPACKED`], has the SHA-256 of its bytes: the renderer then reports what's wrong with it.
 #[cfg(feature = "office")]
 #[must_use]
 pub fn fingerprint(bytes: &[u8]) -> String {
-    parts_fingerprint(bytes).unwrap_or_else(|| crate::sha256_hex(bytes))
+    parts_fingerprint(bytes, MAX_UNPACKED).unwrap_or_else(|| crate::sha256_hex(bytes))
 }
 
+/// The fingerprint of an archive's parts, or `None` when it can't be read or its parts come to more than `limit`
+/// bytes. The sizes the archive declares are checked first, so an archive built to expand is refused before a byte is
+/// inflated. The zip crate stops a part that inflates past its declared size, and reading stops at `limit` whatever
+/// the archive says.
 #[cfg(feature = "office")]
-fn parts_fingerprint(bytes: &[u8]) -> Option<String> {
+fn parts_fingerprint(bytes: &[u8], limit: u64) -> Option<String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
@@ -96,20 +101,44 @@ fn parts_fingerprint(bytes: &[u8]) -> Option<String> {
         archive.file_names().map(|name| name.map(std::borrow::Cow::into_owned)).collect::<Result<_, _>>().ok()?;
     names.retain(|n| !METADATA.contains(&n.as_str()) && !n.starts_with("Thumbnails/") && !n.ends_with('/'));
     names.sort();
+    let mut declared = 0u64;
+    for name in &names {
+        declared = declared.checked_add(archive.by_name(name).ok()?.size())?;
+    }
+    if declared > limit {
+        return None;
+    }
     let mut hash = Sha256::new();
     hash.update(b"visualci office 1\0");
-    let mut left = MAX_UNPACKED;
+    let mut left = limit;
     for name in names {
         let entry = archive.by_name(&name).ok()?;
-        let mut contents = Vec::new();
-        entry.take(left + 1).read_to_end(&mut contents).ok()?;
-        left = left.checked_sub(contents.len() as u64)?;
+        let mut part = Hashing(Sha256::new(), 0);
+        std::io::copy(&mut entry.take(left + 1), &mut part).ok()?;
+        left = left.checked_sub(part.1)?;
         hash.update((name.len() as u64).to_le_bytes());
         hash.update(name.as_bytes());
-        hash.update((contents.len() as u64).to_le_bytes());
-        hash.update(&contents);
+        hash.update(part.1.to_le_bytes());
+        hash.update(part.0.finalize());
     }
     Some(hex::encode(hash.finalize()))
+}
+
+/// A part's SHA-256 and length, as it's read.
+#[cfg(feature = "office")]
+struct Hashing(sha2::Sha256, u64);
+
+#[cfg(feature = "office")]
+impl std::io::Write for Hashing {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        sha2::Digest::update(&mut self.0, buf);
+        self.1 += buf.len() as u64;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

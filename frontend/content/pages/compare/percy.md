@@ -16,7 +16,7 @@ screen sizes, and App Percy covers mobile apps on real devices. VisualCI compare
 | Browser screenshots | Yes. Your tests take them; each platform keeps its own baseline | Yes. Percy renders them across browsers and widths, from Storybook, Playwright, Selenium and other SDKs |
 | Mobile apps | Screenshots you upload, with a platform tag | App Percy, with real devices on the Desktop & Mobile plan |
 | PDFs | Yes. Rendered by VisualCI, pages matched by content, a text diff for every page, with page ranges | Yes. One screenshot per page, compared as images, with page ranges; up to 50 MB and 250 pages a call. No text diff |
-| Word, Excel and PowerPoint | DOCX, XLSX, PPTX, ODT, ODS and ODP, converted to PDF by a pinned LibreOffice on VisualCI's renderer | Not found in Percy's docs: its document testing takes PDFs |
+| Word, Excel and PowerPoint | DOCX, XLSX, PPTX, ODT, ODS and ODP, converted to PDF by a pinned LibreOffice on VisualCI's renderer | PDFs only |
 | JSON, HTML and text snapshots | Yes. Jest, Vitest, insta, syrupy and rspec-snapshot files upload as they are | Not found on Percy's pages |
 | Agents review changes over MCP | Yes | Yes, through BrowserStack's MCP server, with a Percy licence |
 | AI on the vendor's side | None. Your own agent reviews | A Visual Review Agent highlights the changes that matter, and AI summaries of changes |
@@ -83,4 +83,5 @@ Yes. VisualCI started in November 2026. Percy is part of BrowserStack, which lis
 - [Percy AI agents](https://www.browserstack.com/percy/ai-agents)
 - [BrowserStack MCP server: Percy tools](https://www.browserstack.com/docs/browserstack-mcp-server/tools/percy)
 - [Percy CLI repository](https://github.com/percy/cli)
+- [Percy PDF testing](https://www.browserstack.com/docs/percy/references/pdf-testing)
 - [VisualCI credits and plans](/docs/reference/credits/), [agents](/docs/agents/) and [self-hosting](/docs/self-hosting/)

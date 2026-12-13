@@ -29,6 +29,7 @@ mod encrypted;
 mod engines;
 mod layout;
 mod local;
+mod no_network;
 mod office;
 mod text;
 use std::path::{Path, PathBuf};

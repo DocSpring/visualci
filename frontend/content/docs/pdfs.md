@@ -47,7 +47,7 @@ LibreOffice lays out a document much as Word, Excel or PowerPoint would, but not
 
 The CLI fingerprints an Office document by its contents. It leaves out the parts every save rewrites (when the file was saved, by whom, and its preview picture), so a document your tests write again unchanged isn't uploaded or converted again.
 
-Macros never run, and links to other files are never updated. A local run (`visualci verify`) leaves Office documents out and says so: only VisualCI's renderer converts them.
+Macros never run, and links to other files are never updated. LibreOffice has no network, so nothing a document links to on the web is fetched. A local run (`visualci verify`) leaves Office documents out and says so: only VisualCI's renderer converts them.
 
 ## Fingerprints
 

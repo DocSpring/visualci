@@ -6,6 +6,7 @@
 //! under `prlimit`, within [`TIMEOUT`], in a profile of its own under the render's folder that's thrown away with it.
 //! That profile turns off macros and never updates a document's links, so a document can't run code or pull a local
 //! file into its pages (the renderer also hides its own environment, which holds its token: [`hide_environment`]).
+//! It has no network either ([`crate::no_network`]): nothing a document names on a web server is fetched.
 
 use std::path::Path;
 use std::time::Duration;
@@ -53,7 +54,8 @@ pub async fn convert(bytes: &[u8], dir: &Path) -> Result<Option<(Vec<u8>, String
     let source = work.join(format!("source.{ext}"));
     tokio::fs::write(&source, bytes).await?;
     let out = work.join("pdf");
-    let status = crate::engine("prlimit")
+    let mut command = crate::engine("prlimit");
+    command
         .arg(format!("--as={ADDRESS_SPACE}"))
         .arg(format!("--fsize={FILE_SIZE}"))
         .args(["--", "soffice", "--headless", "--norestore", "--nolockcheck", "--nologo", "--nodefault"])
@@ -64,8 +66,9 @@ pub async fn convert(bytes: &[u8], dir: &Path) -> Result<Option<(Vec<u8>, String
         .env("HOME", &work)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .output();
+        .kill_on_drop(true);
+    crate::no_network::deny(command.as_std_mut());
+    let status = command.output();
     let output = match tokio::time::timeout(TIMEOUT, status).await {
         Ok(output) => output.context("running LibreOffice")?,
         Err(_) => return Err(anyhow!("converting the {} took over {} s", ext.to_uppercase(), TIMEOUT.as_secs())),

@@ -76,4 +76,41 @@ mod archives {
         let broken = b"PK\x03\x04 not really an archive".to_vec();
         assert_eq!(fingerprint(&broken), crate::sha256_hex(&broken));
     }
+
+    /// A ZIP archive of one part of `size` zero bytes, deflated (a few hundred bytes a megabyte).
+    fn zeros(size: usize) -> Vec<u8> {
+        let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        out.start_file("word/document.xml", options).unwrap();
+        out.write_all(&vec![0; size]).unwrap();
+        out.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn an_archive_that_expands_past_the_limit_has_its_bytes_hash() {
+        let bomb = zeros(4 << 20);
+        assert!(bomb.len() < 64 << 10, "{} bytes", bomb.len());
+        assert_eq!(parts_fingerprint(&bomb, 1 << 20), None);
+        assert!(parts_fingerprint(&bomb, 4 << 20).is_some());
+        // An archive that understates its part's size (rewritten to 1 KiB in the central directory, offset 24 of the
+        // part's header) gets past the declared sizes, and fails once the part is read past what it declared
+        let mut lying = bomb.clone();
+        let central = lying.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        lying[central + 24..central + 28].copy_from_slice(&1024u32.to_le_bytes());
+        let started = std::time::Instant::now();
+        assert_eq!(parts_fingerprint(&lying, 1 << 20), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+        assert_eq!(fingerprint(&lying), crate::sha256_hex(&lying));
+    }
+
+    #[test]
+    fn an_archive_that_says_it_expands_past_a_gibibyte_is_refused_before_reading() {
+        // One part declared at 2 GiB in the central directory: refused at once, without inflating anything
+        let mut huge = zeros(1024);
+        let central = huge.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        huge[central + 24..central + 28].copy_from_slice(&(2u32 << 30).to_le_bytes());
+        let started = std::time::Instant::now();
+        assert_eq!(fingerprint(&huge), crate::sha256_hex(&huge));
+        assert!(started.elapsed() < std::time::Duration::from_millis(200), "{:?}", started.elapsed());
+    }
 }

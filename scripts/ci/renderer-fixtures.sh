@@ -8,7 +8,9 @@
 # <fixture> encrypted (no pages, reported as encrypted with its warning, so the server compares it by its bytes;
 # sc-10424), or <fixture> empty (a PDF with no pages: none, reported as empty with its warning, not a failure). Office
 # documents (office/) are converted to PDFs first, with the image's LibreOffice (sc-12360). Every run has a made-up
-# token in the renderer's environment, which no page may show.
+# token in the renderer's environment, which no page may show. The office/external_image fixtures name an image on
+# http://listener:47123: they run with a network, where `listener` is a server this script starts in a container, and
+# that server must get no request from them (the renderer runs LibreOffice with no network).
 set -euo pipefail
 
 image=${1:?usage: renderer-fixtures.sh <renderer image>}
@@ -36,6 +38,8 @@ office/sheet.ods draws 1 -
 office/deck.pptx draws 2 -
 office/deck.odp draws 2 -
 office/links_to_local_files.odt draws 1 -
+office/external_image.docx draws 1 -
+office/external_image.odt draws 1 -
 office/not_office.zip fails not a DOCX, XLSX, PPTX, ODT, ODS or ODP document
 LIST
 )
@@ -44,15 +48,38 @@ LIST
 # docker's (an image it couldn't start, a container killed for memory: 137).
 stderr=$(mktemp)
 canary=renderer-token-canary-$RANDOM$RANDOM
-trap 'rm -f "$stderr"' EXIT
+# The server the external_image fixtures name: a container on a network of its own (whatever runs Docker, the CI
+# runner's own host included), printing each request's first line to its log. Perl's sockets, from the image itself.
+net=visualci-fixtures-$$-$RANDOM
+listener=$net-listener
+trap 'rm -f "$stderr"; docker rm -f "$listener" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true' EXIT
+docker network create "$net" >/dev/null
+docker run -d --name "$listener" --network "$net" --network-alias listener --read-only --entrypoint perl "$image" \
+  -MIO::Socket::INET -e '$| = 1; my $s = IO::Socket::INET->new(LocalPort => 47123, Listen => 16, ReuseAddr => 1) or die $!;
+    while (my $c = $s->accept) { my $line = <$c>; print $line; print $c "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n"; close $c }' \
+  >/dev/null
+reach=(--network "$net")
+requests() { docker logs "$listener" 2>&1; }
+# The check means something only if a container can reach the server: one request from curl, which must arrive
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  docker run --rm "${reach[@]}" --entrypoint curl "$image" -s -o /dev/null -m 5 http://listener:47123/reachable \
+    && break
+  sleep 1
+done
+if ! grep -q "GET /reachable" <<<"$(requests)"; then
+  echo "::error::a container can't reach the listener (port 47123), so the external_image fixtures prove nothing"
+  exit 1
+fi
 
 failed=()
 listed=()
 while read -r name outcome rest; do
   listed+=("$name")
   set +e
+  network=(--network none)
+  [[ $name == office/external_image.* ]] && network=("${reach[@]}")
   # The renderer's token is in its environment, as in a real renderer: no document may get it onto a page
-  out=$(docker run --rm --network none --read-only --tmpfs /tmp -v "$fixtures:/fixtures:ro" -e VISUALCI_RENDERER_TOKEN="$canary" \
+  out=$(docker run --rm "${network[@]}" --read-only --tmpfs /tmp -v "$fixtures:/fixtures:ro" -e VISUALCI_RENDERER_TOKEN="$canary" \
     --entrypoint /usr/local/bin/visualci-renderer "$image" draw "/fixtures/$name" --dpi 72 2>"$stderr")
   status=$?
   set -e
@@ -123,6 +150,16 @@ PY
     failed+=("$name")
   fi
 done <<<"$expectations"
+
+# LibreOffice fetched nothing the external_image fixtures name.
+fetched=$(requests | grep -v "GET /reachable" || true)
+if [[ -n $fetched ]]; then
+  echo "office/external_image: FAILED: the listener got requests:"
+  echo "$fetched"
+  failed+=("office/external_image (fetched)")
+else
+  echo "office/external_image: ok, the listener got no request"
+fi
 
 # Text positions for pdf_text_patterns (sc-10701): `--layout` reads each line's box and characters with MuPDF, within
 # its memory limit (prlimit), in the image as it runs.
