@@ -113,6 +113,11 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
     stacked on it onto `main`; a branch the client deletes closes that PR instead (5 Dec 2026, #259 closed when #257
     merged). `scripts/agents/merge-pr.sh` (one merge at a time under Fleetlayer's main-merge lock) came before the
     queue: don't use it.
+- **A PR that fixes a feedback report names its id** in the description ("Fixes feedback 44"). Reports are what
+  customers' agents send with `support_send` (read them with the admin MCP's `list_feedback` and `get_feedback`). Once
+  the PR merges, its author marks each report handled with `mark_feedback_handled`, naming the PR and what changed.
+  On 13 Dec 2026, 23 of 45 open reports had been fixed within a day of being sent, but none was marked handled, so the
+  list no longer showed what was really open.
 - **Experiment on a local VisualCI, never on production.** Run replays, load tests and odd inputs (broken PDFs,
   huge builds, long MCP waits) against a VisualCI on docspring-dev or an agent box, not app.visualci.com. When
   production is the only way, tell the coordinator first and silence or annotate the alerts it will fire. (5 Dec 2026:
