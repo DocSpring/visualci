@@ -185,6 +185,8 @@ pub struct BuildArgs {
     /// Only snapshots in these states, comma-separated, from `changed`, `added`, `removed`, `failed`, `unchanged` and
     /// `ignored`. By default those that need attention (and unchanged ones with `include_unchanged`).
     pub states: Option<String>,
+    /// Only snapshots with this review: `pending` (a change nobody has reviewed), `approved` or `rejected`.
+    pub review: Option<String>,
     /// Only these fields of each listed snapshot, comma-separated, such as `name,state,change,url`. By default every
     /// field that has a value: one that's null, false, 0 or empty is left out.
     pub fields: Option<String>,
@@ -278,29 +280,6 @@ pub struct RegionArg {
     pub y: u32,
     pub width: u32,
     pub height: u32,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ContactSheetArgs {
-    /// `org/project`. Optional with a project token.
-    pub project: Option<String>,
-    /// The build number or id.
-    pub build: BuildRef,
-    /// Which snapshots, by state: comma-separated, from `changed`, `added`, `removed`, `unchanged`, `ignored`
-    /// (default `changed,added`).
-    pub states: Option<String>,
-    /// Skip this many (for the next sheet). Default 0.
-    pub offset: Option<u32>,
-    /// How many per sheet, at most 48. Default 24.
-    pub limit: Option<u32>,
-    /// Thumbnails per row, 1 to 8. Default 4.
-    pub columns: Option<u32>,
-    /// `sheet` (the default): the grid as one image. `links`: no image, and each snapshot gets week-long links to its
-    /// first page's images (`head`, and `base` when changed or removed) with their sizes in bytes, to save and check.
-    pub images: Option<String>,
-    /// `change` (the default): the largest change first, then added and removed. `name`: by name.
-    #[serde(default)]
-    pub order: crate::domain::detail::ReviewOrder,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

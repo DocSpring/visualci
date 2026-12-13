@@ -222,4 +222,5 @@ mod defaults;
 mod faint;
 mod history;
 mod retolerate;
+mod review_filter;
 mod tolerance;

@@ -9,6 +9,7 @@ pub mod admin;
 pub mod args;
 pub mod args_comments;
 pub mod args_org;
+pub mod args_sheet;
 mod arguments;
 mod client_name;
 pub mod context;
@@ -48,6 +49,7 @@ use tower::ServiceExt;
 use self::args::*;
 use self::args_comments::*;
 use self::args_org::UpdateOrgArgs;
+use self::args_sheet::ContactSheetArgs;
 use self::instructions::INSTRUCTIONS;
 use crate::auth::{Principal, Role};
 use crate::domain::{self, build_settings::BuildSettings, builds::Invalid, comments, detail, snapshots as snaps};
@@ -197,6 +199,7 @@ macro_rules! refuse {
 }
 
 // The tools, by group, after the macros they use (a `macro_rules!` is in scope only below it).
+mod review_filter;
 mod tool_dates;
 mod tools_account;
 mod tools_builds;
