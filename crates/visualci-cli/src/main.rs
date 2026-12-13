@@ -156,6 +156,10 @@ fn run() -> Result<()> {
             }
             print_tool_result(&client.tool("list_builds", without_nulls(args))?, json, None)?;
         }
+        Command::Build(BuildCommand::Tool { name, arguments, json, save_images, connection }) => {
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
+            tool_output::call(&client, &name, arguments.as_deref(), json, save_images.as_deref())?;
+        }
         Command::Build(BuildCommand::Show { build, all, offset, limit, json, connection }) => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let args = json!({ "build": build, "include_unchanged": all, "offset": offset, "limit": limit });
