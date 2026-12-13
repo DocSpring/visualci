@@ -16,6 +16,7 @@ import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
 import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
 import { saveShotText } from './shot-text.mjs'
+import { shootHelps } from './help-shots.mjs'
 import { loadImages, paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { settler } from './settle.mjs'
@@ -320,6 +321,7 @@ async function main() {
 
   let count = 0
   const steady = settler()
+  const helps = new Set()
   let ownDrawn = null
   // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
   // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
@@ -464,6 +466,7 @@ async function main() {
     const fullPage = !shot.hint && !shot.tap && !shot.hover && !shot.action && !shot.clicks
     await writeFile(file, await steady.capture(() => page.screenshot({ fullPage, animations: 'disabled', caret: 'hide' }), `${name}/${variant}`))
     if (opts.text && scale === 1) await saveShotText(page, join(opts.text, `${name}/${variant}.txt`))
+    if (scale === 1 && variant === '1440-light' && !shot.hold) count += await shootHelps(page, { out: opts.out, text: opts.text, taken: helps, steady })
     await page.close()
     count++
   }
