@@ -27,6 +27,11 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   clippy's `--fix` leaves what it can't fix (an unused variable) and passes. Each task calls the script its CI job calls
   (`scripts/ci/security.sh`, `lint.sh`, `migrations.sh`), against where your branch left origin/main, so change a check
   in that script, not in ci.yml alone.
+- **Copy build results back right away** with `scripts/on-dev pull <path>...` (regenerated goldens, screenshots, a
+  report): it fetches them from the box the last command used, and the next command's sync would put your copy back
+  over them.
+- **A push that conflicts with main warns you** (the pre-push hook, `scripts/agents/main-conflicts.sh`): GitHub runs no
+  CI on a pull request that conflicts with main, so nothing reports until you rebase.
 - **Test what you push:** commit, check `git status --porcelain` is empty, run the tests on that tree, and push that
   HEAD. Undo an experiment by copying the file aside and back: `git checkout <file>` restores the index, dropping your
   unstaged edits with it (9 Dec 2026, #675 was pushed without the line its tests had passed with).

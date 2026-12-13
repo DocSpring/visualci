@@ -79,3 +79,10 @@ pre-commit:
     # Secrets in the staged changes (.betterleaks.toml allows the made-up ones).
     betterleaks:
       run: scripts/ci/with_tools.sh betterleaks git --pre-commit --staged --no-banner --config .betterleaks.toml .
+
+pre-push:
+  commands:
+    # A warning, never a refusal, when the branch conflicts with main: GitHub runs no CI on a pull request that does
+    # (scripts/agents/main-conflicts.sh, sc-12748)
+    main-conflicts:
+      run: scripts/agents/main-conflicts.sh
