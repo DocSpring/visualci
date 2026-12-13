@@ -24,7 +24,8 @@ export async function shootHelps(page, { out, text, taken, steady }) {
   const tip = page.locator('.tip[data-state$="open"]')
   for (let i = 0; i < count; i++) {
     const button = buttons.nth(i)
-    if (!(await button.isVisible())) continue
+    // A field that's off (in a disabled fieldset) disables its "?" too: another page shows it on
+    if (!(await button.isVisible()) || (await button.isDisabled())) continue
     const label = (await button.getAttribute('aria-label')) ?? 'help'
     try {
       await tips.first().waitFor({ state: 'detached', timeout: 5000 })
