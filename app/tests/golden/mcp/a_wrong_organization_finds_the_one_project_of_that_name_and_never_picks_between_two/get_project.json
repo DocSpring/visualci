@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "project": "wrong-org-theirs/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no project wrong-org-theirs/pdfs that you can see. Did you mean <org:1>/pdfs?",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

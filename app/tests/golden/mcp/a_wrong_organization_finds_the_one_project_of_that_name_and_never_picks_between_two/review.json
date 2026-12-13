@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "action": "approve",
+    "build": 1,
+    "project": "elsewhere/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no project elsewhere/pdfs that you can see. Did you mean <org:1>/pdfs or wrong-org-second/pdfs?",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

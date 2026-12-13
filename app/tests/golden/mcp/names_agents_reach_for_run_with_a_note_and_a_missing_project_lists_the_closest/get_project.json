@@ -1,11 +1,11 @@
 {
   "arguments": {
-    "project": "elsewhere/pdfs"
+    "project": "elsewhere/docs"
   },
   "result": {
     "content": [
       {
-        "text": "no project elsewhere/pdfs that you can see. Did you mean <org:1>/pdfs?",
+        "text": "no project elsewhere/docs that you can see. Projects you can see: <org:1>/pdfs, <org:1>/shots",
         "type": "text"
       }
     ],

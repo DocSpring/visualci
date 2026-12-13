@@ -110,10 +110,9 @@ async fn a_wrong_organization_finds_the_one_project_of_that_name_and_never_picks
         db::query!("SELECT user_id FROM memberships WHERE organization_id = {org_id}").scalar().await?;
     let user_id = user_id.expect("the fixture's owner");
     let user = User::find_or_fail(user_id).await?;
-    let unique = |name: &str| format!("{name}-{}", &laravel::str::uuid7().simple().to_string()[24..]);
 
     // Someone else's organization with a project named pdfs: it exists, but this caller can't see it.
-    let theirs = unique("theirs");
+    let theirs = "wrong-org-theirs".to_string();
     let other = create!(Organization { pid: laravel::str::uuid7(), slug: theirs.clone(), name: "Theirs" }).await?;
     create!(app::models::Project { pid: laravel::str::uuid7(), organization_id: other.id, slug: "pdfs", name: "PDFs" })
         .await?;
@@ -123,7 +122,7 @@ async fn a_wrong_organization_finds_the_one_project_of_that_name_and_never_picks
     assert_eq!(refused.as_str().unwrap(), did_you_mean);
 
     // A second organization of the caller's own with a pdfs project: two of that name, so neither is chosen.
-    let second = unique("second");
+    let second = "wrong-org-second".to_string();
     let own = create!(Organization { pid: laravel::str::uuid7(), slug: second.clone(), name: "Second" }).await?;
     app::testing::fixtures::member(&own, &user, "admin").await?;
     create!(app::models::Project { pid: laravel::str::uuid7(), organization_id: own.id, slug: "pdfs", name: "PDFs" })
@@ -131,8 +130,8 @@ async fn a_wrong_organization_finds_the_one_project_of_that_name_and_never_picks
     let approve = json!({ "project": "elsewhere/pdfs", "build": 1, "action": "approve" });
     let (err, refused) = call(&app, TEST, u, "review", approve).await;
     assert!(err, "{refused}");
-    let (a, b) = if f.org < second { (f.org.clone(), second) } else { (second, f.org.clone()) };
-    let both = format!("no project elsewhere/pdfs that you can see. Did you mean {a}/pdfs or {b}/pdfs?");
+    // The fixture's organization (`org-…`) sorts first.
+    let both = format!("no project elsewhere/pdfs that you can see. Did you mean {}/pdfs or {second}/pdfs?", f.org);
     assert_eq!(refused.as_str().unwrap(), both);
     Ok(())
 }
