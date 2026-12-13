@@ -55,8 +55,11 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
  * clicking the buttons so named, in order, none of which sends anything, or `{ pdfs }`: the Compare two PDFs page after
  * comparing the sample files so named (sample-pdfs.mjs) in the pickers so labelled, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
- * state)]. */
+ * state). `{ answer }` answers a read in the browser (path → [status, body]), and `{ patch }` changes the server's
+ * answer to one (path → its JSON → the JSON the page gets)]. */
 export function pages() {
+  const WEB = '/api/ui/orgs/acme/projects/web'
+  const BLOG = '/api/ui/orgs/side-project/projects/blog'
   const snapshot = (project, number, name, org = 'acme') => async (api) => {
     const data = await api(`/api/ui/orgs/${org}/projects/${project}/builds/${number}`)
     const row = data.snapshots.find((s) => s.name === name)
@@ -124,6 +127,27 @@ export function pages() {
     ['app/project/settings/review-reminders-off', '/acme/site?tab=settings', true, ALL],
     ['app/project/settings-removed', '/acme/web?tab=settings', true, ALL, { action: 'Remove' }],
     ['app/project/tokens', '/acme/web?tab=tokens', true, ALL],
+    // The project page's other states (unshot.mjs, sc-12747), the seed's real answers changed in the browser
+    // (`patch`): no builds yet, as an admin with a token and as a member; no tokens; a member's settings and tokens
+    ['app/project/empty', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) } }],
+    ['app/project/empty-member', '/acme/web', MEMBER_EMAIL, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) } }],
+    ['app/project/tokens/none', '/acme/web?tab=tokens', true, ALL, { patch: { [WEB]: (d) => ({ ...d, tokens: [] }) } }],
+    ['app/project/tokens/member', '/acme/web?tab=tokens', MEMBER_EMAIL, ALL],
+    ['app/project/settings/member', '/acme/web?tab=settings', MEMBER_EMAIL, ALL],
+    // A token just made, shown once (the request answered in the browser, so the value is the same each run)
+    ['app/project/tokens/created', '/acme/web?tab=tokens', true, ALL, { clicks: ['Create token'], answer: { [`${WEB}/tokens`]: [200, { token: 'vci_p_example_token_shown_once' }] } }],
+    // Delete's confirmation, opened only
+    ['app/project/settings/delete', '/acme/web?tab=settings', true, ALL, { clicks: ['Delete project'] }],
+    // A public, open source project; one made private since, with its notice; CI sending from a repository nobody linked
+    ['app/project/settings/open-source', '/acme/web?tab=settings', true, ALL, { patch: { [WEB]: (d) => ({ ...d, project: { ...d.project, public: true, open_source: true, open_source_withdrawn: false, open_source_note: 'Public, MIT licence.' } }) } }],
+    ['app/project/notice', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, project: { ...d.project, notice: 'The repository for web is private now, so its builds are no longer public.' } }) } }],
+    ['app/project/settings/seen-in-ci', '/acme/web?tab=settings', true, ALL, { patch: { [WEB]: (d) => ({ ...d, repository_seen_in_ci: 'https://github.com/acme/web', project: { ...d.project, repository_url: null } }) } }],
+    // A local build's pill, its hint open
+    ['app/project/local-build', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: d.builds.map((b, i) => (i === 0 ? { ...b, mode: 'local' } : b)) }) }, hover: '.bt-sub .pill' }],
+    // The gallery's public list: off, unreadable, and with released versions (the blog's, the seed's one gallery)
+    ['app/project/settings/gallery-off', '/side-project/blog?tab=settings', true, ALL, { answer: { [`${BLOG}/gallery`]: [200, { enabled: false, items: [], versions: [] }] } }],
+    ['app/project/settings/gallery-error', '/side-project/blog?tab=settings', true, ALL, { answer: { [`${BLOG}/gallery`]: [404, { error: 'not_found' }] } }],
+    ['app/project/settings/gallery-versions', '/side-project/blog?tab=settings', true, ALL, { patch: { [`${BLOG}/gallery`]: (d) => ({ ...d, versions: [{ key: 'v1-2-0', label: 'v1.2.0', commit: '4f1c2a9e7b3d5f6a8c0e2b4d6f8a1c3e5b7d9f0a', released_at: '2026-11-30T09:00:00Z', manifest: `${d.manifest_url}?version=v1.2.0` }] }) } }],
     // The default branch's first build: its new snapshots became the baseline, with nothing to review (sc-11290)
     ['app/build/baseline', '/acme/web/builds/1', true, ALL],
     ['app/build/changes', '/acme/web/builds/3', true, ALL],

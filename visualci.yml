@@ -128,6 +128,18 @@ gallery:
     "screenshots/app/project/builds/*":
       title: "Builds"
       description: "A project's builds, newest first."
+    "screenshots/app/project/empty/*":
+      title: "No builds yet"
+      description: "An admin's setup checklist."
+    "screenshots/app/project/empty-member/*":
+      title: "No builds yet, member"
+      description: "Waiting for CI to send snapshots."
+    "screenshots/app/project/local-build/*":
+      title: "Local build"
+      description: "A build run from a laptop."
+    "screenshots/app/project/notice/*":
+      title: "Project notice"
+      description: "Its repository went private."
     "screenshots/app/project/codeberg-setup/*":
       title: "Codeberg project setup"
       description: "Before its first build."
@@ -182,6 +194,27 @@ gallery:
     "screenshots/app/project/settings/gitlab-webhook/*":
       title: "GitLab webhook"
       description: "A linked project's webhook."
+    "screenshots/app/project/settings/member/*":
+      title: "Project settings, member"
+      description: "Read-only, for a member."
+    "screenshots/app/project/settings/delete/*":
+      title: "Delete a project"
+      description: "Type its name to confirm."
+    "screenshots/app/project/settings/open-source/*":
+      title: "Open source credits"
+      description: "Free credits for a public project."
+    "screenshots/app/project/settings/seen-in-ci/*":
+      title: "Repository seen in CI"
+      description: "Link the repository CI sends from."
+    "screenshots/app/project/settings/gallery-off/*":
+      title: "Gallery off"
+      description: "Nothing is public."
+    "screenshots/app/project/settings/gallery-error/*":
+      title: "Gallery list couldn't load"
+      description: "The public list failed to load."
+    "screenshots/app/project/settings/gallery-versions/*":
+      title: "Gallery versions"
+      description: "Each release's manifest."
     "screenshots/app/project/settings/review-reminders-slack/*":
       title: "Review reminders in Slack"
       description: "The channel's webhook and its last post."
@@ -191,6 +224,15 @@ gallery:
     "screenshots/app/project/tokens/*":
       title: "Project tokens"
       description: "Tokens for CI."
+    "screenshots/app/project/tokens/none/*":
+      title: "No project tokens"
+      description: "Create one for CI."
+    "screenshots/app/project/tokens/member/*":
+      title: "Project tokens, member"
+      description: "Only admins create and delete them."
+    "screenshots/app/project/tokens/created/*":
+      title: "New project token"
+      description: "Shown once, to copy."
     "screenshots/app/quotas/both/*":
       title: "Private and open source"
       description: "Both quotas, each named for its projects."
