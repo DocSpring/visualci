@@ -146,10 +146,6 @@ impl VisualCi {
         let org = Self::organization_of(&project).await?.slug;
         let project_url = format!("{}/{org}/{}", app_url(), project.slug);
         let build_url = format!("{project_url}/builds/{}", build.number);
-        let review = match review_filter::parse(args.review.as_deref()) {
-            Ok(review) => review,
-            Err(message) => return Ok(tool_error(message)),
-        };
         let states = args.states.as_deref().map(comma_list);
         let fields = args.fields.as_deref().map(comma_list);
         let mut listed: Vec<Snapshot> = snaps::of_build(build.id)
@@ -160,7 +156,7 @@ impl VisualCi {
                 Some(states) => states.contains(&s.state),
                 None => args.include_unchanged || snaps::is_change(s) || s.state == "failed",
             })
-            .filter(|s| review.is_none_or(|r| review_filter::reviewed_as(s, r)))
+            .filter(|s| args.review.is_none_or(|r| r.lists(s)))
             .collect();
         let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
         detail::sort_for_review(&mut listed, &sizes, args.order);
@@ -404,10 +400,6 @@ impl VisualCi {
         let Some(build) = Self::find_build(&project, &args.build).await? else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
-        let review = match review_filter::parse(args.review.as_deref()) {
-            Ok(review) => review,
-            Err(message) => return Ok(tool_error(message)),
-        };
         let states = comma_list(args.states.as_deref().unwrap_or("changed,added"));
         let links = args.images.as_deref() == Some("links");
         let mut all: Vec<Snapshot> = snaps::of_build(build.id)
@@ -415,7 +407,7 @@ impl VisualCi {
             .map_err(internal)?
             .into_iter()
             .filter(|s| s.kind != "text" && !snaps::is_config_item(s) && states.contains(&s.state))
-            .filter(|s| review.is_none_or(|r| review_filter::reviewed_as(s, r)))
+            .filter(|s| args.review.is_none_or(|r| r.lists(s)))
             .collect();
         let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
         detail::sort_for_review(&mut all, &sizes, args.order);

@@ -101,7 +101,13 @@
             ]
           },
           "review": {
-            "description": "Only snapshots with this review: `pending` (a change nobody has reviewed), `approved` or `rejected`.",
+            "description": "Only snapshots with this review in this build (a change with `approved_elsewhere` is still `pending`).",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              null
+            ],
             "type": [
               "string",
               "null"
@@ -601,7 +607,13 @@
             ]
           },
           "review": {
-            "description": "Only snapshots with this review: `pending` (a change nobody has reviewed), `approved` or `rejected`.",
+            "description": "Only snapshots with this review in this build (a change with `approved_elsewhere` is still `pending`).",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              null
+            ],
             "type": [
               "string",
               "null"
