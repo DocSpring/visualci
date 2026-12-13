@@ -399,3 +399,60 @@ async fn history_of(
         .unwrap();
     Ok(app::domain::snapshot_history::of(&snapshot, &build).await?.0)
 }
+
+/// A new seed that reuses another seed's email address, organization slug or login fails the seed run with the
+/// database's unique-key error, which doesn't say which seeds clashed (12 Dec 2026: twice in one change). Read the
+/// seeds' sources instead and name both files: no database, so it fails in seconds.
+#[test]
+fn every_demo_seed_has_its_own_emails_organizations_and_logins() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/domain");
+    let mut files = vec![dir.join("demo.rs")];
+    let mut seeds: Vec<_> = std::fs::read_dir(dir.join("demo"))
+        .expect("the demo seeds")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+        .collect();
+    seeds.sort();
+    files.extend(seeds);
+    let mut seen: std::collections::HashMap<(&str, String), String> = std::collections::HashMap::new();
+    let mut clashes = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(file).expect("a seed's source");
+        let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        for (kind, value) in seeded_names(&text) {
+            if let Some(first) = seen.insert((kind, value.clone()), name.clone()) {
+                clashes.push(format!("the {kind} {value:?} is in {first} and {name}"));
+            }
+        }
+    }
+    assert!(
+        clashes.is_empty(),
+        "each demo seed needs its own: {}. Pick another (a new seed gets its own organization, app/src/domain/demo/AGENTS.md)",
+        clashes.join("; ")
+    );
+    assert!(seen.len() > 20, "the scan found the seeds' names: {}", seen.len());
+}
+
+/// The email addresses (`"…@example.com"`), organization slugs (`seed_org("…"`) and logins (`seed_user`'s third
+/// argument) a seed's source names.
+fn seeded_names(text: &str) -> Vec<(&'static str, String)> {
+    let mut names = Vec::new();
+    for part in text.split('"').skip(1).step_by(2) {
+        if part.ends_with("@example.com") && !part.contains(' ') {
+            names.push(("email", part.to_string()));
+        }
+    }
+    for line in text.lines() {
+        if let Some(rest) = line.split("seed_org(\"").nth(1) {
+            names.push(("organization", rest.split('"').next().unwrap_or_default().to_string()));
+        }
+        if let Some(rest) = line.split("seed_user(").nth(1)
+            && let Some(login) =
+                rest.split(',').nth(2).map(|l| l.trim().trim_end_matches(").await?").trim_end_matches(')'))
+            && let Some(login) = login.strip_prefix('"').and_then(|l| l.strip_suffix('"'))
+        {
+            names.push(("login", login.to_string()));
+        }
+    }
+    names
+}
