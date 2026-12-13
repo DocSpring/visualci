@@ -187,8 +187,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   before writing markup or CSS.
 - **Look before you hand anything over.** Before you give anyone a preview link or screenshots (in a message, a PR or a
   page), read every shot yourself at full size. scripts/agents/preview.sh shoots the page its link opens, and a
-  `shoot <path>` line in the setup script adds each other page the change touches. `scripts/on-dev capture <part>` takes CI's own shots of one part (a state with clicks, such as
-  `app/build/change-group-open`) on a build box, before CI does. Say in your message which pages and
+  `shoot <path>` line in the setup script adds each other page the change touches. `scripts/on-dev capture <part>`
+  takes CI's own shots of one part (a state with clicks, such as `app/build/change-group-open`) on a build box,
+  before CI does. Say in your message which pages and
   widths you looked at. (Nathan, 7 Dec 2026: "can't you visually see it", after a second wrong try at a change nobody
   had looked at.)
 - **No native `<select>`** anywhere in `frontend/` (Nathan, 8 Dec 2026): use `Select`
