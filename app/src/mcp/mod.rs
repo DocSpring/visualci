@@ -207,7 +207,7 @@ macro_rules! refuse {
 }
 
 // The tools, by group, after the macros they use (a `macro_rules!` is in scope only below it).
-mod review_filter;
+pub mod review_filter;
 mod tool_dates;
 mod tools_account;
 mod tools_builds;

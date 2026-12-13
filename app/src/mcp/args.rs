@@ -185,8 +185,8 @@ pub struct BuildArgs {
     /// Only snapshots in these states, comma-separated, from `changed`, `added`, `removed`, `failed`, `unchanged` and
     /// `ignored`. By default those that need attention (and unchanged ones with `include_unchanged`).
     pub states: Option<String>,
-    /// Only snapshots with this review: `pending` (a change nobody has reviewed), `approved` or `rejected`.
-    pub review: Option<String>,
+    /// Only snapshots with this review in this build (a change with `approved_elsewhere` is still `pending`).
+    pub review: Option<crate::mcp::review_filter::ReviewFilter>,
     /// Only these fields of each listed snapshot, comma-separated, such as `name,state,change,url`. By default every
     /// field that has a value: one that's null, false, 0 or empty is left out.
     pub fields: Option<String>,

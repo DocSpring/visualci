@@ -14,8 +14,8 @@ pub struct ContactSheetArgs {
     /// Which snapshots, by state: comma-separated, from `changed`, `added`, `removed`, `unchanged`, `ignored`
     /// (default `changed,added`).
     pub states: Option<String>,
-    /// Only snapshots with this review: `pending` (a change nobody has reviewed), `approved` or `rejected`.
-    pub review: Option<String>,
+    /// Only snapshots with this review in this build (a change with `approved_elsewhere` is still `pending`).
+    pub review: Option<crate::mcp::review_filter::ReviewFilter>,
     /// Skip this many (for the next sheet). Default 0.
     pub offset: Option<u32>,
     /// How many per sheet, at most 48. Default 24.
