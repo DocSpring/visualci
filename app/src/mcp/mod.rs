@@ -321,11 +321,12 @@ impl VisualCi {
                     Some(p) => p.public || principal.role_in(p).await.map_err(internal)?.is_some(),
                     None => false,
                 };
+                let taken = found.is_some();
                 if let Some(p) = found.filter(|_| visible) {
                     return Ok(Ok(p));
                 }
                 // Named as the forge names its repository, or not at all: what was likely meant (sc-12744)
-                match guesses::resolve(&principal, arg).await.map_err(internal)? {
+                match guesses::resolve(&principal, arg, taken).await.map_err(internal)? {
                     Ok(id) => Ok(Ok(Project::find_or_fail(id).await.map_err(internal)?)),
                     Err(message) => Ok(Err(message)),
                 }
@@ -800,13 +801,17 @@ impl ServerHandler for VisualCi {
         let started = started(&rc);
         let past = PastDeadline::of(tool.as_ref());
         let this = self.clone();
+        let found = guesses::Notes::default();
+        let noted = found.clone();
         let call = async move {
-            this.tool_router.call(rmcp::handler::server::tool::ToolCallContext::new(&this, request, rc)).await
+            let context = rmcp::handler::server::tool::ToolCallContext::new(&this, request, rc);
+            guesses::noting(noted, this.tool_router.call(context)).await
         };
         let result = match in_app {
             Some(c) => within_deadline(&name, started, Slots::Tools, past, c.scope(call)).await,
             None => Err(internal("no Laravel context for this MCP request")),
         };
+        let notes = [notes, found.lock().map(|n| n.clone()).unwrap_or_default()].concat();
         guesses::with_notes(&notes, explain_arguments(tool.as_ref(), result))
     }
 

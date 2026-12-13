@@ -36,13 +36,12 @@ async fn names_agents_reach_for_run_with_a_note_and_a_missing_project_lists_the_
     let (_, raw) = raw_call(&app, u, "get_build", json!({ "project": project, "build": 1, "state": "changed" })).await;
     assert_eq!(raw["content"][0]["text"], "Read `state` as `states`: get_build takes `states`.", "{raw}");
 
-    // A project the caller can't see by that name: the one project of the same name.
-    let (err, missing) = call(&app, TEST, u, "get_project", json!({ "project": "elsewhere/pdfs" })).await;
-    assert!(err, "{missing}");
-    assert_eq!(
-        missing.as_str().unwrap(),
-        format!("no project elsewhere/pdfs that you can see. Did you mean {}/pdfs?", f.org)
-    );
+    // Under another organization: the one project of that name, with a note saying which.
+    let (_, raw) = raw_call(&app, u, "get_project", json!({ "project": "elsewhere/pdfs" })).await;
+    assert_eq!(raw["isError"], json!(false), "{raw}");
+    let note = format!("Read `elsewhere/pdfs` as `{}/pdfs`, the one project named pdfs you can see.", f.org);
+    assert_eq!(raw["content"][0]["text"], note, "{raw}");
+    assert_eq!(raw["structuredContent"]["project"], format!("{}/pdfs", f.org), "{raw}");
     // Nothing alike: the projects it can see.
     let (_, missing) = call(&app, TEST, u, "get_project", json!({ "project": "elsewhere/docs" })).await;
     assert_eq!(
@@ -94,6 +93,47 @@ async fn a_project_is_found_by_its_repository_and_a_build_name_names_its_project
             f.org
         )
     );
+    Ok(())
+}
+
+/// A project named under the wrong organization is found only when it's the caller's one project of that name. Two
+/// of that name, or a real project of exactly the name asked for that the caller can't see: refused, nothing chosen.
+#[laravel::test]
+async fn a_wrong_organization_finds_the_one_project_of_that_name_and_never_picks_between_two(
+    app: Application,
+) -> laravel::Result<()> {
+    const TEST: &str = "a_wrong_organization_finds_the_one_project_of_that_name_and_never_picks_between_two";
+    let f = fixture().await?;
+    let u = &f.user_token;
+    let org_id = f.organization_id;
+    let user_id: Option<i64> =
+        db::query!("SELECT user_id FROM memberships WHERE organization_id = {org_id}").scalar().await?;
+    let user_id = user_id.expect("the fixture's owner");
+    let user = User::find_or_fail(user_id).await?;
+    let unique = |name: &str| format!("{name}-{}", &laravel::str::uuid7().simple().to_string()[24..]);
+
+    // Someone else's organization with a project named pdfs: it exists, but this caller can't see it.
+    let theirs = unique("theirs");
+    let other = create!(Organization { pid: laravel::str::uuid7(), slug: theirs.clone(), name: "Theirs" }).await?;
+    create!(app::models::Project { pid: laravel::str::uuid7(), organization_id: other.id, slug: "pdfs", name: "PDFs" })
+        .await?;
+    let (err, refused) = call(&app, TEST, u, "get_project", json!({ "project": format!("{theirs}/pdfs") })).await;
+    assert!(err, "{refused}");
+    let did_you_mean = format!("no project {theirs}/pdfs that you can see. Did you mean {}/pdfs?", f.org);
+    assert_eq!(refused.as_str().unwrap(), did_you_mean);
+
+    // A second organization of the caller's own with a pdfs project: two of that name, so neither is chosen.
+    let second = unique("second");
+    let own = create!(Organization { pid: laravel::str::uuid7(), slug: second.clone(), name: "Second" }).await?;
+    app::testing::fixtures::member(&own, &user, "admin").await?;
+    create!(app::models::Project { pid: laravel::str::uuid7(), organization_id: own.id, slug: "pdfs", name: "PDFs" })
+        .await?;
+    let approve = json!({ "project": "elsewhere/pdfs", "build": 1, "action": "approve" });
+    let (err, refused) = call(&app, TEST, u, "review", approve).await;
+    assert!(err, "{refused}");
+    let (a, b) = if f.org < second { (f.org.clone(), second) } else { (second, f.org.clone()) };
+    let both = format!("no project elsewhere/pdfs that you can see. Did you mean {a}/pdfs or {b}/pdfs?");
+    assert_eq!(refused.as_str().unwrap(), both);
     Ok(())
 }
 
