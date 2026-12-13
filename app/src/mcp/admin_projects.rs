@@ -106,14 +106,9 @@ impl VisualCiAdmin {
         &self,
         Parameters(a): Parameters<RecheckProjectArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        if let Some(e) = no_reason(&a.reason) {
-            return Ok(e);
-        }
-        let Some((org_slug, project_slug)) = a.project.split_once('/') else {
-            return Ok(tool_error("name the project as `org/project`"));
-        };
-        let Some(before) = crate::http::api::project_by_slugs(org_slug, project_slug).await.map_err(internal)? else {
-            return Ok(tool_error(format!("no project {}", a.project)));
+        let before = match project_for_write(&a.project, &a.reason).await? {
+            Ok(p) => p,
+            Err(refused) => return Ok(refused),
         };
         let Some(url) = before.repository_url.clone() else {
             return Ok(tool_error(format!("{} isn't linked to a repository: there's nothing to ask", a.project)));
