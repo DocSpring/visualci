@@ -25,10 +25,13 @@ snapshot-diff = { workspace = true, features = ["schemars"] }
 thiserror.workspace = true
 tar = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 
 [features]
 # Writing and unpacking tar.zst bundles (the CLI and the server; not the wasm build, which can't build zstd's C)
 bundle = ["dep:tar", "dep:zstd"]
+# Reading Office documents' archives for their fingerprint (the CLI and the renderer)
+office = ["dep:zip"]
 
 [dev-dependencies]
 tempfile.workspace = true

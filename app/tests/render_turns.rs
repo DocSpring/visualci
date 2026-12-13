@@ -145,7 +145,7 @@ async fn renderers_asking_at_once_are_served_in_turn(_app: Application) -> larav
     let a = fixtures::project(&fixtures::organization("a").await?, "docs").await?;
     let b = fixtures::project(&fixtures::organization("b").await?, "docs").await?;
     let (from_a, from_b) = (queue(a.id, build(a.id).await?, 10).await?, queue(b.id, build(b.id).await?, 10).await?);
-    let claim = || app::domain::renders::claim("1", false);
+    let claim = || app::domain::renders::claim("1", false, false);
     let (x, y, z) = tokio::join!(claim(), claim(), claim());
     let ids: Vec<i64> = [x?, y?, z?].into_iter().map(|c| c.expect("a render").0.id).collect();
     assert!(ids.iter().any(|id| from_a.contains(id)) && ids.iter().any(|id| from_b.contains(id)), "{ids:?}");
@@ -167,7 +167,7 @@ async fn a_claim_that_cant_record_its_turn_takes_nothing(_app: Application) -> l
     )
     .unprepared()
     .await?;
-    assert!(app::domain::renders::claim("1", false).await.is_err(), "the claim fails");
+    assert!(app::domain::renders::claim("1", false, false).await.is_err(), "the claim fails");
     let id = queued[0];
     let (state, attempts): (String, i32) = {
         let r = app::models::Render::find_or_fail(id).await?;
@@ -175,7 +175,7 @@ async fn a_claim_that_cant_record_its_turn_takes_nothing(_app: Application) -> l
     };
     assert_eq!((state.as_str(), attempts), ("queued", 0), "the render is as it was");
     db::query!("DROP TRIGGER refuse_turn ON render_turns").unprepared().await?;
-    let (render, _) = app::domain::renders::claim("1", false).await?.expect("claimed now");
+    let (render, _) = app::domain::renders::claim("1", false, false).await?.expect("claimed now");
     assert_eq!((render.id, render.attempts), (id, 1));
     Ok(())
 }

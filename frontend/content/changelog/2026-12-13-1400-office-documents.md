@@ -1,0 +1,1 @@
+`visualci upload` now sends Word, Excel and PowerPoint files (DOCX, XLSX, PPTX) and their OpenDocument counterparts (ODT, ODS, ODP). VisualCI's renderer converts each one to a PDF with a pinned LibreOffice, then compares its pages and text like any PDF's. [How it works](/docs/pdfs/#word-excel-and-powerpoint).

@@ -88,9 +88,11 @@ fn sends_text_of_any_kind_and_skips_binaries_with_a_reason() {
     std::fs::write(dir.join("data.bin"), [0u8, 159, 146, 150]).unwrap();
     std::fs::write(dir.join(".DS_Store"), "x").unwrap();
     std::fs::write(dir.join("utf8.txt"), "caf\u{e9} ✓").unwrap();
+    // An Office document is binary, but sent: the renderer converts it (sc-12360)
+    std::fs::write(dir.join("report.docx"), b"PK\x03\x04\0\0").unwrap();
     let (sent, skipped) = collect(std::slice::from_ref(&dir), "", false).unwrap();
     let names: Vec<&str> = sent.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["config", "docs/guide", "icon", "utf8"]);
+    assert_eq!(names, ["config", "docs/guide", "icon", "report", "utf8"]);
     let reasons: Vec<(String, &str)> =
         skipped.iter().map(|(p, r)| (p.file_name().unwrap().to_string_lossy().into_owned(), r.as_str())).collect();
     assert_eq!(reasons.len(), 2);

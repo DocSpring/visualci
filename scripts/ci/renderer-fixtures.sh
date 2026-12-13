@@ -6,7 +6,11 @@
 #
 # Expectations, one a line: <fixture> draws <pages> <warning substring or ->, <fixture> fails <error substring>, or
 # <fixture> encrypted (no pages, reported as encrypted with its warning, so the server compares it by its bytes;
-# sc-10424), or <fixture> empty (a PDF with no pages: none, reported as empty with its warning, not a failure).
+# sc-10424), or <fixture> empty (a PDF with no pages: none, reported as empty with its warning, not a failure). Office
+# documents (office/) are converted to PDFs first, with the image's LibreOffice (sc-12360). Every run has a made-up
+# token in the renderer's environment, which no page may show. The office/external_image fixtures name an image on
+# http://listener:47123: they run with a network, where `listener` is a server this script starts in a container, and
+# that server must get no request from them (the renderer runs LibreOffice with no network).
 set -euo pipefail
 
 image=${1:?usage: renderer-fixtures.sh <renderer image>}
@@ -27,24 +31,59 @@ user_password.pdf encrypted
 public_key.pdf encrypted
 text_lines.pdf draws 1 -
 empty.pdf empty
+office/letter.docx draws 2 -
+office/letter.odt draws 2 -
+office/sheet.xlsx draws 1 -
+office/sheet.ods draws 1 -
+office/deck.pptx draws 2 -
+office/deck.odp draws 2 -
+office/links_to_local_files.odt draws 1 -
+office/external_image.docx draws 1 -
+office/external_image.odt draws 1 -
+office/not_office.zip fails not a DOCX, XLSX, PPTX, ODT, ODS or ODP document
 LIST
 )
 
 # Each run's stderr, kept for when it prints no JSON (with docker's exit status): the renderer's own errors, or
 # docker's (an image it couldn't start, a container killed for memory: 137).
 stderr=$(mktemp)
-trap 'rm -f "$stderr"' EXIT
+canary=renderer-token-canary-$RANDOM$RANDOM
+# The server the external_image fixtures name: a container on a network of its own (whatever runs Docker, the CI
+# runner's own host included), printing each request's first line to its log. Perl's sockets, from the image itself.
+net=visualci-fixtures-$$-$RANDOM
+listener=$net-listener
+trap 'rm -f "$stderr"; docker rm -f "$listener" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true' EXIT
+docker network create "$net" >/dev/null
+docker run -d --name "$listener" --network "$net" --network-alias listener --read-only --entrypoint perl "$image" \
+  -MIO::Socket::INET -e '$| = 1; my $s = IO::Socket::INET->new(LocalPort => 47123, Listen => 16, ReuseAddr => 1) or die $!;
+    while (my $c = $s->accept) { my $line = <$c>; print $line; print $c "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n"; close $c }' \
+  >/dev/null
+reach=(--network "$net")
+requests() { docker logs "$listener" 2>&1; }
+# The check means something only if a container can reach the server: one request from curl, which must arrive
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  docker run --rm "${reach[@]}" --entrypoint curl "$image" -s -o /dev/null -m 5 http://listener:47123/reachable \
+    && break
+  sleep 1
+done
+if ! grep -q "GET /reachable" <<<"$(requests)"; then
+  echo "::error::a container can't reach the listener (port 47123), so the external_image fixtures prove nothing"
+  exit 1
+fi
 
 failed=()
 listed=()
 while read -r name outcome rest; do
   listed+=("$name")
   set +e
-  out=$(docker run --rm --network none --read-only --tmpfs /tmp -v "$fixtures:/fixtures:ro" \
+  network=(--network none)
+  [[ $name == office/external_image.* ]] && network=("${reach[@]}")
+  # The renderer's token is in its environment, as in a real renderer: no document may get it onto a page
+  out=$(docker run --rm "${network[@]}" --read-only --tmpfs /tmp -v "$fixtures:/fixtures:ro" -e VISUALCI_RENDERER_TOKEN="$canary" \
     --entrypoint /usr/local/bin/visualci-renderer "$image" draw "/fixtures/$name" --dpi 72 2>"$stderr")
   status=$?
   set -e
-  if ! OUT=$out STATUS=$status ERR=$(tail -c 2000 "$stderr") OUTCOME=$outcome REST=$rest python3 - "$name" <<'PY'; then
+  if ! CANARY=$canary OUT=$out STATUS=$status ERR=$(tail -c 2000 "$stderr") OUTCOME=$outcome REST=$rest python3 - "$name" <<'PY'; then
 import json, os, sys
 name, outcome, rest = sys.argv[1], os.environ["OUTCOME"], os.environ["REST"]
 try:
@@ -53,6 +92,8 @@ except (IndexError, ValueError):
     sys.exit(f"{name}: FAILED: no JSON from the renderer (docker run exited {os.environ['STATUS']}): "
              f"stdout {os.environ['OUT']!r}, stderr's end {os.environ['ERR']!r}")
 problems = []
+if os.environ["CANARY"] in os.environ["OUT"]:
+    problems.append("the renderer's token is on a page")
 if outcome == "encrypted":
     if "error" in got:
         problems.append(f"failed: {got['error']}")
@@ -85,6 +126,12 @@ elif outcome == "draws":
             problems.append(f"unexpected warnings {warnings}")
         if warning != "-" and not any(warning in w for w in warnings):
             problems.append(f"no warning with {warning!r}: {warnings}")
+        # An Office document's text comes from its converted PDF, for the text diff (sc-12360); the linked sections'
+        # placeholders stay, never the files they name
+        if name.startswith("office/") and not all(p.get("text") for p in got["pages"]):
+            problems.append("a page with no text")
+        if name == "office/links_to_local_files.odt" and "placeholder2" not in got["pages"][0].get("text", ""):
+            problems.append(f"the linked sections' placeholders aren't on the page: {got['pages'][0].get('text')!r}")
 else:
     if "error" not in got:
         problems.append(f"drew {len(got['pages'])} pages, expected a failure")
@@ -103,6 +150,16 @@ PY
     failed+=("$name")
   fi
 done <<<"$expectations"
+
+# LibreOffice fetched nothing the external_image fixtures name.
+fetched=$(requests | grep -v "GET /reachable" || true)
+if [[ -n $fetched ]]; then
+  echo "office/external_image: FAILED: the listener got requests:"
+  echo "$fetched"
+  failed+=("office/external_image (fetched)")
+else
+  echo "office/external_image: ok, the listener got no request"
+fi
 
 # Text positions for pdf_text_patterns (sc-10701): `--layout` reads each line's box and characters with MuPDF, within
 # its memory limit (prlimit), in the image as it runs.

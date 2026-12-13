@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+ <office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="LinkUpdateMode" config:type="short">2</config:config-item><config:config-item config:name="UpdateFromTemplate" config:type="boolean">true</config:config-item></config:config-item-set></office:settings>
+ <office:body><office:text>
+  <text:p>Before the link.</text:p>
+  <text:section text:name="S1"><text:section-source xlink:href="file:///proc/1/environ" xlink:type="simple" text:filter-name="Text"/><text:p>placeholder</text:p></text:section>
+  <text:section text:name="S2"><text:section-source xlink:href="file:///etc/hostname" xlink:type="simple" text:filter-name="Text"/><text:p>placeholder2</text:p></text:section>
+  <text:p>After the link.</text:p>
+ </office:text></office:body>
+</office:document>

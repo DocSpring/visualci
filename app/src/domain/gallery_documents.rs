@@ -49,8 +49,10 @@ pub enum File {
 }
 
 impl Document {
+    /// Its path without the file's extension (`.pdf`, or an Office document's, sc-12360).
     fn stem(&self) -> &str {
-        self.path.strip_suffix(".pdf").unwrap_or(&self.path)
+        let file = self.path.rfind('/').map_or(0, |i| i + 1);
+        self.path[file..].rfind('.').map_or(self.path.as_str(), |dot| &self.path[..file + dot])
     }
 
     /// Page `n`'s path (counted from 1): `samples/invoice/page-1.png`.
@@ -157,8 +159,13 @@ pub(super) async fn assemble(
     shas.sort();
     shas.dedup();
     let mut sizes: HashMap<String, i64> = HashMap::new();
+    // An Office document's source is published as itself, with its own extension (sc-12360)
+    let mut extensions: HashMap<String, &'static str> = HashMap::new();
     for chunk in shas.chunks(10_000) {
         for b in Blob::query().filter(Blob::sha256.is_in(chunk.to_vec())).get().await? {
+            if let Some(ext) = visualci_core::office::extension(&b.content_type) {
+                extensions.insert(b.sha256.clone(), ext);
+            }
             sizes.insert(b.sha256, b.size);
         }
     }
@@ -182,11 +189,12 @@ pub(super) async fn assemble(
             })
             .collect();
         let Some(images) = images.filter(|i| !i.is_empty()) else { continue };
-        let stem = f.name.strip_suffix(".pdf").unwrap_or(&f.name);
+        let ext = extensions.get(&sha256).copied().unwrap_or("pdf");
+        let stem = f.name.strip_suffix(&format!(".{ext}")).unwrap_or(&f.name);
         let path = if platforms.get(&f.name).copied().unwrap_or(0) > 1 && !f.platform.is_empty() {
-            format!("{stem}@{}.pdf", f.platform)
+            format!("{stem}@{}.{ext}", f.platform)
         } else {
-            format!("{stem}.pdf")
+            format!("{stem}.{ext}")
         };
         let document = Document {
             group: f.group,
@@ -233,6 +241,17 @@ mod tests {
             title: None,
             description: None,
         }
+    }
+
+    /// An Office document is published as itself, its pages beside it like a PDF's (sc-12360).
+    #[test]
+    fn an_office_documents_pages_sit_beside_it() {
+        let d = document("v1.2/reports/q3.docx", 1);
+        assert_eq!(d.paths(), ["v1.2/reports/q3.docx", "v1.2/reports/q3/page-1.png"]);
+        assert_eq!(
+            d.file_at("v1.2/reports/q3.docx"),
+            Some(File::Pdf { sha256: "pdf".into(), filename: "q3.docx".into() })
+        );
     }
 
     #[test]
