@@ -200,9 +200,14 @@ pub struct Postmark {
 #[derive(Clone, Settings)]
 #[settings(title = "Team")]
 pub struct Team {
-    /// Where new sign-ups and feedback are sent.
+    /// Where new sign-ups are sent.
     #[env("VISUALCI_TEAM_EMAIL", default = "support@visualci.com")]
     pub email: String,
+    /// The project (`org/project`) whose webhook gets `feedback.received` for each feedback report sent to this
+    /// server. Unset on a self-hosted server, reports wait in the database. Unset elsewhere, the webhook job's
+    /// heartbeat fails once a report has waited 10 minutes.
+    #[env("VISUALCI_STAFF_EVENTS_PROJECT")]
+    pub staff_events_project: Option<String>,
     /// Where each step of a new organization's onboarding is posted as JSON (`summary`, `subject`, `event`, `key`):
     /// sign-up, the GitHub App installed or removed, first project, token, build and review, failures, and someone
     /// who looks stuck. Unset: nothing is posted.

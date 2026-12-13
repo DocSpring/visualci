@@ -33,6 +33,7 @@ pub mod downloads;
 mod drift;
 pub mod environments;
 pub mod feedback;
+pub mod feedback_events;
 pub mod flaky;
 pub mod gallery;
 pub mod gallery_cache;

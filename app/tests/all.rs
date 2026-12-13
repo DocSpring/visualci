@@ -54,6 +54,7 @@ mod device;
 mod downloads;
 mod drift;
 mod emails;
+mod feedback_events;
 mod fingerprints;
 mod flaky;
 mod forge_client;

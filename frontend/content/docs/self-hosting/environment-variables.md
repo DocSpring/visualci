@@ -122,7 +122,8 @@ The people running this VisualCI.
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
-| `VISUALCI_TEAM_EMAIL` | string | `support@visualci.com` | Where new sign-ups and feedback are sent. |
+| `VISUALCI_TEAM_EMAIL` | string | `support@visualci.com` | Where new sign-ups are sent. |
+| `VISUALCI_STAFF_EVENTS_PROJECT` | string |  | The project (`org/project`) whose webhook gets `feedback.received` for each feedback report sent to this server. Unset on a self-hosted server, reports wait in the database. Unset elsewhere, the webhook job's heartbeat fails once a report has waited 10 minutes. |
 | `VISUALCI_ONBOARDING_WEBHOOK_URL` | string |  | Secret. Where each step of a new organization's onboarding is posted as JSON (`summary`, `subject`, `event`, `key`): sign-up, the GitHub App installed or removed, first project, token, build and review, failures, and someone who looks stuck. Unset: nothing is posted. |
 
 ## Payments
