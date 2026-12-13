@@ -247,8 +247,8 @@ case $cmd in
       host=$(cat "$last_host")
     fi
     for path in "$@"; do
-      path=${path%/}
-      case "/$path/" in */../* | //* | *\'*) die "pull: $path isn't a path inside the checkout" ;; esac
+      path=${path%/}; path=${path#./}
+      case "/$path/" in */../* | */./* | //* | *\'*) die "pull: $path isn't a path inside the checkout (name a file or folder in it)" ;; esac
       ssh "$host" "test -e '$remote/$path'" || die "pull: $path isn't in the copy on $host"
       mkdir -p "$dir/$(dirname "$path")"
       # Into place, never deleting: a folder's local files the copy lacks stay
