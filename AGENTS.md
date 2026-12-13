@@ -169,6 +169,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   comments, the CLI's and the MCP server's text): its words, tokens, components, limits and checklist. Read it before
   changing anything people see, run its checklist before calling it done, and update it in the same PR when you add
   a component or change a rule. Nathan's own words about a screen stand over it: point out the conflict.
+- **A PR that changes what people see says who reviewed it**, in a line of its description: `Design review:
+  craftsman@agents approved build 5861`, or `Design review: none needed, <why>`. The Design review check fails
+  without it when the PR touches `frontend/src`, `app/src/notify`, `app/src/mcp` or `app/resources/views` (tests
+  aside); editing the description re-runs it (DESIGN.md's checklist, item 12).
 - Any UI design (the landing page, the review UI, emails): load the `hallmark` skill and the frontend design skills
   before writing markup or CSS.
 - **Look before you hand anything over.** Before you give anyone a preview link or screenshots (in a message, a PR or a

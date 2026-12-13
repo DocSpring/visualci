@@ -1,0 +1,40 @@
+# A pull request that changes what people see (the frontend, emails, the MCP server's text) needs a "Design review:"
+# line in its description: who reviewed it, or why it needs no review (scripts/ci/design_review.py, sc-12747).
+#
+# Its own workflow, so editing the description re-runs it without a push. The merge queue runs it too, as a required
+# check, and passes: the pull request's own run already checked the line.
+name: Design review
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  merge_group:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: design-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  design-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Check the description
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename' > "$RUNNER_TEMP/files.txt"
+          python3 scripts/ci/design_review.py "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/files.txt"
+      - if: github.event_name == 'merge_group'
+        run: echo "Checked on the pull request"
