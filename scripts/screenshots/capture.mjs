@@ -16,6 +16,7 @@ import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
 import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
 import { saveShotText } from './shot-text.mjs'
+import { shootHelps, writeHelps } from './help-shots.mjs'
 import { loadImages, paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { settler } from './settle.mjs'
@@ -320,6 +321,7 @@ async function main() {
 
   let count = 0
   const steady = settler()
+  const helps = new Map()
   let ownDrawn = null
   // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
   // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
@@ -464,10 +466,14 @@ async function main() {
     const fullPage = !shot.hint && !shot.tap && !shot.hover && !shot.action && !shot.clicks
     await writeFile(file, await steady.capture(() => page.screenshot({ fullPage, animations: 'disabled', caret: 'hide' }), `${name}/${variant}`))
     if (opts.text && scale === 1) await saveShotText(page, join(opts.text, `${name}/${variant}.txt`))
+    // A page shot with a hint open, or its reads held, has its Help popovers shot from another page
+    const plain = !shot.hold && !shot.hint && !shot.tap && !shot.hover
+    if (scale === 1 && variant === '1440-light' && plain) await shootHelps(page, name, helps)
     await page.close()
     count++
   }
   await browser.close()
+  if (!failures.length) count += await writeHelps(helps, opts.out, opts.text)
   // Only a full run takes every page the site's figures show
   if (failures.length) throw new Error(failures.join('; '))
   if (missing.size && !opts.only) throw new Error(`the site shows gallery images this run didn't take: ${[...missing].join(', ')}`)

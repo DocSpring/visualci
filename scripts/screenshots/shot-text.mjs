@@ -17,8 +17,8 @@ function shownText() {
   return parts.join('\n')
 }
 
-/** The page's shown text, written to `file`. */
-export async function saveShotText(page, file) {
+/** The page's shown text, or only `element`'s (a popover shot on its own), written to `file`. */
+export async function saveShotText(page, file, element) {
   await mkdir(dirname(file), { recursive: true })
-  await writeFile(file, await page.evaluate(shownText))
+  await writeFile(file, element ? await element.innerText() : await page.evaluate(shownText))
 }
