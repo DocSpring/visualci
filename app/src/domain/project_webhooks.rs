@@ -123,10 +123,14 @@ pub async fn save(project_id: i64, change: Change) -> laravel::Result<()> {
 pub async fn settings(project: &Project) -> laravel::Result<serde_json::Value> {
     let Some(url) = &project.webhook_url else { return Ok(serde_json::Value::Null) };
     let last = last_delivery(project.id, "build.completed").await?;
+    let mut events = EVENTS.to_vec();
+    if super::feedback_events::staff_project().await?.is_some_and(|(id, _)| id == project.id) {
+        events.push(super::feedback_events::EVENT);
+    }
     Ok(serde_json::json!({
         "url": url,
         "secret_set": project.webhook_secret_enc.is_some(),
-        "events": EVENTS,
+        "events": events,
         "last_delivery": last,
     }))
 }

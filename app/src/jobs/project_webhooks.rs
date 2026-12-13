@@ -6,7 +6,8 @@
 //! deleted after 30 days (all but each project's newest of each kind).
 //!
 //! The heartbeat checks VisualCI's side only: it fails when a delivery has been due for half an hour without an
-//! attempt (the job isn't running), never because a team's endpoint is down.
+//! attempt (the job isn't running), never because a team's endpoint is down. The exception is our own: a feedback
+//! report not delivered within 10 minutes fails it too (`domain::feedback_events`), whatever the cause.
 
 use std::net::SocketAddr;
 
@@ -35,13 +36,26 @@ pub struct DeliverWebhooks;
 #[job]
 impl DeliverWebhooks {
     async fn handle(self) -> laravel::Result<()> {
-        let delivered = deliver().await;
+        use crate::domain::feedback_events as feedback;
+        // Reports the listener missed (a deploy, an error) are queued here, and marked once delivered
+        let delivered = match feedback::queue_waiting().await {
+            Ok(_) => deliver().await,
+            Err(e) => Err(e),
+        };
         let health = match &delivered {
             Err(e) => Err(e.to_string()),
-            Ok(_) => match oldest_due_seconds().await {
-                Ok(waited) if waited > STALE_SECONDS => Err(format!("a webhook delivery has been due for {waited}s")),
-                Ok(_) => Ok(()),
-                Err(e) => Err(e.to_string()),
+            Ok(_) => match (feedback::mark_notified().await, oldest_due_seconds().await) {
+                (Err(e), _) | (_, Err(e)) => Err(e.to_string()),
+                (Ok(_), Ok(waited)) if waited > STALE_SECONDS => {
+                    Err(format!("a webhook delivery has been due for {waited}s"))
+                }
+                (Ok(_), Ok(_)) => match feedback::oldest_waiting_seconds().await {
+                    Ok(waited) if waited > feedback::STALE_SECONDS => Err(format!(
+                        "a feedback report has waited {waited}s for feedback.received (VISUALCI_STAFF_EVENTS_PROJECT and its webhook)"
+                    )),
+                    Ok(_) => Ok(()),
+                    Err(e) => Err(e.to_string()),
+                },
             },
         };
         heartbeat::push(Heartbeat::ProjectWebhooks, health).await;
