@@ -685,6 +685,15 @@ jobs:
             app/tests/golden/mcp --prefix json/mcp/ --format json
             app/tests/golden/mcp_admin --prefix json/mcp_admin/ --format json
             tmp/email-snapshots --prefix emails/ --keep-extension
+      # Text in frontend/src that no screenshot shows (scripts/screenshots/unshot.mjs, run by the 1x capture): after the
+      # upload, so the build shows what's already there
+      - name: Every UI string is in a screenshot
+        run: |
+          [ -f tmp/visual/unshot.txt ] || { echo "::error::The 1x capture wrote no tmp/visual/unshot.txt"; exit 1; }
+          [ -s tmp/visual/unshot.txt ] || { echo "Every UI string in frontend/src is in a screenshot, or says why not"; exit 0; }
+          while IFS= read -r line; do echo "::error file=${line%%:*}::No screenshot shows ${line#*: }"; done < tmp/visual/unshot.txt
+          echo "Shoot each state (scripts/screenshots/pages.mjs), or give the reason in a comment beside the string: {/* unshot: <why> */}"
+          exit 1
 
   # The journeys (scripts/journeys/run.sh): VisualCI as production runs it, on four .test hosts behind Caddy with
   # TLS and a GitHub stub, clicked through in a browser. Each step's screenshot goes to VisualCI as the `journeys`
