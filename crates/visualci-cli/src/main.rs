@@ -125,7 +125,7 @@ fn run() -> Result<()> {
                     eprintln!("{} is valid", path.display());
                     println!("{}", serde_json::to_string_pretty(&config)?);
                     let titled = names.map_or(Ok(true), |n| gallery_check::check(&config, &n))?;
-                    warn_unmatched_rules(&config_file::Found { path, config });
+                    warn_unmatched_rules(&config_file::Found { path, config, newer: Default::default() });
                     if !titled {
                         std::process::exit(1);
                     }
