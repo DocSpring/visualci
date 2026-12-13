@@ -1,1 +1,1 @@
-Agents can compare a finished build again with `recompare_build`, against the project's settings today. Changes the tolerance now allows are settled without new renders or credits, and reviews already given stay.
+Agents can compare a finished build again with `recompare_build`, against the project's settings today. Changes the tolerance now allows are settled without new renders or credits, and reviews already given stay. Comparing again, by an agent or by VisualCI's staff, no longer turns a change someone already approved or rejected into unchanged.
