@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { exempt, normal, strings, typescript } from './unshot.mjs'
+import { compare, exempt, normal, strings, typescript } from './unshot.mjs'
 
 const ts = typescript(resolve(import.meta.dirname, '../..'))
 const texts = (source) => strings(ts, 'x.tsx', source).map((s) => s.text)
@@ -59,4 +59,19 @@ test('a reason with unshot: on the line, or in the comment lines just above, exe
   assert.equal(exempt(lines, 4), false, 'a string below an exempted one needs its own reason')
   assert.equal(exempt(lines, 5), true)
   assert.equal(exempt(lines, 7), false, 'unshot: needs a reason')
+})
+
+test('the before-list passes the strings it names, fails new ones, and fails its own lines once shot or gone', () => {
+  const found = [
+    { file: 'frontend/src/A.tsx', line: 3, text: 'old gap' },
+    { file: 'frontend/src/A.tsx', line: 9, text: 'new gap' },
+  ]
+  const listed = new Set(['frontend/src/A.tsx: "old gap"', 'frontend/src/B.tsx: "shot since"'])
+  const { added, stale } = compare(found, listed)
+  assert.deepEqual(added.map((f) => f.text), ['new gap'])
+  assert.deepEqual(stale, ['frontend/src/B.tsx: "shot since"'])
+})
+
+test('Help and Hint labels are read aloud only, so they are not checked', () => {
+  assert.deepEqual(texts('export const A = () => <Help label="About this page">Shown in its popover</Help>'), ['shown in its popover'])
 })

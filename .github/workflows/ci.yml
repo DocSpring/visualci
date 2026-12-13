@@ -691,7 +691,7 @@ jobs:
         run: |
           [ -f tmp/visual/unshot.txt ] || { echo "::error::The 1x capture wrote no tmp/visual/unshot.txt"; exit 1; }
           [ -s tmp/visual/unshot.txt ] || { echo "Every UI string in frontend/src is in a screenshot, or says why not"; exit 0; }
-          while IFS= read -r line; do echo "::error file=${line%%:*}::No screenshot shows ${line#*: }"; done < tmp/visual/unshot.txt
+          while IFS= read -r line; do echo "::error file=${line%%:*}::${line#*: }"; done < tmp/visual/unshot.txt
           echo "Shoot each state (scripts/screenshots/pages.mjs), or give the reason in a comment beside the string: {/* unshot: <why> */}"
           exit 1
 

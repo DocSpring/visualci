@@ -8,14 +8,18 @@
 // so a state with no screenshot can't reach the queue unseen: #831 shipped one, and four more slipped through on 11 and
 // 12 Dec 2026. aria-* text, alt text, class names, keys and log strings aren't shown, so they aren't checked.
 //
-//   node unshot.mjs --text <capture's text dir> [--root <repo>]      lists the unshot strings, exit 1 when there are any
-//   node unshot.mjs --strings [--root <repo>]                         lists every string it checks
+// The strings no shot showed when this check started (13 Dec 2026) are listed in unshot-before.txt, which only shrinks:
+// shoot one, or delete it from the component, and delete its line in the same change (the check fails until you do).
+//
+//   node unshot.mjs --text <capture's text dir> [--root <repo>]   lists new unshot strings and stale lines of
+//                                                                 unshot-before.txt; exit 1 when there are any
+//   node unshot.mjs --strings [--root <repo>]                      lists every string it checks
 //
 // Tests: unshot.test.mjs.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -24,24 +28,25 @@ const here = dirname(fileURLToPath(import.meta.url))
 // element it's the browser's hover hint, which no screenshot can show.
 const SHOWN_PROPS = new Set(['label', 'placeholder', 'description', 'heading', 'subtitle', 'hint', 'caption', 'message'])
 const COMPONENT_PROPS = new Set(['title'])
+// Props of ours that only name an icon button for a screen reader: Help's "?" and Hint's trigger
+const READ_ALOUD = new Set(['Help.label', 'Hint.label'])
 
 /** TypeScript's parser, from the frontend's dependencies. */
 export function typescript(root) {
   return createRequire(join(root, 'frontend', 'package.json'))('typescript')
 }
 
+const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", lsquo: "'", rsquo: "'", ldquo: '"', rdquo: '"',
+  hellip: '...', mdash: '\u2014', ndash: '\u2013', middot: '\u00b7', times: '\u00d7', rarr: '\u2192', larr: '\u2190', bull: '\u2022', copy: '\u00a9' }
+
 /** A string as a reader sees it: entities decoded, quotes straightened, spaces collapsed, lower case (CSS cases text). */
 export function normal(text) {
   return text
-    .replace(/&nbsp;| /g, ' ')
-    .replace(/&apos;|&#39;|[‘’]/g, "'")
-    .replace(/&quot;|[“”]/g, '"')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&hellip;|…/g, '...')
-    .replace(/&mdash;/g, '—')
-    .replace(/&ndash;/g, '–')
+    .replace(/&#(x?)([0-9a-f]+);/gi, (_, hex, n) => String.fromCodePoint(parseInt(n, hex ? 16 : 10)))
+    .replace(/&([a-z]+);/gi, (m, name) => ENTITIES[name.toLowerCase()] ?? m)
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/\u2026/g, '...')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase()
@@ -55,10 +60,11 @@ export function strings(ts, file, source) {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const lines = source.split('\n')
   const out = []
+  let from = 'text'
   const add = (node, text) => {
     if (!worth(text)) return
     const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line
-    out.push({ text: normal(text), line: line + 1, exempt: exempt(lines, line) })
+    out.push({ text: normal(text), line: line + 1, exempt: exempt(lines, line), from })
   }
   // The strings an expression can render: literals, a template's fixed parts, either side of a condition or a
   // fallback. Calls, maps and names are followed no further: what they return is shown elsewhere or isn't text.
@@ -94,10 +100,12 @@ export function strings(ts, file, source) {
       const name = node.name.getText(sf)
       const tag = node.parent.parent.tagName.getText(sf)
       const component = /^[A-Z]/.test(tag) || tag.includes('.')
-      if (SHOWN_PROPS.has(name) || (component && COMPONENT_PROPS.has(name))) {
+      if (!READ_ALOUD.has(`${tag}.${name}`) && (SHOWN_PROPS.has(name) || (component && COMPONENT_PROPS.has(name)))) {
         const init = node.initializer
+        from = `${tag}.${name}`
         if (init && ts.isStringLiteral(init)) add(init, init.text)
         else if (init && ts.isJsxExpression(init)) fromExpression(init.expression)
+        from = 'text'
       }
       return
     }
@@ -121,7 +129,7 @@ export function exempt(lines, i) {
 }
 
 /** The components checked: frontend/src's TSX, tests and stories aside. */
-export function sources(root) {
+function sources(root) {
   const files = execFileSync('git', ['ls-files', 'frontend/src/*.tsx', 'frontend/src/**/*.tsx'], { cwd: root, encoding: 'utf8' })
   return [...new Set(files.split('\n'))].filter(
     (f) => f && !/(^|\/)__tests__\/|\.test\.tsx$|\.stories\.tsx$/.test(f),
@@ -129,7 +137,7 @@ export function sources(root) {
 }
 
 /** Every file's text under the capture's text folder, as one normalised string. */
-export function shotText(dir) {
+function shotText(dir) {
   const parts = []
   const walk = (d) => {
     for (const name of readdirSync(d)) {
@@ -144,7 +152,7 @@ export function shotText(dir) {
 }
 
 /** The unshot strings: [{ file, line, text }], one per file and text. */
-export function unshot(root, corpus) {
+function unshot(root, corpus) {
   const ts = typescript(root)
   const found = []
   for (const file of sources(root)) {
@@ -156,6 +164,21 @@ export function unshot(root, corpus) {
     }
   }
   return found
+}
+
+const BEFORE = join(here, 'unshot-before.txt')
+
+/** unshot-before.txt's entries, `<file>: <JSON string>` a line, as a set. */
+function before(path = BEFORE) {
+  return new Set(readFileSync(path, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')))
+}
+
+const entry = (f) => `${f.file}: ${JSON.stringify(f.text)}`
+
+/** New unshot strings (not in `listed`), and listed lines that are shot or gone now. */
+export function compare(found, listed) {
+  const now = new Set(found.map(entry))
+  return { added: found.filter((f) => !listed.has(entry(f))), stale: [...listed].filter((l) => !now.has(l)) }
 }
 
 function main() {
@@ -170,19 +193,14 @@ function main() {
     const ts = typescript(opts.root)
     for (const file of sources(opts.root))
       for (const s of strings(ts, file, readFileSync(join(opts.root, file), 'utf8')))
-        console.log(`${file}:${s.line}${s.exempt ? ' (exempt)' : ''}: ${s.text}`)
+        console.log(`${file}:${s.line}${s.exempt ? ' (exempt)' : ''} [${s.from}]: ${s.text}`)
     return
   }
   if (!opts.text) throw new Error('--text <dir>: the text capture.mjs saved')
-  const found = unshot(opts.root, shotText(opts.text))
-  for (const f of found) console.log(`${relative(opts.root, join(opts.root, f.file))}:${f.line}: ${JSON.stringify(f.text)}`)
-  if (found.length) {
-    console.error(
-      `\n${found.length} string(s) in frontend/src no screenshot shows. Add a shot of each state (scripts/screenshots/pages.mjs), ` +
-        `or put a comment with the reason on the line or just above it: {/* unshot: <why no shot can show it> */}`,
-    )
-    process.exitCode = 1
-  }
+  const { added, stale } = compare(unshot(opts.root, shotText(opts.text)), before())
+  for (const f of added) console.log(`${f.file}:${f.line}: no screenshot shows ${JSON.stringify(f.text)}`)
+  for (const l of stale) console.log(`scripts/screenshots/unshot-before.txt: a screenshot shows it now, or it's gone: delete the line ${l}`)
+  if (added.length || stale.length) process.exitCode = 1
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main()
