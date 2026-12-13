@@ -36,6 +36,7 @@ check orb-bump-tests python3 -m unittest scripts/release/test_orb_bump.py
 check duplication scripts/ci/check_duplication.py
 check copy scripts/ci/check_copy.py
 check copy-tests python3 -m unittest scripts/ci/test_check_copy.py
+check design-review-tests python3 -m unittest scripts/ci/test_design_review.py
 check md-width scripts/ci/check_md_width.py
 check npm-publish scripts/ci/check_npm_publish.py
 check npm-publish-tests python3 -m unittest scripts/ci/test_check_npm_publish.py
