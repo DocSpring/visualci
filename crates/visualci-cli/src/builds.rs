@@ -300,7 +300,10 @@ pub(crate) fn create_build_from(
     // An invalid visualci.yml stops the build here, with the file's error, rather than running with other settings.
     let found = config_file::discover()?;
     if let Some(found) = &found {
-        params["config"] = serde_json::to_value(&found.config)?;
+        params["config"] = found.sent()?;
+        if let Some(w) = found.newer_warning() {
+            eprintln!("visualci: warning: {w}");
+        }
     }
     let build = client.create_build(&params)?;
     for w in &build.warnings {

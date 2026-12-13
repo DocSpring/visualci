@@ -78,7 +78,7 @@ pub(crate) fn create(options: &BuildOptions, connection: Connection, fork: &Fork
     let mut params = client::git_context(options.environment.as_deref());
     crate::builds::with_options(&mut params, options, "ci".into());
     let client = Client::without_token(Some(api_url))?;
-    let answer = client.post_oidc(&id_token, &body(params, project, found.map(|f| f.config))?)?;
+    let answer = client.post_oidc(&id_token, &body(params, project, found.as_ref())?)?;
     built(answer, fork.token_file.as_deref())
 }
 
@@ -87,11 +87,14 @@ pub(crate) fn create(options: &BuildOptions, connection: Connection, fork: &Fork
 fn body(
     mut build: serde_json::Value,
     project: Option<String>,
-    config: Option<visualci_core::config::Config>,
+    found: Option<&crate::config_file::Found>,
 ) -> Result<serde_json::Value> {
-    let project = project.or_else(|| config.as_ref().and_then(|c| c.project.clone()));
-    if let Some(config) = config {
-        build["config"] = serde_json::to_value(&config)?;
+    let project = project.or_else(|| found.and_then(|f| f.config.project.clone()));
+    if let Some(found) = found {
+        build["config"] = found.sent()?;
+        if let Some(w) = found.newer_warning() {
+            eprintln!("visualci: warning: {w}");
+        }
     }
     Ok(json!({ "build": build, "project": project }))
 }
@@ -140,7 +143,10 @@ mod tests {
     fn the_build_carries_visualci_yml_and_its_project() {
         let config: visualci_core::config::Config =
             serde_norway::from_str("project: acme/web\nthreshold: 0.2\n").expect("a visualci.yml");
-        let sent = body(json!({ "commit": "abc" }), None, Some(config)).expect("a body");
+        let newer = json!({ "zeta": 1 }).as_object().cloned().unwrap_or_default();
+        let found = crate::config_file::Found { path: "visualci.yml".into(), config, newer };
+        let sent = body(json!({ "commit": "abc" }), None, Some(&found)).expect("a body");
+        assert_eq!(sent["build"]["config"]["zeta"], 1, "a key this CLI doesn't know goes as written");
         assert_eq!(sent["build"]["commit"], "abc");
         assert_eq!(sent["build"]["config"]["threshold"], 0.2);
         assert_eq!(sent["project"], "acme/web", "the file's project when none is named");

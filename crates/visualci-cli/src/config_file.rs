@@ -9,12 +9,42 @@ use visualci_core::config::{Config, FILE_NAMES};
 pub struct Found {
     pub path: PathBuf,
     pub config: Config,
+    /// Top-level keys this CLI doesn't know, as written (`visualci_core::config_keys`): from a newer VisualCI, sent
+    /// with the build for a server that knows them.
+    pub newer: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Found {
     /// The directory the file's relative paths start from.
     pub fn dir(&self) -> &Path {
         self.path.parent().unwrap_or(Path::new("."))
+    }
+
+    /// The config a build sends: what this CLI read, with the keys it doesn't know as written.
+    ///
+    /// # Errors
+    /// When the config can't be written as JSON.
+    pub fn sent(&self) -> Result<serde_json::Value> {
+        let mut value = serde_json::to_value(&self.config)?;
+        if let Some(o) = value.as_object_mut() {
+            o.extend(self.newer.clone());
+        }
+        Ok(value)
+    }
+
+    /// The one-line warning for keys this CLI doesn't know, or `None`.
+    pub fn newer_warning(&self) -> Option<String> {
+        let keys: Vec<String> = self.newer.keys().map(|k| format!("\"{k}\"")).collect();
+        let (s, it) = if keys.len() == 1 { ("", "it") } else { ("s", "them") };
+        let file =
+            self.path.file_name().map_or_else(|| self.path.display().to_string(), |n| n.to_string_lossy().into());
+        (!keys.is_empty()).then(|| {
+            format!(
+                "{file}: unknown key{s} {} (CLI {}); sent as written, upgrade the CLI if the server doesn't know {it} either",
+                keys.join(", "),
+                env!("CARGO_PKG_VERSION")
+            )
+        })
     }
 }
 
@@ -47,19 +77,34 @@ pub fn load(path: &Path) -> Result<Config> {
 /// # Errors
 /// When it isn't valid YAML or breaks a rule.
 pub fn parse(text: &str) -> Result<Config> {
-    Config::from_yaml(text).map_err(|message| {
-        // A field this CLI doesn't know is a typo, or a field from a newer release (gallery came in 0.2.4).
-        if message.contains("unknown field") {
-            anyhow::anyhow!(
-                "{message}\n(a misspelt field, or one this CLI ({}) is too old to know: see \
-                 https://visualci.com/docs/reference/config/ for the fields, and update the CLI by pinning a newer \
-                 VISUALCI_VERSION)",
-                env!("CARGO_PKG_VERSION")
-            )
-        } else {
-            anyhow::Error::msg(message)
-        }
-    })
+    Config::from_yaml(text).map_err(explained)
+}
+
+/// A config error, with how to update the CLI when it names a field this CLI doesn't know: a typo, or a field from a
+/// newer release.
+fn explained(message: String) -> anyhow::Error {
+    if message.contains("unknown field") {
+        anyhow::anyhow!(
+            "{message}\n(a misspelt field, or one this CLI ({}) is too old to know: see \
+             https://visualci.com/docs/reference/config/ for the fields, and update the CLI by pinning a newer \
+             VISUALCI_VERSION)",
+            env!("CARGO_PKG_VERSION")
+        )
+    } else {
+        anyhow::Error::msg(message)
+    }
+}
+
+/// Read a config file for a run: as [`load`], but a top-level key this CLI doesn't know is set aside to send as
+/// written rather than failing the run. `visualci config check` stays strict, as the server's `check_config` is.
+///
+/// # Errors
+/// When it can't be read, isn't valid YAML, or breaks a rule; the message names the file.
+pub fn load_for_run(path: &Path) -> Result<Found> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let (config, newer) =
+        visualci_core::config_keys::from_yaml(&text).map_err(explained).with_context(|| path.display().to_string())?;
+    Ok(Found { path: path.to_path_buf(), config, newer })
 }
 
 /// The config file for this run: `$VISUALCI_CONFIG`, else the nearest one from the working directory up.
@@ -71,7 +116,7 @@ pub fn discover() -> Result<Option<Found>> {
         Some(p) => Some(PathBuf::from(p)),
         None => find(&std::env::current_dir()?),
     };
-    path.map(|path| Ok(Found { config: load(&path)?, path })).transpose()
+    path.map(|path| load_for_run(&path)).transpose()
 }
 
 #[cfg(test)]
@@ -147,6 +192,26 @@ uploads:
         let e = parse("galery:\n  groups: []\n").unwrap_err().to_string();
         assert!(e.contains("unknown field `galery`"), "{e}");
         assert!(e.contains("too old to know") && e.contains(env!("CARGO_PKG_VERSION")), "{e}");
+    }
+
+    #[test]
+    fn a_run_sends_a_key_this_cli_doesnt_know_and_says_so_in_one_line() {
+        let dir = std::env::temp_dir().join(format!("visualci-newer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("visualci.yml");
+        std::fs::write(&path, "threshold: 0.1\nzeta:\n  on: true\n").unwrap();
+        let found = load_for_run(&path).unwrap();
+        assert_eq!(found.sent().unwrap(), serde_json::json!({ "threshold": 0.1, "zeta": { "on": true } }));
+        let warning = found.newer_warning().unwrap();
+        let version = env!("CARGO_PKG_VERSION");
+        let expected = format!(
+            "visualci.yml: unknown key \"zeta\" (CLI {version}); sent as written, upgrade the CLI if the server doesn't know it either"
+        );
+        assert_eq!(warning, expected);
+        assert!(load(&path).is_err(), "config check stays strict");
+        std::fs::write(&path, "pdf:\n  zeta: 1\n").unwrap();
+        assert!(format!("{:#}", load_for_run(&path).err().unwrap()).contains("too old to know"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

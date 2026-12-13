@@ -1,0 +1,1 @@
+**CLI 0.2.97:** a `visualci.yml` key this CLI doesn't know no longer stops the run. The CLI warns in one line and sends the key as written, so a newer server still applies it. A misspelt field inside a section still fails, naming the field.

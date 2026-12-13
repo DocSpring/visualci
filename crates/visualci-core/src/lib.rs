@@ -10,6 +10,7 @@ pub mod anti_aliasing;
 #[cfg(feature = "bundle")]
 pub mod bundle;
 pub mod config;
+pub mod config_keys;
 pub mod derived;
 pub mod diff;
 pub mod faint;
