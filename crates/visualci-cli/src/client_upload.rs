@@ -276,11 +276,17 @@ pub fn entry_of(params: &serde_json::Value) -> Result<visualci_core::manifest::E
 
 /// Kind, fingerprint and content type of a file. An image has no fingerprint here: it isn't decoded, and the server
 /// fingerprints the images it hasn't seen (sc-8999). A PDF keeps its fingerprint, since its bytes change from run to
-/// run (dates, IDs) while what it draws doesn't, and the fingerprint saves the upload and the render.
+/// run (dates, IDs) while what it draws doesn't, and the fingerprint saves the upload and the render. An Office
+/// document (DOCX, XLSX, PPTX, ODT, ODS, ODP) is a document too, converted to a PDF by the renderer, fingerprinted by
+/// its parts without the ones every save changes ([`visualci_core::office::fingerprint`]).
 pub fn classify(path: &Path, bytes: &[u8]) -> Result<(&'static str, Option<String>, &'static str)> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if bytes.starts_with(b"%PDF") {
         return Ok(("document", Some(visualci_core::pdf::fingerprint_bytes(bytes).document), "application/pdf"));
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if let Some(content_type) = visualci_core::office::content_type(name, bytes) {
+        return Ok(("document", Some(visualci_core::office::fingerprint(bytes)), content_type));
     }
     let image_type = match ext.as_str() {
         "png" => Some("image/png"),

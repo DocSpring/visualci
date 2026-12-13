@@ -17,6 +17,7 @@ differently: Applitools compares with Visual AI, VisualCI with pixel and text di
 | Web screenshots | Yes. Your tests take them; each platform keeps its own baseline | Yes, across browsers and devices |
 | Native mobile apps | Screenshots you upload, with a platform tag | Yes; real iOS and Android devices as an Enterprise add-on |
 | PDFs | Rendered by VisualCI with PDFBox or mutool, pages matched by content, a text diff for every page, and a choice of pages to compare | Checked against a baseline with Visual AI, with text checks on chosen pages and fillable form fields |
+| Word, Excel and PowerPoint | DOCX, XLSX, PPTX, ODT, ODS and ODP, converted to PDF by a pinned LibreOffice on VisualCI's renderer | ImageTester, a command-line tool, converts DOC, DOCX, XLS, XLSX, PPT and PPTX to PDF with a LibreOffice you install |
 | JSON, HTML and text snapshots | Yes. Jest, Vitest, insta, syrupy and rspec-snapshot files upload as they are | Not found on Applitools' pages |
 | Storybook and Figma | No | Yes |
 | How images are compared | Pixel diffs with a threshold and an anti-aliasing setting | Visual AI |
@@ -72,5 +73,6 @@ companies among its customers.
 
 - [Applitools homepage](https://applitools.com/) and [pricing](https://applitools.com/pricing/)
 - [Applitools PDF testing](https://applitools.com/solutions/pdf-testing/)
+- [Applitools ImageTester](https://github.com/applitools/ImageTester)
 - [Applitools MCP server](https://applitools.com/platform/create/)
 - [VisualCI credits and plans](/docs/reference/credits/), [PDFs](/docs/pdfs/), [agents](/docs/agents/) and [self-hosting](/docs/self-hosting/)

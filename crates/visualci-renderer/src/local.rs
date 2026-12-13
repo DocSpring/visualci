@@ -1,4 +1,5 @@
-//! `visualci-renderer draw`: a local PDF drawn the way a render would draw it, with no API (CI's renderer fixtures).
+//! `visualci-renderer draw`: a local PDF (or Office document) drawn the way a render would draw it, with no API (CI's
+//! renderer fixtures).
 
 use std::path::PathBuf;
 
@@ -8,7 +9,7 @@ use serde_json::json;
 use super::{Config, RENDER_TIMEOUT, draw, failure_body, is_permanent};
 
 /// `visualci-renderer draw <pdf> [--engine E] [--dpi N] [--layout]`: draw a local PDF as a render would and print the outcome as
-/// JSON: `{"pages": [{"width", "height"}...], "warnings": [...]}` (with `"encrypted": true` and no pages for an encrypted
+/// JSON: `{"pages": [{"width", "height", "layout", "text"}...], "warnings": [...]}` (with `"encrypted": true` and no pages for an encrypted
 /// PDF it can't open, `"empty": true` and no pages for a PDF that has none), or `{"error", "permanent"}` (and exit 1).
 pub(crate) async fn draw_local(args: &[String]) -> Result<()> {
     let (mut pdf, mut engine, mut dpi, mut text_layout) = (None, "pdfbox".to_string(), 72u32, false);
@@ -45,7 +46,7 @@ pub(crate) async fn draw_local(args: &[String]) -> Result<()> {
             let pages: Vec<_> = drawn
                 .pages
                 .iter()
-                .map(|p| json!({ "width": p.width, "height": p.height, "layout": p.layout }))
+                .map(|p| json!({ "width": p.width, "height": p.height, "layout": p.layout, "text": p.text }))
                 .collect();
             let mut body = json!({ "pages": pages, "warnings": drawn.warnings, "seconds": seconds });
             if drawn.encrypted {

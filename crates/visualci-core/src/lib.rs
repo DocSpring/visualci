@@ -20,6 +20,7 @@ pub mod local;
 pub mod manifest;
 pub mod moves;
 mod moves_subpixel;
+pub mod office;
 mod overlay_png;
 pub mod page_selection;
 pub mod pdf;

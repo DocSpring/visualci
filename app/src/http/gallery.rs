@@ -330,8 +330,14 @@ async fn send(
     }
     let bytes = BlobStore::current().await?.get(sha256).await?;
     // The type the bytes are, never the one a client declared: this is the app's own origin, where HTML would run.
+    // An Office document's source: its name's type, when the bytes are a ZIP archive (sc-12360)
+    let office = match kind {
+        Kind::Pdf(filename) => visualci_core::office::content_type(filename, &bytes),
+        Kind::Image => None,
+    };
     let content_type = match (kind, image::guess_format(&bytes)) {
         (Kind::Pdf(_), _) if bytes.starts_with(b"%PDF-") => "application/pdf",
+        (Kind::Pdf(_), _) if office.is_some() => office.unwrap_or_default(),
         (Kind::Image, Ok(image::ImageFormat::Png)) => "image/png",
         (Kind::Image, Ok(image::ImageFormat::Jpeg)) => "image/jpeg",
         (Kind::Image, Ok(image::ImageFormat::WebP)) => "image/webp",

@@ -333,3 +333,19 @@ fn parallel_registrations_match_the_sequential_ones() {
     assert!(err.contains("missing-a.png"), "{err}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// An Office document is a document, with its parts' fingerprint and its format's content type; the same bytes under
+/// another name, or a file named .docx that isn't a ZIP archive, aren't (sc-12360).
+#[test]
+fn an_office_document_is_a_document_fingerprinted_by_its_parts() {
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, contents) in [("[Content_Types].xml", "<Types/>"), ("word/document.xml", "<w:t>Total</w:t>")] {
+        out.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        out.write_all(contents.as_bytes()).unwrap();
+    }
+    let docx = out.finish().unwrap().into_inner();
+    let (kind, fingerprint, content_type) = classify(Path::new("out/report.docx"), &docx).unwrap();
+    assert_eq!((kind, content_type), ("document", visualci_core::office::FORMATS[0].1));
+    assert_eq!(fingerprint, Some(visualci_core::office::fingerprint(&docx)));
+    assert_eq!(classify(Path::new("out/report.docx"), b"not a zip").unwrap().0, "text");
+}

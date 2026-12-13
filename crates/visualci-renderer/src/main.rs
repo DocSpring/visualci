@@ -29,6 +29,7 @@ mod encrypted;
 mod engines;
 mod layout;
 mod local;
+mod office;
 mod text;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -311,7 +312,7 @@ impl Api {
         struct Claimed {
             job: Option<Job>,
         }
-        let body = json!({ "renderer_version": self.config.version, "text_layout": true });
+        let body = json!({ "renderer_version": self.config.version, "text_layout": true, "office": true });
         let claimed: Claimed = self.post("/internal/renderer/claim", &body).await?;
         Ok(claimed.job)
     }
@@ -384,6 +385,7 @@ async fn process(api: &Api, job: &Job) {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    office::hide_environment();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("draw") {
         return local::draw_local(&args[1..]).await;
@@ -475,8 +477,25 @@ async fn render(api: &Api, job: &Job, deadline: tokio::time::Instant) -> Result<
     Ok(drawn)
 }
 
-/// Draw a PDF's pages in `dir`, with each page's text and fingerprints (and layout, when `text_layout`).
+/// Draw a PDF's pages in `dir`, with each page's text and fingerprints (and layout, when `text_layout`). An Office
+/// document is converted to a PDF first, and keeps its own fingerprint ([`office::convert`]).
 async fn draw(config: &Config, engine: &str, dpi: u32, text_layout: bool, bytes: &[u8], dir: &Path) -> Result<Drawn> {
+    let converted = office::convert(bytes, dir).await?;
+    let mut drawn = draw_pdf(config, engine, dpi, text_layout, converted.as_ref().map_or(bytes, |c| &c.0), dir).await?;
+    if let Some((_, fingerprint)) = converted {
+        drawn.document_fingerprint = fingerprint;
+    }
+    Ok(drawn)
+}
+
+async fn draw_pdf(
+    config: &Config,
+    engine: &str,
+    dpi: u32,
+    text_layout: bool,
+    bytes: &[u8],
+    dir: &Path,
+) -> Result<Drawn> {
     let pdf_path = dir.join("source.pdf");
     tokio::fs::write(&pdf_path, bytes).await?;
 

@@ -47,6 +47,17 @@ pub fn kind_of(path: &str) -> Option<Kind> {
     }
 }
 
+/// Whether `path` is an Office document, saying so on stderr when it is: a local run leaves it out, since it's
+/// converted to a PDF only on VisualCI, in the renderer's sandbox (sc-12360).
+fn office_left_out(path: &str) -> bool {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    let office = ext.is_some_and(|e| visualci_core::office::FORMATS.iter().any(|(o, _)| *o == e));
+    if office {
+        eprintln!("visualci: left out {path}: Office documents are compared on VisualCI only (`visualci upload`)");
+    }
+    office
+}
+
 /// Whether a file is a variant (`home.v2.png`), which is accepted, never a snapshot of its own.
 fn is_variant(path: &str) -> bool {
     let file = path.rsplit('/').next().unwrap_or(path);
@@ -100,6 +111,9 @@ fn files(i: usize, base: &Path, skip: &[&Path], m: (&Pattern, &str, Option<&Patt
     let mut out = Vec::new();
     let mut references = BTreeSet::new();
     for path in walk(base, &new.root(), skip)? {
+        if new.matches(&path).is_some() && office_left_out(&path) {
+            continue;
+        }
         let (Some(caps), Some(kind)) = (new.matches(&path), kind_of(&path)) else { continue };
         let reference = pattern::fill(template, &caps).map_err(anyhow::Error::msg)?;
         if reference == path {
@@ -195,6 +209,9 @@ fn against_git(i: usize, base: &Path, references: &Pattern, commit: &str) -> Res
     }
     let mut out = Vec::new();
     for (status, path) in changes {
+        if references.matches(&path).is_some() && office_left_out(&path) {
+            continue;
+        }
         let Some(kind) = kind_of(&path) else { continue };
         if references.matches(&path).is_none() || is_variant(&path) {
             continue;

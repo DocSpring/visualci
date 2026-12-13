@@ -188,9 +188,13 @@ fn skip_reason(p: &Path) -> Option<String> {
     if matches!(ext.as_deref(), Some("pdf" | "png" | "jpg" | "jpeg" | "webp")) {
         return None;
     }
+    if ext.as_deref().is_some_and(|e| visualci_core::office::FORMATS.iter().any(|(office, _)| *office == e)) {
+        return None;
+    }
     let mut head = vec![0u8; 8192];
     let n = std::fs::File::open(p).and_then(|mut f| std::io::Read::read(&mut f, &mut head)).ok()?;
-    looks_binary(&head[..n]).then(|| "binary file: not a PDF, a PNG, JPEG or WebP image, or text".to_string())
+    looks_binary(&head[..n])
+        .then(|| "binary file: not a PDF, an Office document, a PNG, JPEG or WebP image, or text".to_string())
 }
 
 /// Whether the start of a file is binary: a NUL byte, or bytes that aren't UTF-8 (a character cut off at the end of

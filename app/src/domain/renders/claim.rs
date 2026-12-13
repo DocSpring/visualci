@@ -23,7 +23,10 @@ const REMEMBERED_HOURS: i64 = 24;
 /// older than [`CLAIM_TIMEOUT_SECONDS`] is handed out again, until [`MAX_ATTEMPTS`]; past that the render fails
 /// ([`fail_exhausted_claims`]). A deleted project's render is never handed out (the sweep fails it,
 /// [`super::fail_deleted_projects`]). The version must match the render's exactly (the last part of
-/// `engine/dpi/version`), and a render keyed `+text` goes only to a renderer that reads layouts (`text_layout`).
+/// `engine/dpi/version`), a render keyed `+text` goes only to a renderer that reads layouts (`text_layout`), and an
+/// Office document's (its blob's content type, [`visualci_core::office`]) only to one that converts them (`office`).
+/// An older renderer that picks an Office render takes nothing and asks again: that lasts only while a deploy rolls
+/// out, until the renderers that convert are up.
 ///
 /// One claim at a time ([`CLAIM_LOCK`], held to the end of its transaction): picking the render, taking it and
 /// recording the turn commit together, so renderers asking at once are served in turn (the second sees the first's
@@ -32,9 +35,13 @@ const REMEMBERED_HOURS: i64 = 24;
 ///
 /// # Errors
 /// On a database error.
-pub async fn claim(renderer_version: &str, text_layout: bool) -> laravel::Result<Option<(Render, String)>> {
+pub async fn claim(
+    renderer_version: &str,
+    text_layout: bool,
+    office: bool,
+) -> laravel::Result<Option<(Render, String)>> {
     let started = std::time::Instant::now();
-    let claimed = claim_timed(renderer_version, text_layout).await?;
+    let claimed = claim_timed(renderer_version, text_layout, office).await?;
     // The organization served, for the metrics' count of turns (a render of a purged project has none)
     let organization = match claimed.as_ref().and_then(|(r, _)| r.project_id) {
         Some(project) => db::query!("SELECT organization_id FROM projects WHERE id = {project}").scalar().await?,
@@ -44,7 +51,11 @@ pub async fn claim(renderer_version: &str, text_layout: bool) -> laravel::Result
     Ok(claimed)
 }
 
-async fn claim_timed(renderer_version: &str, text_layout: bool) -> laravel::Result<Option<(Render, String)>> {
+async fn claim_timed(
+    renderer_version: &str,
+    text_layout: bool,
+    office: bool,
+) -> laravel::Result<Option<(Render, String)>> {
     fail_exhausted_claims().await?;
     let token = laravel::str::random(40);
     let hash = visualci_core::sha256_hex(token.as_bytes());
@@ -56,9 +67,9 @@ async fn claim_timed(renderer_version: &str, text_layout: bool) -> laravel::Resu
         for _ in 0..3 {
             let Some(id) = next(tx, renderer_version, text_layout).await? else {
                 // No project's turn: only a render whose project was purged (none to take turns) may wait.
-                return take(tx, None, renderer_version, text_layout, &hash).await;
+                return take(tx, None, (renderer_version, text_layout, office), &hash).await;
             };
-            if let Some(render) = take(tx, Some(id), renderer_version, text_layout, &hash).await? {
+            if let Some(render) = take(tx, Some(id), (renderer_version, text_layout, office), &hash).await? {
                 served(tx, render.id).await?;
                 return Ok(Some(render));
             }
@@ -143,13 +154,14 @@ async fn next(
 }
 
 /// Claim render `id` if it's still claimable and no one else holds it, or with `None` the oldest claimable render.
+/// `renderer`: its version, and whether it reads layouts and converts Office documents ([`claim`]).
 async fn take(
     tx: &mut db::AnyTransaction<'_>,
     id: Option<i64>,
-    renderer_version: &str,
-    text_layout: bool,
+    renderer: (&str, bool, bool),
     hash: &str,
 ) -> laravel::Result<Option<Render>> {
+    let (renderer_version, text_layout, office) = renderer;
     let (timeout, attempts) = (CLAIM_TIMEOUT_SECONDS, MAX_ATTEMPTS);
     db::query!(
         tx,
@@ -160,6 +172,9 @@ async fn take(
              AND substring(r.renderer from '^[^/]*/[^/]*/(.*)$') = {renderer_version} \
              AND (r.state = 'queued' OR (r.state = 'rendering' AND r.claimed_at < now() - make_interval(secs => {timeout}))) \
              AND r.attempts < {attempts} AND ({text_layout} OR r.renderer NOT LIKE '%+text/%') \
+             AND ({office} OR NOT EXISTS (SELECT 1 FROM blobs b WHERE b.sha256 = r.source_blob \
+               AND (b.content_type LIKE 'application/vnd.openxmlformats-officedocument.%' \
+                 OR b.content_type LIKE 'application/vnd.oasis.opendocument.%'))) \
              AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
            ORDER BY r.id LIMIT 1 FOR UPDATE SKIP LOCKED) \
          RETURNING *"

@@ -9,7 +9,6 @@
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use laravel::db;
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -18,6 +17,10 @@ use crate::config::Renderer;
 use crate::domain::renders::{self, RenderPage};
 use crate::models::Render;
 use crate::storage::BlobStore;
+
+#[path = "renderer_metrics.rs"]
+mod metrics;
+use metrics::metrics;
 
 pub fn routes(route: &mut Router) {
     route.prefix("/internal/renderer").group(|route| {
@@ -81,6 +84,9 @@ pub struct ClaimParams {
     /// The renderer reads pages' layouts: it may claim a render whose key has `+text` (an older one never does).
     #[serde(default)]
     text_layout: bool,
+    /// The renderer converts Office documents to PDF (sc-12360): it may claim one (an older one never does).
+    #[serde(default)]
+    office: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -107,7 +113,8 @@ pub async fn claim(headers: HeaderMap, body: axum::body::Bytes) -> Response {
     };
     let result = async {
         let store = BlobStore::current().await?;
-        let Some((render, token)) = renders::claim(&params.renderer_version, params.text_layout).await? else {
+        let Some((render, token)) = renders::claim(&params.renderer_version, params.text_layout, params.office).await?
+        else {
             return Ok(json!({ "job": null }));
         };
         let (engine, dpi) = renders::engine_and_dpi(&render);
@@ -316,185 +323,3 @@ enum Completed {
     Lost,
 }
 use Completed::{Answered, Lost, Refused};
-
-/// `GET /internal/renderer/metrics`: Prometheus metrics for the renderers, from the last 24 hours of renders: seconds
-/// per page and queue wait (quantiles), renders finished by state, pages drawn, and what's queued or rendering now.
-/// Scraped with the metrics token.
-pub async fn metrics(headers: HeaderMap) -> Response {
-    let settings = laravel::config();
-    let config = settings.section::<Renderer>();
-    if !same_secret(bearer(&headers), &config.metrics_token) {
-        return unauthorized("invalid metrics token");
-    }
-    match metrics_text().await {
-        Ok(out) => ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], out).into_response(),
-        Err(e) => server(&e),
-    }
-}
-
-async fn metrics_text() -> laravel::Result<String> {
-    let (claim_timeout, verify_overdue) = (renders::CLAIM_TIMEOUT_SECONDS, renders::VERIFY_OVERDUE_SECONDS);
-    let give_up_hours = crate::domain::processing::GIVE_UP_AFTER_HOURS;
-    let (project_deleted, input_fault) = (renders::PROJECT_DELETED, renders::INPUT_FAULT);
-    let row = db::query!(
-        "WITH recent AS (SELECT * FROM renders WHERE completed_at > now() - interval '24 hours'), \
-              done AS (SELECT render_ms / 1000.0 / GREATEST(jsonb_array_length(pages), 1) AS per_page, \
-                              jsonb_array_length(pages) AS pages, wait_ms / 1000.0 AS wait \
-                       FROM recent WHERE state = 'done' AND render_ms IS NOT NULL) \
-         SELECT \
-           (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY per_page) FROM done)::FLOAT8 AS page_p50, \
-           (SELECT percentile_cont(0.9) WITHIN GROUP (ORDER BY per_page) FROM done)::FLOAT8 AS page_p90, \
-           (SELECT percentile_cont(0.99) WITHIN GROUP (ORDER BY per_page) FROM done)::FLOAT8 AS page_p99, \
-           (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY wait) FROM done)::FLOAT8 AS wait_p50, \
-           (SELECT percentile_cont(0.9) WITHIN GROUP (ORDER BY wait) FROM done)::FLOAT8 AS wait_p90, \
-           (SELECT percentile_cont(0.99) WITHIN GROUP (ORDER BY wait) FROM done)::FLOAT8 AS wait_p99, \
-           (SELECT COUNT(*) FROM done)::BIGINT AS done_count, \
-           (SELECT COALESCE(SUM(per_page), 0) FROM done)::FLOAT8 AS page_sum, \
-           (SELECT COALESCE(SUM(wait), 0) FROM done)::FLOAT8 AS wait_sum, \
-           (SELECT COALESCE(SUM(pages), 0) FROM done)::BIGINT AS pages, \
-           (SELECT COUNT(*) FROM recent WHERE state = 'failed' AND fault IS NULL \
-             AND error IS DISTINCT FROM {project_deleted})::BIGINT AS failed_count, \
-           (SELECT COUNT(*) FROM recent WHERE state = 'failed' AND fault = {input_fault} \
-             AND error IS DISTINCT FROM {project_deleted})::BIGINT AS failed_input_count, \
-           (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS queued, \
-           (SELECT COUNT(*) FROM renders WHERE state = 'rendering')::BIGINT AS rendering, \
-           (SELECT COUNT(*) FROM renders WHERE state = 'verifying')::BIGINT AS verifying, \
-           (SELECT COUNT(*) FROM renders r WHERE r.state = 'rendering' \
-             AND r.claimed_at < now() - make_interval(secs => {claim_timeout}) \
-             AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
-           )::BIGINT AS rendering_overdue, \
-           (SELECT COUNT(*) FROM renders r WHERE r.state = 'verifying' \
-             AND COALESCE(r.verify_checked_at, r.reported_at, r.updated_at) < now() - make_interval(secs => {verify_overdue}) \
-             AND (r.finishing_until IS NULL OR r.finishing_until < now()) \
-             AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
-           )::BIGINT AS verifying_overdue, \
-           (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
-             WHERE b.state = 'processing' AND p.deleted_at IS NULL \
-               AND COALESCE(b.finalized_at, b.created_at) < now() - make_interval(hours => {give_up_hours}) \
-           )::BIGINT AS builds_overdue, \
-           (SELECT COUNT(*) FROM gallery_purge_failures WHERE created_at > now() - interval '7 days')::BIGINT \
-             AS gallery_purges_failed, \
-           (SELECT COUNT(*) FROM failed_jobs WHERE failed_at > now() - interval '24 hours' \
-             AND payload LIKE '%forge.check%')::BIGINT AS checks_failed, \
-           (SELECT COUNT(*) FROM failed_jobs WHERE failed_at > now() - interval '24 hours' \
-             AND payload LIKE '%forge.pr_comment%')::BIGINT AS comments_failed"
-    )
-    .select_one()
-    .await?
-    .ok_or_else(|| laravel::Error::msg("no metrics row"))?;
-    let f = |name: &str| row.try_get::<Option<f64>>(name).ok().flatten();
-    let n = |name: &str| row.try_get::<i64>(name).unwrap_or(0);
-    let mut out = String::new();
-    // Quantiles appear once a render has finished in the window; _sum and _count always do. Every web pod reports the
-    // same database's numbers, so dashboards take max across pods, not sum.
-    let mut summary = |metric: &str, help: &str, values: [(&str, Option<f64>); 3], sum: f64, count: i64| {
-        out.push_str(&format!("# HELP {metric} {help}\n# TYPE {metric} summary\n"));
-        for (q, v) in values {
-            if let Some(v) = v {
-                out.push_str(&format!("{metric}{{quantile=\"{q}\"}} {v}\n"));
-            }
-        }
-        out.push_str(&format!("{metric}_sum {sum}\n{metric}_count {count}\n"));
-    };
-    summary(
-        "visualci_render_page_seconds",
-        "Seconds from claim to completion per page drawn, renders finished in the last 24 hours.",
-        [("0.5", f("page_p50")), ("0.9", f("page_p90")), ("0.99", f("page_p99"))],
-        f("page_sum").unwrap_or(0.0),
-        n("done_count"),
-    );
-    summary(
-        "visualci_render_queue_wait_seconds",
-        "Seconds a render waited in the queue before a renderer claimed it, renders finished in the last 24 hours.",
-        [("0.5", f("wait_p50")), ("0.9", f("wait_p90")), ("0.99", f("wait_p99"))],
-        f("wait_sum").unwrap_or(0.0),
-        n("done_count"),
-    );
-    let gauge = |out: &mut String, metric: &str, help: &str, lines: &[(&str, i64)]| {
-        out.push_str(&format!("# HELP {metric} {help}\n# TYPE {metric} gauge\n"));
-        for (labels, v) in lines {
-            out.push_str(&format!("{metric}{labels} {v}\n"));
-        }
-    };
-    gauge(
-        &mut out,
-        "visualci_renders_finished_24h",
-        "Renders finished in the last 24 hours, by state; failures by fault: the renderer's (a timeout, a crash, out of \
-         memory), which VisualCIRendersFailing alerts on, or the input's (a PDF that can't be read or drawn), shown to \
-         the person on its snapshot.",
-        &[
-            ("{state=\"done\"}", n("done_count")),
-            ("{state=\"failed\",fault=\"renderer\"}", n("failed_count")),
-            ("{state=\"failed\",fault=\"input\"}", n("failed_input_count")),
-        ],
-    );
-    gauge(&mut out, "visualci_render_pages_24h", "Pages drawn in the last 24 hours.", &[("", n("pages"))]);
-    // Alerted on a rise (a warning: Cloudflare may serve a stale public-gallery screenshot until its cache expires).
-    gauge(
-        &mut out,
-        "visualci_gallery_purges_failed_7d",
-        "Public gallery purges that used up their retries in the last 7 days.",
-        &[("", n("gallery_purges_failed"))],
-    );
-    // Alerted on any (critical: a pull request waits for a VisualCI check that never comes)
-    gauge(
-        &mut out,
-        "visualci_forge_posts_failed_24h",
-        "Forge checks and pull request comments refused until they used up their retries, in the last 24 hours.",
-        &[("{kind=\"check\"}", n("checks_failed")), ("{kind=\"comment\"}", n("comments_failed"))],
-    );
-    gauge(
-        &mut out,
-        "visualci_renders_now",
-        "Renders queued, being drawn or having their page images checked now.",
-        &[
-            ("{state=\"queued\"}", n("queued")),
-            ("{state=\"rendering\"}", n("rendering")),
-            ("{state=\"verifying\"}", n("verifying")),
-        ],
-    );
-    // Alerted on any for a few minutes: the scheduler's sweep (`renders::sweep`, every minute) requeues or fails these,
-    // so one that stays means the sweep isn't running. Deleted projects' renders aren't counted.
-    gauge(
-        &mut out,
-        "visualci_renders_overdue",
-        "Renders past their budget: claimed longer than the claim timeout (rendering), or verifying with no check \
-         working on them or queued for 10 minutes (verifying).",
-        &[("{state=\"rendering\"}", n("rendering_overdue")), ("{state=\"verifying\"}", n("verifying_overdue"))],
-    );
-    // The builds sweep fails builds processing this long (`processing::GIVE_UP_AFTER_HOURS`): any left means it isn't
-    // running. Deleted projects' builds aren't counted.
-    gauge(
-        &mut out,
-        "visualci_builds_processing_overdue",
-        "Builds still processing past their budget (hours since finalized, processing::GIVE_UP_AFTER_HOURS).",
-        &[("", n("builds_overdue"))],
-    );
-    // This pod's own count, unlike the database's numbers above: sum across pods. Alerted on (a warning) when one
-    // tool's count rises by more than 3 in an hour: MCP calls are being stopped at their deadline.
-    out.push_str(
-        "# HELP visualci_mcp_tool_timeouts_total MCP tool calls stopped at their deadline, since this process \
-         started.\n# TYPE visualci_mcp_tool_timeouts_total counter\n",
-    );
-    for (tool, n) in crate::mcp::tool_timeouts() {
-        out.push_str(&format!("visualci_mcp_tool_timeouts_total{{tool=\"{tool}\"}} {n}\n"));
-    }
-    // This pod's own count too: calls answered busy because every MCP slot was taken (VISUALCI_MCP_CONCURRENCY).
-    out.push_str(
-        "# HELP visualci_mcp_tool_busy_total MCP tool calls answered busy (no free slot), since this process \
-         started.\n# TYPE visualci_mcp_tool_busy_total counter\n",
-    );
-    for (tool, n) in crate::mcp::tool_busy() {
-        out.push_str(&format!("visualci_mcp_tool_busy_total{{tool=\"{tool}\"}} {n}\n"));
-    }
-    out.push_str(&renders::claim_metrics()); // This pod's claims: their times, and renders handed out by organization
-    let (missing, from_store) = crate::http::assets::counts(); // assets this pod lacked: from the store, or missing
-    out.push_str(&format!(
-        "# TYPE visualci_assets_missing_total counter\nvisualci_assets_missing_total {missing}\n\
-         # TYPE visualci_assets_from_store_total counter\nvisualci_assets_from_store_total {from_store}\n\
-         # TYPE visualci_gallery_computes_total counter\nvisualci_gallery_computes_total {}\n{}",
-        crate::domain::gallery::computes(),
-        crate::forge::webhook_senders::metrics()
-    ));
-    Ok(out)
-}

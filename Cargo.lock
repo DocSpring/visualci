@@ -5652,6 +5652,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror",
+ "zip",
  "zstd",
 ]
 
@@ -5661,6 +5662,7 @@ version = "0.2.95"
 dependencies = [
  "anyhow",
  "image",
+ "libc",
  "lopdf",
  "reqwest 0.12.28",
  "serde",

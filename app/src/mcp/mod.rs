@@ -155,10 +155,14 @@ fn user_id(rc: &RequestContext<RoleServer>) -> Option<i64> {
 /// Kind, fingerprint and content type of an uploaded file. Only a text's fingerprint (its SHA-256) is worked out here:
 /// nothing is parsed or decoded in this process (docs/design.md: customer PDFs are parsed only on the render node).
 /// Images and PDFs are registered by their hash alone (sc-8999), and the server fingerprints them in processing (an
-/// image) or takes the renderer's fingerprint once it's drawn (a PDF).
+/// image) or takes the renderer's fingerprint once it's drawn (a PDF). An Office document is known by its extension
+/// and the ZIP signature, never opened here: the renderer converts it to a PDF.
 fn classify(filename: Option<&str>, bytes: &[u8]) -> (&'static str, Option<String>, &'static str) {
     if bytes.starts_with(b"%PDF") {
         return ("document", None, "application/pdf");
+    }
+    if let Some(content_type) = filename.and_then(|f| visualci_core::office::content_type(f, bytes)) {
+        return ("document", None, content_type);
     }
     let ext = filename.and_then(|f| f.rsplit('.').next()).unwrap_or("").to_ascii_lowercase();
     let image_type = match ext.as_str() {
@@ -175,6 +179,10 @@ fn classify(filename: Option<&str>, bytes: &[u8]) -> (&'static str, Option<Strin
     let format = visualci_core::snapshot_text::Format::detect(None, None, filename);
     ("text", Some(visualci_core::sha256_hex(bytes)), format.content_type())
 }
+
+#[cfg(test)]
+#[path = "classify_tests.rs"]
+mod classify_tests;
 
 /// `let Some(x) = ... else return tool_error` for the `Result<Result<T, String>, ErrorData>` helpers.
 macro_rules! need {

@@ -1,6 +1,6 @@
 ---
 name: visualci-pdfs
-description: "Compares PDFs a test suite generates (Ruby, Node, Python or anything else) with VisualCI, page by page in one pinned renderer: uploading them, fingerprints, checking fingerprints are stable, and reading page, text and moved-line changes. Use when a project generates PDFs (invoices, reports, statements, labels) and the user wants them checked for visual changes. Not for screenshots."
+description: "Compares PDFs a test suite generates (Ruby, Node, Python or anything else), and its Word, Excel and PowerPoint files, with VisualCI, page by page in one pinned renderer: uploading them, fingerprints, checking fingerprints are stable, and reading page, text and moved-line changes. Use when a project generates PDFs (invoices, reports, statements, labels) and the user wants them checked for visual changes. Not for screenshots."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/pdfs.md
@@ -43,6 +43,16 @@ Each project picks:
 Both are on the project's **Settings** tab, or `update_project` over MCP. `--engine pdfbox|mutool` overrides the renderer for some uploads. The renderers run sandboxed, with no network access.
 
 Documents are compared exactly by default: any changed pixel is a change.
+
+## Word, Excel and PowerPoint
+
+`visualci upload` sends Office documents too: DOCX, XLSX and PPTX, and the OpenDocument files ODT, ODS and ODP. VisualCI converts each one to a PDF with a pinned LibreOffice, in the same sandboxed renderer. Then it compares that PDF like any other, page by page, with a text diff. A spreadsheet's pages are what it would print.
+
+LibreOffice lays out a document much as Word, Excel or PowerPoint would, but not always line for line. A font it doesn't have, or a page break, can land somewhere else. Both sides of a comparison are drawn by the same LibreOffice, so a change in your document still shows up as one.
+
+The CLI fingerprints an Office document by its contents. It leaves out the parts every save rewrites (when the file was saved, by whom, and its preview picture), so a document your tests write again unchanged isn't uploaded or converted again.
+
+Macros never run, and links to other files are never updated. A local run (`visualci verify`) leaves Office documents out and says so: only VisualCI's renderer converts them.
 
 ## Fingerprints
 

@@ -24,7 +24,9 @@ extend-ignore-re = [
 [files]
 # Binary files: typos skips them when it walks the tree, but checks (and -w rewrites) any file named on the command
 # line unless it's excluded here (the hook passes --force-exclude).
-extend-exclude = ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.ico", "*.pdf", "*.woff", "*.woff2", "*.ttf", "*.otf", "*.zip", "*.gz"]
+extend-exclude = ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.ico", "*.pdf", "*.woff", "*.woff2", "*.ttf", "*.otf", "*.zip", "*.gz",
+  # Office documents: ZIP archives, and the flat OpenDocument XML their fixtures are made from (XSL-FO's `fo:`)
+  "*.docx", "*.xlsx", "*.pptx", "*.odt", "*.ods", "*.odp", "*.fodt", "*.fods", "*.fodp"]
 
 [default.extend-identifiers]
 # The plural of PNG, which typos splits into PN + Gs.
