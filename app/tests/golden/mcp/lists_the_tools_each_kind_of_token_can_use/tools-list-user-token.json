@@ -100,6 +100,13 @@
               "null"
             ]
           },
+          "review": {
+            "description": "Only snapshots with this review: `pending` (a change nobody has reviewed), `approved` or `rejected`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "states": {
             "description": "Which snapshots, by state: comma-separated, from `changed`, `added`, `removed`, `unchanged`, `ignored`\n(default `changed,added`).",
             "type": [
@@ -588,6 +595,13 @@
           },
           "project": {
             "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "review": {
+            "description": "Only snapshots with this review: `pending` (a change nobody has reviewed), `approved` or `rejected`.",
             "type": [
               "string",
               "null"

@@ -223,4 +223,5 @@ mod faint;
 mod history;
 mod recompare;
 mod retolerate;
+mod review_filter;
 mod tolerance;
