@@ -201,6 +201,7 @@ mod tool_dates;
 mod tools_account;
 mod tools_builds;
 mod tools_config;
+mod tools_recompare;
 mod tools_reviews;
 mod tools_snapshots;
 mod tools_uploads;
@@ -213,6 +214,7 @@ impl VisualCi {
             + Self::builds_tools()
             + Self::snapshots_tools()
             + Self::reviews_tools()
+            + Self::recompare_tools()
             + Self::uploads_tools()
             + Self::config_tools()
             + Self::whoami_tools();

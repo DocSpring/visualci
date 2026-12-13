@@ -42,6 +42,7 @@ pub(super) const ADDED: &[(&str, &str)] = &[
     ("remove_page_exception", "2026-12-08"),
     ("retry_failed", "2026-12-08"),
     ("check_config", "2026-12-09"),
+    ("recompare_build", "2026-12-13"),
 ];
 
 /// How many of the newest tools `whoami` names.

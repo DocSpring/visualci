@@ -3,7 +3,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"blocked\":null,\"kind\":\"project\",\"open_comment_threads\":[],\"project\":\"<org:1>/pdfs\",\"server_tools\":{\"count\":35,\"newest\":[{\"added\":\"2026-12-09\",\"name\":\"check_config\"},{\"added\":\"2026-12-08\",\"name\":\"retry_failed\"},{\"added\":\"2026-12-08\",\"name\":\"remove_page_exception\"},{\"added\":\"2026-12-08\",\"name\":\"list_page_exceptions\"},{\"added\":\"2026-12-06\",\"name\":\"update_organization\"}],\"note\":\"If your tool list lacks any of `newest`, your MCP client fetched it before they were added: reconnect the VisualCI MCP server (Claude Code: /mcp, then Reconnect). Pass `tools` to have them named.\"},\"via\":{\"source\":\"project_token\",\"token_name\":\"ci\"},\"waiting_for_review\":[]}",
+        "text": "{\"blocked\":null,\"kind\":\"project\",\"open_comment_threads\":[],\"project\":\"<org:1>/pdfs\",\"server_tools\":{\"count\":36,\"newest\":[{\"added\":\"2026-12-13\",\"name\":\"recompare_build\"},{\"added\":\"2026-12-09\",\"name\":\"check_config\"},{\"added\":\"2026-12-08\",\"name\":\"retry_failed\"},{\"added\":\"2026-12-08\",\"name\":\"remove_page_exception\"},{\"added\":\"2026-12-08\",\"name\":\"list_page_exceptions\"}],\"note\":\"If your tool list lacks any of `newest`, your MCP client fetched it before they were added: reconnect the VisualCI MCP server (Claude Code: /mcp, then Reconnect). Pass `tools` to have them named.\"},\"via\":{\"source\":\"project_token\",\"token_name\":\"ci\"},\"waiting_for_review\":[]}",
         "type": "text"
       }
     ],
@@ -14,8 +14,12 @@
       "open_comment_threads": [],
       "project": "<org:1>/pdfs",
       "server_tools": {
-        "count": 35,
+        "count": 36,
         "newest": [
+          {
+            "added": "2026-12-13",
+            "name": "recompare_build"
+          },
           {
             "added": "2026-12-09",
             "name": "check_config"
@@ -31,10 +35,6 @@
           {
             "added": "2026-12-08",
             "name": "list_page_exceptions"
-          },
-          {
-            "added": "2026-12-06",
-            "name": "update_organization"
           }
         ],
         "note": "If your tool list lacks any of `newest`, your MCP client fetched it before they were added: reconnect the VisualCI MCP server (Claude Code: /mcp, then Reconnect). Pass `tools` to have them named."

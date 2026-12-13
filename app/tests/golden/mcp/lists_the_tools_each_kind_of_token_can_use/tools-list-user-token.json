@@ -1136,6 +1136,46 @@
     },
     {
       "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Compare a build again"
+      },
+      "description": "Compare a finished build again against the project's settings today (max_changed, and the 4 px default for screenshots), from the diffs it has: for a build compared before a tolerance applied. Each change the tolerance now allows becomes within tolerance, and a build left with no changes passes. No new renders or credits, and snapshots already reviewed keep their review. Only a completed build waiting for a review; dry_run says what would change. Answers the snapshot counts before and after.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "build": {
+            "description": "The build number or id.",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Only say what would change.",
+            "type": "boolean"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build"
+        ],
+        "type": "object"
+      },
+      "name": "recompare_build"
+    },
+    {
+      "annotations": {
         "destructiveHint": true,
         "openWorldHint": false,
         "readOnlyHint": false,

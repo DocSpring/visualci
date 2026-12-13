@@ -7,7 +7,7 @@
   "result": {
     "content": [
       {
-        "text": "only a completed build waiting for a review is settled again; build 2 is failed",
+        "text": "only a completed build waiting for a review can be compared again; build 2 is failed",
         "type": "text"
       }
     ],
