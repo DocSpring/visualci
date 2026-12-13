@@ -2,7 +2,7 @@
 title: PDFs
 description: How VisualCI renders, fingerprints and compares PDFs, page by page, in one pinned environment.
 skill: visualci-pdfs
-skill_description: Compares PDFs a test suite generates (Ruby, Node, Python or anything else), and its Word, Excel and PowerPoint files, with VisualCI, page by page in one pinned renderer: uploading them, fingerprints, checking fingerprints are stable, and reading page, text and moved-line changes. Use when a project generates PDFs (invoices, reports, statements, labels) and the user wants them checked for visual changes. Not for screenshots.
+skill_description: Compares PDFs a test suite generates (Ruby, Node, Python or anything else), and its Word, Excel and PowerPoint files, with VisualCI, page by page in one pinned renderer: uploading them, fingerprints, checking fingerprints are stable, and reading page, text and moved-line changes. Use when a project generates PDFs (invoices, reports, statements, labels) or Word, Excel or PowerPoint documents, and the user wants them checked for visual changes. Not for screenshots.
 ---
 
 Send the PDFs your tests generate:

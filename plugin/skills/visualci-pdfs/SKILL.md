@@ -1,6 +1,6 @@
 ---
 name: visualci-pdfs
-description: "Compares PDFs a test suite generates (Ruby, Node, Python or anything else), and its Word, Excel and PowerPoint files, with VisualCI, page by page in one pinned renderer: uploading them, fingerprints, checking fingerprints are stable, and reading page, text and moved-line changes. Use when a project generates PDFs (invoices, reports, statements, labels) and the user wants them checked for visual changes. Not for screenshots."
+description: "Compares PDFs a test suite generates (Ruby, Node, Python or anything else), and its Word, Excel and PowerPoint files, with VisualCI, page by page in one pinned renderer: uploading them, fingerprints, checking fingerprints are stable, and reading page, text and moved-line changes. Use when a project generates PDFs (invoices, reports, statements, labels) or Word, Excel or PowerPoint documents, and the user wants them checked for visual changes. Not for screenshots."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/pdfs.md
