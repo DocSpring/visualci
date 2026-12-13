@@ -203,8 +203,9 @@ pub struct Team {
     /// Where new sign-ups are sent.
     #[env("VISUALCI_TEAM_EMAIL", default = "support@visualci.com")]
     pub email: String,
-    /// The project (`org/project`) whose webhook gets `feedback.received` for each report agents send
-    /// (`domain::feedback_events`). Unset: reports wait, and the webhook job's heartbeat fails after 10 minutes.
+    /// The project (`org/project`) whose webhook gets `feedback.received` for each feedback report sent to this
+    /// server. Unset on a self-hosted server, reports wait in the database. Unset elsewhere, the webhook job's
+    /// heartbeat fails once a report has waited 10 minutes.
     #[env("VISUALCI_STAFF_EVENTS_PROJECT")]
     pub staff_events_project: Option<String>,
     /// Where each step of a new organization's onboarding is posted as JSON (`summary`, `subject`, `event`, `key`):

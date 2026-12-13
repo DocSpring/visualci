@@ -113,11 +113,17 @@ pub async fn mark_notified() -> laravel::Result<u64> {
     .await
 }
 
-/// How long the oldest report not yet delivered has waited, in seconds (0 with none).
+/// How long the oldest report not yet delivered has waited, in seconds (0 with none). A self-hosted server with no
+/// staff project keeps its reports in the database without alerting: 0.
 ///
 /// # Errors
 /// On a database error.
 pub async fn oldest_waiting_seconds() -> laravel::Result<i64> {
+    let config = laravel::config();
+    let unset = config.section::<crate::config::Team>().staff_events_project.is_none();
+    if unset && config.section::<crate::config::SelfHosting>().enabled {
+        return Ok(0);
+    }
     Ok(db::query!(
         "SELECT COALESCE(EXTRACT(EPOCH FROM now() - MIN(created_at)), 0)::BIGINT FROM feedback WHERE notified_at IS NULL"
     )
