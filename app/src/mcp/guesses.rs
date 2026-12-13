@@ -2,12 +2,35 @@
 //! from `list_builds` for `get_build`'s `build`), and a project the caller can't see, answered with the ones it can.
 //! Counted from agents' calls on 8–9 Dec 2026 (sc-11821): 58 of 872 were refused for these and sent again. A project
 //! named as its forge names the repository is found through the repository it's linked to, and a build's name is
-//! answered with its project (sc-12744: 26 refusals on 2–12 Dec).
+//! answered with its project (sc-12744: 26 refusals on 2–12 Dec). A project named under the wrong organization
+//! (`visualcihq/visualci` for `docspring/visualci`: 12 refusals on 9–12 Dec) is found when it's the one project of that
+//! name the caller can see; with several, the refusal names them all and none is chosen, since a review approved in
+//! the wrong project is worse than a refusal. Each project found this way is named in a note on the answer.
 
 use laravel::db;
 use rmcp::model::{CallToolResponse, ContentBlock as Content};
 
 use crate::auth::{Principal, Via};
+
+/// The notes [`resolve`] adds while a tool call runs, for the answer to carry ([`noting`]).
+pub(crate) type Notes = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+tokio::task_local! {
+    static NOTES: Notes;
+}
+
+/// Run a tool call with `notes` collecting what [`resolve`] read a project name as.
+pub(crate) async fn noting<F: std::future::Future>(notes: Notes, call: F) -> F::Output {
+    NOTES.scope(notes, call).await
+}
+
+fn note(text: String) {
+    let _ = NOTES.try_with(|notes| {
+        if let Ok(mut n) = notes.lock() {
+            n.push(text);
+        }
+    });
+}
 
 /// `(tools, the name agents send, the tool's argument)`. An empty tool list means every tool that takes the argument
 /// and has no argument of the name sent. Only names seen in agents' calls go here; anything else is refused as before.
@@ -105,14 +128,17 @@ fn is_repository(url: &str, wanted: &str) -> bool {
 }
 
 /// A project named `wanted` (`org/project`) that the caller can't see by that name: the one project it can see
-/// that's linked to the repository so named (`DocSpring/visualci`), or why not. The refusal says what was likely
+/// that's linked to the repository so named (`DocSpring/visualci`), or else the one project it can see with that
+/// project name (`visualcihq/visualci` for `docspring/visualci`), or why not. `taken` says a project of exactly that
+/// name exists that the caller can't see: then nothing else is read in its place. The refusal says what was likely
 /// meant: the projects linked to that repository, when there are several; the projects with builds of that name
-/// (`journeys` is a build's name, not a project's); the one project of that name; or up to five it can see.
-pub(crate) async fn resolve(principal: &Principal, wanted: &str) -> laravel::Result<Result<i64, String>> {
+/// (`journeys` is a build's name, not a project's); the projects of that name; or up to five it can see.
+pub(crate) async fn resolve(principal: &Principal, wanted: &str, taken: bool) -> laravel::Result<Result<i64, String>> {
     let (seen, user_id, staff) = visible(principal).await?;
     let linked: Vec<&Seen> =
         seen.iter().filter(|s| s.repository.as_deref().is_some_and(|url| is_repository(url, wanted))).collect();
-    if let [one] = linked.as_slice() {
+    if let ([one], false) = (linked.as_slice(), taken) {
+        note(format!("Read `{wanted}` as `{}/{}`, the project linked to that repository.", one.org, one.project));
         return Ok(Ok(one.id));
     }
     let mut message = format!("no project {wanted} that you can see");
@@ -141,9 +167,16 @@ pub(crate) async fn resolve(principal: &Principal, wanted: &str) -> laravel::Res
         message.push_str(&format!(". {name} is a build name in {}: use that project", with_builds.join(", ")));
         return Ok(Err(message));
     }
-    let same: Vec<&Seen> = seen.iter().filter(|s| s.project == name).collect();
-    if let [one] = same.as_slice() {
-        message.push_str(&format!(". Did you mean {}/{}?", one.org, one.project));
+    let same: Vec<&Seen> = seen.iter().filter(|s| s.project.eq_ignore_ascii_case(name)).collect();
+    if let ([one], false) = (same.as_slice(), taken) {
+        note(format!("Read `{wanted}` as `{}/{}`, the one project named {name} you can see.", one.org, one.project));
+        return Ok(Ok(one.id));
+    }
+    if !same.is_empty() {
+        let mut names: Vec<String> = same.iter().take(5).map(|s| format!("{}/{}", s.org, s.project)).collect();
+        let last = names.pop().unwrap_or_default();
+        let list = if names.is_empty() { last } else { format!("{} or {last}", names.join(", ")) };
+        message.push_str(&format!(". Did you mean {list}?"));
         return Ok(Err(message));
     }
     let closest = closest(wanted, seen.into_iter().map(|s| (s.org, s.project)).collect());
