@@ -2,7 +2,9 @@
 // `visualci-app screenshots:seed` (app/src/domain/demo.rs). Each page is taken at 1440 and 390 px
 // wide, light and dark, as `<page>/<width>-<theme>.png` under the output folder, for `visualci upload`.
 //
-//   node capture.mjs [--base-url http://127.0.0.1:5151] [--out out/shots] [--only <substring>] [--scale 1|2]
+//   node capture.mjs [--base-url http://127.0.0.1:5151] [--out out/shots] [--only <substring>] [--scale 1|2] [--text <dir>]
+// --text saves the text each 1x shot shows (<dir>/<name>/<variant>.txt) for unshot.mjs, which fails on UI text no
+// screenshot shows.
 //
 // Pages must come out the same on every run of unchanged code (`node stable.mjs` checks): the browser's clock is frozen
 // at the seed's NOW, animations and transitions are off, and each shot waits for the network, fonts and images.
@@ -13,7 +15,8 @@ import { chromium } from 'playwright'
 import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
 import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
-import { decodeImages, paint } from './paint.mjs'
+import { saveShotText } from './shot-text.mjs'
+import { loadImages, paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { settler } from './settle.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
@@ -52,7 +55,7 @@ async function ownGallery(out) {
 }
 
 function args() {
-  const out = { baseUrl: 'http://127.0.0.1:5151', out: 'out/shots', only: null, scale: null }
+  const out = { baseUrl: 'http://127.0.0.1:5151', out: 'out/shots', only: null, scale: null, text: null }
   const argv = process.argv.slice(2)
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i].replace(/^--/, '').replace(/-(\w)/g, (_, c) => c.toUpperCase())
@@ -61,29 +64,6 @@ function args() {
   }
   if (out.scale !== null && !['1', '2'].includes(out.scale)) throw new Error(`--scale ${out.scale}: 1 or 2`)
   return out
-}
-
-/** Every image on the page loaded (lazy ones switched to eager) and decoded. A shot calls it again after its clicks,
- * hint or action: what those render (a change group's thumbnails, opened by a click) loads only then. */
-async function loadImages(page) {
-  // Lazy images below the fold (or hidden by the other theme) never load on their own: load them all now, so a full-page
-  // shot doesn't catch them half-loaded.
-  const pending = await page.evaluate(async () => {
-    await document.fonts.ready
-    const waits = [...document.images].map((img) => {
-      img.loading = 'eager'
-      if (img.complete) return null
-      return new Promise((resolve) => {
-        img.addEventListener('load', resolve, { once: true })
-        img.addEventListener('error', resolve, { once: true })
-      })
-    })
-    const timeout = new Promise((resolve) => setTimeout(() => resolve('timeout'), 10_000))
-    const result = await Promise.race([Promise.all(waits), timeout])
-    return result === 'timeout' ? [...document.images].filter((i) => !i.complete).map((i) => i.src) : []
-  })
-  if (pending.length) throw new Error(`images still loading after 10s: ${pending.join(', ')}`)
-  await decodeImages(page)
 }
 
 async function settle(page) {
@@ -483,6 +463,7 @@ async function main() {
     await mkdir(dirname(file), { recursive: true })
     const fullPage = !shot.hint && !shot.tap && !shot.hover && !shot.action && !shot.clicks
     await writeFile(file, await steady.capture(() => page.screenshot({ fullPage, animations: 'disabled', caret: 'hide' }), `${name}/${variant}`))
+    if (opts.text && scale === 1) await saveShotText(page, join(opts.text, `${name}/${variant}.txt`))
     await page.close()
     count++
   }

@@ -126,10 +126,20 @@ EOF
     trap 'kill $server_pid $worker_pid 2>/dev/null; kill -- "-$report_pid" 2>/dev/null || true' EXIT
   fi
   # One capture a shot: settling took 88 s for 894 shots on #832 and none settled late (images are awaited already)
-  (cd "$root/scripts/screenshots" && VISUALCI_SETTLE=off node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"} ${scale:+--scale "$scale"})
+  # The 1x shots' text, for the unshot-strings check below (every page has a 1x shot)
+  local text=
+  if [ "$scale" != 2 ] && [ -z "${CAPTURE_ONLY:-}" ]; then text=$out/shot-text; rm -rf "$text"; fi
+  (cd "$root/scripts/screenshots" && VISUALCI_SETTLE=off node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots" ${CAPTURE_ONLY:+--only "$CAPTURE_ONLY"} ${scale:+--scale "$scale"} ${text:+--text "$text"})
   [ "$scale" = 1 ] || (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
   # The 2x job's part ends here: the report's shots, the site files and the cards are the 1x job's
   [ "$scale" != 2 ] || return 0
+  # UI text no screenshot shows (unshot.mjs): listed in unshot.txt, which CI's visual job fails on once the shots are
+  # on VisualCI, so the author can see what's there before adding the missing state's shot
+  rm -f "$out/unshot.txt"
+  if [ -n "$text" ]; then
+    (cd "$root/scripts/screenshots" && node unshot.mjs --text "$text") >"$out/unshot.txt" || true
+    [ -s "$out/unshot.txt" ] && echo "unshot.mjs: $(wc -l <"$out/unshot.txt") string(s) no screenshot shows (tmp/visual/unshot.txt)" >&2
+  fi
   local report_status=0
   wait "$report_pid" || report_status=$?
   cat "$out/report-shots.log"

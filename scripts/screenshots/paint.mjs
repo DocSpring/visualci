@@ -58,3 +58,26 @@ export async function steadyHeight(page) {
     { timeout: 10000 },
   )
 }
+
+/** Every image on the page loaded (lazy ones switched to eager) and decoded. A shot calls it again after its clicks,
+ * hint or action: what those render (a change group's thumbnails, opened by a click) loads only then. */
+export async function loadImages(page) {
+  // Lazy images below the fold (or hidden by the other theme) never load on their own: load them all now, so a full-page
+  // shot doesn't catch them half-loaded.
+  const pending = await page.evaluate(async () => {
+    await document.fonts.ready
+    const waits = [...document.images].map((img) => {
+      img.loading = 'eager'
+      if (img.complete) return null
+      return new Promise((resolve) => {
+        img.addEventListener('load', resolve, { once: true })
+        img.addEventListener('error', resolve, { once: true })
+      })
+    })
+    const timeout = new Promise((resolve) => setTimeout(() => resolve('timeout'), 10_000))
+    const result = await Promise.race([Promise.all(waits), timeout])
+    return result === 'timeout' ? [...document.images].filter((i) => !i.complete).map((i) => i.src) : []
+  })
+  if (pending.length) throw new Error(`images still loading after 10s: ${pending.join(', ')}`)
+  await decodeImages(page)
+}
