@@ -114,6 +114,25 @@ pub(crate) enum BuildCommand {
         #[command(flatten)]
         connection: Connection,
     },
+    /// Call any of the MCP server's tools, for an agent whose session doesn't list them yet.
+    ///
+    /// Call one of the MCP server's tools by name with its arguments as JSON (`visualci build tool contact_sheet
+    /// '{"build": 12}'`), as an agent would over MCP. For a session that connected VisualCI's MCP server after it
+    /// started, which lists none of its tools until it restarts.
+    Tool {
+        /// The tool's name, as in VisualCI's MCP server (`contact_sheet`, `review_page`, `whoami`...).
+        name: String,
+        /// The tool's arguments as one JSON object. Default `{}`.
+        arguments: Option<String>,
+        /// Print the tool's whole result as JSON.
+        #[arg(long)]
+        json: bool,
+        /// With --json, save the result's images in this folder.
+        #[arg(long)]
+        save_images: Option<std::path::PathBuf>,
+        #[command(flatten)]
+        connection: Connection,
+    },
     /// What a build changed, the largest change first (the MCP server's `get_build`).
     Show {
         /// The build's number (as in its URL) or id.

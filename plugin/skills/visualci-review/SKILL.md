@@ -101,7 +101,8 @@ After CI finishes on your push:
 If you don't have VisualCI's tools, ask the person to connect the MCP server (https://visualci.com/docs/agents/)
 and to start a new session: MCP servers load when a session starts. Until then, the CLI does the same review:
 `visualci build list --waiting`, `visualci build show <n>`, `visualci build snapshot <n> <name> --crop changed
---save-images <dir>` and `visualci build review <n> approve`.
+--save-images <dir>` and `visualci build review <n> approve`. `visualci build tool <name> '<json>'` calls any
+other tool.
 ```
 
 Where agents push straight to the default branch, replace step 4 with "Review the build of every push to the default
@@ -263,7 +264,7 @@ failing in the repository instead of sending them.
 **Organizations and projects**
 
 - `whoami` (who the token belongs to, each organization's project count and setup checklist, and the newest builds waiting for a review; pass `repository` for the project of the repository you're in, or how to add it), `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits).
-- A tool missing from your list: an MCP client fetches the tool list once, when it connects. A client that listens for changes (`subscriptions/listen`, as Claude Code does) is told when a deploy changes it and fetches it again; one that doesn't keeps the tools it started with. `whoami` names the server's newest tools, and with `tools` (the VisualCI tool names your client lists) the ones yours lacks: reconnect the VisualCI server to get them (Claude Code: `/mcp`, then Reconnect).
+- A tool missing from your list: an MCP client fetches the tool list once, when it connects. A client that listens for changes (`subscriptions/listen`, as Claude Code does) is told when a deploy changes it and fetches it again; one that doesn't keeps the tools it started with. `whoami` names the server's newest tools, and with `tools` (the VisualCI tool names your client lists) the ones yours lacks: reconnect the VisualCI server to get them (Claude Code: `/mcp`, then Reconnect). Until then, `visualci build tool <name> '<json>'` calls any of them from the shell.
 - Out of credits: `whoami` (for each organization) and `get_build` return `blocked`, with what fixes it and a `message` to pass on to your person as it is. Buying credits stays with them.
 - `create_organization`, `update_organization` (its name, slug, billing email and the settings new projects start with, admins with a person's token: an old slug keeps working, and links to it redirect), `create_project`, `get_project`, `update_project` (settings and [ignore rules](https://visualci.com/docs/reference/api.md#project-settings)), `create_project_token`, `delete_project_token`, `delete_project` (admins, with the full `org/project` name to confirm; support can restore it for 7 days).
 
@@ -273,7 +274,7 @@ failing in the repository instead of sending them.
 
 **Without the MCP server**
 
-- The CLI has the review tools as commands, for CI jobs and agents without MCP: `visualci build list`, `build show`, `build snapshot` (with `--save-images`) and `build review`. See [Reviewing builds](https://visualci.com/docs/reference/cli.md#reviewing-builds).
+- The CLI has the review tools as commands, for CI jobs and agents without MCP: `visualci build list`, `build show`, `build snapshot` (with `--save-images`) and `build review`, and `build tool` calls any other tool by name. See [Reviewing builds](https://visualci.com/docs/reference/cli.md#reviewing-builds).
 
 **Support**
 

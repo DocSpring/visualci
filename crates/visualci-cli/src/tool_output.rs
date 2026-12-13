@@ -116,3 +116,44 @@ pub(crate) fn image_file_name(number: usize, label: &str, ext: &str) -> String {
 #[cfg(test)]
 #[path = "tool_output_tests.rs"]
 mod tests;
+
+/// `visualci build tool`: `arguments` (a JSON object, default `{}`) for the tool `name`.
+///
+/// # Errors
+/// When `arguments` isn't a JSON object.
+fn tool_arguments(name: &str, arguments: Option<&str>) -> Result<serde_json::Value> {
+    let value: serde_json::Value = match arguments.map(str::trim).filter(|a| !a.is_empty()) {
+        None => serde_json::json!({}),
+        Some(text) => serde_json::from_str(text).map_err(|e| {
+            anyhow::anyhow!("{name}'s arguments aren't JSON ({e}): pass one object, such as '{{\"build\": 12}}'")
+        })?,
+    };
+    anyhow::ensure!(value.is_object(), "{name}'s arguments are one JSON object, such as '{{\"build\": 12}}'");
+    Ok(value)
+}
+
+/// `visualci build tool`: call `name` with `arguments` and print its result as the other review commands do.
+///
+/// # Errors
+/// When the arguments aren't one JSON object, or the call fails.
+pub(crate) fn call(
+    client: &crate::client::Client,
+    name: &str,
+    arguments: Option<&str>,
+    json: bool,
+    save_images: Option<&Path>,
+) -> Result<()> {
+    print_tool_result(&client.tool(name, tool_arguments(name, arguments)?)?, json, save_images)
+}
+
+#[cfg(test)]
+mod tool_arguments_tests {
+    #[test]
+    fn a_tools_arguments_are_one_json_object() {
+        assert_eq!(super::tool_arguments("whoami", None).unwrap(), serde_json::json!({}));
+        assert_eq!(super::tool_arguments("get_build", Some(r#"{"build": 12}"#)).unwrap()["build"], 12);
+        let e = super::tool_arguments("get_build", Some("build=12")).unwrap_err().to_string();
+        assert!(e.starts_with("get_build's arguments aren't JSON"), "{e}");
+        assert!(super::tool_arguments("get_build", Some("[12]")).is_err());
+    }
+}

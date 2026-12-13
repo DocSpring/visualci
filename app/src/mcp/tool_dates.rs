@@ -59,7 +59,8 @@ pub(super) fn report(known: Option<&[String]>) -> serde_json::Value {
         .collect();
     let mut out = serde_json::json!({ "count": ADDED.len(), "newest": newest });
     let reconnect = "Your MCP client fetched its tool list before these were added. Reconnect the VisualCI MCP server \
-                     to get them (Claude Code: /mcp, then Reconnect), or start a new session.";
+                     to get them (Claude Code: /mcp, then Reconnect), or start a new session. Until then, the CLI \
+                     calls any of them: visualci build tool <name> '<json>'.";
     match known {
         Some(known) => {
             let missing: Vec<&str> = ADDED
