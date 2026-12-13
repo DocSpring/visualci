@@ -10,11 +10,12 @@ _spec = importlib.util.spec_from_file_location(
 check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check)
 
-PACKAGES = {"@visualci-com/gallery": "0.11.1", "@visualci-com/cypress": "0.1.0"}
+# What npm has (and what this change publishes): no jest, and gallery only up to 0.11.1
+NPM = {"@visualci-com/gallery": {"0.11.0", "0.11.1"}, "@visualci-com/cypress": {"0.1.0"}}
 
 
-def run(text):
-    return list(check.problems("doc.md", text, "0.2.96", PACKAGES))
+def run(text, npm=NPM):
+    return list(check.problems("doc.md", text, "0.2.96", npm.get))
 
 
 class DocVersions(unittest.TestCase):
@@ -30,11 +31,30 @@ class DocVersions(unittest.TestCase):
     def test_version_on_a_line_not_about_the_cli_is_left_alone(self):
         self.assertEqual(run("Postgres version 17.0.0 or later"), [])
 
-    def test_an_unknown_package_fails(self):
-        self.assertIn("no package.json in the repo", run("npm i @visualci-com/jest")[0])
+    def test_a_package_npm_does_not_have_fails(self):
+        self.assertIn("isn't on npm", run("npm i @visualci-com/jest")[0])
 
-    def test_a_package_version_newer_than_its_package_json_fails(self):
-        self.assertIn("newer than its package.json's 0.11.1", run("@visualci-com/gallery@0.12.0")[0])
+    def test_a_version_npm_does_not_have_fails(self):
+        self.assertIn("@visualci-com/gallery@0.12.0, which isn't on npm", run("@visualci-com/gallery@0.12.0")[0])
+
+    def test_a_version_this_change_publishes_passes(self):
+        published = {**NPM, "@visualci-com/gallery": NPM["@visualci-com/gallery"] | {"0.12.0"}}
+        self.assertEqual(run("@visualci-com/gallery@0.12.0", published), [])
+
+    def test_a_package_npm_does_not_know_is_none_and_an_outage_raises(self):
+        def answer(status):
+            def urlopen(request, timeout):
+                raise check.urllib.error.HTTPError(request.full_url, status, "x", {}, None)
+            return urlopen
+        real = check.urllib.request.urlopen
+        try:
+            check.urllib.request.urlopen = answer(404)
+            self.assertIsNone(check.registry("@visualci-com/jest"))
+            check.urllib.request.urlopen = answer(503)
+            with self.assertRaises(check.urllib.error.HTTPError):
+                check.registry("@visualci-com/gallery")
+        finally:
+            check.urllib.request.urlopen = real
 
     def test_versions_compare_as_numbers(self):
         self.assertEqual(run("CLI 0.2.10"), [])
