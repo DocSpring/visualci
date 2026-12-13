@@ -466,7 +466,9 @@ async function main() {
     const fullPage = !shot.hint && !shot.tap && !shot.hover && !shot.action && !shot.clicks
     await writeFile(file, await steady.capture(() => page.screenshot({ fullPage, animations: 'disabled', caret: 'hide' }), `${name}/${variant}`))
     if (opts.text && scale === 1) await saveShotText(page, join(opts.text, `${name}/${variant}.txt`))
-    if (scale === 1 && variant === '1440-light' && !shot.hold) count += await shootHelps(page, { out: opts.out, text: opts.text, taken: helps, steady })
+    // A page shot with a hint open, or its reads held, has its Help popovers shot from another page
+    const plain = !shot.hold && !shot.hint && !shot.tap && !shot.hover
+    if (scale === 1 && variant === '1440-light' && plain) count += await shootHelps(page, { out: opts.out, text: opts.text, taken: helps, steady })
     await page.close()
     count++
   }

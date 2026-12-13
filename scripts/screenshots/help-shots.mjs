@@ -19,18 +19,21 @@ export async function shootHelps(page, { out, text, taken, steady }) {
   const buttons = page.locator('.help-btn')
   const count = await buttons.count()
   let shot = 0
+  // Radix marks an open popover delayed-open or instant-open; a closing one stays in the page while it fades
+  const tips = page.locator('.tip')
+  const tip = page.locator('.tip[data-state$="open"]')
   for (let i = 0; i < count; i++) {
     const button = buttons.nth(i)
     if (!(await button.isVisible())) continue
-    await button.focus()
-    const tip = page.locator('.tip')
+    const label = (await button.getAttribute('aria-label')) ?? 'help'
     try {
-      await tip.waitFor({ state: 'visible', timeout: 3000 })
-    } catch {
-      throw new Error(`the Help popover "${await button.getAttribute('aria-label')}" didn't open on focus`)
+      await tips.first().waitFor({ state: 'detached', timeout: 5000 })
+      await button.focus()
+      await tip.waitFor({ state: 'visible', timeout: 5000 })
+    } catch (e) {
+      throw new Error(`the Help popover "${label}" didn't open on focus: ${e.message.split('\n')[0]}`, { cause: e })
     }
     const body = (await tip.innerText()).trim()
-    const label = (await button.getAttribute('aria-label')) ?? 'help'
     const name = `help/${slug(label)}-${createHash('sha256').update(body).digest('hex').slice(0, 8)}`
     if (!taken.has(name)) {
       taken.add(name)
@@ -42,9 +45,8 @@ export async function shootHelps(page, { out, text, taken, steady }) {
       if (text) await saveShotText(page, join(text, `${name}/1440-light.txt`), tip)
       shot++
     }
-    await button.blur()
     await page.keyboard.press('Escape')
-    await tip.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {})
+    await button.blur()
   }
   return shot
 }
