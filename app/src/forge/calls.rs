@@ -64,6 +64,7 @@ pub const BUDGETS: &[(&str, &str, u32, &str)] = &[
     ),
     ("PATCH", "/api/ui/orgs/*/projects/*", LINK_BUDGET, "updating a project may link its repository, checked live"),
     ("POST", "/mcp", LINK_BUDGET, "the update_project tool may link a repository, checked live"),
+    ("POST", "/mcp/admin", LINK_BUDGET, "staff's recheck_project checks a repository's visibility and licence live"),
     (
         "POST",
         "/api/v1/builds/oidc",
@@ -192,7 +193,7 @@ mod tests {
         assert_eq!(budget("PATCH", "/api/ui/orgs/acme/projects/web/builds").0, DEFAULT_BUDGET);
         assert_eq!(budget("POST", "/github/setup").0, DEFAULT_BUDGET);
         assert_eq!(budget("POST", "/mcp").0, LINK_BUDGET);
-        assert_eq!(budget("POST", "/mcp/admin").0, DEFAULT_BUDGET);
+        assert_eq!(budget("POST", "/mcp/admin").0, LINK_BUDGET, "recheck_project checks a repository live");
         assert_eq!(budget("POST", "/api/v1/builds/oidc").0, 6);
     }
 }

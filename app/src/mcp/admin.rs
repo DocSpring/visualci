@@ -10,7 +10,8 @@
 //!   organization here, [`crate::auth::Via::Admin`]).
 //! - A few writes, each with a required `reason`: set an organization's plan, mark feedback handled, re-run a stuck
 //!   build, retry or dismiss a failed email, withdraw a project's open source pool or grant it (`set_open_source_granted`), raise an organization's monthly
-//!   credits, until a date or with no end date (`set_credit_override`), restore a deleted project before its purge (`restore_project`).
+//!   credits, until a date or with no end date (`set_credit_override`), restore a deleted project before its purge (`restore_project`), ask the forge again about a project's repository
+//!   (`recheck_project`).
 //!   Nothing deletes data or moves money.
 //! - Every call writes a row to `admin_audit`: the user, the OAuth app and agent, the tool, its arguments, the reason
 //!   and whether it worked.
@@ -46,6 +47,8 @@ use crate::auth::oauth::ADMIN_SCOPE;
 
 #[path = "admin_builds.rs"]
 mod builds;
+#[path = "admin_projects.rs"]
+mod projects;
 use crate::auth::staff::{Resolve, feedback_page, resolve_failed, waitlist};
 use crate::auth::{Principal, Via};
 use crate::models::{Organization, Project};
@@ -289,7 +292,7 @@ pub(super) fn tool_names() -> Vec<String> {
 impl VisualCiAdmin {
     #[must_use]
     pub fn new() -> Self {
-        let mut tool_router = Self::tool_router() + Self::build_tools();
+        let mut tool_router = Self::tool_router() + Self::build_tools() + Self::project_tools();
         super::schema::normalize_router(&mut tool_router);
         Self { inner: VisualCi::new(), tool_router }
     }

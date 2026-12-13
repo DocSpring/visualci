@@ -43,14 +43,9 @@ impl VisualCiAdmin {
         )
     )]
     async fn rerun_build(&self, Parameters(a): Parameters<RerunArgs>) -> Result<CallToolResult, ErrorData> {
-        if let Some(e) = no_reason(&a.reason) {
-            return Ok(e);
-        }
-        let Some((org_slug, project_slug)) = a.project.split_once('/') else {
-            return Ok(tool_error("name the project as `org/project`"));
-        };
-        let Some(project) = crate::http::api::project_by_slugs(org_slug, project_slug).await.map_err(internal)? else {
-            return Ok(tool_error(format!("no project {}", a.project)));
+        let project = match project_for_write(&a.project, &a.reason).await? {
+            Ok(p) => p,
+            Err(refused) => return Ok(refused),
         };
         let Some(build) = Build::query()
             .filter(Build::project_id.eq(project.id))

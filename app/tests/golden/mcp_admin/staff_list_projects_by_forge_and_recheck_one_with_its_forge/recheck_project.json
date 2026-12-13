@@ -1,0 +1,31 @@
+{
+  "arguments": {
+    "project": "acme/web",
+    "reason": "created private before #754"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"after\":{\"open_source\":true,\"public\":true},\"before\":{\"open_source\":false,\"public\":false},\"forge_said\":{\"note\":\"Public, MIT.\",\"repository_public\":true},\"project\":\"acme/web\",\"repository_url\":\"https://gitlab.com/acme/web\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "after": {
+        "open_source": true,
+        "public": true
+      },
+      "before": {
+        "open_source": false,
+        "public": false
+      },
+      "forge_said": {
+        "note": "Public, MIT.",
+        "repository_public": true
+      },
+      "project": "acme/web",
+      "repository_url": "https://gitlab.com/acme/web"
+    }
+  }
+}

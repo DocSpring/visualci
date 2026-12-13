@@ -83,6 +83,7 @@ mod masks;
 mod matched;
 mod mcp;
 mod mcp_admin;
+mod mcp_admin_projects;
 mod mcp_uploads;
 mod me;
 mod memberships;

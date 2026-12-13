@@ -862,7 +862,8 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   `/mcp`. The endpoint takes only an OAuth token for its own resource with the `admin` scope, for someone who is
   still staff (a 403 once they aren't). Personal and project tokens don't open it: they get a 401 saying so.
 - Tools: feedback (`list_feedback`, `get_feedback`), users and organizations with billing (`find_user`, `find_org`,
-  `get_org`), recent failures (`recent_failures`), emails (`list_emails`), the sign-up waitlist (`list_waitlist`:
+  `get_org`), projects across every organization by forge, visibility, open source status, repository and last build
+  (`list_projects`), recent failures (`recent_failures`), emails (`list_emails`), the sign-up waitlist (`list_waitlist`:
   newest first, whether each person has signed up since, filtered by `signed_up` and `query`; the `/staff` page shows
   its counts and latest 20), and the regular build and snapshot tools
   for any organization (`get_project`, `list_builds`, `get_build`, `get_snapshot`, `snapshot_history`, where staff
@@ -870,7 +871,9 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   `rerun_build` (a build stuck processing), `retolerate_build` (builds still waiting for a review, settled again
   against today's `max_changed` from their stored diffs), `resolve_email` (retry or dismiss a failed one),
   `set_open_source_withdrawn`, `set_credit_override` (an organization's credit override, Billing) and
-  `restore_project` (a deleted project, before its purge). Nothing deletes data or moves money (deleting an
+  `restore_project` (a deleted project, before its purge), and `recheck_project` (asks GitHub or gitlab.com about a
+  project's repository now; there's no tool that makes a project public, since its visibility follows the repository's).
+  Nothing deletes data or moves money (deleting an
   organization is left to a person, with `org:delete`).
 - Every call is written to `admin_audit` (user, OAuth app, agent, tool, arguments, reason, outcome). Customer-written
   content comes back under `untrusted_customer_data`, or after a note saying it's untrusted.

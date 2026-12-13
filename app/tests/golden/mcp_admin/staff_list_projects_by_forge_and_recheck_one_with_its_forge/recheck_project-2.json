@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "project": "acme/web",
+    "reason": " "
+  },
+  "result": {
+    "content": [
+      {
+        "text": "give a reason (a short sentence), for the audit log",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

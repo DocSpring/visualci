@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "project": "acme/nothing",
+    "reason": "a test"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no project acme/nothing",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
