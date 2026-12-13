@@ -210,7 +210,12 @@ async fn compare_once(
                     "ignored" => ignored = true,
                     _ => {}
                 }
-                page_row(position, "changed", state, Some((h, hp)), Some((b, bp)), diff_id)
+                // A pair whose PDFs differ but draw the same pixels and text (LibreOffice writes a new PDF on every
+                // conversion) is an unchanged page: its row says so, as `get_snapshot`'s other views do. Only an
+                // unchanged one: a text snapshot's pages have no images, so their empty images always match.
+                let identical = state == "unchanged" && same_pixels(bp, hp) && !text_changed(bp, hp);
+                let op = if identical { "unchanged" } else { "changed" };
+                page_row(position, op, state, Some((h, hp)), Some((b, bp)), diff_id)
             }
         };
         rows.push(row);
@@ -287,6 +292,16 @@ pub fn with_text_masks(
 /// variant, an image approved before, within the threshold, different only inside the masked areas, within
 /// `max_changed`, an ignored change, or a change. With the diff, and the
 /// other environment it matched.
+/// Whether two drawn pages are the same image: the same PNG, or the same pixels in another encoding.
+fn same_pixels(base: &RenderPage, head: &RenderPage) -> bool {
+    base.image == head.image || (!head.image_fingerprint.is_empty() && base.image_fingerprint == head.image_fingerprint)
+}
+
+/// Whether two pages' text differs. Both sides need their text: a render from before text extraction has none.
+fn text_changed(base: &RenderPage, head: &RenderPage) -> bool {
+    !base.text_sha.is_empty() && !head.text_sha.is_empty() && base.text_sha != head.text_sha
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn page_state(
     snapshot: &Snapshot,
@@ -331,13 +346,10 @@ async fn page_state(
         .await?;
         return Ok((if approved.is_some() { "variant" } else { "changed" }, None, None));
     }
-    if base.image == head.image
-        || (!head.image_fingerprint.is_empty() && base.image_fingerprint == head.image_fingerprint)
-    {
+    if same_pixels(base, head) {
         // The same pixels with other text (an invisible OCR layer redone, DocSpring/visualci#474) is a change to review,
-        // shown by its text diff. Both sides need their text: a render from before text extraction has none.
-        let text_changed = !base.text_sha.is_empty() && !head.text_sha.is_empty() && base.text_sha != head.text_sha;
-        return Ok((if text_changed { "changed" } else { "unchanged" }, None, None));
+        // shown by its text diff.
+        return Ok((if text_changed(base, head) { "changed" } else { "unchanged" }, None, None));
     }
     let page_index = i32::try_from(head_index).unwrap_or(i32::MAX);
     let is_variant = Variant::query()
