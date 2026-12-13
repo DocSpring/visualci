@@ -10,6 +10,8 @@
 #   scripts/on-dev lock     update Cargo.lock there and copy it back
 #   scripts/on-dev fix      clippy --fix and cargo fmt there, and copy the .rs files back
 #   scripts/on-dev run <command...>   any command in the checkout's copy there
+#   scripts/on-dev pull <path>...   copy files or folders back from the copy the last command used (regenerated
+#                           snapshots, screenshots, a report): the next command's sync would put this checkout's back
 #   scripts/on-dev clean    delete this checkout's copy and target/ there
 #   scripts/on-dev host     print where a command would build (inside a lease: that lease's machine)
 #
@@ -89,7 +91,7 @@ esac
 # Outside a lease, nothing builds on a shared machine without a slot: hold one for the whole command (the pool's, else the
 # one the host's line names) and run this script again inside it, where the slot picks the host. ON_DEV_HOST alone builds
 # with none. sync and clean only copy or delete files. ON_DEV_LEASED marks the run inside, so it never takes a second.
-case $cmd in sync | clean | host) ;; *)
+case $cmd in sync | clean | host | pull) ;; *)
   if [ -z "$kind" ] && [ -z "${ON_DEV_HOST:-}" ] && [ -z "${ON_DEV_LEASED:-}" ]; then
     light=
     case $cmd in fmt | check | clippy) light=-light ;; esac
@@ -113,13 +115,18 @@ add its slot name (\`$host <slot> 12G 6G\`), start .dev-host with \`pool build\`
 esac
 
 # Where it runs, first: a failure report (a build killed partway) then names its machine.
-[ "$cmd" = host ] || echo "scripts/on-dev: $cmd on $host (slot: ${kind:-none})" >&2
+case $cmd in host | pull) ;; *) echo "scripts/on-dev: $cmd on $host (slot: ${kind:-none})" >&2 ;; esac
 
 if [ -n "$needs_db" ] && [ -z "$app_tests" ] && [ "$host" != "$db_host" ]; then
   die "$cmd needs the test database, which is on $db_host, but it would build on $host: take a ${db_kind:-docspring-dev} lease, or run it outside one (only app/'s tests, naming VISUALCI_APP_TEST_DATABASE_URL, get their own)"
 fi
 
+# The host this worktree's copy was last synced to, in its own git folder: with a pool each command can build on
+# another box, so `pull` needs to know which one has the files it means.
+last_host=$(git rev-parse --git-path on-dev-host)
+
 sync() {
+  printf '%s\n' "$host" >"$last_host"
   ssh "$host" "mkdir -p '$remote'"
   local changes
   changes=$(rsync -a -i --no-owner --no-group --delete-after --filter=':- .gitignore' --exclude=.git "$dir/" "$host:$remote/") ||
@@ -232,6 +239,23 @@ case $cmd in
     rsync -a --no-owner --no-group --exclude=target --include='*/' --include='*.rs' --exclude='*' "$host:$remote/" "$dir/"
     ;;
   lock) sync; run cargo generate-lockfile; rsync -a "$host:$remote/Cargo.lock" "$dir/Cargo.lock" ;;
+  pull)
+    [ $# -gt 0 ] || die "pull: name the files or folders to copy back (paths from the checkout's root)"
+    # The copy the last command used, unless ON_DEV_HOST names one
+    if [ -z "${ON_DEV_HOST:-}" ]; then
+      [ -s "$last_host" ] || die "pull: no command has synced this checkout yet, so there's nothing to copy back"
+      host=$(cat "$last_host")
+    fi
+    for path in "$@"; do
+      path=${path%/}
+      case "/$path/" in */../* | //* | *\'*) die "pull: $path isn't a path inside the checkout" ;; esac
+      ssh "$host" "test -e '$remote/$path'" || die "pull: $path isn't in the copy on $host"
+      mkdir -p "$dir/$(dirname "$path")"
+      # Into place, never deleting: a folder's local files the copy lacks stay
+      rsync -a --no-owner --no-group "$host:$remote/$path" "$dir/$(dirname "$path")/"
+      echo "scripts/on-dev: copied $path back from $host" >&2
+    done
+    ;;
   clean) ssh "$host" "rm -rf '$remote'" ;;
   *) die "unknown command $cmd" ;;
 esac

@@ -23,6 +23,7 @@ check file-length scripts/ci/check_file_length.py
 check suppressions scripts/ci/check_suppressions.py
 check hadolint hadolint docker/app.Dockerfile docker/renderer.Dockerfile
 check merge-pr-tests python3 -m unittest scripts/agents/test_merge_pr.py
+check main-conflicts-tests python3 -m unittest scripts/agents/test_main_conflicts.py
 check pdf-allowlist-tests python3 -m unittest scripts/ci/test_pdf_allowlist.py
 check test-services-tests python3 -m unittest scripts/dev/test_test_services.py
 check on-dev-tests python3 -m unittest scripts/dev/test_on_dev.py
