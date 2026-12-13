@@ -12,10 +12,12 @@ import { join } from 'node:path'
 // Room for the arrow below (or above) the box, which a crop to the box alone cuts in half
 const PAD = 10
 
-const slug = (text) =>
+// A key never holds a number: a heading's count (`Within tolerance 1`) changes with the data
+export const slug = (text) =>
   text
     .toLowerCase()
     .replace(/^about /, '')
+    .replace(/\d+/g, ' ')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 48)
@@ -33,22 +35,32 @@ function keys() {
   })
 }
 
+/** For one key's different texts on a page (one popover per repository row), a name for each from the words only it
+ * has (`read`, `write`), never a counter: a row's place on the page changes with the data. */
+export function variants(texts) {
+  const words = texts.map((t) => slug(t).split('-').filter(Boolean))
+  const everywhere = words.reduce((common, w) => common.filter((x) => w.includes(x)))
+  const names = words.map((w) => w.filter((x) => !everywhere.includes(x)).slice(0, 4).join('-') || 'help')
+  if (new Set(names).size !== names.length)
+    throw new Error(`Help popovers with the same label differ in a way no name can say: ${JSON.stringify(texts)}`)
+  return names
+}
+
 /** Open each visible, enabled Help popover on the page and offer its shot to `found` (shared by the run's workers),
- * which holds, for each popover and text, the shot from the first page by name. */
+ * which holds, for each popover and text, the shot from the first page by name. A popover shown in several rows with
+ * the same text is shot once. */
 export async function shootHelps(page, name, found) {
   const buttons = page.locator('.help-btn')
   const pageKeys = await page.evaluate(keys)
   // Radix marks an open popover delayed-open or instant-open; a closing one stays in the page while it fades
   const tips = page.locator('.tip')
   const tip = page.locator('.tip[data-state$="open"]')
-  const used = new Map()
+  const shots = new Map()
   for (let i = 0; i < pageKeys.length; i++) {
     const button = buttons.nth(i)
     // A field that's off (in a disabled fieldset) disables its "?" too: another page shows it on
     if (!(await button.isVisible()) || (await button.isDisabled())) continue
-    let key = slug(pageKeys[i]) || 'help'
-    used.set(key, (used.get(key) ?? 0) + 1)
-    if (used.get(key) > 1) key += `-${used.get(key)}`
+    const key = slug(pageKeys[i]) || 'help'
     try {
       await tips.first().waitFor({ state: 'detached', timeout: 5000 })
       await button.focus()
@@ -58,17 +70,26 @@ export async function shootHelps(page, name, found) {
     }
     const body = (await tip.innerText()).trim()
     const id = `${key}\n${body}`
-    if (!found.has(id) || name < found.get(id).page) {
+    if (!shots.has(id) && (!found.has(id) || name < found.get(id).page)) {
       // Its opening animation done, the arrow placed
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
       const box = await tip.boundingBox()
       const clip = { x: box.x - PAD, y: box.y - PAD, width: box.width + 2 * PAD, height: box.height + 2 * PAD }
-      const png = await page.screenshot({ clip, animations: 'disabled', caret: 'hide' })
-      // Another worker may have offered an earlier page meanwhile
-      if (!found.has(id) || name < found.get(id).page) found.set(id, { page: name, key, png, body })
-    }
+      shots.set(id, { key, body, png: await page.screenshot({ clip, animations: 'disabled', caret: 'hide' }) })
+    } else if (!shots.has(id)) shots.set(id, { key, body, png: null })
     await page.keyboard.press('Escape')
     await button.blur()
+  }
+  // One key with several texts on this page: each named by what differs
+  const byKey = Map.groupBy(shots.values(), (s) => s.key)
+  for (const group of byKey.values()) {
+    const names = group.length > 1 ? variants(group.map((s) => s.body)) : ['']
+    group.forEach((s, j) => {
+      const id = `${s.key}\n${s.body}`
+      // Another worker may have offered an earlier page meanwhile
+      if (s.png && (!found.has(id) || name < found.get(id).page))
+        found.set(id, { page: name, key: names[j] ? `${s.key}/${names[j]}` : s.key, png: s.png, body: s.body })
+    })
   }
 }
 
@@ -77,6 +98,7 @@ export async function writeHelps(found, out, text) {
   const names = new Set()
   for (const { page, key, png, body } of found.values()) {
     const name = `help/${page.replace(/^app\//, '')}/${key}`
+    if (/-\d+(\/|$)/.test(name)) throw new Error(`${name}: a Help shot's name never ends in a number, which moves with the data`)
     if (names.has(name)) throw new Error(`two Help popovers on ${page} would both be ${name}`)
     names.add(name)
     await mkdir(join(out, name), { recursive: true })
