@@ -210,5 +210,42 @@ async fn text_only(app: Application) -> laravel::Result<()> {
     render_with_text(&app, &[(&p, &"c".repeat(64), "Visible\nOCR text one")]).await;
     let (state, _) = result(3).await?;
     assert_eq!(state, "unchanged");
+    let build = Build::query().filter(Build::number.eq(3)).first().await?.expect("the build");
+    let snapshot = app::domain::snapshots::named_in_build(build.id, "invoice").await?.into_iter().next().expect("it");
+    let detail = app::domain::detail::review_detail(&snapshot, &store, 3).await?;
+    assert_eq!((detail.pages[0].op.as_str(), detail.pages[0].state.as_str()), ("unchanged", "unchanged"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_page_another_pdf_draws_the_same_is_unchanged_beside_a_changed_page(app: Application) -> laravel::Result<()> {
+    Box::pin(one_page_changed(app)).await
+}
+
+/// A two-page document written again with an edit on page 1 only (LibreOffice writes a new PDF every time, so neither
+/// page's fingerprint matches): page 1 is changed, and page 2, which draws the same pixels and text, is unchanged in
+/// its op as well as its state. An agent reading `op` was told page 2 changed (sc-12360's production check, build
+/// 5454).
+async fn one_page_changed(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    // Colours no other test draws (see `text_only`)
+    let (before, after, same) = (png([71, 140, 201]), png([71, 140, 202]), png([180, 95, 33]));
+    send(&app, &token, "c1", "c0", b"%PDF-1.4 report, revenue grew 12%").await;
+    render_with_text(&app, &[(&before, &"1".repeat(64), "Revenue grew 12%"), (&same, &"2".repeat(64), "Totals")]).await;
+    send(&app, &token, "c2", "c1", b"%PDF-1.4 report, revenue grew 14%").await;
+    render_with_text(&app, &[(&after, &"3".repeat(64), "Revenue grew 14%"), (&same, &"4".repeat(64), "Totals")]).await;
+    let (state, pages) = result(2).await?;
+    assert_eq!(
+        (state.as_str(), pages.as_slice()),
+        ("changed", ["changed".to_string(), "unchanged".to_string()].as_slice())
+    );
+
+    let build = Build::query().filter(Build::number.eq(2)).first().await?.expect("the build");
+    let snapshot = app::domain::snapshots::named_in_build(build.id, "invoice").await?.into_iter().next().expect("it");
+    let store = app::storage::BlobStore::current().await?;
+    let detail = app::domain::detail::review_detail(&snapshot, &store, 3).await?;
+    let ops: Vec<(&str, &str)> = detail.pages.iter().map(|p| (p.op.as_str(), p.state.as_str())).collect();
+    assert_eq!(ops, [("changed", "changed"), ("unchanged", "unchanged")]);
     Ok(())
 }

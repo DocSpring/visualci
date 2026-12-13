@@ -68,7 +68,7 @@ To look at a PDF's pages offline, `visualci render <pdf> --out <dir>` draws them
 
 A difference you can't see, such as different OCR text, changes the fingerprint too, so `compare-runs` reports it. When VisualCI renders the PDF and finds the page's pixels identical but its text changed, the page is a change, and the snapshot waits for review like any other.
 
-`get_snapshot` shows such a page as `op: changed` and `state: changed` with no pixel diff, only its text diff, and the web app labels it "text changed". A page whose PDF changed while its pixels and text stayed the same is unchanged ("same pixels").
+`get_snapshot` shows such a page as `op: changed` and `state: changed` with no pixel diff, only its text diff, and the web app labels it "text changed". A page whose PDF changed while its pixels and text stayed the same is unchanged, and `get_snapshot` shows it as `op: unchanged`.
 
 Embedded fonts count apart from what changes from run to run without changing the font: the random tag a subsetter puts before its name (`ABCDEF+`), and the time it stamps into each font it saves (the `head` table's modification time and the checksums that follow from it).
 
