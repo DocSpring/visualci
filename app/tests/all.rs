@@ -13,6 +13,7 @@
 //! one, since Cargo no longer finds test files by itself (`autotests = false`).
 //! `cargo test -p visualci-app <file>::` runs one file's tests.
 
+mod cigen_support;
 mod github_key;
 mod golden;
 mod mcp_listen;
@@ -41,6 +42,8 @@ mod carried_steps;
 mod change_groups;
 #[path = "support/ci_builds.rs"]
 mod ci_builds;
+mod cigen_client;
+mod cigen_store;
 mod composition;
 mod composition_text;
 mod config_carry;

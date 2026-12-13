@@ -21,7 +21,7 @@ fn claims(now: i64) -> Value {
 #[test]
 fn a_github_actions_tokens_claims_are_read() {
     let now = 1_800_000_000;
-    let c = check_claims(&settings(), &claims(now), now).expect("taken");
+    let c = check_claims(&settings().audience, &claims(now), now).expect("taken");
     assert_eq!((c.repository_id.as_str(), c.run_id.as_str(), c.git_ref.as_str()), ("42", "99", "refs/heads/main"));
 }
 
@@ -49,7 +49,7 @@ fn wrong_issuer_audience_or_times_are_refused() {
             "no run" => c["run_id"] = value,
             _ => c["repository_id"] = value,
         }
-        assert!(check_claims(&settings(), &c, now).is_err(), "{what} should be refused");
+        assert!(check_claims(&settings().audience, &c, now).is_err(), "{what} should be refused");
     }
 }
 

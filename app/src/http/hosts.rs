@@ -2,7 +2,8 @@
 //! each serves only its own paths:
 //!
 //! - the app (`app.visualci.com`): the React app, sign-in and the app's own `/api/ui` calls.
-//! - the API (`api.visualci.com`): `/api/v1` for the CLI and clients, the webhooks and `/status`.
+//! - the API (`api.visualci.com`): `/api/v1` for the CLI and clients, cigen's pass-record store (`/cigen`), the
+//!   webhooks and `/status`.
 //! - the MCP server (`mcp.visualci.com`): `/mcp` and the OAuth endpoints MCP clients call.
 //!
 //! The site (`visualci.com`) is a static Cloudflare Worker; a request for it that reaches the server anyway gets a 404,
@@ -84,7 +85,9 @@ pub fn serves(host: Host, path: &str) -> bool {
     let health = path == "/up";
     match host {
         Host::Site => false,
-        Host::Api => health || under(path, "/api/v1") || under(path, "/webhooks") || path == "/status",
+        Host::Api => {
+            health || under(path, "/api/v1") || under(path, "/cigen") || under(path, "/webhooks") || path == "/status"
+        }
         Host::Mcp => health || under(path, "/mcp") || is_oauth_server_path(path),
         // The app's client-side routes (`/account`, `/<org>/...`) can be any path, so the app serves everything that
         // isn't another host's.
@@ -93,6 +96,7 @@ pub fn serves(host: Host, path: &str) -> bool {
                 || !(is_site_path(path)
                     || is_oauth_server_path(path)
                     || under(path, "/api/v1")
+                    || under(path, "/cigen")
                     || under(path, "/webhooks")
                     || under(path, "/internal")
                     || under(path, "/mcp")
@@ -222,11 +226,13 @@ mod tests {
         {
             assert!(serves(Host::App, path), "app {path}");
         }
-        for path in ["/docs/", "/llms.txt", "/install.sh", "/api/v1/builds", "/mcp", "/webhooks/stripe"] {
+        for path in
+            ["/docs/", "/llms.txt", "/install.sh", "/api/v1/builds", "/cigen/v1/record", "/mcp", "/webhooks/stripe"]
+        {
             assert!(!serves(Host::App, path), "app {path}");
         }
         assert!(serves(Host::App, "/mcpx"));
-        for path in ["/api/v1/builds/x", "/webhooks/stripe", "/status", "/up"] {
+        for path in ["/api/v1/builds/x", "/cigen/v1/lookup", "/webhooks/stripe", "/status", "/up"] {
             assert!(serves(Host::Api, path), "api {path}");
         }
         for path in ["/", "/mcp", "/api/ui/me", "/favicon.ico", "/internal/renderer/claim"] {

@@ -119,6 +119,9 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: aqua:taiki-e/cargo-llvm-cov
+      # cigen's released binary, pinned, for app/tests/cigen_client.rs: cigen's own client against the pass-record store
+      # at /cigen/v1 (sc-9205). It sets CIGEN_BIN, without which those tests fail in CI.
+      - run: scripts/ci/cigen.sh
       # This part's half of app/'s tests under cargo-llvm-cov (scripts/ci/coverage.sh)
       - run: scripts/ci/coverage.sh app
         env:

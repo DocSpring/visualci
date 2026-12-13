@@ -16,6 +16,7 @@ pub mod carried_approvals;
 mod carried_chain;
 pub mod change_groups;
 pub mod changeset;
+pub mod cigen_store;
 pub mod closing;
 pub mod comments;
 pub mod compare;
