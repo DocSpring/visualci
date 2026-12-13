@@ -31,9 +31,11 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
       __VISUALCI_BLOG__: JSON.stringify(hasBlog(env.VISUALCI_BLOG_DRAFTS === '1')),
       // The hosts the server-rendered site links to (scripts/hosts.mjs); the browser reads the meta tags instead
       __VISUALCI_HOSTS__: JSON.stringify(buildHosts(env)),
-      // The CLI release the docs' snippets install (scripts/cli-version.mjs), for the add-to-CI step's copies of them
-      __VISUALCI_CLI_VERSION__: JSON.stringify(await latestCliVersion()),
-      __VISUALCI_CLI_SHA256__: JSON.stringify(await latestCliSha256()),
+      // The CLI release the docs' snippets install (scripts/cli-version.mjs), for the add-to-CI step's copies of them.
+      // `visualci review`'s and `report`'s screens have no add-to-CI step, so they never ask GitHub: the release's ui
+      // job built them with no token and a rate-limited answer stopped CLI 0.2.97's release (13 Dec 2026).
+      __VISUALCI_CLI_VERSION__: JSON.stringify(local ? 'x.y.z' : await latestCliVersion()),
+      __VISUALCI_CLI_SHA256__: JSON.stringify(local ? '0'.repeat(64) : await latestCliSha256()),
       // The homepage's "Used in CI by" row (scripts/trusted-by.mjs): empty while the list holds only our own projects
       __VISUALCI_TRUSTED_BY__: JSON.stringify(await trustedBy()),
       // Browser errors go to Sentry from production builds only (src/lib/errors.ts)

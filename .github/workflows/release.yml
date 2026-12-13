@@ -163,6 +163,10 @@ jobs:
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile && pnpm build:local
         working-directory: frontend
+        env:
+          # The review and report screens don't ask GitHub for the CLI release (vite.config.ts), but anything that
+          # later does must not go unauthenticated: a rate-limited answer stopped 0.2.97's release
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: review-ui
