@@ -4,8 +4,10 @@
 //! still asks for a review of a change the rules now pass. This re-reads each changed page's stored diff with the
 //! build's settings as they are now ([`super::diffs::state_of`], as comparing does), with no image work. A snapshot
 //! left with no changed page is unchanged, and the build is recounted ([`super::processing::recount`]): one left with
-//! no changes concludes unchanged and needs no review. Staff run it (the admin MCP's `retolerate_build`), on builds
-//! still waiting for a review only: a reviewed build's decision stands.
+//! no changes concludes unchanged and needs no review. Staff run it for many builds (the admin MCP's
+//! `retolerate_build`), and a project's reviewers for one (MCP's `recompare_build`, sc-12763). Only builds still waiting
+//! for a review, so never one whose pull request closed or merged (`closing`), and only snapshots nobody has reviewed
+//! yet: a decision made stands.
 
 use laravel::db;
 use laravel::model::update;
@@ -48,7 +50,7 @@ async fn locked(project: &Project, id: i64, dry_run: bool) -> laravel::Result<Re
             build.state.clone()
         };
         return Ok(Err(format!(
-            "only a completed build waiting for a review is settled again; build {} is {now}",
+            "only a completed build waiting for a review can be compared again; build {} is {now}",
             build.number
         )));
     }
@@ -58,7 +60,7 @@ async fn locked(project: &Project, id: i64, dry_run: bool) -> laravel::Result<Re
     };
     let (mut pages, mut snapshots) = (0, Vec::new());
     for snapshot in super::snapshots::of_build(build.id).await? {
-        if snapshot.state != "changed" || snapshot.sourced {
+        if snapshot.state != "changed" || snapshot.sourced || snapshot.review.is_some() {
             continue;
         }
         let tolerated = tolerated_pages(&snapshot, settings.max_changed(&snapshot)).await?;
@@ -94,6 +96,23 @@ async fn locked(project: &Project, id: i64, dry_run: bool) -> laravel::Result<Re
         tracing::info!(build_id = id, number, pages = count, "build settled again against today's tolerance");
     }
     Ok(Ok(Settled { pages, snapshots, conclusion: build.conclusion, review_state: build.review_state }))
+}
+
+/// How many of `build_id`'s snapshots are in each state (`changed`, `unchanged` and the rest).
+///
+/// # Errors
+/// On a database error.
+pub async fn counts(build_id: i64) -> laravel::Result<serde_json::Map<String, serde_json::Value>> {
+    let rows = db::query!(
+        "SELECT state, COUNT(*) AS n FROM snapshots WHERE build_id = {build_id} GROUP BY state ORDER BY state"
+    )
+    .select()
+    .await?;
+    let mut counts = serde_json::Map::new();
+    for r in rows {
+        counts.insert(r.try_get::<String>("state")?, serde_json::json!(r.try_get::<i64>("n")?));
+    }
+    Ok(counts)
 }
 
 /// Completed builds still waiting for a review with a changed page that has a diff (in `project_id`, or every

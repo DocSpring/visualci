@@ -221,5 +221,6 @@ async fn masked_areas(app: Application) -> laravel::Result<()> {
 mod defaults;
 mod faint;
 mod history;
+mod recompare;
 mod retolerate;
 mod tolerance;

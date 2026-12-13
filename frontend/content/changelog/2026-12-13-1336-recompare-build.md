@@ -1,0 +1,1 @@
+Agents can compare a finished build again with `recompare_build`, against the project's settings today. Changes the tolerance now allows are settled without new renders or credits, and reviews already given stay.
