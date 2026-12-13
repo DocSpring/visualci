@@ -40,7 +40,7 @@ visualci build finalize
 
 Snapshot names are the file's path without `__snapshots__/` and the extension, then the test's name. `--from auto` detects each file's framework, for repositories with several.
 
-`toMatchFileSnapshot` writes a plain file (`invoice.html`), which `--from` doesn't read: it reads `.snap` files. Upload those files as they are, in their own command or `uploads` entry:
+`toMatchFileSnapshot` writes a plain file (`invoice.html`), which `--from` doesn't read: it reads `.snap` files, and warns when it skips another file in `__snapshots__`. Upload those files as they are, in their own command or `uploads` entry:
 
 ```sh
 visualci upload src/__snapshots__/invoice.html

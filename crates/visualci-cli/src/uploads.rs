@@ -109,7 +109,10 @@ pub(crate) fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Res
                     .with_context(|| format!("--from must be auto or one of {}", Framework::NAMES.join(", ")))?,
             ),
         };
-        let found = client::collect_framework_snapshots(paths, framework, &options.prefix)?;
+        let (found, skipped) = client::collect_framework_snapshots(paths, framework, &options.prefix)?;
+        if let Some(first) = skipped.first() {
+            eprintln!("visualci: warning: {}", skipped_warning(first, skipped.len()));
+        }
         if found.is_empty() {
             bail!("no snapshot files (.snap, .ambr) found");
         }
@@ -153,4 +156,17 @@ pub(crate) fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Res
             kind: None,
         })
         .collect())
+}
+
+/// The warning for files in `__snapshots__` folders that `--from` passed: it reads `.snap` and `.ambr` files only, and
+/// Vitest's `toMatchFileSnapshot` writes plain files (`invoice.html`) there.
+pub(crate) fn skipped_warning(first: &std::path::Path, count: usize) -> String {
+    let others = match count {
+        0 | 1 => String::new(),
+        n => format!(" and {} more", n - 1),
+    };
+    format!(
+        "--from reads .snap and .ambr files, so it skipped {}{others} in __snapshots__; upload those in a command without --from",
+        first.display()
+    )
 }

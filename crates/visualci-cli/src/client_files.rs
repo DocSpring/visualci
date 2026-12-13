@@ -39,14 +39,16 @@ fn links_outside(path: &Path, root: &Path) -> bool {
     path.canonicalize().map_or(true, |target| !target.starts_with(&root))
 }
 
-/// Snapshots from test frameworks' snapshot files under the given paths (`.snap`, `.ambr`), one per test. With
-/// `framework`, every file is read as that framework's; otherwise each file's own is detected.
+/// Snapshots from test frameworks' snapshot files under the given paths (`.snap`, `.ambr`), one per test, and the
+/// other files it passed in `__snapshots__` folders (Vitest's `toMatchFileSnapshot` writes those): they're sent only
+/// by an upload without `--from`, so the caller says so. With `framework`, every file is read as that framework's;
+/// otherwise each file's own is detected.
 pub fn collect_framework_snapshots(
     paths: &[PathBuf],
     framework: Option<Framework>,
     prefix: &str,
-) -> Result<Vec<FrameworkSnapshot>> {
-    fn walk(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+) -> Result<(Vec<FrameworkSnapshot>, Vec<PathBuf>)> {
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<PathBuf>, skipped: &mut Vec<PathBuf>) -> Result<()> {
         let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
         entries.sort();
         for p in entries {
@@ -56,20 +58,22 @@ pub fn collect_framework_snapshots(
             }
             if p.is_dir() {
                 if !matches!(name, "node_modules" | "target" | ".git") {
-                    walk(&p, root, out)?;
+                    walk(&p, root, out, skipped)?;
                 }
             } else if name.ends_with(".snap") || name.ends_with(".ambr") {
                 out.push(p);
+            } else if dir.file_name().is_some_and(|d| d == "__snapshots__") {
+                skipped.push(p);
             }
         }
         Ok(())
     }
     let prefix = &folder_prefix(prefix);
-    let mut out = Vec::new();
+    let (mut out, mut skipped) = (Vec::new(), Vec::new());
     for root in paths {
         let files = if root.is_dir() {
             let mut f = Vec::new();
-            walk(root, root, &mut f)?;
+            walk(root, root, &mut f, &mut skipped)?;
             f
         } else {
             vec![root.clone()]
@@ -92,7 +96,7 @@ pub fn collect_framework_snapshots(
             }
         }
     }
-    Ok(out)
+    Ok((out, skipped))
 }
 
 /// Files to send, as (snapshot name, path), and files left out, as (path, why).
