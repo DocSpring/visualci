@@ -3,6 +3,10 @@
 #
 # Its own workflow, so editing the description re-runs it without a push. The merge queue runs it too, as a required
 # check, and passes: the pull request's own run already checked the line.
+#
+# No concurrency group: a description edited just after the PR opened starts a second run seconds after the first, and
+# a cancelled run could be the one GitHub keeps for the required check (#849, 13 Dec 2026). Each run reads the
+# description as it is now, not as its event saw it, so both runs agree whichever ends last.
 name: Design review
 
 on:
@@ -13,10 +17,6 @@ on:
 permissions:
   contents: read
   pull-requests: read
-
-concurrency:
-  group: design-review-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   design-review:
@@ -34,7 +34,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" -q '.body // ""' > "$RUNNER_TEMP/body.md"
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename' > "$RUNNER_TEMP/files.txt"
-          python3 scripts/ci/design_review.py "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/files.txt"
+          python3 scripts/ci/design_review.py "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/files.txt"
       - if: github.event_name == 'merge_group'
         run: echo "Checked on the pull request"

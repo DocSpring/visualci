@@ -5,13 +5,12 @@ needs none: `Design review: craftsman@agents approved build 5861` or `Design rev
 DESIGN.md's checklist, item 12, says every visible change is reviewed by someone other than its builder before it
 merges; this makes the PR say so.
 
-  python3 scripts/ci/design_review.py <event.json> <changed-files.txt>
+  python3 scripts/ci/design_review.py <description.md> <changed-files.txt>
 
 The workflow (design-review.yml) runs it when the PR opens, gets a push, or its body is edited, so adding the line
 re-runs it without a push. Tests: scripts/ci/test_design_review.py.
 """
 
-import json
 import re
 import sys
 
@@ -47,10 +46,10 @@ def check(body, files):
 
 def main():
     with open(sys.argv[1]) as f:
-        event = json.load(f)
+        body = f.read()
     with open(sys.argv[2]) as f:
         files = [line.strip() for line in f if line.strip()]
-    error = check(event.get("pull_request", {}).get("body"), files)
+    error = check(body, files)
     if error:
         print("::error title=Design review::" + error.splitlines()[0])
         print(error)
