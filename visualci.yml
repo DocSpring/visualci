@@ -395,6 +395,9 @@ gallery:
     "screenshots/app/repositories/codeberg-own/*":
       title: "Add a repository from your Forgejo"
       description: "It needs the token of your VisualCI user."
+    "screenshots/app/repositories/codeberg-own/hint/*":
+      title: "Your Forgejo's access token"
+      description: "What the token needs."
     "screenshots/app/repositories/codeberg-from-github/*":
       title: "Add a Codeberg repository, with GitHub too"
       description: "A link back to GitHub and GitLab."
@@ -416,6 +419,9 @@ gallery:
     "screenshots/app/repositories/gitlab-own/*":
       title: "Add a project from your GitLab"
       description: "It needs an access token."
+    "screenshots/app/repositories/gitlab-own/hint/*":
+      title: "Your GitLab's access token"
+      description: "What the token needs."
     "screenshots/app/repositories/gitlab-from-github/*":
       title: "Add a GitLab project, with GitHub too"
       description: "A link back to GitHub."
