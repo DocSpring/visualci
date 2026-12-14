@@ -21,7 +21,8 @@ found() { grep -qE 'Candidate: [0-9]' <<<"$(apt-cache policy "$probe" 2>/dev/nul
 if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
   for f in "$dir"/*; do
     [ -f "$f" ] || continue
-    grep -qvE '(^|[/.])ubuntu\.com$' <<<"$(sudo grep -oE 'https?://[^/[:space:]]+' "$f")" || continue
+    hosts=$(sudo grep -oE 'https?://[^/[:space:]]+' "$f" || true)
+    [ -n "$hosts" ] && grep -qvE '(^|[/.])ubuntu\.com$' <<<"$hosts" || continue
     echo "apt: leaving out $f (a source outside Ubuntu's archive)"
     sudo rm -f "${f:?}"
   done
