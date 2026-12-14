@@ -15,6 +15,8 @@ export function LocalShell() {
   const info = useQuery(localInfoQuery)
   // The banner lines up with the build page's column; a snapshot's page is the window's width, and so is it there
   const onSnapshot = useRouterState({ select: (r) => r.location.pathname.includes('/snapshots/') })
+  // Signed out, or the server gone: the gate on its own, as at any other address
+  if (info.error) return <SignedOut error={info.error} />
   return (
     <div className="app">
       <header className="topbar">
@@ -44,7 +46,7 @@ export function LocalShell() {
           </div>
         )}
         {!REPORT && info.data?.fetched && <FetchedNotice fetched={info.data.fetched} column={!onSnapshot} />}
-        {info.error ? <SignedOut error={info.error} /> : <Outlet />}
+        <Outlet />
       </main>
       <Toaster />
     </div>
