@@ -5,6 +5,7 @@
 pub mod account_renames;
 pub mod calls;
 pub mod checks;
+pub mod cigen_promotion;
 pub mod cigen_repositories;
 pub mod default_branch;
 pub mod deliveries;

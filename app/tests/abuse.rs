@@ -1174,7 +1174,7 @@ async fn past_the_ceiling_the_oldest_unused_clients_go_whatever_their_age(app: A
 
 #[test]
 fn addresses_are_matched_against_cidr_ranges() {
-    use app::forge::webhooks::in_range;
+    use app::forge::webhook_senders::in_range;
     assert!(in_range("192.30.252.10".parse().unwrap(), "192.30.252.0/22"));
     assert!(!in_range("192.30.0.1".parse().unwrap(), "192.30.252.0/22"));
     assert!(in_range("2a0a:a440::1".parse().unwrap(), "2a0a:a440::/29"));

@@ -89,7 +89,7 @@ pub async fn ranges(limits: &Limits, platform: &str) -> Vec<String> {
 
 /// Whether `ip` (as the trusted proxies resolve it) is in the platform's egress ranges.
 pub async fn verified(limits: &Limits, platform: &str, ip: std::net::IpAddr) -> bool {
-    ranges(limits, platform).await.iter().any(|r| crate::forge::webhooks::in_range(ip, r))
+    ranges(limits, platform).await.iter().any(|r| crate::forge::webhook_senders::in_range(ip, r))
 }
 
 /// The broadest prefix taken from a fetched list: an IPv4 /16 or an IPv6 /32. A broader one (a /0 or a /8 from a

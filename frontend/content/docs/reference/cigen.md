@@ -32,6 +32,10 @@ A pass holds nothing from the job itself: no logs, artifacts or source code.
 
 A push to the default branch records trusted passes. Any other run records into its own ref's scope, such as `refs/pull/7/merge`. A run reads its own scope first, then the trusted passes. So a pull request skips the jobs the default branch already passed. The default branch never reads a pull request's passes, and pull requests can't read each other's.
 
+When a pull request merges into the default branch, the store can promote the pull request's passes to trusted. The default branch then skips the jobs the pull request just ran. A pull request's runs test the commit GitHub makes for `refs/pull/7/merge`. When the merge commit has the same file tree as that tested commit, the store copies the passes into trusted, recorded for the merge commit. Squash and rebase merges count too when the tree matches.
+
+If the default branch moved before the merge, the trees differ and nothing is copied. Promotion needs the [GitHub App](/docs/quick-start/#1-install-the-github-app) on the repository. A trusted pass that already exists is never replaced, and copies count toward the owner's limit on passes held.
+
 Only `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` runs may record. Other events, such as `pull_request_target` and `workflow_run`, run a trusted workflow on input from outside the repository. They may read passes but never record them.
 
 A pull request from a fork gets no ID token. Its lookup names the repository by GitHub's ID, and it reads a public repository's trusted passes only. For a private repository, the answer is no passes, the same as for a repository that doesn't use the store.

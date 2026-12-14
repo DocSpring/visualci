@@ -4,24 +4,14 @@
 //! owner ids of its own, so tests share nothing.
 
 use crate::cigen_support::{
-    JWKS_URL, Repo, SHA, claims, github_through, installed, key, pull_request, push_main, repo, signed, token,
-    with_few_calls, with_few_tokenless_lookups, with_github, with_two_passes_each, without_our_installation,
+    JWKS_URL, Repo, SHA, claims, github_through, installed, key, passes, pull_request, push_main, record, repo, signed,
+    token, with_few_calls, with_few_tokenless_lookups, with_github, with_two_passes_each, without_our_installation,
 };
 use crate::github_key::{app_key, jwks, stranger_key};
 use app::forge::github_oidc::DEFAULT_AUDIENCE;
 use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::json;
-
-async fn record(app: &Application, token: &str, key: &str) -> laravel::testing::TestResponse {
-    app.post("/cigen/v1/record")
-        .header("authorization", format!("Bearer {token}"))
-        .json(json!({
-            "key": key, "job": "test", "sha": "f".repeat(40), "ref": "refs/heads/elsewhere",
-            "run_url": "https://github.com/acme/site/actions/runs/99", "run_attempt": "1", "cigen_version": "0.4.0",
-        }))
-        .await
-}
 
 async fn lookup(app: &Application, token: &str, keys: &[String]) -> laravel::testing::TestResponse {
     app.post("/cigen/v1/lookup").header("authorization", format!("Bearer {token}")).json(json!({ "keys": keys })).await
@@ -42,14 +32,6 @@ async fn found(app: &Application, token: &str, keys: &[String]) -> Vec<(String, 
 fn says(answer: &laravel::testing::TestResponse, status: u16, text: &str) {
     answer.assert_status(status);
     assert!(answer.text().contains(text), "expected {text:?} in {}", answer.text());
-}
-
-async fn passes(repo: Repo) -> laravel::Result<Vec<(String, String, String, String)>> {
-    let id = repo.id;
-    let rows = db::query!("SELECT scope, key, sha, ref FROM cigen_passes WHERE repository_id = {id} ORDER BY id")
-        .select()
-        .await?;
-    rows.iter().map(|r| Ok((r.try_get("scope")?, r.try_get("key")?, r.try_get("sha")?, r.try_get("ref")?))).collect()
 }
 
 #[laravel::test(app = with_github)]
