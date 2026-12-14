@@ -3,8 +3,8 @@
 # test runs cigen's own client (`cigen plan --store-url`, `cigen record`) against cigen's pass-record store at
 # /cigen/v1 (sc-9205). Prints the binary's path, and in GitHub Actions sets CIGEN_BIN for later steps.
 #
-# Until cigen ships its black-box conformance suite (crates/passstore-conformance), this is how CI holds VisualCI's
-# store to cigen's client. Move the pin with cigen's releases: the checksum is the release's own
+# cigen's conformance harness (scripts/ci/cigen_conformance.sh) checks the protocol's cases; this checks cigen's own
+# client against the store. Move the pin with cigen's releases: the checksum is the release's own
 # cigen-x86_64-unknown-linux-musl.tar.gz.sha256.
 set -eu
 

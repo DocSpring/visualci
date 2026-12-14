@@ -14,6 +14,9 @@ use super::api::{ApiError, bearer};
 use crate::config::GithubApp;
 use crate::domain::cigen_account;
 use crate::domain::cigen_store::{self as store, Caller, Recorded, Settings};
+
+/// A lookup without a token, of a repository that isn't public or has no passes here: the same answer for both.
+const PUBLIC_ONLY: &str = "without a token, a lookup reads only a public repository's passes";
 use crate::forge::cigen_repositories::{self as repositories, Settings as GithubSettings};
 use crate::forge::fork_uploads;
 use crate::forge::github_oidc;
@@ -119,7 +122,6 @@ async fn lookup_answer(
     let address = fork_uploads::address_key(request.ip());
     let (token, body) = read(request.into_http()).await?;
     let keys = store::lookup_keys(&body).map_err(ApiError::bad_request)?;
-    let none = || Ok((StatusCode::OK, Json(json!({ "passed": [] }))));
     let (repository_id, scopes) = match token {
         Some(token) => {
             let c = caller(&app, &oidc, &github, &token).await?;
@@ -142,11 +144,13 @@ async fn lookup_answer(
                 return Err(too_many("too many lookups without a token this minute"));
             }
             // GitHub is asked only about repositories with passes here, so made-up ids cost nothing. A private
-            // repository answers as one with no passes, so nobody learns which repositories use the store.
-            let Some(owner_id) = store::owner_of(repository_id).await? else { return none() };
+            // repository answers as one with no passes does, so nobody learns which repositories use the store: a
+            // 401, as cigen's reference store answers, and the client runs every job.
+            let refused = || Err(ApiError::unauthorized(PUBLIC_ONLY));
+            let Some(owner_id) = store::owner_of(repository_id).await? else { return refused() };
             match repositories::find(&app, &github, repository_id, Some(owner_id)).await? {
                 Some(r) if r.public => (repository_id, vec!["trusted".to_string()]),
-                _ => return none(),
+                _ => return refused(),
             }
         }
     };

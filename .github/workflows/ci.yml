@@ -128,6 +128,10 @@ jobs:
       # cigen's released binary, pinned, for app/tests/cigen_client.rs: cigen's own client against the pass-record store
       # at /cigen/v1 (sc-9205). It sets CIGEN_BIN, without which those tests fail in CI.
       - run: scripts/ci/cigen.sh
+      # cigen's conformance harness, built at a pinned commit, for app/tests/cigen_conformance.rs: every protocol case
+      # cigen's reference store passes, against the store (sc-12886). It sets CIGEN_CONFORMANCE_BIN, without which that
+      # test fails in CI.
+      - run: scripts/ci/cigen_conformance.sh
       # This part's half of app/'s tests under cargo-llvm-cov (scripts/ci/coverage.sh)
       - run: scripts/ci/coverage.sh app
         env:

@@ -45,6 +45,7 @@ mod change_groups;
 mod ci_builds;
 mod cigen_account;
 mod cigen_client;
+mod cigen_conformance;
 mod cigen_promotion;
 mod cigen_store;
 mod composition;

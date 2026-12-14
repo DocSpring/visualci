@@ -2,8 +2,7 @@
 //! `scripts/ci/cigen.sh` downloads, pinned) runs `cigen plan --github-decide --store-url` and `cigen record` with a
 //! GitHub Actions job's environment, as cigen's own `tests/cigen_store_plan.rs` runs them against its reference store.
 //! A loopback port stands in for the API host: it answers the job's ID token request with a token for the run, and
-//! passes `/cigen/v1/*` to the app. This holds the store to cigen's client until cigen's black-box conformance suite
-//! runs here too.
+//! passes `/cigen/v1/*` to the app. `cigen_conformance` runs the protocol's cases; this holds the store to the client.
 //!
 //! CI must set `CIGEN_BIN`. Elsewhere, without it, these tests say so and pass.
 
