@@ -6,5 +6,5 @@
     "bump-version": "node scripts/bump-version.mjs",
     "test": "node scripts/check-versions.mjs && pnpm -r test"
   },
-  "packageManager": "pnpm@10.34.5"
+  "packageManager": "pnpm@10.34.9"
 }

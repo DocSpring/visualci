@@ -2,13 +2,13 @@
   "name": "visualci-screenshots",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@10.34.5",
+  "packageManager": "pnpm@10.34.9",
   "scripts": {
     "capture": "node capture.mjs",
     "stable": "node stable.mjs"
   },
   "dependencies": {
     "marked": "18.4.0",
-    "playwright": "1.65.1"
+    "playwright": "1.65.2"
   }
 }

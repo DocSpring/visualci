@@ -28,6 +28,13 @@
       "enabled": false
     },
     {
+      "description": "rust-toolchain.toml is bumped by hand with the rust image (the rule above): CI's workflows run in the mirrored rust image, which exists only after .github/mirror.txt's new line has merged and mirror.yml has run on main, so the two can't move in one PR. Renovate's toolchain update (rust-version) bumped rust-toolchain.toml alone in #906 and failed the images job.",
+      "matchDatasources": [
+        "rust-version"
+      ],
+      "enabled": false
+    },
+    {
       "description": "The renderer's base images are bumped by hand: they rebuild the renderer, and a newer base image carries packages newer than DEBIAN_SNAPSHOT, which the renderer's apt-get upgrade can't take back. Move DEBIAN_SNAPSHOT with it, compare the old and new images' PNGs byte for byte on real PDFs, and bump renderer.version if anything moves (AGENTS.md, \"Images are linted and scanned\").",
       "matchManagers": [
         "dockerfile"
@@ -128,6 +135,18 @@
       "overrideDatasource": "docker",
       "overridePackageName": "aquasec/trivy",
       "extractVersion": "^(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "description": "hadolint's versions from its GitHub releases, not its tags: v2.16.0 was tagged with no release, so mise had nothing to install (#906), and its binaries came with v2.16.1.",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchDepNames": [
+        "hadolint"
+      ],
+      "overrideDatasource": "github-releases",
+      "overridePackageName": "hadolint/hadolint",
+      "extractVersion": "^v(?<version>.*)$"
     },
     {
       "description": "Every minor, patch, pin and digest update outside Rust in one PR a week (Tuesday's window), so updates take one main-merge turn, not one each. Majors stay a PR each (and in their group above). Rust stays on the dashboard (above).",

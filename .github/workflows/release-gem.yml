@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
-          ruby-version: "3.3"
+          ruby-version: "3.4"
       - name: The tag matches the gem's version
         if: startsWith(github.ref, 'refs/tags/ruby-v')
         run: |

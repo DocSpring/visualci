@@ -63,5 +63,5 @@
     "@docusaurus/core": ">=3",
     "react": ">=18"
   },
-  "packageManager": "pnpm@10.34.5"
+  "packageManager": "pnpm@10.34.9"
 }
