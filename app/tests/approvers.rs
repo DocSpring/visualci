@@ -556,3 +556,24 @@ async fn agents_sharing_one_token_name_themselves(app: Application) -> laravel::
     assert_eq!((&review["agent"], &review["token"]), (&json!("visualci ci"), &json!("laptop")), "{review}");
     Ok(())
 }
+
+/// A review over MCP whose agent gave no name records none. A tool call with no `initialize` gets rmcp's own name and
+/// version as its client in stateless mode ("rmcp 3.12.0"), and that names no agent: the review reads as its token's.
+#[laravel::test]
+async fn a_review_by_an_agent_that_gives_no_name_records_none(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let token = personal_token(&w.owner).await?;
+    let (build, project) = (w.pending.number.to_string(), "visualci/demo");
+    let (err, text) =
+        mcp(&app, &token, "review", json!({ "project": project, "build": build, "action": "approve" })).await;
+    assert!(!err, "{text}");
+    let build_id = w.pending.id;
+    let agent: Option<Option<String>> =
+        db::query!("SELECT agent FROM reviews WHERE build_id = {build_id} ORDER BY id DESC LIMIT 1").scalar().await?;
+    assert_eq!(agent, Some(None), "the review names no agent");
+    let shown = app.get(format!("{BASE}/builds/{build}")).acting_as(&w.owner).await.json().clone();
+    let review = &shown["reviews"][0];
+    assert!(!review.to_string().contains("rmcp"), "{review}");
+    assert_eq!(review["agent"], Value::Null, "{review}");
+    Ok(())
+}

@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"branch\":\"feat\",\"threads\":[{\"comments\":[{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"The footer lost its **links**.\",\"created_at\":\"<time:1>\",\"id\":\"<uuid:1>\",\"updated_at\":\"<time:1>\"}],\"id\":\"<uuid:2>\",\"resolved\":false,\"resolved_at\":null,\"scope\":\"build\",\"snapshot\":null,\"started_in_build\":2},{\"anchor\":{\"kind\":\"image\"},\"comments\":[{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"Why?\",\"created_at\":\"<time:2>\",\"id\":\"<uuid:3>\",\"updated_at\":\"<time:2>\"}],\"id\":\"<uuid:4>\",\"page\":null,\"platform\":\"\",\"resolved\":false,\"resolved_at\":null,\"scope\":\"snapshot\",\"side\":\"head\",\"snapshot\":\"footer\",\"started_in_build\":2,\"started_in_snapshot\":\"<uuid:5>\"}]}",
+        "text": "{\"branch\":\"feat\",\"threads\":[{\"comments\":[{\"author\":{\"agent\":\"an agent\",\"kind\":\"agent\",\"name\":null},\"body\":\"The footer lost its **links**.\",\"created_at\":\"<time:1>\",\"id\":\"<uuid:1>\",\"updated_at\":\"<time:1>\"}],\"id\":\"<uuid:2>\",\"resolved\":false,\"resolved_at\":null,\"scope\":\"build\",\"snapshot\":null,\"started_in_build\":2},{\"anchor\":{\"kind\":\"image\"},\"comments\":[{\"author\":{\"agent\":\"an agent\",\"kind\":\"agent\",\"name\":null},\"body\":\"Why?\",\"created_at\":\"<time:2>\",\"id\":\"<uuid:3>\",\"updated_at\":\"<time:2>\"}],\"id\":\"<uuid:4>\",\"page\":null,\"platform\":\"\",\"resolved\":false,\"resolved_at\":null,\"scope\":\"snapshot\",\"side\":\"head\",\"snapshot\":\"footer\",\"started_in_build\":2,\"started_in_snapshot\":\"<uuid:5>\"}]}",
         "type": "text"
       }
     ],
@@ -17,7 +17,7 @@
           "comments": [
             {
               "author": {
-                "agent": "rmcp 3.12.0",
+                "agent": "an agent",
                 "kind": "agent",
                 "name": null
               },
@@ -41,7 +41,7 @@
           "comments": [
             {
               "author": {
-                "agent": "rmcp 3.12.0",
+                "agent": "an agent",
                 "kind": "agent",
                 "name": null
               },
