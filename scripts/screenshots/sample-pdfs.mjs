@@ -9,7 +9,7 @@ const page = (lines) =>
 
 const header = '0.24 0.35 0.85 rg 0 742 612 50 re f 1 g BT /F2 20 Tf 72 760 Td (Northwind Supplies) Tj ET 0 g\n'
 
-function invoice({ item, total }) {
+function invoice({ item, total, receipt = false, box = '612 792', note = '' }) {
   const first =
     header +
     page([
@@ -35,11 +35,18 @@ function invoice({ item, total }) {
       [72, 658, 11, 'Goods remain ours until they are paid for in full.'],
       [72, 640, 11, 'Questions: accounts@northwind.example'],
     ])
-  return pdf([first, second])
+  const third =
+    header +
+    page([
+      [72, 700, 14, 'Receipt', true],
+      [72, 676, 11, 'Paid in full on 4 December 2026. Thank you.'],
+    ])
+  return pdf(receipt ? [first, second, third] : [first, second], box, note)
 }
 
-/** A PDF of the given page contents (US Letter, Helvetica and Helvetica-Bold), with a correct cross-reference table. */
-function pdf(contents) {
+/** A PDF of the given page contents (`box`, US Letter unless given; Helvetica and Helvetica-Bold), with a correct
+ * cross-reference table. `note`, a comment after the header, changes the bytes and nothing on the pages. */
+function pdf(contents, box, note) {
   const objects = []
   const kids = contents.map((_, i) => `${5 + i * 2} 0 R`).join(' ')
   objects.push('<< /Type /Catalog /Pages 2 0 R >>')
@@ -48,11 +55,11 @@ function pdf(contents) {
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>')
   contents.forEach((stream, i) => {
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${6 + i * 2} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${box}] /Contents ${6 + i * 2} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>`,
     )
     objects.push(`<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`)
   })
-  let out = '%PDF-1.7\n'
+  let out = `%PDF-1.7\n${note}`
   const offsets = objects.map((body, i) => {
     const at = Buffer.byteLength(out)
     out += `${i + 1} 0 obj\n${body}\nendobj\n`
@@ -65,10 +72,16 @@ function pdf(contents) {
   return Buffer.from(out)
 }
 
-/** The files a shot can choose, by name: the invoice's two versions, and a text file named like a PDF (the error).
+/** The files a shot can choose, by name: the invoice's two versions, the first saved again (other bytes, the same
+ * pages) and on A4, the second with a receipt page, and a text file named like a PDF (the error).
  * `pdf` says whether it is one, so a shot comparing two waits for results and fails on the error instead. */
+const V1 = { item: ['Toner, black, 2 cartridges', '$96.00'], total: '$301.00' }
+const V2 = { item: ['Toner, black, 3 cartridges', '$144.00'], total: '$349.00' }
 export const SAMPLE_PDFS = {
-  'invoice-v1.pdf': { pdf: true, bytes: () => invoice({ item: ['Toner, black, 2 cartridges', '$96.00'], total: '$301.00' }) },
-  'invoice-v2.pdf': { pdf: true, bytes: () => invoice({ item: ['Toner, black, 3 cartridges', '$144.00'], total: '$349.00' }) },
+  'invoice-v1.pdf': { pdf: true, bytes: () => invoice(V1) },
+  'invoice-v2.pdf': { pdf: true, bytes: () => invoice(V2) },
+  'invoice-v1-resaved.pdf': { pdf: true, bytes: () => invoice({ ...V1, note: '% saved again\n' }) },
+  'invoice-v1-a4.pdf': { pdf: true, bytes: () => invoice({ ...V1, box: '595 842' }) },
+  'invoice-v2-receipt.pdf': { pdf: true, bytes: () => invoice({ ...V2, receipt: true }) },
   'notes.pdf': { pdf: false, bytes: () => Buffer.from('Meeting notes, 3 December: send the revised invoice.\n') },
 }

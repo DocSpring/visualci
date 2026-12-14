@@ -40,6 +40,13 @@ export function siteShots() {
     // changed, page 2 the same), and a text file named like a PDF (sample-pdfs.mjs)
     ['tools/compare-pdfs', '/tools/compare-pdfs/', false, ALL],
     ['tools/compare-pdfs/compared', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'invoice-v2.pdf' } }],
+    // The same file twice; other bytes with the same pages; a page added and taken away; a page size changed; the slider
+    ['tools/compare-pdfs/identical', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'invoice-v1.pdf' } }],
+    ['tools/compare-pdfs/same-look', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'invoice-v1-resaved.pdf' } }],
+    ['tools/compare-pdfs/page-added', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v2.pdf', 'New PDF': 'invoice-v2-receipt.pdf' } }],
+    ['tools/compare-pdfs/page-removed', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v2-receipt.pdf', 'New PDF': 'invoice-v2.pdf' } }],
+    ['tools/compare-pdfs/size-changed', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'invoice-v1-a4.pdf' } }],
+    ['tools/compare-pdfs/slider', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'invoice-v2.pdf' }, clicks: [{ role: 'radio', name: 'Slider' }] }],
     ['tools/compare-pdfs/error', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'notes.pdf' } }],
     ...[
       ['open-source', 'parsekit'],

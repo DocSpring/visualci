@@ -161,11 +161,8 @@ async function fillFields(page, fields) {
  * browser. Two PDFs must give results and anything else the error: a site built without its wasm gives the error for
  * every pair, and that fails the shot rather than passing as the compared state. Nothing is sent; the page only
  * fetches its wasm. */
-async function comparePdfs(page, files) {
-  for (const [label, name] of Object.entries(files)) {
-    const buffer = SAMPLE_PDFS[name].bytes()
-    await page.locator('label.pdf-drop', { hasText: label }).locator('input[type=file]').setInputFiles({ name, mimeType: 'application/pdf', buffer })
-  }
+async function comparePdfs(page, files, clicks = []) {
+  for (const [label, name] of Object.entries(files)) await page.locator('label.pdf-drop', { hasText: label }).locator('input[type=file]').setInputFiles({ name, mimeType: 'application/pdf', buffer: SAMPLE_PDFS[name].bytes() })
   await page.getByRole('button', { name: 'Compare', exact: true }).click()
   const results = Object.values(files).every((name) => SAMPLE_PDFS[name].pdf)
   const outcome = page.locator('.pdf-results, .pdf-compare [role=alert]').first()
@@ -174,6 +171,7 @@ async function comparePdfs(page, files) {
     throw new Error(`comparing two PDFs gave an error: ${await outcome.innerText()}`)
   }
   if (!results && !(await page.locator('.pdf-compare [role=alert]').count())) throw new Error('a file that isn\'t a PDF compared')
+  for (const n of clicks) await page.getByRole(n.role ?? 'button', { name: n.name ?? n, exact: true }).click() // a view of the results
   await settle(page)
 }
 
@@ -452,7 +450,7 @@ async function main() {
     else if (shot.hover) await hoverHint(page, shot.hover)
     else if (shot.action) await takeAction(page, shot.action)
     else if (shot.pdfs) {
-      await comparePdfs(page, shot.pdfs)
+      await comparePdfs(page, shot.pdfs, shot.clicks)
       await unstick(page)
       await paint(page)
     }
