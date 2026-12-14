@@ -1,0 +1,1 @@
+A merge queue build of a suite that's new to the base branch no longer asks for a review of what its pull request's first build sent. It takes that build's baseline for the same content. Other content, or content rejected since, still waits.

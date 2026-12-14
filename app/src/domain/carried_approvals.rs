@@ -4,7 +4,9 @@
 //! again. When the reviewer already saw exactly this content, its approval carries:
 //!
 //! - an added snapshot, when its content (the fingerprint: a PDF's, or an image's pixels) is identical to a snapshot
-//!   approved in an earlier build;
+//!   approved in an earlier build, or to one a suite's first build approved as it was sent (`first_build`): a merge
+//!   queue build of a new suite has no pull request and nothing to compare with, and its pull request's first build
+//!   set exactly this content as the baseline (renderer build #6437 over #914's #6426, 14 Dec 2026);
 //! - a changed snapshot, only when both its content and its base's are identical to an approved changed snapshot's: the
 //!   reviewer saw this very diff;
 //! - a removed snapshot, when the same snapshot's removal was approved over an identical base: the reviewer saw this
@@ -98,10 +100,11 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
              OR ({other_queues} AND left(b2.branch, length({queue_prefix}::TEXT)) = {queue_prefix}::TEXT)) \
            AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
          JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = s.platform \
-           AND s2.environment = s.environment AND s2.review = 'approved' \
+           AND s2.environment = s.environment AND (s2.review = 'approved' \
+             OR (s2.review IS NULL AND s2.state = 'added' AND b2.base_build_id IS NULL)) \
            AND ((s2.state IN ('added', 'changed') AND s2.source_fingerprint = s.source_fingerprint) \
              OR (s.state = 'removed' AND s2.state = 'removed')) \
-         JOIN baselines bl ON bl.build_id = b2.id AND bl.approval IN ('review', 'carried') \
+         JOIN baselines bl ON bl.build_id = b2.id AND bl.approval IN ('review', 'carried', 'auto') \
            AND (bl.snapshot_id = s2.id OR (s2.state = 'removed' AND bl.snapshot_id IS NULL AND bl.name = s2.name \
              AND bl.platform = s2.platform AND bl.environment = s2.environment)) \
          LEFT JOIN snapshots base ON base.id = s.base_snapshot_id \
@@ -110,7 +113,8 @@ pub async fn apply(build: &Build, anchor: Option<i64>) -> laravel::Result<usize>
            AND ((s.source_fingerprint <> '' AND s.state = 'added') \
              OR (s.state IN ('changed', 'removed') AND s2.state = s.state AND base.source_fingerprint <> '' \
                  AND base.source_fingerprint = base2.source_fingerprint)) \
-           AND (bl.approval = 'review' OR (bl.review_id IS NOT NULL AND EXISTS ( \
+           AND (bl.approval = 'review' OR (bl.approval = 'auto' AND s.state = 'added' AND b2.base_build_id IS NULL) \
+             OR (bl.review_id IS NOT NULL AND EXISTS ( \
              SELECT 1 FROM baselines o WHERE o.project_id = bl.project_id AND o.build_name = bl.build_name \
                AND o.name = bl.name AND o.platform = bl.platform AND o.environment = bl.environment \
                AND o.branch = bl.branch AND o.review_id = bl.review_id AND o.approval = 'review'))) \
@@ -410,7 +414,8 @@ async fn kept_since(
 pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     let rows = db::query!(
         "SELECT DISTINCT ON (o.number, r.id) o.number, o.branch, COUNT(*) OVER (PARTITION BY o.number, r.id) AS n, \
-           u.name AS approver, r.source, r.client_name, r.agent, r.token_name, r.agent_named \
+           u.name AS approver, r.source, r.client_name, r.agent, r.token_name, r.agent_named, \
+           bl.review_id IS NULL AND bl.approved_by IS NULL AS as_sent \
          FROM baselines bl \
          LEFT JOIN reviews r ON r.id = bl.review_id \
          LEFT JOIN builds o ON o.id = r.build_id \
@@ -430,6 +435,12 @@ pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
     for r in &rows {
         let n: i64 = r.try_get("n")?;
         let changes = if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
+        // A suite's first build approved them as it was sent (`first_build`): nobody to name
+        if r.try_get::<bool>("as_sent")? {
+            let whose = if queued { "its pull request's" } else { "this branch's" };
+            lines.push(format!("{changes}: the baseline {whose} first build set."));
+            continue;
+        }
         // Another queue build's approval of the same diff
         let other = r
             .try_get::<Option<String>>("branch")?
