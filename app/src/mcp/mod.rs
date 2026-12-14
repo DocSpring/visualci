@@ -342,10 +342,7 @@ impl VisualCi {
             .and_then(|v| v.to_str().ok())
             .map(|v| v.trim().chars().take(100).collect::<String>())
             .filter(|v| !v.is_empty());
-        let peer = rc.peer.peer_info().map(|i| {
-            let c = &i.client_info;
-            format!("{} {}", c.name, c.version).trim().chars().take(100).collect::<String>()
-        });
+        let peer = rc.peer.peer_info().and_then(|i| client_name::agent(&i.client_info));
         let agent = header.or(peer).filter(|a| !a.is_empty());
         match principal_of(rc) {
             Some(Principal::User {

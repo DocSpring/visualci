@@ -5,6 +5,17 @@
 #[derive(Clone, Debug)]
 pub struct ClientName(pub String);
 
+/// The agent an MCP client's `clientInfo` names ("claude-code 2.1"), cut to 100 characters. None for rmcp's own name and
+/// version, which rmcp's stateless mode gives a request that sent no `initialize` (`Implementation::default()`): that
+/// names no agent, and it changed with every rmcp release.
+pub(crate) fn agent(info: &rmcp::model::Implementation) -> Option<String> {
+    let placeholder = rmcp::model::Implementation::default();
+    if info.name == placeholder.name && info.version == placeholder.version {
+        return None;
+    }
+    Some(format!("{} {}", info.name, info.version).trim().chars().take(100).collect())
+}
+
 /// Puts the client's name into the request's extensions, when it has one.
 pub(crate) async fn name_into(client_id: &str, request: &mut axum::extract::Request) {
     if let Some(name) = name(client_id).await {
