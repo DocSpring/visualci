@@ -62,6 +62,14 @@ export function pages() {
   const PICKER = '/api/ui/orgs/acme/repositories'
   const ADDED = { id: 41, total: 1, linked: [{ project: 'web', repository: 'acme/web' }], skipped: [], finished: true, error: null }
   const STOPPED = { ...ADDED, id: 42, total: 3, error: 'acme/site: GitHub answered 502 Bad Gateway' }
+  const ACME = '/api/ui/orgs/acme'
+  const CARDS = [
+    { id: 'pm_1', type: 'card', brand: 'visa', last4: '4242', exp_month: 8, exp_year: 2028, default: true },
+    { id: 'pm_2', type: 'card', brand: 'mastercard', last4: '5100', exp_month: 1, exp_year: 2027, default: false },
+  ]
+  const invoice = (id, number, created, total, status) =>
+    ({ id, number, created, description: 'Team plan', total, currency: 'usd', status, pdf: `https://invoice.example/${id}.pdf`, url: `https://invoice.example/${id}` })
+  const INVOICES = [invoice('in_3', 'ACME-0003', 1796083200, 4900, 'open'), invoice('in_2', 'ACME-0002', 1793491200, 4900, 'paid'), invoice('in_1', 'ACME-0001', 1790812800, 4900, 'paid')]
   const BLOG = '/api/ui/orgs/side-project/projects/blog'
   const snapshot = (project, number, name, org = 'acme') => async (api) => {
     const data = await api(`/api/ui/orgs/${org}/projects/${project}/builds/${number}`)
@@ -325,6 +333,23 @@ export function pages() {
     ['app/org/settings/gitlab-add', '/acme/settings?gitlab=https://gitlab.acme.test', true, ALL],
     ['app/billing/team', '/acme/billing', true, ALL],
     ['app/billing/free', '/side-project/billing', true, ALL],
+    // A member sees the plans but can't change them
+    ['app/billing/member', '/acme/billing', MEMBER_EMAIL, ALL],
+    // Free credits used up: the notice names Team's allowance
+    ['app/billing/free/used-up', '/side-project/billing', true, ALL, { patch: { '/api/ui/orgs/side-project': (d) => ({ ...d, usage: { ...d.usage, out_of_credits: true } }) } }],
+    // Subscribed, but the plan hasn't started: the first invoice is still open
+    ['app/billing/free/payment-due', '/side-project/billing', true, ALL, { patch: { '/api/ui/orgs/side-project': (d) => ({ ...d, subscribed: true }) } }],
+    // Automatic reloads paused after a failed payment, with a limit set (its most a month beside it)
+    ['app/billing/reloads-paused', '/acme/billing', true, ALL, { patch: { [ACME]: (d) => ({ ...d, usage: { ...d.usage, reloads_paused: true, auto_reload_packs: 3 } }) } }],
+    // A self-hosted server, with no payments set up
+    ['app/billing/self-hosted', '/acme/billing', true, ALL, { patch: { '/api/ui/billing/plans': (d) => ({ ...d, stripe_enabled: false }) } }],
+    ['app/billing/usage', '/acme/billing/usage', true, ALL],
+    ['app/billing/usage/empty', '/acme/billing/usage', true, ALL, { patch: { [ACME]: (d) => ({ ...d, history: [], usage_by_project: [] }) } }],
+    // Stripe's answers stand in for the cards and invoices on file
+    ['app/billing/payment-methods', '/acme/billing/payment-methods', true, ALL, { answer: { [`${ACME}/billing/payment-methods`]: [200, { methods: CARDS }] } }],
+    ['app/billing/payment-methods/none', '/acme/billing/payment-methods', true, ALL, { answer: { [`${ACME}/billing/payment-methods`]: [200, { methods: [] }] } }],
+    ['app/billing/invoices', '/acme/billing/invoices', true, ALL, { answer: { [`${ACME}/billing/invoices`]: [200, { invoices: INVOICES, has_more: false }] } }],
+    ['app/billing/invoices/none', '/acme/billing/invoices', true, ALL, { answer: { [`${ACME}/billing/invoices`]: [200, { invoices: [], has_more: false }] } }],
     // A Team organization with its month and its pack credits used up: the notice (Grace is Studio's admin)
     ['app/billing/out-of-credits', '/studio/billing', MEMBER_EMAIL, ALL],
     // The two quotas, each named for the projects that draw on it: only open source (the pool alone), the pool used
