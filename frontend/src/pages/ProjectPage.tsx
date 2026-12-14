@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { keys, useCreateToken, useDeleteProject, useDeleteToken, useProject, useProjectGallery, useUpdateProject } from '../api/hooks'
 import type { BuildSummary, CiMode, ProjectData, ProjectSettings, Renderer } from '../api/types'
 import type { ProjectChange } from '../api/project-settings-types'
-import { errorMessage } from '../api/client'
+import { ApiError, errorMessage } from '../api/client'
 import { ApprovalSettings } from '../components/ApprovalSettings'
 import { QueryState } from '../components/QueryState'
 import { ProjectSkeleton } from '../components/PageSkeletons'
@@ -489,7 +489,8 @@ function Settings({
     },
   }
   // Another organization has the repository linked: its maintainer can move the link here (sc-8728).
-  const linkedElsewhere = update.isError && errorMessage(update.error).includes('belongs to one organization')
+  // Another organization links the repository: an option to move it, shown by the field, never as an error
+  const linkedElsewhere = update.error instanceof ApiError && update.error.code === 'linked_elsewhere'
 
   return (
     <form
@@ -550,6 +551,19 @@ function Settings({
                 onClick={() => update.mutate({ repository_url: settings.repository_url ?? '' }, saveCallbacks)}
               >
                 Link again
+              </Button>
+            </p>
+          )}
+          {linkedElsewhere && (
+            <p className="hint">
+              {errorMessage(update.error)} <Help>That organization&rsquo;s admins get an email saying it moved.</Help>{' '}
+              <Button
+                type="button"
+                size="sm"
+                loading={update.isPending}
+                onClick={() => update.mutate({ ...changes, repository_url: draft.repository_url ?? '', move_link: true }, saveCallbacks)}
+              >
+                Move it here
               </Button>
             </p>
           )}
@@ -848,16 +862,7 @@ function Settings({
           </Button>
         )}
         {saved && !dirty && <span className="muted">Saved</span>}
-        {update.isError && <span className="field-error">{errorMessage(update.error)}</span>}
-        {linkedElsewhere && (
-          <Button
-            variant="ghost"
-            loading={update.isPending}
-            onClick={() => update.mutate({ ...changes, repository_url: draft.repository_url ?? '', move_link: true }, saveCallbacks)}
-          >
-            Move it here
-          </Button>
-        )}
+        {update.isError && !linkedElsewhere && <span className="field-error">{errorMessage(update.error)}</span>}
       </div>
     </form>
   )

@@ -389,7 +389,8 @@ async fn ada_and_web() -> laravel::Result<(User, Project)> {
 }
 
 /// The settings page links a repository as the forge allows: an admin of the organization who maintains it on GitHub;
-/// a writer is refused in today's words, a repository linked in another organization is refused until `move_link`, and
+/// a writer is refused in today's words, a repository linked in another organization is a 409 the page offers to move
+/// (`move_link`), and
 /// a read-only member never gets as far as the forge.
 #[laravel::test(app = forges)]
 async fn the_settings_page_links_a_repository_as_the_forge_allows(app: Application) -> laravel::Result<()> {
@@ -438,8 +439,9 @@ async fn settings_page_links(app: Application) -> laravel::Result<()> {
     .await?;
     let _github = github("admin");
     let r = app.patch(base).acting_as(&ada).header("sec-fetch-site", "same-origin").json(link(false)).await;
-    r.assert_status(400);
-    assert!(r.text().contains("acme/web is linked to other (other) on VisualCI"), "{}", r.text());
+    r.assert_status(409);
+    assert_eq!(r.json()["error"], "linked_elsewhere", "{}", r.text());
+    assert_eq!(r.json()["description"], "acme/web is linked to other. A repository belongs to one organization.");
     let r = app.patch(base).acting_as(&ada).header("sec-fetch-site", "same-origin").json(link(true)).await;
     r.assert_ok();
     assert_eq!(r.json()["repository_url"], "https://github.com/acme/web", "{}", r.text());

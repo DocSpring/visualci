@@ -179,7 +179,7 @@ pub async fn link_repository(
     let elsewhere = linked_elsewhere(&repository, project.organization_id).await?;
     if !elsewhere.is_empty() {
         if !move_link {
-            return Err(bad(linked_elsewhere_message(&repository, &elsewhere).await?));
+            return Err(laravel::Error::new(400, refusal(&repository, &elsewhere).await?));
         }
         move_links_here(&github, &elsewhere, &repository, project.organization_id, by).await?;
     }
@@ -349,25 +349,42 @@ pub async fn linked_elsewhere(repository: &Repository, organization_id: i64) -> 
         .collect()
 }
 
-/// Why a link is refused: which organization has the repository, and how to move it.
-async fn linked_elsewhere_message(repository: &Repository, elsewhere: &[Elsewhere]) -> laravel::Result<String> {
-    let there = match elsewhere.first() {
-        Some(p) => {
-            let org = p.organization_id;
-            let row = db::query!("SELECT name, slug FROM organizations WHERE id = {org}").select_one().await?;
-            match row {
-                Some(r) => format!("{} ({})", r.try_get::<String>("name")?, r.try_get::<String>("slug")?),
-                None => "another organization".to_string(),
-            }
+/// A link refused because another organization links the repository: `move_link` moves it here. Its message is the
+/// API's and the MCP server's; the web app shows its own note from the fields, with a button to move it.
+#[derive(Debug)]
+pub struct LinkedElsewhere {
+    /// The repository's path, `kestrel/web`.
+    pub path: String,
+    /// The organization that links it, by name, and its slug.
+    pub name: String,
+    pub slug: Option<String>,
+}
+
+impl std::fmt::Display for LinkedElsewhere {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let there = self.slug.as_ref().map_or_else(|| self.name.clone(), |slug| format!("{} ({slug})", self.name));
+        write!(
+            f,
+            "{} is linked to {there} on VisualCI, and a repository belongs to one organization. As a maintainer of it, \
+             you can move the link here with `move_link`. {there}'s admins get an email saying so.",
+            self.path
+        )
+    }
+}
+
+impl std::error::Error for LinkedElsewhere {}
+
+/// Which organization has the repository.
+async fn refusal(repository: &Repository, elsewhere: &[Elsewhere]) -> laravel::Result<LinkedElsewhere> {
+    let (mut name, mut slug) = ("another organization".to_string(), None);
+    if let Some(p) = elsewhere.first() {
+        let org = p.organization_id;
+        if let Some(r) = db::query!("SELECT name, slug FROM organizations WHERE id = {org}").select_one().await? {
+            name = r.try_get::<String>("name")?;
+            slug = Some(r.try_get::<String>("slug")?);
         }
-        None => "another organization".to_string(),
-    };
-    Ok(format!(
-        "{} is linked to {there} on VisualCI, and a repository belongs to one organization. As a maintainer of it, you \
-         can move the link here: Move it here in the web app, or update_project with move_link over MCP. {there}'s \
-         admins get an email saying so.",
-        repository.path
-    ))
+    }
+    Ok(LinkedElsewhere { path: repository.path.clone(), name, slug })
 }
 
 /// Move a repository's links from other organizations' projects to `organization_id`: those projects are unlinked
