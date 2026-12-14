@@ -47,6 +47,7 @@ jobs:
           done
       - run: |
           pnpm install --frozen-lockfile
+          "$GITHUB_WORKSPACE/scripts/ci/apt_ubuntu_archive.sh"
           pnpm --filter @visualci-com/playwright exec playwright install --with-deps chromium
           pnpm build && pnpm typecheck && pnpm test
       - run: for p in core playwright cypress storybook; do (cd "$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs"); done

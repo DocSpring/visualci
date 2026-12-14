@@ -451,7 +451,7 @@ jobs:
           install_args: aqua:taiki-e/cargo-llvm-cov
       # verify's Git LFS test (crates/visualci-cli/tests/verify.rs) fails in CI without git-lfs. GitHub's runner image
       # has it; a self-hosted runner may not.
-      - run: command -v git-lfs >/dev/null || { sudo apt-get update && sudo apt-get install -y git-lfs; }
+      - run: command -v git-lfs >/dev/null || { scripts/ci/apt_ubuntu_archive.sh && sudo apt-get install -y git-lfs; }
       # The crates' tests under cargo-llvm-cov, failing below their coverage floor, then their doctests
       # (scripts/ci/coverage.sh)
       - run: scripts/ci/coverage.sh crates
@@ -869,6 +869,7 @@ jobs:
       # whose binary pnpm doesn't fetch (it runs no install scripts).
       - run: |
           pnpm install --frozen-lockfile
+          "$GITHUB_WORKSPACE/scripts/ci/apt_ubuntu_archive.sh"
           pnpm --filter @visualci-com/playwright exec playwright install --with-deps chromium
           pnpm build && pnpm typecheck && pnpm test
           pnpm --filter @visualci-com/cypress exec cypress install
