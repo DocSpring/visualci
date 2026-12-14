@@ -20,7 +20,8 @@ export { CHANGELOG_UNTIL, EMAIL, NOW, readOf, signInEmail } from './pages-common
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
  * state). `{ answer }` answers a read in the browser (path → [status, body]), `{ hosts }` gives the page other API and MCP hosts, and `{ patch }` changes the server's
  * answer to one (path, or PAGE_READ for the page's own → its JSON → the JSON the page gets), and `{ alias }` answers the
- * reads under one path from another path's (prefix → prefix)]. */
+ * reads under one path from another path's (prefix → prefix), and `{ spinning }` takes the page with its spinner, whose
+ * answer says it's still working (the capture waits out every other spinner)]. */
 export function pages() {
   return bothThemes([
     ...siteShots(), ...projectShots(), ...buildShots(), ...orgShots(),

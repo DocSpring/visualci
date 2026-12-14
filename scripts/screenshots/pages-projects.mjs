@@ -74,7 +74,7 @@ export function projectShots() {
     // and side-project's pick half made
     ['app/repositories', '/acme/repositories', true, ALL],
     // The listing from the last GitHub sign-in: loading, failed (Try again), and the sign-in expired
-    ['app/repositories/github-sync/loading', '/acme/repositories', true, ALL, sync('syncing')],
+    ['app/repositories/github-sync/loading', '/acme/repositories', true, ALL, { ...sync('syncing'), spinning: true }],
     ['app/repositories/github-sync/failed', '/acme/repositories', true, ALL, sync('failed')],
     ['app/repositories/github-sync/sign-in-again', '/acme/repositories', true, ALL, sync('sign_in_again')],
     ['app/repositories/search', '/acme/repositories?q=pdf', true, ALL],
