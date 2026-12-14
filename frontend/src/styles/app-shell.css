@@ -197,7 +197,8 @@
   margin-top: var(--space-4);
 }
 
-.gate .signin {
+.gate .signin,
+.gate .code {
   width: 100%;
 }
 

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Navigate, Outlet, useRouterState } from '@tanstack/react-router'
 import { ApiError } from '../api/client'
 import { AppLogo } from '../components/AppLogo'
-import { Spinner } from '../components/ui'
+import { CodeBlock, Spinner } from '../components/ui'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Toaster } from '../components/Toast'
 import { REPORT } from '../lib/local'
@@ -15,6 +15,8 @@ export function LocalShell() {
   const info = useQuery(localInfoQuery)
   // The banner lines up with the build page's column; a snapshot's page is the window's width, and so is it there
   const onSnapshot = useRouterState({ select: (r) => r.location.pathname.includes('/snapshots/') })
+  // Signed out, or the server gone: the gate on its own, as at any other address
+  if (info.error) return <SignedOut error={info.error} />
   return (
     <div className="app">
       <header className="topbar">
@@ -44,7 +46,7 @@ export function LocalShell() {
           </div>
         )}
         {!REPORT && info.data?.fetched && <FetchedNotice fetched={info.data.fetched} column={!onSnapshot} />}
-        {info.error ? <SignedOut error={info.error} /> : <Outlet />}
+        <Outlet />
       </main>
       <Toaster />
     </div>
@@ -62,11 +64,11 @@ export function ToBuild() {
 function SignedOut({ error }: { error: Error }) {
   const unauthorized = error instanceof ApiError && error.status === 401
   return (
-    <div className="page narrow">
+    <div className="gate">
+      <AppLogo />
       <h1>{unauthorized ? 'Open the link from your terminal' : 'The review server stopped'}</h1>
-      <p className="muted">
-        Run <code>visualci review</code> in your repository and open the link it prints.
-      </p>
+      <p className="muted">Run this in your repository, then open the link it prints.</p>
+      <CodeBlock code="visualci review" />
     </div>
   )
 }

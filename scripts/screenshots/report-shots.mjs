@@ -4,13 +4,17 @@
 // px wide, light and dark, as `local-report/<page>/<width>-<theme>.png` under --out, beside capture.mjs's shots. It
 // fails when the page shows an error or offers to review. And `visualci review` of the same run fetched from CI, as
 // `local-review/fetched/…`, `fetched-fork/…` (a fork's run, reviewed at a later commit) and `fetched-other-commit/…`
-// (the repository's own run, reviewed at a later commit). `local-review/staged/…` is that review after Approve all,
+// (the repository's own run, reviewed at a later commit), with `signed-out/…` (opened without the link's token) and
+// `stopped/…` (the server gone), and `help/local-review/fetched-fork/run/1440-light.png` the fork's help open (cropped as
+// help-shots.mjs crops the app's). `local-review/staged/…` is that review after Approve all,
 // with the notice that says what's staged and the command to commit it; `local-review/staged/1280-light-2x.png` is
 // the docs' frontend/public/docs/local/review-staged.png. `local-comment/pull-request/635-light-2x.png` is the pull
 // request comment of a run with 1 changed, 1 added and 1 unchanged (local-comment.mjs), and the docs'
 // frontend/public/docs/local/comment.png.
 //
-//   node report-shots.mjs --cli <path to visualci> [--out out/shots]
+//   node report-shots.mjs --cli <path to visualci> [--out out/shots] [--text <dir>]
+//
+// --text saves the text each shot shows, as capture.mjs's --text does, for unshot.mjs.
 //
 // The CLI must have its screens built in (`pnpm build:local` in frontend/ before `cargo build`). PDFs are drawn by a
 // stand-in `mutool` that copies the pages a "PDF" lists, as the CLI's tests do, so no MuPDF is needed and every run
@@ -25,8 +29,9 @@ import { showComment, writeComment } from './local-comment.mjs'
 import { chromium } from 'playwright'
 import { STEADY_RASTER } from './raster.mjs'
 import { decodeImages } from './paint.mjs'
+import { saveShotText } from './shot-text.mjs'
 
-const { values } = parseArgs({ options: { cli: { type: 'string' }, out: { type: 'string', default: 'out/shots' } } })
+const { values } = parseArgs({ options: { cli: { type: 'string' }, out: { type: 'string', default: 'out/shots' }, text: { type: 'string' } } })
 if (!values.cli) throw new Error('--cli <path to visualci> is required')
 const cli = resolve(values.cli)
 const out = resolve(values.out)
@@ -222,13 +227,18 @@ try {
       const errors = []
       page.on('pageerror', (e) => errors.push(e.message))
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-      const shot = async (name) => {
+      // `<part>/<name>/<width>-<theme>.png` under --out, and the text it shows under --text
+      const save = async (part, name) => {
         await page.addStyleTag({ content: NO_MOTION })
-        if (await page.getByRole('button', { name: /^(Approve|Reject)/ }).count()) fail(`${name} offers to review`)
-        const path = join(out, 'local-report', name, `${width}-${theme}.png`)
-        mkdirSync(dirname(path), { recursive: true })
         await settled(page)
+        const path = join(out, part, name, `${width}-${theme}.png`)
+        mkdirSync(dirname(path), { recursive: true })
         await page.screenshot({ path, fullPage: true })
+        if (values.text) await saveShotText(page, join(resolve(values.text), part, name, `${width}-${theme}.txt`))
+      }
+      const shot = async (name) => {
+        if (await page.getByRole('button', { name: /^(Approve|Reject)/ }).count()) fail(`${name} offers to review`)
+        await save('local-report', name)
       }
       const open = async (file, hash = '') => {
         await page.goto(`file://${file}${hash}`)
@@ -271,12 +281,46 @@ try {
         await page.getByText('CI run 12345678', { exact: true }).first().waitFor({ timeout: 15_000 })
         await page.getByText('screenshots/home', { exact: true }).first().waitFor({ timeout: 15_000 })
         await imagesLoaded(page, 3)
-        await page.addStyleTag({ content: NO_MOTION })
-        await settled(page)
-        const path = join(out, 'local-review', name, `${width}-${theme}.png`)
-        mkdirSync(dirname(path), { recursive: true })
-        await page.screenshot({ path, fullPage: true })
+        await save('local-review', name)
+        // A fork's run: its help, which says why to check every change, on its own as help-shots.mjs shoots the app's
+        if (server === fork && width === 1440 && theme === 'light') {
+          await page.getByRole('button', { name: 'About this run' }).first().click()
+          const tip = page.getByRole('tooltip').first()
+          await tip.waitFor({ timeout: 15_000 })
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+          const box = await tip.boundingBox()
+          const help = join('help', 'local-review', 'fetched-fork', 'run')
+          mkdirSync(join(out, help), { recursive: true })
+          // Room for the arrow, as help-shots.mjs leaves
+          const clip = { x: Math.max(0, box.x - 10), y: Math.max(0, box.y - 10), width: box.width + 20, height: box.height + 20 }
+          await page.screenshot({ path: join(out, help, '1440-light.png'), clip })
+          if (values.text) await saveShotText(page, join(resolve(values.text), help, '1440-light.txt'), tip)
+          await page.keyboard.press('Escape')
+        }
       }
+
+      // The review server's page without the link's token, and after the server has gone: their failed loads are the
+      // point, so the browser's errors for them don't count
+      const before = errors.length
+      // The token the fetched shot left can take the page on to the build (inside the shell, with its header) before
+      // it's cleared: clear it, then open the server's home afresh, which shows the gate on its own
+      const home = new URL(plain.link).origin + '/'
+      await page.goto(home)
+      await page.evaluate(() => sessionStorage.clear())
+      await page.goto('about:blank')
+      await page.goto(home)
+      await page.locator('.gate').waitFor({ timeout: 15_000 })
+      if (await page.locator('.topbar').count()) fail('the signed-out review shows the shell')
+      await page.getByText('Open the link from your terminal', { exact: true }).waitFor({ timeout: 15_000 })
+      await save('local-review', 'signed-out')
+      await page.route('**/api/local/info', (route) => route.abort())
+      await page.goto('about:blank') // the link differs only in its hash: going straight there wouldn't load the page
+      await page.goto(plain.link)
+      await page.getByText('The review server stopped', { exact: true }).waitFor({ timeout: 30_000 })
+      if (await page.locator('.topbar').count()) fail('the stopped review shows the shell')
+      await save('local-review', 'stopped')
+      await page.unroute('**/api/local/info')
+      errors.length = before
 
       // After Approve all: what's staged, and the commit command beside its Copy button
       await page.goto(staged.link)
@@ -287,11 +331,7 @@ try {
       }
       await stagedShown(page)
       await imagesLoaded(page, 3)
-      await page.addStyleTag({ content: NO_MOTION })
-      await settled(page)
-      const stagedPath = join(out, 'local-review', 'staged', `${width}-${theme}.png`)
-      mkdirSync(dirname(stagedPath), { recursive: true })
-      await page.screenshot({ path: stagedPath, fullPage: true })
+      await save('local-review', 'staged')
 
       await open(empty)
       await page.getByText('screenshots/home', { exact: true }).first().waitFor({ state: 'attached', timeout: 15_000 })
