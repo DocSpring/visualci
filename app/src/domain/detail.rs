@@ -83,7 +83,7 @@ pub const DEFAULT_CONTEXT: usize = 3;
 /// # Errors
 /// On a database error.
 pub async fn review_detail(snapshot: &Snapshot, store: &BlobStore, context: usize) -> laravel::Result<ReviewDetail> {
-    let rows = pages::of(store, snapshot).await?;
+    let rows = rows_of(store, snapshot).await?;
     let mut detail = detail_of(snapshot, store, context, &rows).await?;
     if detail.pages.iter().any(|p| p.state == "within_tolerance") {
         let build = Build::find_or_fail(snapshot.build_id).await?;
@@ -92,6 +92,46 @@ pub async fn review_detail(snapshot: &Snapshot, store: &BlobStore, context: usiz
         detail.mark_tolerance(limit);
     }
     Ok(detail)
+}
+
+/// A snapshot's pages. A removed one has none of its own (it isn't compared), so its base's pages stand in, as pages
+/// this build removed: its page shows the baseline it drops, as the build page's tile does (sc-11495). A text
+/// snapshot's baseline comes with its text.
+///
+/// # Errors
+/// On a database error.
+async fn rows_of(store: &BlobStore, snapshot: &Snapshot) -> laravel::Result<Vec<Page>> {
+    let rows = pages::of(store, snapshot).await?;
+    if !rows.is_empty() || snapshot.state != "removed" || snapshot.kind == "text" {
+        return Ok(rows);
+    }
+    let Some(base) = (match snapshot.base_snapshot_id {
+        Some(id) => Snapshot::find(id).await?,
+        None => None,
+    }) else {
+        return Ok(rows);
+    };
+    Ok(removed_pages(pages::of(store, &base).await?))
+}
+
+/// The base's own pages (its head side), as pages a build removed.
+fn removed_pages(base: Vec<Page>) -> Vec<Page> {
+    base.into_iter()
+        .filter(|r| r.head_index.is_some())
+        .zip(0..)
+        .map(|(r, position)| Page {
+            position,
+            op: "removed".into(),
+            state: "changed".into(),
+            head_index: None,
+            base_index: r.head_index,
+            head_image: None,
+            base_image: r.head_image,
+            head_text: None,
+            base_text: r.head_text,
+            diff_id: None,
+        })
+        .collect()
 }
 
 impl ReviewDetail {

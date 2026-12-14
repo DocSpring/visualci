@@ -338,6 +338,11 @@
   }
 }
 
+/* With no page rail, .pages sits near the edge for its centred images: the line gets the inset text bodies have */
+.review-body[data-single] :is(.one-side, .no-pages) {
+  margin-left: var(--space-2);
+}
+
 .page-row[data-active] {
   border-color: var(--color-rule-strong);
   box-shadow: var(--shadow-sm);

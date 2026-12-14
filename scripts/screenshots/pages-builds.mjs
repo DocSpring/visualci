@@ -163,8 +163,9 @@ export function buildShots() {
     ['app/snapshot/size-changed', snapshot('invoices', 2, 'invoice_typical.pdf'), true, ALL],
     // A PDF with no pages, whose base had one: "No pages", a change, never a failure
     ['app/snapshot/no-pages', snapshot('invoices', 2, 'credit_note.pdf'), true, ALL],
-    // A PDF whose baseline had no pages
+    // A PDF whose baseline had no pages, and a screenshot this build didn't send (its baseline)
     ['app/snapshot/pages-from-none', snapshot('web', 3, 'receipt.pdf'), true, ALL, { patch: pageRead({}, (pages) => pages.map((p, i) => ({ ...p, op: 'inserted', state: 'changed', head_index: i, base_index: null, base_url: null, base_size: null, overlay_url: null, diff: null }))) }],
+    ['app/snapshot/removed', snapshot('web', 3, 'signup/1440-light'), true, ALL],
     // A PDF the test never sent: its error. A change approved in another pull request, this exact version. Ten lines
     // a PDF moved to another page, the first eight listed with Show all. A text snapshot's ignore rule from visualci.yml, opened.
     ['app/snapshot/failed', snapshot('invoices', 2, 'invoice_long.pdf'), true, ALL],

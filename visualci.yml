@@ -713,4 +713,7 @@ gallery:
     "screenshots/app/snapshot/pages-from-none/*":
       title: "PDF that had no pages"
       description: "Its baseline had none."
+    "screenshots/app/snapshot/removed/*":
+      title: "Snapshot removed"
+      description: "Not in this build, shown by its baseline."
   strict: true
