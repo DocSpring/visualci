@@ -82,3 +82,21 @@ async fn the_demo_refuses_a_visualci_organization_that_is_not_its_own(_app: Appl
     assert!(refused.is_err_and(|e| e.to_string().contains("isn't the demo's")));
     Ok(())
 }
+
+/// A removed screenshot isn't compared, so it has no pages of its own: its snapshot page shows its base's, as pages
+/// this build removed, where it used to say it was still rendering.
+#[laravel::test]
+async fn a_removed_snapshot_shows_its_baseline(_app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    Box::pin(demo::reset(&store, "1")).await?;
+    let pr = Build::query().filter(Build::pr_number.eq(42)).first().await?.expect("PR #42");
+    let snapshots = app::domain::snapshots::of_build(pr.id).await?;
+    let removed = snapshots.iter().find(|s| s.state == "removed" && s.kind == "image").expect("a removed screenshot");
+    let detail = app::domain::detail::review_detail(removed, &store, app::domain::detail::DEFAULT_CONTEXT).await?;
+    assert_eq!(detail.pages.len(), 1, "{}", removed.name);
+    let page = &detail.pages[0];
+    assert_eq!((page.op.as_str(), page.state.as_str()), ("removed", "changed"));
+    assert_eq!((page.base_index, page.head_index), (Some(0), None));
+    assert!(page.base_url.is_some() && page.head_url.is_none(), "the baseline's image, and no head");
+    Ok(())
+}
