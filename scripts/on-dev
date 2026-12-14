@@ -89,7 +89,7 @@ if [ "$cmd" = capture ]; then
   own=$(printf '%s' "$name" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' _)
   steps='set -euo pipefail
 cargo build --locked -q -p visualci-app --bin visualci-app
-(cd frontend && pnpm install --frozen-lockfile --silent && pnpm build >/dev/null && pnpm build:local >/dev/null)
+(cd frontend && pnpm install --frozen-lockfile --silent && VISUALCI_CLI_VERSION=$(cat ../scripts/screenshots/cli-version) pnpm build >/dev/null && pnpm build:local >/dev/null)
 cargo build --locked -q -p visualci-cli --bin visualci
 (cd scripts/screenshots && pnpm install --frozen-lockfile --silent)
 PORT=$(python3 -c "import socket; s = socket.socket(); s.bind((\"127.0.0.1\", 0)); print(s.getsockname()[1])") \
