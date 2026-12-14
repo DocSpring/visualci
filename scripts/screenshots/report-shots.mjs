@@ -285,7 +285,9 @@ try {
         await save('local-review', name)
       }
 
-      // The review server's page without the link's token, and after the server has gone
+      // The review server's page without the link's token, and after the server has gone: their failed loads are the
+      // point, so the browser's errors for them don't count
+      const before = errors.length
       await page.goto(new URL(plain.link).origin)
       await page.evaluate(() => sessionStorage.clear()) // the token the fetched shot left
       await page.reload()
@@ -297,6 +299,7 @@ try {
       await page.getByText('The review server stopped', { exact: true }).waitFor({ timeout: 30_000 })
       await save('local-review', 'stopped')
       await page.unroute('**/api/local/info')
+      errors.length = before
 
       // After Approve all: what's staged, and the commit command beside its Copy button
       await page.goto(staged.link)
