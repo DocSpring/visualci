@@ -4,7 +4,7 @@ import { ChatTextIcon, CreditCardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, Pap
 import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
 import { useSnapshotHistory } from '../api/history'
 import { errorMessage } from '../api/client'
-import { Avatar, Button, ErrorBox, Skeleton } from './ui'
+import { Avatar, Button, Skeleton } from './ui'
 import { AppLogo } from './AppLogo'
 import { appUrl } from '../lib/hosts'
 import { isDemoPath } from '../lib/demo'
@@ -317,7 +317,13 @@ export function AppGate() {
   if (me.isError) {
     return (
       <div className="gate">
-        <ErrorBox error={me.error} title="Couldn’t reach the server" />
+        <AppLogo />
+        <h1>Couldn’t reach VisualCI</h1>
+        <p className="muted">It may be restarting. Try again in a moment.</p>
+        <Button variant="secondary" loading={me.isFetching} onClick={() => void me.refetch()}>
+          Try again
+        </Button>
+        <p className="gate-detail muted">{errorMessage(me.error)}</p>
       </div>
     )
   }

@@ -14,7 +14,7 @@ import { chromium } from 'playwright'
 
 import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
-import { CHANGELOG_UNTIL, NOW, pages, readOf, scalesOf, signInEmail } from './pages.mjs'
+import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
 import { saveShotText } from './shot-text.mjs'
 import { shootHelps, writeHelps } from './help-shots.mjs'
 import { loadImages, paint } from './paint.mjs'
@@ -23,6 +23,7 @@ import { settler } from './settle.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
 import { SAMPLE_PDFS } from './sample-pdfs.mjs'
 import { unstick } from './unstick.mjs'
+import { routeReads } from './shot-reads.mjs'
 
 const GALLERY_PATH = new URL(GALLERY).pathname
 
@@ -185,8 +186,16 @@ async function clickThrough(page, names, answered = []) {
     sent ??= route.request().url()
     return route.abort()
   })
-  // A button, or a folded section's summary (`<details>`), which has no button role
-  for (const name of names) await page.getByRole('button', { name, exact: true }).or(page.locator('summary', { hasText: new RegExp(`^${RegExp.escape(name)}$`) })).first().click()
+  // A button; a folded section's summary (`<details>`) by its text; a menu's summary (the account menu) by its
+  // aria-label. Chrome gives a summary no button role
+  for (const name of names) {
+    await page
+      .getByRole('button', { name, exact: true })
+      .or(page.locator('summary', { hasText: new RegExp(`^${RegExp.escape(name)}$`) }))
+      .or(page.locator(`summary[aria-label="${name}"]`))
+      .first()
+      .click()
+  }
   if (sent) throw new Error(`clicking ${names.join(', ')} sent ${sent}`)
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
@@ -398,33 +407,7 @@ async function main() {
     if (name === 'checks/screenshots-page') own = await (ownDrawn ??= ownGallery(opts.out))
     const path = typeof target === 'function' ? await target(api) : target
     where.path = path
-    // A held read is never answered, so the page stays as it is while it loads
-    if (shot.hold) {
-      await page.route(
-        (url) => url.pathname.startsWith('/api/ui/') && (shot.hold === 'all' || url.pathname !== '/api/ui/me'),
-        () => {},
-      )
-    }
-    // A read answered in the browser (`shot.answer`: path → [status, body]), for a page whose answer depends on the
-    // server's clock (a code's seconds left), which the shot's fixed clock doesn't reach
-    for (const [read, [status, body]] of Object.entries(shot.answer ?? {})) {
-      await page.route(
-        (url) => url.pathname === read,
-        (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }),
-      )
-    }
-    // A read changed on its way to the page (`shot.patch`: path → (its JSON) → the JSON the page gets), for a state the
-    // seed's data doesn't hold, such as a project with no builds yet
-    for (const [key, change] of Object.entries(shot.patch ?? {})) {
-      await page.route(
-        (url) => url.pathname === readOf(key, path),
-        async (route) => {
-          if (route.request().method() !== 'GET') return route.continue()
-          const response = await route.fetch()
-          await route.fulfill({ response, json: change(await response.json()) })
-        },
-      )
-    }
+    await routeReads(page, shot, path)
     // Session storage as the page finds it (`shot.storage`): what a page kept before leaving, such as the picker's count
     // before a refresh from GitHub, whose round trip through GitHub's sign-in a shot can't take
     if (shot.storage) await page.addInitScript((items) => Object.entries(items).forEach(([k, v]) => sessionStorage.setItem(k, v)), shot.storage)

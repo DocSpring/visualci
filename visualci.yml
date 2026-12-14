@@ -161,9 +161,42 @@ gallery:
     "screenshots/app/org/gitlab-newcomer/link-hint/*":
       title: "Link another sign-in"
       description: "For someone who already uses VisualCI."
+    "screenshots/app/frame/menu-staff/*":
+      title: "Account menu, staff"
+      description: "The account menu with the staff pages."
+    "screenshots/app/frame/invitation/*":
+      title: "Invitation waiting"
+      description: "The banner for an invitation to another organization."
+    "screenshots/app/frame/server-error/*":
+      title: "Server unreachable"
+      description: "What shows when the app can't reach the server."
+    "screenshots/app/frame/signed-out/*":
+      title: "Signed out"
+      description: "A private page, signed out."
+    "screenshots/app/frame/not-found/*":
+      title: "Page not found"
+      description: "An address no page has."
+    "screenshots/app/frame/demo-signed-out/*":
+      title: "The demo, signed out"
+      description: "The public demo's banner for a visitor."
     "screenshots/app/org/newcomer/*":
       title: "New organization"
       description: "The setup checklist, before the first project."
+    "screenshots/app/org/setup/installations/*":
+      title: "Setup, GitHub App installed"
+      description: "The installation just set up, one to set up and one in another organization."
+    "screenshots/app/org/setup/installations/help/*":
+      title: "Setup, picking repositories"
+      description: "The hint on what picking a repository does."
+    "screenshots/app/org/setup/not-installed/*":
+      title: "Setup, nothing installed"
+      description: "The first step before the GitHub App is installed."
+    "screenshots/app/org/setup/ci-no-project/*":
+      title: "Setup, CI with no project"
+      description: "The CI step before any repository is picked."
+    "screenshots/app/org/setup/review/*":
+      title: "Setup, first review"
+      description: "The review step with no coding agent connected."
     "screenshots/app/org/personal/*":
       title: "Personal organization"
       description: "Its checklist and your other installations."
@@ -191,6 +224,12 @@ gallery:
     "screenshots/app/project/empty-member/*":
       title: "No builds yet, member"
       description: "Waiting for CI to send snapshots."
+    "screenshots/app/project/empty-gitlab/*":
+      title: "No builds yet, GitLab"
+      description: "A project with a token, waiting for its first CI run."
+    "screenshots/app/project/empty-gitlab/new-token/*":
+      title: "New CI token"
+      description: "A new token, shown once."
     "screenshots/app/project/local-build/*":
       title: "Local build"
       description: "A build run from a laptop."

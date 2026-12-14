@@ -320,12 +320,6 @@ export function ProjectCiSetup({
   )
 }
 
-/** GitHub's page for a new Actions secret in the project's repository, when it's on GitHub. */
-export function githubNewSecret(forge: string | null | undefined, repository: string | null | undefined): string | null {
-  if (forge !== 'github' || !repository?.startsWith('https://')) return null
-  return `${repository.replace(/\/+$/, '')}/settings/secrets/actions/new`
-}
-
 /** The manual way: a token to save as a CI secret, and the CI provider's snippet. */
 function ManualCi({ org, project, hasToken }: { org: string; project: string; hasToken: boolean }) {
   const settings = useProject(org, project).data?.project
@@ -334,7 +328,6 @@ function ManualCi({ org, project, hasToken }: { org: string; project: string; ha
   const [token, setToken] = useState<string | null>(null)
   const create = useCreateToken(org, project)
   const s = SNIPPETS[provider]
-  const newSecret = provider === 'GitHub Actions' ? githubNewSecret(settings?.forge, settings?.repository_url) : null
   const createToken = () => create.mutate('CI', { onSuccess: ({ token }) => setToken(token) })
   // GitHub Actions signs in with the run's own ID token: no token to save. The snippet's `id-token: write` line says so
   // in its comment, so the step doesn't say it twice
@@ -366,18 +359,6 @@ function ManualCi({ org, project, hasToken }: { org: string; project: string; ha
             <code className="mono">{token}</code>
             <CopyButton text={token} />
           </div>
-          {newSecret && (
-            <div className="token-secret">
-              <a className="btn btn-secondary btn-sm" href={newSecret} target="_blank" rel="noopener noreferrer">
-                Add it on GitHub
-              </a>
-              <span className="token-secret-name">
-                <span className="muted">Name</span>
-                <code className="mono">VISUALCI_TOKEN</code>
-                <CopyButton text="VISUALCI_TOKEN" name="Copy the name" />
-              </span>
-            </div>
-          )}
         </div>
       )}
       <CiSnippet provider={provider} setProvider={setProvider} />

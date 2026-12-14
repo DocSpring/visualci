@@ -67,7 +67,8 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
  * comparing the sample files so named (sample-pdfs.mjs) in the pickers so labelled, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
  * state). `{ answer }` answers a read in the browser (path → [status, body]), and `{ patch }` changes the server's
- * answer to one (path, or PAGE_READ for the page's own → its JSON → the JSON the page gets)]. */
+ * answer to one (path, or PAGE_READ for the page's own → its JSON → the JSON the page gets), and `{ alias }` answers the
+ * reads under one path from another path's (prefix → prefix)]. */
 export function pages() {
   const WEB = '/api/ui/orgs/acme/projects/web'
   const PICKER = '/api/ui/orgs/acme/repositories'
@@ -143,6 +144,15 @@ export function pages() {
     ['tools/compare-pdfs/compared', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'invoice-v2.pdf' } }],
     ['tools/compare-pdfs/error', '/tools/compare-pdfs/', false, ALL, { pdfs: { 'Old PDF': 'invoice-v1.pdf', 'New PDF': 'notes.pdf' } }],
     ['app/orgs', '/', true, ALL],
+    // The app's frame: the account menu open for staff, an invitation waiting, the server unreachable, signed out on a
+    // private page, an address that's nothing, and the public demo signed out (its reads answered from side-project's
+    // public blog, since the seed has no demo)
+    ['app/frame/menu-staff', '/acme', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, staff: true }) }, clicks: ['Account'] }],
+    ['app/frame/invitation', '/acme', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, invitations: [{ id: '7', organization: { slug: 'lumen', name: 'Lumen' }, role: 'member', invited_by: 'Evelyn Boyd', created_at: NOW }] }) } }],
+    ['app/frame/server-error', '/acme', true, ALL, { answer: { '/api/ui/me': [502, { error: 'Bad gateway' }] } }],
+    ['app/frame/signed-out', '/acme', false, ALL],
+    ['app/frame/not-found', '/acme/web/nothing/at/this-address', true, ALL],
+    ['app/frame/demo-signed-out', '/visualci/demo', false, ALL, { alias: { '/api/ui/orgs/visualci/projects/demo': '/api/ui/orgs/side-project/projects/blog' } }],
     ['app/org', '/acme', true, ALL],
     ['app/project/builds', '/acme/web', true, ALL],
     ['app/project/settings', '/acme/web?tab=settings', true, ALL],
@@ -164,6 +174,9 @@ export function pages() {
     // (`patch`): no builds yet, as an admin with a token and as a member; no tokens; a member's settings and tokens
     ['app/project/empty', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) } }],
     ['app/project/empty-member', '/acme/web', MEMBER_EMAIL, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) } }],
+    // A GitLab project with a token and no build yet: the token's lost, then a new one shown once
+    ['app/project/empty-gitlab', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [], project: { ...d.project, forge: 'gitlab', repository_url: 'https://gitlab.com/acme/web' } }) } }],
+    ['app/project/empty-gitlab/new-token', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [], project: { ...d.project, forge: 'gitlab', repository_url: 'https://gitlab.com/acme/web' } }) }, clicks: ['Create a new one'], answer: { [`${WEB}/tokens`]: [200, { token: 'vci_p_example_token_shown_once' }] } }],
     ['app/project/tokens/none', '/acme/web?tab=tokens', true, ALL, { patch: { [WEB]: (d) => ({ ...d, tokens: [] }) } }],
     ['app/project/tokens/member', '/acme/web?tab=tokens', MEMBER_EMAIL, ALL],
     ['app/project/settings/member', '/acme/web?tab=settings', MEMBER_EMAIL, ALL],
@@ -380,6 +393,15 @@ export function pages() {
     // A newcomer's organization: the GitHub App installed, no project yet, so "How did you hear about VisualCI?" shows
     // below Projects (its one state: until the organization's first project)
     ['app/org/newcomer', '/katherine', NEWCOMER_EMAIL, ALL],
+    // The setup checklist's install step: the installation just set up (from GitHub's Setup URL), one installed on
+    // another account to set up, one set up in another organization, and the hint on picking repositories; then the
+    // same step before anything is installed
+    ['app/org/setup/installations', `/katherine?setup=install_github_app&installation=3`, NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...d, setup: { ...d.setup, github_sync: 'done', installations: [{ installation_id: '71', account_login: 'katherine-labs', account_type: 'Organization', organization: null }, { installation_id: '72', account_login: 'side-project', account_type: 'Organization', organization: 'side-project' }], github: [{ installation_id: '3', account_login: 'katherine', result: { installation_id: '3', account_login: 'katherine', organization: 'katherine', organization_created: false, note: null } }] } }) } }],
+    ['app/org/setup/installations/help', `/katherine?setup=install_github_app&installation=3`, NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...d, setup: { ...d.setup, github_sync: 'done', installations: [{ installation_id: '71', account_login: 'katherine-labs', account_type: 'Organization', organization: null }, { installation_id: '72', account_login: 'side-project', account_type: 'Organization', organization: 'side-project' }], github: [{ installation_id: '3', account_login: 'katherine', result: { installation_id: '3', account_login: 'katherine', organization: 'katherine', organization_created: false, note: null } }] } }) }, hover: '.setup-row .help-btn' }],
+    ['app/org/setup/not-installed', '/katherine?setup=install_github_app', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...d, setup: { ...d.setup, github_sync: 'done', installations: [], github: [], steps: d.setup.steps.map((st) => (st.key === 'install_github_app' ? { ...st, done: false } : st)), next: 'install_github_app' } }) } }],
+    // The CI step with no project yet, and the review step with no coding agent connected
+    ['app/org/setup/ci-no-project', '/katherine?setup=add_to_ci', NEWCOMER_EMAIL, ALL],
+    ['app/org/setup/review', '/katherine?setup=review_changes', NEWCOMER_EMAIL, ALL],
     // A GitLab newcomer's: a GitLab project first, never the GitHub App, and the line for someone who already uses
     // VisualCI with another sign-in, closed and tapped open as on a phone (tabbing to it there scrolls the page, which
     // closes a hint as it opens)

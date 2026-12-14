@@ -200,3 +200,8 @@
 .gate .signin {
   width: 100%;
 }
+
+/* What the server answered, for someone reporting it: small, under the way out */
+.gate-detail {
+  font-size: var(--text-xs);
+}
