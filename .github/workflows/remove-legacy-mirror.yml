@@ -35,11 +35,17 @@ jobs:
           failed=0
           for name in $NAMES; do
             package="mirror%2F$name"
-            if ! versions=$(gh api "orgs/$ORG/packages/container/$package" --jq .version_count 2>/dev/null); then
-              echo "- mirror/$name: not found (gone already)" | tee -a "$GITHUB_STEP_SUMMARY"
+            # Only a 404 means gone; anything else (403: this token may not touch it, 5xx) fails the run.
+            if ! versions=$(gh api "orgs/$ORG/packages/container/$package" --jq .version_count 2>err.txt); then
+              if grep -q 'HTTP 404' err.txt; then
+                echo "- mirror/$name: not found (gone already)" | tee -a "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::error::couldn't read mirror/$name: $(cat err.txt)"; failed=1
+              fi
               continue
             fi
-            if [ "$DRY_RUN" = true ]; then
+            # Deletes only when dry_run is exactly false.
+            if [ "$DRY_RUN" != false ]; then
               echo "- mirror/$name: $versions versions, would delete" | tee -a "$GITHUB_STEP_SUMMARY"
             elif gh api -X DELETE "orgs/$ORG/packages/container/$package" --silent; then
               echo "- mirror/$name: deleted ($versions versions)" | tee -a "$GITHUB_STEP_SUMMARY"
