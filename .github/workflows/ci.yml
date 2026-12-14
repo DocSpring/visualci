@@ -1125,7 +1125,7 @@ jobs:
     environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     # The renderer's inputs hash (in `images`) greps this image line: keep it on one line.
     container:
-      image: ghcr.io/docspring/visualci/mirror/rust:1.99.1-trixie@sha256:3ddd9771c00ed2c214d75ba497ad28691ebeaf2279476068dd191cf39b4be033
+      image: ghcr.io/docspring/visualci/mirror/rust:1.100.1-trixie@sha256:0571742fdbe2bffe2064dbbcad9475471b77777589ea7d45f06a54670c96faa0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

@@ -140,7 +140,7 @@ regex = "1"
 envschema = { path = "../crates/envschema" }
 # VisualCI's own crates, shared with the CLI.
 visualci-core = { path = "../crates/visualci-core", features = ["bundle"] }
-visualci-report = { path = "../crates/visualci-report" }
+visualci-report = { workspace = true }
 tempfile.workspace = true
 spdx = { version = "0.13", features = ["detection-inline-cache", "text"] }
 
