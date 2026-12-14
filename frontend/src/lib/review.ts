@@ -16,6 +16,16 @@ export const baselineBuild = (b: ReviewBuild & { stats: { changed: number; remov
 export const reviewable = (b: ReviewBuild, s: ReviewSnapshot) =>
   (s.state === 'changed' || s.state === 'added' || s.state === 'removed') && !becameBaseline(b, s)
 
+/** Whether a changed page offers its page actions ("Also accept this version", and on the hosted app "Always ignore
+ * changes in these areas"): a CI build's on the hosted app, and every build `visualci review` serves, whose builds are
+ * all `local` and which writes the variant beside the reference. Never a hosted build sent from a laptop, or the
+ * read-only `visualci report`. */
+export const pageActionable = (
+  p: { op: string; state: string },
+  mode: string | undefined,
+  where: 'hosted' | 'review' | 'report',
+) => p.op === 'changed' && p.state === 'changed' && (where === 'review' || (where === 'hosted' && mode === 'ci'))
+
 /** How the build lists its snapshots within a state: the largest change first (as the server sends them), or by name.
  * Shared with the snapshot page, so j and k move in the same order. */
 export const REVIEW_ORDERS = ['change', 'name'] as const
