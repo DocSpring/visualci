@@ -1308,12 +1308,16 @@ jobs:
         run: scripts/ci/renderer-fixtures.sh "$IMAGE"
       # The fixtures' pages as the image draws them, as the `renderer` build (its own check, "VisualCI: renderer"): a
       # change to the image that moves a pixel (PDFBox, MuPDF, LibreOffice, fonts, Debian's snapshot) waits for review
-      # there. The released CLI sends them: release-bins builds no CLI. On main a failed send doesn't hold the deploy, as
-      # a fix to VisualCI itself may be what it's waiting for.
+      # there. A released CLI sends them, since release-bins builds no CLI: the one the screenshots pin, never the
+      # action's default, which is this commit's version and isn't released until main's CI passes. On main a failed
+      # send doesn't hold the deploy, as a fix to VisualCI itself may be what it's waiting for.
+      - id: renderer_cli
+        run: echo "version=$(cat scripts/screenshots/cli-version)" >>"$GITHUB_OUTPUT"
       - uses: ./clients/github-action
         continue-on-error: ${{ env.PUSH == 'true' }}
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
+          version: ${{ steps.renderer_cli.outputs.version }}
           name: renderer
           upload: |
             tmp/renderer-pages --prefix renderer/
