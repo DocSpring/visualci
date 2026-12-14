@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Navigate, Outlet, useRouterState } from '@tanstack/react-router'
 import { ApiError } from '../api/client'
 import { AppLogo } from '../components/AppLogo'
-import { Spinner } from '../components/ui'
+import { CodeBlock, Spinner } from '../components/ui'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Toaster } from '../components/Toast'
 import { REPORT } from '../lib/local'
@@ -62,11 +62,11 @@ export function ToBuild() {
 function SignedOut({ error }: { error: Error }) {
   const unauthorized = error instanceof ApiError && error.status === 401
   return (
-    <div className="page narrow">
+    <div className="gate">
+      <AppLogo />
       <h1>{unauthorized ? 'Open the link from your terminal' : 'The review server stopped'}</h1>
-      <p className="muted">
-        Run <code>visualci review</code> in your repository and open the link it prints.
-      </p>
+      <p className="muted">Run this in your repository, then open the link it prints.</p>
+      <CodeBlock code="visualci review" />
     </div>
   )
 }
