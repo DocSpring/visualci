@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon, LockSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { useImportRepositories, useMe, useOrg, useRepositoryImport, useRepositoryPicker } from '../api/hooks'
+import { useImportRepositories, useMe, useOrg, useRepositoryImport, useRepositoryPicker, useRetryImport } from '../api/hooks'
 import type { PickerRepository, RepositoryImport, SetupStepKey } from '../api/types'
+import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { Button, Empty, Help } from '../components/ui'
 import { GithubSyncNotice } from '../components/GithubSyncNotice'
@@ -309,9 +310,16 @@ const NEXT: Record<Exclude<SetupStepKey, 'install_github_app' | 'add_gitlab_proj
   review_changes: 'Next: review your first changes',
 }
 
+function heading(state: RepositoryImport, done: number) {
+  if (state.error) return `Stopped after ${done} of ${state.total}`
+  if (!state.finished) return 'Adding repositories'
+  return state.linked.length === 1 ? 'Added 1 project' : `Added ${state.linked.length} projects`
+}
+
 /** A pick being made into projects: how far it's got, then the next step. */
 function Progress({ org, orgName, next, state, onMore }: { org: string; orgName: string; next: SetupStepKey | null; state: RepositoryImport; onMore: () => void }) {
   const navigate = useNavigate()
+  const retry = useRetryImport(org)
   const done = state.linked.length + state.skipped.length
   const first = state.linked[0]?.project
   return (
@@ -323,7 +331,7 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
               {orgName}
             </Link>
           </p>
-          <h1>{state.finished ? (state.linked.length === 1 ? 'Added 1 project' : `Added ${state.linked.length} projects`) : 'Adding repositories'}</h1>
+          <h1>{heading(state, done)}</h1>
         </div>
       </div>
       <div className="panel picker-progress" aria-live="polite">
@@ -352,7 +360,16 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
             Stopped: {state.error}
           </p>
         )}
-        {state.finished && (
+        {retry.isError && <p className="field-error">{errorMessage(retry.error)}</p>}
+        {state.finished && state.error && (
+          <div className="setup-row">
+            <Button variant="primary" loading={retry.isPending} onClick={() => retry.mutate(state.id)}>
+              Retry
+            </Button>
+            <Button onClick={onMore}>Add more repositories</Button>
+          </div>
+        )}
+        {state.finished && !state.error && (
           <div className="setup-row">
             {/* Two ways in, as equals, before either is set up: a coding agent, or CI by hand */}
             {first && next === 'connect_agent' ? (

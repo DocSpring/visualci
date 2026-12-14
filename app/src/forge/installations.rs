@@ -862,6 +862,26 @@ pub async fn import_state(organization_id: i64, id: i64) -> laravel::Result<Valu
     }))
 }
 
+/// Try a pick that stopped on an error again, from the repository it stopped on: the error goes, and the job carries
+/// on after the repositories already done. A second failure replaces the error. `Value::Null` when the organization has
+/// no such stopped pick (another organization's, one still running or one that finished without an error).
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn retry_import(organization_id: i64, id: i64) -> laravel::Result<Value> {
+    let reopened = db::query!(
+        "UPDATE repository_imports SET finished_at = NULL, error = NULL, updated_at = now() \
+         WHERE id = {id} AND organization_id = {organization_id} AND error IS NOT NULL RETURNING id"
+    )
+    .scalar::<i64>()
+    .await?;
+    if reopened.is_none() {
+        return Ok(Value::Null);
+    }
+    ImportRepositories { import_id: id }.dispatch().await?;
+    import_state(organization_id, id).await
+}
+
 /// Make a pick's repositories into projects ([`import`]), one by one, saving its progress after each.
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ImportRepositories {

@@ -120,7 +120,7 @@ fn reach(repositories: &[(&str, &str, Permission)]) -> Vec<Reachable> {
         .collect()
 }
 
-fn ui(
+pub(crate) fn ui(
     app: &Application,
     user: &User,
     method: &str,
