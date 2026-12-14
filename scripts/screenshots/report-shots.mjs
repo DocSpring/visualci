@@ -287,6 +287,8 @@ try {
 
       // The review server's page without the link's token, and after the server has gone
       await page.goto(new URL(plain.link).origin)
+      await page.evaluate(() => sessionStorage.clear()) // the token the fetched shot left
+      await page.reload()
       await page.getByText('Open the link from your terminal', { exact: true }).waitFor({ timeout: 15_000 })
       await save('local-review', 'signed-out')
       await page.route('**/api/local/info', (route) => route.abort())
