@@ -166,16 +166,17 @@ async fn a_lookup_without_a_token_reads_a_public_repository_s_trusted_passes_onl
         answer.json()["passed"].as_array().map(|p| p.iter().map(|p| p["key"].clone()).collect::<Vec<_>>()),
         Some(vec![json!(trusted)])
     );
-    // A private repository's are never read without a token, and its answer is the same as for a repository with no
-    // passes here (for which GitHub isn't asked: stray requests fail), so nobody learns which ones use the store
+    // A private repository's are never read without a token, and its answer (a 401, as cigen's reference store gives)
+    // is the same as for a repository with no passes here (for which GitHub isn't asked: stray requests fail), so
+    // nobody learns which ones use the store
     let private = repo();
     let _private = installed(private, true).await?;
     record(&app, &push_main(private), &trusted).await.assert_status(201);
     let (hidden, unused) = (anonymous(private.id).await, anonymous(repo().id).await);
-    for answer in [&hidden, &unused] {
-        answer.assert_ok();
-        assert_eq!(answer.text(), r#"{"passed":[]}"#);
-    }
+    assert_eq!(hidden.status(), 401);
+    assert_eq!(hidden.status(), unused.status());
+    assert_eq!(hidden.text(), unused.text());
+    assert!(hidden.text().contains("only a public repository"), "{}", hidden.text());
     says(&app.post("/cigen/v1/lookup").json(json!({ "keys": [trusted] })).await, 401, "repository_id");
     Ok(())
 }

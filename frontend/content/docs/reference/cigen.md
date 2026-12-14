@@ -38,7 +38,7 @@ If the default branch moved before the merge, the trees differ and nothing is co
 
 Only `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` runs may record. Other events, such as `pull_request_target` and `workflow_run`, run a trusted workflow on input from outside the repository. They may read passes but never record them.
 
-A pull request from a fork gets no ID token. Its lookup names the repository by GitHub's ID, and it reads a public repository's trusted passes only. For a private repository, the answer is no passes, the same as for a repository that doesn't use the store.
+A pull request from a fork gets no ID token. Its lookup names the repository by GitHub's ID, and it reads a public repository's trusted passes only. For a private repository, the store refuses the lookup, the same as for a repository that doesn't use the store, and cigen runs every job.
 
 Passes belong to a repository by GitHub's ID, never its name. A renamed repository keeps them, and a new repository with an old one's name can't read them.
 

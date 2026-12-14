@@ -27,8 +27,8 @@
 //! nothing the job printed or made. It expires [`EXPIRY_DAYS`] days after it was recorded or last found ([`expire`],
 //! from the daily retention job). Each owner has limits ([`Settings`]): over one, a record isn't kept
 //! (`{"recorded": false}`) and a lookup is answered 429, and cigen runs the jobs either way. Lookups without a token
-//! count per repository and per address instead, never against the owner's. They get the same answer (no passes)
-//! for a private repository as for one with no passes here, so they can't tell which repositories use the store.
+//! count per repository and per address instead, never against the owner's. They get the same answer (a 401) for a
+//! private repository as for one with no passes here, so they can't tell which repositories use the store.
 
 use laravel::db;
 use serde_json::{Value, json};
