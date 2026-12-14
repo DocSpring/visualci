@@ -196,7 +196,7 @@ jobs:
           ref: ${{ needs.version.outputs.sha }}
       - name: musl tools
         if: contains(matrix.target, 'musl')
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
+        run: scripts/ci/apt_ubuntu_archive.sh && sudo apt-get install -y musl-tools
       # The toolchain from rust-toolchain.toml and the target, reinstalled if the runner's copy is partial: a release
       # that fails here fails part-way across registries.
       - run: scripts/ci/rust.sh "$TARGET"
