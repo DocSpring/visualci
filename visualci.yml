@@ -116,6 +116,18 @@ gallery:
     "screenshots/app/build/failed/*":
       title: "Failed build"
       description: "What failed, and why."
+    "screenshots/app/build/follows/twin/*":
+      title: "Build, same snapshots"
+      description: "It shows the earlier build's result."
+    "screenshots/app/build/follows/covered/*":
+      title: "Build, commit already covered"
+      description: "No snapshots, and another build covers the commit."
+    "screenshots/app/build/follows/behind/*":
+      title: "Build, no snapshots on purpose"
+      description: "It shows the result of the build it follows."
+    "screenshots/app/build/follows/other/*":
+      title: "Build, another build's result"
+      description: "With no reason given."
     "screenshots/app/build/gallery-untitled/*":
       title: "Untitled gallery screenshot"
       description: "The warning for a screenshot with no title."
@@ -422,6 +434,15 @@ gallery:
     "screenshots/app/repositories/gitlab/*":
       title: "Add a GitLab project"
       description: "Link a project by its URL."
+    "screenshots/app/repositories/github-sync/failed/*":
+      title: "GitHub listing failed"
+      description: "Try again to load the repositories."
+    "screenshots/app/repositories/github-sync/loading/*":
+      title: "GitHub listing loading"
+      description: "The repositories from your last sign-in."
+    "screenshots/app/repositories/github-sync/sign-in-again/*":
+      title: "GitHub sign-in expired"
+      description: "Sign in again to load the repositories."
     "screenshots/app/repositories/gitlab-error/*":
       title: "GitLab project URL"
       description: "When a URL isn't a GitLab project."

@@ -41,12 +41,23 @@ const onBranch = (project, branch, name) => async (api) => {
   return snapshot(project, build.number, name)(api)
 }
 
+/** Build 4 shown as following build 3, for the reason `kind`. */
+const follows = (kind) => ({
+  patch: { '/api/ui/orgs/acme/projects/web/builds/4': (d) => ({ ...d, build: { ...d.build, follows: { build: 3, kind } } }) },
+})
+
 export function buildShots() {
   return [
     // The default branch's first build: its new snapshots became the baseline, with nothing to review (sc-11290)
     ['app/build/baseline', '/acme/web/builds/1', true, ALL],
     ['app/build/changes', '/acme/web/builds/3', true, ALL],
     ['app/build/approved', '/acme/web/builds/4', true, ALL],
+    // Why build 4 shows build 3's result: the same snapshots, no snapshots and the commit covered, none on purpose,
+    // and no reason given
+    ['app/build/follows/twin', '/acme/web/builds/4', true, ALL, follows('twin')],
+    ['app/build/follows/covered', '/acme/web/builds/4', true, ALL, follows('covered')],
+    ['app/build/follows/behind', '/acme/web/builds/4', true, ALL, follows('behind')],
+    ['app/build/follows/other', '/acme/web/builds/4', true, ALL, follows(null)],
     ['app/build/failed', '/acme/invoices/builds/2', true, ALL],
     // A merge queue build made of two pull requests' approved changes: settled by composition, and it says so
     ['app/build/composed', '/acme/web/builds/10', true, ALL],

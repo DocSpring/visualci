@@ -20,7 +20,7 @@ import { saveShotText } from './shot-text.mjs'
 import { shootHelps, writeHelps } from './help-shots.mjs'
 import { loadImages, paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
-import { settler } from './settle.mjs'
+import { busy, settler } from './settle.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
 import { SAMPLE_PDFS } from './sample-pdfs.mjs'
 import { unstick } from './unstick.mjs'
@@ -69,12 +69,12 @@ function args() {
   return out
 }
 
-async function settle(page) {
+async function settle(page, shot) {
   await page.waitForLoadState('networkidle')
   await loadImages(page)
   await page.waitForLoadState('networkidle')
   // Loading states that outlast network idle (a query retrying) would make a flaky shot: wait them out.
-  await page.waitForFunction(() => !document.querySelector('.spinner, .skeleton, [aria-busy="true"]'), null, { timeout: 15_000 })
+  await page.waitForFunction((sel) => !document.querySelector(sel), busy(shot), { timeout: 15_000 })
   // Two frames, so layout after the last image or font has painted.
   await page.evaluate(
     () =>
@@ -437,7 +437,7 @@ async function main() {
     if (shot.hold) await held(page, shot.hold)
     else {
       where.settling = true
-      await settle(page)
+      await settle(page, shot)
       where.settling = false
     }
     if (shot.hold) await paint(page)
@@ -466,7 +466,7 @@ async function main() {
     }
     // What the steps above rendered (a click's thumbnails), read, loaded and painted; a held page's reads wait on purpose
     if (!shot.hold) {
-      await page.waitForFunction(() => !document.querySelector('.spinner, .skeleton, [aria-busy="true"]'), null, { timeout: 15_000 })
+      await page.waitForFunction((sel) => !document.querySelector(sel), busy(shot), { timeout: 15_000 })
       await loadImages(page)
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     }

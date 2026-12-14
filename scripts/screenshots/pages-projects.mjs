@@ -12,6 +12,9 @@ const STOPPED = { ...ADDED, id: 42, total: 3, error: 'acme/site: GitHub answered
 
 const BLOG = '/api/ui/orgs/side-project/projects/blog'
 
+/** The repository picker with its GitHub listing in the state `state`. */
+const sync = (state) => ({ patch: { '/api/ui/orgs/acme/repositories': (d) => ({ ...d, sync: state }) } })
+
 export function projectShots() {
   return [
     ['app/orgs', '/', true, ALL],
@@ -70,6 +73,10 @@ export function projectShots() {
     // some only written to, some archived), a search that offers signing in again to search GitHub,
     // and side-project's pick half made
     ['app/repositories', '/acme/repositories', true, ALL],
+    // The listing from the last GitHub sign-in: loading, failed (Try again), and the sign-in expired
+    ['app/repositories/github-sync/loading', '/acme/repositories', true, ALL, { ...sync('syncing'), spinning: true }],
+    ['app/repositories/github-sync/failed', '/acme/repositories', true, ALL, sync('failed')],
+    ['app/repositories/github-sync/sign-in-again', '/acme/repositories', true, ALL, sync('sign_in_again')],
     ['app/repositories/search', '/acme/repositories?q=pdf', true, ALL],
     ['app/repositories/progress', '/side-project/repositories', true, ALL],
     // An installation that covers only the repositories picked on GitHub: one line says a new one is chosen there, and
