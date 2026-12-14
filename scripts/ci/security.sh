@@ -8,7 +8,8 @@
 #
 # zizmor's online audits (impostor commits, actions with known vulnerabilities) run only with ZIZMOR_ONLINE=1, which CI
 # sets on pull requests: a new advisory against a pinned action shouldn't turn main red, which holds back the CLI
-# release (release.yml waits for a green CI on main) with no code change. They need GH_TOKEN.
+# release (release.yml waits for a green CI on main) with no code change. They need GH_TOKEN, and are tried up to
+# three times when GitHub's API can't be reached (scripts/ci/zizmor_online.sh).
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 # shellcheck source=scripts/ci/checks.sh
@@ -38,6 +39,7 @@ check copy scripts/ci/check_copy.py
 check copy-tests python3 -m unittest scripts/ci/test_check_copy.py
 check doc-versions scripts/ci/check_doc_versions.py "$base"
 check doc-versions-tests python3 -m unittest scripts/ci/test_check_doc_versions.py
+check zizmor-online-tests python3 -m unittest scripts/ci/test_zizmor_online.py
 check design-review-tests python3 -m unittest scripts/ci/test_design_review.py
 check md-width scripts/ci/check_md_width.py
 check npm-publish scripts/ci/check_npm_publish.py
@@ -64,7 +66,7 @@ else
   check pdf-allowlist python3 scripts/ci/pdf_allowlist.py
 fi
 if [ "${ZIZMOR_ONLINE-}" = 1 ]; then
-  check zizmor zizmor --no-progress .
+  check zizmor scripts/ci/zizmor_online.sh --no-progress .
 else
   check zizmor zizmor --no-progress --offline .
 fi
