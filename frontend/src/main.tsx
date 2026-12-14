@@ -12,9 +12,12 @@ import { rootErrorHandlers, startErrorReporting } from './lib/errors'
 import { TooltipProvider } from './components/Tooltip'
 import { registerShellWorker } from './lib/shellWorker'
 import { guardTranslatedDom } from './lib/translatedDom'
+import { reloadIfStale } from './components/QueryState'
 
 startErrorReporting()
 registerShellWorker()
+// A lazy chunk that fails to load: the page may be from an earlier build
+addEventListener('vite:preloadError', reloadIfStale)
 
 const root = document.getElementById('root')
 if (!root) throw new Error('No root element found')
