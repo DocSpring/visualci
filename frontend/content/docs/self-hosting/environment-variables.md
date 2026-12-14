@@ -237,6 +237,14 @@ The store's limits, for each repository owner.
 | `VISUALCI_CIGEN_TOKENLESS_LOOKUPS_PER_REPOSITORY_MINUTE` | integer | `300` | Lookups without a token (a fork's pull request) for one repository in a minute, from anyone. They have counts of their own, so nobody can spend an owner's on its runs. |
 | `VISUALCI_CIGEN_TOKENLESS_LOOKUPS_PER_ADDRESS_MINUTE` | integer | `60` | Lookups without a token from one address (an IPv4 address, or an IPv6 /48) in a minute. |
 
+## Logs
+
+Where production's logs are read from.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_LOKI_URL` | string |  | The Loki query API the admin `logs` tool reads (its base URL, before `/loki/api/v1`): a proxy that answers only from VisualCI's tenant. Unset, the tool answers that logs aren't connected. |
+
 ## cigen's pass-record store: GitHub
 
 The installation that reads public repositories whose owners haven't installed the App.

@@ -35,6 +35,13 @@ fn tool_names(body: &Value) -> Vec<String> {
     body["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
 }
 
+/// An admin-scoped OAuth token for Grace (`grace@visualci.test`), who is staff.
+pub(crate) async fn grace_token(app: &Application) -> laravel::Result<String> {
+    let grace =
+        create!(User { pid: laravel::str::uuid7(), name: "Grace", email: "grace@visualci.test", staff: true }).await?;
+    Ok(token_of(connect(app, &grace, &admin_resource(), "admin").await))
+}
+
 async fn person(name: &str, staff: bool) -> laravel::Result<User> {
     let email = format!("{name}-{}@example.com", laravel::str::uuid7().simple());
     create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: staff }).await

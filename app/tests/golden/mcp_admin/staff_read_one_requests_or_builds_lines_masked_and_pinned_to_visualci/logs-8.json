@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "build": 99,
+    "project": "acme/web",
+    "reason": "a build that is not there"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no build 99 in acme/web",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

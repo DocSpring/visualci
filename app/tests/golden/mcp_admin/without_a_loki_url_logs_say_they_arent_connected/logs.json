@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "reason": "a test",
+    "request_id": "abc"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "logs aren't connected on this server (VISUALCI_LOKI_URL isn't set)",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

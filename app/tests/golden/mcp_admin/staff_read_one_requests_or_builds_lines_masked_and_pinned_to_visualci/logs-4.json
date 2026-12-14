@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "reason": "browse the logs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "give a request_id, or project and build: one request's or one build's lines",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
