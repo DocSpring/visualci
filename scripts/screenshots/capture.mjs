@@ -8,6 +8,7 @@
 //
 // Pages must come out the same on every run of unchanged code (`node stable.mjs` checks): the browser's clock is frozen
 // at the seed's NOW, animations and transitions are off, and each shot waits for the network, fonts and images.
+import { showHosts } from './public-hosts.mjs'
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
@@ -322,6 +323,7 @@ async function main() {
     // Every page in the snapshot view it names, or its default: the view a ?mode= link opens is remembered in the
     // context's storage, which the pages other workers take at the same time share.
     await ctx.addInitScript(() => localStorage.removeItem('vci-view-mode'))
+    await showHosts(ctx)
     if (signedIn) {
       const res = await ctx.request.post('/auth/dev-login', { data: { email: signInEmail(signedIn) } })
       if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
@@ -410,6 +412,8 @@ async function main() {
     await routeReads(page, shot, path)
     // Session storage as the page finds it (`shot.storage`): what a page kept before leaving, such as the picker's count
     // before a refresh from GitHub, whose round trip through GitHub's sign-in a shot can't take
+    // Hosts other than production's (`shot.hosts`), such as a self-hosted install's
+    if (shot.hosts) await showHosts(page, shot.hosts)
     if (shot.storage) await page.addInitScript((items) => Object.entries(items).forEach(([k, v]) => sessionStorage.setItem(k, v)), shot.storage)
     // A text file (`shot.text`): drawn as Chrome shows a plain-text file (it would download a .md), in the variant's theme
     if (shot.text) {

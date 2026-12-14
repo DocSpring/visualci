@@ -105,7 +105,10 @@ EOF
   set +a
   "$app" migrate --force >"$out/seed.log" 2>&1 || { cat "$out/seed.log"; exit 1; }
   "$app" screenshots:seed >>"$out/seed.log" 2>&1 || { cat "$out/seed.log"; exit 1; }
-  (cd "$run" && exec "$app" serve >"$out/server.log" 2>&1) &
+  # The webhook addresses the server builds name production's API (as the app's printed ones do: scripts/screenshots/public-hosts.mjs).
+  # Only the server reads it here: the CLI and the renderers this script starts read the same variable,
+  # and must go on talking to this server. Outside production it changes nothing else (app/src/http/hosts.rs).
+  (cd "$run" && VISUALCI_API_URL=https://api.visualci.com exec "$app" serve >"$out/server.log" 2>&1) &
   server_pid=$!
   (cd "$run" && exec "$app" queue:work --queue=sign-in,default,bundles >"$out/worker.log" 2>&1) &
   worker_pid=$!

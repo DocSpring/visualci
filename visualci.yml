@@ -242,6 +242,9 @@ gallery:
     "screenshots/app/project/empty/*":
       title: "No builds yet"
       description: "An admin's setup checklist."
+    "screenshots/app/project/empty/self-hosted/*":
+      title: "First build, self-hosted"
+      description: "The CI snippet with the self-hosted API's address to set."
     "screenshots/app/project/empty-member/*":
       title: "No builds yet, member"
       description: "Waiting for CI to send snapshots."
