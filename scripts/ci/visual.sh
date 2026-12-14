@@ -54,6 +54,11 @@ make_bucket() {
   exit 1
 }
 
+# psql where it's installed (GitHub's runners, docspring-dev), else Postgres's image: a build box has Docker only
+sql() {
+  if command -v psql >/dev/null; then psql "$@"; else docker run --rm --network host postgres:17 psql "$@"; fi
+}
+
 capture() {
   # A new state folder with no gallery title fails here, in seconds, not after the capture and the upload. Not with
   # CAPTURE_ONLY: a one-page capture is often a new page taken to look at before it has its title.
@@ -67,8 +72,8 @@ capture() {
   "$root/scripts/ci/free-port.sh" "$port" || { echo "port $port is taken (above)" >&2; exit 1; }
   # A fresh database every time, so the seeded ids are the same.
   local db=${DATABASE_URL##*/}
-  psql "${DATABASE_URL%/*}/postgres" -qc "DROP DATABASE IF EXISTS $db WITH (FORCE)"
-  psql "${DATABASE_URL%/*}/postgres" -qc "CREATE DATABASE $db"
+  sql "${DATABASE_URL%/*}/postgres" -qc "DROP DATABASE IF EXISTS $db WITH (FORCE)"
+  sql "${DATABASE_URL%/*}/postgres" -qc "CREATE DATABASE $db"
   make_bucket
   cat >"$run/env" <<EOF
 APP_ENV=local
