@@ -500,13 +500,15 @@ function Invoices({ org }: { org: string }) {
                       <Pill tone={st.tone}>{st.label}</Pill>
                     </td>
                     <td className="num nowrap">
-                      {i.status === 'open' && i.url && (
-                        <a className="btn btn-primary btn-sm" href={i.url}>
-                          Pay
-                        </a>
-                      )}{' '}
-                      {i.pdf && <a href={i.pdf}>PDF</a>}{' '}
-                      {i.url && i.status !== 'open' && <a href={i.url}>View</a>}
+                      {/* Stripe's hosted page shows the invoice and its PDF, and takes the payment of an open one */}
+                      <span className="row-actions">
+                        {i.status === 'open' && i.url && (
+                          <a className="btn btn-primary btn-sm" href={i.url}>
+                            Pay
+                          </a>
+                        )}
+                        {(i.url ?? i.pdf) && <a href={i.url ?? i.pdf ?? undefined}>View</a>}
+                      </span>
                     </td>
                   </tr>
                 )
