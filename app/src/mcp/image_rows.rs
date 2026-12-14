@@ -4,10 +4,81 @@
 //! [`WHOLE_DECODE_MAX_PIXELS`] is read through [`Rows`], one row held at a time: only the rows inside the cut are kept,
 //! each averaged straight into the output, so the memory is the output's, whatever the image's size. One that can't be
 //! read a row at a time (a JPEG, an interlaced or 16-bit PNG) is [`Opened::TooLarge`] rather than decoded whole.
+//!
+//! [`Rows`] is its own PNG reader, not core's `image_hash::Rows`: that refuses what a whole decode would refuse, and a
+//! diff overlay of that screenshot is 8-bit RGBA, 350 MB decoded, past core's 256 MiB limit. Read by rows it needs one
+//! row, so here the limit is the pixel count alone ([`MAX_PIXELS`]).
 
 use image::RgbaImage;
 use visualci_core::diff::Region;
-use visualci_core::image_hash::{Rows, RowsFailed, decode};
+use visualci_core::image_hash::{MAX_HEIGHT, MAX_PIXELS, MAX_WIDTH, decode};
+
+/// The file failed part-way through.
+#[derive(Debug)]
+pub struct RowsFailed;
+
+/// A PNG of 8 bits a channel (once palettes and low bit depths are expanded), not interlaced, read a row at a time as
+/// RGBA.
+pub struct Rows<'a> {
+    reader: Box<png::Reader<std::io::Cursor<&'a [u8]>>>,
+    color: png::ColorType,
+    width: u32,
+    height: u32,
+    row: Vec<u8>,
+}
+
+impl<'a> Rows<'a> {
+    /// `None` for anything but such a PNG, or one past core's sides or [`MAX_PIXELS`].
+    fn open(bytes: &'a [u8]) -> Option<Self> {
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return None;
+        }
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        decoder.set_transformations(png::Transformations::EXPAND);
+        let reader = decoder.read_info().ok()?;
+        let info = reader.info();
+        let (width, height) = (info.width, info.height);
+        let pixels = u64::from(width) * u64::from(height);
+        if info.interlaced || width > MAX_WIDTH || height > MAX_HEIGHT || pixels > MAX_PIXELS {
+            return None;
+        }
+        let (color, depth) = reader.output_color_type();
+        if depth != png::BitDepth::Eight || color == png::ColorType::Indexed {
+            return None;
+        }
+        Some(Self { reader: Box::new(reader), color, width, height, row: vec![0; width as usize * 4] })
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The next row's RGBA pixels (`width * 4` bytes).
+    fn next_row(&mut self) -> Result<&[u8], RowsFailed> {
+        let data = self.reader.next_row().map_err(|_| RowsFailed)?.ok_or(RowsFailed)?.data();
+        let channels = match self.color {
+            png::ColorType::Grayscale => 1,
+            png::ColorType::GrayscaleAlpha => 2,
+            png::ColorType::Rgb => 3,
+            _ => 4,
+        };
+        let pixels = data.get(..self.width as usize * channels).ok_or(RowsFailed)?;
+        for (out, px) in self.row.as_chunks_mut::<4>().0.iter_mut().zip(pixels.chunks_exact(channels)) {
+            out.copy_from_slice(&match *px {
+                [l] => [l, l, l, 255],
+                [l, a] => [l, l, l, a],
+                [r, g, b] => [r, g, b, 255],
+                [r, g, b, a] => [r, g, b, a],
+                _ => return Err(RowsFailed),
+            });
+        }
+        Ok(&self.row)
+    }
+}
 
 /// The most pixels decoded whole: 64 MB as RGBA (1440 x 11,000). Anything larger is read a row at a time.
 pub const WHOLE_DECODE_MAX_PIXELS: u64 = 16_000_000;
@@ -46,10 +117,7 @@ pub fn open(bytes: &[u8]) -> Opened<'_> {
     if u64::from(width) * u64::from(height) <= WHOLE_DECODE_MAX_PIXELS {
         return decode(bytes).map_or(Opened::NotImage, |img| Opened::Whole(img.into_rgba8()));
     }
-    if !Rows::streams(bytes) {
-        return Opened::TooLarge(width, height);
-    }
-    Rows::open(bytes).map_or(Opened::NotImage, Opened::Rows)
+    Rows::open(bytes).map_or(Opened::TooLarge(width, height), Opened::Rows)
 }
 
 /// The part `cut` of a row-read image, scaled down to `out_w` x `out_h` (no larger than the cut) by averaging each

@@ -122,6 +122,41 @@ fn cropping_a_30000_pixel_screenshot_never_decodes_it_whole() {
     assert!(peak < 16 * MIB, "peak {} MiB", peak / MIB);
 }
 
+/// An 8-bit RGBA PNG written a row at a time, as a diff overlay is: grey, with a red band from `red` down.
+fn overlay(width: u32, height: u32, red: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        let mut writer = encoder.write_header().unwrap();
+        let mut stream = writer.stream_writer().unwrap();
+        let (grey, band) = ([200u8, 200, 200, 255].repeat(width as usize), [255u8, 0, 0, 255].repeat(width as usize));
+        for y in 0..height {
+            std::io::Write::write_all(&mut stream, if y >= red { &band } else { &grey }).unwrap();
+        }
+        stream.finish().unwrap();
+    }
+    out
+}
+
+#[test]
+fn a_diff_overlay_past_a_whole_decodes_limit_is_still_cropped() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Build 6490's overlay: 2880 x 30366 RGBA, 350 MB decoded, past core's 256 MiB, so production sent the whole file
+    // for a region. Read by rows, the region comes out, at full size.
+    let diff = overlay(2880, 30_366, 23_000);
+    let before = LIVE.load(Ordering::SeqCst);
+    PEAK.store(before, Ordering::SeqCst);
+    let region = visualci_core::diff::Region { x: 0, y: 22_900, width: 400, height: 200 };
+    let prepared = app::mcp::images::prepare(&diff, Some(&app::mcp::images::Crop::Exact(region)), 1200);
+    let peak = PEAK.load(Ordering::SeqCst) - before;
+    eprintln!("2880x30366 RGBA overlay, region 400x200: peak {} MiB", peak / MIB);
+    let img = image::load_from_memory(&prepared.bytes).unwrap().to_rgba8();
+    assert_eq!(img.dimensions(), (400, 200));
+    assert_eq!((img.get_pixel(0, 99).0, img.get_pixel(0, 100).0), ([200, 200, 200, 255], [255, 0, 0, 255]));
+    assert!(peak < 16 * MIB, "peak {} MiB", peak / MIB);
+}
+
 /// A screenshot that doesn't compress (noise): its file is about as big as its pixels, as a busy real page's is.
 fn noisy(width: u32, height: u32) -> Vec<u8> {
     let mut state = 0x2545_f491_4f6c_dd1d_u64;
