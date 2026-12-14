@@ -14,7 +14,6 @@
 # <name:tag>                     <source>@<linux/amd64 manifest digest>
 postgres:17                      docker.io/library/postgres@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7
 rustfs:1.0.6                     docker.io/rustfs/rustfs@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
-rust:1.99.1-trixie               docker.io/library/rust@sha256:3ddd9771c00ed2c214d75ba497ad28691ebeaf2279476068dd191cf39b4be033
 rust:1.100.1-trixie              docker.io/library/rust@sha256:0571742fdbe2bffe2064dbbcad9475471b77777589ea7d45f06a54670c96faa0
 aws-cli:2.17.0                   docker.io/amazon/aws-cli@sha256:7b7edf789765c22d75e61ad6f307c06950e15357b79ea1749104641ce3a11fec
 buildkit:buildx-stable-1         docker.io/moby/buildkit@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12

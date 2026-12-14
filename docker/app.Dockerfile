@@ -22,7 +22,7 @@ ENV VISUALCI_CLI_SHA256=${VISUALCI_CLI_SHA256}
 RUN if [ -f pnpm-lock.yaml ]; then pnpm build; else npm run build; fi
 
 # cargo-chef: the dependencies build in a layer of their own, rebuilt only when a Cargo.toml or Cargo.lock changes.
-FROM rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS chef
+FROM rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS chef
 RUN cargo install cargo-chef --locked
 WORKDIR /src
 
