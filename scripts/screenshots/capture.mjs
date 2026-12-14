@@ -448,6 +448,8 @@ async function main() {
       await clickThrough(page, shot.clicks, Object.keys(shot.answer ?? {}))
     }
     else {
+      // Fields filled with nothing else to do: what the page shows for that input (a token field the address asks for)
+      if (shot.fill) await fillFields(page, shot.fill)
       await unstick(page)
       await paint(page)
     }
