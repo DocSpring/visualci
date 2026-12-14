@@ -1,6 +1,8 @@
 //! Undoing a page review in the build it was made in (Nathan, 9 Dec 2026): the toast's Undo after "Also accept this
 //! version" or "Always ignore changes in these areas". It removes what the action added (the variant or the ignored
 //! change this page matched) and puts the page, and its snapshot, back to changed, so the build waits for review again.
+//! A variant or ignored change made on another snapshot (the same change accepted in another build first) stays: this
+//! page's action added nothing, so undoing it only puts the page back.
 
 use laravel::db;
 use laravel::model::update;
@@ -34,11 +36,12 @@ pub async fn undo(
         return Ok(Err(format!("the page isn't {state}")));
     }
     let (name, platform, index) = (snapshot.name.as_str(), snapshot.platform.as_str(), page.head_index.unwrap_or(0));
+    let made_on = snapshot.id;
     if action == "variant" {
         let image = page.head_image.clone().unwrap_or_default();
         db::query!(
             "DELETE FROM variants WHERE project_id = {project_id} AND name = {name} AND platform = {platform} \
-             AND page_index = {index} AND image = {image}"
+             AND page_index = {index} AND image = {image} AND snapshot_id = {made_on}"
         )
         .delete()
         .await?;
@@ -48,7 +51,8 @@ pub async fn undo(
     } {
         db::query!(
             "DELETE FROM ignored_changes WHERE project_id = {project_id} AND name = {name} \
-             AND platform = {platform} AND page_index = {index} AND fingerprint = {fingerprint}"
+             AND platform = {platform} AND page_index = {index} AND fingerprint = {fingerprint} \
+             AND snapshot_id = {made_on}"
         )
         .delete()
         .await?;

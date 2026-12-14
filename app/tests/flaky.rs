@@ -777,6 +777,62 @@ async fn ignored_change_page(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// VISUALCI-PROD-SERVER-V: the same change in two builds, accepted or ignored in the first, failed with a 500 in the
+/// second (the project keeps one variant per image and one ignored change per diff). Now the second keeps the first's
+/// row and marks its own page; two clicks at once do the same. Undo in the second build puts its page back and leaves
+/// the first build's row, which it didn't add.
+#[laravel::test]
+async fn the_same_change_accepted_or_ignored_twice_keeps_one_row(app: Application) -> laravel::Result<()> {
+    Box::pin(page_action_twice(app)).await
+}
+
+async fn page_action_twice(app: Application) -> laravel::Result<()> {
+    use app::domain::{page_exceptions::list, page_undo::undo, reviews::page_action};
+    let token = project_token().await?;
+    let main = build(&app, &token, "main", "m1", &[], &[("web/a", RED, 0), ("web/b", BLUE, 0)]).await;
+    let project = main.project_id;
+    let files = [("web/a", GREEN, 0), ("web/b", YELLOW, 0)];
+    let builds = [
+        build(&app, &token, "one", "o1", &["m1"], &files).await,
+        build(&app, &token, "two", "t1", &["m1"], &files).await,
+        build(&app, &token, "three", "h1", &["m1"], &files).await,
+    ];
+    let snap = |b: &Build, name: &'static str| {
+        let id = b.id;
+        async move { app::domain::snapshots::of_build(id).await.unwrap().into_iter().find(|s| s.name == name).unwrap() }
+    };
+    for b in &builds[..2] {
+        let b = page_action(snap(b, "web/a").await, b.clone(), project, 0, "variant", None, None).await?.unwrap();
+        page_action(snap(&b, "web/b").await, b.clone(), project, 0, "ignore", None, None).await?.unwrap();
+        assert_eq!((state(&b, "web/a").await, state(&b, "web/b").await), ("unchanged".into(), "ignored".into()));
+    }
+    // Two clicks at once on the third build: neither fails.
+    let third = &builds[2];
+    let (a, b) = (snap(third, "web/a").await, snap(third, "web/b").await);
+    let (x, y) = tokio::join!(
+        page_action(a.clone(), third.clone(), project, 0, "variant", None, None),
+        page_action(a, third.clone(), project, 0, "variant", None, None),
+    );
+    let (v, w) = tokio::join!(
+        page_action(b.clone(), third.clone(), project, 0, "ignore", None, None),
+        page_action(b, third.clone(), project, 0, "ignore", None, None),
+    );
+    for r in [x, y, v, w] {
+        r?.ok();
+    }
+    let kept = list(project, None).await?;
+    let one = |k: &str| kept[k].as_array().map(Vec::len);
+    assert_eq!((one("variants"), one("ignored")), (Some(1), Some(1)), "{kept}");
+
+    // Undo in the second build: its pages wait for review again, and the first build's rows stay.
+    let second = &builds[1];
+    let second = undo(snap(second, "web/a").await, second.clone(), project, 0, "variant").await?.unwrap();
+    let second = undo(snap(&second, "web/b").await, second, project, 0, "ignore").await?.unwrap();
+    assert_eq!((state(&second, "web/a").await, state(&second, "web/b").await), ("changed".into(), "changed".into()));
+    assert_eq!(list(project, None).await?, kept);
+    Ok(())
+}
+
 async fn person(login: &str) -> laravel::Result<app::models::User> {
     let email = format!("{login}@example.com");
     laravel::model::create!(app::models::User { pid: laravel::str::uuid7(), name: login, email: email, staff: false })

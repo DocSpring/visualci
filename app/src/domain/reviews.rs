@@ -356,7 +356,7 @@ pub async fn page_action(
     user_id: Option<i64>,
     agent: Option<&str>,
 ) -> laravel::Result<Result<Build, String>> {
-    use crate::models::{IgnoredChange, SnapshotPage, Variant};
+    use crate::models::SnapshotPage;
     let agent = agent_name(agent);
     let refused = || Ok(Err("only a changed page can be accepted as a variant or ignored".to_string()));
     if snapshot.sourced {
@@ -375,17 +375,19 @@ pub async fn page_action(
     let new_state = match action {
         "variant" => {
             let Some(image) = page.head_image.clone() else { return Ok(Err("the page has no image".into())) };
-            create!(Variant {
-                project_id: project_id,
-                name: snapshot.name.as_str(),
-                platform: snapshot.platform.as_str(),
-                page_index: page.head_index.unwrap_or(0),
-                image: image,
-                build_id: Some(build.id),
-                snapshot_id: Some(snapshot.id),
-                created_by: user_id,
-                created_agent: agent,
-            })
+            // The same image accepted already (from another build, or a second click) is the same variant: keep the
+            // first and still mark this page (VISUALCI-PROD-SERVER-V).
+            let (name, platform, index) =
+                (snapshot.name.as_str(), snapshot.platform.as_str(), page.head_index.unwrap_or(0));
+            let (build_id, snapshot_id) = (build.id, snapshot.id);
+            db::query!(
+                "INSERT INTO variants (project_id, name, platform, page_index, image, build_id, snapshot_id,
+                   created_by, created_agent, created_at, updated_at)
+                 VALUES ({project_id}, {name}, {platform}, {index}, {image}, {build_id}, {snapshot_id}, {user_id},
+                   {agent}, now(), now())
+                 ON CONFLICT DO NOTHING"
+            )
+            .insert()
             .await?;
             "variant"
         }
@@ -394,18 +396,19 @@ pub async fn page_action(
             let Some(fingerprint) = crate::models::Diff::find_or_fail(diff_id).await?.fingerprint else {
                 return Ok(Err("the diff has no fingerprint".into()));
             };
-            create!(IgnoredChange {
-                project_id: project_id,
-                name: snapshot.name.as_str(),
-                platform: snapshot.platform.as_str(),
-                fingerprint: fingerprint,
-                page_index: page.head_index.unwrap_or(0),
-                diff_id: Some(diff_id),
-                build_id: Some(build.id),
-                snapshot_id: Some(snapshot.id),
-                created_by: user_id,
-                created_agent: agent,
-            })
+            // The same change ignored already (in another build, or a second click) is the same ignored change: keep
+            // the first and still mark this page (VISUALCI-PROD-SERVER-V).
+            let (name, platform, index) =
+                (snapshot.name.as_str(), snapshot.platform.as_str(), page.head_index.unwrap_or(0));
+            let (build_id, snapshot_id) = (build.id, snapshot.id);
+            db::query!(
+                "INSERT INTO ignored_changes (project_id, name, platform, fingerprint, page_index, diff_id, build_id,
+                   snapshot_id, created_by, created_agent, created_at, updated_at)
+                 VALUES ({project_id}, {name}, {platform}, {fingerprint}, {index}, {diff_id}, {build_id},
+                   {snapshot_id}, {user_id}, {agent}, now(), now())
+                 ON CONFLICT DO NOTHING"
+            )
+            .insert()
             .await?;
             "ignored"
         }

@@ -1,0 +1,1 @@
+Accepting or ignoring a page whose change you already accepted or ignored in another build no longer fails. The page is marked, and the project keeps the one variant or ignored change it already had. Undo on that page puts only the page back.
