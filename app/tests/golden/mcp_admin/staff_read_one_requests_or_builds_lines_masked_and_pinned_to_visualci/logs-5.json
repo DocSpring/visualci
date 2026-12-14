@@ -1,12 +1,14 @@
 {
   "arguments": {
-    "reason": "break out of the query",
-    "request_id": "x\"} or {namespace=\"talira\""
+    "build": 3,
+    "project": "acme/web",
+    "reason": "both keys at once",
+    "request_id": "abc"
   },
   "result": {
     "content": [
       {
-        "text": "a request_id is 1 to 128 letters, digits, `-`, `_`, `.` or `:`",
+        "text": "give a request_id, or project and build: one request's or one build's lines",
         "type": "text"
       }
     ],

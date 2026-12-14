@@ -1,9 +1,6 @@
 {
   "arguments": {
-    "build": 3,
-    "project": "acme/web",
-    "reason": "both keys at once",
-    "request_id": "abc"
+    "reason": "browse the logs"
   },
   "result": {
     "content": [

@@ -33,13 +33,20 @@ async fn staff_read_one_requests_or_builds_lines_masked_and_pinned_to_visualci(
     )
     .insert()
     .await?;
+    // Ada, whose email is in a line, with a fixed id so the masked line reads the same on every run
+    db::query!(
+        "INSERT INTO users (id, pid, name, email, created_at, updated_at) \
+         VALUES (987654321, gen_random_uuid(), 'Ada', 'ada@visualci.test', now(), now())"
+    )
+    .insert()
+    .await?;
     // Built here, so no scanner reads a token in the source.
     let github = format!("ghs_{}", "A1b2C3d4".repeat(5));
     let lines = json!([
         [
             "1765700000000000000",
             format!(
-                r#"{{"level":"error","message":"sign-in by grace@visualci.test from 203.0.113.9 failed","fields":{{"token":"{github}"}}}}"#
+                r#"{{"level":"error","message":"sign-in by ada@visualci.test from 203.0.113.9 failed","fields":{{"token":"{github}"}}}}"#
             )
         ],
         [
@@ -59,15 +66,19 @@ async fn staff_read_one_requests_or_builds_lines_masked_and_pinned_to_visualci(
     let (err, found) = call(&app, TEST, &token, "logs", args).await;
     assert!(!err, "{found}");
     let shown = found["lines"].to_string();
-    assert!(!shown.contains("ghs_") && !shown.contains("grace@") && !shown.contains("hooks.slack.com"), "{shown}");
-    assert!(shown.contains("203.0.113.x"), "{shown}");
+    assert!(!shown.contains("ghs_") && !shown.contains("ada@") && !shown.contains("hooks.slack.com"), "{shown}");
+    assert!(shown.contains("203.0.113.x") && shown.contains("user:987654321"), "{shown}");
+    assert_eq!(found["truncated"], json!(false), "2 lines of 50: {found}");
+    let args = json!({ "request_id": "abc", "limit": 2, "reason": "two at most" });
+    let (err, two) = call(&app, TEST, &token, "logs", args).await;
+    assert!(!err && two["truncated"] == json!(true), "Loki sent all it was asked for: {two}");
     let (err, by_build) =
         call(&app, TEST, &token, "logs", json!({ "project": "acme/web", "build": 3, "reason": "stuck" })).await;
     assert!(!err, "{by_build}");
     assert!(by_build["query"].as_str().is_some_and(|q| q.contains(r#"context_build_id="987654321""#)), "{by_build}");
     // Every query Loki got selects VisualCI's namespace first
     let sent = loki.sent();
-    assert_eq!(sent.len(), 2);
+    assert_eq!(sent.len(), 3);
     for r in &sent {
         let url = url::Url::parse(r.url()).expect("a URL");
         let q = url.query_pairs().find(|(k, _)| k == "query").map(|(_, v)| v.into_owned()).unwrap_or_default();
@@ -87,9 +98,9 @@ async fn staff_read_one_requests_or_builds_lines_masked_and_pinned_to_visualci(
         let (err, why) = call(&app, TEST, &token, "logs", args.clone()).await;
         assert!(err, "{args}: {why}");
     }
-    assert_eq!(loki.sent().len(), 2, "a refused call never reaches Loki");
+    assert_eq!(loki.sent().len(), 3, "a refused call never reaches Loki");
     let audited: i64 = db::query!("SELECT COUNT(*) FROM admin_audit WHERE tool = 'logs'").scalar().await?.unwrap_or(0);
-    assert_eq!(audited, 8, "every call is audited");
+    assert_eq!(audited, 9, "every call is audited");
     Ok(())
 }
 

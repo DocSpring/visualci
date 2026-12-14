@@ -1,12 +1,13 @@
 {
   "arguments": {
-    "reason": " ",
-    "request_id": "abc"
+    "build": 99,
+    "project": "acme/web",
+    "reason": "a build that is not there"
   },
   "result": {
     "content": [
       {
-        "text": "give a reason (a short sentence), for the audit log",
+        "text": "no build 99 in acme/web",
         "type": "text"
       }
     ],

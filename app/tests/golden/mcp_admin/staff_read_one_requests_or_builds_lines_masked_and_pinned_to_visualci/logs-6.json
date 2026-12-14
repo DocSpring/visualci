@@ -1,13 +1,12 @@
 {
   "arguments": {
-    "level": "everything",
-    "reason": "an unknown level",
-    "request_id": "abc"
+    "reason": "break out of the query",
+    "request_id": "x\"} or {namespace=\"talira\""
   },
   "result": {
     "content": [
       {
-        "text": "level is one of error, warning, info or debug",
+        "text": "a request_id is 1 to 128 letters, digits, `-`, `_`, `.` or `:`",
         "type": "text"
       }
     ],

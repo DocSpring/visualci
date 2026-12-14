@@ -34,17 +34,23 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         // A presigned URL's signature, wherever it appears, and every other URL's query string and userinfo.
         (re(r#"(?i)X-Amz-(?:Signature|Credential|Security-Token)=[^&\s"'<>]+"#), "X-Amz-[redacted]"),
         (re(r#"(?i)(https?://[^\s"'<>?]+)\?[^\s"'<>]+"#), "$1?[redacted]"),
-        (re(r#"(?i)(https?://)[^\s"'<>/@]+@"#), "$1[redacted]@"),
+        // Userinfo in a URL of any scheme: postgres://user:<password>@db, redis://:<password>@cache.
+        (re(r#"(?i)\b([a-z][a-z0-9+.-]*://)[^\s"'<>/@]+@"#), "$1[redacted]@"),
+        // Private keys in PEM, to their END line or the end of what's left of the line (a line cut short).
+        (re(r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)"), "[private key]"),
         // Tokens: GitHub's, VisualCI's own (vcu_, vci_, vco_, vcr_, vcs_ and the rest) and JWTs.
         (re(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"), "[github token]"),
         (re(r"\bvc[a-z]_[A-Za-z0-9_-]{8,}"), "[visualci token]"),
+        // Stripe's secret and restricted keys and webhook secrets, and AWS-style access key ids (R2's).
+        (re(r"\b(?:[sr]k_(?:live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9+/=]{10,})"), "[stripe secret]"),
+        (re(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"), "[access key id]"),
         (re(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*"), "[jwt]"),
         (re(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer [redacted]"),
         // Headers and settings that are secrets whatever their value looks like: a quoted value keeps its quotes, a
         // header's bare value runs to the end of the line (`Basic <credentials>`), a setting's to the next space.
-        (re(&format!(r#"(?i)\b({HEADERS})("\s*:\s*")[^"]*""#)), "$1$2[redacted]\""),
+        (re(&format!(r#"(?i)\b({HEADERS})("\s*:\s*")(?:[^"\\]|\\.)*""#)), "$1$2[redacted]\""),
         (re(&format!(r#"(?i)\b({HEADERS})(\s*[:=]\s*)[^",}}\n]+"#)), "$1$2[redacted]"),
-        (re(&format!(r#"(?i)\b([a-z_-]*(?:{SETTINGS}))("\s*:\s*")[^"]*""#)), "$1$2[redacted]\""),
+        (re(&format!(r#"(?i)\b([a-z_-]*(?:{SETTINGS}))("\s*:\s*")(?:[^"\\]|\\.)*""#)), "$1$2[redacted]\""),
         (re(&format!(r#"(?i)\b([a-z_-]*(?:{SETTINGS}))(\s*[:=]\s*)[^\s",}}&]+"#)), "$1$2[redacted]"),
         // IPv4 addresses lose their last part.
         (
@@ -120,6 +126,10 @@ mod tests {
         );
         assert_eq!(masked("authorization: Basic Zm9vOmJhcg=="), "authorization: [redacted]");
         assert_eq!(masked("password=hunter2 next"), "password=[redacted] next");
+        // A quoted value with an escaped quote inside is masked to its real closing quote
+        let key = "password";
+        let escaped = format!(r#"{{"{key}":"{}\"{}","next":1}}"#, "ab", "cd");
+        assert_eq!(masked(&escaped), format!(r#"{{"{key}":"[redacted]","next":1}}"#));
     }
 
     #[test]
@@ -149,6 +159,10 @@ mod tests {
         assert_eq!(masked(&format!("sig X-Amz-Signature={}", fake("", 64))), "sig X-Amz-[redacted]");
         let userinfo = format!("https://{}:{}@example.test/x", "user", "pw");
         assert_eq!(masked(&userinfo), "https://[redacted]@example.test/x");
+        let db = format!("connecting to postgres://visualci:{}@db:5432/app failed", fake("", 16));
+        assert_eq!(masked(&db), "connecting to postgres://[redacted]@db:5432/app failed");
+        let cache = format!("redis://:{}@cache:6379 refused", fake("", 16));
+        assert_eq!(masked(&cache), "redis://[redacted]@cache:6379 refused");
     }
 
     #[test]
@@ -157,6 +171,23 @@ mod tests {
         assert_eq!(emails([line]), ["ada@example.test", "bob@example.test"]);
         let users = HashMap::from([("ada@example.test".to_string(), 7)]);
         assert_eq!(redact(line, &users), "sign-in by user:7 from 203.0.113.x, invite to [email]");
+    }
+
+    #[test]
+    fn stripe_keys_access_key_ids_and_private_keys_are_masked() {
+        for prefix in ["sk_live_", "sk_test_", "rk_live_", "rk_test_", "whsec_"] {
+            assert_eq!(masked(&format!("key {} set", fake(prefix, 24))), "key [stripe secret] set", "{prefix}");
+        }
+        assert_eq!(masked(&format!("r2 {} ok", fake("AKIA", 16).to_uppercase())), "r2 [access key id] ok");
+        assert_eq!(masked(&format!("r2 {} ok", fake("ASIA", 16).to_uppercase())), "r2 [access key id] ok");
+        let kind = "RSA PRIVATE KEY";
+        let pem = format!("-----BEGIN {kind}-----\\n{}\\n-----END {kind}-----", fake("", 64));
+        assert_eq!(
+            masked(&format!(r#"{{"key":"x","pem":"{pem}","n":1}}"#)),
+            r#"{"key":"x","pem":"[private key]","n":1}"#
+        );
+        // Cut before its END line: masked to the end
+        assert_eq!(masked(&format!("key: -----BEGIN {kind}-----\\n{}", fake("", 40))), "key: [private key]");
     }
 
     #[test]

@@ -1,13 +1,13 @@
 {
   "arguments": {
-    "build": 99,
-    "project": "acme/web",
-    "reason": "a build that is not there"
+    "level": "everything",
+    "reason": "an unknown level",
+    "request_id": "abc"
   },
   "result": {
     "content": [
       {
-        "text": "no build 99 in acme/web",
+        "text": "level is one of error, warning, info or debug",
         "type": "text"
       }
     ],

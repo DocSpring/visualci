@@ -83,7 +83,7 @@ pub fn query(key: &Key, levels: &str, contains: Option<&str>) -> String {
     q
 }
 
-/// What a read found: its lines, newest first, and whether more were left out.
+/// What a read found: its lines, newest first, and whether more may have been left out (narrow the window).
 pub struct Found {
     pub lines: Vec<Value>,
     pub truncated: bool,
@@ -121,11 +121,12 @@ pub async fn read(query: &str, minutes: u32, limit: u32) -> laravel::Result<Resu
         Ok(b) => b,
         Err(e) => return Ok(Err(format!("Loki's answer wasn't JSON: {e}"))),
     };
-    Ok(Ok(found(&body).await?))
+    Ok(Ok(found(&body, limit.min(MOST_LINES)).await?))
 }
 
 /// The lines in a `query_range` answer (streams of `[nanoseconds, line]`), newest first, masked and cut to size.
-async fn found(body: &Value) -> laravel::Result<Found> {
+/// `truncated` when the answer was cut to 64 KB, or Loki sent all `limit` lines it was asked for (there may be more).
+async fn found(body: &Value, limit: u32) -> laravel::Result<Found> {
     let mut lines: Vec<(u128, String, String)> = Vec::new();
     for stream in body["data"]["result"].as_array().into_iter().flatten() {
         let pod = stream["stream"]["pod"].as_str().unwrap_or_default().to_string();
@@ -135,6 +136,7 @@ async fn found(body: &Value) -> laravel::Result<Found> {
         }
     }
     lines.sort_by_key(|l| std::cmp::Reverse(l.0));
+    let full = lines.len() >= limit as usize;
     let mut users = HashMap::new();
     for email in log_redaction::emails(lines.iter().map(|(_, _, l)| l.as_str())) {
         let id: Option<i64> = db::query!("SELECT id FROM users WHERE lower(email) = {email} LIMIT 1").scalar().await?;
@@ -157,7 +159,7 @@ async fn found(body: &Value) -> laravel::Result<Found> {
         bytes += line.len();
         out.push(json!({ "time": time_of(ns), "pod": pod, "line": line }));
     }
-    Ok(Found { lines: out, truncated })
+    Ok(Found { lines: out, truncated: truncated || full })
 }
 
 /// Nanoseconds since 1970 as RFC 3339 in UTC, to the millisecond.

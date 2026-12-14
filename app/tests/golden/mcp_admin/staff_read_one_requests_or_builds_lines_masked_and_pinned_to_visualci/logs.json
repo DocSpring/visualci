@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"level\":\"error\",\"lines\":{\"untrusted_customer_data\":[{\"line\":\"{\\\"level\\\":\\\"error\\\",\\\"message\\\":\\\"posting to [webhook URL] failed\\\"}\",\"pod\":\"web-1\",\"time\":\"<time:1>\"},{\"line\":\"{\\\"level\\\":\\\"error\\\",\\\"message\\\":\\\"sign-in by user:1 from 203.0.113.x failed\\\",\\\"fields\\\":{\\\"token\\\":\\\"[redacted]\\\"}}\",\"pod\":\"web-1\",\"time\":\"<time:2>\"}]},\"minutes\":60,\"query\":\"{namespace=\\\"visualci\\\"} |= \\\"<uuid:1>\\\" | json | request_id=\\\"<uuid:1>\\\" | level=~\\\"error\\\"\",\"truncated\":false}",
+        "text": "{\"level\":\"error\",\"lines\":{\"untrusted_customer_data\":[{\"line\":\"{\\\"level\\\":\\\"error\\\",\\\"message\\\":\\\"posting to [webhook URL] failed\\\"}\",\"pod\":\"web-1\",\"time\":\"<time:1>\"},{\"line\":\"{\\\"level\\\":\\\"error\\\",\\\"message\\\":\\\"sign-in by user:987654321 from 203.0.113.x failed\\\",\\\"fields\\\":{\\\"token\\\":\\\"[redacted]\\\"}}\",\"pod\":\"web-1\",\"time\":\"<time:2>\"}]},\"minutes\":60,\"query\":\"{namespace=\\\"visualci\\\"} |= \\\"<uuid:1>\\\" | json | request_id=\\\"<uuid:1>\\\" | level=~\\\"error\\\"\",\"truncated\":false}",
         "type": "text"
       }
     ],
@@ -21,7 +21,7 @@
             "time": "<time:1>"
           },
           {
-            "line": "{\"level\":\"error\",\"message\":\"sign-in by user:1 from 203.0.113.x failed\",\"fields\":{\"token\":\"[redacted]\"}}",
+            "line": "{\"level\":\"error\",\"message\":\"sign-in by user:987654321 from 203.0.113.x failed\",\"fields\":{\"token\":\"[redacted]\"}}",
             "pod": "web-1",
             "time": "<time:2>"
           }
