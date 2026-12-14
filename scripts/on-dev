@@ -15,8 +15,9 @@
 #   scripts/on-dev clean    delete this checkout's copy and target/ there
 #   scripts/on-dev host     print where a command would build (inside a lease: that lease's machine)
 #   scripts/on-dev capture <part>   CI's screenshot capture (scripts/ci/visual.sh capture) of only the shots whose
-#                           names contain <part> (`app/build/change-group-open`), on the test database's host, after
-#                           building what CI's capture job builds; the shots come back to tmp/visual/screenshots
+#                           names contain <part> (`app/build/change-group-open`; parts with commas, any of them), on
+#                           the test database's host, after building what CI's capture job builds; the shots come back
+#                           to tmp/visual/screenshots
 #
 # The checkout is the one the current directory is in (the main one or a worktree); its name there is its directory's.
 #
@@ -81,7 +82,7 @@ cmd=$1; shift
 # One part of CI's capture before CI runs it: the same script and seed, with its own database and bucket named after the
 # checkout, and every 1x and 2x shot of the part. A cold build caps its jobs: all at once ran out of the slot's memory.
 if [ "$cmd" = capture ]; then
-  [ $# -eq 1 ] || die "capture: name part of the shots' names (app/build/change-group-open)"
+  [ $# -eq 1 ] || die "capture: name part of the shots' names, or parts with commas (app/build/error,app/pull)"
   own=$(printf '%s' "$name" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' _)
   steps='set -euo pipefail
 cargo build --locked -q -p visualci-app --bin visualci-app

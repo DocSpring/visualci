@@ -2,7 +2,7 @@
 // `visualci-app screenshots:seed` (app/src/domain/demo.rs). Each page is taken at 1440 and 390 px
 // wide, light and dark, as `<page>/<width>-<theme>.png` under the output folder, for `visualci upload`.
 //
-//   node capture.mjs [--base-url http://127.0.0.1:5151] [--out out/shots] [--only <substring>] [--scale 1|2] [--text <dir>]
+//   node capture.mjs [--base-url http://127.0.0.1:5151] [--out out/shots] [--only <substring>[,<substring>...]] [--scale 1|2] [--text <dir>]
 // --text saves the text each 1x shot shows (<dir>/<name>/<variant>.txt) for unshot.mjs, which fails on UI text no
 // screenshot shows.
 //
@@ -14,7 +14,7 @@ import { chromium } from 'playwright'
 
 import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
 import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../frontend/scripts/screenshots-gallery.mjs'
-import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
+import { CHANGELOG_UNTIL, NOW, pages, readOf, scalesOf, signInEmail } from './pages.mjs'
 import { saveShotText } from './shot-text.mjs'
 import { shootHelps, writeHelps } from './help-shots.mjs'
 import { loadImages, paint } from './paint.mjs'
@@ -185,7 +185,8 @@ async function clickThrough(page, names, answered = []) {
     sent ??= route.request().url()
     return route.abort()
   })
-  for (const name of names) await page.getByRole('button', { name, exact: true }).first().click()
+  // A button, or a folded section's summary (`<details>`), which has no button role
+  for (const name of names) await page.getByRole('button', { name, exact: true }).or(page.locator('summary', { hasText: new RegExp(`^${RegExp.escape(name)}$`) })).first().click()
   if (sent) throw new Error(`clicking ${names.join(', ')} sent ${sent}`)
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
@@ -327,7 +328,7 @@ async function main() {
   // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
   const shots = (list) =>
     list
-      .filter(([name]) => !opts.only || name.includes(opts.only))
+      .filter(([name]) => !opts.only || opts.only.split(',').some((part) => name.includes(part)))
       .flatMap(([name, target, signedIn, variants, shot = {}]) => {
         return variants.flatMap((v) => scalesOf(name).map((scale) => ({ name, target, signedIn, variant: v, scale, shot })))
       })
@@ -414,9 +415,9 @@ async function main() {
     }
     // A read changed on its way to the page (`shot.patch`: path → (its JSON) → the JSON the page gets), for a state the
     // seed's data doesn't hold, such as a project with no builds yet
-    for (const [read, change] of Object.entries(shot.patch ?? {})) {
+    for (const [key, change] of Object.entries(shot.patch ?? {})) {
       await page.route(
-        (url) => url.pathname === read,
+        (url) => url.pathname === readOf(key, path),
         async (route) => {
           if (route.request().method() !== 'GET') return route.continue()
           const response = await route.fetch()

@@ -14,7 +14,7 @@
 # requirements installed, after its bin/assets), Hugo, frontend's packages and Playwright's Chromium and WebKit.
 # Settings: PORT (5151), DATABASE_URL (a database this script drops and recreates), VISUALCI_S3_ENDPOINT and
 # VISUALCI_S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON snapshots), VISUALCI_TOKEN, and
-# CAPTURE_ONLY to take only the shots whose names contain it (`scripts/on-dev capture <part>` runs it on a build box:
+# CAPTURE_ONLY to take only the shots whose names contain it, or any of its comma-separated parts (`scripts/on-dev capture <part>` runs it on a build box:
 # no checks or site files, and the report's shots only for a `local-` part), and CAPTURE_SCALE for one of
 # CI's two capture jobs: 1 takes every 1x shot, report-shots.mjs's and the site files, 2 the app's 2x shots and
 # checks.mjs's checks (about 6 minutes in one job, on the CI's critical path; sc-11988). Unset, it does both.

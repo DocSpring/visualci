@@ -409,8 +409,12 @@ svg.regions-dim {
 .applied-rules code {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  margin-right: var(--space-2);
   overflow-wrap: anywhere;
+}
+
+/* The rule's patterns, apart: not its scope, which a colon follows */
+.applied-rules li > code {
+  margin-right: var(--space-2);
 }
 
 .td-add {

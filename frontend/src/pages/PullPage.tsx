@@ -61,15 +61,18 @@ function SuiteChanges({
   short: string
 }) {
   const { added, changed, removed } = suite.counts
+  // Counts only beside the list: when no build has finished comparing, or nothing changed, the box below says so
+  const counted = suite.finished && suite.entries.length > 0
+  const base = suite.base_build != null ? `build #${suite.base_build} on the base branch` : null
+  const counts = `${changed} changed, ${added} added, ${removed} removed`
   return (
     <section>
       <div className="section-head">
         <h2>{showName ? suite.name : `This ${short} vs base`}</h2>
       </div>
-      <p className="hint">
-        {changed} changed, {added} added, {removed} removed
-        {suite.base_build != null && <> since build #{suite.base_build} on the base branch</>}, across {suite.builds}{' '}
-        {suite.builds === 1 ? 'build' : 'builds'} (
+      <p className="hint pull-summary">
+        {counted ? `${counts}${base ? ` since ${base}` : ''}, across` : base ? `Since ${base}, across` : 'Across'}{' '}
+        {suite.builds} {suite.builds === 1 ? 'build' : 'builds'} (
         <Link to="/$org/$project/builds/$number" params={{ org, project, number: suite.first_build }}>
           #{suite.first_build}
         </Link>
