@@ -21,7 +21,7 @@ impl VisualCi {
         }
         let project = need!(Self::project(&rc, args.project.as_deref()));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let key = args.id.as_deref().unwrap_or(&args.name);
         if key.is_empty() {

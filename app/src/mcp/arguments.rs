@@ -23,6 +23,11 @@ pub(crate) fn explain_arguments(
     Ok(rmcp::model::CallToolResponse::Complete(r))
 }
 
+/// `(tool, an argument agents sent that it doesn't take, what to use instead)`, for an argument with no counterpart to
+/// read it as (those are renamed: `guesses::NAMES`). Only names seen in agents' calls.
+const HINTS: &[(&str, &str, &str)] =
+    &[("contact_sheet", "tile_width", "tiles are as wide as `columns` allows, so fewer columns make wider tiles.")];
+
 /// Arguments the tool doesn't take are refused, never ignored: a misspelled or made-up argument (a `comment` on a tool
 /// that has none) would otherwise do nothing without a word, and the caller would believe it had. The refusal names
 /// them and lists what the tool takes.
@@ -39,7 +44,12 @@ pub(crate) fn unknown_arguments(
     }
     unknown.sort_unstable();
     let list = unknown.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ");
-    let message = format!("{} doesn't take {list}.\n\n{}", tool.name, arguments_help(tool));
+    let hints: String = HINTS
+        .iter()
+        .filter(|(t, arg, _)| *t == tool.name.as_ref() && unknown.contains(arg))
+        .map(|(_, arg, hint)| format!(" `{arg}`: {hint}"))
+        .collect();
+    let message = format!("{} doesn't take {list}.{hints}\n\n{}", tool.name, arguments_help(tool));
     Some(rmcp::model::CallToolResponse::Complete(CallToolResult::error(vec![Content::text(message)])))
 }
 
@@ -66,6 +76,12 @@ pub(crate) fn coerce_strings(
             if let Some(b) = value.as_str().and_then(parse_bool) {
                 *value = serde_json::Value::Bool(b);
             }
+        } else if schema_types(schema).contains(&"array")
+            && let Some(list) = value.as_str().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+            && list.is_array()
+        {
+            // A list sent as its JSON text (`"[\"a\", \"b\"]"`), as agents sent contact_sheet's `names`
+            *value = list;
         } else if schema_types(schema).contains(&"array")
             && let Some(kind) = schema.get("items").and_then(numeric)
             && let Some(items) = value.as_array_mut()

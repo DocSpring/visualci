@@ -1,0 +1,17 @@
+{
+  "arguments": {
+    "build": 1,
+    "names": "[\"home\"]",
+    "project": "<org:1>/pdfs",
+    "tile_width": "700"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "contact_sheet doesn't take `tile_width`. `tile_width`: tiles are as wide as `columns` allows, so fewer columns make wider tiles.\n\ncontact_sheet takes:\n- build (required; integer or string): The build number or id.\n- columns (integer): Thumbnails per row, 1 to 8. Default 4.\n- images (string): `sheet` (the default): the grid as one image. `links`: no image, and each snapshot gets week-long links to its first page's images (`head`, and `base` when changed or removed) with their sizes in bytes, to save and check.\n- limit (integer): How many per sheet, at most 48. Default 24.\n- names (array): Only these snapshots, by name, whatever their state (`states` is then ignored). Names the build hasn't got are listed in `not_found`.\n- offset (integer): Skip this many (for the next sheet). Default 0.\n- order (string): `change` (the default): the largest change first, then added and removed. `name`: by name. The order snapshots are listed in for review. `change`: Changed snapshots, the largest change first; then added, removed, failed and the rest. The default; `name`: By name.\n- project (string): `org/project`. Optional with a project token.\n- review (string): Only snapshots with this review in this build (a change with `approved_elsewhere` is still `pending`).\n- states (string): Which snapshots, by state: comma-separated, from `changed`, `added`, `removed`, `unchanged`, `ignored` (default `changed,added`).\nExample: {\"build\":8}",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

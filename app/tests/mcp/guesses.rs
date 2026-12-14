@@ -136,6 +136,40 @@ async fn a_wrong_organization_finds_the_one_project_of_that_name_and_never_picks
     Ok(())
 }
 
+/// What agents reached for on 8 and 12 Dec: a build CI hadn't made yet, `contact_sheet` with `names` (sent as a list's
+/// JSON text) and `tile_width`, which has no counterpart.
+#[laravel::test]
+async fn a_missing_build_names_the_newest_and_contact_sheet_takes_names(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "a_missing_build_names_the_newest_and_contact_sheet_takes_names";
+    let f = fixture().await?;
+    let (u, p) = (&f.user_token, &f.project_token);
+    let (err, build) = call(&app, TEST, p, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    assert!(!err, "{build}");
+    let id = build["id"].as_str().unwrap().to_string();
+    let (err, done) = call(&app, TEST, p, "finalize_build", json!({ "build": id, "allow_empty": true })).await;
+    assert!(!err, "{done}");
+    let project = format!("{}/pdfs", f.org);
+
+    let (err, missing) = call(&app, TEST, u, "get_build", json!({ "project": project, "build": 99 })).await;
+    assert!(err, "{missing}");
+    assert_eq!(missing.as_str().unwrap(), "no build 99 in this project: its newest is #1");
+
+    let sheet = json!({ "project": project, "build": 1, "names": "[\"home\"]", "tile_width": "700" });
+    let (err, refused) = call(&app, TEST, u, "contact_sheet", sheet).await;
+    assert!(err, "{refused}");
+    let hint = "contact_sheet doesn't take `tile_width`. `tile_width`: tiles are as wide as `columns` allows, so fewer \
+                columns make wider tiles.";
+    assert!(refused.as_str().unwrap().starts_with(hint), "{refused}");
+
+    let (err, sheet) =
+        call(&app, TEST, u, "contact_sheet", json!({ "project": project, "build": 1, "names": "[\"home\"]" })).await;
+    assert!(!err, "{sheet}");
+    let sheet: Value = serde_json::from_str(sheet.as_str().unwrap()).unwrap();
+    assert_eq!(sheet["not_found"], json!(["home"]), "{sheet}");
+    assert_eq!(sheet["total"], 0, "{sheet}");
+    Ok(())
+}
+
 /// The whole `result` of a call, for the content blocks `call` folds into one value.
 async fn raw_call(app: &Application, token: &str, tool: &str, args: Value) -> (bool, Value) {
     let response = app

@@ -21,7 +21,7 @@ impl VisualCi {
         need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
         need!(Self::may_review(&rc, &project, &args.action));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         // Straight after a run the build may still be comparing: wait for it rather than refusing.
         let build = refuse!(domain::builds::wait_until_reviewable(build, MAX_WAIT));
@@ -106,7 +106,7 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let snapshot = match &args.snapshot {
             Some(key) => Some(need!(Self::find_snapshot(&build, key, &args.platform))),
@@ -137,7 +137,7 @@ impl VisualCi {
         // members' agents, so nobody outside (a public project's visitors) or read-only may start or reopen one.
         need!(Self::need_role(&rc, &project, Role::Member, "comment"));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let author = Self::author_as(&rc, args.agent.as_deref());
         if let Some(thread) = &args.thread {
@@ -259,7 +259,7 @@ impl VisualCi {
         need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
         need!(Self::may_review(&rc, &project, &args.action));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let snapshot = need!(Self::find_snapshot(&build, &args.name, &args.platform));
         let build = refuse!(domain::reviews::page_action(

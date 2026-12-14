@@ -55,7 +55,7 @@ impl VisualCi {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         need!(Self::need_role(&rc, &project, Role::Member, "send builds"));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         if args.files.is_empty() || args.files.len() > 1000 {
             return Ok(tool_error("send 1 to 1000 files per call"));
@@ -140,7 +140,7 @@ impl VisualCi {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         need!(Self::need_role(&rc, &project, Role::Member, "send builds"));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let was_receiving = build.state == "receiving";
         let build = match args.empty_reason.as_deref() {

@@ -40,7 +40,7 @@ impl VisualCi {
         // Settling a change clears it without an approval, so it takes the right to approve
         need!(Self::may_review(&rc, &project, "approve"));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", &*args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let (id, number) = (build.id, build.number);
         let before = domain::retolerate::counts(id).await.map_err(internal)?;

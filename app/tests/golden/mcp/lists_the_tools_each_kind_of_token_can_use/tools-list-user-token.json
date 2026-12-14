@@ -76,6 +76,16 @@
               "null"
             ]
           },
+          "names": {
+            "description": "Only these snapshots, by name, whatever their state (`states` is then ignored). Names the build hasn't got are\nlisted in `not_found`.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "offset": {
             "description": "Skip this many (for the next sheet). Default 0.",
             "format": "uint32",

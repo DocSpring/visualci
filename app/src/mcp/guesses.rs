@@ -194,6 +194,19 @@ fn closest(wanted: &str, mut seen: Vec<(String, String)>) -> Vec<String> {
     seen.into_iter().take(5).map(|(o, p)| format!("{o}/{p}")).collect()
 }
 
+/// Why a build isn't in the project: its newest build's number, so a build CI hasn't made yet reads as that and not
+/// as a wrong project (12 Dec 2026: `#5703` asked for while the newest was `#5701`). Whatever goes wrong reading it,
+/// the plain refusal.
+pub(crate) async fn no_build(project: &crate::models::Project, build: impl std::fmt::Display) -> String {
+    let id = project.id;
+    let newest: Option<i64> =
+        db::query!("SELECT max(number) FROM builds WHERE project_id = {id}").scalar().await.ok().flatten();
+    match newest {
+        Some(n) => format!("no build {build} in this project: its newest is #{n}"),
+        None => format!("no build {build} in this project: it has no builds yet"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

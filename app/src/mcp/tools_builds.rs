@@ -23,7 +23,7 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", &*args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let filter = domain::downloads::Filter { state: args.state, sides: args.sides, glob: args.glob };
         let (mut download, new) = match domain::downloads::request(&build, &filter).await.map_err(internal)? {
@@ -123,7 +123,7 @@ impl VisualCi {
         need!(Self::need_role(&rc, &project, Role::Member, "retry builds"));
         need!(Self::may_review(&rc, &project, "retry"));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", &*args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let build = refuse!(domain::retries::retry_failed(&build, &project));
         Ok(structured(Self::build_json(&project, &build, true).await?))
@@ -140,7 +140,7 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let store = BlobStore::current().await.map_err(internal)?;
         let org = Self::organization_of(&project).await?.slug;
@@ -398,15 +398,17 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
+            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
         };
         let states = comma_list(args.states.as_deref().unwrap_or("changed,added"));
         let links = args.images.as_deref() == Some("links");
+        let names = args.names.as_ref().filter(|n| !n.is_empty());
         let mut all: Vec<Snapshot> = snaps::of_build(build.id)
             .await
             .map_err(internal)?
             .into_iter()
-            .filter(|s| s.kind != "text" && !snaps::is_config_item(s) && states.contains(&s.state))
+            .filter(|s| s.kind != "text" && !snaps::is_config_item(s))
+            .filter(|s| names.map_or(states.contains(&s.state), |n| n.contains(&s.name)))
             .filter(|s| args.review.is_none_or(|r| r.lists(s)))
             .collect();
         let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
@@ -447,6 +449,7 @@ impl VisualCi {
             "columns": columns,
             "next_offset": (offset + page.len() < all.len()).then_some(offset + page.len()),
             "snapshots": list,
+            "not_found": names.map(|n| n.iter().filter(|w| !all.iter().any(|s| &s.name == *w)).collect::<Vec<_>>()),
         });
         let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
         if !links && !sources.is_empty() {
