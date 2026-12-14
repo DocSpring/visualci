@@ -72,8 +72,11 @@ while read -r ref; do
       echo "::error::the Dockerfiles' $ref is Rust ${tag%%-*}, but rust-toolchain.toml's channel is $channel" >&2
       exit 1
     fi
-    if [ "${listed%% *}" != "$name" ] || [ "${listed##*@}" != "$amd64" ]; then
-      echo "::error::.github/mirror.txt's rust line ($listed) isn't the Dockerfiles' $name at $amd64 (linux/amd64): bump both" >&2
+    # One rust line is the Dockerfiles' image. Another may stand beside it: the next toolchain's, listed first so
+    # mirror.yml copies it on main before the bump that uses it (a workflow's container must already be in the mirror).
+    if ! awk -v name="$name" -v digest="$amd64" '$1 == name && $2 ~ ("@" digest "$") { found = 1 } END { exit !found }' \
+      <<<"$listed"; then
+      echo "::error::.github/mirror.txt has no rust line for the Dockerfiles' $name at $amd64 (linux/amd64): bump both" >&2
       exit 1
     fi
     # Every reference to the mirror's rust image in the workflows, in whatever form it's written (an `image:` line,
