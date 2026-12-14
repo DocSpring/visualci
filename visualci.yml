@@ -203,6 +203,21 @@ gallery:
     "screenshots/app/org/gitlab-newcomer/link-hint/*":
       title: "Link another sign-in"
       description: "For someone who already uses VisualCI."
+    "screenshots/app/staff/signups/*":
+      title: "Staff: sign-ups"
+      description: "Who signed up, and the waitlist."
+    "screenshots/app/staff/signups/empty/*":
+      title: "Staff: no sign-ups"
+      description: "Before anyone signs up."
+    "screenshots/app/staff/feedback/*":
+      title: "Staff: feedback"
+      description: "What agents sent, one not emailed yet."
+    "screenshots/app/staff/feedback/empty/*":
+      title: "Staff: no feedback"
+      description: "Before any agent sends feedback."
+    "screenshots/app/staff/emails/*":
+      title: "Staff: emails"
+      description: "Every email, and one that failed."
     "screenshots/app/frame/menu-staff/*":
       title: "Account menu, staff"
       description: "The account menu with the staff pages."

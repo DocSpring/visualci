@@ -40,7 +40,8 @@ async fn seeded() -> laravel::Result<()> {
             ("relay".to_string(), "free".to_string()),
             ("lumen".to_string(), "free".to_string()),
             ("kestrel".to_string(), "free".to_string()),
-            ("almanac".to_string(), "free".to_string())
+            ("almanac".to_string(), "free".to_string()),
+            ("spanning".to_string(), "free".to_string())
         ]
     );
     // Almanac's pull request sets pages: "1,last". The statement's page 3 isn't compared beside its changed first page
