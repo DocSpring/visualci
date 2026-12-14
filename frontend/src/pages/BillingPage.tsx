@@ -476,7 +476,7 @@ function Invoices({ org }: { org: string }) {
         <p className="muted">No invoices yet.</p>
       ) : (
         <div className="table-wrap">
-          <table className="tbl">
+          <table className="tbl invoice-table">
             <thead>
               <tr>
                 <th>Date</th>

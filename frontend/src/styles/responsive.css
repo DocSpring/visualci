@@ -81,6 +81,12 @@
     margin-inline: var(--space-4);
   }
 
+  /* The invoices table's four columns fit a phone's card only with tighter cells (Pay and View in the last) */
+  .invoice-table td,
+  .invoice-table th {
+    padding-inline: var(--space-3);
+  }
+
   .hide-sm {
     display: none;
   }
