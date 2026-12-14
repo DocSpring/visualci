@@ -5,7 +5,6 @@ use app::models::User;
 use app::notify::{self, Kind, To, outbox};
 use laravel::db;
 use laravel::http::client;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 
 #[test]
@@ -60,8 +59,8 @@ async fn org_with_admins() -> laravel::Result<(i64, User, User)> {
     .scalar()
     .await?
     .expect("an id");
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
-    let bea = create!(User { pid: laravel::str::uuid7(), name: "Bea", email: "bea@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
+    let bea = app::testing::fixtures::user("Bea", "bea@example.com").await?;
     for u in [ada.id, bea.id] {
         db::query!(
             "INSERT INTO memberships (organization_id, user_id, role, source, created_at, updated_at) \
@@ -138,6 +137,7 @@ async fn claims_are_per_email_and_attempts_end_at_five(_app: Application) -> lar
     .await?;
     let config = app::config::Postmark {
         token: Some("test-token".into()),
+        webhook_secret: None,
         from: "VisualCI <support@visualci.com>".into(),
         reply_to: "support@visualci.com".into(),
     };

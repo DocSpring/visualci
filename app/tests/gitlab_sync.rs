@@ -28,8 +28,8 @@ async fn acme() -> laravel::Result<i64> {
     for (name, gitlab_id) in [("ada", "2002"), ("bob", "2003"), ("carol", "2004")] {
         let email = format!("{name}@example.com");
         let id: i64 = db::query!(
-            "INSERT INTO users (pid, name, email, created_at, updated_at) \
-             VALUES (gen_random_uuid(), {name}, {email}, now(), now()) RETURNING id"
+            "INSERT INTO users (pid, name, email, email_verified_at, created_at, updated_at) \
+             VALUES (gen_random_uuid(), {name}, {email}, now(), now(), now()) RETURNING id"
         )
         .scalar()
         .await?

@@ -4,14 +4,12 @@
 use crate::github_key::app_key;
 use app::config::GithubApp;
 use app::forge::sync::{Synced, sync_github};
-use app::models::User;
 use laravel::db;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn access_github_no_longer_grants_goes_within_the_hour(_app: Application) -> laravel::Result<()> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let ada_id = ada.id;
     db::query!(
         "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
@@ -48,7 +46,7 @@ async fn access_github_no_longer_grants_goes_within_the_hour(_app: Application) 
 /// Someone who linked a repository and is now only a writer on it: the link goes, so checks and comments stop.
 #[laravel::test]
 async fn a_link_whose_linker_lost_maintain_is_removed(_app: Application) -> laravel::Result<()> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let ada_id = ada.id;
     db::query!(
         "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
@@ -97,7 +95,7 @@ async fn a_link_whose_linker_lost_maintain_is_removed(_app: Application) -> lara
 /// and an email to its admins.
 #[laravel::test]
 async fn a_repository_gone_private_makes_its_project_private(_app: Application) -> laravel::Result<()> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let ada_id = ada.id;
     let org: i64 = db::query!(
         "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
@@ -270,7 +268,7 @@ async fn an_unlinked_projects_deleted_branch_closes_through_its_organizations_in
 /// gives the projects linked to it, and the repository picker's cached name, the name it has now.
 #[laravel::test]
 async fn a_renamed_repository_is_followed_within_the_hour(_app: Application) -> laravel::Result<()> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let ada_id = ada.id;
     let org: i64 = db::query!(
         "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
@@ -384,7 +382,7 @@ async fn a_repository_the_installation_cant_read_doesnt_stop_the_sync(_app: Appl
     let gone = project(org, "old", "github", "https://github.com/acme/old", "43").await?;
     let gitlab = project(org, "gl", "gitlab", "https://gitlab.com/old-org/web", "42").await?;
     // Ada linked the transferred one: with its collaborators unreadable, she can't be shown to maintain it
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let ada_id = ada.id;
     db::query!(
         "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
@@ -443,7 +441,7 @@ async fn a_rate_limit_answer_defers_the_sync_and_unlinks_nobody(_app: Applicatio
     .await?
     .unwrap();
     let web = project(org, "web", "github", "https://github.com/acme/web", "42").await?;
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let ada_id = ada.id;
     db::query!(
         "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \

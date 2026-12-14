@@ -5,6 +5,7 @@ export type { ApprovedElsewhere, MovedLine } from './hint-types'
 import type { BuildNote, Thread } from './thread-types'
 export type { Anchor, BuildNote, Thread } from './thread-types'
 import type { ProjectSettings } from './project-settings-types'
+import type { MailHold } from './mailHold'
 
 export type Providers = { forges: string[]; dev_login: boolean }
 
@@ -62,6 +63,8 @@ export type Me = {
   heard_about_options?: HeardAboutOption[]
   /** Emails this person can turn off. */
   notifications: Notifications
+  /** Mail to their address bounced or was paused: null when nothing's held. */
+  mail_hold?: MailHold | null
 }
 
 /** An invitation to an organization, waiting for the signed-in person's answer. */

@@ -7,7 +7,7 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 
 async fn person(name: &str, email: &str) -> laravel::Result<User> {
-    create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: false }).await
+    app::testing::fixtures::user(name, email).await
 }
 
 async fn org(slug: &str) -> laravel::Result<Organization> {

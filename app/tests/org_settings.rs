@@ -5,11 +5,10 @@
 use app::models::User;
 use app::testing::fixtures;
 use laravel::db;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 
 pub async fn person(name: &str, email: &str) -> laravel::Result<User> {
-    create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: false }).await
+    app::testing::fixtures::user(name, email).await
 }
 
 async fn role_of(org: i64, user: &User) -> laravel::Result<Option<String>> {

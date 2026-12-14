@@ -23,7 +23,14 @@ fn change<'a>(org: &'a str, credits: i64, until: Date, reason: &'a str) -> Chang
 }
 
 async fn staff() -> laravel::Result<User> {
-    create!(User { pid: laravel::str::uuid7(), name: "Nathan", email: "staff@example.com", staff: true }).await
+    create!(User {
+        pid: laravel::str::uuid7(),
+        name: "Nathan",
+        email: "staff@example.com",
+        email_verified_at: Some(laravel::now()),
+        staff: true
+    })
+    .await
 }
 
 #[laravel::test]
@@ -98,8 +105,7 @@ async fn staff_raise_the_allowance_with_an_audit_row(_app: Application) -> larav
 #[laravel::test]
 async fn a_raise_with_no_end_date_lasts_until_staff_change_it(app: Application) -> laravel::Result<()> {
     let org = fixtures::organization("acme").await?;
-    let admin =
-        create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let admin = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     fixtures::member(&org, &admin, "admin").await?;
     let open = Change {
         org: "acme",
@@ -204,10 +210,8 @@ async fn the_console_command_sets_clears_and_refuses(app: Application) -> larave
 async fn admins_are_emailed_once_a_week_before_it_ends(app: Application) -> laravel::Result<()> {
     let ending = fixtures::organization("ending").await?;
     let later = fixtures::organization("later").await?;
-    let admin =
-        create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
-    let member =
-        create!(User { pid: laravel::str::uuid7(), name: "Bea", email: "bea@example.com", staff: false }).await?;
+    let admin = app::testing::fixtures::user("Ada", "ada@example.com").await?;
+    let member = app::testing::fixtures::user("Bea", "bea@example.com").await?;
     fixtures::member(&ending, &admin, "admin").await?;
     fixtures::member(&ending, &member, "member").await?;
     fixtures::member(&later, &admin, "admin").await?;

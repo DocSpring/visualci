@@ -3,11 +3,10 @@
 
 use app::models::User;
 use laravel::db;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 
 async fn person(email: &str) -> laravel::Result<User> {
-    create!(User { pid: laravel::str::uuid7(), name: "Ada", email: email, staff: false }).await
+    app::testing::fixtures::user("Ada", email).await
 }
 
 #[laravel::test]

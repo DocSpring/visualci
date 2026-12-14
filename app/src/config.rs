@@ -194,6 +194,10 @@ pub struct Postmark {
     /// (`VISUALCI_SELF_HOSTED`).
     #[env("VISUALCI_POSTMARK_SERVER_TOKEN", secret, required_in_production)]
     pub token: Option<String>,
+    /// The password in the bounce webhook's URL (`https://postmark:<this>@<API host>/webhooks/postmark`), set as the
+    /// server's bounce, spam complaint and delivery webhook. Without it, the webhook answers 404 and nothing is held.
+    #[env("VISUALCI_POSTMARK_WEBHOOK_SECRET", secret)]
+    pub webhook_secret: Option<String>,
     /// Who emails come from.
     #[env("VISUALCI_MAIL_FROM", default = "VisualCI <support@visualci.com>")]
     pub from: String,

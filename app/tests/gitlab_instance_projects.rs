@@ -9,7 +9,6 @@ use app::models::{Project, User};
 use app::testing::fixtures;
 use laravel::db;
 use laravel::http::client;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 
 const BASE: &str = "https://gitlab.example.com";
@@ -26,7 +25,7 @@ fn forges() -> Application {
 
 /// Ada, admin of `acme` and its project `web`, signed in on acme's GitLab (user 77), which acme added.
 async fn ada_and_web() -> laravel::Result<(User, Project)> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let org = fixtures::organization("acme").await?;
     fixtures::member(&org, &ada, "admin").await?;
     let web = fixtures::project(&org, "web").await?;
@@ -173,7 +172,7 @@ async fn linked_with_bob() -> laravel::Result<(i64, i64)> {
         let _gitlab = instance(json!(["api"]));
         link_repository(web, &ada, URL, Some(TOKEN), false).await?.id
     };
-    let bob = create!(User { pid: laravel::str::uuid7(), name: "Bob", email: "bob@example.com", staff: false }).await?;
+    let bob = app::testing::fixtures::user("Bob", "bob@example.com").await?;
     let (bob_id, org) = (bob.id, Project::find_or_fail(id).await?.organization_id);
     db::query!(
         "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \

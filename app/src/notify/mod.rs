@@ -7,6 +7,7 @@
 //! receipt-style emails, and the reminders of builds waiting for their review (`review_reminders`); security, billing
 //! problems and running out can't be.
 
+pub mod bounces;
 pub mod first_build;
 pub mod outbox;
 pub mod postmark;

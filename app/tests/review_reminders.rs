@@ -12,7 +12,6 @@ use app::models::{Organization, Project, User};
 use app::notify::review_reminders::{self, queue_due};
 use app::testing::fixtures;
 use laravel::db;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 
 use crate::project_webhooks::endpoint;
@@ -38,7 +37,7 @@ struct Team {
 
 async fn person(org: &Organization, name: &str, role: &str) -> laravel::Result<User> {
     let email = format!("{}@{}.example.com", name.to_lowercase(), org.slug);
-    let user = create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: false }).await?;
+    let user = app::testing::fixtures::user(name, &email).await?;
     fixtures::member(org, &user, role).await?;
     Ok(user)
 }
