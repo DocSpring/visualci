@@ -23,12 +23,12 @@ export function GithubSyncNotice({ sync, signIn, what }: { sync: GithubSync; sig
   return (
     <div className="notice github-sync" data-tone="removed" role="alert">
       <span>
-        {expired ? `Sign in with GitHub again to load your ${what}.` : `Couldn’t load your ${what} from GitHub.`}
+        {expired ? 'Your GitHub sign-in expired.' : `Couldn’t load your ${what} from GitHub.`}
         {failedAgain && <span className="github-sync-error"> {failedAgain}</span>}
       </span>
       {expired ? (
         <a className="btn btn-secondary btn-sm" href={signIn}>
-          Sign in with GitHub again
+          Sign in with GitHub
         </a>
       ) : (
         <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>
