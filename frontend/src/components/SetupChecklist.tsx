@@ -3,7 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { CheckIcon } from '@phosphor-icons/react'
 import { useCreateToken, useProject, useSetUpInstallation, useUpdateSetup } from '../api/hooks'
 import type { InstallationSetUp, Org, SetupStepKey } from '../api/types'
-import { apiUrl, mcpUrl } from '../lib/hosts'
+import { apiUrl, mcpUrl, siteUrl } from '../lib/hosts'
 import { claudeConnect, setupPrompt } from '../lib/agentPrompts'
 import { Button, CodeBlock, CopyButton, Help } from './ui'
 import { RequestBox } from './RequestBox'
@@ -249,7 +249,7 @@ function CiSnippet({ provider, setProvider }: { provider: Provider; setProvider:
             Set <span className="mono">VISUALCI_API_URL={api}</span> too.{' '}
           </>
         )}
-        <a href={s.docs.includes('#') ? `/docs/ci/${s.docs}` : `/docs/ci/${s.docs}/`}>{provider} guide</a>
+        <a href={siteUrl(s.docs.includes('#') ? `/docs/ci/${s.docs}` : `/docs/ci/${s.docs}/`)}>{provider} guide</a>
       </p>
     </div>
   )

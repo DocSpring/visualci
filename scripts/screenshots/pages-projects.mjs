@@ -41,6 +41,8 @@ export function projectShots() {
     // last post (Invoices), and turned off, the Slack form dimmed (the marketing site)
     ['app/project/settings/review-reminders-slack', '/acme/invoices?tab=settings', true, ALL],
     ['app/project/settings/review-reminders-off', '/acme/site?tab=settings', true, ALL],
+    // A webhook and a Slack webhook that haven't sent anything yet
+    ['app/project/settings/nothing-sent-yet', '/acme/invoices?tab=settings', true, ALL, { patch: { '/api/ui/orgs/acme/projects/invoices': (d) => ({ ...d, project: { ...d.project, webhook: { url: 'https://hooks.example.com/visualci', secret_set: true, events: ['build.completed'], last_delivery: null }, slack_webhook: d.project.slack_webhook && { ...d.project.slack_webhook, last_delivery: null } } }) } }],
     ['app/project/settings-removed', '/acme/web?tab=settings', true, ALL, { action: 'Remove' }],
     ['app/project/tokens', '/acme/web?tab=tokens', true, ALL],
     // The project page's other states (unshot.mjs, sc-12747), the seed's real answers changed in the browser
@@ -93,6 +95,8 @@ export function projectShots() {
     ['app/repositories/selected/ticked', '/katherine/repositories?installation=3', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine/repositories': (d) => ({ ...d, repositories: d.repositories.filter((r) => r.can_add).slice(0, 1), total: 1 }) } }],
     // A pick made into projects: one added, with the two first steps as equals; and one that stopped on an error
     ['app/repositories/added', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: ADDED }), '/api/ui/orgs/acme': (d) => ({ ...d, setup: { ...d.setup, next: 'connect_agent' } }) }, answer: { '/api/ui/orgs/acme/repository-imports/41': [200, ADDED] } }],
+    // One added to an organization whose setup is done: the next step is the new project's CI
+    ['app/repositories/another-project', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: ADDED }), '/api/ui/orgs/acme': (d) => ({ ...d, setup: { ...d.setup, next: null } }) }, answer: { '/api/ui/orgs/acme/repository-imports/41': [200, ADDED] } }],
     ['app/repositories/stopped', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: STOPPED }) }, answer: { '/api/ui/orgs/acme/repository-imports/42': [200, STOPPED] } }],
     ['app/repositories/selected/refreshed', '/katherine/repositories', NEWCOMER_EMAIL, ALL, { storage: { 'vci-refreshed:katherine:3': '1' } }],
     ...forgeShots({ ALL, NOW }),

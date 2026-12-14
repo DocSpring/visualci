@@ -61,6 +61,21 @@ describe('ProjectCiSetup', () => {
     expect(github.container.textContent).toContain('# your test command')
   })
 
+  it('links the CI guide on the site, which serves the docs, not on the app (a stranger run hit a 404 there)', () => {
+    const meta = document.createElement('meta')
+    meta.name = 'visualci-site-url'
+    meta.content = 'https://visualci.test'
+    document.head.append(meta)
+    try {
+      const { getByRole } = render(<ProjectCiSnippet forge="github" />)
+      expect(getByRole('link', { name: 'GitHub Actions guide' }).getAttribute('href')).toBe(
+        'https://visualci.test/docs/ci/github-actions/',
+      )
+    } finally {
+      meta.remove()
+    }
+  })
+
   it('tells someone without a coding agent that the review is theirs, and an agent user what the agent does', () => {
     const { container, rerender } = render(<ReviewChanges org="acme" projects={[]} agent={false} />)
     expect(container.textContent).toContain('wait for you on its page')

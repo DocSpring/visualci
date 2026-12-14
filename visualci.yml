@@ -389,6 +389,9 @@ gallery:
     "screenshots/app/project/settings/review-reminders-off/*":
       title: "Review reminders off"
       description: "Nothing is posted to Slack."
+    "screenshots/app/project/settings/nothing-sent-yet/*":
+      title: "Webhooks, nothing sent yet"
+      description: "Before the first delivery."
     "screenshots/app/project/tokens/*":
       title: "Project tokens"
       description: "Tokens for CI."
@@ -512,6 +515,9 @@ gallery:
     "screenshots/app/repositories/added/*":
       title: "Repository added"
       description: "The next steps, side by side."
+    "screenshots/app/repositories/another-project/*":
+      title: "Another repository added"
+      description: "Its CI is the next step."
     "screenshots/app/repositories/stopped/*":
       title: "Repository setup stopped"
       description: "What failed, and what was added."

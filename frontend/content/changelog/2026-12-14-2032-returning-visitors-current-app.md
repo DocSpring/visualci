@@ -1,0 +1,1 @@
+Coming back to the app after a release loads the new release, not the copy your browser kept. After adding a repository to an organization that is already set up, the next step is adding that project to CI. The CI guide link under the setup snippet opens the guide.
