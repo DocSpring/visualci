@@ -74,8 +74,8 @@ jobs:
     env:
       # kache keeps no executables here: this job's are app/'s integration-test binaries (150-250 MiB each, about 3 s
       # to link), new on every commit, so they never hit, yet they were 1.7 GB of each main run's uploads, most of the
-      # compile-cache bucket's growth (Dec 2026). Build scripts are executables too, but rust-cache's target/ above
-      # brings those back.
+      # compile-cache bucket's growth (Dec 2026). Build scripts are executables too; rust-cache's target/ above
+      # brings back the dependencies' ones when its key hits.
       KACHE_CACHE_EXECUTABLES: "0"
     services:
       postgres:
