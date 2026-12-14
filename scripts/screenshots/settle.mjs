@@ -54,3 +54,6 @@ export function settler(env = process.env) {
 
   return { capture, report }
 }
+
+/** What a page still loading shows. A shot with `spinning` leaves spinners out: its spinner is the state it shows. */
+export const busy = (shot) => (shot?.spinning ? '.skeleton, [aria-busy="true"]' : '.spinner, .skeleton, [aria-busy="true"]')

@@ -20,7 +20,7 @@ import { saveShotText } from './shot-text.mjs'
 import { shootHelps, writeHelps } from './help-shots.mjs'
 import { loadImages, paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
-import { settler } from './settle.mjs'
+import { busy, settler } from './settle.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
 import { SAMPLE_PDFS } from './sample-pdfs.mjs'
 import { unstick } from './unstick.mjs'
@@ -68,9 +68,6 @@ function args() {
   if (out.scale !== null && !['1', '2'].includes(out.scale)) throw new Error(`--scale ${out.scale}: 1 or 2`)
   return out
 }
-
-/** What a page still loading shows. A shot with `spinning` leaves spinners out: its spinner is the state it shows. */
-const busy = (shot) => (shot?.spinning ? '.skeleton, [aria-busy="true"]' : '.spinner, .skeleton, [aria-busy="true"]')
 
 async function settle(page, shot) {
   await page.waitForLoadState('networkidle')
