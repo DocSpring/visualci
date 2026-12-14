@@ -26,6 +26,12 @@ gallery:
     "screenshots/app/account/*":
       title: "Account"
       description: "Coding agents, connected apps and personal tokens."
+    "screenshots/app/account/mail-bounced/*":
+      title: "Email bounced"
+      description: "Only security emails go, with Send again."
+    "screenshots/app/account/mail-paused/*":
+      title: "Email paused"
+      description: "Optional emails wait a week."
     "screenshots/app/billing/free/*":
       title: "Billing, Free plan"
       description: "Plans and usage, with a sponsorship's extra credits."
