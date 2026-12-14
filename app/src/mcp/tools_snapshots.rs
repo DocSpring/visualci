@@ -20,9 +20,7 @@ impl VisualCi {
             return Ok(tool_error("a region needs a width and a height"));
         }
         let project = need!(Self::project(&rc, args.project.as_deref()));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let key = args.id.as_deref().unwrap_or(&args.name);
         if key.is_empty() {
             return Ok(tool_error("pass the snapshot's name (or its id from get_build)"));

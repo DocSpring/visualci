@@ -20,9 +20,7 @@ impl VisualCi {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
         need!(Self::may_review(&rc, &project, &args.action));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         // Straight after a run the build may still be comparing: wait for it rather than refusing.
         let build = refuse!(domain::builds::wait_until_reviewable(build, MAX_WAIT));
         let all = snaps::of_build(build.id).await.map_err(internal)?;
@@ -105,9 +103,7 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let snapshot = match &args.snapshot {
             Some(key) => Some(need!(Self::find_snapshot(&build, key, &args.platform))),
             None => None,
@@ -136,9 +132,7 @@ impl VisualCi {
         // Members only, as in the web app: an open thread blocks approving its snapshot, and its text reaches the
         // members' agents, so nobody outside (a public project's visitors) or read-only may start or reopen one.
         need!(Self::need_role(&rc, &project, Role::Member, "comment"));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let author = Self::author_as(&rc, args.agent.as_deref());
         if let Some(thread) = &args.thread {
             let Ok(pid) = laravel::str::Uuid::parse_str(thread) else {
@@ -258,9 +252,7 @@ impl VisualCi {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
         need!(Self::may_review(&rc, &project, &args.action));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", args.build)));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let snapshot = need!(Self::find_snapshot(&build, &args.name, &args.platform));
         let build = refuse!(domain::reviews::page_action(
             snapshot,

@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "no build 1 in this project",
+        "text": "no build 1 in this project: it has no builds yet",
         "type": "text"
       }
     ],

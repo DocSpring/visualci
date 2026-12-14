@@ -14,6 +14,9 @@ pub struct ContactSheetArgs {
     /// Which snapshots, by state: comma-separated, from `changed`, `added`, `removed`, `unchanged`, `ignored`
     /// (default `changed,added`).
     pub states: Option<String>,
+    /// Only these snapshots, by name, whatever their state (`states` is then ignored). Names the build hasn't got are
+    /// listed in `not_found`.
+    pub names: Option<Vec<String>>,
     /// Only snapshots with this review in this build (a change with `approved_elsewhere` is still `pending`).
     pub review: Option<crate::mcp::review_filter::ReviewFilter>,
     /// Skip this many (for the next sheet). Default 0.

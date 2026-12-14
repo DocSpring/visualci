@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "build": 1,
+    "names": "[\"home\"]",
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\n  \"build\": 1,\n  \"columns\": 4,\n  \"next_offset\": null,\n  \"not_found\": [\n    \"home\"\n  ],\n  \"showing\": \"0 to 0 of 0\",\n  \"snapshots\": [],\n  \"total\": 0\n}",
+        "type": "text"
+      }
+    ],
+    "isError": false
+  }
+}

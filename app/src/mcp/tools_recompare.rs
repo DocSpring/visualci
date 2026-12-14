@@ -39,9 +39,7 @@ impl VisualCi {
         need!(Self::need_role(&rc, &project, Role::Member, "compare builds again"));
         // Settling a change clears it without an approval, so it takes the right to approve
         need!(Self::may_review(&rc, &project, "approve"));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(format!("no build {} in this project", &*args.build)));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let (id, number) = (build.id, build.number);
         let before = domain::retolerate::counts(id).await.map_err(internal)?;
         let settled = match domain::retolerate::apply(&project, build, args.dry_run).await.map_err(internal)? {
