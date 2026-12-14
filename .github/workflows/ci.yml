@@ -765,11 +765,13 @@ jobs:
         with:
           node-version: "24"
       # The site and the app's page, built for the .test hosts (scripts/hosts.mjs reads VISUALCI_*_URL), and
-      # `visualci review`'s screens (dist-local), which the CLI below embeds
+      # `visualci review`'s screens (dist-local), which the CLI below embeds. No journey opens the Compare two PDFs page,
+      # so the build skips its wasm, which needs Rust's wasm32 target (visual-capture builds it for that page's shots)
       - run: pnpm install --frozen-lockfile && pnpm build && node scripts/site.mjs && pnpm build:local
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          VISUALCI_SKIP_WASM: "1"
       - run: cargo build --locked -p visualci-cli
         env:
           VISUALCI_REQUIRE_UI: "1"
