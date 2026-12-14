@@ -80,6 +80,7 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
   if (!orgQ.data || !picker.data) return <QueryState error={orgQ.error ?? picker.error} isPending={orgQ.isPending || picker.isPending} />
   const o = orgQ.data
   const p = picker.data
+  const bare = p.total === 0 && !p.query && !query
   const shown = progress.data ?? (importId == null ? running : null)
   // The pick stays as it was until the importer replaces the picker, and is cleared only on coming back for more
   if (shown) {
@@ -145,7 +146,9 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
 
       <GithubSyncNotice sync={p.sync} signIn={refresh} what="repositories" />
 
-      <div className="picker-tools">
+      {/* With no repositories and no search there's nothing to search, page or pick: only the card's way out */}
+      {!bare && (
+        <div className="picker-tools">
         <label className="picker-search">
           <MagnifyingGlassIcon size={16} aria-hidden />
           <span className="sr-only">Search repositories</span>
@@ -177,7 +180,8 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
             <CaretRightIcon size={15} />
           </button>
         </span>
-      </div>
+        </div>
+      )}
 
       <PickerNotes picker={p} installation={search.installation} signIn={refresh} />
 
@@ -249,8 +253,9 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
         </p>
       )}
 
-      <PickerFoot org={org} installations={p.installations} inView={account ?? (p.installations.length === 1 ? p.installations[0] : undefined)} refresh={refresh} />
+      <PickerFoot org={org} installations={p.installations} inView={account ?? (p.installations.length === 1 ? p.installations[0] : undefined)} refresh={refresh} refreshOffered={bare} />
 
+      {(p.total > 0 || picked.size > 0) && (
       <div className="picker-bar" aria-live="polite">
         <span>
           {picked.size === 0 ? 'Nothing picked yet' : `${picked.size} picked`}
@@ -272,6 +277,7 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
           {adding ? 'Adding…' : picked.size === 1 ? 'Add 1 repository' : picked.size === 0 ? 'Add repositories' : `Add ${picked.size} repositories`}
         </Button>
       </div>
+      )}
     </div>
   )
 }

@@ -15,12 +15,15 @@ export function PickerFoot({
   installations,
   inView,
   refresh,
+  refreshOffered = false,
 }: {
   org: string
   installations: Installation[]
   /** The installation being added to: the tab picked, or the only one. */
   inView: Installation | undefined
   refresh: string
+  /** The page already offers a refresh (the empty list's card), so the foot leaves it out. */
+  refreshOffered?: boolean
 }) {
   const listed = installations.reduce((n, i) => n + i.listed, 0)
   const { unchanged, remember } = useRefreshed(`vci-refreshed:${org}:${inView?.installation_id ?? ''}`, listed)
@@ -46,11 +49,16 @@ export function PickerFoot({
         </p>
       ) : (
         <p className="muted picker-foot">
-          Missing one?{' '}
-          <a href={refresh} onClick={remember}>
-            Refresh the list from GitHub
-          </a>
-          . Not listed? <ChooseOnGithub installations={inView ? [inView] : installations} />
+          {!refreshOffered && (
+            <>
+              Missing one?{' '}
+              <a href={refresh} onClick={remember}>
+                Refresh the list from GitHub
+              </a>
+              .{' '}
+            </>
+          )}
+          Not listed? <ChooseOnGithub installations={inView ? [inView] : installations} />
           <a href="/github/install/another">install it on another account</a>. GitHub may ask for your password.
         </p>
       )}
