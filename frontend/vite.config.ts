@@ -7,6 +7,7 @@ import { hasBlog } from './scripts/has-blog.mjs'
 import { iconWeights } from './scripts/icon-weights.mjs'
 import { buildHosts } from './scripts/hosts.mjs'
 import { trustedBy } from './scripts/trusted-by.mjs'
+import { sharedChunks } from './scripts/shared-chunks.mjs'
 
 // The app (app/) listens on `SERVER_PORT`, so this proxy reads the same
 // variable (5250, VisualCI's development port, when it isn't set). Hardcoding
@@ -81,6 +82,9 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
                     { name: 'vendor', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
                     { name: 'query', test: /node_modules[\\/]@tanstack[\\/](react-query|query-core)[\\/]/ },
                     { name: 'router', test: /node_modules[\\/](@tanstack[\\/](react-router|router-core|history|store|react-store)|use-sync-external-store)[\\/]/ },
+                    // The rest of what the pages load at the start, by which pages load it, so a lazy page's imports
+                    // don't cut it into more chunks (scripts/shared-chunks.mjs)
+                    sharedChunks(),
                   ],
                 },
                 // A chunk with a module of its own (a page or a component loaded when it shows) keeps that module's name
