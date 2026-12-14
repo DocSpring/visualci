@@ -71,6 +71,12 @@ jobs:
       contents: read
       packages: read
       actions: read # the first part waits for the second's profiles (scripts/ci/wait_artifact.sh)
+    env:
+      # kache keeps no executables here: this job's are app/'s integration-test binaries (150-250 MiB each, about 3 s
+      # to link), new on every commit, so they never hit, yet they were 1.7 GB of each main run's uploads, most of the
+      # compile-cache bucket's growth (Dec 2026). Build scripts are executables too, but rust-cache's target/ above
+      # brings those back.
+      KACHE_CACHE_EXECUTABLES: "0"
     services:
       postgres:
         image: ghcr.io/docspring/visualci/mirror/postgres:17@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7
