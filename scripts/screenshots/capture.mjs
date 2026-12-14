@@ -194,17 +194,17 @@ async function clickThrough(page, names, answered = []) {
   // A button; a folded section's summary (`<details>`) by its text; a menu's summary (the account menu) by its
   // aria-label. Chrome gives a summary no button role
   for (const name of names) {
-    await page
-      .getByRole('button', { name, exact: true })
-      .or(page.locator('summary', { hasText: new RegExp(`^${RegExp.escape(name)}$`) }))
-      .or(page.locator(`summary[aria-label="${name}"]`))
-      .first()
-      .click()
+    const target = typeof name === 'object'
+      ? page.getByRole(name.role, { name: name.name, exact: true }) // `{ role, name }`: another role's (a view's radio)
+      : page.getByRole('button', { name, exact: true })
+        .or(page.locator('summary', { hasText: new RegExp(`^${RegExp.escape(name)}$`) }))
+        .or(page.locator(`summary[aria-label="${name}"]`))
+    await target.first().click()
   }
-  if (sent) throw new Error(`clicking ${names.join(', ')} sent ${sent}`)
+  if (sent) throw new Error(`clicking ${names.map((n) => n.name ?? n).join(', ')} sent ${sent}`)
   for (const until = Date.now() + 15_000; pending > 0 && Date.now() < until; ) await new Promise((r) => setTimeout(r, 25))
   page.off('request', start).off('requestfinished', end).off('requestfailed', end)
-  if (pending > 0) throw new Error(`clicking ${names.join(', ')} left ${pending} request(s) unanswered after 15 s`)
+  if (pending > 0) throw new Error(`clicking ${names.map((n) => n.name ?? n).join(', ')} left ${pending} request(s) unanswered after 15 s`)
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
 

@@ -176,6 +176,30 @@ gallery:
     "screenshots/app/build/not-compared/*":
       title: "Build, pages left out"
       description: "A report that differs only on pages it doesn't compare."
+    "screenshots/app/build/hints/*":
+      title: "Build, hints on its snapshots"
+      description: "A PDF drawn with a warning, an encrypted one, and a revert."
+    "screenshots/app/build/auto-approved/*":
+      title: "Build, approved automatically"
+      description: "Nothing needed a person."
+    "screenshots/app/build/superseded/*":
+      title: "Build, superseded"
+      description: "A later build covered its changes."
+    "screenshots/app/build/closed/*":
+      title: "Build, closed"
+      description: "Its pull request closed without merging."
+    "screenshots/app/build/timed-out/*":
+      title: "Build, timed out"
+      description: "No uploads before the receive timeout."
+    "screenshots/app/build/baseline/hover/*":
+      title: "First build"
+      description: "What it sent is the baseline."
+    "screenshots/app/build/groups/*":
+      title: "Build of a large suite"
+      description: "Groups unchanged since an earlier build, listed."
+    "screenshots/app/build/groups-matched/*":
+      title: "Large suite, nothing changed"
+      description: "Every group matched."
     "screenshots/app/device/approved/*":
       title: "CLI sign-in, approved"
       description: "visualci login, approved."
@@ -644,4 +668,46 @@ gallery:
     "screenshots/app/snapshot/within-tolerance/*":
       title: "Within tolerance"
       description: "37 changed pixels, of 200 allowed."
+    "screenshots/app/snapshot/baseline/*":
+      title: "New snapshot, the baseline"
+      description: "Nothing to review in a first build."
+    "screenshots/app/snapshot/warning/*":
+      title: "PDF drawn with a warning"
+      description: "What the renderer couldn't do."
+    "screenshots/app/snapshot/encrypted/*":
+      title: "Encrypted PDF"
+      description: "Compared by its structure, with what changed."
+    "screenshots/app/snapshot/empty/*":
+      title: "PDF with no pages"
+      description: "On both sides."
+    "screenshots/app/snapshot/base/*":
+      title: "Baseline alone"
+      description: "As it was for this build."
+    "screenshots/app/snapshot/expired/*":
+      title: "Images deleted"
+      description: "Past the 90 days images are kept."
+    "screenshots/app/snapshot/note/*":
+      title: "Review note"
+      description: "Why, before approving or rejecting."
+    "screenshots/app/snapshot/threads/*":
+      title: "Comment threads"
+      description: "One open, two resolved."
+    "screenshots/app/snapshot/text-base/*":
+      title: "Text snapshot, baseline"
+      description: "The whole baseline text."
+    "screenshots/app/snapshot/text-full/*":
+      title: "Text snapshot, every line"
+      description: "The diff with nothing folded."
+    "screenshots/app/snapshot/text-removed/*":
+      title: "Text snapshot, removed"
+      description: "The baseline of a removed snapshot."
+    "screenshots/app/snapshot/text-missing/*":
+      title: "Text snapshot, text missing"
+      description: "A version whose text isn't kept."
+    "screenshots/app/snapshot/json-truncated/*":
+      title: "JSON, many changes"
+      description: "More changes than the list holds."
+    "screenshots/app/snapshot/revert/*":
+      title: "Same as an earlier build"
+      description: "The hint that asks if a revert was intended."
   strict: true

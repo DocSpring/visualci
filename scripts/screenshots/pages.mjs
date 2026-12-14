@@ -15,7 +15,7 @@ export { CHANGELOG_UNTIL, EMAIL, NOW, readOf, signInEmail } from './pages-common
  * `{ unfold }`: clicking the folded page so titled, when the hint is on a page that starts folded), or `{ hover }`: of
  * the window with the mouse on the first element that CSS selector finds and its tooltip open, or
  * `{ action }`: of the window after clicking the button so named, with its toast, or `{ clicks }`: of the window after
- * clicking the buttons (or folded sections' summaries) so named, in order, none of which sends anything, or `{ pdfs }`: the Compare two PDFs page after
+ * clicking the buttons (or folded sections' summaries, or `{ role, name }` another role's control) so named, in order, none of which sends anything, or `{ pdfs }`: the Compare two PDFs page after
  * comparing the sample files so named (sample-pdfs.mjs) in the pickers so labelled, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
  * state). `{ answer }` answers a read in the browser (path → [status, body]), `{ hosts }` gives the page other API and MCP hosts, and `{ patch }` changes the server's

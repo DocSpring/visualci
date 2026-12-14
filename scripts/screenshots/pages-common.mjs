@@ -37,6 +37,9 @@ export const signInEmail = (signedIn) => (signedIn === true ? EMAIL : signedIn)
 // taken, to catch a CSS regression across the docs: every page of them was CI minutes for nothing (Nathan, 2 Dec 2026).
 export const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
 
+/** A wide screen only, in both themes: a tooltip opened by hovering, which a phone has no mouse for. */
+export const WIDE = ['1440-light', '1440-dark']
+
 /** Acme's web project, whose builds most of the app's shots show. */
 export const WEB = '/api/ui/orgs/acme/projects/web'
 
