@@ -111,6 +111,11 @@
   background: var(--color-added-soft);
 }
 
+/* The baseline's whole text: neutral, as the image views label the base side, never tinted like a new version */
+.tdiff-banner[data-side='base'] {
+  background: var(--color-sunken);
+}
+
 .tdiff-hunk {
   min-width: max-content;
   border-left: 2px solid transparent;

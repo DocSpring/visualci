@@ -28,8 +28,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 // element it's the browser's hover hint, which no screenshot can show.
 const SHOWN_PROPS = new Set(['label', 'placeholder', 'description', 'heading', 'subtitle', 'hint', 'caption', 'message'])
 const COMPONENT_PROPS = new Set(['title'])
-// Props of ours that only name an icon button for a screen reader: Help's "?" and Hint's trigger
-const READ_ALOUD = new Set(['Help.label', 'Hint.label'])
+// Props of ours that only name a control for a screen reader: Help's "?", Hint's trigger and the slider's divider
+const READ_ALOUD = new Set(['Help.label', 'Hint.label', 'SliderStage.label'])
 
 /** TypeScript's parser, from the frontend's dependencies. */
 export function typescript(root) {

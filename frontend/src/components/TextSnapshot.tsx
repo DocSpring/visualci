@@ -115,6 +115,7 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
       ) : view !== 'diff' ? (
         <WholeText
           text={(view === 'base' ? base : head) ?? ''}
+          base={view === 'base'}
           label={
             view === 'base'
               ? state === 'removed'
@@ -228,12 +229,16 @@ function JsonChanges({ changes, truncated }: { changes: PathChange[]; truncated:
 
 /** One whole version of a text snapshot, normalized as it was compared, with line numbers. */
 /** One version's whole text; `label` names the version, and an unchanged snapshot's (one version) needs none. */
-function WholeText({ text, label }: { text: string; label?: string }) {
+function WholeText({ text, label, base }: { text: string; label?: string; base?: boolean }) {
   const lines = text.split('\n')
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop()
   return (
     <div className="tdiff tdiff-whole">
-      {label && <p className="tdiff-banner muted">{label}</p>}
+      {label && (
+        <p className="tdiff-banner muted" data-side={base ? 'base' : undefined}>
+          {label}
+        </p>
+      )}
       {lines.map((l, i) => (
         // One version, so one line number (a diff's two columns would leave one empty)
         <div key={i} className="td-line" data-tag="ctx">

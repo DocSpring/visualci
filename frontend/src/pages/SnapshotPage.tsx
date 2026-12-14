@@ -474,7 +474,7 @@ export function SnapshotPage() {
               <strong>Couldn’t process this snapshot:</strong> {snapshot.error}
             </p>
           )}
-          {onlyOneSide && <OneSide removed={ops[0] === 'removed'} />}
+          {onlyOneSide && <OneSide removed={ops[0] === 'removed'} added={snapshot.state === 'added'} />}
           {!onlyOneSide && snapshot.warning && <RenderWarning warning={snapshot.warning} changes={snapshot.structure_changes} />}
           {moved_lines.length > 0 && <MovedLines lines={moved_lines} />}
           <PageThreads page={null} />

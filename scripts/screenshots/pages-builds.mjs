@@ -1,6 +1,6 @@
 // A build, its snapshots and a pull request's changeset. pages.mjs describes each entry's fields.
 
-import { ALL, NOW, PAGE_READ, WEB, snapshot } from './pages-common.mjs'
+import { ALL, NOW, PAGE_READ, WEB, WIDE, snapshot } from './pages-common.mjs'
 
 /** Margaret, admin of Kestrel: a rerun-unstable snapshot and one whose captures never settled (demo/unstable.rs). */
 const UNSTABLE_EMAIL = 'margaret@example.com'
@@ -46,6 +46,53 @@ const follows = (kind) => ({
   patch: { '/api/ui/orgs/acme/projects/web/builds/4': (d) => ({ ...d, build: { ...d.build, follows: { build: 3, kind } } }) },
 })
 
+// What the renderer says of a PDF it drew with a fallback, of an encrypted one compared by its structure (with what changed
+// in it), and of one with no pages (crates/visualci-renderer)
+const DRAWN_WARNING = 'no text positions, so pdf_text_patterns masked nothing on page 2: its text is too long'
+const ENCRYPTED_WARNING = "encrypted: VisualCI can't open this PDF without its password, so it has no pages to show. It's compared by its structure."
+const STRUCTURE_CHANGES = ['Page 1: 612 × 792 pt → 595 × 792 pt']
+const EMPTY_WARNING = 'empty: this PDF has no pages.'
+
+/** Build 3 failed as a whole, with the server's error code and its reason. */
+const failedAs = (code, error) => (d) => ({ ...d, build: { ...d.build, state: 'failed', conclusion: 'failed', review_state: 'none', error_code: code, error } })
+const timedOut = failedAs('timed_out', 'Timed out: no uploads for 60 minutes, so VisualCI closed this build: the CI job most likely stopped before `visualci build finalize`. Re-run the job to send a new build.')
+const refused = failedAs('bundle_refused', "A bundle of 214 files was refused: its archive ends early. Send the build again; if it happens again, tell us with `support_send`.")
+
+/** Build 3 allowed to send nothing, which sent nothing: approved automatically. */
+const sentNothing = (d) => ({ ...d, snapshots: [], build: { ...d.build, conclusion: 'unchanged', review_state: 'auto_approved', stats: Object.fromEntries(Object.entries(d.build.stats).map(([k, v]) => [k, typeof v === 'number' ? 0 : v])) } })
+
+/** Build 3 as `build` changes it: its pill's tooltip on hover. */
+const build3As = (build) => ({ patch: { [BUILD3]: (d) => ({ ...d, build: { ...d.build, ...build } }) } })
+
+/** Build 3's rows with a hint each (unshot.mjs, sc-12747): the receipt drawn with a warning, an encrypted statement
+ * compared by its structure, a text the default branch already has unreviewed, and one the same as build 2. */
+const hinted = (d) => {
+  const rows = d.snapshots.map((s) =>
+    s.name === 'receipt.pdf' ? { ...s, warning: DRAWN_WARNING }
+    : s.name === 'cli/help.txt' ? { ...s, on_main_unreviewed: true }
+    : s.name === 'dashboard/1440-light' ? { ...s, same_as_build: 2 }
+    : s,
+  )
+  const receipt = d.snapshots.find((s) => s.name === 'receipt.pdf')
+  const statement = { ...receipt, id: `${receipt.id}-statement`, name: 'statement.pdf', warning: ENCRYPTED_WARNING, pages: 0, base_pages: 0, changed_pages: 0 }
+  return { ...d, snapshots: [...rows, statement] }
+}
+
+/** The snapshot page's own read with `snapshot` changed and its pages as `pages` changes them. */
+const pageRead = (snapshot, pages = (p) => p) => ({ [PAGE_READ]: (d) => ({ ...d, snapshot: { ...d.snapshot, ...snapshot }, pages: pages(d.pages) }) })
+
+/** A comment from Grace, `minutes` after NOW's hour. */
+const comment = (id, body, minutes) => {
+  const at = `2026-11-20T14:${String(minutes).padStart(2, '0')}:00Z`
+  return { id, author: { kind: 'person', name: 'Grace Hopper', agent: null }, body, created_at: at, updated_at: at }
+}
+
+/** Threads on the snapshot's first page: one open, two resolved. */
+const threads = (snapshot) => [
+  { id: 't-open', snapshot, platform: '', page: 0, side: 'head', anchor: { kind: 'point', x: 0.3, y: 0.2 }, started_in_build: 3, started_in_snapshot: snapshot, resolved: false, resolved_at: null, comments: [comment('c1', 'The total moved left: is that the new layout?', 10)] },
+  ...[1, 2].map((i) => ({ id: `t-done-${i}`, snapshot, platform: '', page: 0, side: 'head', anchor: { kind: 'box', x: 0.1, y: 0.5 + i / 10, w: 0.3, h: 0.05 }, started_in_build: 3, started_in_snapshot: snapshot, resolved: true, resolved_at: NOW, comments: [comment(`c-done-${i}`, i === 1 ? 'Tax line is cut off.' : 'Footer overlaps the total.', 20 + i)] })),
+]
+
 export function buildShots() {
   return [
     // The default branch's first build: its new snapshots became the baseline, with nothing to review (sc-11290)
@@ -79,16 +126,16 @@ export function buildShots() {
     // A build whose CI runner moved to a newer Ubuntu than its baseline's: the warning says to pin runs-on
     ['app/build/runner-os-changed', buildOnBranch('web', 'runner-upgrade'), true, ALL],
     // The build page's other states (unshot.mjs, sc-12747), build 3's answer changed in the browser (`patch`):
-    // - a build that timed out
+    // - a build whose bundle upload was refused
     // - changes this pull request's build leaves to main's build, which has them unreviewed
     // - two changes made only of approved ones, with Approve all matching
     // - a build allowed to send nothing, which sent nothing (approved automatically)
     // - a local build from a Mac with uncommitted changes
     // - the blog's visualci.yml, as its first build sent it, opened
-    ['app/build/error', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, build: { ...d.build, state: 'failed', conclusion: 'failed', review_state: 'none', error: 'Timed out: no uploads for 60 minutes, so VisualCI closed this build: the CI job most likely stopped before `visualci build finalize`. Re-run the job to send a new build.' } }) } }],
+    ['app/build/error', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: refused } }],
     ['app/build/inherited', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, build: { ...d.build, inherited: { build: 2, branch: 'main', count: 2, note: '2 changes are already on main and unreviewed (build #2)' } } }) } }],
     ['app/build/matching', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: matching } }],
-    ['app/build/no-snapshots', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, snapshots: [], build: { ...d.build, conclusion: 'unchanged', review_state: 'auto_approved', stats: Object.fromEntries(Object.entries(d.build.stats).map(([k, v]) => [k, typeof v === 'number' ? 0 : v])) } }) } }],
+    ['app/build/no-snapshots', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: sentNothing } }],
     ['app/build/local', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, build: { ...d.build, mode: 'local', pr_number: null, environment: 'local-mac', environment_info: { user: 'ada', machine: 'ada-laptop', dirty: true } } }) } }],
     ['app/build/config', '/side-project/blog/builds/1', true, ALL, { clicks: ['visualci.yml'] }],
     // The same change on four snapshots, one row with its count and one approve (sc-12357), and that row opened
@@ -116,6 +163,8 @@ export function buildShots() {
     ['app/snapshot/size-changed', snapshot('invoices', 2, 'invoice_typical.pdf'), true, ALL],
     // A PDF with no pages, whose base had one: "No pages", a change, never a failure
     ['app/snapshot/no-pages', snapshot('invoices', 2, 'credit_note.pdf'), true, ALL],
+    // A PDF whose baseline had no pages
+    ['app/snapshot/pages-from-none', snapshot('web', 3, 'receipt.pdf'), true, ALL, { patch: pageRead({}, (pages) => pages.map((p, i) => ({ ...p, op: 'inserted', state: 'changed', head_index: i, base_index: null, base_url: null, base_size: null, overlay_url: null, diff: null }))) }],
     // A PDF the test never sent: its error. A change approved in another pull request, this exact version. Ten lines
     // a PDF moved to another page, the first eight listed with Show all. A text snapshot's ignore rule from visualci.yml, opened.
     ['app/snapshot/failed', snapshot('invoices', 2, 'invoice_long.pdf'), true, ALL],
@@ -172,6 +221,38 @@ export function buildShots() {
         }),
       },
     }],
+    // The rest of the build and snapshot pages' states (unshot.mjs, sc-12747). The build page's hints on its rows, and
+    // its pills' tooltips: auto-approved, superseded, closed, timed out, a first build, and on a snapshot the same as an
+    // earlier build
+    ['app/build/hints', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: hinted } }],
+    ['app/build/auto-approved', '/acme/web/builds/3', true, WIDE, { patch: { [BUILD3]: sentNothing }, hover: '.pill:has-text("auto-approved")' }],
+    ['app/build/superseded', '/acme/web/builds/3', true, WIDE, { ...build3As({ review_state: 'superseded' }), hover: '.pill:has-text("superseded")' }],
+    ['app/build/closed', '/acme/web/builds/3', true, WIDE, { ...build3As({ review_state: 'closed' }), hover: '.pill:has-text("closed")' }],
+    ['app/build/timed-out', '/acme/web/builds/3', true, WIDE, { patch: { [BUILD3]: timedOut }, hover: '.pill:has-text("timed out")' }],
+    ['app/build/baseline/hover', '/acme/web/builds/1', true, WIDE, { hover: '.result .pill:has-text("baseline")' }],
+    ['app/snapshot/baseline', snapshot('web', 1, 'dashboard/1440-light'), true, WIDE, { hover: '.pill:has-text("baseline")' }],
+    ['app/snapshot/revert', snapshot('web', 3, 'dashboard/1440-light'), true, WIDE, { patch: pageRead({ same_as_build: 2 }), hover: '.pill:has-text("a revert?")' }],
+    // A large suite compared group by group: 11 of 12 groups unchanged, listed; and a run whose groups all matched
+    ['app/build/groups', '/acme/web/builds/3', true, ALL, { ...build3As({ groups: { manifest_matched: false, unchanged_groups: 11, unchanged_snapshots: 540, same_as_build: 2, changed_groups: ['checkout'], unchanged_group_keys: ['', 'account', 'billing', 'dashboard', 'docs', 'emails', 'invoices', 'onboarding', 'pricing', 'settings', 'signup'] } }), clicks: ['Unchanged groups'] }],
+    ['app/build/groups-matched', '/acme/web/builds/3', true, ALL, build3As({ groups: { manifest_matched: true, unchanged_groups: 12, unchanged_snapshots: 552, same_as_build: null, changed_groups: [], unchanged_group_keys: [] } })],
+    // A PDF drawn with a warning; an encrypted one compared by its structure, with what changed; one with no pages on
+    // either side
+    ['app/snapshot/warning', snapshot('web', 3, 'receipt.pdf'), true, ALL, { patch: pageRead({ warning: DRAWN_WARNING }) }],
+    ['app/snapshot/encrypted', snapshot('web', 3, 'receipt.pdf'), true, ALL, { patch: pageRead({ warning: ENCRYPTED_WARNING, structure_changes: STRUCTURE_CHANGES }, () => []) }],
+    ['app/snapshot/empty', snapshot('web', 5, 'receipt.pdf'), true, ALL, { patch: pageRead({ warning: EMPTY_WARNING }, () => []) }],
+    // The baseline alone, as it was for this build; images past retention; a review's note being written
+    ['app/snapshot/base', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=base`, true, ALL],
+    ['app/snapshot/expired', snapshot('web', 3, 'dashboard/1440-light'), true, ALL, { patch: pageRead({}, (pages) => pages.map((p) => ({ ...p, expired: true }))) }],
+    ['app/snapshot/note', snapshot('web', 3, 'dashboard/1440-light'), true, WIDE, { clicks: ['Add note'] }],
+    // Comment threads on a page: one open, two resolved, opened at a resolved one, each with its reply field
+    ['app/snapshot/threads', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?thread=t-done-1`, true, ALL, { patch: { [PAGE_READ]: (d) => ({ ...d, threads: threads(d.snapshot.id) }) } }],
+    // A text snapshot's baseline, whole; with every line; removed in this build; a side whose text isn't kept; and JSON
+    // with more changes than it lists
+    ['app/snapshot/text-base', snapshot('web', 3, 'cli/help.txt'), true, ALL, { clicks: [{ role: 'radio', name: 'Baseline' }] }],
+    ['app/snapshot/text-full', snapshot('web', 3, 'cli/help.txt'), true, ALL, { clicks: ['Show every line'] }],
+    ['app/snapshot/text-removed', snapshot('web', 3, 'cli/help.txt'), true, ALL, { patch: pageRead({ state: 'removed' }) }],
+    ['app/snapshot/text-missing', snapshot('web', 3, 'cli/help.txt'), true, ALL, { patch: { [PAGE_READ]: (d) => ({ ...d, snapshot: { ...d.snapshot, state: 'removed' }, text: { ...d.text, base: null }, pages: d.pages.map((p) => ({ ...p, text_diff: [] })) }) } }],
+    ['app/snapshot/json-truncated', snapshot('web', 3, 'api/orders.json'), true, ALL, { patch: { [PAGE_READ]: (d) => ({ ...d, text: { ...d.text, json_changes_truncated: true, json_changes: Array.from({ length: 14 }, (_, i) => ({ path: `$.orders[${i}].total`, op: 'changed', before: `${10 + i}.00`, after: `${11 + i}.00` })) } }) }, clicks: ['Show all 14'] }],
     // A pull request's changes against its fork point (#42, web's checkout redesign); its suite before any build has
     // finished comparing (no base or entries yet, as the server sends it); and one with no changes against the base
     ['app/pull', '/acme/web/pulls/42', true, ALL],
