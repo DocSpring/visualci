@@ -2,7 +2,9 @@
 //! (the golden files in tests/golden): errors are `{"error": <kind>, "description": <message>}`, and an unreadable body
 //! is a 422 `{"error": "invalid body: …"}`.
 
+pub mod build_snapshots;
 pub mod builds;
+pub mod ci_job;
 pub mod compare_slots;
 pub mod downloads;
 pub mod fork_builds;

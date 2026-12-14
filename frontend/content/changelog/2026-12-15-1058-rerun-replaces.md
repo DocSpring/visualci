@@ -1,0 +1,1 @@
+**CLI 0.2.102:** a rerun of a failed CI job may send other content under a name its first attempt sent: the new snapshot replaces the old one, instead of a 409 that closed the build. If the job's first attempt closed the build, its rerun reopens it. Two different jobs sending one name are still refused.

@@ -194,7 +194,7 @@ impl Client {
             || {
                 let mut attempt = 1;
                 loop {
-                    match self.http.post(&url).bearer_auth(id_token).json(body).send() {
+                    match crate::ci_job::sent_with(self.http.post(&url).bearer_auth(id_token).json(body)).send() {
                         Ok(r) if r.status().is_server_error() && attempt < 3 => {}
                         Ok(r) => return read(r, path),
                         Err(e) if (e.is_timeout() || e.is_connect() || e.is_request()) && attempt < 3 => {}
@@ -207,9 +207,9 @@ impl Client {
         )
     }
 
-    /// A request with the token, and the project for a personal token.
+    /// A request with the token, the project for a personal token, and the CI job it comes from (`ci_job`).
     fn authed(&self, request: reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder {
-        let request = request.bearer_auth(&self.token);
+        let request = crate::ci_job::sent_with(request.bearer_auth(&self.token));
         match &self.project {
             Some(p) if self.token.starts_with("vcu_") => request.header("x-visualci-project", p),
             _ => request,

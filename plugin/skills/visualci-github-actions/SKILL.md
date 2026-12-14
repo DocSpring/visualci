@@ -401,6 +401,8 @@ See [Other CI providers](https://visualci.com/docs/ci/other.md#parallel-jobs).
 
 "Re-run failed jobs" starts a new attempt (`$GITHUB_RUN_ATTEMPT`), and only the failed jobs run in it. A suite whose jobs passed the first time gets a new build that is sent nothing. That build doesn't fail: VisualCI sees that an earlier build of the same suite (the same `--name`) already compared this commit on this branch, and gives the new build that build's result. Its check shows the earlier build's result, and a review of the earlier build reaches it too. The new build has a warning naming the earlier build. If the earlier build is still being compared, the new one waits for it. If the first run's finalizing job never ran (a job before it failed), its build was never finalized: the new build finalizes it and follows it, once nothing has arrived for it for 5 minutes, even after VisualCI closed it because the run failed. Re-runs need no changes to the workflow.
 
+A `--nonce` built from `$GITHUB_RUN_ID` without the attempt makes the re-run join the first attempt's build. If that build already timed out or was closed when the run failed, the re-run's `build create` reopens it, and the re-run's snapshots replace the ones its job sent before (CLI 0.2.102 and later).
+
 ### Forks and missing secrets
 
 Pull requests from forks don't get the repository's secrets, so `VISUALCI_TOKEN` is empty there. Decide at the job level, not in a step: a step's `if` can't read the `env` that same step sets, so `if: env.VISUALCI_TOKEN != ''` on a step that sets it never sees the token. Either set `env` on the job and test it in each VisualCI step, or skip the steps for forks:

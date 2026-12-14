@@ -64,7 +64,9 @@ The baseline only holds approved snapshots, so a skipped build can't pass on it 
 
 A suite with no earlier build of the commit still fails when it's sent nothing.
 
-Snapshot names must be unique across the build's jobs and containers. Sending the same file under a name again is fine (a job that's run again does it), but two containers sending different content under one name is refused with a 409 that names the snapshot: give each test's snapshot a name of its own.
+A rerun can also join the first run's build: give `--nonce` a value that stays the same across reruns, such as `$CIRCLE_PIPELINE_ID-rspec`. If that build already timed out, the rerun's `build create` reopens it. The rerun's snapshots then arrive, and its finalize compares the build. If a job of the first run closed the build after an error, only a rerun of that job reopens it.
+
+Snapshot names must be unique across the build's jobs and containers. Sending the same file under a name again is fine. Two containers sending different content under one name is refused with a 409 that names the snapshot: give each test's snapshot a name of its own. A rerun of the same job and container may send other content: its snapshot replaces the one the first attempt sent (CLI 0.2.102 and later).
 
 ## Orb
 

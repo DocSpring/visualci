@@ -63,6 +63,9 @@ pub struct CreateParams {
     /// Details for the UI: `{provider, job_url}` in CI, `{user, machine, dirty}` on a laptop.
     #[serde(default)]
     pub environment_info: Option<serde_json::Value>,
+    /// The CI job creating it, from the request's header (`http::api::ci_job`), never the body.
+    #[serde(skip)]
+    pub ci_job: Option<super::ci_jobs::CiJob>,
 }
 
 /// What a request that sends only a commit gets: serde's own defaults (`ci`, `default`, one shard), never a second copy.
@@ -295,9 +298,8 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
             return server(e);
         }
     }
-    // The nonce's build failed before it was finalized: a rerun's `build create` reopens it (sc-12987)
     if !new {
-        return super::reruns::reopen(build).await.or_else(server);
+        return super::reruns::reopen(build, params.ci_job.as_ref()).await.or_else(server);
     }
     // Warnings the CLI prints when the build is created: a ci_mode the file can't loosen, a build from another
     // repository than the project's.
