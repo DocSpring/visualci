@@ -14,6 +14,9 @@
 #                           snapshots, screenshots, a report): the next command's sync would put this checkout's back
 #   scripts/on-dev clean    delete this checkout's copy and target/ there
 #   scripts/on-dev host     print where a command would build (inside a lease: that lease's machine)
+#   scripts/on-dev capture <part>   CI's screenshot capture (scripts/ci/visual.sh capture) of only the shots whose
+#                           names contain <part> (`app/build/change-group-open`), on the test database's host, after
+#                           building what CI's capture job builds; the shots come back to tmp/visual/screenshots
 #
 # The checkout is the one the current directory is in (the main one or a worktree); its name there is its directory's.
 #
@@ -74,6 +77,23 @@ host=${ON_DEV_HOST:-$(printf '%s\n' "$line" | awk '{print $1}')}
 usage() { awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0" >&2; exit 2; }
 [ $# -gt 0 ] || usage
 cmd=$1; shift
+
+# One part of CI's capture before CI runs it: the same script and seed, with its own database and bucket named after the
+# checkout, and every 1x and 2x shot of the part. A cold build caps its jobs: all at once ran out of the slot's memory.
+if [ "$cmd" = capture ]; then
+  [ $# -eq 1 ] || die "capture: name part of the shots' names (app/build/change-group-open)"
+  own=$(printf '%s' "$name" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' _)
+  steps='set -euo pipefail
+cargo build --locked -q -p visualci-app --bin visualci-app
+(cd frontend && pnpm install --frozen-lockfile --silent && pnpm build >/dev/null && pnpm build:local >/dev/null)
+cargo build --locked -q -p visualci-cli --bin visualci
+(cd scripts/screenshots && pnpm install --frozen-lockfile --silent)
+PORT=$(python3 -c "import socket; s = socket.socket(); s.bind((\"127.0.0.1\", 0)); print(s.getsockname()[1])") \
+  scripts/ci/visual.sh capture'
+  "$0" run env CARGO_BUILD_JOBS=6 CAPTURE_ONLY="$1" VISUALCI_S3_BUCKET="visualci-screenshots-${own//_/-}" \
+    DATABASE_URL="postgres://loco:loco@127.0.0.1:55433/visualci_screenshots_$own" mise x node@24.21.0 -- bash -c "$steps"
+  exec "$0" pull tmp/visual/screenshots
+fi
 
 # Whether the command uses the test database (a `run` that names it), and whether it's app/'s tests, which can have their
 # own.
