@@ -645,10 +645,6 @@ impl VisualCi {
         Ok(v)
     }
 
-    async fn find_build(project: &Project, build: &str) -> Result<Option<Build>, ErrorData> {
-        domain::builds::find_by_ref(project.id, build).await.map_err(internal)
-    }
-
     /// The build's snapshot with this name: on the given platform, or on its only platform when none is given. The
     /// error says which platforms the name has when it's ambiguous or the platform is wrong. Snapshots the build reads
     /// from an earlier build count.

@@ -54,9 +54,7 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         need!(Self::need_role(&rc, &project, Role::Member, "send builds"));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         if args.files.is_empty() || args.files.len() > 1000 {
             return Ok(tool_error("send 1 to 1000 files per call"));
         }
@@ -139,9 +137,7 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         need!(Self::need_role(&rc, &project, Role::Member, "send builds"));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let was_receiving = build.state == "receiving";
         let build = match args.empty_reason.as_deref() {
             Some(reason) => match outcome(domain::builds::allow_empty_because(build, reason).await)? {

@@ -10,11 +10,7 @@ async fn names_agents_reach_for_run_with_a_note_and_a_missing_project_lists_the_
     const TEST: &str = "names_agents_reach_for_run_with_a_note_and_a_missing_project_lists_the_closest";
     let f = fixture().await?;
     let (u, p) = (&f.user_token, &f.project_token);
-    let (err, build) = call(&app, TEST, p, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
-    assert!(!err, "{build}");
-    let id = build["id"].as_str().unwrap().to_string();
-    let (err, done) = call(&app, TEST, p, "finalize_build", json!({ "build": id, "allow_empty": true })).await;
-    assert!(!err, "{done}");
+    empty_build(&app, TEST, p).await;
 
     // `number`, as list_builds names it: the build comes back, with the note first in the content.
     let project = format!("{}/pdfs", f.org);
@@ -143,11 +139,7 @@ async fn a_missing_build_names_the_newest_and_contact_sheet_takes_names(app: App
     const TEST: &str = "a_missing_build_names_the_newest_and_contact_sheet_takes_names";
     let f = fixture().await?;
     let (u, p) = (&f.user_token, &f.project_token);
-    let (err, build) = call(&app, TEST, p, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
-    assert!(!err, "{build}");
-    let id = build["id"].as_str().unwrap().to_string();
-    let (err, done) = call(&app, TEST, p, "finalize_build", json!({ "build": id, "allow_empty": true })).await;
-    assert!(!err, "{done}");
+    empty_build(&app, TEST, p).await;
     let project = format!("{}/pdfs", f.org);
 
     let (err, missing) = call(&app, TEST, u, "get_build", json!({ "project": project, "build": 99 })).await;
@@ -168,6 +160,15 @@ async fn a_missing_build_names_the_newest_and_contact_sheet_takes_names(app: App
     assert_eq!(sheet["not_found"], json!(["home"]), "{sheet}");
     assert_eq!(sheet["total"], 0, "{sheet}");
     Ok(())
+}
+
+/// An empty build, finalized: the project's #1.
+async fn empty_build(app: &Application, test: &str, token: &str) {
+    let (err, build) = call(app, test, token, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    assert!(!err, "{build}");
+    let id = build["id"].as_str().unwrap().to_string();
+    let (err, done) = call(app, test, token, "finalize_build", json!({ "build": id, "allow_empty": true })).await;
+    assert!(!err, "{done}");
 }
 
 /// The whole `result` of a call, for the content blocks `call` folds into one value.

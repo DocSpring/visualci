@@ -22,9 +22,7 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let filter = domain::downloads::Filter { state: args.state, sides: args.sides, glob: args.glob };
         let (mut download, new) = match domain::downloads::request(&build, &filter).await.map_err(internal)? {
             Ok(d) => d,
@@ -122,9 +120,7 @@ impl VisualCi {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         need!(Self::need_role(&rc, &project, Role::Member, "retry builds"));
         need!(Self::may_review(&rc, &project, "retry"));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let build = refuse!(domain::retries::retry_failed(&build, &project));
         Ok(structured(Self::build_json(&project, &build, true).await?))
     }
@@ -139,9 +135,7 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let store = BlobStore::current().await.map_err(internal)?;
         let org = Self::organization_of(&project).await?.slug;
         let project_url = format!("{}/{org}/{}", app_url(), project.slug);
@@ -397,9 +391,7 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
-        let Some(build) = Self::find_build(&project, &args.build).await? else {
-            return Ok(tool_error(guesses::no_build(&project, &args.build).await));
-        };
+        let build = need!(guesses::build_in(&project, &args.build));
         let states = comma_list(args.states.as_deref().unwrap_or("changed,added"));
         let links = args.images.as_deref() == Some("links");
         let names = args.names.as_ref().filter(|n| !n.is_empty());
