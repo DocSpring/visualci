@@ -19,7 +19,8 @@
 //   the change pushed it out of view once (11 Dec 2026).
 import { chromium } from 'playwright'
 import { EMAIL, pages, signInEmail } from './pages.mjs'
-import { checkLightbox } from './lightbox.mjs'
+import { GALLERY } from '../../frontend/scripts/gallery-url.mjs'
+import { PNG, checkLightbox } from './lightbox.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
 const arg = (name, fallback) => {
@@ -114,6 +115,11 @@ try {
     const context = (signedIn) =>
       (contexts[signedIn] ??= (async () => {
         const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 390, height: 844 } })
+        // The public gallery's images (/screenshots/ lists production's ~1,000) come from app.visualci.com: answered
+        // here, as lightbox.mjs answers them, so waiting for a quiet network never waits on production (the wait for
+        // /screenshots/ ran out at 30 s in CI's run 49355146821). The check measures widths, which the images' width
+        // and height attributes set, not their pixels.
+        await ctx.route(`${GALLERY}/**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }))
         if (signedIn) {
           const res = await ctx.request.post('/auth/dev-login', { data: { email: signInEmail(signedIn) } })
           if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
