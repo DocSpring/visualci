@@ -931,6 +931,10 @@ async fn merged_origin(app: Application) -> laravel::Result<()> {
     let link = home["snapshot"].as_str().unwrap();
     assert!(link.ends_with(&format!("/builds/{}/snapshots/{f_home}", f.number)), "the change is shown there: {link}");
     assert!(home["since"].as_str().unwrap().starts_with(&m_at), "since it reached main, not the week before: {home}");
+    // The build it's drawn from, main's newest, so a page built from it can tell which commit it's caught up with
+    let builds = manifest["builds"].as_array().unwrap();
+    assert_eq!(builds.len(), 1, "{manifest}");
+    assert_eq!((&builds[0]["number"], &builds[0]["commit"]), (&json!(m.number), &json!(m.commit_sha)), "{manifest}");
     Ok(())
 }
 

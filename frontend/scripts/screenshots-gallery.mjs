@@ -63,7 +63,8 @@ export async function productionGallery() {
     return new Response(JSON.stringify(manifest))
   }
   await load({ manifest: GALLERY_MANIFEST, fetch: keep })
-  return galleryOf(manifest)
+  // The commits of the builds it's drawn from (each suite's newest on main), so a caller can tell it's caught up
+  return { ...galleryOf(manifest), commits: (manifest?.builds ?? []).map((b) => b.commit) }
 }
 
 /** Desktop before phone, then light before dark, as the gallery's switches list them. */

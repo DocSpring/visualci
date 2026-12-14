@@ -153,6 +153,15 @@ Always the approved version on the default branch: what the next build there wou
         }
       ]
     }
+  ],
+  "builds": [
+    {
+      "suite": "default",
+      "number": 42,
+      "commit": "3e1d0c5b…",
+      "review": "approved",
+      "url": "https://app.visualci.com/acme/web/builds/42"
+    }
   ]
 }
 ```
@@ -188,11 +197,11 @@ A released [version](/docs/gallery/versions/) keeps its images only: its manifes
 
 `color` (its average colour, `#rrggbb`) and `thumbhash` (a [ThumbHash](https://evanw.github.io/thumbhash/) of it, base64) are what a card shows until the picture loads: the gallery libraries draw the blur over the colour, so a dark screenshot never flashes white. A picture published before VisualCI worked them out gets them within a day or so, in the gallery's manifest and in each version's.
 
-When the project's builds are public, `snapshot` is the page in VisualCI where the picture came from (the change that made it, beside the picture before); a private project's manifest leaves it out and says nothing else about its builds either.
+When the project's builds are public, `snapshot` is the page in VisualCI where the picture came from (the change that made it, beside the picture before); `builds` lists the builds the gallery is drawn from, the newest on the default branch for each suite. A script that builds a page from the manifest can compare `commit` with its own to wait until the gallery has caught up. A private project's manifest leaves out both, and says nothing else about its builds either.
 
 Once the project [reports versions](/docs/gallery/versions/), the manifest also lists them, each with a manifest of its own that keeps the gallery as it was at that release.
 
-The manifest changes only when an image does, so a site can build its own gallery from it. Light and dark, or phone and desktop, are separate screenshots with their own URLs; pairing them is up to your page.
+Its pictures change only when an image does, so a site can build its own gallery from it. Light and dark, or phone and desktop, are separate screenshots with their own URLs; pairing them is up to your page.
 
 Every gallery URL works from any site (`Access-Control-Allow-Origin: *`), including one that turns on cross-origin isolation (`Cross-Origin-Resource-Policy: cross-origin`). A URL with a query string (`?v=2`, a tracking parameter) redirects to the same URL without it; any other URL is a 404.
 

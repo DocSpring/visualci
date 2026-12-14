@@ -39,6 +39,7 @@ pub mod flaky;
 pub mod gallery;
 pub mod gallery_cache;
 pub mod gallery_documents;
+pub mod gallery_manifest;
 pub mod gallery_purge;
 pub mod gallery_thumbs;
 pub mod gallery_titles;
