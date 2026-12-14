@@ -375,10 +375,7 @@ impl VisualCi {
     /// Who's commenting: an agent (an MCP call), acting for its person or project token.
     fn author(rc: &RequestContext<RoleServer>) -> comments::Author {
         let via = Self::via(rc);
-        comments::Author {
-            user_id: user_id(rc),
-            agent: Some(via.agent.or(via.client).unwrap_or_else(|| "an agent".to_string())),
-        }
+        comments::Author { user_id: user_id(rc), by_agent: true, agent: via.agent.or(via.client) }
     }
 
     /// Each project's branches with open comment threads: `[{project, branch, open}]`.

@@ -102,7 +102,8 @@ pub(super) async fn review_note(web: &Project, reviewer: i64) -> laravel::Result
         .first()
         .await?
         .ok_or_else(|| laravel::Error::msg("no receipt-totals build"))?;
-    let author = crate::domain::comments::Author { user_id: Some(reviewer), agent: Some("Claude Code".into()) };
+    let author =
+        crate::domain::comments::Author { user_id: Some(reviewer), by_agent: true, agent: Some("Claude Code".into()) };
     let body = "The receipt's new third page repeats the totals table. Drop it, or say why it's meant.";
     crate::domain::comments::start_on_build(&build, &author, body).await?.map_err(laravel::Error::msg)?;
     Ok(())
