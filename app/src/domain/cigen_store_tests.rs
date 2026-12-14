@@ -25,13 +25,28 @@ fn keys_must_have_cigens_shape() {
 
 #[test]
 fn only_a_push_to_the_default_branch_is_trusted() {
-    assert_eq!(scope("push", "refs/heads/main", Some("main")), "trusted");
-    assert_eq!(scope("push", "refs/heads/main", Some("develop")), "refs/heads/main");
-    assert_eq!(scope("push", "refs/heads/main", None), "refs/heads/main");
-    assert_eq!(scope("workflow_dispatch", "refs/heads/main", Some("main")), "refs/heads/main");
-    assert_eq!(scope("schedule", "refs/heads/main", Some("main")), "refs/heads/main");
-    assert_eq!(scope("pull_request", "refs/pull/7/merge", Some("main")), "refs/pull/7/merge");
-    assert_eq!(scope("push", "refs/heads/main-x", Some("main")), "refs/heads/main-x");
+    assert_eq!(scope("push", "refs/heads/main", Some("main"), &[]), "trusted");
+    assert_eq!(scope("push", "refs/heads/main", Some("develop"), &[]), "refs/heads/main");
+    assert_eq!(scope("push", "refs/heads/main", None, &[]), "refs/heads/main");
+    assert_eq!(scope("workflow_dispatch", "refs/heads/main", Some("main"), &[]), "refs/heads/main");
+    assert_eq!(scope("schedule", "refs/heads/main", Some("main"), &[]), "refs/heads/main");
+    assert_eq!(scope("pull_request", "refs/pull/7/merge", Some("main"), &[]), "refs/pull/7/merge");
+    assert_eq!(scope("push", "refs/heads/main-x", Some("main"), &[]), "refs/heads/main-x");
+}
+
+#[test]
+fn a_push_to_a_trusted_ref_is_trusted() {
+    let listed = ["release/*".to_string(), "stable".to_string()];
+    assert_eq!(scope("push", "refs/heads/release/2.1", Some("main"), &listed), "trusted");
+    assert_eq!(scope("push", "refs/heads/stable", None, &listed), "trusted");
+    // Only that branch, or those starting with the rest of a pattern
+    assert_eq!(scope("push", "refs/heads/stable-2", None, &listed), "refs/heads/stable-2");
+    assert_eq!(scope("push", "refs/heads/releases", None, &listed), "refs/heads/releases");
+    // Only pushes, and only branches
+    assert_eq!(scope("pull_request", "refs/heads/stable", None, &listed), "refs/heads/stable");
+    assert_eq!(scope("push", "refs/tags/stable", None, &listed), "refs/tags/stable");
+    // A private repository without the App lists its default branch
+    assert_eq!(scope("push", "refs/heads/main", None, &["main".to_string()]), "trusted");
 }
 
 #[test]

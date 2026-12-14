@@ -43,6 +43,7 @@ mod carried_steps;
 mod change_groups;
 #[path = "support/ci_builds.rs"]
 mod ci_builds;
+mod cigen_account;
 mod cigen_client;
 mod cigen_promotion;
 mod cigen_store;

@@ -1,0 +1,1 @@
+**cigen passes** in the account menu lists the passes cigen recorded for your account and your organizations. Admins can purge passes by repository, job or key prefix, and see why a job ran. A repository can now list branches, such as `release/*`, whose pushes record trusted passes like the default branch's. [How the pass store works](/docs/reference/cigen/)

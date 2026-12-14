@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::api::{ApiError, bearer};
 use crate::config::GithubApp;
+use crate::domain::cigen_account;
 use crate::domain::cigen_store::{self as store, Caller, Recorded, Settings};
 use crate::forge::cigen_repositories::{self as repositories, Settings as GithubSettings};
 use crate::forge::fork_uploads;
@@ -62,10 +63,12 @@ async fn caller(
         Ok(claims) => claims,
         Err(refused) => return Err(ApiError::unauthorized(refused.0)),
     };
-    let ids = store::caller(&claims, None).map_err(ApiError::forbidden)?;
+    let ids = store::caller(&claims, None, &[]).map_err(ApiError::forbidden)?;
     let repository = repositories::find(app, github, ids.repository_id, Some(ids.owner_id)).await?;
     let default_branch = repository.as_ref().and_then(|r| r.default_branch.as_deref());
-    store::caller(&claims, default_branch).map_err(ApiError::forbidden)
+    // Branches the owner lists as trusted on the account page; another owner's (the repository moved) don't count
+    let patterns = cigen_account::trusted(ids.owner_id, ids.repository_id).await?;
+    store::caller(&claims, default_branch, &patterns).map_err(ApiError::forbidden)
 }
 
 /// Take one from an owner's count. A count that can't be read lets the request through: limits fail open.

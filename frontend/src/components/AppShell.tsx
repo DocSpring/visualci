@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router'
-import { ChatTextIcon, CreditCardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, PaperPlaneTiltIcon, SignOutIcon, UsersIcon } from '@phosphor-icons/react'
+import { ChatTextIcon, CreditCardIcon, FastForwardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, PaperPlaneTiltIcon, SignOutIcon, UsersIcon } from '@phosphor-icons/react'
 import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
 import { useSnapshotHistory } from '../api/history'
 import { errorMessage } from '../api/client'
@@ -88,6 +88,11 @@ export function UserMenu() {
         <Link to="/account" className="menu-item">
           <KeyIcon size={15} aria-hidden /> Account and tokens
         </Link>
+        {me.cigen_passes && (
+          <Link to="/account/cigen" className="menu-item">
+            <FastForwardIcon size={15} aria-hidden /> cigen passes
+          </Link>
+        )}
         {billing && (
           <Link to="/$org/billing" params={{ org: billing }} className="menu-item">
             <CreditCardIcon size={15} aria-hidden /> Billing

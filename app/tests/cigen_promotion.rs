@@ -6,6 +6,7 @@
 use crate::cigen_support::{Repo, SHA, configured, installed, key, passes, pull_request, push_main, record, repo};
 use app::forge::cigen_promotion::PromoteCigenPasses;
 use hmac::{Hmac, Mac};
+use laravel::db;
 use laravel::http::client::HttpFake;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -89,6 +90,26 @@ async fn a_merge_of_the_tested_tree_makes_its_passes_trusted(app: Application) -
     assert!(passed.iter().all(|p| p["scope"] == "trusted" && p["sha"] == MERGE), "{passed:?}");
     assert_eq!(passed[0]["run_url"], json!("https://github.com/acme/site/actions/runs/99"));
     assert_eq!(passed[0]["cigen_version"], json!("0.4.0"));
+    // Each copy names its repository for the account page, and its history says main recorded it (sc-9205)
+    let id = r.id;
+    let named: Vec<Option<String>> =
+        db::query!("SELECT repository FROM cigen_passes WHERE repository_id = {id} AND scope = 'trusted' ORDER BY key")
+            .select()
+            .await?
+            .iter()
+            .map(|row| row.try_get("repository"))
+            .collect::<laravel::Result<_>>()?;
+    assert_eq!(named, vec![Some("acme/site".to_string()); 2]);
+    let logged: Vec<String> = db::query!(
+        "SELECT key FROM cigen_pass_events WHERE repository_id = {id} AND kind = 'recorded' AND scope = 'trusted' \
+           AND sha = {MERGE} AND ref = 'refs/heads/main' ORDER BY key"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|row| row.try_get("key"))
+    .collect::<laravel::Result<_>>()?;
+    assert_eq!(logged.len(), 2, "{logged:?}");
     Ok(())
 }
 
