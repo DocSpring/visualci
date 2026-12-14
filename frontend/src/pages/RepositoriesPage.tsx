@@ -253,6 +253,7 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
       <div className="picker-bar" aria-live="polite">
         <span>
           {picked.size === 0 ? 'Nothing picked yet' : `${picked.size} picked`}
+          {/* unshot: shows only with 500 repositories picked, a page too long to shoot */}
           {picked.size >= PICK_LIMIT && <span className="muted"> (at most {PICK_LIMIT} at a time)</span>}
         </span>
         {addError && (
@@ -266,6 +267,7 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
           loading={adding}
           onClick={() => start.mutate([...picked.keys()], { onSuccess: (r) => setImportId(r.id) })}
         >
+          {/* unshot: Adding… shows only while the pick is sent, a request of under a second */}
           {adding ? 'Adding…' : picked.size === 1 ? 'Add 1 repository' : picked.size === 0 ? 'Add repositories' : `Add ${picked.size} repositories`}
         </Button>
       </div>

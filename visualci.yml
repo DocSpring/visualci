@@ -293,6 +293,30 @@ gallery:
     "screenshots/app/repositories/selected/refreshed/*":
       title: "Selected repositories, refreshed"
       description: "After a refresh that found nothing new."
+    "screenshots/app/repositories/selected/ticked/*":
+      title: "Selected repositories, ticked"
+      description: "The ones picked on GitHub, ready to add."
+    "screenshots/app/repositories/empty/*":
+      title: "No repositories yet"
+      description: "Refresh the list from GitHub."
+    "screenshots/app/repositories/no-match/*":
+      title: "No matching repositories"
+      description: "A search that finds none."
+    "screenshots/app/repositories/accounts/*":
+      title: "Two GitHub accounts"
+      description: "Pick from one, or from all."
+    "screenshots/app/repositories/already-a-project/*":
+      title: "Already a project"
+      description: "A repository that has a project."
+    "screenshots/app/repositories/other-forges/*":
+      title: "GitHub, GitLab and Codeberg"
+      description: "Switch to another forge."
+    "screenshots/app/repositories/added/*":
+      title: "Repository added"
+      description: "The next steps, side by side."
+    "screenshots/app/repositories/stopped/*":
+      title: "Repository setup stopped"
+      description: "What failed, and what was added."
     "screenshots/app/snapshot/derived-added/*":
       title: "Derived picture, added"
       description: "Where it draws each screen."
