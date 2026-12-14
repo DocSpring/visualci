@@ -113,11 +113,22 @@ describe('the shell service worker', () => {
 
   it('loads the page again when the server sends a newer shell than the copy it answered with', async () => {
     const w = boot()
+    w.serve(async () => answer('<html><script src="/assets/main-A1.js"></script></html>', { shell: true }))
     await w.visit('/acme')
     // A release since the last visit: the old copy shows at once, then the page loads the new release
-    w.serve(async () => answer('<html>new release</html>', { shell: true }))
-    expect((await w.visit('/acme/web')).body).toBe('<html>shell</html>')
+    w.serve(async () => answer('<html><script src="/assets/main-B2.js"></script></html>', { shell: true }))
+    expect((await w.visit('/acme/web')).body).toContain('main-A1.js')
     expect(w.navigated).toEqual(['https://app.visualci.test/acme/web'])
+  })
+
+  it("doesn't load the page again for a shell that differs only per request (a nonce): the same build", async () => {
+    const w = boot()
+    let nonce = 0
+    w.serve(async () => answer(`<html><script nonce="n${nonce++}" src="/assets/main-A1.js"></script></html>`, { shell: true }))
+    await w.visit('/acme')
+    await w.visit('/acme/web')
+    await w.visit('/acme/builds')
+    expect(w.navigated).toEqual([])
   })
 
   it("doesn't load the page again when the copy was current", async () => {

@@ -19,7 +19,7 @@ import { PageExceptions } from '../components/PageExceptions'
 import { GitlabWaiting } from '../components/GitlabWaiting'
 import { ForgejoWebhook, GitlabWebhook, type ForgeHook } from '../components/ForgeWebhooks'
 import { repositoryHint, tokenHint, tokenPlaceholder, viaOwnServer } from '../lib/repositoryHints'
-import { Tooltip } from '../components/Tooltip'
+import { Hint, Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
 import { BranchName } from '../components/BranchName'
@@ -66,9 +66,13 @@ export function ProjectPage() {
                 {RENDERERS.find((r) => r.value === p.renderer)?.label ?? p.renderer} at {p.dpi} dpi
               </span>
             )}
-            <span>{describeDiffOptions(p)}</span>
+            <Hint content="How closely each picture must match its baseline. Change it in Settings.">
+              {describeDiffOptions(p)}
+            </Hint>
             {p.max_changed && <span>tolerance {p.max_changed}</span>}
-            <span>{p.ci_mode} mode</span>
+            <Hint content={ciModes.find((m) => m.value === p.ci_mode)?.body ?? 'What a change does to CI. Change it in Settings.'}>
+              {p.ci_mode} mode
+            </Hint>
             {p.repository_url && (
               <a href={p.repository_url} target="_blank" rel="noreferrer" className="mono">
                 {p.repository_url.replace(/^https:\/\//, '')}

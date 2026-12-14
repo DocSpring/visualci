@@ -39,8 +39,9 @@ Choose **I'll set it up myself** in that step, or follow these steps. On GitHub 
 your tests instead, as [GitHub Actions](/docs/ci/github-actions/) shows: it installs the CLI and runs these commands
 for you, and needs no token.
 
-`visualci.yml` is optional. Every setting in it has a default, and the project's settings on VisualCI apply without
-it; add one when you want settings kept in the repository ([visualci.yml](/docs/reference/config/)).
+`visualci.yml` is optional: the action's `upload` input names what to send, and every setting has a default. A
+coding agent adds one, so the project's settings are kept in the repository. Add one yourself for the same reason,
+and leave out `upload`, which takes the place of its `uploads` ([visualci.yml](/docs/reference/config/)).
 
 Elsewhere, install the CLI on Linux (x86_64 or arm64) or macOS:
 
@@ -71,9 +72,9 @@ Snapshot names come from file paths. `visualci build create` reads the commit, b
 ## 4. Review the changes
 
 A new project's first build has nothing to compare against, so it's approved as it was sent and becomes the
-baseline: its check passes as "First build: N new snapshots, nothing to compare". That's the first build on your
-default branch, or a pull request's first build when the default branch has none yet (its snapshots reach the default
-branch when it merges).
+baseline. Its check passes as "First build: 3 new snapshots, nothing to compare". Usually that's the build on the pull
+request that adds VisualCI, because the default branch has no build yet. Once that pull request merges, the default
+branch's build has the same snapshots, and its check reads "3 snapshots unchanged".
 
 After that, each build is compared with the approved build of its nearest ancestor commit, or the default branch's
 latest approved build, and nothing becomes a baseline without a review. A pull request from a fork always waits for a
