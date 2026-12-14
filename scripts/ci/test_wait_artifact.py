@@ -16,7 +16,10 @@ JOB = "app (2/2)"
 URL = "https://github.com/o/r/actions/runs/1/job/2"
 
 # gh api <path> [--jq <filter>]: answers each kind of request with the next of its answers (the last one again when
-# they run out), and counts the requests
+# they run out), and counts the requests. FAIL is a request that fails as a network timeout does, EMPTY one that
+# answers nothing.
+FAIL = {"__fail__": "dial tcp 140.82.114.5:443: i/o timeout"}
+EMPTY = {"__empty__": True}
 FAKE_GH = r"""#!/usr/bin/env python3
 import json, os, subprocess, sys
 args = sys.argv[1:]
@@ -26,7 +29,13 @@ answers = json.load(open(os.path.join(os.environ["FAKE_GH"], kind + ".json")))
 count_file = os.path.join(os.environ["FAKE_GH"], kind + ".count")
 n = int(open(count_file).read()) if os.path.exists(count_file) else 0
 open(count_file, "w").write(str(n + 1))
-body = json.dumps(answers[min(n, len(answers) - 1)])
+answer = answers[min(n, len(answers) - 1)]
+if isinstance(answer, dict) and "__fail__" in answer:
+    sys.stderr.write("Post https://api.github.com: " + answer["__fail__"] + "\n")
+    sys.exit(1)
+if isinstance(answer, dict) and "__empty__" in answer:
+    sys.exit(0)
+body = json.dumps(answer)
 if "--jq" in args:
     sys.stdout.write(subprocess.run(["jq", "-r", args[args.index("--jq") + 1]], input=body, capture_output=True, text=True, check=True).stdout)
 else:
@@ -55,7 +64,7 @@ class WaitArtifact(unittest.TestCase):
             with open(os.path.join(work, "artifacts.json"), "w") as f:
                 json.dump(artifact_answers, f)
             with open(os.path.join(work, "jobs.json"), "w") as f:
-                json.dump([{"jobs": jobs} for jobs in job_answers], f)
+                json.dump([a if isinstance(a, dict) else {"jobs": a} for a in job_answers], f)
             env = dict(
                 os.environ,
                 PATH=work + os.pathsep + os.environ["PATH"],
@@ -114,6 +123,23 @@ class WaitArtifact(unittest.TestCase):
         result, _ = self.wait(artifacts(0), [[job("queued")]], minutes="0")
         self.assertEqual(result.returncode, 1)
         self.assertIn("app (2/2) (queued) hadn't uploaded app-profiles after 0 minutes", result.stdout)
+
+    def test_a_request_that_times_out_is_tried_again(self):
+        result, looks = self.wait([FAIL, {"total_count": 0}, {"total_count": 1}], [FAIL, [job("in_progress")]])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(looks, 3)
+        self.assertIn("didn't answer (Post https://api.github.com: dial tcp 140.82.114.5:443: i/o timeout", result.stderr)
+
+    def test_an_empty_answer_is_tried_again(self):
+        result, looks = self.wait([EMPTY, {"total_count": 0}, {"total_count": 1}], [EMPTY, [job("in_progress")]])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(looks, 3)
+        self.assertNotIn("integer expected", result.stderr)
+
+    def test_an_api_that_never_answers_fails_when_the_time_runs_out(self):
+        result, _ = self.wait([FAIL], [FAIL], minutes="0")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("app (2/2) (unknown) hadn't uploaded app-profiles after 0 minutes, and GitHub's API didn't answer", result.stdout)
 
 
 if __name__ == "__main__":

@@ -7,8 +7,9 @@
 #   scripts/ci/wait_artifact.sh <artifact> <the other job's name> [minutes, default 25]
 #
 # Needs GH_TOKEN with actions: read. Two requests a look, one look every WAIT_ARTIFACT_INTERVAL seconds (15): the run's
-# token allows 1,000 requests an hour for the whole repository, and the other part usually ends first. Tests:
-# scripts/ci/test_wait_artifact.py.
+# token allows 1,000 requests an hour for the whole repository, and the other part usually ends first. A request that
+# fails or answers nothing (a network timeout, a GitHub error) is a warning, and the next look tries again within the
+# same wait (main's run 49347969869 failed on one, 14 Dec 2026). Tests: scripts/ci/test_wait_artifact.py.
 set -euo pipefail
 
 artifact=${1:?the artifact to wait for}
@@ -22,19 +23,51 @@ fail() {
   exit 1
 }
 
+# `gh api` with its arguments, printing its answer; a failed or empty one is a warning and fails
+errors=$(mktemp)
+trap 'rm -f "$errors"' EXIT
+api() {
+  local out
+  if out=$(gh api "$@" 2>"$errors") && [ -n "$out" ]; then
+    printf '%s\n' "$out"
+    return 0
+  fi
+  echo "::warning title=GitHub API::${1%%\?*} didn't answer ($(head -c 300 "$errors" | tr '\n' ' ')): looking again" >&2
+  return 1
+}
+
 deadline=$((SECONDS + minutes * 60))
+# The next look, or the end of the wait with `$1`
+again() {
+  [ "$SECONDS" -lt "$deadline" ] || fail "$1"
+  sleep "$interval"
+}
 passed=
+status=unknown
+url=
 while :; do
-  if [ "$(gh api "$run/artifacts?name=$artifact" --jq '.total_count')" -gt 0 ]; then
+  if ! count=$(api "$run/artifacts?name=$artifact" --jq '.total_count'); then
+    again "$job ($status) hadn't uploaded $artifact after $minutes minutes, and GitHub's API didn't answer: $url"
+    continue
+  fi
+  if [[ $count =~ ^[0-9]+$ ]] && [ "$count" -gt 0 ]; then
     echo "$artifact is there after ${SECONDS}s"
     exit 0
   fi
+  if ! jobs=$(api "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"); then
+    again "$job ($status) hadn't uploaded $artifact after $minutes minutes, and GitHub's API didn't answer: $url"
+    continue
+  fi
   # The other job's latest attempt: status, conclusion, failed step and URL, split by the unit separator (a tab is
   # whitespace to read, which would drop an empty field); nothing when the job isn't in the run
-  state=$(gh api "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" | jq -r --arg job "$job" '
+  if ! state=$(jq -r --arg job "$job" '
     [.jobs[] | select(.name == $job)] | last // empty |
     [.status, (.conclusion // ""), ([.steps[]? | select(.conclusion == "failure") | .name] | first // ""), .html_url]
-    | join("\u001f")')
+    | join("\u001f")' <<<"$jobs"); then
+    echo "::warning title=GitHub API::the run's jobs weren't JSON: looking again" >&2
+    again "$job ($status) hadn't uploaded $artifact after $minutes minutes, and GitHub's API didn't answer: $url"
+    continue
+  fi
   [ -n "$state" ] || fail "$job isn't in this run, so it won't upload $artifact"
   IFS=$'\x1f' read -r status conclusion step url <<<"$state"
   if [ "$status" = completed ] && [ "$conclusion" != success ]; then
@@ -45,6 +78,5 @@ while :; do
     [ -z "$passed" ] || fail "$job passed, but $artifact isn't in the run: $url"
     passed=1
   fi
-  [ "$SECONDS" -lt "$deadline" ] || fail "$job ($status) hadn't uploaded $artifact after $minutes minutes: $url"
-  sleep "$interval"
+  again "$job ($status) hadn't uploaded $artifact after $minutes minutes: $url"
 done
