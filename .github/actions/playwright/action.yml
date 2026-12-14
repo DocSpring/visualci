@@ -52,9 +52,9 @@ runs:
           echo "apt: leaving out $f (a source outside Ubuntu's archive)"
           sudo rm -f "${f:?}"
         done
-        # Ubuntu's archive must still be there, or Playwright can't find a single package.
-        grep -rqsE '^[^#]*(ubuntu\.com|apt-mirrors)' /etc/apt/sources.list /etc/apt/sources.list.d/ ||
-          { echo "::error::no apt source for Ubuntu's archive is left in /etc/apt"; exit 1; }
+        # apt must find Ubuntu's packages, or Playwright can't install a single one: a runner image has come up without
+        # Ubuntu's archive, and then the script adds archive.ubuntu.com.
+        "$GITHUB_WORKSPACE/scripts/ci/apt_ubuntu_archive.sh"
     - shell: bash
       working-directory: scripts/screenshots
       env:
