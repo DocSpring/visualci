@@ -412,6 +412,18 @@ async function main() {
         (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }),
       )
     }
+    // A read changed on its way to the page (`shot.patch`: path → (its JSON) → the JSON the page gets), for a state the
+    // seed's data doesn't hold, such as a project with no builds yet
+    for (const [read, change] of Object.entries(shot.patch ?? {})) {
+      await page.route(
+        (url) => url.pathname === read,
+        async (route) => {
+          if (route.request().method() !== 'GET') return route.continue()
+          const response = await route.fetch()
+          await route.fulfill({ response, json: change(await response.json()) })
+        },
+      )
+    }
     // Session storage as the page finds it (`shot.storage`): what a page kept before leaving, such as the picker's count
     // before a refresh from GitHub, whose round trip through GitHub's sign-in a shot can't take
     if (shot.storage) await page.addInitScript((items) => Object.entries(items).forEach(([k, v]) => sessionStorage.setItem(k, v)), shot.storage)

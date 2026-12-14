@@ -61,6 +61,9 @@ export async function shootHelps(page, name, found) {
     const button = buttons.nth(i)
     // A field that's off (in a disabled fieldset) disables its "?" too: another page shows it on
     if (!(await button.isVisible()) || (await button.isDisabled())) continue
+    // Behind an open modal dialog (Delete's confirmation) the page is inert and can't take focus: the page without
+    // the dialog shows those
+    if (await button.evaluate((b) => !!document.querySelector('dialog:modal') && !b.closest('dialog:modal'))) continue
     const key = slug(pageKeys[i]) || 'help'
     try {
       await tips.first().waitFor({ state: 'detached', timeout: 5000 })

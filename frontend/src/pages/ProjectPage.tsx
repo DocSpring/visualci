@@ -155,7 +155,15 @@ function publicCount(screenshots: number, pdfs: number): string {
 /** What the project makes public: the manifest and each screenshot's and PDF's URL, from a read of its own. */
 function PublicList({ org, project }: { org: string; project: string }) {
   const q = useProjectGallery(org, project)
-  if (q.isError) return <p className="hint">The public list couldn’t be loaded.</p>
+  if (q.isError)
+    return (
+      <p className="field-error">
+        The public list couldn’t be loaded.{' '}
+        <Button type="button" size="sm" variant="ghost" loading={q.isFetching} onClick={() => void q.refetch()}>
+          Retry
+        </Button>
+      </p>
+    )
   if (!q.data) return <Skeleton lines={2} />
   const gallery = q.data
   const documents = gallery.documents ?? []
