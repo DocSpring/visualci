@@ -3,8 +3,9 @@
 # shell scripts (ShellCheck), source files' length, lint suppressions, duplicated code (jscpd, a ratchet), the copy
 # people read (banned phrases and a length budget), the Dockerfiles (hadolint), the merge script's and the PDF
 # allowlist's tests, main's required checks against ci.yml's jobs, PDFs not on .pdf-allowlist, get_skill's goldens
-# against plugin/skills (no Rust build), and secrets (Betterleaks) in the commits since the base (scripts/ci/checks.sh:
-# CI's BASE, else where this branch left origin/main). mise.toml pins the tools.
+# against plugin/skills (no Rust build), crates released in step at one version in Cargo.lock, and secrets (Betterleaks)
+# in the commits since the base (scripts/ci/checks.sh: CI's BASE, else where this branch left origin/main). mise.toml
+# pins the tools.
 #
 # zizmor's online audits (impostor commits, actions with known vulnerabilities) run only with ZIZMOR_ONLINE=1, which CI
 # sets on pull requests: a new advisory against a pinned action shouldn't turn main red, which holds back the CLI
@@ -30,6 +31,8 @@ check test-services-tests python3 -m unittest scripts/dev/test_test_services.py
 check on-dev-tests python3 -m unittest scripts/dev/test_on_dev.py
 check unused-exports-tests python3 -m unittest scripts/ci/test_unused_exports.py
 check cli-version-tests python3 -m unittest scripts/ci/test_cli_version.py
+check lockstep scripts/ci/check_lockstep.py
+check lockstep-tests python3 -m unittest scripts/ci/test_check_lockstep.py
 check action-fork-tests python3 -m unittest scripts/ci/test_action_fork.py
 check action-cancelled-tests python3 -m unittest scripts/ci/test_action_cancelled.py
 check install-sh-tests python3 -m unittest scripts/ci/test_install_sh.py

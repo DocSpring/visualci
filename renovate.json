@@ -85,6 +85,20 @@
       ]
     },
     {
+      "description": "rmcp and rmcp-macros are released together, but rmcp asks for `rmcp-macros ^<its version>`, so a lockfile update can pair rmcp with a newer macros crate that expands to code only the newer rmcp has (#907: rmcp 3.12.1 with rmcp-macros 3.13.0). They move as one group. rmcp-macros reaches us only through Cargo.lock, so CI's lockstep check (scripts/ci/check_lockstep.py) is what catches a mismatched pair.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "rmcp",
+        "rmcp-macros"
+      ],
+      "groupName": "rmcp",
+      "prBodyNotes": [
+        "rmcp-macros must be at rmcp's version in Cargo.lock: `cargo update -p rmcp-macros --precise <rmcp's version>` (CI's `lockstep` check)."
+      ]
+    },
+    {
       "description": "The published gallery clients (npm, gem, PyPI, crate) release from their own workflows; a dependency change ships to users only with their next release.",
       "groupName": "gallery clients",
       "matchFileNames": [
