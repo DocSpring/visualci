@@ -44,9 +44,9 @@ Choose **I'll set it up myself** in that step, or follow these steps. On GitHub 
 your tests instead, as [GitHub Actions](https://visualci.com/docs/ci/github-actions.md) shows: it installs the CLI and runs these commands
 for you, and needs no token.
 
-`visualci.yml` is optional: the action's `upload` input names what to send, and every setting has a default. A
-coding agent adds one, so the project's settings are kept in the repository. Add one yourself for the same reason,
-and leave out `upload`, which takes the place of its `uploads` ([visualci.yml](https://visualci.com/docs/reference/config.md)).
+`visualci.yml` is optional: every setting has a default, and the action's `upload` input says what to send. A coding
+agent adds one to keep the project's settings in the repository. If you add one yourself, remove the action's `upload`
+input, because it overrides the file's `uploads` ([visualci.yml](https://visualci.com/docs/reference/config.md)).
 
 Elsewhere, install the CLI on Linux (x86_64 or arm64) or macOS:
 

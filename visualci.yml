@@ -389,6 +389,9 @@ gallery:
     "screenshots/app/project/settings/review-reminders-off/*":
       title: "Review reminders off"
       description: "Nothing is posted to Slack."
+    "screenshots/app/project/settings/nothing-sent-yet/*":
+      title: "Webhooks, nothing sent yet"
+      description: "Before the first delivery."
     "screenshots/app/project/tokens/*":
       title: "Project tokens"
       description: "Tokens for CI."

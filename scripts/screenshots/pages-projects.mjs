@@ -41,6 +41,8 @@ export function projectShots() {
     // last post (Invoices), and turned off, the Slack form dimmed (the marketing site)
     ['app/project/settings/review-reminders-slack', '/acme/invoices?tab=settings', true, ALL],
     ['app/project/settings/review-reminders-off', '/acme/site?tab=settings', true, ALL],
+    // A webhook and a Slack webhook that haven't sent anything yet
+    ['app/project/settings/nothing-sent-yet', '/acme/invoices?tab=settings', true, ALL, { patch: { '/api/ui/orgs/acme/projects/invoices': (d) => ({ ...d, project: { ...d.project, webhook: { url: 'https://hooks.example.com/visualci', secret_set: true, events: ['build.completed'], last_delivery: null }, slack_webhook: d.project.slack_webhook && { ...d.project.slack_webhook, last_delivery: null } } }) } }],
     ['app/project/settings-removed', '/acme/web?tab=settings', true, ALL, { action: 'Remove' }],
     ['app/project/tokens', '/acme/web?tab=tokens', true, ALL],
     // The project page's other states (unshot.mjs, sc-12747), the seed's real answers changed in the browser

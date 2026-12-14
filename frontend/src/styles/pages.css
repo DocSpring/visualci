@@ -69,6 +69,14 @@
   max-width: none;
 }
 
+/* A fact that explains itself (a Hint) says so with a dotted underline, as the help cursor does on hover. */
+.facts .hint-trigger {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--color-muted);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
 .panel {
   padding: var(--space-6);
   border: 1px solid var(--color-rule);
