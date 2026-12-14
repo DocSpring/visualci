@@ -18,14 +18,13 @@ use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
-use crate::cigen_support::{JWKS_URL, claims, signed, with_github};
+use crate::cigen_support::{JWKS_URL, child_output, claims, pass_to_app, receive, reply, signed, with_github};
 use crate::github_key::{app_key, jwks};
 use app::domain::cigen_account;
 use laravel::db;
 use laravel::http::client::Request;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The harness, or `None` outside CI when `CIGEN_CONFORMANCE_BIN` isn't set.
 fn harness() -> Option<String> {
@@ -76,17 +75,7 @@ async fn cigen_s_conformance_harness_passes(app: Application) -> laravel::Result
         .kill_on_drop(true)
         .spawn()
         .expect("the harness runs");
-    let (mut stdout, mut stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
-    let said = tokio::spawn(async move {
-        let mut text = String::new();
-        stdout.read_to_string(&mut text).await.unwrap();
-        text
-    });
-    let errors = tokio::spawn(async move {
-        let mut text = String::new();
-        stderr.read_to_string(&mut text).await.unwrap();
-        text
-    });
+    let (said, errors) = child_output(&mut child);
     let status = tokio::time::timeout(std::time::Duration::from_secs(300), async {
         loop {
             tokio::select! {
@@ -109,64 +98,17 @@ async fn cigen_s_conformance_harness_passes(app: Application) -> laravel::Result
 
 /// Answer one HTTP/1.1 request on `stream`: a token, a repository's setup, or a store request passed to the app.
 async fn answer(app: &Application, mut stream: tokio::net::TcpStream, repositories: &Repositories, lister: i64) {
-    let Some((method, path, authorization, body)) = read_request(&mut stream).await else { return };
-    let (status, text) = match (method.as_str(), path.as_str()) {
-        ("POST", "/_token") => (200, token(&body)),
-        ("POST", "/_setup") => match setup(&body, repositories, lister).await {
+    let Some(request) = receive(&mut stream).await else { return };
+    let (status, text) = match (request.method.as_str(), request.path.as_str()) {
+        ("POST", "/_token") => (200, token(&request.body)),
+        ("POST", "/_setup") => match setup(&request.body, repositories, lister).await {
             Ok(()) => (200, "{}".to_string()),
             Err(e) => (500, e.to_string()),
         },
-        ("POST", p) if p.starts_with("/cigen/v1/") => {
-            let mut request = app.post(p).header("content-type", "application/json");
-            if let Some(authorization) = authorization {
-                request = request.header("authorization", authorization);
-            }
-            let response = request.body(body).await;
-            (response.status().as_u16(), response.text())
-        }
+        ("POST", p) if p.starts_with("/cigen/v1/") => pass_to_app(app, request).await,
         _ => (404, "{}".to_string()),
     };
-    let reply = format!(
-        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
-        text.len()
-    );
-    stream.write_all(reply.as_bytes()).await.unwrap();
-    let _ = stream.shutdown().await;
-}
-
-/// A request's method, path, `Authorization` and body.
-async fn read_request(stream: &mut tokio::net::TcpStream) -> Option<(String, String, Option<String>, Vec<u8>)> {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 16 * 1024];
-    let head_end = loop {
-        let n = stream.read(&mut chunk).await.ok()?;
-        if n == 0 {
-            return None;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i + 4;
-        }
-    };
-    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
-    let header = |name: &str| {
-        head.split("\r\n").skip(1).find_map(|l| {
-            let (k, v) = l.split_once(':')?;
-            k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
-        })
-    };
-    let length: usize = header("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
-    while buf.len() < head_end + length {
-        let n = stream.read(&mut chunk).await.ok()?;
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-    }
-    let mut first = head.split("\r\n").next().unwrap_or_default().split(' ');
-    let (method, path) = (first.next().unwrap_or_default().to_string(), first.next().unwrap_or_default().to_string());
-    let body = buf[head_end..(head_end + length).min(buf.len())].to_vec();
-    Some((method, path, header("authorization"), body))
+    reply(stream, status, &text).await;
 }
 
 /// The value at `name` in the harness's claims, as GitHub writes it: a string.

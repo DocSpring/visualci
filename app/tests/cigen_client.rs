@@ -8,11 +8,12 @@
 
 use std::process::Stdio;
 
-use crate::cigen_support::{Repo, SHA, installed, repo, token, with_github, with_two_passes_each};
+use crate::cigen_support::{
+    Repo, SHA, child_output, installed, pass_to_app, receive, reply, repo, token, with_github, with_two_passes_each,
+};
 use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const HASH: &str = "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c";
 const OTHER: &str = "1a2b1a2b1a2b1a2b1a2b1a2b1a2b1a2b1a2b1a2b1a2b1a2b1a2b1a2b1a2b1a2b";
@@ -80,17 +81,7 @@ async fn run(app: &Application, bin: &str, job: Job, args: &[&str]) -> (String, 
             .env("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "request-token");
     }
     let mut child = command.spawn().expect("cigen runs");
-    let (mut stdout, mut stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
-    let said = tokio::spawn(async move {
-        let mut text = String::new();
-        stdout.read_to_string(&mut text).await.unwrap();
-        text
-    });
-    let errors = tokio::spawn(async move {
-        let mut text = String::new();
-        stderr.read_to_string(&mut text).await.unwrap();
-        text
-    });
+    let (said, errors) = child_output(&mut child);
     let id_token = token(job.repo, job.event, job.git_ref);
     let status = tokio::time::timeout(std::time::Duration::from_secs(60), async {
         loop {
@@ -109,56 +100,16 @@ async fn run(app: &Application, bin: &str, job: Job, args: &[&str]) -> (String, 
 
 /// Answer one HTTP/1.1 request on `stream`: the ID token request, or a store request passed to the app.
 async fn answer(app: &Application, mut stream: tokio::net::TcpStream, id_token: &str) {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 16 * 1024];
-    let head_end = loop {
-        let n = stream.read(&mut chunk).await.unwrap();
-        if n == 0 {
-            return;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i + 4;
-        }
-    };
-    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
-    let mut lines = head.split("\r\n");
-    let mut first = lines.next().unwrap_or_default().split(' ');
-    let (method, path) = (first.next().unwrap_or_default().to_string(), first.next().unwrap_or_default().to_string());
-    let header = |name: &str| {
-        head.split("\r\n").skip(1).find_map(|l| {
-            let (k, v) = l.split_once(':')?;
-            k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
-        })
-    };
-    let length: usize = header("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
-    while buf.len() < head_end + length {
-        let n = stream.read(&mut chunk).await.unwrap();
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-    }
-    let body = buf[head_end..(head_end + length).min(buf.len())].to_vec();
-    let (status, text) = if method == "GET" && path.starts_with("/_oidc") {
-        assert!(path.contains("audience=cigen"), "cigen asks for a token for `cigen`: {path}");
+    let Some(request) = receive(&mut stream).await else { return };
+    let (status, text) = if request.method == "GET" && request.path.starts_with("/_oidc") {
+        assert!(request.path.contains("audience=cigen"), "cigen asks for a token for `cigen`: {}", request.path);
         (200, json!({ "value": id_token }).to_string())
-    } else if method == "POST" && path.starts_with("/cigen/v1/") {
-        let mut request = app.post(&path).header("content-type", "application/json");
-        if let Some(authorization) = header("authorization") {
-            request = request.header("authorization", authorization);
-        }
-        let response = request.body(body).await;
-        (response.status().as_u16(), response.text())
+    } else if request.method == "POST" && request.path.starts_with("/cigen/v1/") {
+        pass_to_app(app, request).await
     } else {
         (404, "{}".to_string())
     };
-    let reply = format!(
-        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
-        text.len()
-    );
-    stream.write_all(reply.as_bytes()).await.unwrap();
-    let _ = stream.shutdown().await;
+    reply(stream, status, &text).await;
 }
 
 /// The plan for `test` at `hash`: `run` or `skip`.

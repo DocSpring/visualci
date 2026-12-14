@@ -141,3 +141,87 @@ pub async fn passes(repo: Repo) -> laravel::Result<Vec<(String, String, String, 
         .await?;
     rows.iter().map(|r| Ok((r.try_get("scope")?, r.try_get("key")?, r.try_get("sha")?, r.try_get("ref")?))).collect()
 }
+
+/// One HTTP/1.1 request a loopback port standing in for the API host received (`cigen_client`, `cigen_conformance`).
+pub struct Received {
+    pub method: String,
+    pub path: String,
+    pub authorization: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// Read one request from `stream`: `None` when the connection closes first.
+pub async fn receive(stream: &mut tokio::net::TcpStream) -> Option<Received> {
+    use tokio::io::AsyncReadExt;
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    let head_end = loop {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+    let header = |name: &str| {
+        head.split("\r\n").skip(1).find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+        })
+    };
+    let length: usize = header("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
+    while buf.len() < head_end + length {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let mut first = head.split("\r\n").next().unwrap_or_default().split(' ');
+    let (method, path) = (first.next().unwrap_or_default().to_string(), first.next().unwrap_or_default().to_string());
+    let body = buf[head_end..(head_end + length).min(buf.len())].to_vec();
+    Some(Received { method, path, authorization: header("authorization"), body })
+}
+
+/// The app's answer to a store request (`POST /cigen/v1/*`): its status and body.
+pub async fn pass_to_app(app: &Application, request: Received) -> (u16, String) {
+    let mut to_app = app.post(&request.path).header("content-type", "application/json");
+    if let Some(authorization) = request.authorization {
+        to_app = to_app.header("authorization", authorization);
+    }
+    let response = to_app.body(request.body).await;
+    (response.status().as_u16(), response.text())
+}
+
+/// Answer on `stream` with `status` and the JSON `text`, then close it.
+pub async fn reply(mut stream: tokio::net::TcpStream, status: u16, text: &str) {
+    use tokio::io::AsyncWriteExt;
+    let reply = format!(
+        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+        text.len()
+    );
+    stream.write_all(reply.as_bytes()).await.unwrap();
+    let _ = stream.shutdown().await;
+}
+
+/// What a child process prints, on stdout and stderr, read as it runs so neither pipe fills.
+pub fn child_output(
+    child: &mut tokio::process::Child,
+) -> (tokio::task::JoinHandle<String>, tokio::task::JoinHandle<String>) {
+    use tokio::io::AsyncReadExt;
+    let (mut stdout, mut stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let said = tokio::spawn(async move {
+        let mut text = String::new();
+        stdout.read_to_string(&mut text).await.unwrap();
+        text
+    });
+    let errors = tokio::spawn(async move {
+        let mut text = String::new();
+        stderr.read_to_string(&mut text).await.unwrap();
+        text
+    });
+    (said, errors)
+}
