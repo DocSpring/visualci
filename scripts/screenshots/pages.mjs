@@ -151,7 +151,7 @@ export function pages() {
     ['app/frame/invitation', '/acme', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, invitations: [{ id: '7', organization: { slug: 'lumen', name: 'Lumen' }, role: 'member', invited_by: 'Evelyn Boyd', created_at: NOW }] }) } }],
     ['app/frame/server-error', '/acme', true, ALL, { answer: { '/api/ui/me': [502, { error: 'Bad gateway' }] } }],
     ['app/frame/signed-out', '/acme', false, ALL],
-    ['app/frame/not-found', '/account/nothing-here', true, ALL],
+    ['app/frame/not-found', '/acme/web/nothing/at/this-address', true, ALL],
     ['app/frame/demo-signed-out', '/visualci/demo', false, ALL, { alias: { '/api/ui/orgs/visualci/projects/demo': '/api/ui/orgs/side-project/projects/blog' } }],
     ['app/org', '/acme', true, ALL],
     ['app/project/builds', '/acme/web', true, ALL],
