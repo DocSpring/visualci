@@ -18,7 +18,7 @@ export { CHANGELOG_UNTIL, EMAIL, NOW, readOf, signInEmail } from './pages-common
  * clicking the buttons (or folded sections' summaries, or `{ role, name }` another role's control) so named, in order, none of which sends anything, or `{ pdfs }`: the Compare two PDFs page after
  * comparing the sample files so named (sample-pdfs.mjs) in the pickers so labelled, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
- * state). `{ answer }` answers a read in the browser (path → [status, body]), `{ hosts }` gives the page other API and MCP hosts, and `{ patch }` changes the server's
+ * state). `{ answer }` answers a read in the browser (path, or `<METHOD> <path>` for that method alone → [status, body]), `{ hosts }` gives the page other API and MCP hosts, and `{ patch }` changes the server's
  * answer to one (path, or PAGE_READ for the page's own → its JSON → the JSON the page gets), and `{ alias }` answers the
  * reads under one path from another path's (prefix → prefix), and `{ spinning }` takes the page with its spinner, whose
  * answer says it's still working (the capture waits out every other spinner)]. */

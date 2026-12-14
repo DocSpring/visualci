@@ -24,7 +24,7 @@ import { busy, settler } from './settle.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
 import { SAMPLE_PDFS } from './sample-pdfs.mjs'
 import { unstick } from './unstick.mjs'
-import { routeReads } from './shot-reads.mjs'
+import { answerKey, routeReads } from './shot-reads.mjs'
 
 const GALLERY_PATH = new URL(GALLERY).pathname
 
@@ -456,7 +456,7 @@ async function main() {
     }
     else if (shot.clicks) {
       if (shot.fill) await fillFields(page, shot.fill)
-      await clickThrough(page, shot.clicks, Object.keys(shot.answer ?? {}))
+      await clickThrough(page, shot.clicks, Object.keys(shot.answer ?? {}).map((key) => answerKey(key)[1]))
     }
     else {
       // Fields filled with nothing else to do: what the page shows for that input (a token field the address asks for)

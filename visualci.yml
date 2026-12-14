@@ -716,4 +716,49 @@ gallery:
     "screenshots/app/snapshot/removed/*":
       title: "Snapshot removed"
       description: "Not in this build, shown by its baseline."
+    "screenshots/app/org/not-installed/*":
+      title: "Organization, no GitHub App"
+      description: "How to install it."
+    "screenshots/app/orgs/first/*":
+      title: "No organization yet"
+      description: "Create the first one."
+    "screenshots/app/org/settings/invited/*":
+      title: "Invitation sent"
+      description: "They join when they next sign in."
+    "screenshots/app/org/settings/installations/*":
+      title: "GitHub App installations"
+      description: "One on a personal account, suspended."
+    "screenshots/app/org/settings/no-installation/*":
+      title: "No GitHub App installed"
+      description: "The organization's GitHub settings."
+    "screenshots/app/billing/unlimited/*":
+      title: "No credit limit"
+      description: "Credits used this month, with no limit."
+    "screenshots/app/account/connected/*":
+      title: "Connected app"
+      description: "An app connected over OAuth."
+    "screenshots/app/account/request-sent/*":
+      title: "Request sent"
+      description: "The team replies by email."
+    "screenshots/app/project/not-found/*":
+      title: "Project not found"
+      description: "It doesn't exist, or you aren't a member."
+    "screenshots/app/project/settings/approvers-only/*":
+      title: "Only listed approvers"
+      description: "Who can approve, with the list empty."
+    "screenshots/app/project/settings/move/*":
+      title: "Repository linked elsewhere"
+      description: "Move the link to this organization."
+    "screenshots/app/repositories/rate-limited/*":
+      title: "Too many searches"
+      description: "GitHub's search limit, for a minute."
+    "screenshots/app/repositories/search-unavailable/*":
+      title: "Search unavailable"
+      description: "GitHub's search didn't answer."
+    "screenshots/app/project/gitlab-waiting/checked/*":
+      title: "GitLab bot not added yet"
+      description: "Checked again before the bot joined."
+    "screenshots/app/snapshot/shortcuts/*":
+      title: "Keyboard shortcuts"
+      description: "The snapshot page's keys."
   strict: true

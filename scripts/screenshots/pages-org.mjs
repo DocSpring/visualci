@@ -82,11 +82,23 @@ export function orgShots() {
     ['app/quotas/newcomer/billing', '/katherine/billing', NEWCOMER_EMAIL, ALL],
     // A fork that stopped counting as open source: the notice names its parent's licence and the branch (sc-12057)
     ['app/quotas/fork-without-licence/billing', '/maplab/billing', QUOTAS_EMAIL, ALL],
+    // The rest of these pages' states (unshot.mjs, sc-12911). An organization with no GitHub App and its checklist
+    // hidden; no organization yet; an invitation sent, with one waiting; the App's installations, one on a personal
+    // account and suspended, then none; and a plan with no credit limit
+    ['app/org/not-installed', '/katherine', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...d, setup: { ...d.setup, shown: false, github: [] } }) } }],
+    ['app/orgs/first', '/', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, organizations: [] }) } }],
+    ['app/org/settings/invited', '/acme/settings', true, ALL, { patch: { [ACME]: (d) => ({ ...d, invitations: [{ id: '9', invitee: 'hedy@example.com', role: 'member', created_at: '2026-11-20T13:00:00Z' }] }) }, fill: { 'Email address or GitHub login': 'margaret' }, answer: { [`POST ${ACME}/invitations`]: [201, {}] }, clicks: ['Invite'] }],
+    ['app/org/settings/installations', '/acme/settings', true, ALL, { patch: { [ACME]: (d) => ({ ...d, github_installations: [...d.github_installations, { installation_id: '98', account_login: 'ada', account_type: 'User', suspended: true, repositories: 1 }] }) } }],
+    ['app/org/settings/no-installation', '/acme/settings', true, ALL, { patch: { [ACME]: (d) => ({ ...d, github_installations: [] }) } }],
+    ['app/billing/unlimited', '/acme/billing', true, ALL, { patch: { [ACME]: (d) => ({ ...d, usage: { ...d.usage, unlimited: true } }) } }],
     ['app/account', '/account', true, ALL],
     // Mail to the person's address bounced, or was delayed three times and optional emails paused (Postmark's bounce
     // webhook): the notice names the address, what the receiving server said, and "Send again"
     ['app/account/mail-bounced', '/account', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, mail_hold: { address: d.user.email, state: 'bounced', reason: 'The server responded with a permanent error: 550 5.1.1 mailbox unavailable.', since: '2026-12-13T08:35:41Z' } }) } }],
     ['app/account/mail-paused', '/account', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, mail_hold: { address: d.user.email, state: 'paused', reason: 'Message delayed due to network troubles.', until: '2026-12-20T08:35:41Z' } }) } }],
+    // An app connected over OAuth, with no GitHub or GitLab account linked; a request to the team, sent
+    ['app/account/connected', '/account', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, user: { ...d.user, identities: [] } }) }, answer: { '/api/ui/me/connections': [200, { connections: [{ client_id: 'claude', name: 'Claude', verified: true, connected_at: '2026-11-18T09:00:00Z', last_used_at: '2026-11-20T14:30:00Z' }] }] } }],
+    ['app/account/request-sent', '/account/ask', true, ALL, { fill: { 'What do you need from VisualCI?': 'A Bitbucket Pipelines example, please.' }, answer: { 'POST /api/ui/requests': [200, { email: 'ada@example.com' }] }, clicks: ['Send'] }],
     ...cigenShots(ALL),
     // `visualci login`'s approval page: a code waiting (its read answered in the browser, so its minutes left don't
     // follow the server's clock), one approved and one expired; then no code in the link, a code nothing waits for, and

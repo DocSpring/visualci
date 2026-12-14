@@ -82,6 +82,7 @@ function DevSignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string
   const emailId = useId()
 
   if (providers.isPending) return <Skeleton lines={2} height={36} />
+  // unshot: the development build's sign-in; the shots use the production build, which never asks for providers
   if (providers.isError) return <p className="field-error">Couldn't reach the server to sign in. Is it running?</p>
 
   const { forges, dev_login } = providers.data
@@ -98,6 +99,7 @@ function DevSignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string
             devLogin.mutate(email.trim())
           }}
         >
+          {/* unshot: the development build's sign-in (above) */}
           <label htmlFor={emailId}>Development sign-in</label>
           <div className="input-row">
             <input
@@ -117,6 +119,7 @@ function DevSignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string
         </form>
       )}
       {!forges.length && !dev_login && (
+        // unshot: the development build's sign-in (above)
         <p className="muted">No sign-in method is configured on this server. Set up GitHub or GitLab sign-in.</p>
       )}
     </div>
