@@ -79,6 +79,7 @@ mod gitlab_sync;
 mod gitlab_webhook;
 mod groups;
 mod hosts;
+mod import_retry;
 mod installations;
 mod invitations;
 mod link;

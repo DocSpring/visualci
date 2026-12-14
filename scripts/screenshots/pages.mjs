@@ -59,6 +59,9 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
  * answer to one (path → its JSON → the JSON the page gets)]. */
 export function pages() {
   const WEB = '/api/ui/orgs/acme/projects/web'
+  const PICKER = '/api/ui/orgs/acme/repositories'
+  const ADDED = { id: 41, total: 1, linked: [{ project: 'web', repository: 'acme/web' }], skipped: [], finished: true, error: null }
+  const STOPPED = { ...ADDED, id: 42, total: 3, error: 'acme/site: GitHub answered 502 Bad Gateway' }
   const BLOG = '/api/ui/orgs/side-project/projects/blog'
   const snapshot = (project, number, name, org = 'acme') => async (api) => {
     const data = await api(`/api/ui/orgs/${org}/projects/${project}/builds/${number}`)
@@ -247,6 +250,18 @@ export function pages() {
     // An installation that covers only the repositories picked on GitHub: one line says a new one is chosen there, and
     // after a refresh that listed nothing new, it says so (the count kept before leaving for GitHub's sign-in)
     ['app/repositories/selected', '/katherine/repositories', NEWCOMER_EMAIL, ALL],
+    // The picker's other states (unshot.mjs, sc-12747), the seed's answers changed in the browser (`patch`): no
+    // repositories, a search that matches none, two GitHub accounts, a repository that's already a project, GitLab and
+    // Codeberg beside GitHub, and the one repository picked on GitHub, ticked
+    ['app/repositories/empty', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: [], total: 0, sync: 'done', installations: d.installations.map((i) => ({ ...i, listed: 0, total: 0 })) }) } }],
+    ['app/repositories/no-match', '/acme/repositories?q=kubernetes', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: [], total: 0, query: 'kubernetes', search: 'local' }) } }],
+    ['app/repositories/accounts', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, installations: [...d.installations, { ...d.installations[0], installation_id: '99', account_login: 'acme-labs', listed: 12, total: 12 }] }) } }],
+    ['app/repositories/already-a-project', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: d.repositories.map((r, i) => (i === 0 ? { ...r, can_add: false, project: 'web' } : r)) }) } }],
+    ['app/repositories/other-forges', '/acme/repositories', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, user: { ...d.user, identities: [...d.user.identities, { forge: 'gitlab', login: 'ada' }, { forge: 'forgejo', login: 'ada' }] } }) } }],
+    ['app/repositories/selected/ticked', '/katherine/repositories?installation=3', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine/repositories': (d) => ({ ...d, repositories: d.repositories.filter((r) => r.can_add).slice(0, 1), total: 1 }) } }],
+    // A pick made into projects: one added, with the two first steps as equals; and one that stopped on an error
+    ['app/repositories/added', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: ADDED }), '/api/ui/orgs/acme': (d) => ({ ...d, setup: { ...d.setup, next: 'connect_agent' } }) }, answer: { '/api/ui/orgs/acme/repository-imports/41': [200, ADDED] } }],
+    ['app/repositories/stopped', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: STOPPED }) }, answer: { '/api/ui/orgs/acme/repository-imports/42': [200, STOPPED] } }],
     ['app/repositories/selected/refreshed', '/katherine/repositories', NEWCOMER_EMAIL, ALL, { storage: { 'vci-refreshed:katherine:3': '1' } }],
     // GitLab (sc-11968): Mary, signed in only with GitLab, gets the GitLab page; a URL it can't take says why (the request
     // answered in the browser); a project waiting for VisualCI's bot, here and on its own page; a linked one's webhook

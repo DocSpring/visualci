@@ -557,6 +557,16 @@ export function useImportRepositories(org: string) {
   })
 }
 
+/** Try a pick that stopped on an error again, from the repository it stopped on. Its progress is asked again from
+ * there, so a second failure shows in place of the first. */
+export function useRetryImport(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => post<RepositoryImport>(`/api/ui/orgs/${org}/repository-imports/${id}/retry`, {}),
+    onSuccess: (r) => qc.setQueryData(['repository-import', org, r.id], r),
+  })
+}
+
 /** A pick's progress, asked again every second and a half until it's finished. */
 export function useRepositoryImport(org: string, id: number | null) {
   const qc = useQueryClient()

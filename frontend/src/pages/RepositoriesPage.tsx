@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon, LockSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { useImportRepositories, useMe, useOrg, useRepositoryImport, useRepositoryPicker } from '../api/hooks'
+import { useImportRepositories, useMe, useOrg, useRepositoryImport, useRepositoryPicker, useRetryImport } from '../api/hooks'
 import type { PickerRepository, RepositoryImport, SetupStepKey } from '../api/types'
+import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { Button, Empty, Help } from '../components/ui'
 import { GithubSyncNotice } from '../components/GithubSyncNotice'
@@ -79,6 +80,7 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
   if (!orgQ.data || !picker.data) return <QueryState error={orgQ.error ?? picker.error} isPending={orgQ.isPending || picker.isPending} />
   const o = orgQ.data
   const p = picker.data
+  const bare = p.total === 0 && !p.query && !query
   const shown = progress.data ?? (importId == null ? running : null)
   // The pick stays as it was until the importer replaces the picker, and is cleared only on coming back for more
   if (shown) {
@@ -144,7 +146,9 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
 
       <GithubSyncNotice sync={p.sync} signIn={refresh} what="repositories" />
 
-      <div className="picker-tools">
+      {/* With no repositories and no search there's nothing to search, page or pick: only the card's way out */}
+      {!bare && (
+        <div className="picker-tools">
         <label className="picker-search">
           <MagnifyingGlassIcon size={16} aria-hidden />
           <span className="sr-only">Search repositories</span>
@@ -176,7 +180,8 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
             <CaretRightIcon size={15} />
           </button>
         </span>
-      </div>
+        </div>
+      )}
 
       <PickerNotes picker={p} installation={search.installation} signIn={refresh} />
 
@@ -248,11 +253,13 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
         </p>
       )}
 
-      <PickerFoot org={org} installations={p.installations} inView={account ?? (p.installations.length === 1 ? p.installations[0] : undefined)} refresh={refresh} />
+      <PickerFoot org={org} installations={p.installations} inView={account ?? (p.installations.length === 1 ? p.installations[0] : undefined)} refresh={refresh} refreshOffered={bare} />
 
+      {(p.total > 0 || picked.size > 0) && (
       <div className="picker-bar" aria-live="polite">
         <span>
           {picked.size === 0 ? 'Nothing picked yet' : `${picked.size} picked`}
+          {/* unshot: shows only with 500 repositories picked, a page too long to shoot */}
           {picked.size >= PICK_LIMIT && <span className="muted"> (at most {PICK_LIMIT} at a time)</span>}
         </span>
         {addError && (
@@ -266,9 +273,11 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
           loading={adding}
           onClick={() => start.mutate([...picked.keys()], { onSuccess: (r) => setImportId(r.id) })}
         >
+          {/* unshot: Adding… shows only while the pick is sent, a request of under a second */}
           {adding ? 'Adding…' : picked.size === 1 ? 'Add 1 repository' : picked.size === 0 ? 'Add repositories' : `Add ${picked.size} repositories`}
         </Button>
       </div>
+      )}
     </div>
   )
 }
@@ -307,9 +316,16 @@ const NEXT: Record<Exclude<SetupStepKey, 'install_github_app' | 'add_gitlab_proj
   review_changes: 'Next: review your first changes',
 }
 
+function heading(state: RepositoryImport, done: number) {
+  if (state.error) return `Stopped after ${done} of ${state.total}`
+  if (!state.finished) return 'Adding repositories'
+  return state.linked.length === 1 ? 'Added 1 project' : `Added ${state.linked.length} projects`
+}
+
 /** A pick being made into projects: how far it's got, then the next step. */
 function Progress({ org, orgName, next, state, onMore }: { org: string; orgName: string; next: SetupStepKey | null; state: RepositoryImport; onMore: () => void }) {
   const navigate = useNavigate()
+  const retry = useRetryImport(org)
   const done = state.linked.length + state.skipped.length
   const first = state.linked[0]?.project
   return (
@@ -321,7 +337,7 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
               {orgName}
             </Link>
           </p>
-          <h1>{state.finished ? (state.linked.length === 1 ? 'Added 1 project' : `Added ${state.linked.length} projects`) : 'Adding repositories'}</h1>
+          <h1>{heading(state, done)}</h1>
         </div>
       </div>
       <div className="panel picker-progress" aria-live="polite">
@@ -350,7 +366,16 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
             Stopped: {state.error}
           </p>
         )}
-        {state.finished && (
+        {retry.isError && <p className="field-error">{errorMessage(retry.error)}</p>}
+        {state.finished && state.error && (
+          <div className="setup-row">
+            <Button variant="primary" loading={retry.isPending} onClick={() => retry.mutate(state.id)}>
+              Retry
+            </Button>
+            <Button onClick={onMore}>Add more repositories</Button>
+          </div>
+        )}
+        {state.finished && !state.error && (
           <div className="setup-row">
             {/* Two ways in, as equals, before either is set up: a coding agent, or CI by hand */}
             {first && next === 'connect_agent' ? (

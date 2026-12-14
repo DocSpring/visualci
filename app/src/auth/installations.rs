@@ -16,7 +16,8 @@
 //! - `GET /api/ui/orgs/{org}/repositories?q=…&page=…` is the picker (admins): the repositories the person can reach
 //!   through the organization's installations, from their last GitHub sign-in, with no GitHub call. `POST` with
 //!   `repository_ids` makes the chosen ones into projects through a queued job; `GET
-//!   /api/ui/orgs/{org}/repository-imports/{id}` is its progress.
+//!   /api/ui/orgs/{org}/repository-imports/{id}` is its progress, and `POST …/retry` tries one that stopped on an
+//!   error again, from the repository it stopped on.
 //! - `POST /api/ui/github/sync` lists what their GitHub sign-in reaches again, after a listing failed: 202, or 409
 //!   `sign_in_again` when the token from their sign-in has expired.
 
@@ -39,6 +40,7 @@ pub fn routes(route: &mut Router) {
     route.get("/api/ui/orgs/{org}/repositories", picker);
     route.post("/api/ui/orgs/{org}/repositories", import);
     route.get("/api/ui/orgs/{org}/repository-imports/{id}", import_progress);
+    route.post("/api/ui/orgs/{org}/repository-imports/{id}/retry", retry_import);
     route.post("/api/ui/github/sync", sync_again);
 }
 
@@ -272,6 +274,20 @@ pub async fn import_progress(
 ) -> laravel::Result<Json<serde_json::Value>> {
     let org_id = admin_of(&user, &org).await?;
     let state = installations::import_state(org_id, id).await?;
+    if state.is_null() {
+        return Err(laravel::abort(404));
+    }
+    Ok(Json(state))
+}
+
+/// `POST /api/ui/orgs/{org}/repository-imports/{id}/retry` (admins): try a pick that stopped on an error again. 404
+/// for a pick that didn't stop.
+pub async fn retry_import(
+    Authenticated(user): Authenticated<User>,
+    Params((org, id)): Params<(String, i64)>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    let org_id = admin_of(&user, &org).await?;
+    let state = installations::retry_import(org_id, id).await?;
     if state.is_null() {
         return Err(laravel::abort(404));
     }
