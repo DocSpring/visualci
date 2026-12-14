@@ -82,6 +82,16 @@ fn opens_the_link_unless_told_not_to() {
     assert_eq!(std::fs::read_to_string(&opened).unwrap().trim(), link);
 }
 
+/// Ctrl-C the moment the link appears stops it as it would later: it exits 0, never killed by the signal.
+#[test]
+fn ctrl_c_right_after_the_link_stops_it_cleanly() {
+    let (_dir, root) = repo();
+    for _ in 0..5 {
+        let (code, said) = serve(&root).stop();
+        assert_eq!(code, Some(0), "{said}");
+    }
+}
+
 #[test]
 fn approving_refuses_files_that_changed_since_the_comparison() {
     let (_dir, root) = repo();

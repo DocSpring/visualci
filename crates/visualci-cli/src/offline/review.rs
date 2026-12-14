@@ -212,21 +212,39 @@ pub fn run(args: &ReviewArgs) -> Result<i32> {
     if !ui::embedded() {
         eprintln!("visualci: this build has no review screens (run `pnpm build:local` in frontend/, then build again)");
     }
+    // Ctrl-C is caught from before the link appears: a Ctrl-C (or a test's SIGINT) as soon as it's printed would
+    // otherwise end the process by the signal, with no exit status and nothing said (CI, 15 Dec 2026)
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let mut stop = {
+        let _entered = runtime.enter();
+        interrupt()?
+    };
     println!("{what}: {link}\nPress Ctrl-C to stop.");
     std::io::Write::flush(&mut std::io::stdout())?;
     if !args.no_open {
         crate::login::open_browser(&link);
     }
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async move {
         let listener = tokio::net::TcpListener::from_std(listener)?;
         axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                tokio::signal::ctrl_c().await.ok();
+            .with_graceful_shutdown(async move {
+                stop.recv().await;
             })
             .await
     })?;
     Ok(finish(&lock(&shared)))
+}
+
+/// Ctrl-C, listened for from when this returns. `tokio::signal::ctrl_c` only starts listening when first awaited.
+#[cfg(unix)]
+fn interrupt() -> std::io::Result<tokio::signal::unix::Signal> {
+    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+}
+
+/// Ctrl-C, listened for from when this returns. `tokio::signal::ctrl_c` only starts listening when first awaited.
+#[cfg(windows)]
+fn interrupt() -> std::io::Result<tokio::signal::windows::CtrlC> {
+    tokio::signal::windows::ctrl_c()
 }
 
 /// What the session did, for the terminal: the exit status, 1 when a snapshot was rejected.
