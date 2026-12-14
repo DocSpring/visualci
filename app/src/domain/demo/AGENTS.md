@@ -1,7 +1,7 @@
 # Demo and screenshot seeds
 
 - **A new seed gets an organization of its own**, with its own admin, and its builds are seeded before
-  `fix_ids_and_times(spread_until)` in `demo.rs`. Adding builds or users to `acme`, `side-project` or another seed's
+  `fix_ids_and_times(spread_until)` (`demo/times.rs`). Adding builds or users to `acme`, `side-project` or another seed's
   organization moves the ids, times and counts of shots that have nothing to do with your change (8 Dec 2026: 64
   knock-on changes; 12 Dec: 168).
 - **Each email address, organization slug and login is used by one seed only.**

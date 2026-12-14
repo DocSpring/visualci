@@ -4,6 +4,9 @@
 import { cigenShots } from './cigen-shots.mjs'
 import { ALL, MEMBER_EMAIL, NEWCOMER_EMAIL, QUOTAS_EMAIL } from './pages-common.mjs'
 
+/** Radia, VisualCI staff, admin of Spanning: the staff pages (app/src/domain/demo/staff.rs). */
+const STAFF_EMAIL = 'radia@example.com'
+
 /** Dorothy, new and signed in only with GitLab: her own organization, no project yet (demo/gitlab.rs). */
 const GITLAB_NEWCOMER_EMAIL = 'dorothy@example.com'
 
@@ -94,5 +97,12 @@ export function orgShots() {
     ['app/device/enter', '/device', true, ALL],
     ['app/device/unknown', '/device?code=WXYZ-2345', true, ALL, { answer: { '/api/ui/device/WXYZ-2345': [404, { error: 'not_found' }] } }],
     ['app/device/denied', '/device?code=BCDF-GHJK', true, ALL, { answer: { '/api/ui/device/BCDF-GHJK': [200, { state: 'denied' }] } }],
+    // The staff pages: sign-ups (the seed's people) with the waitlist, agents' feedback (one not emailed yet), every
+    // email with one that failed; and each list empty
+    ['app/staff/signups', '/staff', STAFF_EMAIL, ALL],
+    ['app/staff/signups/empty', '/staff', STAFF_EMAIL, ALL, { answer: { '/api/ui/staff/signups': [200, { signups: [], waitlist: { total: 0, signed_up_since: 0, entries: [] } }] } }],
+    ['app/staff/feedback', '/staff/feedback', STAFF_EMAIL, ALL],
+    ['app/staff/feedback/empty', '/staff/feedback', STAFF_EMAIL, ALL, { answer: { '/api/ui/staff/feedback': [200, { feedback: [] }] } }],
+    ['app/staff/emails', '/staff/emails', STAFF_EMAIL, ALL, { patch: { '/api/ui/staff/emails': (d) => ({ ...d, failed: [{ id: 1, kind: 'build_failed', recipient: 'ada@example.com', org: 'acme', attempts: 5, last_error: '550 Mailbox unavailable', created_at: '2026-11-20T13:00:00Z', failed_at: '2026-11-20T14:00:00Z' }] }) } }],
   ]
 }
