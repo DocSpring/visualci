@@ -8,6 +8,6 @@ interface ModuleInfo {
 /** A code-splitting group for Rolldown's `output.codeSplitting.groups`. */
 export function sharedChunks(): {
   name: (id: string, ctx: { getModuleInfo(id: string): ModuleInfo | null }) => string | null
-  tags: string[]
+  tags: '$initial'[]
   includeDependenciesRecursively: boolean
 }
