@@ -7,10 +7,11 @@
 /** Production's API and MCP hosts. */
 const PUBLIC_HOSTS = { api: 'https://api.visualci.com', mcp: 'https://mcp.visualci.com' }
 
-/** Give every page `ctx` opens the API's and the MCP server's host tags, first in the document so they're the ones
- * found, before the page's own scripts run. */
-export async function showPublicHosts(ctx) {
-  await ctx.addInitScript((hosts) => {
+/** Give every page `target` (a context, or one page) opens host tags (`hosts`: production's API and MCP server by
+ * default), first in the document so they're the ones found, before the page's own scripts run. A page's own tags
+ * come after its context's, so they come first and win (a shot's `hosts`, such as a self-hosted install's). */
+export async function showHosts(target, hosts = PUBLIC_HOSTS) {
+  await target.addInitScript((hosts) => {
     const add = () => {
       for (const [name, url] of Object.entries(hosts)) {
         const meta = document.createElement('meta')
@@ -22,5 +23,5 @@ export async function showPublicHosts(ctx) {
     // The page's <html> can still be to come when this runs
     if (document.documentElement) add()
     else new MutationObserver((_, seen) => document.documentElement && (seen.disconnect(), add())).observe(document, { childList: true })
-  }, PUBLIC_HOSTS)
+  }, hosts)
 }

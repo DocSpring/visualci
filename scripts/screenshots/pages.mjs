@@ -66,7 +66,7 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
  * clicking the buttons (or folded sections' summaries) so named, in order, none of which sends anything, or `{ pdfs }`: the Compare two PDFs page after
  * comparing the sample files so named (sample-pdfs.mjs) in the pickers so labelled, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
- * state). `{ answer }` answers a read in the browser (path → [status, body]), and `{ patch }` changes the server's
+ * state). `{ answer }` answers a read in the browser (path → [status, body]), `{ hosts }` gives the page other API and MCP hosts, and `{ patch }` changes the server's
  * answer to one (path, or PAGE_READ for the page's own → its JSON → the JSON the page gets), and `{ alias }` answers the
  * reads under one path from another path's (prefix → prefix)]. */
 export function pages() {
@@ -174,6 +174,8 @@ export function pages() {
     // (`patch`): no builds yet, as an admin with a token and as a member; no tokens; a member's settings and tokens
     ['app/project/empty', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) } }],
     ['app/project/empty-member', '/acme/web', MEMBER_EMAIL, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) } }],
+    // A self-hosted install's API: the CI snippet says to set VISUALCI_API_URL (capture.mjs `hosts`)
+    ['app/project/empty/self-hosted', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) }, hosts: { api: 'https://visualci.example.com', mcp: 'https://visualci.example.com' } }],
     // A GitLab project with a token and no build yet: the token's lost, then a new one shown once
     ['app/project/empty-gitlab', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [], project: { ...d.project, forge: 'gitlab', repository_url: 'https://gitlab.com/acme/web' } }) } }],
     ['app/project/empty-gitlab/new-token', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [], project: { ...d.project, forge: 'gitlab', repository_url: 'https://gitlab.com/acme/web' } }) }, clicks: ['Create a new one'], answer: { [`${WEB}/tokens`]: [200, { token: 'vci_p_example_token_shown_once' }] } }],
