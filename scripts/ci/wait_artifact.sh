@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Waits, in a CI job, for another job of the same run to upload an artifact: the app job's first part waits for the
-# second part's coverage profiles (scripts/ci/coverage.sh). Exits 0 once the artifact is there. Exits 1 at once, with
+# second part's coverage profiles (scripts/ci/coverage.sh). Exits 0 once the artifact is there, downloaded into <dir>
+# when one is given. Exits 1 at once, with
 # the other job's reason (its conclusion, its failed step and its URL), when that job ended without it (failed,
 # cancelled, skipped) or isn't in the run at all; and when the wait runs out, which a job waiting for a runner can do.
 #
-#   scripts/ci/wait_artifact.sh <artifact> <the other job's name> [minutes, default 25]
+#   scripts/ci/wait_artifact.sh <artifact> <the other job's name> [minutes, default 25] [dir]
+#
+# With <dir>, it downloads the artifact itself (`gh run download`) and tries again within the wait when that fails: the
+# API lists an artifact a moment before it can be fetched, and actions/download-artifact, run straight after the
+# listing, once answered "Artifact not found" (#917's run 49358505177, 14 Dec 2026).
 #
 # Needs GH_TOKEN with actions: read. Two requests a look, one look every WAIT_ARTIFACT_INTERVAL seconds (15): the run's
 # token allows 1,000 requests an hour for the whole repository, and the other part usually ends first. A request that
@@ -15,6 +20,7 @@ set -euo pipefail
 artifact=${1:?the artifact to wait for}
 job=${2:?the job that uploads it}
 minutes=${3:-25}
+dir=${4:-}
 interval=${WAIT_ARTIFACT_INTERVAL:-15}
 run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
@@ -51,8 +57,17 @@ while :; do
     continue
   fi
   if [[ $count =~ ^[0-9]+$ ]] && [ "$count" -gt 0 ]; then
-    echo "$artifact is there after ${SECONDS}s"
-    exit 0
+    [ -n "$dir" ] || { echo "$artifact is there after ${SECONDS}s"; exit 0; }
+    # Into an empty folder each time: gh won't write over a file an earlier try left
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    if gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$artifact" -D "$dir" 2>"$errors"; then
+      echo "$artifact is there after ${SECONDS}s, downloaded into $dir"
+      exit 0
+    fi
+    echo "::warning title=GitHub API::$artifact is listed but didn't download ($(head -c 300 "$errors" | tr '\n' ' ')): trying again" >&2
+    again "$artifact is in the run but didn't download within $minutes minutes"
+    continue
   fi
   if ! jobs=$(api "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"); then
     again "$job ($status) hadn't uploaded $artifact after $minutes minutes, and GitHub's API didn't answer: $url"

@@ -155,15 +155,12 @@ jobs:
           overwrite: true
       # The report on both parts' profiles, failing below the coverage floor. Their files are named by process id,
       # which two runners can share: the second's get a prefix.
+      # It downloads them itself, trying again when the download fails: actions/download-artifact, straight after the
+      # artifact was listed, once found nothing (scripts/ci/wait_artifact.sh)
       - if: matrix.part == 1
-        run: scripts/ci/wait_artifact.sh app-profiles "app (2/2)"
+        run: scripts/ci/wait_artifact.sh app-profiles "app (2/2)" 25 tmp/app-profiles
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: matrix.part == 1
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: app-profiles
-          path: tmp/app-profiles
       - if: matrix.part == 1
         run: |
           mkdir -p tmp/app-profiles/x
