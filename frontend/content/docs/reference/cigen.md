@@ -44,7 +44,9 @@ Passes belong to a repository by GitHub's ID, never its name. A renamed reposito
 
 ## See and purge passes
 
-Your account menu's **cigen passes** page lists the passes each owner holds, by repository, once the first one is recorded. It shows your own account's passes. It also shows each organization's that has the GitHub App, if you belong to the VisualCI organization the App is set up for. That organization's admins can purge passes and change trusted refs, and its members can only look. An owner without the App isn't listed.
+Your account menu's **cigen passes** page lists the passes each owner holds, by repository, once the first one is recorded. It shows your own account's passes, which you manage. It also shows the passes of each GitHub account with the GitHub App installed, if you belong to the VisualCI organization that installation is set up for. That organization's admins can purge passes and change trusted refs, and its members can only look.
+
+This holds for a personal account too. When you set up its installation for a shared VisualCI organization, that organization's admins manage the account's passes. An owner without the App isn't listed.
 
 A purge deletes every pass of the owner, of one repository, of one job (every entry of a matrix job), or of keys that start with a prefix. The jobs those passes skipped run again on their next push, and record new passes when they pass. Purge a job's passes when it passed but shouldn't have, such as a test that was broken at the time.
 
