@@ -93,6 +93,8 @@ export function projectShots() {
     ['app/repositories/selected/ticked', '/katherine/repositories?installation=3', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine/repositories': (d) => ({ ...d, repositories: d.repositories.filter((r) => r.can_add).slice(0, 1), total: 1 }) } }],
     // A pick made into projects: one added, with the two first steps as equals; and one that stopped on an error
     ['app/repositories/added', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: ADDED }), '/api/ui/orgs/acme': (d) => ({ ...d, setup: { ...d.setup, next: 'connect_agent' } }) }, answer: { '/api/ui/orgs/acme/repository-imports/41': [200, ADDED] } }],
+    // One added to an organization whose setup is done: the next step is the new project's CI
+    ['app/repositories/another-project', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: ADDED }), '/api/ui/orgs/acme': (d) => ({ ...d, setup: { ...d.setup, next: null } }) }, answer: { '/api/ui/orgs/acme/repository-imports/41': [200, ADDED] } }],
     ['app/repositories/stopped', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: STOPPED }) }, answer: { '/api/ui/orgs/acme/repository-imports/42': [200, STOPPED] } }],
     ['app/repositories/selected/refreshed', '/katherine/repositories', NEWCOMER_EMAIL, ALL, { storage: { 'vci-refreshed:katherine:3': '1' } }],
     ...forgeShots({ ALL, NOW }),

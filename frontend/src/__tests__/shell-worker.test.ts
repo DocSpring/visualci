@@ -111,6 +111,23 @@ describe('the shell service worker', () => {
     expect((await w.visit('/acme/web')).body).toBe('<html>new shell</html>')
   })
 
+  it('loads the page again when the server sends a newer shell than the copy it answered with', async () => {
+    const w = boot()
+    await w.visit('/acme')
+    // A release since the last visit: the old copy shows at once, then the page loads the new release
+    w.serve(async () => answer('<html>new release</html>', { shell: true }))
+    expect((await w.visit('/acme/web')).body).toBe('<html>shell</html>')
+    expect(w.navigated).toEqual(['https://app.visualci.test/acme/web'])
+  })
+
+  it("doesn't load the page again when the copy was current", async () => {
+    const w = boot()
+    await w.visit('/acme')
+    expect((await w.visit('/acme/web')).body).toBe('<html>shell</html>')
+    expect((await w.visit('/acme/builds')).body).toBe('<html>shell</html>')
+    expect(w.navigated).toEqual([])
+  })
+
   it("never answers a server page, the root or a path it hasn't seen, from its copy", async () => {
     const w = boot()
     await w.visit('/acme')

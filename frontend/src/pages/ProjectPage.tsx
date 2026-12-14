@@ -14,6 +14,7 @@ import { isSetUp, markSetUp } from '../lib/newcomer'
 import { Ago, BuildResult, Button, CopyButton, Empty, Field, Help, Pill, Skeleton, StatCounts } from '../components/ui'
 import { toast } from '../components/Toast'
 import { shortSha, timeAgo } from '../lib/format'
+import { siteUrl } from '../lib/hosts'
 import { PageExceptions } from '../components/PageExceptions'
 import { GitlabWaiting } from '../components/GitlabWaiting'
 import { ForgejoWebhook, GitlabWebhook, type ForgeHook } from '../components/ForgeWebhooks'
@@ -173,7 +174,7 @@ function PublicList({ org, project }: { org: string; project: string }) {
       <p className="hint">
         The gallery is on, with nothing in it yet. Add <span className="mono">gallery</span> groups to visualci.yml to
         publish screenshots.{' '}
-        <a href="/docs/gallery/">How</a>
+        <a href={siteUrl('/docs/gallery/')}>How</a>
       </p>
     )
   return (

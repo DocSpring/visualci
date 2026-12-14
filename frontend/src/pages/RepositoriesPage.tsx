@@ -387,14 +387,16 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
                   Add VisualCI to CI yourself
                 </Button>
               </>
+            ) : first && next && next in NEXT ? (
+              <Button variant="primary" onClick={() => navigate({ to: '/$org', params: { org }, search: { setup: next } })}>
+                {NEXT[next as keyof typeof NEXT]}
+              </Button>
             ) : (
-              first &&
-              next &&
-              next !== 'install_github_app' &&
-              next !== 'add_gitlab_project' &&
-              next !== 'add_forgejo_project' && (
-                <Button variant="primary" onClick={() => navigate({ to: '/$org', params: { org }, search: { setup: next } })}>
-                  {NEXT[next]}
+              // The organization's setup is done (an earlier project's), but this project has no CI yet: its page
+              // says how. A stranger run on 14 Dec 2026 found no way on here.
+              first && (
+                <Button variant="primary" onClick={() => navigate({ to: '/$org/$project', params: { org, project: first } })}>
+                  Next: add {first} to CI
                 </Button>
               )
             )}
