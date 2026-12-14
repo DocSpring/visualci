@@ -64,6 +64,11 @@ impl UiError {
         Self { status: StatusCode::BAD_REQUEST, kind: "Bad Request", description: message.into() }
     }
 
+    /// A repository another organization links (`forge::link::LinkedElsewhere`): the settings page offers to move it.
+    fn linked_elsewhere(message: impl Into<String>) -> Self {
+        Self { status: StatusCode::CONFLICT, kind: "linked_elsewhere", description: message.into() }
+    }
+
     fn too_many_requests(message: impl Into<String>) -> Self {
         Self { status: StatusCode::TOO_MANY_REQUESTS, kind: "too_many_requests", description: message.into() }
     }

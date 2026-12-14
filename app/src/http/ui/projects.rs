@@ -210,8 +210,19 @@ pub async fn update_project(
                 .await
                 {
                     Ok(linked) => linked,
-                    Err(e) if e.status().is_client_error() => return Err(UiError::bad_request(e.to_string())),
-                    Err(e) => return Err(e.into()),
+                    // An option, not a mistake: the page shows a note by the field with a button to move it
+                    Err(e) => {
+                        if let Some(l) = e.downcast_ref::<crate::forge::link::LinkedElsewhere>() {
+                            return Err(UiError::linked_elsewhere(format!(
+                                "{} is linked to {}. A repository belongs to one organization.",
+                                l.path, l.name
+                            )));
+                        }
+                        if e.status().is_client_error() {
+                            return Err(UiError::bad_request(e.to_string()));
+                        }
+                        return Err(e.into());
+                    }
                 };
             }
             let project = projects::change_settings(project, Some(user.id), p).await?.map_err(UiError::bad_request)?;
