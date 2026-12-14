@@ -5,12 +5,12 @@ import { useGitlabInstances } from '../api/hooks'
 import type { GitlabInstance } from '../api/types'
 import { LinkForgeButton } from './LinkForgeButton'
 import { Button, CopyButton, Field, Help } from './ui'
-import { Select } from './Select'
 import { Tooltip } from './Tooltip'
 
 /**
- * An organization's own GitLab and Forgejo servers, in its settings: everyone can link their account there; admins add
- * and remove them. `prefill`, a server's address from Add a project, opens the form with it filled in.
+ * An organization's own GitLab servers, in its settings: everyone can link their account there; admins add and remove
+ * them. `prefill`, a server's address from Add a project, opens the form with it filled in. The form adds GitLab only:
+ * VisualCI offers GitHub and GitLab, and other forges only on request. A Forgejo server added before still lists.
  */
 export function GitlabInstances({
   org,
@@ -25,9 +25,8 @@ export function GitlabInstances({
 }) {
   const api = useGitlabInstances(org)
   const [adding, setAdding] = useState(!!prefill && isAdmin)
-  const empty = { base_url: '', client_id: '', client_secret: '', forge: 'gitlab' as 'gitlab' | 'forgejo' }
+  const empty = { base_url: '', client_id: '', client_secret: '', forge: 'gitlab' as const }
   const [form, setForm] = useState({ ...empty, base_url: prefill ?? '' })
-  const forgeName = form.forge === 'gitlab' ? 'GitLab' : 'Forgejo'
   const section = useRef<HTMLElement>(null)
   useEffect(() => {
     if (prefill) section.current?.scrollIntoView({ block: 'start' })
@@ -37,9 +36,9 @@ export function GitlabInstances({
     <section className="gitlab-instances" id="gitlab" aria-labelledby="gitlab-title" ref={section}>
       <div className="section-head">
         <h2 id="gitlab-title">
-          Your own GitLab or Forgejo{' '}
+          Your own GitLab{' '}
           <Help label="About your own servers">
-            A GitLab, Forgejo or Gitea you run yourself. People sign in with their account there. Their role on its
+            A GitLab you run yourself. People sign in with their account there. Their role on its
             repositories sets their access here.
           </Help>
         </h2>
@@ -90,42 +89,23 @@ export function GitlabInstances({
             })
           }}
         >
-          <Field label="Server" htmlFor="gl-forge">
-            <Select
-              id="gl-forge"
-              value={form.forge}
-              onValueChange={(forge) => setForm({ ...form, forge })}
-              options={[
-                { value: 'gitlab', label: 'GitLab' },
-                { value: 'forgejo', label: 'Forgejo or Gitea' },
-              ]}
-            />
-          </Field>
-          {form.forge === 'gitlab' ? (
-            <p className="hint">
-              In your GitLab, create an application (<strong>Admin area → Applications</strong>, or a group’s{' '}
-              <strong>Settings → Applications</strong>) named VisualCI, confidential, with the scopes{' '}
-              <code>read_user</code> and <code>read_api</code>. Give it any callback for now: once it’s added here,
-              VisualCI shows the callback URL to set.
-            </p>
-          ) : (
-            <p className="hint">
-              In your Forgejo, create an OAuth2 application named VisualCI (<strong>Site administration →
-              Integrations → Applications</strong>), confidential. Give it any redirect URI for now: once it’s added
-              here, VisualCI shows the one to set.
-            </p>
-          )}
-          <Field label={`${forgeName} URL`} htmlFor="gl-url">
+          <p className="hint">
+            In your GitLab, create an application (<strong>Admin area → Applications</strong>, or a group’s{' '}
+            <strong>Settings → Applications</strong>) named VisualCI, confidential, with the scopes{' '}
+            <code>read_user</code> and <code>read_api</code>. Give it any callback for now: once it’s added here,
+            VisualCI shows the callback URL to set.
+          </p>
+          <Field label="GitLab URL" htmlFor="gl-url">
             <input
               id="gl-url"
               className="input mono"
               required
-              placeholder={form.forge === 'gitlab' ? 'https://gitlab.example.com' : 'https://git.example.com'}
+              placeholder="https://gitlab.example.com"
               value={form.base_url}
               onChange={(e) => setForm({ ...form, base_url: e.target.value })}
             />
           </Field>
-          <Field label={form.forge === 'gitlab' ? 'Application ID' : 'Client ID'} htmlFor="gl-id">
+          <Field label="Application ID" htmlFor="gl-id">
             <input
               id="gl-id"
               className="input mono"
@@ -135,7 +115,7 @@ export function GitlabInstances({
               onChange={(e) => setForm({ ...form, client_id: e.target.value })}
             />
           </Field>
-          <Field label={form.forge === 'gitlab' ? 'Secret' : 'Client secret'} htmlFor="gl-secret" hint="Stored encrypted. VisualCI never shows it again.">
+          <Field label="Secret" htmlFor="gl-secret" hint="Stored encrypted. VisualCI never shows it again.">
             <input
               id="gl-secret"
               className="input mono"
