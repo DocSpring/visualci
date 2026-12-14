@@ -11,11 +11,21 @@
 # token in the renderer's environment, which no page may show. The office/external_image fixtures name an image on
 # http://listener:47123: they run with a network, where `listener` is a server this script starts in a container, and
 # that server must get no request from them (the renderer runs LibreOffice with no network).
+#
+# They draw at 140 DPI, a project's default. With RENDERER_PAGES=<dir>, each page drawn goes to
+# <dir>/<fixture>/page-<n>.png, which CI's images job sends to VisualCI as the `renderer` build: a change to the image
+# (PDFBox, MuPDF, LibreOffice, fonts) that moves pixels shows up there for review.
 set -euo pipefail
 
 image=${1:?usage: renderer-fixtures.sh <renderer image>}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 fixtures=$root/crates/visualci-renderer/tests/fixtures
+pages=${RENDERER_PAGES:-}
+if [[ -n $pages ]]; then
+  rm -rf "$pages"
+  mkdir -p "$pages"
+  pages=$(cd "$pages" && pwd)
+fi
 
 expectations=$(cat <<'LIST'
 da_name_objects.pdf draws 4 missing default appearance (/DA)
@@ -78,12 +88,21 @@ while read -r name outcome rest; do
   set +e
   network=(--network none)
   [[ $name == office/external_image.* ]] && network=("${reach[@]}")
+  # The image's user (uid 10001) writes the pages, into a folder it can write to
+  mount=() save=() saved=
+  if [[ -n $pages && $outcome == draws ]]; then
+    saved=$pages/$name
+    mkdir -p "$saved"
+    chmod 777 "$saved"
+    mount=(-v "$saved:/out") save=(--out /out)
+  fi
   # The renderer's token is in its environment, as in a real renderer: no document may get it onto a page
   out=$(docker run --rm "${network[@]}" --read-only --tmpfs /tmp -v "$fixtures:/fixtures:ro" -e VISUALCI_RENDERER_TOKEN="$canary" \
-    --entrypoint /usr/local/bin/visualci-renderer "$image" draw "/fixtures/$name" --dpi 72 2>"$stderr")
+    "${mount[@]}" --entrypoint /usr/local/bin/visualci-renderer "$image" draw "/fixtures/$name" --dpi 140 "${save[@]}" \
+    2>"$stderr")
   status=$?
   set -e
-  if ! CANARY=$canary OUT=$out STATUS=$status ERR=$(tail -c 2000 "$stderr") OUTCOME=$outcome REST=$rest python3 - "$name" <<'PY'; then
+  if ! CANARY=$canary SAVED=$saved OUT=$out STATUS=$status ERR=$(tail -c 2000 "$stderr") OUTCOME=$outcome REST=$rest python3 - "$name" <<'PY'; then
 import json, os, sys
 name, outcome, rest = sys.argv[1], os.environ["OUTCOME"], os.environ["REST"]
 try:
@@ -121,6 +140,10 @@ elif outcome == "draws":
     else:
         if len(got["pages"]) != int(pages):
             problems.append(f"{len(got['pages'])} pages, expected {pages}")
+        if os.environ["SAVED"]:
+            pngs = sorted(os.listdir(os.environ["SAVED"]))
+            if pngs != sorted(f"page-{i}.png" for i in range(1, len(got["pages"]) + 1)):
+                problems.append(f"saved {pngs}, expected a PNG for each of its {len(got['pages'])} pages")
         warnings = got.get("warnings", [])
         if warning == "-" and warnings:
             problems.append(f"unexpected warnings {warnings}")

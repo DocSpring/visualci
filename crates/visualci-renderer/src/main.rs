@@ -13,9 +13,9 @@
 //!   its timeouts), for the container's liveness probe.
 //! - `VISUALCI_ONCE`: process at most one render, then exit (tests).
 //!
-//! `visualci-renderer draw <pdf> [--engine pdfbox|mutool] [--dpi N] [--layout]` draws a local PDF the way a render would, with no
-//! API, and prints what the render would report (its pages' sizes, warnings, or its error and whether it's permanent)
-//! as JSON. CI runs it on the image against `tests/fixtures` (scripts/ci/renderer-fixtures.sh).
+//! `visualci-renderer draw <pdf> [--engine pdfbox|mutool] [--dpi N] [--layout] [--out DIR]` draws a local PDF the way
+//! a render would, with no API, and prints what the render would report (its pages' sizes, warnings, or its error and
+//! whether it's permanent) as JSON. CI runs it on the image against `tests/fixtures` (scripts/ci/renderer-fixtures.sh).
 //!
 //! A failure is permanent when another attempt would meet it again: the PDF itself can't be read or drawn (PDFBox's
 //! parse errors, MuPDF's errors, no page that draws, a PDF over the size limit or the pixel budget). The server doesn't

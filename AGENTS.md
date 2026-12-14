@@ -95,7 +95,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   upgrades) come from snapshot.debian.org at `DEBIAN_SNAPSHOT` in `docker/renderer.Dockerfile`, so a rebuild installs
   the same versions and can't move pixels by itself (sc-10019). Moving that date, or editing anything that changes how a
   page is drawn (`docker/renderer/`, PDFBox's version), means a `docker/renderer.version` bump, which redraws every
-  customer's PDFs (their bases too): compare the old and new images' PNGs byte for byte on real PDFs first.
+  customer's PDFs (their bases too): compare the old and new images' PNGs byte for byte on real PDFs first. CI's
+  images job also draws the renderer fixtures' pages at 140 DPI with the commit's renderer image
+  (`scripts/ci/renderer-fixtures.sh`) and sends them as the `renderer` build: review its changes like any other
+  build's, since each one is a pixel that moves for customers.
 - **Merge through the merge queue: `gh pr merge <pr> --auto --squash`**, once CI is green, the PR's VisualCI builds
   are reviewed and another agent has reviewed the code (Nathan, 8 Dec 2026: one PR at a time under a lock was too
   slow). The queue, a ruleset on `main`, tests groups of up to 20 queued PRs together on a
