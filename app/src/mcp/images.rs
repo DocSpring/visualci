@@ -6,6 +6,8 @@ use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
 use visualci_core::diff::Region;
 use visualci_report::encode::encode;
 
+use super::image_rows::Opened;
+
 /// The default width of images in answers.
 pub const DEFAULT_MAX_WIDTH: u32 = 1200;
 /// Margin around the changed regions when cropping.
@@ -76,38 +78,56 @@ pub fn output_size(width: u32, height: u32, max_width: u32) -> (u32, u32) {
 /// It scales by averaging each output pixel's area in the image's own 8-bit pixels (`thumbnail_exact`), never through
 /// a floating-point copy: image's `resize_exact` builds an intermediate of the input's width × the output's height ×
 /// 16 bytes, 384 MB for a 1440 × 20000 screenshot at 1200 wide, and with the decode and the output one get_snapshot
-/// passed a web pod's 512 MiB (sc-10076). Blocking and memory-heavy: call it through [`prepare_off_thread`].
+/// passed a web pod's 512 MiB (sc-10076). An image over [`super::image_rows::WHOLE_DECODE_MAX_PIXELS`] is never
+/// decoded whole: its rows are read one at a time and only the cut's are kept, so its memory is the output's (about
+/// 96 MB at most, and a JPEG's RGB copy). Blocking: call it through [`prepare_off_thread`].
 pub fn prepare(bytes: &[u8], crop: Option<&Crop>, max_width: u32) -> Prepared {
-    let Ok(mut img) = visualci_core::image_hash::decode(bytes) else {
-        return Prepared { bytes: bytes.to_vec(), media_type: "image/png", scaled_from: None, outside: false };
-    };
-    let (width, height) = (img.width(), img.height());
+    let as_sent = || Prepared { bytes: bytes.to_vec(), media_type: "image/png", ..Prepared::default() };
+    let mut opened = super::image_rows::open(bytes);
+    let (width, height) = opened.size();
+    match opened {
+        Opened::NotImage => return as_sent(),
+        Opened::TooLarge(w, h) => return Prepared { too_large: Some((w, h)), ..Prepared::default() },
+        Opened::Whole(_) | Opened::Rows(_) => {}
+    }
     let cut = match crop {
         Some(Crop::Changed(regions)) => crop_box(regions, width, height),
         Some(Crop::Exact(region)) => {
             let Some(cut) = within(*region, width, height) else {
-                let outside = Prepared { bytes: vec![], media_type: "image/png", scaled_from: None, outside: true };
-                return outside;
+                return Prepared { outside: true, ..Prepared::default() };
             };
             Some(cut)
         }
         None => None,
     };
-    if let Some(b) = cut {
-        img = img.crop_imm(b.x, b.y, b.width, b.height);
-    }
-    let (w, h) = output_size(img.width(), img.height(), max_width);
-    let mut scaled_from = None;
-    if (w, h) != (img.width(), img.height()) {
-        scaled_from = Some((img.width(), img.height()));
-        img = img.thumbnail_exact(w, h);
-    }
+    let cut = cut.unwrap_or(Region { x: 0, y: 0, width, height });
+    let (w, h) = output_size(cut.width, cut.height, max_width);
+    let scaled_from = ((w, h) != (cut.width, cut.height)).then_some((cut.width, cut.height));
+    let img = match &mut opened {
+        Opened::Whole(img) => {
+            let mut img = DynamicImage::ImageRgba8(std::mem::take(img));
+            if (cut.width, cut.height) != (width, height) {
+                img = img.crop_imm(cut.x, cut.y, cut.width, cut.height);
+            }
+            if scaled_from.is_some() {
+                img = img.thumbnail_exact(w, h);
+            }
+            img
+        }
+        // A large image: only the cut's rows, averaged into the output as they're read (`image_rows`)
+        // (A file that fails part-way is never decoded whole instead: it's answered as too large.)
+        Opened::Rows(rows) => match super::image_rows::scaled(rows, cut, w, h) {
+            Ok(img) => DynamicImage::ImageRgba8(img),
+            Err(_) => return Prepared { too_large: Some((width, height)), ..Prepared::default() },
+        },
+        Opened::NotImage | Opened::TooLarge(..) => return as_sent(),
+    };
     let (bytes, media_type) = encode(&img);
-    Prepared { bytes, media_type, scaled_from, outside: false }
+    Prepared { bytes, media_type, scaled_from, ..Prepared::default() }
 }
 
 /// An image ready for an answer.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Prepared {
     pub bytes: Vec<u8>,
     pub media_type: &'static str,
@@ -116,6 +136,8 @@ pub struct Prepared {
     pub scaled_from: Option<(u32, u32)>,
     /// The region named lies outside this image (a base page smaller than the head): no image to send.
     pub outside: bool,
+    /// Its size, when it's too large to prepare here (`image_rows::Opened::TooLarge`): no image to send.
+    pub too_large: Option<(u32, u32)>,
 }
 
 /// [`prepare`] on a blocking thread, one at a time per process ([`crate::image_work`]).
@@ -135,11 +157,20 @@ pub async fn prepare_off_thread(bytes: Vec<u8>, crop: Option<Crop>, max_width: u
 /// The image cropped to its changed regions (with a margin) at full size, as PNG: a bulk download's `regions` file.
 /// `None` when the bytes don't decode or there are no regions.
 pub fn crop_png(bytes: &[u8], regions: &[Region]) -> Option<Vec<u8>> {
-    let img = visualci_core::image_hash::decode(bytes).ok()?;
-    let b = crop_box(regions, img.width(), img.height())?;
-    let mut png = std::io::Cursor::new(Vec::new());
-    img.crop_imm(b.x, b.y, b.width, b.height).write_to(&mut png, ImageFormat::Png).ok()?;
-    Some(png.into_inner())
+    let mut opened = super::image_rows::open(bytes);
+    let (width, height) = opened.size();
+    let b = crop_box(regions, width, height)?;
+    match &mut opened {
+        Opened::Whole(img) => {
+            let mut png = std::io::Cursor::new(Vec::new());
+            let img = DynamicImage::ImageRgba8(std::mem::take(img));
+            img.crop_imm(b.x, b.y, b.width, b.height).write_to(&mut png, ImageFormat::Png).ok()?;
+            Some(png.into_inner())
+        }
+        // Written a row at a time: a tall screenshot's full-size crop never holds the image
+        Opened::Rows(rows) => super::image_rows::cut_png(rows, b).ok(),
+        Opened::TooLarge(..) | Opened::NotImage => None,
+    }
 }
 
 /// The width of each cell in a contact sheet `width` pixels wide with `columns` columns (1 to 8).
@@ -167,14 +198,38 @@ pub fn cell_height(count: usize, columns: u32, width: u32) -> u32 {
 }
 
 /// One snapshot's thumbnail for a contact sheet: within `cell_w` x `cell_h` ([`cell_height`]), keeping its
-/// proportions, in 8-bit RGBA. `None` when the bytes don't decode. Blocking and memory-heavy (a whole decode): call it
+/// proportions, in 8-bit RGBA. `None` when the bytes don't decode. Blocking (a large image is read a row at a time, a
+/// smaller one decoded whole): call it
 /// through [`thumbnail_off_thread`].
 #[must_use]
 pub fn thumbnail(bytes: &[u8], cell_w: u32, cell_h: u32) -> Option<DynamicImage> {
-    let img = visualci_core::image_hash::decode(bytes).ok()?;
-    let h = (u64::from(img.height()) * u64::from(cell_w) / u64::from(img.width().max(1))).max(1);
+    let mut opened = super::image_rows::open(bytes);
+    let (width, height) = opened.size();
+    let h = (u64::from(height) * u64::from(cell_w) / u64::from(width.max(1))).max(1);
     let h = u32::try_from(h).unwrap_or(u32::MAX).min(cell_h);
-    Some(DynamicImage::ImageRgba8(img.thumbnail(cell_w, h).to_rgba8()))
+    match &mut opened {
+        Opened::Whole(img) => {
+            let img = DynamicImage::ImageRgba8(std::mem::take(img));
+            Some(DynamicImage::ImageRgba8(img.thumbnail(cell_w, h).to_rgba8()))
+        }
+        // A large image: its rows averaged into the thumbnail as they're read. It fits within cell_w x h, keeping its
+        // proportions, as `thumbnail` does
+        Opened::Rows(rows) => {
+            let (w, h) = fit(width, height, cell_w, h);
+            super::image_rows::scaled(rows, Region { x: 0, y: 0, width, height }, w, h)
+                .ok()
+                .map(DynamicImage::ImageRgba8)
+        }
+        Opened::TooLarge(..) | Opened::NotImage => None,
+    }
+}
+
+/// `width` x `height` scaled to fit within `max_w` x `max_h`, keeping its proportions.
+fn fit(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    let (w, h, mw, mh) =
+        (u64::from(width.max(1)), u64::from(height.max(1)), u64::from(max_w.max(1)), u64::from(max_h.max(1)));
+    let (out_w, out_h) = if w * mh >= h * mw { (mw, (h * mw / w).max(1)) } else { ((w * mh / h).max(1), mh) };
+    (u32::try_from(out_w).unwrap_or(u32::MAX), u32::try_from(out_h).unwrap_or(u32::MAX))
 }
 
 /// [`thumbnail`] on a blocking thread, one image at a time per process ([`crate::image_work`]): a contact sheet keeps each
@@ -300,6 +355,25 @@ mod tests {
         let mut out = std::io::Cursor::new(Vec::new());
         DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Png).unwrap();
         out.into_inner()
+    }
+
+    #[test]
+    fn a_tall_screenshot_is_cropped_and_scaled_without_a_whole_decode() {
+        // 1440 x 12,000 at 2x proportions: 17 million pixels, read a row at a time (build 6490's OOM)
+        let bytes = png(1440, 12_000);
+        let regions = vec![Region { x: 100, y: 11_000, width: 200, height: 100 }];
+        let prepared = prepare(&bytes, Some(&Crop::Changed(regions)), 1200);
+        let img = image::load_from_memory(&prepared.bytes).unwrap();
+        assert_eq!((img.width(), img.height()), (264, 164), "the changes with their margin, at full size");
+        let prepared = prepare(&bytes, None, 1200);
+        assert_eq!(prepared.scaled_from, Some((1440, 12_000)));
+        let img = image::load_from_memory(&prepared.bytes).unwrap();
+        assert_eq!((img.width(), img.height()), (1200, 10_000));
+        let thumb = thumbnail(&bytes, 300, 600).unwrap();
+        assert_eq!((thumb.width(), thumb.height()), (72, 600), "within the cell, in proportion");
+        let crop = image::load_from_memory(&crop_png(&bytes, &[Region { x: 0, y: 0, width: 10, height: 10 }]).unwrap())
+            .unwrap();
+        assert_eq!((crop.width(), crop.height()), (42, 42));
     }
 
     #[test]

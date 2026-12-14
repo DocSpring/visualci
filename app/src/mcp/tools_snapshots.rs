@@ -264,6 +264,13 @@ impl VisualCi {
                         content.push(Content::text(format!("{label} ({}), {kind}: the region is outside it", p.op)));
                         continue;
                     }
+                    if let Some((w, h)) = prepared.too_large {
+                        content.push(Content::text(format!(
+                            "{label} ({}), {kind}: {w}x{h} is too large to show here; download_build has it",
+                            p.op
+                        )));
+                        continue;
+                    }
                     let cropped = match (&crop, args.region) {
                         (_, Some(r)) => format!(", the region {}x{} at {},{}", r.width, r.height, r.x, r.y),
                         (Some(_), None) => ", cropped to the changes".to_string(),
