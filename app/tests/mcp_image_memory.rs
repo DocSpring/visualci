@@ -95,6 +95,33 @@ fn scaling_tall_screenshots_stays_bounded() {
     assert!(peak < 360 * MIB, "peak {} MiB", peak / MIB);
 }
 
+#[test]
+fn cropping_a_30000_pixel_screenshot_never_decodes_it_whole() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Build 6490's staff emails page at 2x: 2880 x 30366, 87 million pixels, 262 MB decoded as RGB. get_snapshot with
+    // `crop: "changed"` decoded it whole, and two calls OOM-killed both web pods (14 Dec 2026).
+    let tall = page(2880, 30_366);
+    let measure_crop = |crop: app::mcp::images::Crop| {
+        let before = LIVE.load(Ordering::SeqCst);
+        PEAK.store(before, Ordering::SeqCst);
+        let prepared = app::mcp::images::prepare(&tall, Some(&crop), 1200);
+        let peak = PEAK.load(Ordering::SeqCst) - before;
+        let img = image::load_from_memory(&prepared.bytes).unwrap();
+        (peak, (img.width(), img.height()))
+    };
+    let region = |x, y, width, height| visualci_core::diff::Region { x, y, width, height };
+    // The changes below y=23,000, as in that build: a strip of the page at full width
+    let (peak, size) = measure_crop(app::mcp::images::Crop::Changed(vec![region(0, 23_000, 2880, 7366)]));
+    eprintln!("2880x30366 cropped to the changes -> {size:?}: peak {} MiB", peak / MIB);
+    assert_eq!(size.0, 1200);
+    assert!(peak < 160 * MIB, "peak {} MiB", peak / MIB);
+    // A small region near the bottom: only its rows are kept
+    let (peak, size) = measure_crop(app::mcp::images::Crop::Exact(region(100, 30_000, 400, 300)));
+    eprintln!("2880x30366 region 400x300 -> {size:?}: peak {} MiB", peak / MIB);
+    assert_eq!(size, (400, 300));
+    assert!(peak < 16 * MIB, "peak {} MiB", peak / MIB);
+}
+
 /// A screenshot that doesn't compress (noise): its file is about as big as its pixels, as a busy real page's is.
 fn noisy(width: u32, height: u32) -> Vec<u8> {
     let mut state = 0x2545_f491_4f6c_dd1d_u64;

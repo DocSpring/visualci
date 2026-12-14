@@ -1,0 +1,1 @@
+**Tall screenshots over MCP:** get_snapshot reads a very tall screenshot a row at a time when it crops or scales it. Before, a 30,000-pixel page with `crop: "changed"` could run the server out of memory.

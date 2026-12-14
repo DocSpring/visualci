@@ -17,6 +17,7 @@ mod counters;
 mod deadline;
 mod fit;
 mod guesses;
+mod image_rows;
 pub mod images;
 mod instructions;
 mod legend;
