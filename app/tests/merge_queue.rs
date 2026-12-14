@@ -565,3 +565,42 @@ async fn skipped_queue_anchor(app: Application) -> laravel::Result<()> {
     assert_eq!(snapshot(&main, "web/home").await?.state, "unchanged", "{:?}", states(&main).await?);
     Ok(())
 }
+
+/// A new suite's merge queue build: main has no build of it, and its pull request's first build was approved as it was
+/// sent (nothing to compare with). The queue build has no pull request, so it isn't approved as sent itself, and it
+/// carries that first build's baseline for the same content instead of asking for the same review again (renderer
+/// build #6437 over #914's #6426, 14 Dec 2026). Other content, or content rejected since, waits for review.
+#[laravel::test]
+async fn a_merge_queue_build_carries_a_new_suites_first_build(app: Application) -> laravel::Result<()> {
+    Box::pin(first_build_carried(app)).await
+}
+
+async fn first_build_carried(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    let pr = pr_build(&w, &app, 5, "a1", "feat-a", &[("web/home", RED), ("web/a", GREEN)]).await;
+    assert_eq!(pr.review_state, "auto_approved", "a pull request's first build, with nothing to compare");
+
+    let q1 = w.build(&app, "q1", &queue(5), &["m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
+    assert_eq!(states(&q1).await?, vec![("web/a".into(), "added".into()), ("web/home".into(), "added".into())]);
+    assert_eq!(snapshot(&q1, "web/a").await?.review.as_deref(), Some("approved"));
+    assert_eq!(q1.review_state, "approved", "nothing waits for a second review");
+    let carried = app::domain::carried_approvals::summary(q1.id).await?.unwrap_or_default();
+    assert_eq!(carried, "2 changes: the baseline its pull request's first build set.");
+
+    // A later group of its own (another queue branch, nothing to compare with either): content the first build didn't
+    // send waits
+    let group = |c: &str| format!("gh-readonly-queue/main/pr-5-{}", c.repeat(40));
+    let q2 = w.build(&app, "q2", &group("b"), &["m0"], &[("web/home", BLUE), ("web/a", GREEN)]).await;
+    assert_eq!(snapshot(&q2, "web/home").await?.review, None);
+    assert_eq!(snapshot(&q2, "web/a").await?.review.as_deref(), Some("approved"));
+    assert_eq!(q2.review_state, "pending");
+
+    // So does content rejected on the pull request since
+    review_as(pr, Some(ada.id), "reject", &["web/a"]).await?;
+    let q3 = w.build(&app, "q3", &group("c"), &["m0"], &[("web/home", RED), ("web/a", GREEN)]).await;
+    assert_eq!(snapshot(&q3, "web/a").await?.review, None);
+    assert_eq!(snapshot(&q3, "web/home").await?.review.as_deref(), Some("approved"));
+    assert_eq!(q3.review_state, "pending");
+    Ok(())
+}
