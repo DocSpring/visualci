@@ -86,7 +86,7 @@ inputs:
       The visualci CLI release to install. Default: the release this tag of the action came with, so @v0 installs the
       newest. Pin it to keep a release from changing a build.
     required: false
-    default: "0.2.101"
+    default: "0.2.102"
   cli:
     description: A visualci binary to use instead of installing a release (VisualCI's own CI tests its latest CLI).
     required: false
@@ -292,6 +292,8 @@ runs:
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
+        # The matrix leg, which GITHUB_JOB doesn't name: a rerun replaces only its own leg's snapshots (sc-12987)
+        VISUALCI_CI_JOB: ${{ strategy.job-index }}
         NAME: ${{ inputs.name }}
         FORK: ${{ steps.token.outputs.fork }}
         OIDC: ${{ steps.token.outputs.oidc }}
@@ -360,6 +362,8 @@ runs:
       shell: bash
       env:
         VISUALCI_API_URL: ${{ inputs.api-url }}
+        # The matrix leg, which GITHUB_JOB doesn't name: a rerun replaces only its own leg's snapshots (sc-12987)
+        VISUALCI_CI_JOB: ${{ strategy.job-index }}
         NAME: ${{ inputs.name }}
         TOKEN_DIR: ${{ steps.build.outputs.token-dir }}
       run: |
@@ -374,6 +378,8 @@ runs:
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
+        # The matrix leg, which GITHUB_JOB doesn't name: a rerun replaces only its own leg's snapshots (sc-12987)
+        VISUALCI_CI_JOB: ${{ strategy.job-index }}
         VISUALCI_BUILD_ID: ${{ steps.build.outputs.id || steps.fork.outputs.id }}
         TOKEN_DIR: ${{ steps.build.outputs.token-dir }}
         UPLOAD: ${{ inputs.upload }}
@@ -402,6 +408,8 @@ runs:
       env:
         VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
+        # The matrix leg, which GITHUB_JOB doesn't name: a rerun replaces only its own leg's snapshots (sc-12987)
+        VISUALCI_CI_JOB: ${{ strategy.job-index }}
         VISUALCI_BUILD_ID: ${{ steps.build.outputs.id || steps.fork.outputs.id }}
         TOKEN_DIR: ${{ steps.build.outputs.token-dir }}
         WAIT: ${{ inputs.wait }}

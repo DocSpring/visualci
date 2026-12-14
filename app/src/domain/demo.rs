@@ -381,18 +381,11 @@ impl Seeder<'_> {
         let params = CreateParams {
             commit: commit.to_string(),
             branch: branch.to_string(),
-            source: None,
             pr_number,
-            base_branch: None,
             parent_commits: parents.iter().map(ToString::to_string).collect(),
-            mode: "ci".to_string(),
-            name: "default".to_string(),
-            shard_total: 1,
-            subset: false,
-            nonce: None,
             config,
             environment: Some("ci".to_string()),
-            environment_info: None,
+            ..CreateParams::default()
         };
         let build = outcome(super::builds::create(project, &params, None).await)?;
         let settings = BuildSettings::new(project, &build).map_err(error)?;

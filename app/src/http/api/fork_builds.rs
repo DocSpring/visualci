@@ -342,6 +342,7 @@ pub async fn create(
                 config: base_config(project.id, &verified.base_branch).await?,
                 environment: Some("ci".into()),
                 environment_info: Some(environment_info),
+                ci_job: None,
             };
             crate::domain::processing::expire_abandoned(Some(project.id)).await?;
             let made = crate::domain::boxed(|| domain::create(&project, &params, None)).await;

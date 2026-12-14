@@ -60,6 +60,8 @@ A test that crashed before it wrote its file sends the snapshot with `error` and
 
 A name (with its platform) is one snapshot per build. Registering it again with the same file is fine (a retried job does), but other content under a name already in the build is refused with `409 Conflict` naming the snapshot: names must be unique across a build's jobs and shards.
 
+A rerun of a CI job is the exception. The CLI sends an `x-visualci-ci-job: <job>.<attempt>` header with each request. Both parts are hex hashes: the job's stays the same when the job is rerun, and the attempt's changes. When another attempt of the job that sent a snapshot registers it with other content, the new content replaces the old. Two different jobs, or a request without the header, still get the 409.
+
 ## Send many files as one bundle
 
 When a request's snapshots need many new files (the CLI does this past 200), send them as one bundle instead of a PUT each:
@@ -93,11 +95,15 @@ A bundle is a tar archive compressed with zstd (`.tar.zst`). It holds one regula
 
 `POST /api/v1/builds/{id}/abort`, with `{"message": "uploading snapshots failed: 409 Conflict"}` or an empty body, when the CI job sending the build fails and won't finalize it. A build still `receiving` fails at once, with `error_code` `aborted` and the error "The CI job sending this build failed, so VisualCI closed it:" followed by your message (trimmed, at most 1,000 characters), or by "the CI job stopped before `visualci build finalize`" without one. Its check and pages follow. A build that's already processing, completed or failed is left as it is, so calling it again is safe. The response is the build. It takes the same tokens as finalize. Every shard and job sends to the same build, so one job's abort closes it for all of them: the others' later uploads are refused with a message saying to re-run the CI job.
 
+When the abort came with an `x-visualci-ci-job` header, a later `POST /api/v1/builds` with the build's nonce from another attempt of that job reopens the build: it's `receiving` again, with the warning "Reopened for a rerun after its CI job closed it."
+
 ## Retry
 
 `POST /api/v1/builds/{id}/retry` compares a completed build's failed snapshots again, for a failure that may pass (a comparison or a render that failed while storage was failing) without a new CI run. The failed snapshots go back to `pending`, a failed render behind one is drawn again, and the whole build is processed again: diffs are reused, and only what's new is charged. The response is the build, `processing`; it completes like any other build, and its check and pull request comment follow. A snapshot that failed for a real reason fails again, and a failure your test sent itself (`error`) stays as it is: run the test again for those. It takes the project's token, or a personal token whose person may review the project. It's refused with 409 and the reason when the build isn't completed, shows another build's result, isn't the branch's newest build of its suite, has no failed snapshots, has approved changes (run the CI job again instead), was retried under a minute ago, or its organization is out of credits.
 
 A CI build that's never finalized or aborted times out once nothing has arrived for it for the project's `receive_timeout_minutes` (60 by default), counted from its last upload, or from its creation before the first one: it fails with `error_code` `timed_out`, the error "Timed out: no uploads for 60 minutes, so VisualCI closed this build…", and its GitHub check completes as timed out. A timed-out build isn't charged. A later empty rerun of the suite can still finalize an aborted or timed-out build and follow it.
+
+A rerun that creates its build with the same nonce reopens a timed-out build instead, or one closed when its GitHub Actions run ended: it's `receiving` again, its timeout starts over, and the rerun's uploads arrive.
 
 ## Keep a build open
 

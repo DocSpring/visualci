@@ -3,6 +3,7 @@
 
 use super::lock::processing_lock;
 use super::*;
+use crate::domain::ci_jobs::CiJob;
 
 /// How long a local build may wait for its next upload before it's finished as a subset ([`LOCAL_FINISHED`]). CI
 /// builds wait their project's `receive_timeout_minutes` instead ([`expire_abandoned`]).
@@ -44,15 +45,18 @@ pub fn aborted_error(message: Option<&str>) -> String {
 /// receiving fails at once with [`ABORTED`] and [`aborted_error`], and its check and pages follow (`BuildChanged`),
 /// as [`expire_abandoned`]'s do. Its queued renders stay, as theirs do: a later empty rerun may finalize the build
 /// and compare it (`reruns::unfinished`). A build already processing, completed or failed is left as it is, so the
-/// CLI may call this more than once. Returns the build as it is now.
+/// CLI may call this more than once. `by`, the CI job closing it, is recorded: another attempt of that job may reopen
+/// it (`reruns::reopen`). Returns the build as it is now.
 ///
 /// # Errors
 /// On a database or queue error.
-pub async fn abort(build_id: i64, message: Option<&str>) -> laravel::Result<Build> {
+pub async fn abort(build_id: i64, message: Option<&str>, by: Option<&CiJob>) -> laravel::Result<Build> {
     let error = aborted_error(message);
+    let (job, attempt) = (by.map(|j| j.job.as_str()), by.map(|j| j.attempt.as_str()));
     let closed: Option<i64> = db::query!(
         "UPDATE builds SET state = 'failed', conclusion = 'failed', review_state = 'none', error = {error}, \
-           error_code = {ABORTED}, completed_at = now(), updated_at = now() \
+           error_code = {ABORTED}, completed_at = now(), updated_at = now(), \
+           aborted_by_job = {job}, aborted_by_attempt = {attempt} \
          WHERE id = {build_id} AND state = 'receiving' RETURNING id"
     )
     .scalar()

@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use serde::{Deserialize, Serialize};
 
+use super::ci_job::SentBy;
 use super::compare_slots::{COMPARE_RETRY_SECS, COMPARE_SLOT_WAIT, compare_slots, in_compare_slot};
 use super::{ApiError, ApiProject, ApiUpload, Body};
 use crate::auth::{Principal, Via};
@@ -26,7 +27,7 @@ pub fn routes(route: &mut Router) {
     route.post("/v1/builds/{pid}/bundles", declare_bundle);
     route.post("/v1/builds/{pid}/bundles/{bundle}/complete", complete_bundle);
     route.post("/v1/builds/{pid}/compare", compare);
-    route.get("/v1/builds/{pid}/snapshots", list_snapshots);
+    route.get("/v1/builds/{pid}/snapshots", super::build_snapshots::list_snapshots);
 }
 
 /// The renderer version documents are drawn with: part of the render cache key (`VISUALCI_RENDERER_VERSION`, required).
@@ -137,8 +138,13 @@ pub(super) async fn own_build(project: &Project, upload_build: Option<i64>, pid:
     build.filter(|b| upload_build.is_none_or(|id| id == b.id)).ok_or_else(ApiError::not_found)
 }
 
-/// `POST /api/v1/builds`.
-pub async fn create(auth: Result<ApiProject, ApiError>, Body(params): Body<CreateParams>) -> Response {
+/// `POST /api/v1/builds`, from the CI job its header names ([`SentBy`]).
+pub async fn create(
+    auth: Result<ApiProject, ApiError>,
+    sent_by: SentBy,
+    Body(mut params): Body<CreateParams>,
+) -> Response {
+    params.ci_job = sent_by.0;
     respond(
         async {
             let ApiProject { project, organization, principal, .. } = auth?;
@@ -200,6 +206,7 @@ struct SnapshotsResponse {
 pub async fn add_snapshots(
     auth: Result<ApiUpload, ApiError>,
     Params(pid): Params<Uuid>,
+    SentBy(sent_by): SentBy,
     Body(params): Body<SnapshotsParams>,
 ) -> Response {
     respond(
@@ -220,9 +227,15 @@ pub async fn add_snapshots(
                 p.validate().map_err(ApiError::bad_request)?;
             }
             // All of them at once: the same few statements for 1 snapshot or 1000 (sc-8999).
-            let registered = crate::domain::snapshots::register_all(&build, &settings, &version, &params.snapshots)
-                .await?
-                .map_err(ApiError::conflict)?;
+            let registered = crate::domain::snapshots::register_all(
+                &build,
+                &settings,
+                &version,
+                &params.snapshots,
+                sent_by.as_ref(),
+            )
+            .await?
+            .map_err(ApiError::conflict)?;
             let arrived = crate::domain::arrivals::of(&store, &registered, &params.snapshots).await?;
             let mut snapshots = Vec::with_capacity(registered.len());
             for (r, p) in registered.into_iter().zip(&params.snapshots) {
@@ -399,7 +412,12 @@ struct AbortParams {
 /// `POST /api/v1/builds/{pid}/abort`: the CI job sending the build failed, so it won't finalize. A build still
 /// receiving fails at once (`processing::abort`), saying so with the job's message; one already processing, completed
 /// or failed is left as it is, so calling it again is safe. An empty body is allowed. The response is the build.
-pub async fn abort(auth: Result<ApiUpload, ApiError>, Params(pid): Params<Uuid>, body: axum::body::Bytes) -> Response {
+pub async fn abort(
+    auth: Result<ApiUpload, ApiError>,
+    Params(pid): Params<Uuid>,
+    SentBy(sent_by): SentBy,
+    body: axum::body::Bytes,
+) -> Response {
     respond(
         async {
             let ApiUpload(ApiProject { project, organization, upload_build, .. }) = auth?;
@@ -409,7 +427,8 @@ pub async fn abort(auth: Result<ApiUpload, ApiError>, Params(pid): Params<Uuid>,
             } else {
                 serde_json::from_slice(&body).map_err(|e| ApiError::unreadable(&e))?
             };
-            let build = boxed(|| crate::domain::processing::abort(build.id, params.message.as_deref())).await?;
+            let message = params.message.as_deref();
+            let build = boxed(|| crate::domain::processing::abort(build.id, message, sent_by.as_ref())).await?;
             Ok(BuildResponse::new(&build, &project, &organization)
                 .with_blocked(&build, &project, &organization)
                 .await?)
@@ -535,59 +554,6 @@ pub async fn compare(
                         "matched_environment": s.matched_environment, "error": s.error,
                         "url": format!("{build_url}/snapshots/{}", s.pid),
                     })
-                })
-                .collect();
-            Ok(serde_json::json!({ "snapshots": list }))
-        }
-        .await,
-    )
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub struct SnapshotFilter {
-    /// A state, or `changes` for changed, added and removed.
-    state: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct SnapshotSummary {
-    id: Uuid,
-    name: String,
-    platform: String,
-    kind: String,
-    state: String,
-    review: Option<String>,
-    error: Option<String>,
-}
-
-/// `GET /api/v1/builds/{pid}/snapshots?state=`: every snapshot of the build, its own and those it reads from earlier
-/// builds.
-pub async fn list_snapshots(
-    auth: Result<ApiUpload, ApiError>,
-    Params(pid): Params<Uuid>,
-    filter: axum::extract::Query<SnapshotFilter>,
-) -> Response {
-    respond(
-        async {
-            let ApiUpload(ApiProject { project, upload_build, .. }) = auth?;
-            let build = own_build(&project, upload_build, pid).await?;
-            let state = filter.0.state;
-            let list: Vec<SnapshotSummary> = crate::domain::snapshots::of_build(build.id)
-                .await?
-                .into_iter()
-                .filter(|s| {
-                    state
-                        .as_deref()
-                        .is_none_or(|st| st == s.state || (st == "changes" && crate::domain::snapshots::is_change(s)))
-                })
-                .map(|s| SnapshotSummary {
-                    id: s.pid,
-                    name: s.name,
-                    platform: s.platform,
-                    kind: s.kind,
-                    state: s.state,
-                    review: s.review,
-                    error: s.error,
                 })
                 .collect();
             Ok(serde_json::json!({ "snapshots": list }))

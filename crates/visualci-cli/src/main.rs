@@ -4,6 +4,7 @@ mod ancestors;
 mod build_ids;
 mod builds;
 mod ci;
+mod ci_job;
 mod cli;
 mod client;
 mod compare;

@@ -111,7 +111,7 @@ impl VisualCi {
         let version = renderer_version();
         let store = BlobStore::current().await.map_err(internal)?;
         let mut out = Vec::new();
-        let registered = refuse!(snaps::register_all(&build, &settings, &version, &params));
+        let registered = refuse!(snaps::register_all(&build, &settings, &version, &params, None));
         for (r, (bytes, _, _, content_type)) in registered.into_iter().zip(decoded) {
             if r.needs_upload {
                 domain::blobs::put(&store, bytes, content_type).await.map_err(internal)?;
