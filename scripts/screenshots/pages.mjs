@@ -253,9 +253,9 @@ export function pages() {
     // The picker's other states (unshot.mjs, sc-12747), the seed's answers changed in the browser (`patch`): no
     // repositories, a search that matches none, two GitHub accounts, a repository that's already a project, GitLab and
     // Codeberg beside GitHub, and the one repository picked on GitHub, ticked
-    ['app/repositories/empty', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: [], total: 0, sync: 'done' }) } }],
-    ['app/repositories/no-match', '/acme/repositories?q=kubernetes', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: [], total: 0, query: 'kubernetes' }) } }],
-    ['app/repositories/accounts', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, installations: [...d.installations, { ...d.installations[0], installation_id: '99', account_login: 'acme-labs' }] }) } }],
+    ['app/repositories/empty', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: [], total: 0, sync: 'done', installations: d.installations.map((i) => ({ ...i, listed: 0, total: 0 })) }) } }],
+    ['app/repositories/no-match', '/acme/repositories?q=kubernetes', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: [], total: 0, query: 'kubernetes', search: 'local' }) } }],
+    ['app/repositories/accounts', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, installations: [...d.installations, { ...d.installations[0], installation_id: '99', account_login: 'acme-labs', listed: 12, total: 12 }] }) } }],
     ['app/repositories/already-a-project', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: d.repositories.map((r, i) => (i === 0 ? { ...r, can_add: false, project: 'web' } : r)) }) } }],
     ['app/repositories/other-forges', '/acme/repositories', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, user: { ...d.user, identities: [...d.user.identities, { forge: 'gitlab', login: 'ada' }, { forge: 'forgejo', login: 'ada' }] } }) } }],
     ['app/repositories/selected/ticked', '/katherine/repositories?installation=3', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine/repositories': (d) => ({ ...d, repositories: d.repositories.filter((r) => r.can_add).slice(0, 1), total: 1 }) } }],

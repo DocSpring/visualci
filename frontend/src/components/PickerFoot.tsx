@@ -96,7 +96,7 @@ function ChooseOnGithub({ installations }: { installations: Installation[] }) {
     )
   return (
     <>
-      choose the App's repositories on{' '}
+      Choose the App's repositories on{' '}
       {installations.map((i, n) => (
         <span key={i.installation_id}>
           {n > 0 && ', '}
