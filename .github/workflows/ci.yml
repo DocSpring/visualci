@@ -535,8 +535,10 @@ jobs:
       - if: matrix.scale == 1
         run: node scripts/skills.mjs --check
         working-directory: frontend
-      # The site and app, and `visualci review`'s and `visualci report`'s screens (dist-local), which the CLI embeds
-      - run: pnpm install --frozen-lockfile && pnpm build && pnpm build:local
+      # The site and app, and `visualci review`'s and `visualci report`'s screens (dist-local), which the CLI embeds.
+      # The setup snippets name the CLI release in scripts/screenshots/cli-version, not the newest: each release
+      # changed every shot showing one, on every open branch, as soon as it was published.
+      - run: pnpm install --frozen-lockfile && VISUALCI_CLI_VERSION=$(cat ../scripts/screenshots/cli-version) pnpm build && pnpm build:local
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
