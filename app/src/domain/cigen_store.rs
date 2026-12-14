@@ -18,6 +18,10 @@
 //! that run their own ref's code ([`RECORDING_EVENTS`]). A lookup with no token (a fork's pull request) names its
 //! repository, which must be public, and gets trusted passes only.
 //!
+//! A pull request merged into the default branch has its passes promoted ([`promote`], queued by
+//! `forge::cigen_promotion`). When the merge commit's tree is the tree a pass's commit tested, the pass is copied into
+//! trusted for the merge commit. When main moved before the merge, the trees differ and nothing is copied.
+//!
 //! A pass holds the key, the job's name, the token's commit and ref, the run's link and attempt and cigen's version:
 //! nothing the job printed or made. It expires [`EXPIRY_DAYS`] days after it was recorded or last found ([`expire`],
 //! from the daily retention job). Each owner has limits ([`Settings`]): over one, a record isn't kept
@@ -308,6 +312,100 @@ pub async fn record(settings: &Settings, caller: &Caller, record: &Record) -> la
     .scalar()
     .await?;
     Ok(if inserted.is_some() { Recorded::New } else { Recorded::Already })
+}
+
+/// The scope pull request `number`'s runs write: its test merge ref.
+#[must_use]
+pub fn pull_request_scope(number: i64) -> String {
+    format!("refs/pull/{number}/merge")
+}
+
+/// Whether `scope` of `repository_id` holds any live pass.
+///
+/// # Errors
+/// On a database error.
+pub async fn has_passes(repository_id: i64, scope: &str) -> laravel::Result<bool> {
+    let days = EXPIRY_DAYS;
+    let found = db::query!(
+        "SELECT 1 FROM cigen_passes WHERE repository_id = {repository_id} AND scope = {scope} \
+           AND last_hit_at > now() - make_interval(days => {days}) LIMIT 1"
+    )
+    .scalar::<i32>()
+    .await?;
+    Ok(found.is_some())
+}
+
+/// The commits the live passes in `scope` were recorded for, newest first, at most `limit` of them.
+///
+/// # Errors
+/// On a database error.
+pub async fn tested_shas(repository_id: i64, scope: &str, limit: i64) -> laravel::Result<Vec<String>> {
+    let days = EXPIRY_DAYS;
+    let rows = db::query!(
+        "SELECT sha FROM cigen_passes WHERE repository_id = {repository_id} AND scope = {scope} \
+           AND last_hit_at > now() - make_interval(days => {days}) \
+         GROUP BY sha ORDER BY max(recorded_at) DESC, sha LIMIT {limit}"
+    )
+    .select()
+    .await?;
+    rows.iter().map(|r| r.try_get("sha")).collect()
+}
+
+/// Copy the live passes in `scope` recorded for one of `shas` into trusted, as passes of commit `sha` on `git_ref`
+/// (promotion on merge, `forge::cigen_promotion`). A copy holds the pass's key, job, run link, attempt and cigen's
+/// version. A key trusted holds already stays as it is (a record is never changed), and the owner's
+/// [`Settings::passes_per_owner`] caps how many are copied. Returns how many were.
+///
+/// # Errors
+/// On a database error.
+pub async fn promote(
+    settings: &Settings,
+    repository_id: i64,
+    scope: &str,
+    shas: &[String],
+    sha: &str,
+    git_ref: &str,
+) -> laravel::Result<u64> {
+    let days = EXPIRY_DAYS;
+    if shas.is_empty() {
+        return Ok(0);
+    }
+    let owner = db::query!(
+        "SELECT owner_id FROM cigen_passes WHERE repository_id = {repository_id} AND scope = {scope} \
+         ORDER BY id DESC LIMIT 1"
+    )
+    .scalar::<i64>()
+    .await?;
+    let Some(owner_id) = owner else { return Ok(0) };
+    let cap = settings.passes_per_owner;
+    let held = db::query!(
+        "SELECT count(*) FROM (SELECT 1 FROM cigen_passes WHERE owner_id = {owner_id} \
+           AND last_hit_at > now() - make_interval(days => {days}) LIMIT {cap}) held"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
+    let room = cap - held;
+    if room <= 0 {
+        return Ok(0);
+    }
+    // The keys trusted holds live are left out before the limit, so they don't use up the owner's room
+    db::query!(
+        "INSERT INTO cigen_passes (repository_id, owner_id, scope, key, job, sha, ref, run_url, run_attempt, cigen_version) \
+         SELECT p.repository_id, p.owner_id, 'trusted', p.key, p.job, {sha}, {git_ref}, p.run_url, p.run_attempt, \
+           p.cigen_version \
+         FROM cigen_passes p WHERE p.repository_id = {repository_id} AND p.scope = {scope} AND p.sha IN ({...shas}) \
+           AND p.last_hit_at > now() - make_interval(days => {days}) \
+           AND NOT EXISTS (SELECT 1 FROM cigen_passes t WHERE t.repository_id = p.repository_id \
+             AND t.scope = 'trusted' AND t.key = p.key AND t.last_hit_at > now() - make_interval(days => {days})) \
+         ORDER BY p.id LIMIT {room} \
+         ON CONFLICT (repository_id, scope, key) DO UPDATE SET owner_id = EXCLUDED.owner_id, job = EXCLUDED.job, \
+           sha = EXCLUDED.sha, ref = EXCLUDED.ref, run_url = EXCLUDED.run_url, run_attempt = EXCLUDED.run_attempt, \
+           cigen_version = EXCLUDED.cigen_version, recorded_at = now(), last_hit_at = now() \
+         WHERE cigen_passes.last_hit_at <= now() - make_interval(days => {days})"
+    )
+    .update()
+    .await
 }
 
 /// Delete passes not recorded or found for [`EXPIRY_DAYS`] days, a batch at a time; how many went.

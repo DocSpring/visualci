@@ -1,6 +1,7 @@
 //! The GitHub App's webhook, `POST /webhooks/github` on the API host (sc-8900, the forge side), ported from today's
 //! server. A delivery is checked against `X-Hub-Signature-256` and read into a [`ForgeEvent`]:
 //!
+//! - a merge into the default branch queues cigen's promotion of the pull request's passes (`cigen_promotion`);
 //! - merges, closed or reopened pull requests, deleted branches and repository visibility changes are dispatched to
 //!   the domain as `forge::events`, once per linked project;
 //! - installation changes attach or detach the App's installation on linked projects, so checks stop without errors,
@@ -39,6 +40,8 @@ pub enum ForgeEvent {
         merge_commit: String,
         /// The pull request's head commit, when the delivery names it.
         head_sha: Option<String>,
+        /// cigen's passes to promote, when it merged into the default branch ([`super::cigen_promotion`]).
+        promote: Option<super::cigen_promotion::PromoteCigenPasses>,
     },
     Closed {
         repository: Repository,
@@ -171,6 +174,7 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent, String> {
                 base: base.to_string(),
                 merge_commit: merge.to_string(),
                 head_sha: pr["head"]["sha"].as_str().map(str::to_string),
+                promote: super::cigen_promotion::PromoteCigenPasses::read(event),
             }
         }
         ("pull_request", "closed" | "reopened") => match (repository(event), pr_branch(event)) {
@@ -329,27 +333,6 @@ pub(super) async fn linked_any(repositories: &[Repository]) -> laravel::Result<V
 /// ([`RefreshGithubHookAddresses`]), and of when they were read (Unix seconds).
 pub(super) const HOOK_ADDRESSES: &str = "github:hook-addresses";
 pub(super) const HOOK_ADDRESSES_AT: &str = "github:hook-addresses-at";
-
-/// Whether `ip` is in a CIDR range (`192.30.252.0/22`, `2a0a:a440::/29`).
-#[must_use]
-pub fn in_range(ip: std::net::IpAddr, range: &str) -> bool {
-    use std::net::IpAddr;
-    let (base, bits) = range.split_once('/').unwrap_or((range, ""));
-    let Ok(base) = base.parse::<IpAddr>() else { return false };
-    match (ip.to_canonical(), base) {
-        (IpAddr::V4(a), IpAddr::V4(b)) => {
-            let bits: u32 = bits.parse().unwrap_or(32).min(32);
-            let mask = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
-            (u32::from(a) & mask) == (u32::from(b) & mask)
-        }
-        (IpAddr::V6(a), IpAddr::V6(b)) => {
-            let bits: u32 = bits.parse().unwrap_or(128).min(128);
-            let mask = if bits == 0 { 0 } else { u128::MAX << (128 - bits) };
-            (u128::from(a) & mask) == (u128::from(b) & mask)
-        }
-        _ => false,
-    }
-}
 
 /// Read GitHub's webhook source addresses (`GET /meta`, `hooks`) into the cache store for [`super::webhook_senders`], with when
 /// they were read (`/status` reports `github_hook_addresses_seconds`, so a refresh that keeps failing alerts). Scheduled
@@ -842,7 +825,7 @@ pub async fn process(app: &GithubApp, kind: &str, event: &Value, claimed: bool) 
 /// On a database error.
 pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> laravel::Result<Value> {
     Ok(match event {
-        ForgeEvent::Merged { repository, head, base, merge_commit, head_sha } => {
+        ForgeEvent::Merged { repository, head, base, merge_commit, head_sha, promote } => {
             let projects = linked(&repository).await?;
             for p in &projects {
                 PullRequestMerged {
@@ -855,7 +838,8 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
                 .dispatch()
                 .await?;
             }
-            json!({ "dispatched": projects.len() })
+            // Whether or not a project links the repository: cigen's store serves any repository the App is on
+            json!({ "dispatched": projects.len(), "cigen_promotion": super::cigen_promotion::queue(promote).await? })
         }
         ForgeEvent::Closed { repository, branch, why } => {
             let projects = linked(&repository).await?;

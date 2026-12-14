@@ -23,6 +23,26 @@
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Whether `ip` is in a CIDR range (`192.30.252.0/22`, `2a0a:a440::/29`).
+#[must_use]
+pub fn in_range(ip: IpAddr, range: &str) -> bool {
+    let (base, bits) = range.split_once('/').unwrap_or((range, ""));
+    let Ok(base) = base.parse::<IpAddr>() else { return false };
+    match (ip.to_canonical(), base) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => {
+            let bits: u32 = bits.parse().unwrap_or(32).min(32);
+            let mask = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
+            (u32::from(a) & mask) == (u32::from(b) & mask)
+        }
+        (IpAddr::V6(a), IpAddr::V6(b)) => {
+            let bits: u32 = bits.parse().unwrap_or(128).min(128);
+            let mask = if bits == 0 { 0 } else { u128::MAX << (128 - bits) };
+            (u128::from(a) & mask) == (u128::from(b) & mask)
+        }
+        _ => false,
+    }
+}
+
 /// How old GitHub's hook addresses may be and still refuse a sender outside them. Past this the refresh has failed for
 /// a day (`/status` has alerted since two hours), GitHub may have added addresses the list lacks, and a sender outside
 /// it is read within the outside budget instead of refused.
@@ -155,7 +175,7 @@ fn classify(forge: Forge, ip: IpAddr, forwarded_twice: bool, ranges: &[String], 
         tracing::warn!(forge = forge.name(), %ip, "a webhook delivery had two X-Forwarded-For lines: not the forge's");
         return if refusing { Sender::Refused } else { Sender::Outside };
     }
-    if ranges.iter().any(|r| super::webhooks::in_range(ip, r)) {
+    if ranges.iter().any(|r| in_range(ip, r)) {
         return Sender::Forge;
     }
     if private(ip) {

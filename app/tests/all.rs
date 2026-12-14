@@ -44,6 +44,7 @@ mod change_groups;
 #[path = "support/ci_builds.rs"]
 mod ci_builds;
 mod cigen_client;
+mod cigen_promotion;
 mod cigen_store;
 mod composition;
 mod composition_text;

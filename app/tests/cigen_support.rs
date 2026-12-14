@@ -121,3 +121,23 @@ pub async fn installed(repo: Repo, private: bool) -> laravel::Result<HttpFake> {
 pub fn key(job: &str, n: u8) -> String {
     format!("cigen/1/0/{job}/{}", format!("{n:02x}").repeat(32))
 }
+
+/// Record a pass of `key` with `token` (the body's `sha` and `ref` are ones the store ignores).
+pub async fn record(app: &Application, token: &str, key: &str) -> laravel::testing::TestResponse {
+    app.post("/cigen/v1/record")
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({
+            "key": key, "job": "test", "sha": "f".repeat(40), "ref": "refs/heads/elsewhere",
+            "run_url": "https://github.com/acme/site/actions/runs/99", "run_attempt": "1", "cigen_version": "0.4.0",
+        }))
+        .await
+}
+
+/// The repository's passes: scope, key, commit and ref, oldest first.
+pub async fn passes(repo: Repo) -> laravel::Result<Vec<(String, String, String, String)>> {
+    let id = repo.id;
+    let rows = db::query!("SELECT scope, key, sha, ref FROM cigen_passes WHERE repository_id = {id} ORDER BY id")
+        .select()
+        .await?;
+    rows.iter().map(|r| Ok((r.try_get("scope")?, r.try_get("key")?, r.try_get("sha")?, r.try_get("ref")?))).collect()
+}
