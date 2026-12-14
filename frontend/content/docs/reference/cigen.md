@@ -16,7 +16,7 @@ pass_store:
 
 There's no VisualCI account or token to create. The workflows cigen writes give the planner and the jobs that record `permissions: id-token: write`. Each run asks GitHub for an ID token minted for `cigen`, and the store reads who's asking from that token.
 
-The store needs the repository's default branch to know which passes to trust. It reads a public repository's from GitHub. For a private repository, install the [GitHub App](/docs/quick-start/#1-install-the-github-app) on its owner. Without the App, every pass stays in its own branch's scope: nothing is skipped on the default branch, and pull requests can't use its passes.
+The store needs the repository's default branch to know which passes to trust. It reads a public repository's from GitHub. For a private repository, install the [GitHub App](/docs/quick-start/#1-install-the-github-app) on its owner, or list the default branch in the repository's [trusted refs](#trusted-refs). Without either, every pass stays in its own branch's scope: nothing is skipped on the default branch, and pull requests can't use its passes.
 
 ## What a pass holds
 
@@ -41,6 +41,20 @@ Only `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` r
 A pull request from a fork gets no ID token. Its lookup names the repository by GitHub's ID, and it reads a public repository's trusted passes only. For a private repository, the answer is no passes, the same as for a repository that doesn't use the store.
 
 Passes belong to a repository by GitHub's ID, never its name. A renamed repository keeps them, and a new repository with an old one's name can't read them.
+
+## See and purge passes
+
+Your account menu's **cigen passes** page lists the passes each owner holds, by repository, once the first one is recorded. It shows your own account's passes, which you manage. It also shows the passes of each GitHub account with the GitHub App installed, if you belong to the VisualCI organization that installation is set up for. That organization's admins can purge passes and change trusted refs, and its members can only look.
+
+This holds for a personal account too. When you set up its installation for a shared VisualCI organization, that organization's admins manage the account's passes. An owner without the App isn't listed.
+
+A purge deletes every pass of the owner, of one repository, of one job (every entry of a matrix job), or of keys that start with a prefix. The jobs those passes skipped run again on their next push, and record new passes when they pass. Purge a job's passes when it passed but shouldn't have, such as a test that was broken at the time.
+
+To find out why a job ran, look up its key, which cigen prints in the plan job's log. The page says whether the store holds a pass for it, or whether the pass expired or was purged, and by whom. When the job's newest trusted pass has another key, the job's inputs changed since then. The store keeps this history for 30 days.
+
+### Trusted refs
+
+Pushes to a repository's default branch record trusted passes. On the cigen passes page, the owner's admins can list other branches whose pushes do, such as `release/*` for every branch starting with `release/`. A pattern names a branch, with at most one `*`, at the end. Only pushes count: a pull request's runs never record trusted passes, whatever its branch is called.
 
 ## Limits
 

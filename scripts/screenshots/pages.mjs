@@ -1,6 +1,8 @@
 // The pages VisualCI's own screenshots cover, shared by capture.mjs (which takes them) and checks.mjs (which checks
 // every one of them for sideways scrolling on a phone).
 
+import { cigenShots } from './cigen-shots.mjs'
+
 // NOW is after the seeded data in app/src/domain/demo.rs (screenshots_seed), and EMAIL is its SCREENSHOTS_EMAIL.
 export const NOW = '2026-11-20T15:00:00Z'
 export const EMAIL = 'ada@example.com'
@@ -454,6 +456,7 @@ export function pages() {
     // webhook): the notice names the address, what the receiving server said, and "Send again"
     ['app/account/mail-bounced', '/account', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, mail_hold: { address: d.user.email, state: 'bounced', reason: 'The server responded with a permanent error: 550 5.1.1 mailbox unavailable.', since: '2026-12-13T08:35:41Z' } }) } }],
     ['app/account/mail-paused', '/account', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, mail_hold: { address: d.user.email, state: 'paused', reason: 'Message delayed due to network troubles.', until: '2026-12-20T08:35:41Z' } }) } }],
+    ...cigenShots(ALL),
     // `visualci login`'s approval page: a code waiting (its read answered in the browser, so its minutes left don't
     // follow the server's clock), one approved already, and one that expired
     ['app/device/waiting', '/device?code=BCDF-GHJK', true, ALL, { answer: { '/api/ui/device/BCDF-GHJK': [200, DEVICE_WAITING] } }],

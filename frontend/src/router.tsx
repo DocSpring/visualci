@@ -5,6 +5,8 @@ import type { SetupStepKey } from './api/types'
 import { AppGate, NotFound } from './components/AppShell'
 import { Home } from './pages/Home'
 import { OrgPage } from './pages/OrgPage'
+import type { CigenSearch } from './pages/CigenPage'
+import { Suspense, lazy } from 'react'
 import { RepositoriesPage } from './pages/RepositoriesPage'
 import { BillingPage } from './pages/BillingPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -46,6 +48,26 @@ const staffFeedbackRoute = createRoute({ getParentRoute: () => appRoute, path: '
 const staffEmailsRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff/emails', component: StaffEmailsPage })
 const staffRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff', component: StaffPage })
 const askRoute = createRoute({ getParentRoute: () => appRoute, path: 'account/ask', component: AskPage })
+const CigenPage = lazy(() => import('./pages/CigenPage').then((m) => ({ default: m.CigenPage })))
+// cigen's pass store, loaded when it's opened (few people have passes, and the app's script has a budget): a repository opened (`repository`, its passes narrowed to `job`) and a key asked about (`why`)
+const cigenRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'account/cigen',
+  component: () => (
+    <Suspense fallback={null}>
+      <CigenPage />
+    </Suspense>
+  ),
+  validateSearch: (search: Record<string, unknown>): CigenSearch => {
+    const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && String(v).length <= 300 ? String(v) : undefined
+    const repository = text(search.repository)
+    return {
+      ...(repository && /^\d{1,20}$/.test(repository) ? { repository } : {}),
+      ...(text(search.job) ? { job: text(search.job) } : {}),
+      ...(text(search.why) ? { why: text(search.why) } : {}),
+    }
+  },
+})
 // `device` is a reserved slug: `visualci login` sends people here to approve the CLI's code.
 const deviceRoute = createRoute({ getParentRoute: () => appRoute, path: 'device', component: DevicePage })
 
@@ -135,7 +157,7 @@ const historyRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
-  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, repositoriesRoute, settingsRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute, historyRoute]),
+  appRoute.addChildren([accountRoute, askRoute, cigenRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, repositoriesRoute, settingsRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute, historyRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

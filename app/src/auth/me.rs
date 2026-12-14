@@ -131,6 +131,9 @@ pub async fn me(
             org.insert("plan".into(), json!({ "id": plan.id, "name": plan.name }));
         }
     }
+    // Whether the account menu links to cigen's pass store: only for someone whose owners hold passes there
+    let cigen_owners = crate::domain::cigen_account::owners(user_id).await?;
+    let cigen_passes = crate::domain::cigen_account::any_passes(&cigen_owners).await?;
     Ok(Json(json!({
         "user": {
             "name": user.name, "email": user.email, "avatar_url": user.avatar_url,
@@ -140,6 +143,7 @@ pub async fn me(
         "organizations": organizations,
         "invitations": invitations::pending_for(&user).await?,
         "staff": row.try_get::<bool>("staff")?,
+        "cigen_passes": cigen_passes,
         // Ask "How did you hear about VisualCI?" (once, after sign-up), with these choices.
         "heard_about_pending": row.try_get::<bool>("heard_about_pending")?,
         "heard_about_options": OPTIONS,

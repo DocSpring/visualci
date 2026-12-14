@@ -58,6 +58,8 @@ export type Me = {
   invitations?: PendingInvitation[]
   /** Staff (users.staff): can read customers' feedback. */
   staff?: boolean
+  /** Whether an owner this person sees holds cigen passes: the account menu links to them then. */
+  cigen_passes?: boolean
   /** Ask "How did you hear about VisualCI?" (once, after sign-up). */
   heard_about_pending?: boolean
   heard_about_options?: HeardAboutOption[]

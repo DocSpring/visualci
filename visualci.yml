@@ -32,6 +32,27 @@ gallery:
     "screenshots/app/account/mail-paused/*":
       title: "Email paused"
       description: "Optional emails wait a week."
+    "screenshots/app/account/cigen/empty/*":
+      title: "cigen passes, none yet"
+      description: "How to point cigen at the store, and the GitHub App for an organization's passes."
+    "screenshots/app/account/cigen/owner/*":
+      title: "cigen passes"
+      description: "An organization's passes against its limit, by repository."
+    "screenshots/app/account/cigen/repository/*":
+      title: "cigen passes, one repository"
+      description: "A job's passes, the repository's trusted refs and its purges."
+    "screenshots/app/account/cigen/purge/*":
+      title: "Purge a repository's passes"
+      description: "The confirmation before every job in the repository runs again."
+    "screenshots/app/account/cigen/trusted-refs/*":
+      title: "Edit trusted refs"
+      description: "Branches whose pushes record trusted passes, like the default branch."
+    "screenshots/app/account/cigen/why/*":
+      title: "Why a job ran"
+      description: "The key's pass was purged, and the job's newest pass has another key."
+    "screenshots/app/account/cigen/view-only/*":
+      title: "cigen passes for a member"
+      description: "An organization's passes, which only its admins can purge."
     "screenshots/app/billing/free/*":
       title: "Billing, Free plan"
       description: "Plans and usage, with a sponsorship's extra credits."

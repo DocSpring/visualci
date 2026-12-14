@@ -8,6 +8,7 @@
 //!
 //! Nobody found: `401`.
 
+pub mod cigen_account;
 pub mod dev_login;
 pub mod device;
 pub mod forgejo_hooks;
@@ -331,6 +332,7 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     invitations::routes(route);
     orgs::routes(route);
     me::routes(route);
+    cigen_account::routes(route);
     oauth::routes(route);
     device::routes(route);
     staff::routes(route);
