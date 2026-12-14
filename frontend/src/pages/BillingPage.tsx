@@ -18,7 +18,7 @@ import { QueryState } from '../components/QueryState'
 import { Button, ErrorBox, Help, Pill, Skeleton } from '../components/ui'
 import { errorMessage } from '../api/client'
 import { QuotaCards } from '../components/Quotas'
-import { fullDate, money, n } from '../lib/format'
+import { fullDate, fullDay, money, n } from '../lib/format'
 
 /** The billing tabs, each at its own address: /$org/billing, /$org/billing/usage and so on. */
 export type BillingTab = 'plan' | 'usage' | 'payment-methods' | 'invoices'
@@ -148,7 +148,7 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
                             loading={portal.isPending}
                             onClick={() => portal.mutate()}
                           >
-                            Pay the open invoice
+                            Pay invoice
                           </Button>
                         )}
                         {!current && p.id !== 'free' && !o.subscribed && (
@@ -476,12 +476,12 @@ function Invoices({ org }: { org: string }) {
         <p className="muted">No invoices yet.</p>
       ) : (
         <div className="table-wrap">
-          <table className="tbl">
+          <table className="tbl invoice-table">
             <thead>
               <tr>
                 <th>Date</th>
                 <th className="hide-sm">Number</th>
-                <th>Description</th>
+                <th className="hide-sm">Description</th>
                 <th className="num">Amount</th>
                 <th>Status</th>
                 <th />
@@ -492,21 +492,23 @@ function Invoices({ org }: { org: string }) {
                 const st = invoiceStatus[i.status] ?? { label: i.status }
                 return (
                   <tr key={i.id}>
-                    <td className="nowrap">{fullDate(new Date(i.created * 1000).toISOString())}</td>
+                    <td className="nowrap">{fullDay(new Date(i.created * 1000).toISOString())}</td>
                     <td className="hide-sm mono muted">{i.number}</td>
-                    <td>{i.description}</td>
+                    <td className="hide-sm">{i.description}</td>
                     <td className="num mono nowrap">{money(i.total, i.currency)}</td>
                     <td>
                       <Pill tone={st.tone}>{st.label}</Pill>
                     </td>
                     <td className="num nowrap">
-                      {i.status === 'open' && i.url && (
-                        <a className="btn btn-primary btn-sm" href={i.url}>
-                          Pay
-                        </a>
-                      )}{' '}
-                      {i.pdf && <a href={i.pdf}>PDF</a>}{' '}
-                      {i.url && i.status !== 'open' && <a href={i.url}>View</a>}
+                      {/* Stripe's hosted page shows the invoice and its PDF, and takes the payment of an open one */}
+                      <span className="row-actions">
+                        {i.status === 'open' && i.url && (
+                          <a className="btn btn-primary btn-sm" href={i.url}>
+                            Pay
+                          </a>
+                        )}
+                        {(i.url ?? i.pdf) && <a href={i.url ?? i.pdf ?? undefined}>View</a>}
+                      </span>
                     </td>
                   </tr>
                 )

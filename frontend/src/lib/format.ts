@@ -19,6 +19,9 @@ export function timeAgo(iso: string | null | undefined): string {
 
 const dateTime = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
 export const fullDate = (iso: string) => dateTime.format(new Date(iso))
+const dateOnly = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
+/** "Dec 1, 2026": a day whose time tells nothing (an invoice's). */
+export const fullDay = (iso: string) => dateOnly.format(new Date(iso))
 
 const num = new Intl.NumberFormat('en')
 export const n = (v: number) => num.format(v)

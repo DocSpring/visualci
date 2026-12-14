@@ -29,6 +29,39 @@ gallery:
     "screenshots/app/billing/free/*":
       title: "Billing, Free plan"
       description: "Plans and usage, with a sponsorship's extra credits."
+    "screenshots/app/billing/member/*":
+      title: "Billing for a member"
+      description: "The plans, which only admins can change."
+    "screenshots/app/billing/free/used-up/*":
+      title: "Free credits used up"
+      description: "A Free organization whose month of credits is gone."
+    "screenshots/app/billing/free/payment-due/*":
+      title: "Payment due"
+      description: "Subscribed, with the first invoice still open."
+    "screenshots/app/billing/reloads-paused/*":
+      title: "Reloads paused"
+      description: "Automatic reloads stopped after a failed payment."
+    "screenshots/app/billing/self-hosted/*":
+      title: "Self-hosted billing"
+      description: "A server with no payments set up."
+    "screenshots/app/billing/usage/*":
+      title: "Usage"
+      description: "What things cost, the credits each project used and every build."
+    "screenshots/app/billing/usage/empty/*":
+      title: "Usage with no builds"
+      description: "The usage tab before the first build."
+    "screenshots/app/billing/payment-methods/*":
+      title: "Payment methods"
+      description: "The cards on file, the default marked."
+    "screenshots/app/billing/payment-methods/none/*":
+      title: "No payment methods"
+      description: "The payment methods tab with no card yet."
+    "screenshots/app/billing/invoices/*":
+      title: "Invoices"
+      description: "Every invoice, an open one with Pay."
+    "screenshots/app/billing/invoices/none/*":
+      title: "No invoices"
+      description: "The invoices tab before the first one."
     "screenshots/app/billing/out-of-credits/*":
       title: "Out of credits"
       description: "The notice when a month's credits run out."
