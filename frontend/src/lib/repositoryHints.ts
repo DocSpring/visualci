@@ -30,7 +30,7 @@ export function repositoryHint(url: string | null | undefined, s: ProjectSetting
 
 /** The access token field's hint, for a repository on the organization's own GitLab or Forgejo. */
 /** Whether a project on the organization's own server is on GitLab (else Forgejo): its address, or the linked forge. */
-export const ownGitlab = (url: string | null | undefined, s: Pick<ProjectSettings, 'forge'>) =>
+const ownGitlab = (url: string | null | undefined, s: Pick<ProjectSettings, 'forge'>) =>
   /^https?:\/\/gitlab\./i.test(url ?? '') || s.forge === 'gitlab'
 
 /** The access token field's placeholder: the token's own form on that forge. */
