@@ -235,9 +235,11 @@
   color: var(--color-ink);
 }
 
-/* A rejected build's way out (sc-10003): label and value in a row, the label over the value on a phone */
+/* A notice that starts with its label (a rejected build's way out, sc-10003; a build's error): label and value in a
+ * row, the label over the value on a phone */
 @media (max-width: 640px) {
-  .rejected-notice {
+  .rejected-notice,
+  .labelled-notice {
     flex-direction: column;
     gap: var(--space-1);
   }

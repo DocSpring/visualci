@@ -160,7 +160,7 @@ export function BuildPage() {
       )}
 
       {build.error && (
-        <p className="notice" data-tone="removed">
+        <p className="notice labelled-notice" data-tone="removed">
           <strong>Build error:</strong> {build.error}
         </p>
       )}
@@ -170,11 +170,14 @@ export function BuildPage() {
         <Later show={(m) => <m.BuildWarnings org={org} project={project} warnings={build.warnings} />} />
       ) : null}
       {build.inherited && (
-        <p className="notice">
-          <strong>Not this {changeRequestWords(build.forge?.label).one}&rsquo;s:</strong> {build.inherited.note}.{' '}
-          <Link to="/$org/$project/builds/$number" params={{ org, project, number: build.inherited.build }}>
-            Review them on #{build.inherited.build}
-          </Link>
+        <p className="notice labelled-notice">
+          <strong>Not this {changeRequestWords(build.forge?.label).one}&rsquo;s:</strong>
+          <span>
+            {build.inherited.note}.{' '}
+            <Link to="/$org/$project/builds/$number" params={{ org, project, number: build.inherited.build }}>
+              Review them on #{build.inherited.build}
+            </Link>
+          </span>
         </p>
       )}
       {build.groups && build.groups.unchanged_groups > 0 && (
@@ -214,7 +217,8 @@ export function BuildPage() {
         {configItems.length > 0 && (
           <a href="#group-config" className="stat-cell" data-tone="changed">
             <b className="mono">{n(configItems.length)}</b>
-            <span>{configItems.length === 1 ? 'config change' : 'config changes'}</span>
+            {/* A build has one visualci.yml item at most (CONFIG_NAME, app/src/domain/snapshots.rs) */}
+            <span>config change</span>
           </a>
         )}
         <span className="stat-cell">

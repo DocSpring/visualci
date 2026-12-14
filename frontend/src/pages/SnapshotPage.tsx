@@ -145,8 +145,9 @@ export function SnapshotPage() {
     build && siblings.slice(at + 1).find((s) => reviewable(build, s) && s.review == null)
 
   const pages = q.data?.pages ?? []
-  // A screenshot or image is one picture: pages are only a PDF's.
   const isImage = q.data?.snapshot.kind === 'image'
+  // Pages are only a PDF's, so the page rail lists them: none for an image, or a PDF that failed before it had any
+  const rail = !isImage && pages.length > 0
   const canReview = !!(build && q.data && q.data.can_review !== false && !q.data.review_refused && reviewable(build, q.data.snapshot))
   // Text snapshots have no pages to step through: j and k move between the diff's changes instead.
   const isText = q.data?.snapshot.kind === 'text' && !!q.data.text
@@ -323,7 +324,7 @@ export function SnapshotPage() {
                       </button>
                     </Tooltip>
                   </span>
-                  {switching && <span className="muted">Comparing…</span>}
+                  {switching && <span className="muted">Comparing…</span>} {/* unshot: only while the other comparison loads */}
                 </span>
               )}
             </div>
@@ -421,7 +422,7 @@ export function SnapshotPage() {
       {text && q.data ? (
         <div className="review-body review-body-text">
           {snapshot.error && (
-            <p className="notice" data-tone="removed">
+            <p className="notice labelled-notice" data-tone="removed">
               <strong>Couldn’t process this snapshot:</strong> {snapshot.error}
             </p>
           )}
@@ -437,13 +438,11 @@ export function SnapshotPage() {
               pageRefs.current[i] = el
             }}
           />
-          {snapshot.ignore_rules && snapshot.ignore_rules.length > 0 && (
-            <AppliedRules rules={snapshot.ignore_rules} />
-          )}
+          {snapshot.ignore_rules && snapshot.ignore_rules.length > 0 && <AppliedRules rules={snapshot.ignore_rules} />}
         </div>
       ) : (
-      <div className="review-body" data-single={isImage || undefined}>
-        {!isImage && (
+      <div className="review-body" data-single={!rail || undefined}>
+        {rail && (
         <aside className="page-rail" aria-label="Pages">
           <ol>
             {pages.map((p, i) => (
@@ -471,7 +470,7 @@ export function SnapshotPage() {
 
         <div className="pages">
           {snapshot.error && (
-            <p className="notice" data-tone="removed">
+            <p className="notice labelled-notice" data-tone="removed">
               <strong>Couldn’t process this snapshot:</strong> {snapshot.error}
             </p>
           )}

@@ -40,6 +40,17 @@ const USED_BY_TEST = [
   { name: 'Example Charts', url: 'https://example.com', logo: null, stars: 12_345 },
 ]
 
+/** A `patch` key for the page's own read, wherever its path has an id the list can't name (a snapshot's): `readOf`. */
+const PAGE_READ = '$page'
+
+/** The read a `patch` key names on the page at `path`: PAGE_READ is the page's own (`/<org>/<project>/<rest>` reads
+ * `/api/ui/orgs/<org>/projects/<project>/<rest>`), and any other key is a read's path. */
+export function readOf(key, path) {
+  if (key !== PAGE_READ) return key
+  const [org, project, ...rest] = path.split(/[?#]/)[0].split('/').filter(Boolean)
+  return ['/api/ui/orgs', org, 'projects', project, ...rest].join('/')
+}
+
 /** Who a page is taken as: `true` is Ada (EMAIL), an email address someone else from the seed. */
 export const signInEmail = (signedIn) => (signedIn === true ? EMAIL : signedIn)
 
@@ -52,11 +63,11 @@ const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
  * `{ unfold }`: clicking the folded page so titled, when the hint is on a page that starts folded), or `{ hover }`: of
  * the window with the mouse on the first element that CSS selector finds and its tooltip open, or
  * `{ action }`: of the window after clicking the button so named, with its toast, or `{ clicks }`: of the window after
- * clicking the buttons so named, in order, none of which sends anything, or `{ pdfs }`: the Compare two PDFs page after
+ * clicking the buttons (or folded sections' summaries) so named, in order, none of which sends anything, or `{ pdfs }`: the Compare two PDFs page after
  * comparing the sample files so named (sample-pdfs.mjs) in the pickers so labelled, or `{ hold }`: the page while its
  * reads are held, `'all'` (who's signed in too: the app's frame and its skeleton) or `'page'` (the page's own loading
  * state). `{ answer }` answers a read in the browser (path → [status, body]), and `{ patch }` changes the server's
- * answer to one (path → its JSON → the JSON the page gets)]. */
+ * answer to one (path, or PAGE_READ for the page's own → its JSON → the JSON the page gets)]. */
 export function pages() {
   const WEB = '/api/ui/orgs/acme/projects/web'
   const PICKER = '/api/ui/orgs/acme/repositories'
@@ -71,6 +82,17 @@ export function pages() {
     ({ id, number, created, description: 'Team plan', total, currency: 'usd', status, pdf: `https://invoice.example/${id}.pdf`, url: `https://invoice.example/${id}` })
   const INVOICES = [invoice('in_3', 'ACME-0003', 1796083200, 4900, 'open'), invoice('in_2', 'ACME-0002', 1793491200, 4900, 'paid'), invoice('in_1', 'ACME-0001', 1790812800, 4900, 'paid')]
   const BLOG = '/api/ui/orgs/side-project/projects/blog'
+  const BUILD3 = `${WEB}/builds/3`
+  /** Build 3's snapshot so named, changed by `change`. */
+  const onBuild3 = (name, change) => ({ [BUILD3]: (d) => ({ ...d, snapshots: d.snapshots.map((s) => (s.name === name ? change(s) : s)) }) })
+  /** Its first two changed snapshots, each made only of a change a merged pull request approved. */
+  const matching = (d) => {
+    let n = 0
+    const matches = { build: 4, branch: 'fix-footer', pr_number: 41, label: "matches PR #41's approved change" }
+    return { ...d, snapshots: d.snapshots.map((s) => (s.state === 'changed' && !s.review && n++ < 2 ? { ...s, matches } : s)) }
+  }
+  /** A pull request's changeset with its one suite changed by `change`. */
+  const suite = (change) => ({ [PAGE_READ]: (d) => ({ ...d, suites: d.suites.map(change) }) })
   const snapshot = (project, number, name, org = 'acme') => async (api) => {
     const data = await api(`/api/ui/orgs/${org}/projects/${project}/builds/${number}`)
     const row = data.snapshots.find((s) => s.name === name)
@@ -183,6 +205,19 @@ export function pages() {
     ['app/build/rejected-carried', buildOnBranch('web', 'footer-copy'), true, ALL],
     // A build whose CI runner moved to a newer Ubuntu than its baseline's: the warning says to pin runs-on
     ['app/build/runner-os-changed', buildOnBranch('web', 'runner-upgrade'), true, ALL],
+    // The build page's other states (unshot.mjs, sc-12747), build 3's answer changed in the browser (`patch`):
+    // - a build that timed out
+    // - changes this pull request's build leaves to main's build, which has them unreviewed
+    // - two changes made only of approved ones, with Approve all matching
+    // - a build allowed to send nothing, which sent nothing (approved automatically)
+    // - a local build from a Mac with uncommitted changes
+    // - the blog's visualci.yml, as its first build sent it, opened
+    ['app/build/error', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, build: { ...d.build, state: 'failed', conclusion: 'failed', review_state: 'none', error: 'Timed out: no uploads for 60 minutes, so VisualCI closed this build: the CI job most likely stopped before `visualci build finalize`. Re-run the job to send a new build.' } }) } }],
+    ['app/build/inherited', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, build: { ...d.build, inherited: { build: 2, branch: 'main', count: 2, note: '2 changes are already on main and unreviewed (build #2)' } } }) } }],
+    ['app/build/matching', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: matching } }],
+    ['app/build/no-snapshots', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, snapshots: [], build: { ...d.build, conclusion: 'unchanged', review_state: 'auto_approved', stats: Object.fromEntries(Object.entries(d.build.stats).map(([k, v]) => [k, typeof v === 'number' ? 0 : v])) } }) } }],
+    ['app/build/local', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, build: { ...d.build, mode: 'local', pr_number: null, environment: 'local-mac', environment_info: { user: 'ada', machine: 'ada-laptop', dirty: true } } }) } }],
+    ['app/build/config', '/side-project/blog/builds/1', true, ALL, { clicks: ['visualci.yml'] }],
     // The same change on four snapshots, one row with its count and one approve (sc-12357), and that row opened
     ['app/build/change-group', '/lumen/docs/builds/2', SAME_CHANGE_EMAIL, ALL],
     ['app/build/change-group-open', '/lumen/docs/builds/2', SAME_CHANGE_EMAIL, ALL, { clicks: ['Same change in 4 snapshots'] }],
@@ -208,6 +243,12 @@ export function pages() {
     ['app/snapshot/size-changed', snapshot('invoices', 2, 'invoice_typical.pdf'), true, ALL],
     // A PDF with no pages, whose base had one: "No pages", a change, never a failure
     ['app/snapshot/no-pages', snapshot('invoices', 2, 'credit_note.pdf'), true, ALL],
+    // A PDF the test never sent: its error. A change approved in another pull request, this exact version. Ten lines
+    // a PDF moved to another page, the first eight listed with Show all. A text snapshot's ignore rule from visualci.yml, opened.
+    ['app/snapshot/failed', snapshot('invoices', 2, 'invoice_long.pdf'), true, ALL],
+    ['app/snapshot/approved-elsewhere', snapshot('web', 3, 'checkout/1440-light'), true, ALL, { patch: onBuild3('checkout/1440-light', (s) => ({ ...s, approved_elsewhere: { branch: 'fix-footer', pr_number: 41, build: 4, snapshot_id: s.id, approved_by: 'Grace Hopper', approved_at: NOW } })) }],
+    ['app/snapshot/moved-lines', snapshot('web', 3, 'receipt.pdf'), true, ALL, { patch: { [PAGE_READ]: (d) => ({ ...d, moved_lines: Array.from({ length: 10 }, (_, i) => ({ text: `Line item ${i + 1}: Widget, size ${i + 1}`, from_page: 0, to_page: 1 })) }) } }],
+    ['app/snapshot/text-ignore-rule', snapshot('web', 3, 'cli/help.txt'), true, ALL, { patch: { [PAGE_READ]: (d) => ({ ...d, snapshot: { ...d.snapshot, ignore_rules: [{ source: 'file', snapshots: 'cli/*.txt', json_paths: [], text_patterns: ['v\\d+\\.\\d+\\.\\d+'] }] } }) }, clicks: ['1 ignore rule applied'] }],
     // A derived picture (visualci.yml `derived`): where it draws each of its screens, outlined with the screen's name.
     // Added: always. Changed: with the Boxes highlight, over the diff's own boxes.
     ['app/snapshot/derived-added', snapshot('site', 2, 'site/pricing'), true, ALL],
@@ -243,6 +284,26 @@ export function pages() {
     ['app/snapshot/history', async (api) => `${await onBranch('web', 'signup-button', 'signup/1440-light')(api)}/history`, true, ALL],
     ['app/snapshot/history/one', async (api) => `${await snapshot('web', 3, 'checkout/1440-light')(api)}/history`, true, ALL],
     ['app/snapshot/history/empty', async (api) => `${await snapshot('invoices', 2, 'invoice_long.pdf')(api)}/history`, true, ALL],
+    // A long history (unshot.mjs, sc-12747), signup's changed in the browser: an approval carried over, one on the base
+    // branch, a rejection carried from an earlier build, the oldest image deleted, and only the newest builds listed
+    ['app/snapshot/history/long', async (api) => `${await onBranch('web', 'signup-button', 'signup/1440-light')(api)}/history`, true, ALL, {
+      patch: {
+        [PAGE_READ]: (d) => ({
+          ...d,
+          more: true,
+          steps: d.steps.map((s, i, all) => ({
+            ...s,
+            decided: [null, { kind: 'carried' }, { kind: 'inherited', build: null }, { kind: 'rejection_carried', build: null }][i] ?? s.decided,
+            image: i === all.length - 1 ? null : s.image,
+          })),
+        }),
+      },
+    }],
+    // A pull request's changes against its fork point (#42, web's checkout redesign); its suite before any build has
+    // finished comparing (no base or entries yet, as the server sends it); and one with no changes against the base
+    ['app/pull', '/acme/web/pulls/42', true, ALL],
+    ['app/pull/comparing', '/acme/web/pulls/42', true, ALL, { patch: suite((s) => ({ ...s, finished: false, base_build: null, entries: [], counts: { added: 0, changed: 0, removed: 0 }, pending: 0 })) }],
+    ['app/pull/no-changes', '/acme/web/pulls/42', true, ALL, { patch: suite((s) => ({ ...s, entries: [], counts: { added: 0, changed: 0, removed: 0 }, pending: 0 })) }],
     // The slider and diff views, last of the snapshot pages: a ?mode= link is remembered, like the buttons.
     ['app/snapshot/slider', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=slider`, true, ALL],
     // The diff view: its own Highlight, starting with boxes like Side by side.

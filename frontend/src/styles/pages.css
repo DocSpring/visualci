@@ -51,6 +51,11 @@
   font-size: var(--text-md);
 }
 
+/* A pull request's line above its list of changes (PullPage) */
+.pull-summary {
+  margin-bottom: var(--space-3);
+}
+
 .facts {
   display: flex;
   flex-wrap: wrap;

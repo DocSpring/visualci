@@ -110,6 +110,24 @@ gallery:
     "screenshots/app/build/runner-os-changed/*":
       title: "Build, runner OS changed"
       description: "Expect font changes after a new Ubuntu."
+    "screenshots/app/build/error/*":
+      title: "Build, timed out"
+      description: "Why VisualCI closed it, and what to do."
+    "screenshots/app/build/inherited/*":
+      title: "Build, main's changes"
+      description: "Changes to review on main's build."
+    "screenshots/app/build/matching/*":
+      title: "Build, matching changes"
+      description: "Approve the ones a merged PR approved."
+    "screenshots/app/build/no-snapshots/*":
+      title: "Build with no snapshots"
+      description: "A build that sent none."
+    "screenshots/app/build/local/*":
+      title: "Local build"
+      description: "Sent from a Mac with uncommitted changes."
+    "screenshots/app/build/config/*":
+      title: "Build's visualci.yml"
+      description: "The settings it was sent with."
     "screenshots/app/build/change-group/*":
       title: "Build, same change grouped"
       description: "One approval for four pages."
@@ -395,6 +413,18 @@ gallery:
     "screenshots/app/snapshot/no-pages/*":
       title: "PDF with no pages"
       description: "A change, not a failure."
+    "screenshots/app/snapshot/failed/*":
+      title: "Snapshot, failed"
+      description: "Why it couldn't be processed."
+    "screenshots/app/snapshot/approved-elsewhere/*":
+      title: "Approved in another PR"
+      description: "The same version, approved there."
+    "screenshots/app/snapshot/moved-lines/*":
+      title: "Lines moved to another page"
+      description: "Eight listed, the rest a click away."
+    "screenshots/app/snapshot/text-ignore-rule/*":
+      title: "Text with an ignore rule"
+      description: "Which rule applied, and from where."
     "screenshots/app/snapshot/not-carried/*":
       title: "Approval not carried"
       description: "Why a pull request's approval didn't carry."
@@ -428,6 +458,18 @@ gallery:
     "screenshots/app/snapshot/history/empty/*":
       title: "Snapshot history, empty"
       description: "A snapshot that only ever failed."
+    "screenshots/app/snapshot/history/long/*":
+      title: "Snapshot history, long"
+      description: "Carried and inherited decisions."
+    "screenshots/app/pull/*":
+      title: "Pull request vs base"
+      description: "Everything it changes, across its builds."
+    "screenshots/app/pull/comparing/*":
+      title: "Pull request, comparing"
+      description: "No build has finished comparing."
+    "screenshots/app/pull/no-changes/*":
+      title: "Pull request, no changes"
+      description: "Nothing different from the base."
     "screenshots/app/snapshot/text/*":
       title: "Text snapshot"
       description: "A line-by-line diff."
