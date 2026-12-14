@@ -39,6 +39,7 @@ export function CigenRepository({ owner, repository, search }: { owner: CigenOwn
       <TrustedRefs owner={owner} repository={repository} />
       <Why owner={owner} repository={repository} search={search} />
       <Passes owner={owner} repository={repository} search={search} />
+      {owner.manage && <Purges owner={owner} repository={repository} job={search.job ?? ''} />}
     </div>
   )
 }
@@ -47,6 +48,10 @@ function TrustedRefs({ owner, repository }: { owner: CigenOwner; repository: Rep
   const save = useCigenTrustedRefs(owner.id, repository.id)
   const [editing, setEditing] = useState<string | null>(null)
   const refs = repository.trusted_refs
+  const withoutApp = owner.manage
+    ? // unshot: a manager's version of the note; the shot (app/account/cigen/view-only) is a viewer's
+      'Without the App, list the branch here.'
+    : `Without the App, ${owner.login}’s admins can list the branch here.`
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const patterns = (editing ?? '').split(/[\s,]+/).filter(Boolean)
@@ -62,7 +67,7 @@ function TrustedRefs({ owner, repository }: { owner: CigenOwner; repository: Rep
       {repository.trusted === 0 && refs.length === 0 && (
         <p className="notice">
           No trusted passes yet. A push to the default branch records them when its jobs pass. VisualCI reads a private
-          repository&rsquo;s default branch through the GitHub App: without the App, list the branch here.
+          repository&rsquo;s default branch through the GitHub App. {withoutApp}
         </p>
       )}
       {editing === null ? (
@@ -199,7 +204,6 @@ function Passes({ owner, repository, search }: { owner: CigenOwner; repository: 
         </Button>
       </form>
       <Loaded query={q}>{(d) => <PassTable passes={d.passes} />}</Loaded>
-      {owner.manage && <Purges owner={owner} repository={repository} job={job} />}
     </div>
   )
 }
@@ -221,8 +225,8 @@ function PassTable({ passes }: { passes: CigenPass[] }) {
         <tbody>
           {passes.map((p) => (
             <tr key={`${p.key}:${p.ref}`}>
-              <td className="mono">{shortKey(p.key)}</td>
-              <td>{p.trusted ? <Pill tone="accent">trusted</Pill> : <span className="mono muted">{p.ref}</span>}</td>
+              <td className="mono cigen-key">{shortKey(p.key)}</td>
+              <td className="cigen-scope">{p.trusted ? <Pill tone="accent">trusted</Pill> : <span className="mono muted">{p.ref}</span>}</td>
               <td className="hide-sm mono">
                 {p.run_url ? <a href={p.run_url}>{short(p.sha)}</a> : short(p.sha)}
               </td>
@@ -237,18 +241,23 @@ function PassTable({ passes }: { passes: CigenPass[] }) {
   )
 }
 
-/** Purge the repository's passes: one job's, those under a key prefix, or all of them. */
+
+/** Purge the repository's passes, each way its own action: the job shown, keys under a prefix, or all of them. */
 function Purges({ owner, repository, job }: { owner: CigenOwner; repository: Repository; job: string }) {
   const [prefix, setPrefix] = useState('')
   const [purging, setPurging] = useState<PendingPurge | null>(null)
   const repository_id = String(repository.id)
   const name = repository.name ?? `repository ${repository.id}`
   return (
-    <div className="cigen-purges">
+    <div className="cigen-block cigen-purges">
+      <h4>Purge passes</h4>
+      <p className="hint">The jobs whose passes go run again on their next push.</p>
       {job && (
-        <Button size="sm" variant="ghost" onClick={() => setPurging({ what: { repository_id, job }, title: `Purge every pass of ${job} in ${name}?` })}>
-          Purge {job}
-        </Button>
+        <div>
+          <Button size="sm" variant="danger" onClick={() => setPurging({ what: { repository_id, job }, title: `Purge every pass of ${job} in ${name}?` })}>
+            Purge {job}&rsquo;s passes
+          </Button>
+        </div>
       )}
       <form
         className="input-row"
@@ -259,17 +268,19 @@ function Purges({ owner, repository, job }: { owner: CigenOwner; repository: Rep
         }}
       >
         <input aria-label="Key prefix" className="input mono" value={prefix} placeholder="cigen/1/0/test/" onChange={(e) => setPrefix(e.target.value)} />
-        <Button type="submit" size="sm" variant="ghost">
+        <Button type="submit" size="sm" variant="danger" disabled={!prefix.trim()}>
           Purge by key prefix
         </Button>
       </form>
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => setPurging({ what: { repository_id }, title: `Purge all of ${name}’s passes?`, passes: repository.passes })}
-      >
-        Purge this repository
-      </Button>
+      <div>
+        <Button
+          size="sm"
+          variant="danger"
+          onClick={() => setPurging({ what: { repository_id }, title: `Purge all of ${name}’s passes?`, passes: repository.passes })}
+        >
+          Purge this repository
+        </Button>
+      </div>
       <CigenPurgeDialog owner={owner.id} pending={purging} onClose={() => setPurging(null)} />
     </div>
   )
