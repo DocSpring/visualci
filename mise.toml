@@ -42,9 +42,9 @@ description = "CI's service-free jobs but test: security, migrations, orb, cli-v
 depends = ["ci:security", "ci:migrations", "ci:orb", "ci:cli-version", "ci:frontend", "ci:lint", "ci:gallery-titles"]
 
 [tasks."ci:frontend"]
-description = "The frontend's types (pnpm build's tsc -b) and its tests, and the screenshot scripts' tests: a type error fails CI's build, and with it every visual job"
+description = "The frontend's types (pnpm build's tsc -b) and its tests, the screenshot scripts' tests, and both packages' unused exports (CI's clients job): a type error fails CI's build, and with it every visual job"
 dir = "frontend"
-run = "pnpm install --frozen-lockfile --silent && pnpm typecheck && pnpm test && cd ../scripts/screenshots && node --test"
+run = "pnpm install --frozen-lockfile --silent && pnpm typecheck && pnpm test && cd ../scripts/screenshots && pnpm install --frozen-lockfile --silent && node --test && cd ../.. && scripts/ci/check_unused_exports.py frontend scripts/screenshots"
 
 [tasks."ci:security"]
 description = "CI's security job: workflows, spelling, JS/TS, shell, file length, suppressions, Dockerfiles, PDFs, secrets"

@@ -19,12 +19,12 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   hook runs the formatters on the staged files and stages what they change. CI has no format check (Nathan, 5 Dec
   2026, sc-9611), so a commit made without the hooks lands unformatted: never commit with `--no-verify`.
 - **Run CI's checks before you push** with mise: `mise run ci:quick` (security, migrations, orb, cli-version, the
-  frontend's types and tests, and lint: CI's clippy over every target, tests included, with warnings as errors; the
-  frontend has `pnpm typecheck`, `pnpm lint` and `pnpm test` of its own) or `mise run ci` (those and test). Lint and
-  test compile Rust: they go to the build machine through scripts/on-dev, holding a build slot, never on the box
-  you're on; on a machine with Rust and no build host to reach, `VISUALCI_BUILD_HERE=1` runs them where you are. A
-  failing task stops the others: `mise run -c ci:quick` lets them all finish. `scripts/on-dev fix` isn't lint:
-  clippy's `--fix` leaves what it can't fix (an unused variable) and passes. Each task calls the script its CI job calls
+  frontend's types, tests and unused exports, and lint: CI's clippy over every target, tests included, with warnings as
+  errors; the frontend has `pnpm typecheck`, `pnpm lint` and `pnpm test` of its own) or `mise run ci` (those and test).
+  Lint and test compile Rust: they go to the build machine through scripts/on-dev, holding a build slot, never on the
+  box you're on; on a machine with Rust and no build host to reach, `VISUALCI_BUILD_HERE=1` runs them where you are. A
+  failing task stops the others: `mise run -c ci:quick` lets them all finish. `scripts/on-dev fix` isn't lint: clippy's
+  `--fix` leaves what it can't fix (an unused variable) and passes. Each task calls the script its CI job calls
   (`scripts/ci/security.sh`, `lint.sh`, `migrations.sh`), against where your branch left origin/main, so change a check
   in that script, not in ci.yml alone.
 - **Copy build results back right away** with `scripts/on-dev pull <path>...` (regenerated goldens, screenshots, a
