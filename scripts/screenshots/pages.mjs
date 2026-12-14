@@ -336,13 +336,13 @@ export function pages() {
     // A member sees the plans but can't change them
     ['app/billing/member', '/acme/billing', MEMBER_EMAIL, ALL],
     // Free credits used up: the notice names Team's allowance
-    ['app/billing/free/used-up', '/side-project/billing', true, ALL, { patch: { '/api/ui/orgs/side-project': (d) => ({ ...d, usage: { ...d.usage, out_of_credits: true } }) } }],
+    ['app/billing/free/used-up', '/side-project/billing', true, ALL, { patch: { '/api/ui/orgs/side-project': (d) => ({ ...d, usage: { ...d.usage, out_of_credits: true, credit_override: null, included_credits: 25000, credits_this_month: 25000 } }) } }],
     // Subscribed, but the plan hasn't started: the first invoice is still open
     ['app/billing/free/payment-due', '/side-project/billing', true, ALL, { patch: { '/api/ui/orgs/side-project': (d) => ({ ...d, subscribed: true }) } }],
     // Automatic reloads paused after a failed payment, with a limit set (its most a month beside it)
     ['app/billing/reloads-paused', '/acme/billing', true, ALL, { patch: { [ACME]: (d) => ({ ...d, usage: { ...d.usage, reloads_paused: true, auto_reload_packs: 3 } }) } }],
     // A self-hosted server, with no payments set up
-    ['app/billing/self-hosted', '/acme/billing', true, ALL, { patch: { '/api/ui/billing/plans': (d) => ({ ...d, stripe_enabled: false }) } }],
+    ['app/billing/self-hosted', '/side-project/billing', true, ALL, { patch: { '/api/ui/billing/plans': (d) => ({ ...d, stripe_enabled: false }) } }],
     ['app/billing/usage', '/acme/billing/usage', true, ALL],
     ['app/billing/usage/empty', '/acme/billing/usage', true, ALL, { patch: { [ACME]: (d) => ({ ...d, history: [], usage_by_project: [] }) } }],
     // Stripe's answers stand in for the cards and invoices on file
