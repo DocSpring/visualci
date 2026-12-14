@@ -120,18 +120,6 @@ fn text(input: &Value, name: &str) -> String {
     }
 }
 
-/// A commit for the harness's `sha`: GitHub's are 40 hex characters, and the store refuses any other (as builds do),
-/// while the harness at this pin sends names (`sha-of-push-refs-heads-main`). Each name maps to one commit. cigen is
-/// changing the harness to send commits; this goes when the pin moves past that.
-fn commit(sha: &str) -> String {
-    if sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return sha.to_string();
-    }
-    let mut out: String = sha.bytes().map(|b| format!("{b:02x}")).collect();
-    out.truncate(40);
-    format!("{out:0<40}")
-}
-
 /// A GitHub Actions ID token for the claims the harness sent, signed with the key the faked JWKS publishes.
 fn token(body: &[u8]) -> String {
     let input: Value = serde_json::from_slice(body).expect("the harness sends JSON claims");
@@ -139,7 +127,6 @@ fn token(body: &[u8]) -> String {
     for name in ["repository_id", "repository_owner_id", "ref", "event_name", "sha", "run_id", "run_attempt", "aud"] {
         all[name] = Value::String(text(&input, name));
     }
-    all["sha"] = Value::String(commit(&text(&input, "sha")));
     all["sub"] = Value::String(format!("repo:acme/site:ref:{}", text(&input, "ref")));
     signed(&all, app_key())
 }

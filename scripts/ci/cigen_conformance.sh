@@ -9,7 +9,7 @@
 # protocol or adds cases.
 set -eu
 
-commit=ffe781af9c01b326f86c79760fbfce555996c6cc
+commit=4acf20342ca2a764a97e8b66d7ba8d5a8a40d86b
 
 dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cigen-conformance-$commit"
 bin="$dir/target/release/cigen-store-conformance"
