@@ -15,9 +15,10 @@
 #   scripts/on-dev clean    delete this checkout's copy and target/ there
 #   scripts/on-dev host     print where a command would build (inside a lease: that lease's machine)
 #   scripts/on-dev capture <part>   CI's screenshot capture (scripts/ci/visual.sh capture) of only the shots whose
-#                           names contain <part> (`app/build/change-group-open`; parts with commas, any of them), on
-#                           the test database's host, after building what CI's capture job builds; the shots come back
-#                           to tmp/visual/screenshots
+#                           names contain <part> (`app/build/change-group-open`; parts with commas, any of them), after
+#                           building what CI's capture job builds; the shots come back to tmp/visual/screenshots. On
+#                           the test database's host it uses that host's Postgres and MinIO; on any other build box it
+#                           starts its own, as app/'s tests do (below)
 #
 # The checkout is the one the current directory is in (the main one or a worktree); its name there is its directory's.
 #
@@ -30,9 +31,11 @@
 # when its queue is long. Run inside a lease you took yourself (`fleetlayer lease run docspring-dev-light -- ...`), it
 # builds on the line with that lease's slot name. A `run` that uses the test database (one naming 127.0.0.1:55433 or
 # DATABASE_URL) builds on the first line's host, which has the test database (docspring-dev's Postgres on 55433), unless
-# it's app/'s tests (one naming VISUALCI_APP_TEST_DATABASE_URL): those build anywhere, and on any other host start their
-# own Postgres and RustFS in Docker on free ports, as CI does, point the command's database URL and
-# VISUALCI_APP_TEST_S3_ENDPOINT at them, and remove them when they end (Ctrl-C included).
+# it's app/'s tests (one naming VISUALCI_APP_TEST_DATABASE_URL) or a capture (`capture`, naming CAPTURE_ONLY): those
+# build on any member of the pool, so they still run when docspring-dev is down or left out
+# (FLEETLAYER_DEV_SLOT_EXCLUDE=docspring-dev). On any other host they start their own Postgres and RustFS in Docker on
+# free ports, as CI does, point the command's database URL and S3 endpoint at them (VISUALCI_APP_TEST_S3_ENDPOINT for
+# the tests, VISUALCI_S3_ENDPOINT for a capture), and remove them when they end (Ctrl-C included).
 # On the test database's host, a `run` that uses it first checks its Postgres and MinIO answer, and starts or recreates
 # them when they don't (scripts/dev/test-services.sh, docs/test-services.md).
 set -euo pipefail
@@ -92,20 +95,24 @@ cargo build --locked -q -p visualci-cli --bin visualci
 PORT=$(python3 -c "import socket; s = socket.socket(); s.bind((\"127.0.0.1\", 0)); print(s.getsockname()[1])") \
   scripts/ci/visual.sh capture'
   "$0" run env CARGO_BUILD_JOBS=6 CAPTURE_ONLY="$1" VISUALCI_S3_BUCKET="visualci-screenshots-${own//_/-}" \
-    DATABASE_URL="postgres://loco:loco@127.0.0.1:55433/visualci_screenshots_$own" mise x node@24.21.0 -- bash -c "$steps"
+    DATABASE_URL="postgres://loco:loco@127.0.0.1:55433/visualci_screenshots_$own" bash -c \
+    'if command -v mise >/dev/null; then exec mise x node@24.21.0 -- bash -c "$1"; else exec bash -c "$1"; fi' _ "$steps"
   exec "$0" pull tmp/visual/screenshots
 fi
 
-# Whether the command uses the test database (a `run` that names it), and whether it's app/'s tests, which can have their
-# own.
+# Whether the command uses the test database (a `run` that names it), and whether it can have its own: app/'s tests, or
+# a capture.
 needs_db=
 app_tests=
+capture_run=
 case $cmd in
   run)
     case " $* " in *55433* | *DATABASE_URL=*) needs_db=1 ;; esac
     case " $* " in *VISUALCI_APP_TEST_DATABASE_URL=*) app_tests=1 ;; esac
+    case " $* " in *" CAPTURE_ONLY="*) capture_run=1 ;; esac
     ;;
 esac
+own_db=$app_tests$capture_run
 
 # With a pool and no lease held yet: hold a slot from the pool for the whole command, and run this script again inside
 # it, where the pool's member picks the host. sync and clean only copy or delete files.
@@ -119,7 +126,7 @@ case $cmd in sync | clean | host | pull) ;; *)
     exclude=()
     if [ -n "$pool" ]; then
       lease_kind=$pool$light
-      [ -n "$needs_db" ] && [ -z "$app_tests" ] && [ -n "$db_kind" ] && lease_kind=$db_kind
+      [ -n "$needs_db" ] && [ -z "$own_db" ] && [ -n "$db_kind" ] && lease_kind=$db_kind
       # The pool's laptop member builds other projects only: no VisualCI checkout or SSH host for it here.
       exclude=(--exclude laptop-build --exclude laptop-build-light)
       what="a slot from the $pool pool"
@@ -138,8 +145,8 @@ esac
 # Where it runs, first: a failure report (a build killed partway) then names its machine.
 case $cmd in host | pull) ;; *) echo "scripts/on-dev: $cmd on $host (slot: ${kind:-none})" >&2 ;; esac
 
-if [ -n "$needs_db" ] && [ -z "$app_tests" ] && [ "$host" != "$db_host" ]; then
-  die "$cmd needs the test database, which is on $db_host, but it would build on $host: take a ${db_kind:-docspring-dev} lease, or run it outside one (only app/'s tests, naming VISUALCI_APP_TEST_DATABASE_URL, get their own)"
+if [ -n "$needs_db" ] && [ -z "$own_db" ] && [ "$host" != "$db_host" ]; then
+  die "$cmd needs the test database, which is on $db_host, but it would build on $host: take a ${db_kind:-docspring-dev} lease, or run it outside one (only app/'s tests, naming VISUALCI_APP_TEST_DATABASE_URL, and captures get their own)"
 fi
 
 # The host this worktree's copy was last synced to, in its own git folder: with a pool each command can build on
@@ -249,6 +256,15 @@ case $cmd in
         args+=("$(printf '%s' "$a" | sed -E "s#postgres(ql)?://[^[:space:]'\"]*(127\.0\.0\.1|localhost|\[::1\]):55433[^[:space:]'\"]*#$db_url#g")")
       done
       run env VISUALCI_APP_TEST_DATABASE_URL="$db_url" VISUALCI_APP_TEST_S3_ENDPOINT="$s3_url" "${args[@]}"
+    elif [ -n "$capture_run" ] && [ "$host" != "$db_host" ]; then
+      services
+      # The capture's database keeps its name on the container's server (visual.sh drops and recreates it there), and
+      # its bucket goes to the container's RustFS
+      args=()
+      for a in "$@"; do
+        args+=("$(printf '%s' "$a" | sed -E "s#postgres(ql)?://[^[:space:]'\"/]*(127\.0\.0\.1|localhost|\[::1\]):55433/#${db_url%/*}/#g")")
+      done
+      run env VISUALCI_S3_ENDPOINT="$s3_url" "${args[@]}"
     else
       run "$@"
     fi
