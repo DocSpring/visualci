@@ -295,8 +295,9 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
             return server(e);
         }
     }
+    // The nonce's build failed before it was finalized: a rerun's `build create` reopens it (sc-12987)
     if !new {
-        return Ok(build);
+        return super::reruns::reopen(build).await.or_else(server);
     }
     // Warnings the CLI prints when the build is created: a ci_mode the file can't loosen, a build from another
     // repository than the project's.

@@ -960,8 +960,10 @@ async fn warnings_of(
     if earlier.iter().any(|w| w == LOCAL_FINISHED) {
         warnings.push(LOCAL_FINISHED.to_string());
     }
-    // So does a build an empty rerun finalized.
-    warnings.extend(earlier.iter().filter(|w| w.starts_with(super::reruns::ADOPTED_PREFIX)).cloned());
+    // So does a build an empty rerun finalized, or a rerun reopened.
+    let kept =
+        |w: &&String| w.starts_with(super::reruns::ADOPTED_PREFIX) || w.starts_with(super::reruns::REOPENED_PREFIX);
+    warnings.extend(earlier.iter().filter(kept).cloned());
     Ok(serde_json::json!(warnings))
 }
 

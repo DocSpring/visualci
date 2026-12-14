@@ -39,7 +39,7 @@ pub(crate) struct Run<'a> {
 }
 
 /// Create the run's build and send it these screenshots (uploading new files), without finalizing it. Returns its id.
-async fn send(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str, [u8; 3])]) -> String {
+pub(crate) async fn send(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str, [u8; 3])]) -> String {
     send_with(app, token, run, shots, json!({})).await
 }
 
@@ -83,7 +83,7 @@ async fn send_with(app: &Application, token: &str, run: &Run<'_>, shots: &[(&str
     id
 }
 
-async fn finalize(app: &Application, token: &str, id: &str, allow_empty: bool) -> Value {
+pub(crate) async fn finalize(app: &Application, token: &str, id: &str, allow_empty: bool) -> Value {
     let done = app
         .post(format!("/api/v1/builds/{id}/finalize"))
         .header("authorization", format!("Bearer {token}"))
@@ -112,7 +112,7 @@ pub(crate) async fn build(number: i64) -> laravel::Result<Build> {
 }
 
 /// The build's check: status, conclusion, title.
-async fn check(number: i64) -> laravel::Result<(String, Option<String>, String)> {
+pub(crate) async fn check(number: i64) -> laravel::Result<(String, Option<String>, String)> {
     let build = build(number).await?;
     let project = Project::find_or_fail(build.project_id).await?;
     let org = Organization::find_or_fail(project.organization_id).await?;
