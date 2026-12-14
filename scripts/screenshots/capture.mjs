@@ -187,6 +187,12 @@ async function clickThrough(page, names, answered = []) {
     sent ??= route.request().url()
     return route.abort()
   })
+  // What the clicks start (an answered write, the reads after it) is drawn before the shot: main's build 6231 caught
+  // empty-gitlab/new-token before its answered token showed
+  let pending = 0
+  const start = () => pending++
+  const end = () => pending--
+  page.on('request', start).on('requestfinished', end).on('requestfailed', end)
   // A button; a folded section's summary (`<details>`) by its text; a menu's summary (the account menu) by its
   // aria-label. Chrome gives a summary no button role
   for (const name of names) {
@@ -198,6 +204,9 @@ async function clickThrough(page, names, answered = []) {
       .click()
   }
   if (sent) throw new Error(`clicking ${names.join(', ')} sent ${sent}`)
+  for (const until = Date.now() + 15_000; pending > 0 && Date.now() < until; ) await new Promise((r) => setTimeout(r, 25))
+  page.off('request', start).off('requestfinished', end).off('requestfailed', end)
+  if (pending > 0) throw new Error(`clicking ${names.join(', ')} left ${pending} request(s) unanswered after 15 s`)
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 }
 
