@@ -13,11 +13,16 @@ export async function routeReads(page, shot, path) {
     )
   }
   // A read answered in the browser (`shot.answer`: path → [status, body]), for a page whose answer depends on the
-  // server's clock (a code's seconds left), which the shot's fixed clock doesn't reach
-  for (const [read, [status, body]] of Object.entries(shot.answer ?? {})) {
+  // server's clock (a code's seconds left), which the shot's fixed clock doesn't reach. A key that starts with a method
+  // (`PATCH /api/...`) answers only that method, so a save can fail where the page's own read of the path loads.
+  for (const [key, [status, body]] of Object.entries(shot.answer ?? {})) {
+    const [method, read] = answerKey(key)
     await page.route(
       (url) => url.pathname === read,
-      (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }),
+      (route) =>
+        method && route.request().method() !== method
+          ? route.fallback()
+          : route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }),
     )
   }
   // A read changed on its way to the page (`shot.patch`: path, or PAGE_READ for the page's own → (its JSON) → the JSON
@@ -26,7 +31,7 @@ export async function routeReads(page, shot, path) {
     await page.route(
       (url) => url.pathname === readOf(key, path),
       async (route) => {
-        if (route.request().method() !== 'GET') return route.continue()
+        if (route.request().method() !== 'GET') return route.fallback()
         const response = await route.fetch()
         await route.fulfill({ response, json: change(await response.json()) })
       },
@@ -45,3 +50,6 @@ export async function routeReads(page, shot, path) {
     )
   }
 }
+
+/** An answer's key as [method or null, path]: `PATCH /api/ui/...`, or a path for every method. */
+export const answerKey = (key) => (key.includes(' ') ? key.split(' ') : [null, key])

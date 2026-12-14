@@ -63,11 +63,13 @@ describe('DevicePage', () => {
   })
 
   it('switches to expired when the time runs out, without a click', async () => {
+    // The clock also moves with real time (findByText waits on it), so under load the count may already have dropped:
+    // any number of seconds left will do, and 30 leaves room for a slow render before the jump past the deadline
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    open([200, { ...waiting, expires_in: 2 }])
-    expect(await screen.findByText(/Expires in 2 s/)).toBeTruthy()
+    open([200, { ...waiting, expires_in: 30 }])
+    expect(await screen.findByText(/Expires in \d+ s/)).toBeTruthy()
     await act(async () => {
-      vi.advanceTimersByTime(3000)
+      vi.advanceTimersByTime(31_000)
     })
     expect(screen.getByText('This code has expired.')).toBeTruthy()
   })

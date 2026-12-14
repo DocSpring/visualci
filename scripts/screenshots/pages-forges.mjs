@@ -44,6 +44,8 @@ export function forgeShots({ ALL, NOW }) {
     ['app/repositories/gitlab-from-github', '/acme/repositories?source=gitlab', true, ALL],
     ['app/repositories/gitlab-waiting', '/orbit/repositories?source=gitlab&waiting=rover', GITLAB_EMAIL, ALL],
     ['app/project/gitlab-waiting', '/orbit/rover', GITLAB_EMAIL, ALL],
+    // Checked again before the bot was added (unshot.mjs, sc-12911)
+    ['app/project/gitlab-waiting/checked', '/orbit/rover', GITLAB_EMAIL, ALL, { answer: { 'POST /api/ui/orgs/orbit/projects/rover/gitlab-check': [200, { state: 'waiting', project: 'rover', url: 'https://gitlab.com/orbit/rover' }] }, clicks: ['Check again'] }],
     ['app/project/settings/gitlab-webhook', '/orbit/lander?tab=settings', GITLAB_EMAIL, ALL],
     // Its webhook working; seen by a member, who doesn't get the secret; and on the organization's own GitLab, where the
     // access token adds it

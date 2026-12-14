@@ -1,7 +1,7 @@
 // help-shots.mjs: the names a Help popover's shot gets never hold a counter or a count.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { slug, variants } from './help-shots.mjs'
+import { slug, template, variants } from './help-shots.mjs'
 
 test("a key drops 'About' and any count a heading shows", () => {
   assert.equal(slug('About who can approve'), 'who-can-approve')
@@ -18,4 +18,11 @@ test('one label with several texts is named by the words only each has', () => {
 
 test('texts no word tells apart are refused rather than numbered', () => {
   assert.throws(() => variants(['Same words here', 'here Same words']), /no name can say/)
+})
+
+test('a popover showing different data is one popover', () => {
+  const on = (branch) => `Approved snapshots become the baseline for later builds on ${branch}.`
+  assert.equal(template(on('checkout-redesign')), template(on('cli-help')))
+  assert.equal(template('Approving here covers all 2.'), template('Approving here covers all 4.'))
+  assert.notEqual(template('You have read access.'), template('You have write access.'))
 })

@@ -26,6 +26,8 @@ export function projectShots() {
     ['app/frame/server-error', '/acme', true, ALL, { answer: { '/api/ui/me': [502, { error: 'Bad gateway' }] } }],
     ['app/frame/signed-out', '/acme', false, ALL],
     ['app/frame/not-found', '/acme/web/nothing/at/this-address', true, ALL],
+    // A project that isn't there (unshot.mjs, sc-12911)
+    ['app/project/not-found', '/acme/no-such-project', true, ALL],
     ['app/frame/demo-signed-out', '/visualci/demo', false, ALL, { alias: { '/api/ui/orgs/visualci/projects/demo': '/api/ui/orgs/side-project/projects/blog' } }],
     ['app/project/builds', '/acme/web', true, ALL],
     ['app/project/settings', '/acme/web?tab=settings', true, ALL],
@@ -62,6 +64,9 @@ export function projectShots() {
     // Delete's confirmation, opened only
     ['app/project/settings/delete', '/acme/web?tab=settings', true, ALL, { clicks: ['Delete project'] }],
     // A public, open source project; one made private since, with its notice; CI sending from a repository nobody linked
+    // Only listed people approve, with the list empty; and a repository another organization links, offered here
+    ['app/project/settings/approvers-only', '/acme/web?tab=settings', true, ALL, { patch: { [WEB]: (d) => ({ ...d, project: { ...d.project, approvers_mode: 'only', approvers: [] } }) } }],
+    ['app/project/settings/move', '/acme/web?tab=settings', true, ALL, { fill: { Repository: 'https://github.com/kestrel/web' }, answer: { [`PATCH ${WEB}`]: [409, { error: 'conflict', message: "kestrel/web is linked to Kestrel on VisualCI, and a repository belongs to one organization. As a maintainer of it, you can move the link here: Move it here in the web app, or update_project with move_link over MCP. Kestrel's admins get an email saying so." }] }, clicks: ['Save changes'] }],
     ['app/project/settings/open-source', '/acme/web?tab=settings', true, ALL, { patch: { [WEB]: (d) => ({ ...d, project: { ...d.project, public: true, open_source: true, open_source_withdrawn: false, open_source_note: 'Public, MIT licence.' } }) } }],
     ['app/project/notice', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, project: { ...d.project, notice: 'The repository for web is private now, so its builds are no longer public.' } }) } }],
     ['app/project/settings/seen-in-ci', '/acme/web?tab=settings', true, ALL, { patch: { [WEB]: (d) => ({ ...d, repository_seen_in_ci: 'https://github.com/acme/web', project: { ...d.project, repository_url: null } }) } }],
@@ -91,6 +96,8 @@ export function projectShots() {
     ['app/repositories/no-match', '/acme/repositories?q=kubernetes', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: [], total: 0, query: 'kubernetes', search: 'local' }) } }],
     ['app/repositories/accounts', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, installations: [...d.installations, { ...d.installations[0], installation_id: '99', account_login: 'acme-labs', listed: 12, total: 12 }] }) } }],
     ['app/repositories/already-a-project', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, repositories: d.repositories.map((r, i) => (i === 0 ? { ...r, can_add: false, project: 'web' } : r)) }) } }],
+    ['app/repositories/rate-limited', '/acme/repositories?q=pdf', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, search: 'rate_limited' }) } }],
+    ['app/repositories/search-unavailable', '/acme/repositories?q=pdf', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, search: 'unavailable' }) } }],
     ['app/repositories/other-forges', '/acme/repositories', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, user: { ...d.user, identities: [...d.user.identities, { forge: 'gitlab', login: 'ada' }, { forge: 'forgejo', login: 'ada' }] } }) } }],
     ['app/repositories/selected/ticked', '/katherine/repositories?installation=3', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine/repositories': (d) => ({ ...d, repositories: d.repositories.filter((r) => r.can_add).slice(0, 1), total: 1 }) } }],
     // A pick made into projects: one added, with the two first steps as equals; and one that stopped on an error

@@ -241,10 +241,12 @@ export function buildShots() {
     ['app/snapshot/warning', snapshot('web', 3, 'receipt.pdf'), true, ALL, { patch: pageRead({ warning: DRAWN_WARNING }) }],
     ['app/snapshot/encrypted', snapshot('web', 3, 'receipt.pdf'), true, ALL, { patch: pageRead({ warning: ENCRYPTED_WARNING, structure_changes: STRUCTURE_CHANGES }, () => []) }],
     ['app/snapshot/empty', snapshot('web', 5, 'receipt.pdf'), true, ALL, { patch: pageRead({ warning: EMPTY_WARNING }, () => []) }],
-    // The baseline alone, as it was for this build; images past retention; a review's note being written
+    // The baseline alone, as it was for this build; images past retention; a review's note being written; the keyboard
+    // shortcuts
     ['app/snapshot/base', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=base`, true, ALL],
     ['app/snapshot/expired', snapshot('web', 3, 'dashboard/1440-light'), true, ALL, { patch: pageRead({}, (pages) => pages.map((p) => ({ ...p, expired: true }))) }],
     ['app/snapshot/note', snapshot('web', 3, 'dashboard/1440-light'), true, WIDE, { clicks: ['Add note'] }],
+    ['app/snapshot/shortcuts', snapshot('web', 3, 'dashboard/1440-light'), true, WIDE, { clicks: ['Keyboard shortcuts'] }],
     // Comment threads on a page: one open, two resolved, opened at a resolved one, each with its reply field
     ['app/snapshot/threads', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?thread=t-done-1`, true, ALL, { patch: { [PAGE_READ]: (d) => ({ ...d, threads: threads(d.snapshot.id) }) } }],
     // A text snapshot's baseline, whole; with every line; removed in this build; a side whose text isn't kept; and JSON

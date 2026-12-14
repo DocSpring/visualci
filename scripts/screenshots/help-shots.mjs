@@ -2,10 +2,12 @@
 // UI text like any other, and unshot.mjs fails on text no screenshot shows (sc-12747). capture.mjs calls shootHelps on
 // each page's 1440-light shot, and writeHelps once every page is done.
 //
-// A popover's name is where it lives, never its text, so a copy edit shows as a changed snapshot with its history:
-// `help/<page>/<key>/1440-light.png`. The key is the button's label (`About who can approve`), or for the default
-// "What is this?" the field or heading it explains. The page is the first, by name, of those showing that popover with
-// that text, so the name doesn't depend on which worker reached it first.
+// A popover's name is what it is, never its text, so a copy edit shows as a changed snapshot with its history:
+// `help/<key>/1440-light.png`. The key is the button's label (`About who can approve`), or for the default "What is
+// this?" the field or heading it explains. The page it's shown on isn't in the name: adding a shot of another page
+// that shows it would rename it. When one key has several texts in the run (one popover per repository row, or two
+// pages' "Threshold"), each is named by the words only it has. The shot itself is from the first page, by name,
+// showing that popover with that text, so it doesn't depend on which worker reached it first.
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -22,6 +24,10 @@ export const slug = (text) =>
     .replace(/^-|-$/g, '')
     .slice(0, 48)
 
+/** A popover's text with its data masked: texts that differ only in numbers (`covers all 2`, `covers all 4`) or in a
+ * branch or file name (`later builds on cli-help`) are one popover showing different data, shot once. */
+export const template = (text) => text.replace(/[\w.@]+(?:[-/][\w.@]+)+/g, '…').replace(/\d+/g, '#')
+
 /** Each Help button's key on the page: its label, else the field or heading around it. Runs in the page. */
 function keys() {
   return [...document.querySelectorAll('.help-btn')].map((button) => {
@@ -35,13 +41,20 @@ function keys() {
   })
 }
 
-/** For one key's different texts on a page (one popover per repository row), a name for each from the words only it
- * has (`read`, `write`), never a counter: a row's place on the page changes with the data. */
+/** For one key's different texts in the run (one popover per repository row, or the same label on several pages), a
+ * name for each from the words fewest of the others share (`read`, `write`), up to four in the text's order, never a
+ * counter: a row's place on the page changes with the data. */
 export function variants(texts) {
   // Every word, not slug's first 48 characters: what differs is often at the end
-  const words = texts.map((t) => t.toLowerCase().replace(/\d+/g, ' ').split(/[^a-z0-9]+/).filter(Boolean))
-  const everywhere = words.reduce((common, w) => common.filter((x) => w.includes(x)))
-  const names = words.map((w) => w.filter((x) => !everywhere.includes(x)).slice(0, 4).join('-') || 'help')
+  const words = texts.map((t) => [...new Set(t.toLowerCase().replace(/\d+/g, ' ').split(/[^a-z0-9]+/).filter(Boolean))])
+  const shared = (x) => words.filter((w) => w.includes(x)).length
+  const names = words.map((w) => {
+    const rare = w.filter((x) => shared(x) < texts.length)
+    const fewest = Math.min(...rare.map(shared))
+    // The rarest words first, then the next rarest, until four
+    const picked = [...rare].sort((a, b) => shared(a) - shared(b) || w.indexOf(a) - w.indexOf(b)).slice(0, 4)
+    return rare.length && fewest < texts.length ? w.filter((x) => picked.includes(x)).join('-') : 'help'
+  })
   if (new Set(names).size !== names.length)
     throw new Error(`Help popovers with the same label differ in a way no name can say: ${JSON.stringify(texts)}`)
   return names
@@ -73,7 +86,7 @@ export async function shootHelps(page, name, found) {
       throw new Error(`the Help popover "${pageKeys[i]}" didn't open on focus: ${e.message.split('\n')[0]}`, { cause: e })
     }
     const body = (await tip.innerText()).trim()
-    const id = `${key}\n${body}`
+    const id = `${key}\n${template(body)}`
     if (!shots.has(id) && (!found.has(id) || name < found.get(id).page)) {
       // Its opening animation done, the arrow placed
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
@@ -84,32 +97,28 @@ export async function shootHelps(page, name, found) {
     await page.keyboard.press('Escape')
     await button.blur()
   }
-  // One key with several texts on this page: each named by what differs
-  const byKey = Map.groupBy(shots.values(), (s) => s.key)
-  for (const group of byKey.values()) {
-    const names = group.length > 1 ? variants(group.map((s) => s.body)) : ['']
-    group.forEach((s, j) => {
-      const id = `${s.key}\n${s.body}`
-      // Another worker may have offered an earlier page meanwhile
-      if (s.png && (!found.has(id) || name < found.get(id).page))
-        found.set(id, { page: name, key: names[j] ? `${s.key}/${names[j]}` : s.key, png: s.png, body: s.body })
-    })
+  for (const [id, { key, body, png }] of shots) {
+    // Another worker may have offered an earlier page meanwhile
+    if (png && (!found.has(id) || name < found.get(id).page)) found.set(id, { page: name, key, png, body })
   }
 }
 
-/** Write the popovers' shots, and their text for unshot.mjs, each named after the page it was taken on. */
+/** Write the popovers' shots, and their text for unshot.mjs, each named by its key (and what tells its text apart from
+ * the key's other texts). */
 export async function writeHelps(found, out, text) {
-  const names = new Set()
-  for (const { page, key, png, body } of found.values()) {
-    const name = `help/${page.replace(/^app\//, '')}/${key}`
-    if (/-\d+(\/|$)/.test(name)) throw new Error(`${name}: a Help shot's name never ends in a number, which moves with the data`)
-    if (names.has(name)) throw new Error(`two Help popovers on ${page} would both be ${name}`)
-    names.add(name)
-    await mkdir(join(out, name), { recursive: true })
-    await writeFile(join(out, `${name}/1440-light.png`), png)
-    if (text) {
-      await mkdir(join(text, name), { recursive: true })
-      await writeFile(join(text, `${name}/1440-light.txt`), body)
+  const byKey = Map.groupBy(found.values(), (s) => s.key)
+  for (const [key, group] of byKey) {
+    // Named from the text with its data masked, so a branch or a count never ends up in a name
+    const names = group.length > 1 ? variants(group.map((s) => template(s.body))) : ['']
+    for (const [j, { png, body }] of group.entries()) {
+      const name = names[j] ? `help/${key}/${names[j]}` : `help/${key}`
+      if (/-\d+(\/|$)/.test(name)) throw new Error(`${name}: a Help shot's name never ends in a number, which moves with the data`)
+      await mkdir(join(out, name), { recursive: true })
+      await writeFile(join(out, `${name}/1440-light.png`), png)
+      if (text) {
+        await mkdir(join(text, name), { recursive: true })
+        await writeFile(join(text, `${name}/1440-light.txt`), body)
+      }
     }
   }
   return found.size
