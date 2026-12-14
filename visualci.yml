@@ -176,6 +176,9 @@ gallery:
     "screenshots/app/build/not-compared/*":
       title: "Build, pages left out"
       description: "A report that differs only on pages it doesn't compare."
+    "screenshots/app/build/switching/*":
+      title: "Build, a page that switches"
+      description: "A row whose page reviewers approved both ways in turn."
     "screenshots/app/build/hints/*":
       title: "Build, hints on its snapshots"
       description: "A PDF drawn with a warning, an encrypted one, and a revert."
@@ -710,6 +713,9 @@ gallery:
     "screenshots/app/snapshot/revert/*":
       title: "Same as an earlier build"
       description: "The hint that asks if a revert was intended."
+    "screenshots/app/snapshot/switching/*":
+      title: "Switches between two versions"
+      description: "A page reviewers approved both ways in turn."
     "screenshots/app/snapshot/pages-from-none/*":
       title: "PDF that had no pages"
       description: "Its baseline had none."

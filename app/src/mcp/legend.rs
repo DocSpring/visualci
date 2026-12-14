@@ -27,6 +27,13 @@ const SNAPSHOT_FLAGS: &[(&str, &str)] = &[
          in the test.",
     ),
     (
+        "flip_of_build",
+        "This page switches between two versions: reviewers approved each in turn, again and again, and this change \
+         goes back to the version build N approved. Approving it only moves the baseline to the version the next \
+         build may not have. Accept both with `review_page` and `action: \"variant\"` on its pages, or make the test \
+         deterministic. Shown in place of `flaky` and `same_as_build`.",
+    ),
+    (
         "same_as_build",
         "A change back to the content build N had: a revert, or a flip whose baseline moved in between, which the \
          history can't tell apart. Check whether the change meant to undo something.",

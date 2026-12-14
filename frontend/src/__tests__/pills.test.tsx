@@ -76,6 +76,11 @@ describe('SnapshotHints', () => {
     expect(text({ state: 'unchanged', unstable: 'rerun' })).toBe('')
     expect(text({ state: 'changed', same_as_build: 4 })).toBe('Same as build #4 (a revert?)')
   })
+
+  it('shows a page switching between two versions in place of flaky?', () => {
+    expect(text({ state: 'changed', flaky: true, flip_of_build: 9 })).toBe('Switches between two versions')
+    expect(text({ state: 'changed', unstable: 'rerun', flip_of_build: 9 })).toBe('unstable')
+  })
 })
 
 describe('BuildResult', () => {
