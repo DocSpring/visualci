@@ -12,6 +12,7 @@ import { SignIn } from './SignIn'
 import { skeletonFor } from './PageSkeletons'
 import { Toaster } from './Toast'
 import { ThemeToggle } from './ThemeToggle'
+import { useReloadIfStale } from './QueryState'
 
 /** The organization whose billing the menu's Billing link opens: the one on screen, else the last one visited, else
  * the first one this person administers. Only admins get the link (billing is theirs). */
@@ -357,6 +358,7 @@ export function AppGate() {
 }
 
 export function NotFound() {
+  useReloadIfStale()
   return (
     <div className="gate">
       <AppLogo />
