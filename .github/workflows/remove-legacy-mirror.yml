@@ -1,0 +1,50 @@
+name: Remove the legacy mirror packages
+
+# One-off, run by hand: deletes the packages the mirror used before #227 moved it to ghcr.io/docspring/visualci/mirror/
+# (ghcr.io/docspring/mirror/<name>, linux/amd64 and full indexes, about 12.3 GB of billed private storage). Nothing
+# pins them since 4 Dec 2026: no repository's main, no open pull request, and no code search in the org. GitHub keeps a
+# deleted package restorable for 30 days, and each is a copy of a Docker Hub image. A dispatch needs this file on main:
+# the first run lists them (dry_run), the second deletes, and a later pull request removes this file. The names are every
+# image .github/mirror.txt listed while it used the old path (#203 to #222).
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List what would go, and delete nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ORG: ${{ github.repository_owner }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: ghcr.io/docspring/mirror/<name>
+        env:
+          NAMES: aws-cli buildkit caddy debian node postgres rust rustfs
+        run: |
+          set -uo pipefail
+          failed=0
+          for name in $NAMES; do
+            package="mirror%2F$name"
+            if ! versions=$(gh api "orgs/$ORG/packages/container/$package" --jq .version_count 2>/dev/null); then
+              echo "- mirror/$name: not found (gone already)" | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if [ "$DRY_RUN" = true ]; then
+              echo "- mirror/$name: $versions versions, would delete" | tee -a "$GITHUB_STEP_SUMMARY"
+            elif gh api -X DELETE "orgs/$ORG/packages/container/$package" --silent; then
+              echo "- mirror/$name: deleted ($versions versions)" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::couldn't delete mirror/$name"; failed=1
+            fi
+          done
+          exit "$failed"
