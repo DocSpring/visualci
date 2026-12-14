@@ -41,9 +41,9 @@
     "@visualci-com/playwright": "workspace:*"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "^24.19.4",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "typescript": "^5",
     "vitest": "^4.1.12"
   },

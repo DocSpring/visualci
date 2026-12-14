@@ -46,7 +46,7 @@ jobs:
           access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: scripts/ci/rust.sh
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: github:Boshen/cargo-shear
       # clippy (snapshot-diff without its default features too) and cargo-shear in the three Rust workspaces; `mise run
@@ -122,7 +122,7 @@ jobs:
         continue-on-error: true
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: aqua:taiki-e/cargo-llvm-cov
       # cigen's released binary, pinned, for app/tests/cigen_client.rs: cigen's own client against the pass-record store
@@ -216,7 +216,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: github:sbdchd/squawk
       # Names, safety against the base's code and Squawk on the new migrations (scripts/ci/migrations.sh says why);
@@ -398,7 +398,7 @@ jobs:
           persist-credentials: false
       # mise.toml's ShellCheck, the one `mise run ci:orb` uses: the runner's copy is older, and missed SC2337 in the
       # install command.
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: shellcheck
       - run: python3 -c 'import yaml' 2>/dev/null || pip install pyyaml
@@ -424,7 +424,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: actionlint shellcheck zizmor betterleaks hadolint typos oxlint github:kucherenko/jscpd
       # Every check in one script (scripts/ci/security.sh says what each does), which `mise run ci:security` runs too.
@@ -456,7 +456,7 @@ jobs:
           endpoint: ${{ vars.KACHE_ENDPOINT }}
           access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: aqua:taiki-e/cargo-llvm-cov
       # verify's Git LFS test (crates/visualci-cli/tests/verify.rs) fails in CI without git-lfs. GitHub's runner image
@@ -525,7 +525,7 @@ jobs:
           secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       # The app the screenshots are taken against; the CLI is built below, once its screens are
       - run: cargo build --locked -p visualci-app --bin visualci-app
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           package_json_file: frontend/package.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -587,7 +587,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           package_json_file: frontend/package.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -602,11 +602,11 @@ jobs:
         working-directory: clients/gallery
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: "3.14"
+          python-version: "3.15"
       - run: bin/assets && python -m venv "$RUNNER_TEMP/gallery-python" && "$RUNNER_TEMP/gallery-python/bin/pip" install --quiet -r examples/requirements.txt -e . && echo "GALLERY_PYTHON=$RUNNER_TEMP/gallery-python/bin/python" >> "$GITHUB_ENV"
         working-directory: clients/gallery/python
       # Hugo (mise.toml), for the Hugo module's example site.
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: hugo
       - uses: ./.github/actions/playwright
@@ -762,7 +762,7 @@ jobs:
           access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: cargo build --locked -p visualci-app --bin visualci-app
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           package_json_file: frontend/package.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -864,7 +864,7 @@ jobs:
       # The gallery's Ruby renderer: the contract's golden fixtures.
       - run: ruby -Ilib test/gallery_test.rb
         working-directory: clients/gallery/ruby
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           package_json_file: frontend/package.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -935,7 +935,7 @@ jobs:
           PYTHONPATH: src
       # The gallery's Hugo module (Go templates): the contract's golden fixtures, on the oldest Hugo it supports and
       # mise.toml's.
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: hugo
       - run: tests/run.sh && mise exec hugo@0.146.0 -- tests/run.sh
@@ -1004,7 +1004,7 @@ jobs:
           VISUALCI_REQUIRE_WASM: "1"
       # Every page, file and #anchor the site links to is in the build, its absolute https://visualci.com/ links
       # included (lychee.toml; offline, so an outside site never fails a build: the Audit workflow checks those nightly).
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: lychee
       # The pages, their Markdown copies and llms.txt. The site's own absolute links point at the build; a Markdown copy's
@@ -1089,7 +1089,7 @@ jobs:
         with:
           name: dist-site
           path: frontend/dist-site
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           package_json_file: frontend/package.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -1306,7 +1306,7 @@ jobs:
       # Trivy on the images: fixable HIGH and CRITICAL vulnerabilities (ignores with an expiry in .trivyignore.yaml),
       # and forbidden licences (AGPL and the like). It gates pull requests. On main it only reports, so a CVE published
       # today never holds back a deploy; the Audit workflow scans the live images daily and fails there.
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: trivy
           cache: false

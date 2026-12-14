@@ -1,23 +1,23 @@
 # Tool versions for the frontend, scripts, git hooks, CI's security and audit jobs and the gallery's Hugo module (mise).
 # scripts/on-dev loads them on docspring-dev, where mise has no global default node.
 [tools]
-node = "24.21.0"
-lefthook = "2.2.4"
+node = "24.24.0"
+lefthook = "2.3.1"
 actionlint = "1.7.12"
 shellcheck = "0.12.0"
 zizmor = "1.33.1"
 betterleaks = "1.10.1"
 oxfmt = "0.81.0"
-hugo = "0.171.0"
+hugo = "0.171.1"
 cargo-deny = "0.22.3"
 trivy = "0.77.0"
-hadolint = "2.15.1"
+hadolint = "2.16.0"
 typos = "1.53.0"
 oxlint = "1.96.0"
 lychee = "0.24.2"
-"github:sbdchd/squawk" = "2.74.0"
+"github:sbdchd/squawk" = "2.75.0"
 "github:Boshen/cargo-shear" = "1.14.1"
-"aqua:taiki-e/cargo-llvm-cov" = "0.9.3"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 "github:kucherenko/jscpd" = "5.4.3"
 
 [tasks.fix-typos]
