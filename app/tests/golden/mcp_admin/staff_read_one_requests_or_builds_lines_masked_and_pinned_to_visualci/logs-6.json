@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "level": "everything",
+    "reason": "an unknown level",
+    "request_id": "abc"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "level is one of error, warning, info or debug",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

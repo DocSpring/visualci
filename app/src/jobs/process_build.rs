@@ -34,6 +34,8 @@ impl ProcessBuild {
     }
 
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
+        // Every line the run writes names its build, for the admin `logs` tool (`domain::logs`).
+        laravel::context::add("build_id", self.build_id);
         if attempt.number() > processing::RUNS {
             match processing::give_up(self.build_id).await? {
                 processing::GaveUp::Died(error) | processing::GaveUp::Tries(error) => {

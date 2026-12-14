@@ -873,6 +873,12 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   `set_open_source_withdrawn`, `set_credit_override` (an organization's credit override, Billing) and
   `restore_project` (a deleted project, before its purge), and `recheck_project` (asks GitHub or gitlab.com about a
   project's repository now; there's no tool that makes a project public, since its visibility follows the repository's).
+- Production logs (`logs`, `domain::logs`): one request's lines (its `x-request-id`) or one build's, never a browse, from
+  the last hour by default and at most a day, with a `reason`. The app's web pods reach Loki only through a proxy in
+  the cluster that answers GET queries from VisualCI's own tenant. The app's query also pins `namespace="visualci"`.
+  Lines are masked before they're returned (`domain::log_redaction`: webhook URLs whole, tokens of every kind, JWTs,
+  credential headers and settings, URL query strings, the last part of IP addresses, emails as user ids). They need
+  `LOG_FORMAT=json`, and the build processing job adds `build_id` to its lines' context.
   Nothing deletes data or moves money (deleting an
   organization is left to a person, with `org:delete`).
 - Every call is written to `admin_audit` (user, OAuth app, agent, tool, arguments, reason, outcome). Customer-written

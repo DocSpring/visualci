@@ -3,13 +3,10 @@
 //! project's repository, answering what it had before and after. Each answer is checked against
 //! tests/golden/mcp_admin.
 
-use crate::mcp_admin::call;
-use crate::oauth_client::{admin_resource, connect, token_of};
+use crate::mcp_admin::{call, grace_token};
 
-use app::models::User;
 use laravel::db;
 use laravel::http::client;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -54,9 +51,7 @@ fn names(answer: &serde_json::Value) -> Vec<String> {
 async fn staff_list_projects_by_forge_and_recheck_one_with_its_forge(app: Application) -> laravel::Result<()> {
     const TEST: &str = "staff_list_projects_by_forge_and_recheck_one_with_its_forge";
     projects().await?;
-    let grace =
-        create!(User { pid: laravel::str::uuid7(), name: "Grace", email: "grace@visualci.test", staff: true }).await?;
-    let token = token_of(connect(&app, &grace, &admin_resource(), "admin").await);
+    let token = grace_token(&app).await?;
 
     let (err, all) = call(&app, TEST, &token, "list_projects", json!({})).await;
     assert!(!err, "{all}");

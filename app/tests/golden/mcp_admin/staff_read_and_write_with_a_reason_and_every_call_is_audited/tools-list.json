@@ -11,6 +11,7 @@
   "list_feedback",
   "list_projects",
   "list_waitlist",
+  "logs",
   "mark_feedback_handled",
   "recent_failures",
   "recheck_project",

@@ -1,0 +1,17 @@
+{
+  "arguments": {
+    "build": 3,
+    "project": "acme/web",
+    "reason": "both keys at once",
+    "request_id": "abc"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "give a request_id, or project and build: one request's or one build's lines",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
