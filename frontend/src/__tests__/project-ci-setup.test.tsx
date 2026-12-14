@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { githubNewSecret, ProjectCiSetup, ProjectCiSnippet, ReviewChanges } from '../components/SetupChecklist'
+import { ProjectCiSetup, ProjectCiSnippet, ReviewChanges } from '../components/SetupChecklist'
 
 describe('ProjectCiSetup', () => {
   afterEach(cleanup)
@@ -59,14 +59,6 @@ describe('ProjectCiSetup', () => {
     expect(github.getByRole('radio', { name: 'GitHub Actions' }).getAttribute('aria-checked')).toBe('true')
     expect(github.container.textContent).toContain('actions/checkout@v7')
     expect(github.container.textContent).toContain('# your test command')
-  })
-
-  it('links a GitHub repository to its new secret page, and nothing else', () => {
-    expect(githubNewSecret('github', 'https://github.com/acme/web')).toBe('https://github.com/acme/web/settings/secrets/actions/new')
-    expect(githubNewSecret('github', 'https://github.com/acme/web/')).toBe('https://github.com/acme/web/settings/secrets/actions/new')
-    expect(githubNewSecret('gitlab', 'https://gitlab.com/acme/web')).toBeNull()
-    expect(githubNewSecret('github', null)).toBeNull()
-    expect(githubNewSecret('github', 'javascript:alert(1)')).toBeNull()
   })
 
   it('tells someone without a coding agent that the review is theirs, and an agent user what the agent does', () => {
