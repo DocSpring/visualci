@@ -150,8 +150,8 @@ gallery:
       title: "Build, runner OS changed"
       description: "Expect font changes after a new Ubuntu."
     "screenshots/app/build/error/*":
-      title: "Build, timed out"
-      description: "Why VisualCI closed it, and what to do."
+      title: "Build, upload refused"
+      description: "Why it failed, and what to do."
     "screenshots/app/build/inherited/*":
       title: "Build, main's changes"
       description: "Changes to review on main's build."
@@ -710,4 +710,7 @@ gallery:
     "screenshots/app/snapshot/revert/*":
       title: "Same as an earlier build"
       description: "The hint that asks if a revert was intended."
+    "screenshots/app/snapshot/pages-from-none/*":
+      title: "PDF that had no pages"
+      description: "Its baseline had none."
   strict: true

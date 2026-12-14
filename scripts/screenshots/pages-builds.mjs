@@ -53,8 +53,10 @@ const ENCRYPTED_WARNING = "encrypted: VisualCI can't open this PDF without its p
 const STRUCTURE_CHANGES = ['Page 1: 612 × 792 pt → 595 × 792 pt']
 const EMPTY_WARNING = 'empty: this PDF has no pages.'
 
-/** Build 3 closed for its receive timeout. */
-const timedOut = (d) => ({ ...d, build: { ...d.build, state: 'failed', conclusion: 'failed', review_state: 'none', error_code: 'timed_out', error: 'Timed out: no uploads for 60 minutes, so VisualCI closed this build: the CI job most likely stopped before `visualci build finalize`. Re-run the job to send a new build.' } })
+/** Build 3 failed as a whole, with the server's error code and its reason. */
+const failedAs = (code, error) => (d) => ({ ...d, build: { ...d.build, state: 'failed', conclusion: 'failed', review_state: 'none', error_code: code, error } })
+const timedOut = failedAs('timed_out', 'Timed out: no uploads for 60 minutes, so VisualCI closed this build: the CI job most likely stopped before `visualci build finalize`. Re-run the job to send a new build.')
+const refused = failedAs('bundle_refused', "A bundle of 214 files was refused: its archive ends early. Send the build again; if it happens again, tell us with `support_send`.")
 
 /** Build 3 allowed to send nothing, which sent nothing: approved automatically. */
 const sentNothing = (d) => ({ ...d, snapshots: [], build: { ...d.build, conclusion: 'unchanged', review_state: 'auto_approved', stats: Object.fromEntries(Object.entries(d.build.stats).map(([k, v]) => [k, typeof v === 'number' ? 0 : v])) } })
@@ -124,13 +126,13 @@ export function buildShots() {
     // A build whose CI runner moved to a newer Ubuntu than its baseline's: the warning says to pin runs-on
     ['app/build/runner-os-changed', buildOnBranch('web', 'runner-upgrade'), true, ALL],
     // The build page's other states (unshot.mjs, sc-12747), build 3's answer changed in the browser (`patch`):
-    // - a build that timed out
+    // - a build whose bundle upload was refused
     // - changes this pull request's build leaves to main's build, which has them unreviewed
     // - two changes made only of approved ones, with Approve all matching
     // - a build allowed to send nothing, which sent nothing (approved automatically)
     // - a local build from a Mac with uncommitted changes
     // - the blog's visualci.yml, as its first build sent it, opened
-    ['app/build/error', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: timedOut } }],
+    ['app/build/error', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: refused } }],
     ['app/build/inherited', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, build: { ...d.build, inherited: { build: 2, branch: 'main', count: 2, note: '2 changes are already on main and unreviewed (build #2)' } } }) } }],
     ['app/build/matching', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: matching } }],
     ['app/build/no-snapshots', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: sentNothing } }],
@@ -161,6 +163,8 @@ export function buildShots() {
     ['app/snapshot/size-changed', snapshot('invoices', 2, 'invoice_typical.pdf'), true, ALL],
     // A PDF with no pages, whose base had one: "No pages", a change, never a failure
     ['app/snapshot/no-pages', snapshot('invoices', 2, 'credit_note.pdf'), true, ALL],
+    // A PDF whose baseline had no pages
+    ['app/snapshot/pages-from-none', snapshot('web', 3, 'receipt.pdf'), true, ALL, { patch: pageRead({}, (pages) => pages.map((p, i) => ({ ...p, op: 'inserted', state: 'changed', head_index: i, base_index: null, base_url: null, base_size: null, overlay_url: null, diff: null }))) }],
     // A PDF the test never sent: its error. A change approved in another pull request, this exact version. Ten lines
     // a PDF moved to another page, the first eight listed with Show all. A text snapshot's ignore rule from visualci.yml, opened.
     ['app/snapshot/failed', snapshot('invoices', 2, 'invoice_long.pdf'), true, ALL],

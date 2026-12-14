@@ -64,11 +64,18 @@ export function RenderWarning({ warning, changes }: { warning: string; changes?:
   )
 }
 
-/** The line over a snapshot whose pages are on one side only: a PDF that went to no pages, or came from none. */
-export function OneSide({ removed }: { removed: boolean }) {
+/**
+ * The line over a snapshot whose pages are on one side only: a new snapshot, which has no baseline, or a PDF still in
+ * both builds that went to no pages or came from none.
+ */
+export function OneSide({ removed, added }: { removed: boolean; added: boolean }) {
   return (
     <p className="one-side">
-      {removed ? (
+      {added ? (
+        <>
+          <strong>New:</strong> no baseline to compare with yet.
+        </>
+      ) : removed ? (
         <>
           <strong>This build:</strong> no pages. The baseline’s are below.
         </>
