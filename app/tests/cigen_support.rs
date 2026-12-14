@@ -2,7 +2,7 @@
 //! are signed with a key made for the run and published in a faked JWKS, and each test gets repository and owner ids of
 //! its own.
 
-use crate::github_key::app_key;
+use crate::github_key::{KID, app_key, jwks, pem};
 use app::forge::github_oidc::ISSUER;
 use laravel::db;
 use laravel::http::client::HttpFake;
@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 
 pub const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 pub const JWKS_URL: &str = "https://oidc.github.test/.well-known/jwks";
-pub const KID: &str = "test-key";
 
 pub fn configured(envs: &[(&'static str, &'static str)]) -> Application {
     let mut all = vec![
@@ -59,20 +58,6 @@ pub struct Repo {
 pub fn repo() -> Repo {
     let n = i64::from(u32::from_str_radix(&laravel::str::uuid7().simple().to_string()[24..], 16).unwrap() >> 2);
     Repo { id: 1_000_000 + n, owner: 2_000_000_000 + n, installation: 3_000_000_000 + n }
-}
-
-pub fn pem(base64_pem: &str) -> Vec<u8> {
-    use base64::Engine;
-    base64::engine::general_purpose::STANDARD.decode(base64_pem).expect("base64")
-}
-
-pub fn jwks() -> Value {
-    let key = jsonwebtoken::EncodingKey::from_rsa_pem(&pem(app_key())).expect("the key");
-    let jwk = jsonwebtoken::jwk::Jwk::from_encoding_key(&key, jsonwebtoken::Algorithm::RS256).expect("its JWK");
-    let mut jwk = serde_json::to_value(jwk).expect("JSON");
-    jwk["kid"] = json!(KID);
-    jwk["use"] = json!("sig");
-    json!({ "keys": [jwk] })
 }
 
 /// A run's claims on `repo`, for cigen: `event` on `git_ref`.

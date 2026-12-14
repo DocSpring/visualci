@@ -4,10 +4,10 @@
 //! owner ids of its own, so tests share nothing.
 
 use crate::cigen_support::{
-    JWKS_URL, Repo, SHA, claims, github_through, installed, jwks, key, pull_request, push_main, repo, signed, token,
+    JWKS_URL, Repo, SHA, claims, github_through, installed, key, pull_request, push_main, repo, signed, token,
     with_few_calls, with_few_tokenless_lookups, with_github, with_two_passes_each, without_our_installation,
 };
-use crate::github_key::{app_key, stranger_key};
+use crate::github_key::{app_key, jwks, stranger_key};
 use app::forge::github_oidc::DEFAULT_AUDIENCE;
 use laravel::db;
 use laravel::testing::prelude::*;
