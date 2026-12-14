@@ -281,7 +281,10 @@ try {
         await page.getByText('screenshots/home', { exact: true }).first().waitFor({ timeout: 15_000 })
         await imagesLoaded(page, 3)
         // A fork's run: its help open, which says why to check every change
-        if (server === fork) await page.getByRole('button', { name: 'About this run' }).first().hover()
+        if (server === fork) {
+          await page.getByRole('button', { name: 'About this run' }).first().click()
+          await page.getByRole('tooltip').waitFor({ timeout: 15_000 })
+        }
         await save('local-review', name)
       }
 
