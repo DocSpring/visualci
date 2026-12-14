@@ -292,6 +292,7 @@ try {
       await page.getByText('Open the link from your terminal', { exact: true }).waitFor({ timeout: 15_000 })
       await save('local-review', 'signed-out')
       await page.route('**/api/local/info', (route) => route.abort())
+      await page.goto('about:blank') // the link differs only in its hash: going straight there wouldn't load the page
       await page.goto(plain.link)
       await page.getByText('The review server stopped', { exact: true }).waitFor({ timeout: 30_000 })
       await save('local-review', 'stopped')
