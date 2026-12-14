@@ -72,7 +72,7 @@ pub async fn create(
             // counted or GitHub asked anything
             let as_made = CreateParams { mode: "ci".into(), source: None, nonce: None, ..sent.clone() };
             domain::check(&as_made).map_err(ApiError::bad_request)?;
-            let claims = match github_oidc::verify(&settings, &token).await? {
+            let claims = match github_oidc::verify(&settings, &token, &settings.audience).await? {
                 Ok(claims) => claims,
                 Err(refused) => return Err(ApiError::unauthorized(refused.0)),
             };

@@ -225,6 +225,26 @@ Builds from GitHub Actions' OIDC ID tokens (`POST /api/v1/builds/oidc`).
 | `VISUALCI_GITHUB_OIDC_EXCHANGES_PER_REPOSITORY` | integer | `2000` | ID tokens exchanged for one repository in an hour (every job of every run counts). |
 | `VISUALCI_GITHUB_OIDC_BUILDS_PER_RUN` | integer | `20` | Builds one run attempt makes (one per suite name; the run's jobs with the same name share one). |
 
+## cigen's pass-record store
+
+The store's limits, for each repository owner.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_CIGEN_PASSES_PER_OWNER` | integer | `50000` | The most passes one owner (a GitHub user or organization) holds. A record past it isn't kept. |
+| `VISUALCI_CIGEN_RECORDS_PER_OWNER_HOUR` | integer | `5000` | Records one owner's runs may send in an hour. A record past it isn't kept. |
+| `VISUALCI_CIGEN_LOOKUPS_PER_OWNER_MINUTE` | integer | `600` | Lookups one owner's runs may send in a minute (a run's planner sends one). Past it a lookup is answered 429, and cigen runs every job. |
+| `VISUALCI_CIGEN_TOKENLESS_LOOKUPS_PER_REPOSITORY_MINUTE` | integer | `300` | Lookups without a token (a fork's pull request) for one repository in a minute, from anyone. They have counts of their own, so nobody can spend an owner's on its runs. |
+| `VISUALCI_CIGEN_TOKENLESS_LOOKUPS_PER_ADDRESS_MINUTE` | integer | `60` | Lookups without a token from one address (an IPv4 address, or an IPv6 /48) in a minute. |
+
+## cigen's pass-record store: GitHub
+
+The installation that reads public repositories whose owners haven't installed the App.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_CIGEN_INSTALLATION` | string | (empty) | The id of one of the App's installations (VisualCI's own organization's), used to read a public repository's default branch and visibility when its owner hasn't installed the App. Empty: such repositories get no trusted scope. |
+
 ## Heartbeats
 
 Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no run at all, alerts. Each pair is the endpoint's URL and its token; a job without a URL pushes nothing.

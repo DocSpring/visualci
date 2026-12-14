@@ -60,6 +60,10 @@ pub struct Config {
     #[settings(nested)]
     pub github_oidc: crate::forge::github_oidc::Settings,
     #[settings(nested)]
+    pub cigen_store: crate::domain::cigen_store::Settings,
+    #[settings(nested)]
+    pub cigen_github: crate::forge::cigen_repositories::Settings,
+    #[settings(nested)]
     pub heartbeats: Heartbeats,
     #[settings(nested)]
     pub processing: Processing,
@@ -574,6 +578,8 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.limits.clone())
         .set(settings.fork_builds.clone())
         .set(settings.github_oidc.clone())
+        .set(settings.cigen_store.clone())
+        .set(settings.cigen_github.clone())
         .set(settings.heartbeats.clone())
         .set(settings.processing.clone())
         .set(settings.review_reminders.clone())

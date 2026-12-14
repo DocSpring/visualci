@@ -216,12 +216,12 @@ async fn key(settings: &Settings, kid: &str) -> laravel::Result<Option<(String, 
     }
 }
 
-/// Verify an ID token: its signature with GitHub's key, its issuer, audience and times, and the claims VisualCI
-/// reads. A refusal says what was wrong.
+/// Verify an ID token: its signature with GitHub's key, its issuer, `audience` (builds' is [`Settings::audience`];
+/// cigen's pass-record store takes `cigen`) and times, and the claims VisualCI reads. A refusal says what was wrong.
 ///
 /// # Errors
 /// When GitHub's keys can't be fetched.
-pub async fn verify(settings: &Settings, token: &str) -> laravel::Result<Result<Claims, Refused>> {
+pub async fn verify(settings: &Settings, token: &str, audience: &str) -> laravel::Result<Result<Claims, Refused>> {
     if token.len() > MAX_TOKEN_BYTES {
         return Ok(refused("the ID token is too long"));
     }
@@ -253,25 +253,24 @@ pub async fn verify(settings: &Settings, token: &str) -> laravel::Result<Result<
     else {
         return Ok(refused("the ID token's claims aren't JSON"));
     };
-    Ok(check_claims(settings, &claims, laravel::now().timestamp().as_second()))
+    Ok(check_claims(audience, &claims, laravel::now().timestamp().as_second()))
 }
 
 /// The claims of a token whose signature is GitHub's: issuer, audience, times, and the run's details.
-fn check_claims(settings: &Settings, claims: &Value, now: i64) -> Result<Claims, Refused> {
+fn check_claims(audience: &str, claims: &Value, now: i64) -> Result<Claims, Refused> {
     if claims["iss"].as_str() != Some(ISSUER) {
         return refused(format!("the ID token's issuer isn't {ISSUER}"));
     }
-    let audience = settings.audience.trim_end_matches('/');
+    let audience = audience.trim_end_matches('/');
     let aud_ok = match &claims["aud"] {
         Value::String(a) => a.trim_end_matches('/') == audience,
         Value::Array(list) => list.iter().any(|a| a.as_str().is_some_and(|a| a.trim_end_matches('/') == audience)),
         _ => false,
     };
     if !aud_ok {
-        return refused(format!(
-            "the ID token's audience is {}, not {audience}: the CLI asks for its API URL as the audience",
-            claims["aud"]
-        ));
+        // The CLI asks for its API URL; cigen asks for `cigen`
+        let hint = if audience.contains("://") { ": the CLI asks for its API URL as the audience" } else { "" };
+        return refused(format!("the ID token's audience is {}, not {audience}{hint}", claims["aud"]));
     }
     let (Some(exp), Some(iat)) = (time_claim(&claims["exp"]), time_claim(&claims["iat"])) else {
         return refused("the ID token has no expiry or issue time");

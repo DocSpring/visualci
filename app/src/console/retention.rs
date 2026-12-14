@@ -3,11 +3,12 @@
 use laravel::console::{Console, clap, command};
 
 use super::heartbeat;
-use crate::domain::{downloads, retention};
+use crate::domain::{cigen_store, downloads, retention};
 use crate::storage::BlobStore;
 
 /// `retention:prune`, daily: delete the images, PDFs, render rows and page texts nothing needs any more (see
-/// `domain::retention` for what's kept), and bulk downloads older than a day (`domain::downloads`). Pushes its result
+/// `domain::retention` for what's kept), bulk downloads older than a day (`domain::downloads`), and cigen's passes
+/// not recorded or found for 30 days (`domain::cigen_store`). Pushes its result
 /// to `VISUALCI_RETENTION_HEARTBEAT_URL` (and `_TOKEN`): Gatus alerts on a failed run and on a day with no run.
 #[derive(clap::Parser)]
 #[command(name = "retention:prune")]
@@ -34,14 +35,22 @@ impl RetentionPrune {
         }
         // Bulk downloads older than a day, and their archives.
         let pruned = downloads::prune(Some(&store)).await;
-        let outcome = match (&result, &pruned) {
-            (Ok(report), _) if report.store_errors > 0 => Err(format!("{} store deletes failed", report.store_errors)),
-            (Err(e), _) => Err(e.to_string()),
-            (_, Err(e)) => Err(format!("pruning downloads: {e}")),
+        // cigen's passes not recorded or found for 30 days
+        let expired = cigen_store::expire().await;
+        let outcome = match (&result, &pruned, &expired) {
+            (Ok(report), _, _) if report.store_errors > 0 => {
+                Err(format!("{} store deletes failed", report.store_errors))
+            }
+            (Err(e), _, _) => Err(e.to_string()),
+            (_, Err(e), _) => Err(format!("pruning downloads: {e}")),
+            (_, _, Err(e)) => Err(format!("expiring cigen passes: {e}")),
             _ => Ok(()),
         };
         if let Ok(n) = &pruned {
             console.line(format!("downloads: deleted {n}"));
+        }
+        if let Ok(n) = &expired {
+            console.line(format!("cigen passes: expired {n}"));
         }
         heartbeat::push(heartbeat::Heartbeat::Retention, outcome.clone()).await;
         console.line(format!("retention ({} days): deleted {}", self.days, result?));

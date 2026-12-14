@@ -2,7 +2,7 @@
 //! OIDC ID token and gets its build and a token for that build's uploads alone. GitHub (its JWKS and API) is faked,
 //! and the ID tokens are signed here with a key made for the run.
 
-use crate::github_key::{app_key, stranger_key};
+use crate::github_key::{KID, app_key, jwks, pem, stranger_key};
 use crate::upload_token_checks::{build, check_and_comment, only_its_own_build, only_reads_once_closed};
 use app::forge::github_oidc::{DEFAULT_AUDIENCE, ISSUER};
 use app::testing::fixtures;
@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 const MERGE: &str = "fedcba9876543210fedcba9876543210fedcba98";
 const JWKS_URL: &str = "https://oidc.github.test/.well-known/jwks";
-const KID: &str = "test-key";
 
 fn configured(exchanges: &str) -> Application {
     app::testing::configure()
@@ -34,22 +33,6 @@ fn with_github() -> Application {
 
 fn with_few_exchanges() -> Application {
     configured("3")
-}
-
-/// A PEM key's bytes, from the base64 the App setting takes.
-fn pem(base64_pem: &str) -> Vec<u8> {
-    use base64::Engine;
-    base64::engine::general_purpose::STANDARD.decode(base64_pem).expect("base64")
-}
-
-/// GitHub's JWKS, publishing the test key as [`KID`].
-fn jwks() -> Value {
-    let key = jsonwebtoken::EncodingKey::from_rsa_pem(&pem(app_key())).expect("the key");
-    let jwk = jsonwebtoken::jwk::Jwk::from_encoding_key(&key, jsonwebtoken::Algorithm::RS256).expect("its JWK");
-    let mut jwk = serde_json::to_value(jwk).expect("JSON");
-    jwk["kid"] = json!(KID);
-    jwk["use"] = json!("sig");
-    json!({ "keys": [jwk] })
 }
 
 /// A push run's claims on acme/site (42, owned by 7), run 99, now.

@@ -1,0 +1,57 @@
+---
+title: cigen's pass store
+description: VisualCI keeps cigen's passes for GitHub Actions, so cigen can skip jobs whose inputs already passed. What a pass holds, who can read it, and the limits.
+---
+
+[cigen](https://github.com/DocSpring/cigen) skips a CI job when the same inputs passed before. It needs somewhere to keep those passes between runs. VisualCI keeps them for GitHub Actions workflows, so there's no bucket or server to set up. The store is free.
+
+## Set it up
+
+Point cigen's config at the store:
+
+```yaml
+pass_store:
+  url: https://api.visualci.com/cigen
+```
+
+There's no VisualCI account or token to create. The workflows cigen writes give the planner and the jobs that record `permissions: id-token: write`. Each run asks GitHub for an ID token minted for `cigen`, and the store reads who's asking from that token.
+
+The store needs the repository's default branch to know which passes to trust. It reads a public repository's from GitHub. For a private repository, install the [GitHub App](/docs/quick-start/#1-install-the-github-app) on its owner. Without the App, every pass stays in its own branch's scope: nothing is skipped on the default branch, and pull requests can't use its passes.
+
+## What a pass holds
+
+- The key cigen computed: a hash of the job's inputs.
+- The job's name.
+- The commit and ref from the run's ID token.
+- A link to the run, the run's attempt number and cigen's version.
+- When the pass was recorded, and when a run last found it.
+
+A pass holds nothing from the job itself: no logs, artifacts or source code.
+
+## Who reads which passes
+
+A push to the default branch records trusted passes. Any other run records into its own ref's scope, such as `refs/pull/7/merge`. A run reads its own scope first, then the trusted passes. So a pull request skips the jobs the default branch already passed. The default branch never reads a pull request's passes, and pull requests can't read each other's.
+
+Only `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` runs may record. Other events, such as `pull_request_target` and `workflow_run`, run a trusted workflow on input from outside the repository. They may read passes but never record them.
+
+A pull request from a fork gets no ID token. Its lookup names the repository by GitHub's ID, and it reads a public repository's trusted passes only. For a private repository, the answer is no passes, the same as for a repository that doesn't use the store.
+
+Passes belong to a repository by GitHub's ID, never its name. A renamed repository keeps them, and a new repository with an old one's name can't read them.
+
+## Limits
+
+Each repository owner (a GitHub user or organization) has these limits:
+
+| Limit | |
+| --- | --- |
+| Passes held | 50,000 |
+| Records an hour | 5,000 |
+| Lookups a minute | 600 |
+
+Lookups without a token never count against the owner's limits. They have their own: 300 a minute for each repository, and 60 a minute from each address.
+
+Over a limit, a record isn't kept, and a lookup is answered 429. cigen then runs the jobs it would have skipped. A limit never fails a build, and neither does an error in the store.
+
+A pass is deleted 30 days after it was recorded or last found.
+
+A [self-hosted](/docs/self-hosting/) server runs the store at its own API URL. Its limits are [settings](/docs/self-hosting/environment-variables/) starting `VISUALCI_CIGEN_`.
