@@ -67,6 +67,10 @@
     padding-left: var(--space-4);
   }
 
+  .review-body[data-single] :is(.one-side, .no-pages) {
+    margin-left: 0;
+  }
+
   .review:has(.review-body[data-single]) .review-notice {
     margin-left: var(--space-4);
   }
