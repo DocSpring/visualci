@@ -11,8 +11,9 @@ import { chromium } from 'playwright'
 import { pathToFileURL } from 'node:url'
 import { STEADY_RASTER } from './raster.mjs'
 
-// A 1×1 PNG: the check reads which URL each image shows, not its pixels.
-const PNG = Buffer.from(
+// A 1×1 PNG: the check reads which URL each image shows, not its pixels. checks.mjs answers the gallery's images with
+// it too.
+export const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 )
