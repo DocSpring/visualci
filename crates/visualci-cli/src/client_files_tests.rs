@@ -128,6 +128,23 @@ fn a_link_out_of_the_folder_is_left_out() {
     assert!(left.iter().any(|(n, why)| n == "key.png" && why.contains("symbolic link")), "{left:?}");
     assert!(left.iter().any(|(n, _)| n == "up"), "a linked folder outside too: {left:?}");
     assert!(left.iter().any(|(n, why)| n == "self" && why.contains("folder")), "a link back to a parent: {left:?}");
-    let snapshots = super::collect_framework_snapshots(std::slice::from_ref(&out), None, "").unwrap();
+    let (snapshots, _) = super::collect_framework_snapshots(std::slice::from_ref(&out), None, "").unwrap();
     assert!(snapshots.is_empty(), "the linked .snap file isn't read");
+}
+
+#[test]
+fn from_names_the_plain_files_it_skipped_in_snapshots_folders() {
+    // Feedback #1: Vitest's toMatchFileSnapshot writes invoice.html beside the .snap file, and --from skipped it unsaid
+    let dir = tempfile::tempdir().unwrap();
+    let snaps = dir.path().join("src/__snapshots__");
+    std::fs::create_dir_all(&snaps).unwrap();
+    std::fs::write(snaps.join("invoice.test.ts.snap"), "exports[`totals 1`] = `42`;\n").unwrap();
+    std::fs::write(snaps.join("invoice.html"), "<p>42</p>").unwrap();
+    std::fs::write(dir.path().join("src/README.md"), "not a snapshot folder").unwrap();
+    let (found, skipped) = super::collect_framework_snapshots(&[dir.path().to_path_buf()], None, "").unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(skipped, [snaps.join("invoice.html")], "only files in __snapshots__ folders are named");
+    let warning = crate::uploads::skipped_warning(&skipped[0], 3);
+    assert!(warning.starts_with("--from reads .snap and .ambr files, so it skipped "), "{warning}");
+    assert!(warning.contains("invoice.html and 2 more in __snapshots__") && warning.ends_with("without --from"));
 }
