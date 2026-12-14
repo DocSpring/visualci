@@ -35,6 +35,7 @@ export function forgeShots({ ALL, NOW }) {
     ['app/repositories/gitlab-own', '/orbit/repositories', GITLAB_EMAIL, ALL, {
       patch: { '/api/ui/orgs/orbit': (d) => ({ ...d, gitlab_instances: [{ id: '1', forge: 'gitlab', base_url: 'https://gitlab.orbit.test', client_id: 'visualci', sign_in_url: '/auth/gitlab/1', callback_url: 'https://app.visualci.com/auth/gitlab/1/callback', created_at: NOW }] }) },
       fill: { 'GitLab project URL': 'https://gitlab.orbit.test/orbit/rover' },
+      hint: 'About access token',
     }],
     ['app/repositories/gitlab-from-github', '/acme/repositories?source=gitlab', true, ALL],
     ['app/repositories/gitlab-waiting', '/orbit/repositories?source=gitlab&waiting=rover', GITLAB_EMAIL, ALL],
@@ -72,6 +73,7 @@ export function forgeShots({ ALL, NOW }) {
     ['app/repositories/codeberg-own', '/nebula/repositories', CODEBERG_EMAIL, ALL, {
       patch: { '/api/ui/orgs/nebula': (d) => ({ ...d, gitlab_instances: [{ id: '2', forge: 'forgejo', base_url: 'https://git.nebula.test', client_id: 'visualci', sign_in_url: '/auth/forgejo/2', callback_url: 'https://app.visualci.com/auth/forgejo/2/callback', created_at: NOW }] }) },
       fill: { 'Repository URL': 'https://git.nebula.test/nebula/rocket' },
+      hint: 'About access token',
     }],
     ['app/repositories/codeberg-from-github', '/acme/repositories?source=forgejo', true, ALL],
     ['app/project/codeberg-setup', '/nebula/comet', CODEBERG_EMAIL, ALL],
