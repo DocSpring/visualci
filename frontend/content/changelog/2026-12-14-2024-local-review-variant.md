@@ -1,0 +1,1 @@
+`visualci review` now offers **Also accept this version** on a changed page, as the hosted app does. It saves the page as a variant beside its reference and stages it, so later runs that draw the page that way pass too.

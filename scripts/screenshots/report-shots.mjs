@@ -5,8 +5,9 @@
 // fails when the page shows an error or offers to review. And `visualci review` of the same run fetched from CI, as
 // `local-review/fetched/…`, `fetched-fork/…` (a fork's run, reviewed at a later commit) and `fetched-other-commit/…`
 // (the repository's own run, reviewed at a later commit), with `signed-out/…` (opened without the link's token) and
-// `stopped/…` (the server gone), and `help/local-review/fetched-fork/run/1440-light.png` the fork's help open (cropped as
-// help-shots.mjs crops the app's). `local-review/staged/…` is that review after Approve all,
+// `stopped/…` (the server gone), `snapshot/…` (a changed page, with "Also accept this version"), and
+// `help/local-review/fetched-fork/run/1440-light.png` the fork's help open, `help/local-review/snapshot/variant/…` the
+// variant's (cropped as help-shots.mjs crops the app's). `local-review/staged/…` is that review after Approve all,
 // with the notice that says what's staged and the command to commit it; `local-review/staged/1280-light-2x.png` is
 // the docs' frontend/public/docs/local/review-staged.png. `local-comment/pull-request/635-light-2x.png` is the pull
 // request comment of a run with 1 changed, 1 added and 1 unchanged (local-comment.mjs), and the docs'
@@ -220,6 +221,22 @@ try {
     fail(`the comment isn't the one the docs show:\n${markdown}`)
   }
 
+  // A (?)'s help on its own, as help-shots.mjs shoots the app's: `help/local-review/<key>/1440-light.png`
+  const helpShot = async (page, label, key) => {
+    await page.getByRole('button', { name: label }).first().click()
+    const tip = page.getByRole('tooltip').first()
+    await tip.waitFor({ timeout: 15_000 })
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    const box = await tip.boundingBox()
+    const help = join('help', 'local-review', key)
+    mkdirSync(join(out, help), { recursive: true })
+    // Room for the arrow, as help-shots.mjs leaves
+    const clip = { x: Math.max(0, box.x - 10), y: Math.max(0, box.y - 10), width: box.width + 20, height: box.height + 20 }
+    await page.screenshot({ path: join(out, help, '1440-light.png'), clip })
+    if (values.text) await saveShotText(page, join(resolve(values.text), help, '1440-light.txt'), tip)
+    await page.keyboard.press('Escape')
+  }
+
   for (const theme of ['light', 'dark']) {
     for (const width of [1440, 390]) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme })
@@ -282,22 +299,19 @@ try {
         await page.getByText('screenshots/home', { exact: true }).first().waitFor({ timeout: 15_000 })
         await imagesLoaded(page, 3)
         await save('local-review', name)
-        // A fork's run: its help, which says why to check every change, on its own as help-shots.mjs shoots the app's
-        if (server === fork && width === 1440 && theme === 'light') {
-          await page.getByRole('button', { name: 'About this run' }).first().click()
-          const tip = page.getByRole('tooltip').first()
-          await tip.waitFor({ timeout: 15_000 })
-          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-          const box = await tip.boundingBox()
-          const help = join('help', 'local-review', 'fetched-fork', 'run')
-          mkdirSync(join(out, help), { recursive: true })
-          // Room for the arrow, as help-shots.mjs leaves
-          const clip = { x: Math.max(0, box.x - 10), y: Math.max(0, box.y - 10), width: box.width + 20, height: box.height + 20 }
-          await page.screenshot({ path: join(out, help, '1440-light.png'), clip })
-          if (values.text) await saveShotText(page, join(resolve(values.text), help, '1440-light.txt'), tip)
-          await page.keyboard.press('Escape')
-        }
+        // A fork's run: its help, which says why to check every change
+        if (server === fork && width === 1440 && theme === 'light') await helpShot(page, 'About this run', 'fetched-fork/run')
       }
+
+      // A changed page of the review: "Also accept this version", whose (?) says it writes a variant beside the
+      // reference and stages it
+      await page.goto(plain.link)
+      await page.getByText('screenshots/home', { exact: true }).first().click()
+      await page.waitForURL(/\/snapshots\//)
+      await page.getByRole('button', { name: 'Also accept this version' }).first().waitFor({ timeout: 15_000 })
+      await imagesLoaded(page, 2)
+      await save('local-review', 'snapshot')
+      if (width === 1440 && theme === 'light') await helpShot(page, 'What does this do?', 'snapshot/variant')
 
       // The review server's page without the link's token, and after the server has gone: their failed loads are the
       // point, so the browser's errors for them don't count

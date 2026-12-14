@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { PageActions } from '../components/PageActions'
+import { pageActionable } from '../lib/review'
 
 // A changed page's two actions for flaky cases say what they do, and one (?) beside them explains both, opening with a
 // tap so phones get it (sc-11296).
@@ -51,5 +52,23 @@ describe('the page actions', () => {
     render(<PageActions busy={(a) => a === 'ignore'} onAction={() => {}} />)
     expect(screen.getByRole('button', { name: /Always ignore changes in these areas/ }).hasAttribute('disabled')).toBe(true)
     expect(screen.getByRole('button', { name: 'Also accept this version' }).hasAttribute('disabled')).toBe(false)
+  })
+})
+
+// `visualci review` serves every build as `local`, and its server writes the variant, so its changed pages offer the
+// actions too: the hosted app's CI-only rule hid "Also accept this version" there.
+describe('which changed pages offer the actions', () => {
+  const changed = { op: 'changed', state: 'changed' }
+  it('a CI build on the hosted app, never one sent from a laptop', () => {
+    expect(pageActionable(changed, 'ci', 'hosted')).toBe(true)
+    expect(pageActionable(changed, 'local', 'hosted')).toBe(false)
+  })
+  it("visualci review's builds, never the read-only report's", () => {
+    expect(pageActionable(changed, 'local', 'review')).toBe(true)
+    expect(pageActionable(changed, 'local', 'report')).toBe(false)
+  })
+  it('only a page that changed', () => {
+    expect(pageActionable({ op: 'unchanged', state: 'unchanged' }, 'ci', 'hosted')).toBe(false)
+    expect(pageActionable({ op: 'changed', state: 'tolerated' }, 'local', 'review')).toBe(false)
   })
 })

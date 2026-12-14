@@ -18,7 +18,7 @@ import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { ShortcutHelp } from '../components/ShortcutHelp'
-import { approvedElsewhereLabel, becameBaseline, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from '../lib/review'
+import { approvedElsewhereLabel, becameBaseline, compareForReview, pageActionable, reviewable, useReviewOrder, type ReviewOrder } from '../lib/review'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import type { Highlight } from '../components/Regions'
 import { RegionCount } from '../components/FaintAreas'
@@ -34,7 +34,7 @@ import { SNAPSHOT_MODES, type SnapshotMode, oneSided, showsComparison, showsView
 import { useModeHighlight } from '../lib/highlightPrefs'
 import { ZOOMS, ZoomContext, zoomLabel, type Zoom } from '../lib/zoom'
 import { NotCarriedLabel } from '../components/NotCarriedLabel'
-import { LOCAL } from '../lib/local'
+import { LOCAL, REPORT } from '../lib/local'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
 
@@ -629,7 +629,7 @@ function PageView(props: PageViewProps) {
     )
   }
   const d = p.diff
-  const actionable = p.op === 'changed' && p.state === 'changed' && build?.mode === 'ci'
+  const actionable = pageActionable(p, build?.mode, REPORT ? 'report' : LOCAL ? 'review' : 'hosted')
   const busy = (a: PageAction) =>
     action.isPending && action.variables?.position === p.position && action.variables.action === a
 
