@@ -88,6 +88,14 @@ every build has a newer baseline, so a version coming back looks like a revert. 
 proof the test is deterministic. To check, run the same commit twice: the second build marks every snapshot that
 came out differently.
 
+That's how a flaky page gets approved both ways in turn: each pull request approves whichever version came up, and
+the next one shows the other. Once reviewers have approved two versions in turn twice over, a change back to one of
+them says **Switches between two versions** (`flip_of_build` in `get_build`, naming the build that last approved it)
+in place of flaky? and the revert hint. One return to an approved version still reads as a revert.
+
+Approving a switching change again only moves the baseline. Accept both with **Also accept this version**
+(`review_page` with `action: "variant"`), then make the test deterministic.
+
 A snapshot known to differ between runs is marked unstable, which is a finding rather than a hint: `unstable: "runs"`
 in `get_build` when `visualci test --runs N` found it, and `unstable: "rerun"` when another build of the same commit,
 name and environment had other content for it, marked in both builds. A snapshot unchanged from its baseline counts as

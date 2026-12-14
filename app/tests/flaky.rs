@@ -858,3 +858,57 @@ async fn client_captures(app: Application) -> laravel::Result<()> {
     assert_eq!(app::domain::unstable::settled_late(b.id).await?, 1);
     Ok(())
 }
+
+/// fleetlayer, 7 to 10 Dec 2026: a screenshot rendered one of two ways, and each pull request approved whichever came
+/// up, so the baseline switched back and forth. One return to an approved version reads as a revert; once reviewers
+/// have approved the two in turn twice over, it's a page switching between two versions, shown in place of the revert
+/// and flaky hints, naming the build that last approved the version it went back to.
+#[laravel::test]
+async fn a_page_reviewers_approve_both_ways_in_turn_switches_between_two_versions(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(switching(app)).await
+}
+
+async fn switching(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    let approve = |b: Build| async move {
+        app::domain::reviews::review(b, None, &app::domain::reviews::Via::default(), "approve", None, None)
+            .await
+            .unwrap()
+            .unwrap();
+    };
+    build(&app, &token, "main", "m1", &[], &[("web/switch", RED, 0), ("web/other", BLUE, 0)]).await;
+    let green = build(&app, &token, "main", "m2", &["m1"], &[("web/switch", GREEN, 0), ("web/other", BLUE, 0)]).await;
+    approve(green).await;
+    let red = build(&app, &token, "main", "m3", &["m2"], &[("web/switch", RED, 0), ("web/other", BLUE, 0)]).await;
+    let red_number = red.number;
+    approve(red).await;
+
+    // Green approved, then red: green once more is one return, which keeps the revert hint.
+    let once = build(&app, &token, "one", "o1", &["m3"], &[("web/switch", GREEN, 0), ("web/other", BLUE, 0)]).await;
+    let hints = flaky::hints(&once).await?;
+    assert!(hints.switching.is_empty(), "{:?}", hints.switching);
+    assert_eq!(hints.same_as.len(), 1, "{:?}", hints.same_as);
+
+    let green = build(&app, &token, "main", "m4", &["m3"], &[("web/switch", GREEN, 0), ("web/other", BLUE, 0)]).await;
+    approve(green).await;
+    // Green, red, green approved in turn: red again switches back, named by the build that last approved red.
+    let files = [("web/switch", RED, 0), ("web/other", YELLOW, 0)];
+    let pr = build(&app, &token, "feature", "f1", &["m4"], &files).await;
+    let hints = flaky::hints(&pr).await?;
+    let switching: Vec<(String, i32)> = hints.switching.iter().map(|((n, _), b)| (n.clone(), *b)).collect();
+    assert_eq!(switching, [("web/switch".to_string(), red_number)], "web/other's change is new content");
+    assert!(hints.same_as.is_empty(), "never both hints: {:?}", hints.same_as);
+    for s in app::domain::snapshots::of_build(pr.id).await? {
+        let mut shown = json!({});
+        flaky::show(&hints, &s, &mut shown);
+        let expected = if s.name == "web/switch" { json!({ "flip_of_build": red_number }) } else { json!({}) };
+        assert_eq!(shown, expected, "{}", s.name);
+        // get_snapshot reads one snapshot's history alone, and says the same
+        let mut alone = json!({});
+        flaky::show(&flaky::hints_of(&pr, Some(&s)).await?, &s, &mut alone);
+        assert_eq!(alone, expected, "{} alone", s.name);
+    }
+    Ok(())
+}

@@ -33,17 +33,32 @@ export function UnstablePill({ how, fix }: { how: keyof typeof UNSTABLE; fix?: s
 
 /**
  * The hints beside a snapshot's state, on the build page and the snapshot page: unstable (it differed between runs of
- * its commit), else flaky? (it flipped back and forth over recent builds), and "Same as build #N" (a revert?).
+ * its commit), else "Switches between two versions" (reviewers approved two in turn, again and again), else flaky? (it
+ * flipped back and forth over recent builds), and "Same as build #N" (a revert?).
  */
 export function SnapshotHints({
   s,
 }: {
-  s: { state: SnapshotState; unstable?: keyof typeof UNSTABLE | null; unstable_fix?: string | null; flaky?: boolean; same_as_build?: number }
+  s: {
+    state: SnapshotState
+    unstable?: keyof typeof UNSTABLE | null
+    unstable_fix?: string | null
+    flaky?: boolean
+    same_as_build?: number
+    flip_of_build?: number
+  }
 }) {
   return (
     <>
       {s.unstable && s.state !== 'unchanged' && s.state !== 'ignored' ? (
         <UnstablePill how={s.unstable} fix={s.unstable_fix} />
+      ) : s.flip_of_build != null ? (
+        <Pill
+          tone="neutral"
+          hint={`Reviewers kept approving whichever version came up. Build #${s.flip_of_build} approved this one. To accept both, use Also accept this version on its page.`}
+        >
+          Switches between two versions
+        </Pill>
       ) : s.flaky && (
         <Pill
           tone="neutral"

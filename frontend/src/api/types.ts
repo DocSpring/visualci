@@ -382,6 +382,9 @@ export type SnapshotRow = {
   unstable_fix?: string | null
   /** A change back to the content this earlier build had: a revert, or a flip the history can't tell from one. */
   same_as_build?: number
+  /** It switches between two versions reviewers approved in turn: the build that last approved this one. In place of
+   * `flaky` and `same_as_build`. */
+  flip_of_build?: number
   /** The change group it's in: other snapshots of the build changed in exactly the same way (`change_groups`). */
   change_group?: string | null
 }
@@ -567,6 +570,7 @@ export type SnapshotData = {
     unstable_fix?: string | null
     flaky?: boolean
     same_as_build?: number
+    flip_of_build?: number
   }
   pages: PageRow[]
   moved_lines: MovedLine[]

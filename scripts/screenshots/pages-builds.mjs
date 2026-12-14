@@ -233,6 +233,10 @@ export function buildShots() {
     ['app/build/baseline/hover', '/acme/web/builds/1', true, WIDE, { hover: '.result .pill:has-text("baseline")' }],
     ['app/snapshot/baseline', snapshot('web', 1, 'dashboard/1440-light'), true, WIDE, { hover: '.pill:has-text("baseline")' }],
     ['app/snapshot/revert', snapshot('web', 3, 'dashboard/1440-light'), true, WIDE, { patch: pageRead({ same_as_build: 2 }), hover: '.pill:has-text("a revert?")' }],
+    // A page reviewers approved both ways in turn, again and again: the hint in place of flaky? and a revert?, on the
+    // build page's row and on the snapshot page with its tooltip open (a row's link covers its pills)
+    ['app/build/switching', '/acme/web/builds/3', true, ALL, { patch: { [BUILD3]: (d) => ({ ...d, snapshots: d.snapshots.map((s) => (s.name === 'dashboard/1440-light' ? { ...s, flip_of_build: 2 } : s)) }) } }],
+    ['app/snapshot/switching', snapshot('web', 3, 'dashboard/1440-light'), true, ALL, { patch: pageRead({ flip_of_build: 2 }), hover: '.pill:has-text("Switches")' }],
     // A large suite compared group by group: 11 of 12 groups unchanged, listed; and a run whose groups all matched
     ['app/build/groups', '/acme/web/builds/3', true, ALL, { ...build3As({ groups: { manifest_matched: false, unchanged_groups: 11, unchanged_snapshots: 540, same_as_build: 2, changed_groups: ['checkout'], unchanged_group_keys: ['', 'account', 'billing', 'dashboard', 'docs', 'emails', 'invoices', 'onboarding', 'pricing', 'settings', 'signup'] } }), clicks: ['Unchanged groups'] }],
     ['app/build/groups-matched', '/acme/web/builds/3', true, ALL, build3As({ groups: { manifest_matched: true, unchanged_groups: 12, unchanged_snapshots: 552, same_as_build: null, changed_groups: [], unchanged_group_keys: [] } })],
