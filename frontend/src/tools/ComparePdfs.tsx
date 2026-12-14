@@ -63,14 +63,18 @@ function percent(fraction: number) {
   return p >= 1 ? `${p.toFixed(1)}%` : p >= 0.01 ? `${p.toFixed(2)}%` : '<0.01%'
 }
 
-function Frame({ label, tone, children }: { label: string; tone?: string; children: ReactNode }) {
+/** A page's image, captioned when two show side by side or one is a diff. A page added, removed or unchanged has no
+ * caption: its heading's badge, or its list, already says so. */
+function Frame({ label, tone, children }: { label?: string; tone?: string; children: ReactNode }) {
   return (
     <figure className="frame">
-      <figcaption>
-        <span className="frame-label" data-tone={tone}>
-          {label}
-        </span>
-      </figcaption>
+      {label && (
+        <figcaption>
+          <span className="frame-label" data-tone={tone}>
+            {label}
+          </span>
+        </figcaption>
+      )}
       {children}
     </figure>
   )
@@ -82,6 +86,7 @@ function Shot({ src, alt }: { src?: string; alt: string }) {
       <img src={src} alt={alt} draggable={false} />
     </span>
   ) : (
+    // unshot: every page drawn has its image (a page that can't be drawn fails the comparison), so this never shows
     <div className="missing">Not in this file.</div>
   )
 }
@@ -91,6 +96,7 @@ function Slider({ base, head }: { base: string; head: string }) {
     <div className="frames frames-one">
       <Frame label="Old | new" tone="accent">
         <SliderStage
+          // unshot: the slider's aria-label, which only a screen reader reads
           label="Divider between the old and new page"
           base={<img src={base} alt="Old page" className="slider-img" draggable={false} />}
           head={<img src={head} alt="New page" className="slider-img" draggable={false} />}
@@ -132,7 +138,7 @@ function ChangedPage({ page: p, mode }: { page: ComparedPage; mode: Mode }) {
   if (p.op === 'inserted') {
     images = (
       <div className="frames frames-one">
-        <Frame label="New, added" tone="added">
+        <Frame>
           <Shot src={i.head} alt={`New page ${p.head}`} />
         </Frame>
       </div>
@@ -140,7 +146,7 @@ function ChangedPage({ page: p, mode }: { page: ComparedPage; mode: Mode }) {
   } else if (p.op === 'removed') {
     images = (
       <div className="frames frames-one">
-        <Frame label="Old, removed" tone="removed">
+        <Frame>
           <Shot src={i.base} alt={`Old page ${p.base}`} />
         </Frame>
       </div>
@@ -209,7 +215,7 @@ function UnchangedPages({ pages, headFile }: { pages: ComparedPage[]; headFile: 
             </button>
             {open[p.head!] && (
               <div className="frames frames-one">
-                <Frame label="Unchanged">
+                <Frame>
                   <Shot src={open[p.head!]} alt={`Page ${p.head}`} />
                 </Frame>
               </div>
