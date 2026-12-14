@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"branch\":\"feat\",\"threads\":[{\"anchor\":{\"kind\":\"point\",\"x\":20.0,\"y\":30.0},\"comments\":[{\"author\":{\"agent\":\"an agent\",\"kind\":\"agent\",\"name\":null},\"body\":\"Is this change meant?\",\"created_at\":\"<time:1>\",\"id\":\"<uuid:1>\",\"updated_at\":\"<time:2>\"},{\"author\":{\"agent\":\"an agent\",\"kind\":\"agent\",\"name\":null},\"body\":\"Yes.\",\"created_at\":\"<time:3>\",\"id\":\"<uuid:2>\",\"updated_at\":\"<time:3>\"}],\"id\":\"<uuid:3>\",\"page\":0,\"platform\":\"\",\"resolved\":true,\"resolved_at\":\"<time:4>\",\"scope\":\"snapshot\",\"side\":\"head\",\"snapshot\":\"greeting\",\"started_in_build\":1,\"started_in_snapshot\":\"<uuid:4>\"}]}",
+        "text": "{\"branch\":\"feat\",\"threads\":[{\"anchor\":{\"kind\":\"point\",\"x\":20.0,\"y\":30.0},\"comments\":[{\"author\":{\"agent\":null,\"kind\":\"agent\",\"name\":null},\"body\":\"Is this change meant?\",\"created_at\":\"<time:1>\",\"id\":\"<uuid:1>\",\"updated_at\":\"<time:2>\"},{\"author\":{\"agent\":null,\"kind\":\"agent\",\"name\":null},\"body\":\"Yes.\",\"created_at\":\"<time:3>\",\"id\":\"<uuid:2>\",\"updated_at\":\"<time:3>\"}],\"id\":\"<uuid:3>\",\"page\":0,\"platform\":\"\",\"resolved\":true,\"resolved_at\":\"<time:4>\",\"scope\":\"snapshot\",\"side\":\"head\",\"snapshot\":\"greeting\",\"started_in_build\":1,\"started_in_snapshot\":\"<uuid:4>\"}]}",
         "type": "text"
       }
     ],
@@ -23,7 +23,7 @@
           "comments": [
             {
               "author": {
-                "agent": "an agent",
+                "agent": null,
                 "kind": "agent",
                 "name": null
               },
@@ -34,7 +34,7 @@
             },
             {
               "author": {
-                "agent": "an agent",
+                "agent": null,
                 "kind": "agent",
                 "name": null
               },

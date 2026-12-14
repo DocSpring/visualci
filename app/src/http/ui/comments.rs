@@ -50,7 +50,7 @@ pub async fn post_comment(
                 .await?
                 .ok_or_else(UiError::not_found)?;
             let snapshot = crate::domain::snapshots::in_build(build.id, pid).await?.ok_or_else(UiError::not_found)?;
-            let author = Author { user_id: Some(user.id), agent: None };
+            let author = Author { user_id: Some(user.id), by_agent: false, agent: None };
             match p.thread {
                 Some(thread) => {
                     let t = comments::thread(project.id, thread).await?.ok_or_else(UiError::not_found)?;
@@ -96,7 +96,7 @@ pub async fn edit_comment(
             let user = required(&auth).await?;
             let (_, project, _) = member_project(&user, &org, &project).await?;
             let (c, _) = comments::comment(project.id, id).await?.ok_or_else(UiError::not_found)?;
-            let c = comments::edit(c, &Author { user_id: Some(user.id), agent: None }, &p.body)
+            let c = comments::edit(c, &Author { user_id: Some(user.id), by_agent: false, agent: None }, &p.body)
                 .await?
                 .map_err(UiError::bad_request)?;
             Ok(json!({ "id": c.pid, "body": c.body }))
@@ -112,9 +112,13 @@ pub async fn delete_comment(auth: Auth<User>, Params((org, project, id)): Params
             let user = required(&auth).await?;
             let (_, project, role) = member_project(&user, &org, &project).await?;
             let (c, _) = comments::comment(project.id, id).await?.ok_or_else(UiError::not_found)?;
-            let gone = comments::delete(c, &Author { user_id: Some(user.id), agent: None }, role == Role::Admin)
-                .await?
-                .map_err(UiError::bad_request)?;
+            let gone = comments::delete(
+                c,
+                &Author { user_id: Some(user.id), by_agent: false, agent: None },
+                role == Role::Admin,
+            )
+            .await?
+            .map_err(UiError::bad_request)?;
             Ok(json!({ "thread_deleted": gone }))
         }
         .await,

@@ -74,12 +74,15 @@ async fn image_size(snapshot: &Snapshot, page: i32, side: &str) -> laravel::Resu
 #[derive(Debug, Clone)]
 pub struct Author {
     pub user_id: Option<i64>,
+    /// Whether an agent wrote it: one may give no name (`agent` None), and the page shows "An agent".
+    pub by_agent: bool,
+    /// The agent's name, when it gave one.
     pub agent: Option<String>,
 }
 
 impl Author {
     const fn kind(&self) -> &'static str {
-        if self.agent.is_some() { "agent" } else { "person" }
+        if self.by_agent { "agent" } else { "person" }
     }
 }
 

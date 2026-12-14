@@ -117,7 +117,7 @@ async fn a_review_note_on_the_branch_keeps_its_newer_build_pending(app: Applicat
     let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
     let m3 = w.build(&app, "m3", "main", &["m2", "m1", "m0"], &[("web/home", GREEN)]).await;
     let m2 = w.approve(m2).await;
-    let author = comments::Author { user_id: None, agent: Some("reviewer".to_string()) };
+    let author = comments::Author { user_id: None, by_agent: true, agent: Some("reviewer".to_string()) };
     comments::start_on_build(&m3, &author, "Hold this one: the header moved").await?.expect("the note starts");
 
     assert!(inherited::settle_on_approval(&m2).await?.is_empty(), "the note holds m3");

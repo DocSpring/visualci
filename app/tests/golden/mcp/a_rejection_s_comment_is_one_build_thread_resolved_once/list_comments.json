@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"branch\":\"feat\",\"threads\":[{\"comments\":[{\"author\":{\"agent\":\"an agent\",\"kind\":\"agent\",\"name\":null},\"body\":\"The footer lost its **links**.\",\"created_at\":\"<time:1>\",\"id\":\"<uuid:1>\",\"updated_at\":\"<time:1>\"}],\"id\":\"<uuid:2>\",\"resolved\":false,\"resolved_at\":null,\"scope\":\"build\",\"snapshot\":null,\"started_in_build\":2}]}",
+        "text": "{\"branch\":\"feat\",\"threads\":[{\"comments\":[{\"author\":{\"agent\":null,\"kind\":\"agent\",\"name\":null},\"body\":\"The footer lost its **links**.\",\"created_at\":\"<time:1>\",\"id\":\"<uuid:1>\",\"updated_at\":\"<time:1>\"}],\"id\":\"<uuid:2>\",\"resolved\":false,\"resolved_at\":null,\"scope\":\"build\",\"snapshot\":null,\"started_in_build\":2}]}",
         "type": "text"
       }
     ],
@@ -17,7 +17,7 @@
           "comments": [
             {
               "author": {
-                "agent": "an agent",
+                "agent": null,
                 "kind": "agent",
                 "name": null
               },
