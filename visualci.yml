@@ -314,6 +314,15 @@ gallery:
     "screenshots/app/project/settings/gitlab-webhook/*":
       title: "GitLab webhook"
       description: "A linked project's webhook."
+    "screenshots/app/project/settings/gitlab-webhook/working/*":
+      title: "GitLab webhook working"
+      description: "Its last delivery confirmed."
+    "screenshots/app/project/settings/gitlab-webhook/member/*":
+      title: "GitLab webhook, member"
+      description: "The secret is only for admins."
+    "screenshots/app/project/settings/gitlab-webhook/own-gitlab/*":
+      title: "GitLab webhook, own GitLab"
+      description: "The project's access token can add it."
     "screenshots/app/project/settings/member/*":
       title: "Project settings, member"
       description: "Read-only, for a member."
@@ -386,6 +395,15 @@ gallery:
     "screenshots/app/repositories/codeberg/*":
       title: "Add a Codeberg repository"
       description: "Link a repository by its URL."
+    "screenshots/app/repositories/codeberg-own/*":
+      title: "Add a repository from your Forgejo"
+      description: "It needs the token of your VisualCI user."
+    "screenshots/app/repositories/codeberg-own/hint/*":
+      title: "Your Forgejo's access token"
+      description: "What the token needs."
+    "screenshots/app/repositories/codeberg-from-github/*":
+      title: "Add a Codeberg repository, with GitHub too"
+      description: "A link back to GitHub and GitLab."
     "screenshots/app/repositories/codeberg-error/*":
       title: "Codeberg repository, no access"
       description: "Add VisualCI's bot as a collaborator."
@@ -398,6 +416,18 @@ gallery:
     "screenshots/app/repositories/gitlab-other/*":
       title: "GitLab not added yet"
       description: "Add it from the project URL."
+    "screenshots/app/repositories/gitlab-other/member/*":
+      title: "GitLab not added yet, member"
+      description: "An admin adds it."
+    "screenshots/app/repositories/gitlab-own/*":
+      title: "Add a project from your GitLab"
+      description: "It needs an access token."
+    "screenshots/app/repositories/gitlab-own/hint/*":
+      title: "Your GitLab's access token"
+      description: "What the token needs."
+    "screenshots/app/repositories/gitlab-from-github/*":
+      title: "Add a GitLab project, with GitHub too"
+      description: "A link back to GitHub."
     "screenshots/app/repositories/gitlab-waiting/*":
       title: "GitLab, waiting for the bot"
       description: "Add VisualCI's bot to the project."

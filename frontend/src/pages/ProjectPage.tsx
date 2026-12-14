@@ -17,7 +17,7 @@ import { shortSha, timeAgo } from '../lib/format'
 import { PageExceptions } from '../components/PageExceptions'
 import { GitlabWaiting } from '../components/GitlabWaiting'
 import { ForgejoWebhook, GitlabWebhook, type ForgeHook } from '../components/ForgeWebhooks'
-import { repositoryHint, tokenHint, viaOwnServer } from '../lib/repositoryHints'
+import { repositoryHint, tokenHint, tokenPlaceholder, viaOwnServer } from '../lib/repositoryHints'
 import { Tooltip } from '../components/Tooltip'
 import { Select } from '../components/Select'
 import { type RuleDraft, toRuleDrafts, toRules } from './ruleDrafts'
@@ -569,7 +569,7 @@ function Settings({
               className="input mono"
               type="password"
               autoComplete="off"
-              placeholder="glpat-… or a Forgejo token"
+              placeholder={tokenPlaceholder(draft.repository_url, settings)}
               value={token}
               onChange={(e) => {
                 setSaved(false)

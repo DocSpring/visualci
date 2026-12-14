@@ -29,12 +29,20 @@ export function repositoryHint(url: string | null | undefined, s: ProjectSetting
 }
 
 /** The access token field's hint, for a repository on the organization's own GitLab or Forgejo. */
+/** Whether a project on the organization's own server is on GitLab (else Forgejo): its address, or the linked forge. */
+const ownGitlab = (url: string | null | undefined, s: Pick<ProjectSettings, 'forge'>) =>
+  /^https?:\/\/gitlab\./i.test(url ?? '') || s.forge === 'gitlab'
+
+/** The access token field's placeholder: the token's own form on that forge. */
+export const tokenPlaceholder = (url: string | null | undefined, s: Pick<ProjectSettings, 'forge'>) =>
+  ownGitlab(url, s) ? 'glpat-…' : 'A Forgejo access token'
+
 export function tokenHint(url: string | null | undefined, s: ProjectSettings): string {
   if (s.forge_app_installed && s.repository_url === url) {
     const expires = s.forge_token_expires_on ? ` that expires on ${s.forge_token_expires_on}` : ''
     return `Linked with a token${expires}. Paste a new one to replace it; VisualCI never shows it again.`
   }
-  return /^https?:\/\/gitlab\./i.test(url ?? '') || s.forge === 'gitlab'
+  return ownGitlab(url, s)
     ? 'A project or group access token: the api scope only, and the Developer role. Stored encrypted.'
     : 'A token of your Forgejo user for VisualCI, with write:repository, write:issue and read:user. Stored encrypted.'
 }

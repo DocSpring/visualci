@@ -2,6 +2,7 @@
 // every one of them for sideways scrolling on a phone).
 
 import { cigenShots } from './cigen-shots.mjs'
+import { forgeShots } from './pages-forges.mjs'
 
 // NOW is after the seeded data in app/src/domain/demo.rs (screenshots_seed), and EMAIL is its SCREENSHOTS_EMAIL.
 export const NOW = '2026-11-20T15:00:00Z'
@@ -12,12 +13,6 @@ export const MEMBER_EMAIL = 'grace@example.com'
 const UNSTABLE_EMAIL = 'margaret@example.com'
 /** Katherine, new: her own organization has the GitHub App and no project yet (app/src/domain/demo/newcomer.rs). */
 const NEWCOMER_EMAIL = 'katherine@example.com'
-// The screenshots' GitLab newcomer, signed in only with GitLab (demo/gitlab.rs)
-const GITLAB_EMAIL = 'mary@example.com'
-/** Joan, signed in only with Codeberg, admin of Nebula (demo/codeberg.rs). */
-const CODEBERG_EMAIL = 'joan@example.com'
-// Relay's admin: a link a sync lost on each forge (sc-11971)
-const LINK_LOST_EMAIL = 'annie@example.com'
 /** Evelyn, admin of Lumen: a pull request whose footer change is the same on four docs pages (demo/same_change.rs). */
 const SAME_CHANGE_EMAIL = 'evelyn@example.com'
 const PAGES_EMAIL = 'mae@example.com'
@@ -349,49 +344,7 @@ export function pages() {
     ['app/repositories/added', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: ADDED }), '/api/ui/orgs/acme': (d) => ({ ...d, setup: { ...d.setup, next: 'connect_agent' } }) }, answer: { '/api/ui/orgs/acme/repository-imports/41': [200, ADDED] } }],
     ['app/repositories/stopped', '/acme/repositories', true, ALL, { patch: { [PICKER]: (d) => ({ ...d, running: STOPPED }) }, answer: { '/api/ui/orgs/acme/repository-imports/42': [200, STOPPED] } }],
     ['app/repositories/selected/refreshed', '/katherine/repositories', NEWCOMER_EMAIL, ALL, { storage: { 'vci-refreshed:katherine:3': '1' } }],
-    // GitLab (sc-11968): Mary, signed in only with GitLab, gets the GitLab page; a URL it can't take says why (the request
-    // answered in the browser); a project waiting for VisualCI's bot, here and on its own page; a linked one's webhook
-    ['app/repositories/gitlab', '/orbit/repositories', GITLAB_EMAIL, ALL],
-    ['app/repositories/gitlab-error', '/orbit/repositories', GITLAB_EMAIL, ALL, {
-      fill: { 'GitLab project URL': 'https://github.com/orbit/rover' },
-      clicks: ['Add project'],
-      answer: { '/api/ui/orgs/orbit/gitlab-projects': [400, { error: 'bad_request', description: 'Not a GitLab project URL' }] },
-    }],
-    // A project URL on a GitLab the organization hasn't added: offered to add it, in place of an error (decided in the
-    // browser: nothing is sent)
-    ['app/repositories/gitlab-other', '/orbit/repositories', GITLAB_EMAIL, ALL, {
-      fill: { 'GitLab project URL': 'https://gitlab.orbit.test/orbit/rover' },
-      clicks: ['Add project'],
-    }],
-    ['app/repositories/gitlab-waiting', '/orbit/repositories?source=gitlab&waiting=rover', GITLAB_EMAIL, ALL],
-    ['app/project/gitlab-waiting', '/orbit/rover', GITLAB_EMAIL, ALL],
-    ['app/project/settings/gitlab-webhook', '/orbit/lander?tab=settings', GITLAB_EMAIL, ALL],
-    // A link a sync lost (sc-11971): the project's page says why with the fix, and its settings offer to link it again
-    // (GitLab's waits for the bot, with Check again)
-    ['app/project/link-lost/github', '/relay/beacon', LINK_LOST_EMAIL, ALL],
-    ['app/project/settings/link-lost/github', '/relay/beacon?tab=settings', LINK_LOST_EMAIL, ALL],
-    ['app/project/link-lost/gitlab', '/relay/probe', LINK_LOST_EMAIL, ALL],
-    ['app/project/settings/link-lost/gitlab', '/relay/probe?tab=settings', LINK_LOST_EMAIL, ALL],
-    ['app/project/link-lost/codeberg', '/relay/signal', LINK_LOST_EMAIL, ALL],
-    ['app/project/settings/link-lost/codeberg', '/relay/signal?tab=settings', LINK_LOST_EMAIL, ALL],
-    // Codeberg (sc-8518): Joan, signed in only with Codeberg, gets the Codeberg page; a repository VisualCI's bot can't
-    // write to yet says what to do (answered in the browser); a linked repository's CI setup and its webhook, waiting
-    // for its admin, then back from the one-click setup
-    ['app/repositories/codeberg', '/nebula/repositories', CODEBERG_EMAIL, ALL],
-    ['app/repositories/codeberg-error', '/nebula/repositories', CODEBERG_EMAIL, ALL, {
-      fill: { 'Repository URL': 'https://codeberg.org/nebula/rocket' },
-      clicks: ['Add repository'],
-      answer: {
-        '/api/ui/orgs/nebula/forgejo-projects': [400, {
-          error: 'bad_request',
-          description: "VisualCI can't reach nebula/rocket yet. Add visualci as a collaborator with Write access, then try again.",
-        }],
-      },
-    }],
-    ['app/project/codeberg-setup', '/nebula/comet', CODEBERG_EMAIL, ALL],
-    ['app/project/settings/codeberg-webhook', '/nebula/comet?tab=settings', CODEBERG_EMAIL, ALL],
-    ['app/project/settings/codeberg-webhook-added', '/nebula/comet?tab=settings&hook=added', CODEBERG_EMAIL, ALL],
-    ['app/project/settings/codeberg-webhook-not-admin', '/nebula/comet?tab=settings&hook=not-admin', CODEBERG_EMAIL, ALL],
+    ...forgeShots({ ALL, NOW }),
     // A personal organization's checklist: Ada's own installation, and Acme's listed under "Your other GitHub installations"
     ['app/org/personal', '/side-project', true, ALL],
     // A newcomer's organization: the GitHub App installed, no project yet, so "How did you hear about VisualCI?" shows
