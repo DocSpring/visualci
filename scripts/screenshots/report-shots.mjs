@@ -302,15 +302,22 @@ try {
       // The review server's page without the link's token, and after the server has gone: their failed loads are the
       // point, so the browser's errors for them don't count
       const before = errors.length
-      await page.goto(new URL(plain.link).origin)
-      await page.evaluate(() => sessionStorage.clear()) // the token the fetched shot left
-      await page.reload()
+      // The token the fetched shot left can take the page on to the build (inside the shell, with its header) before
+      // it's cleared: clear it, then open the server's home afresh, which shows the gate on its own
+      const home = new URL(plain.link).origin + '/'
+      await page.goto(home)
+      await page.evaluate(() => sessionStorage.clear())
+      await page.goto('about:blank')
+      await page.goto(home)
+      await page.locator('.gate').waitFor({ timeout: 15_000 })
+      if (await page.locator('.topbar').count()) fail('the signed-out review shows the shell')
       await page.getByText('Open the link from your terminal', { exact: true }).waitFor({ timeout: 15_000 })
       await save('local-review', 'signed-out')
       await page.route('**/api/local/info', (route) => route.abort())
       await page.goto('about:blank') // the link differs only in its hash: going straight there wouldn't load the page
       await page.goto(plain.link)
       await page.getByText('The review server stopped', { exact: true }).waitFor({ timeout: 30_000 })
+      if (await page.locator('.topbar').count()) fail('the stopped review shows the shell')
       await save('local-review', 'stopped')
       await page.unroute('**/api/local/info')
       errors.length = before
