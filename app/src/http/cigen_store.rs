@@ -14,6 +14,7 @@ use super::api::{ApiError, bearer};
 use crate::config::GithubApp;
 use crate::domain::cigen_store::{self as store, Caller, Recorded, Settings};
 use crate::forge::cigen_repositories::{self as repositories, Settings as GithubSettings};
+use crate::forge::fork_uploads;
 use crate::forge::github_oidc;
 
 /// The largest request body: a lookup of 256 keys is about 30 KB.
@@ -103,7 +104,7 @@ pub async fn record(
 }
 
 /// A lookup: `{"keys": [...]}` with a token, or with `repository_id` and no token (a public
-/// repository's trusted passes). Answers `{"passed": [...]}`.
+/// repository's trusted passes; a private one's answer is no passes). Answers `{"passed": [...]}`.
 async fn lookup_answer(
     app: Section<GithubApp>,
     oidc: Section<github_oidc::Settings>,
@@ -111,35 +112,47 @@ async fn lookup_answer(
     github: Section<GithubSettings>,
     request: axum::extract::Request,
 ) -> Answer {
-    let (token, body) = read(request).await?;
+    let request = laravel::http::Request::from_http(request);
+    let address = fork_uploads::address_key(request.ip());
+    let (token, body) = read(request.into_http()).await?;
     let keys = store::lookup_keys(&body).map_err(ApiError::bad_request)?;
-    let (repository_id, owner_id, scopes) = match token {
+    let none = || Ok((StatusCode::OK, Json(json!({ "passed": [] }))));
+    let (repository_id, scopes) = match token {
         Some(token) => {
             let c = caller(&app, &oidc, &github, &token).await?;
-            (c.repository_id, c.owner_id, vec![c.scope, "trusted".to_string()])
+            let limit = Limit::per_minute(settings.lookups_per_owner_minute.max(1));
+            if !within(format!("cigen:lookups:{}", c.owner_id), limit).await {
+                return Err(too_many("this account's runs sent too many lookups this minute"));
+            }
+            (c.repository_id, vec![c.scope, "trusted".to_string()])
         }
         None => {
             let Some(repository_id) = body["repository_id"].as_i64() else {
                 return Err(ApiError::unauthorized("no token, and no `repository_id`"));
             };
-            // GitHub is asked only about repositories with passes here, so made-up ids cost nothing
-            let Some(owner_id) = store::owner_of(repository_id).await? else {
-                return Ok((StatusCode::OK, Json(json!({ "passed": [] }))));
-            };
+            // Counted apart from the owner's own runs: anyone can send these
+            let by_address = Limit::per_minute(settings.tokenless_lookups_per_address_minute.max(1));
+            let by_repository = Limit::per_minute(settings.tokenless_lookups_per_repository_minute.max(1));
+            if !within(format!("cigen:tokenless:address:{address}"), by_address).await
+                || !within(format!("cigen:tokenless:repository:{repository_id}"), by_repository).await
+            {
+                return Err(too_many("too many lookups without a token this minute"));
+            }
+            // GitHub is asked only about repositories with passes here, so made-up ids cost nothing. A private
+            // repository answers as one with no passes, so nobody learns which repositories use the store.
+            let Some(owner_id) = store::owner_of(repository_id).await? else { return none() };
             match repositories::find(&app, &github, repository_id, Some(owner_id)).await? {
-                Some(r) if r.public => (repository_id, owner_id, vec!["trusted".to_string()]),
-                _ => return Err(ApiError::unauthorized("no token, and the repository isn't public")),
+                Some(r) if r.public => (repository_id, vec!["trusted".to_string()]),
+                _ => return none(),
             }
         }
     };
-    let limit = Limit::per_minute(settings.lookups_per_owner_minute.max(1));
-    if !within(format!("cigen:lookups:{owner_id}"), limit).await {
-        return Err(
-            ApiError::too_many_requests("this account's runs sent too many lookups this minute").retry_after(60)
-        );
-    }
     let scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
     Ok((StatusCode::OK, Json(store::lookup(repository_id, &scopes, &keys).await?)))
+}
+
+fn too_many(message: &str) -> ApiError {
+    ApiError::too_many_requests(message).retry_after(60)
 }
 
 /// A record: one pass, into the caller's own scope. 201 when kept, 200 when the scope had it already;

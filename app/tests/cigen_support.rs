@@ -36,6 +36,14 @@ pub fn with_few_calls() -> Application {
     configured(&[("VISUALCI_CIGEN_RECORDS_PER_OWNER_HOUR", "2"), ("VISUALCI_CIGEN_LOOKUPS_PER_OWNER_MINUTE", "2")])
 }
 
+pub fn with_few_tokenless_lookups() -> Application {
+    configured(&[
+        ("VISUALCI_CIGEN_TOKENLESS_LOOKUPS_PER_ADDRESS_MINUTE", "2"),
+        ("VISUALCI_CIGEN_TOKENLESS_LOOKUPS_PER_REPOSITORY_MINUTE", "3"),
+        ("VISUALCI_CIGEN_LOOKUPS_PER_OWNER_MINUTE", "2"),
+    ])
+}
+
 pub fn without_our_installation() -> Application {
     configured(&[("VISUALCI_CIGEN_INSTALLATION", "")])
 }

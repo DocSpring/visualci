@@ -21,7 +21,9 @@
 //! A pass holds the key, the job's name, the token's commit and ref, the run's link and attempt and cigen's version:
 //! nothing the job printed or made. It expires [`EXPIRY_DAYS`] days after it was recorded or last found ([`expire`],
 //! from the daily retention job). Each owner has limits ([`Settings`]): over one, a record isn't kept
-//! (`{"recorded": false}`) and a lookup is answered 429, and cigen runs the jobs either way.
+//! (`{"recorded": false}`) and a lookup is answered 429, and cigen runs the jobs either way. Lookups without a token
+//! count per repository and per address instead, never against the owner's. They get the same answer (no passes)
+//! for a private repository as for one with no passes here, so they can't tell which repositories use the store.
 
 use laravel::db;
 use serde_json::{Value, json};
@@ -53,6 +55,13 @@ pub struct Settings {
     /// and cigen runs every job.
     #[env("VISUALCI_CIGEN_LOOKUPS_PER_OWNER_MINUTE", default = 600)]
     pub lookups_per_owner_minute: u32,
+    /// Lookups without a token (a fork's pull request) for one repository in a minute, from anyone. They have counts
+    /// of their own, so nobody can spend an owner's on its runs.
+    #[env("VISUALCI_CIGEN_TOKENLESS_LOOKUPS_PER_REPOSITORY_MINUTE", default = 300)]
+    pub tokenless_lookups_per_repository_minute: u32,
+    /// Lookups without a token from one address (an IPv4 address, or an IPv6 /48) in a minute.
+    #[env("VISUALCI_CIGEN_TOKENLESS_LOOKUPS_PER_ADDRESS_MINUTE", default = 60)]
+    pub tokenless_lookups_per_address_minute: u32,
 }
 
 /// Whether `key` is a cigen key: `cigen/<scheme>/<generation>/<job id>/<hash>`. Scheme and generation are decimal

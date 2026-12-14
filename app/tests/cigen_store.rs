@@ -5,7 +5,7 @@
 
 use crate::cigen_support::{
     JWKS_URL, Repo, SHA, claims, github_through, installed, jwks, key, pull_request, push_main, repo, signed, token,
-    with_few_calls, with_github, with_two_passes_each, without_our_installation,
+    with_few_calls, with_few_tokenless_lookups, with_github, with_two_passes_each, without_our_installation,
 };
 use crate::github_key::{app_key, stranger_key};
 use app::forge::github_oidc::DEFAULT_AUDIENCE;
@@ -184,15 +184,16 @@ async fn a_lookup_without_a_token_reads_a_public_repository_s_trusted_passes_onl
         answer.json()["passed"].as_array().map(|p| p.iter().map(|p| p["key"].clone()).collect::<Vec<_>>()),
         Some(vec![json!(trusted)])
     );
-    // A private repository's are never read without a token
+    // A private repository's are never read without a token, and its answer is the same as for a repository with no
+    // passes here (for which GitHub isn't asked: stray requests fail), so nobody learns which ones use the store
     let private = repo();
     let _private = installed(private, true).await?;
     record(&app, &push_main(private), &trusted).await.assert_status(201);
-    says(&anonymous(private.id).await, 401, "isn't public");
-    // A repository with no passes here: nothing, and GitHub isn't asked (stray requests fail)
-    let answer = anonymous(repo().id).await;
-    answer.assert_ok();
-    assert_eq!(answer.json()["passed"], json!([]));
+    let (hidden, unused) = (anonymous(private.id).await, anonymous(repo().id).await);
+    for answer in [&hidden, &unused] {
+        answer.assert_ok();
+        assert_eq!(answer.text(), r#"{"passed":[]}"#);
+    }
     says(&app.post("/cigen/v1/lookup").json(json!({ "keys": [trusted] })).await, 401, "repository_id");
     Ok(())
 }
@@ -287,6 +288,30 @@ async fn an_owner_over_its_rates_is_told_so_and_cigen_runs_the_jobs(app: Applica
     let other = repo();
     let _other = installed(other, true).await?;
     lookup(&app, &push_main(other), &[key("test", 30)]).await.assert_ok();
+    Ok(())
+}
+
+#[laravel::test(app = with_few_tokenless_lookups)]
+async fn lookups_without_a_token_never_spend_the_owner_s_counts(app: Application) -> laravel::Result<()> {
+    let r = repo();
+    let _github = installed(r, false).await?;
+    let k = key("test", 50);
+    record(&app, &push_main(r), &k).await.assert_status(201);
+    let from = |host: u8| {
+        app.post("/cigen/v1/lookup").with_ip([10, 9, 0, host]).json(json!({ "keys": [k], "repository_id": r.id }))
+    };
+    // Two a minute from one address
+    from(1).await.assert_ok();
+    from(1).await.assert_ok();
+    says(&from(1).await, 429, "without a token");
+    // Three a minute for the repository, from anyone
+    from(2).await.assert_ok();
+    says(&from(3).await, 429, "without a token");
+    // The owner's runs still have all of theirs
+    for _ in 0..2 {
+        assert_eq!(found(&app, &pull_request(r, 7), std::slice::from_ref(&k)).await.len(), 1);
+    }
+    says(&lookup(&app, &pull_request(r, 7), std::slice::from_ref(&k)).await, 429, "too many lookups");
     Ok(())
 }
 

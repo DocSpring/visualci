@@ -34,7 +34,7 @@ A push to the default branch records trusted passes. Any other run records into 
 
 Only `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` runs may record. Other events, such as `pull_request_target` and `workflow_run`, run a trusted workflow on input from outside the repository. They may read passes but never record them.
 
-A pull request from a fork gets no ID token. Its lookup names the repository by GitHub's ID, and it reads a public repository's trusted passes only.
+A pull request from a fork gets no ID token. Its lookup names the repository by GitHub's ID, and it reads a public repository's trusted passes only. For a private repository, the answer is no passes, the same as for a repository that doesn't use the store.
 
 Passes belong to a repository by GitHub's ID, never its name. A renamed repository keeps them, and a new repository with an old one's name can't read them.
 
@@ -47,6 +47,8 @@ Each repository owner (a GitHub user or organization) has these limits:
 | Passes held | 50,000 |
 | Records an hour | 5,000 |
 | Lookups a minute | 600 |
+
+Lookups without a token never count against the owner's limits. They have their own: 300 a minute for each repository, and 60 a minute from each address.
 
 Over a limit, a record isn't kept, and a lookup is answered 429. cigen then runs the jobs it would have skipped. A limit never fails a build, and neither does an error in the store.
 
