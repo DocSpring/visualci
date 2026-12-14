@@ -19,6 +19,7 @@ use crate::notify::{self, Kind, To};
 pub fn routes(route: &mut Router) {
     route.get("/api/ui/me", me);
     route.patch("/api/ui/me/notifications", update_notifications);
+    route.post("/api/ui/me/mail-hold/send-again", send_again);
     route.post("/api/ui/me/heard-about", heard_about);
     route.post("/api/ui/requests", create_request);
     route.put("/api/ui/orgs/{org}/billing-email", update_billing_email);
@@ -148,7 +149,21 @@ pub async fn me(
             "receipts": row.try_get::<bool>("email_receipts")?,
             "review_waiting": row.try_get::<bool>("email_review_waiting")?,
         },
+        // Mail to the person's address bounced or was paused (`notify::bounces`): what happened, with "Send again".
+        "mail_hold": crate::notify::bounces::for_account(&user.email).await?,
     })))
+}
+
+/// `POST /api/ui/me/mail-hold/send-again`: email the person's address again after it bounced or was paused. 422 when
+/// Postmark won't, with its reason.
+pub async fn send_again(
+    Authenticated(user): Authenticated<User>,
+    postmark: laravel::config::Section<crate::config::Postmark>,
+) -> laravel::Result<Json<Value>> {
+    match crate::notify::bounces::send_again(&user.email, &postmark).await? {
+        Ok(()) => Ok(Json(json!({ "ok": true }))),
+        Err(why) => Err(laravel::abort_with(422, why)),
+    }
 }
 
 #[laravel::input]

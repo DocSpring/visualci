@@ -12,6 +12,7 @@ import {
   useUserTokens,
 } from '../api/hooks'
 import { errorMessage } from '../api/client'
+import { type MailHold, useSendMailAgain } from '../api/mailHold'
 import type { Notifications, Token } from '../api/types'
 import { LinkForgeButton } from '../components/LinkForgeButton'
 import { QueryState } from '../components/QueryState'
@@ -162,7 +163,7 @@ export function AccountPage() {
           )}
         </section>
 
-        {me && <NotificationSettings notifications={me.notifications} />}
+        {me && <NotificationSettings notifications={me.notifications} hold={me.mail_hold ?? null} />}
       </div>
     </div>
   )
@@ -290,7 +291,7 @@ function ConnectedApps() {
 }
 
 /** The emails a person can turn off. Security emails, billing problems and running out of credits always go. */
-function NotificationSettings({ notifications }: { notifications: Notifications }) {
+function NotificationSettings({ notifications, hold }: { notifications: Notifications; hold: MailHold | null }) {
   const update = useUpdateNotifications()
   const items: { key: keyof Notifications; label: string }[] = [
     { key: 'low_credits', label: 'Low credits (80% and 95% used)' },
@@ -308,6 +309,7 @@ function NotificationSettings({ notifications }: { notifications: Notifications 
           </Help>
         </h2>
       </div>
+      {hold && <MailHoldNotice hold={hold} />}
       <div className="check-list">
       {items.map((i) => (
         <label className="check" key={i.key}>
@@ -325,5 +327,29 @@ function NotificationSettings({ notifications }: { notifications: Notifications 
       </div>
       {update.isError && <p className="field-error">{errorMessage(update.error)}</p>}
     </section>
+  )
+}
+
+/** Mail to the person's address bounced or was paused: what happened, and "Send again". */
+function MailHoldNotice({ hold }: { hold: MailHold }) {
+  const again = useSendMailAgain()
+  const until = hold.until ? new Date(hold.until).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) : 'next week'
+  const what =
+    hold.state === 'paused'
+      ? `Emails to ${hold.address} were delayed three times in a row, so optional emails are paused until ${until}. Security emails still go.`
+      : hold.state === 'complained'
+        ? `${hold.address} marked a VisualCI email as spam, so only security emails go to it.`
+        : `Emails to ${hold.address} bounced, so only security emails go to it.`
+  return (
+    <div className="notice project-notice" data-tone="changed" role="status">
+      <span>
+        {what}
+        {hold.reason && <span className="muted"> The receiving server said: {hold.reason}</span>}
+      </span>
+      <Button size="sm" disabled={again.isPending} onClick={() => again.mutate()}>
+        Send again
+      </Button>
+      {again.isError && <p className="field-error">{errorMessage(again.error)}</p>}
+    </div>
   )
 }

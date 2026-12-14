@@ -162,6 +162,7 @@ pub fn configure() -> ApplicationBuilder {
                     // cigen's pass-record store, at the API's /cigen
                     http::cigen_store::routes(route);
                     route.post("/webhooks/stripe", billing::webhook::handle);
+                    route.post("/webhooks/postmark", notify::bounces::webhook);
                     // A GitLab project's own webhook (its secret is the project's)
                     route
                         .post("/webhooks/gitlab/{project}", forge::gitlab_webhook::receive)

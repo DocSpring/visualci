@@ -3,12 +3,11 @@
 
 use app::models::User;
 use laravel::db;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn an_approved_code_gives_the_cli_one_token(app: Application) -> laravel::Result<()> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let pair = app.post("/api/v1/device/code").json(json!({ "name": "visualci CLI on ada-laptop" })).await;
     pair.assert_ok().assert_json_path("interval", 3);
     let device = pair.json()["device_code"].as_str().unwrap().to_string();
@@ -57,7 +56,7 @@ async fn an_approved_code_gives_the_cli_one_token(app: Application) -> laravel::
 
 #[laravel::test]
 async fn a_denied_code_says_so(app: Application) -> laravel::Result<()> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let pair = app.post("/api/v1/device/code").json(json!({})).await;
     let device = pair.json()["device_code"].as_str().unwrap().to_string();
     let user_code = pair.json()["user_code"].as_str().unwrap().to_string();
@@ -107,7 +106,7 @@ async fn one_address_gets_a_few_codes_and_old_ones_are_pruned(app: Application) 
 /// for is 404.
 #[laravel::test]
 async fn an_expired_code_says_so(app: Application) -> laravel::Result<()> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let pair = app.post("/api/v1/device/code").json(json!({})).await;
     let user_code = pair.json()["user_code"].as_str().unwrap().to_string();
     db::query!("UPDATE device_logins SET expires_at = now() - interval '1 second'").update().await?;

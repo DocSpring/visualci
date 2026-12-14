@@ -367,6 +367,10 @@ export function pages() {
     // A fork that stopped counting as open source: the notice names its parent's licence and the branch (sc-12057)
     ['app/quotas/fork-without-licence/billing', '/maplab/billing', QUOTAS_EMAIL, ALL],
     ['app/account', '/account', true, ALL],
+    // Mail to the person's address bounced, or was delayed three times and optional emails paused (Postmark's bounce
+    // webhook): the notice names the address, what the receiving server said, and "Send again"
+    ['app/account/mail-bounced', '/account', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, mail_hold: { address: d.user.email, state: 'bounced', reason: 'The server responded with a permanent error: 550 5.1.1 mailbox unavailable.', since: '2026-12-13T08:35:41Z' } }) } }],
+    ['app/account/mail-paused', '/account', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, mail_hold: { address: d.user.email, state: 'paused', reason: 'Message delayed due to network troubles.', until: '2026-12-20T08:35:41Z' } }) } }],
     // `visualci login`'s approval page: a code waiting (its read answered in the browser, so its minutes left don't
     // follow the server's clock), one approved already, and one that expired
     ['app/device/waiting', '/device?code=BCDF-GHJK', true, ALL, { answer: { '/api/ui/device/BCDF-GHJK': [200, DEVICE_WAITING] } }],

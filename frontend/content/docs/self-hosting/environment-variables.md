@@ -113,6 +113,7 @@ Email through Postmark's API. Without a token nothing is sent, and the outbox ke
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
 | `VISUALCI_POSTMARK_SERVER_TOKEN` | string |  | **Required in production.** Secret. The Postmark server's API token. Required in production, except on a self-hosted server (`VISUALCI_SELF_HOSTED`). |
+| `VISUALCI_POSTMARK_WEBHOOK_SECRET` | string |  | Secret. The password in the bounce webhook's URL (`https://postmark:<this>@<API host>/webhooks/postmark`), set as the server's bounce, spam complaint and delivery webhook. Without it, the webhook answers 404 and nothing is held. |
 | `VISUALCI_MAIL_FROM` | string | `VisualCI <support@visualci.com>` | Who emails come from. |
 | `VISUALCI_MAIL_REPLY_TO` | string | `support@visualci.com` | Where replies go. |
 

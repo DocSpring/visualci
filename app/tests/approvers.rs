@@ -6,7 +6,6 @@ use app::domain::demo;
 use app::models::{Build, Organization, Project, User};
 use app::testing::fixtures;
 use laravel::db;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -15,7 +14,7 @@ const BASE: &str = "/api/ui/orgs/visualci/projects/demo";
 /// Someone with a GitHub login, a member of `org` with `role`.
 async fn person(org: &Organization, login: &str, role: &str) -> laravel::Result<User> {
     let email = format!("{}@example.com", laravel::str::uuid7());
-    let user = create!(User { pid: laravel::str::uuid7(), name: login, email: email, staff: false }).await?;
+    let user = app::testing::fixtures::user(login, &email).await?;
     let (user_id, forge_id) = (user.id, format!("gh-{}", user.id));
     db::query!(
         "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \

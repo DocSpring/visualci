@@ -21,52 +21,35 @@ pub enum To {
     Address(String),
 }
 
-/// The organization's admins who haven't turned this email off, with their user IDs.
+/// The organization's admins with a verified address who haven't turned this email off, with their user IDs.
 async fn admins(org_id: i64, preference: Option<Preference>) -> laravel::Result<Vec<(String, Option<i64>)>> {
-    let rows = match preference {
-        Some(Preference::LowCredits) => {
-            db::query!(
-                "SELECT u.id, u.email FROM memberships m JOIN users u ON u.id = m.user_id \
-                 WHERE m.organization_id = {org_id} AND m.role = 'admin' AND u.email_low_credits ORDER BY u.id"
-            )
-            .select()
-            .await?
-        }
-        Some(Preference::Receipts) => {
-            db::query!(
-                "SELECT u.id, u.email FROM memberships m JOIN users u ON u.id = m.user_id \
-                 WHERE m.organization_id = {org_id} AND m.role = 'admin' AND u.email_receipts ORDER BY u.id"
-            )
-            .select()
-            .await?
-        }
-        Some(Preference::ReviewWaiting) => {
-            db::query!(
-                "SELECT u.id, u.email FROM memberships m JOIN users u ON u.id = m.user_id \
-                 WHERE m.organization_id = {org_id} AND m.role = 'admin' AND u.email_review_waiting ORDER BY u.id"
-            )
-            .select()
-            .await?
-        }
-        None => {
-            db::query!(
-                "SELECT u.id, u.email FROM memberships m JOIN users u ON u.id = m.user_id \
-                 WHERE m.organization_id = {org_id} AND m.role = 'admin' ORDER BY u.id"
-            )
-            .select()
-            .await?
-        }
+    let wants = match preference {
+        None => "",
+        Some(Preference::LowCredits) => "low_credits",
+        Some(Preference::Receipts) => "receipts",
+        Some(Preference::ReviewWaiting) => "review_waiting",
     };
+    let rows = db::query!(
+        "SELECT u.id, u.email FROM memberships m JOIN users u ON u.id = m.user_id \
+         WHERE m.organization_id = {org_id} AND m.role = 'admin' AND u.email_verified_at IS NOT NULL \
+           AND CASE {wants} WHEN 'low_credits' THEN u.email_low_credits WHEN 'receipts' THEN u.email_receipts \
+             WHEN 'review_waiting' THEN u.email_review_waiting ELSE true END \
+         ORDER BY u.id"
+    )
+    .select()
+    .await?;
     rows.iter().map(|r| Ok((r.try_get::<String>("email")?, Some(r.try_get::<i64>("id")?)))).collect()
 }
 
-/// One person's address, unless they turned this email off.
+/// One person's address, when it's verified and they haven't turned this email off.
 async fn person(user_id: i64, preference: Option<Preference>) -> laravel::Result<Option<String>> {
     let id = user_id;
-    let row =
-        db::query!("SELECT email, email_low_credits, email_receipts, email_review_waiting FROM users WHERE id = {id}")
-            .select_one()
-            .await?;
+    let row = db::query!(
+        "SELECT email, email_low_credits, email_receipts, email_review_waiting FROM users \
+             WHERE id = {id} AND email_verified_at IS NOT NULL"
+    )
+    .select_one()
+    .await?;
     let Some(row) = row else { return Ok(None) };
     let wants = match preference {
         None => true,
@@ -268,6 +251,16 @@ pub async fn deliver(config: &Postmark, app_url: &str) -> laravel::Result<usize>
             .await?;
             continue;
         };
+        // A bounced address gets only security emails, and a paused one no optional ones (`bounces`)
+        if let Some(why) = super::bounces::held(&to, &kind).await? {
+            db::query!(
+                "UPDATE emails SET state = 'failed', last_error = {why}, claimed_at = NULL, dismissed_at = now(), \
+                 updated_at = now() WHERE id = {id}"
+            )
+            .update()
+            .await?;
+            continue;
+        }
         let (org_name, org_slug) = match org_id {
             Some(o) => db::query!("SELECT name, slug FROM organizations WHERE id = {o}")
                 .select_one()

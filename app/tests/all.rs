@@ -16,6 +16,7 @@
 mod cigen_support;
 mod github_key;
 mod golden;
+mod mail_holds;
 mod mcp_listen;
 mod oauth_client;
 mod office_renders;

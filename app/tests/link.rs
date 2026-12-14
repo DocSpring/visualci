@@ -8,7 +8,6 @@ use app::models::{Project, User};
 use app::testing::fixtures;
 use laravel::db;
 use laravel::http::client;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 
 /// The GitHub App and the gitlab.com bot both set up.
@@ -22,7 +21,7 @@ fn forges() -> Application {
 
 /// Ada, with a GitHub identity (1001) and a gitlab.com one (2002), admin of `acme` and its project `web`.
 async fn ada_and_web() -> laravel::Result<(User, Project)> {
-    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada = app::testing::fixtures::user("Ada", "ada@example.com").await?;
     let id = ada.id;
     db::query!(
         "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
@@ -242,7 +241,7 @@ async fn a_forge_this_server_has_no_app_for_is_refused(_app: Application) -> lar
 async fn a_repository_belongs_to_one_organization(_app: Application) -> laravel::Result<()> {
     let (ada, web) = ada_and_web().await?;
     let other = fixtures::organization("other").await?;
-    let bob = create!(User { pid: laravel::str::uuid7(), name: "Bob", email: "bob@example.com", staff: false }).await?;
+    let bob = app::testing::fixtures::user("Bob", "bob@example.com").await?;
     fixtures::member(&other, &bob, "admin").await?;
     let theirs = fixtures::project(&other, "site").await?;
     let theirs_id = theirs.id;
