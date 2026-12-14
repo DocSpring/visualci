@@ -396,6 +396,8 @@ See [Other CI providers](/docs/ci/other/#parallel-jobs).
 
 A `--nonce` built from `$GITHUB_RUN_ID` without the attempt makes the re-run join the first attempt's build. If that build already timed out or was closed when the run failed, the re-run's `build create` reopens it, and the re-run's snapshots replace the ones its job sent before (CLI 0.2.102 and later).
 
+A matrix's legs all have the same job name, so the action also tells VisualCI each leg's index (`strategy.job-index`). A re-run then replaces only its own leg's snapshots. If you run the CLI yourself in a matrix, set `VISUALCI_CI_JOB: ${{ strategy.job-index }}` in the step's `env`.
+
 ### Forks and missing secrets
 
 Pull requests from forks don't get the repository's secrets, so `VISUALCI_TOKEN` is empty there. Decide at the job level, not in a step: a step's `if` can't read the `env` that same step sets, so `if: env.VISUALCI_TOKEN != ''` on a step that sets it never sees the token. Either set `env` on the job and test it in each VisualCI step, or skip the steps for forks:

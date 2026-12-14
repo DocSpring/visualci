@@ -4,7 +4,8 @@
 //! closed, while two different jobs sending one name in one run still conflict.
 //!
 //! The job is what stays the same when it's rerun (its name in the pipeline, its parallel index); the attempt is what
-//! changes (the job's own number, or the run's attempt). Both are hashed: the server only compares them, and names may
+//! changes (the job's own number, or the run's attempt). `VISUALCI_CI_JOB` adds what the provider can't name: the
+//! GitHub Action sets it to the matrix leg's index. Both are hashed: the server only compares them, and names may
 //! hold any character. A provider without a dependable attempt sends nothing, and the server treats its uploads as
 //! before.
 
@@ -38,6 +39,8 @@ pub fn identity(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>) ->
         "jenkins" => (with(get("JOB_NAME")?, get("STAGE_NAME")), get("BUILD_NUMBER")?),
         _ => return None,
     };
+    // What the provider can't tell apart, such as a GitHub Actions matrix's legs: the GitHub Action sets the leg's index
+    let job = with(job, get("VISUALCI_CI_JOB"));
     Some((format!("{}:{job}", provider?), attempt))
 }
 
@@ -101,6 +104,22 @@ mod tests {
         };
         assert_eq!(gh("1").unwrap(), ("github:CI/e2e".to_string(), "9.1".to_string()));
         assert_eq!(gh("2").unwrap().1, "9.2");
+        // A matrix's legs share GITHUB_JOB: VISUALCI_CI_JOB tells them apart, the same in every attempt
+        let leg = |index, attempt| {
+            of(
+                "github",
+                &[
+                    ("GITHUB_JOB", "e2e"),
+                    ("GITHUB_RUN_ID", "9"),
+                    ("GITHUB_RUN_ATTEMPT", attempt),
+                    ("VISUALCI_CI_JOB", index),
+                ],
+            )
+            .unwrap()
+        };
+        assert_eq!(leg("1", "1").0, "github:/e2e#1");
+        assert_eq!(leg("1", "2").0, leg("1", "1").0);
+        assert_ne!(leg("0", "1").0, leg("1", "1").0);
 
         let lab = of("gitlab", &[("CI_JOB_NAME", "visual 1/4"), ("CI_JOB_ID", "77")]).unwrap();
         assert_eq!(lab, ("gitlab:visual 1/4".to_string(), "77".to_string()));
