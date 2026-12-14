@@ -17,6 +17,9 @@
 //! the same project, suite, environment, commit and branch that was sent snapshots and, while receiving, has had
 //! nothing arrive for [`ADOPT_AFTER_MINUTES`], so a workflow still uploading is never cut short.
 //!
+//! A rerun that names the first run's nonce gets that build back from `build create`, and a build that timed out or
+//! whose run ended is reopened for it, so the rerun's snapshots arrive ([`reopen`]).
+//!
 //! A build that was sent exactly what such an earlier build was sent follows it too (case studies, 9b): a workflow run
 //! for both `push` and `pull_request` sends the same snapshots of the same commit twice, and comparing them again would
 //! only charge for the same result. Exactly: the same snapshots (name, platform, environment, kind, contents, settings
@@ -53,7 +56,9 @@ use crate::models::{Build, Snapshot};
 
 mod held;
 mod previous;
+mod reopen;
 pub use held::Held;
+pub use reopen::{REOPENED_PREFIX, reopen, reopened_warning};
 mod warnings;
 use previous::{branch_previous, previous_on_branch};
 pub use warnings::{behind_warning, covered_warning, follow_kind, followed_in, twin_warning};

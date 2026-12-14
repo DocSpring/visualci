@@ -130,6 +130,7 @@ mod renderer_encrypted;
 mod renderer_port;
 mod renderer_redraws;
 mod repository_reach;
+mod rerun_reopen;
 mod reruns;
 mod retention;
 mod retries;
