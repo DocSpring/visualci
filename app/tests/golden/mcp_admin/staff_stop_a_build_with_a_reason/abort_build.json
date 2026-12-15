@@ -1,0 +1,17 @@
+{
+  "arguments": {
+    "build": 1,
+    "message": "its screenshots ran our workers out of memory",
+    "project": "acme/invoices",
+    "reason": " "
+  },
+  "result": {
+    "content": [
+      {
+        "text": "give a reason (a short sentence), for the audit log",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

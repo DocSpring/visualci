@@ -90,8 +90,11 @@ async fn runs_that_die_are_counted_and_the_build_fails_saying_its_worker_ran_out
     let store = app::testing::fixtures::blob_store().await?;
     processing::run(id, &store, "test").await?;
     let failed = app::models::Build::find_or_fail(id).await?;
-    let want = format!("the worker ran out of memory (or was killed) processing build #{}, 3 times", build.number);
-    assert_eq!((failed.state.as_str(), failed.error.as_deref()), ("failed", Some(want.as_str())));
+    let want = "VisualCI ran out of memory processing this build (3 times), so it stopped trying. The fault is \
+                VisualCI's, not your build's: re-run the CI job to try again, and tell us at support if it happens again.";
+    assert_eq!((failed.state.as_str(), failed.error.as_deref()), ("failed", Some(want)));
+    assert_eq!(failed.error_code.as_deref(), Some(processing::WORKER_DIED));
+    assert_eq!(failed.conclusion.as_deref(), Some("failed"));
     assert_eq!(died_before_next_run(id).await?, 0, "the count starts again");
     Ok(())
 }
@@ -139,10 +142,14 @@ async fn a_retry_past_its_tries_fails_the_build_saying_its_worker_died(app: Appl
     run_that_dies(id).await?;
     let result = app.job(ProcessBuild { build_id: id }).attempt(processing::RUNS + 1).await;
     result.assert_failed();
-    let error = format!("the worker ran out of memory (or was killed) processing build #{}, 2 times", build.number);
+    let error = "VisualCI ran out of memory processing this build (2 times), so it stopped trying. The fault is \
+                 VisualCI's, not your build's: re-run the CI job to try again, and tell us at support if it happens \
+                 again."
+        .to_string();
     assert_eq!(result.error().map(ToString::to_string), Some(error.clone()));
     let failed = app::models::Build::find_or_fail(id).await?;
     assert_eq!((failed.state.as_str(), failed.error.as_deref()), ("failed", Some(error.as_str())));
+    assert_eq!(failed.error_code.as_deref(), Some(processing::WORKER_DIED));
     assert_eq!(processing::give_up(id).await?, processing::GaveUp::Nothing, "a build that isn't processing");
     Ok(())
 }
@@ -234,5 +241,26 @@ async fn giving_up_leaves_a_build_another_run_is_processing(_app: Application) -
     assert!(live.acquire().await?, "the live run took the build");
     assert_eq!(processing::give_up(id).await?, processing::GaveUp::Nothing);
     assert_eq!(app::models::Build::find_or_fail(id).await?.state, "processing");
+    Ok(())
+}
+
+/// Staff stop a build whose runs keep dying (`processing::stop`): it fails with `stopped`, its count of runs that died
+/// starts again, and a build that already ended can't be stopped.
+#[laravel::test]
+async fn staff_stop_a_build_whose_runs_keep_dying(_app: Application) -> laravel::Result<()> {
+    let build = processing_build().await?;
+    let id = build.id;
+    run_that_dies(id).await?;
+    run_that_dies(id).await?;
+    let stopped = processing::stop(id, None).await?.expect("a processing build stops");
+    assert_eq!(stopped.state, "failed");
+    assert_eq!(stopped.error_code.as_deref(), Some(processing::STOPPED));
+    assert_eq!(
+        stopped.error.as_deref(),
+        Some("VisualCI's team stopped this build. Re-run the CI job to send it again.")
+    );
+    assert_eq!(died_before_next_run(id).await?, 0, "the count starts again");
+    let refused = processing::stop(id, Some("again")).await?.expect_err("it already ended");
+    assert!(refused.contains("is failed"), "{refused}");
     Ok(())
 }

@@ -1,0 +1,17 @@
+{
+  "arguments": {
+    "build": 2,
+    "message": "its screenshots ran our workers out of memory",
+    "project": "acme/invoices",
+    "reason": "checking a finished build is refused"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "build 2 is completed: only a receiving or processing build can be stopped",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

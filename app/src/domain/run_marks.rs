@@ -140,7 +140,14 @@ pub async fn note_run_start(build_id: i64) -> laravel::Result<(i64, RunMark)> {
     Ok((died, RunMark { build_id, token, context: laravel::context::Context::current() }))
 }
 
-pub(super) fn died_message(number: i32, died: i64) -> String {
+/// `error_code` of a build whose runs kept dying ([`died_message`]).
+pub const WORKER_DIED: &str = "worker_died";
+
+/// The error a build carries once its runs kept dying: what happened, in the customer's words, and what to do.
+pub(super) fn died_message(died: i64) -> String {
     let times = if died == 1 { "once".to_string() } else { format!("{died} times") };
-    format!("the worker ran out of memory (or was killed) processing build #{number}, {times}")
+    format!(
+        "VisualCI ran out of memory processing this build ({times}), so it stopped trying. The fault is VisualCI's, \
+         not your build's: re-run the CI job to try again, and tell us at support if it happens again."
+    )
 }

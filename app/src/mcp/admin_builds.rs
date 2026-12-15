@@ -1,5 +1,5 @@
-//! The admin server's tools for builds: re-running a stuck one, and settling finished ones again against today's
-//! tolerance ([`crate::domain::retolerate`]).
+//! The admin server's tools for builds: re-running a stuck one, stopping one, and settling finished ones again against
+//! today's tolerance ([`crate::domain::retolerate`]).
 
 use super::*;
 use crate::models::{Build, Project};
@@ -12,6 +12,17 @@ pub struct RerunArgs {
     pub build: i32,
     /// Why, for the audit log.
     pub reason: String,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AbortArgs {
+    /// `org/project`.
+    pub project: String,
+    /// The build's number.
+    pub build: i32,
+    /// Why, for the audit log.
+    pub reason: String,
+    /// What the customer reads on the build, after "VisualCI's team stopped this build:". Leave out for none.
+    pub message: Option<String>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct RetolerateArgs {
@@ -43,18 +54,9 @@ impl VisualCiAdmin {
         )
     )]
     async fn rerun_build(&self, Parameters(a): Parameters<RerunArgs>) -> Result<CallToolResult, ErrorData> {
-        let project = match project_for_write(&a.project, &a.reason).await? {
-            Ok(p) => p,
+        let build = match build_for_write(&a.project, a.build, &a.reason).await? {
+            Ok(b) => b,
             Err(refused) => return Ok(refused),
-        };
-        let Some(build) = Build::query()
-            .filter(Build::project_id.eq(project.id))
-            .filter(Build::number.eq(a.build))
-            .first()
-            .await
-            .map_err(internal)?
-        else {
-            return Ok(tool_error(format!("no build {} in {}", a.build, a.project)));
         };
         if build.state != "processing" {
             return Ok(tool_error(format!(
@@ -78,6 +80,29 @@ impl VisualCiAdmin {
         }
         crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().await.map_err(internal)?;
         Ok(structured(json!({ "project": a.project, "build": a.build, "queued": true })))
+    }
+
+    #[tool(
+        description = "Stop a build that's receiving or processing: one that keeps killing workers, say. It fails with error_code stopped, and the customer reads \"VisualCI's team stopped this build\", with message if given, and to re-run the CI job. Waits for a run working on it to end. Needs a reason.",
+        annotations(
+            title = "Stop a build",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn abort_build(&self, Parameters(a): Parameters<AbortArgs>) -> Result<CallToolResult, ErrorData> {
+        let stopped = match build_for_write(&a.project, a.build, &a.reason).await? {
+            Err(refused) => return Ok(refused),
+            Ok(build) => crate::domain::processing::stop(build.id, a.message.as_deref()).await.map_err(internal)?,
+        };
+        match stopped {
+            Err(why) => Ok(tool_error(why)),
+            Ok(build) => Ok(structured(
+                json!({ "project": a.project, "build": a.build, "state": build.state, "error": build.error }),
+            )),
+        }
     }
 
     #[tool(
@@ -155,4 +180,20 @@ impl VisualCiAdmin {
             json!({ "checked": builds.len(), "dry_run": a.dry_run, "builds": settled, "next_after": next_after }),
         ))
     }
+}
+
+/// The build with this number in the project named `org/project`, for a write with this `reason`; or the tool's answer
+/// refusing it: no reason, or no such project or build.
+async fn build_for_write(project: &str, number: i32, reason: &str) -> Result<Result<Build, CallToolResult>, ErrorData> {
+    let found = match project_for_write(project, reason).await? {
+        Ok(p) => p,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let build = Build::query()
+        .filter(Build::project_id.eq(found.id))
+        .filter(Build::number.eq(number))
+        .first()
+        .await
+        .map_err(internal)?;
+    Ok(build.ok_or_else(|| tool_error(format!("no build {number} in {project}"))))
 }

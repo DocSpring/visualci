@@ -1,0 +1,23 @@
+{
+  "arguments": {
+    "build": 1,
+    "message": "its screenshots ran our workers out of memory",
+    "project": "acme/invoices",
+    "reason": "build 6524 killed three workers"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"build\":1,\"error\":\"VisualCI's team stopped this build: its screenshots ran our workers out of memory. Re-run the CI job to send it again.\",\"project\":\"acme/invoices\",\"state\":\"failed\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "build": 1,
+      "error": "VisualCI's team stopped this build: its screenshots ran our workers out of memory. Re-run the CI job to send it again.",
+      "project": "acme/invoices",
+      "state": "failed"
+    }
+  }
+}
