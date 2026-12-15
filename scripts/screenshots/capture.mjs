@@ -18,7 +18,7 @@ import { GALLERY_END, GALLERY_START, ownGallery as drawGallery } from '../../fro
 import { CHANGELOG_UNTIL, NOW, pages, scalesOf, signInEmail } from './pages.mjs'
 import { saveShotText } from './shot-text.mjs'
 import { shootHelps, writeHelps } from './help-shots.mjs'
-import { loadImages, paint } from './paint.mjs'
+import { frameViewport, loadImages, paint } from './paint.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 import { busy, settler } from './settle.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
@@ -473,6 +473,7 @@ async function main() {
     const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
     await mkdir(dirname(file), { recursive: true })
     const fullPage = !shot.hint && !shot.tap && !shot.hover && !shot.action && !shot.clicks
+    if (fullPage) await frameViewport(page)
     await writeFile(file, await steady.capture(() => page.screenshot({ fullPage, animations: 'disabled', caret: 'hide' }), `${name}/${variant}`))
     if (opts.text && scale === 1) await saveShotText(page, join(opts.text, `${name}/${variant}.txt`))
     // A page shot with a hint open, or its reads held, has its Help popovers shot from another page
