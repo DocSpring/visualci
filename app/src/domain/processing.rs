@@ -17,7 +17,7 @@ use super::builds::{
 use super::compare::{compare, mark_failed, record_config_change};
 use super::credits::{self, Spender};
 use super::groups::{self, Candidate};
-pub use super::run_marks::{RunMark, note_run_start};
+pub use super::run_marks::{RunMark, WORKER_DIED, note_run_start};
 use super::run_marks::{died_key, died_message, running_key};
 use super::snapshots::{CONFIG_PLATFORM, is_change, is_config_item};
 use crate::events::{BuildStoppedForCredits, CreditsRanOut};
@@ -34,8 +34,8 @@ use charging::charge_locked;
 pub use charging::{OUT_OF_CREDITS, Usage, charge, stop_if_out_of_credits, stop_if_out_of_credits_without_reloading};
 pub use lifecycle::{
     ABORT_MESSAGE_MAX, ABORTED, GIVE_UP_AFTER_HOURS, LOCAL_FINISH_AFTER_MINUTES, LOCAL_IDLE, LOCAL_IDLE_DAYS,
-    RESTART_AFTER_MINUTES, STUCK, Swept, TIMED_OUT, abort, aborted_error, close_for_ended_run, expire_abandoned,
-    keep_alive, run_ended_error, sweep, timed_out_error,
+    RESTART_AFTER_MINUTES, STOPPED, STUCK, Swept, TIMED_OUT, abort, aborted_error, close_for_ended_run,
+    expire_abandoned, keep_alive, run_ended_error, stop, stopped_error, sweep, timed_out_error,
 };
 use lock::{AGAIN_MINUTES, again_key};
 pub use lock::{GaveUp, HOLD_SECONDS, Hold, JOB_WAIT_SECONDS, RUNS, exclusive, exclusive_with, give_up, lock};
@@ -118,7 +118,9 @@ async fn process_exclusively(id: i64, store: &BlobStore, renderer_version: &str)
         };
         if died >= i64::from(RUNS) {
             end(mark, true).await;
-            return Err(laravel::Error::msg(died_message(build.number, died)));
+            tracing::error!(build_id = id, died, "the build's runs kept dying (out of memory, or killed): failing it");
+            boxed(|| fail_with(build, WORKER_DIED, died_message(died))).await?;
+            return Ok(true);
         }
         let out = boxed(|| process(build, store, renderer_version)).await;
         if matches!(&out, Err(e) if super::outage::out_of_reach(e)) {

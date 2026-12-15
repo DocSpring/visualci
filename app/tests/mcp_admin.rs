@@ -681,3 +681,48 @@ async fn staff_list_the_waitlist_and_no_one_else_can(app: Application) -> larave
         .assert_status(403);
     Ok(())
 }
+
+/// Staff stop a build that keeps killing workers: it fails with `stopped` and the message for its customer. One that
+/// already ended is refused, and a stop needs a reason.
+#[laravel::test]
+async fn staff_stop_a_build_with_a_reason(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "staff_stop_a_build_with_a_reason";
+    let org = app::testing::fixtures::organization("acme").await?;
+    let pid = app::testing::fixtures::project(&org, "invoices").await?.id;
+    for (number, state) in [(1, "processing"), (2, "completed")] {
+        db::query!(
+            "INSERT INTO builds (pid, project_id, number, name, commit_sha, branch, state, created_at, updated_at) \
+             VALUES (gen_random_uuid(), {pid}, {number}, 'default', 'c1', 'main', {state}, now(), now())"
+        )
+        .insert()
+        .await?;
+    }
+    let token = grace_token(&app).await?;
+    let stop = |build: i32, reason: &str| {
+        let args = json!({ "project": "acme/invoices", "build": build, "reason": reason, "message": "its screenshots ran our workers out of memory" });
+        call(&app, TEST, &token, "abort_build", args)
+    };
+    let (err, _) = stop(1, " ").await;
+    assert!(err, "a stop needs a reason");
+    let (err, refused) = stop(2, "checking a finished build is refused").await;
+    assert!(err && refused.as_str().is_some_and(|m| m.contains("is completed")), "{refused}");
+    let (err, stopped) = stop(1, "build 6524 killed three workers").await;
+    assert!(!err && stopped["state"] == "failed", "{stopped}");
+    let build = app::models::Build::query()
+        .filter(app::models::Build::project_id.eq(pid) & app::models::Build::number.eq(1))
+        .first()
+        .await?
+        .expect("the build");
+    assert_eq!((build.error_code.as_deref(), build.conclusion.as_deref()), (Some("stopped"), Some("failed")));
+    assert_eq!(
+        build.error.as_deref(),
+        Some(
+            "VisualCI's team stopped this build: its screenshots ran our workers out of memory. Re-run the CI job to \
+             send it again."
+        )
+    );
+    let audited: Option<i64> =
+        db::query!("SELECT count(*) FROM admin_audit WHERE tool = 'abort_build'").scalar().await?;
+    assert_eq!(audited, Some(3));
+    Ok(())
+}

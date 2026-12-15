@@ -56,7 +56,7 @@ pub enum GaveUp {
 pub async fn give_up(build_id: i64) -> laravel::Result<GaveUp> {
     // Under the build's processing lock: a run another job started meanwhile is live, and is left to finish.
     let out = exclusive(build_id, JOB_WAIT_SECONDS, || async move {
-        let Some(mut build) = Build::find(build_id).await? else { return Ok(GaveUp::Nothing) };
+        let Some(build) = Build::find(build_id).await? else { return Ok(GaveUp::Nothing) };
         if build.state != "processing" {
             return Ok(GaveUp::Nothing);
         }
@@ -74,9 +74,8 @@ pub async fn give_up(build_id: i64) -> laravel::Result<GaveUp> {
         }
         laravel::cache::forget(&running_key(build_id)).await?;
         laravel::cache::forget(&died_key(build_id)).await?;
-        let message = died_message(build.number, died);
-        let error = Some(message.clone());
-        update!(build { state: "failed", error }).await?;
+        let message = died_message(died);
+        fail_with(build, WORKER_DIED, message.clone()).await?;
         Ok(GaveUp::Died(message))
     })
     .await;

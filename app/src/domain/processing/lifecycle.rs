@@ -67,6 +67,53 @@ pub async fn abort(build_id: i64, message: Option<&str>, by: Option<&CiJob>) -> 
     Build::find_or_fail(build_id).await
 }
 
+/// `error_code` of a build VisualCI's staff stopped ([`stop`]): one that kept killing workers, say.
+pub const STOPPED: &str = "stopped";
+
+/// The error a build staff stopped carries: their `message` for the customer, if any, and what to do.
+#[must_use]
+pub fn stopped_error(message: Option<&str>) -> String {
+    let why = message.map(str::trim).filter(|m| !m.is_empty()).map(|m| format!(": {m}")).unwrap_or_default();
+    format!("VisualCI's team stopped this build{why}. Re-run the CI job to send it again.")
+}
+
+/// Stop a build that's receiving or processing, for VisualCI's staff (the admin `abort_build`): it fails with
+/// [`STOPPED`] and [`stopped_error`], and its check and pages follow (`BuildChanged`). Taken under the build's
+/// processing lock, so a run working on it finishes first; a run whose worker died holds it until the lock lapses
+/// ([`super::HOLD_SECONDS`]). Its count of runs that died starts again. `Err` says why it can't be stopped: it already
+/// ended, or a run held it past [`super::JOB_WAIT_SECONDS`].
+///
+/// # Errors
+/// On a database or cache error.
+pub async fn stop(build_id: i64, message: Option<&str>) -> laravel::Result<Result<Build, String>> {
+    let error = stopped_error(message);
+    let out = exclusive(build_id, JOB_WAIT_SECONDS, || async move {
+        let build = Build::find_or_fail(build_id).await?;
+        if !matches!(build.state.as_str(), "receiving" | "processing") {
+            return Ok(Err(format!(
+                "build {} is {}: only a receiving or processing build can be stopped",
+                build.number, build.state
+            )));
+        }
+        laravel::cache::forget(&running_key(build_id)).await?;
+        laravel::cache::forget(&died_key(build_id)).await?;
+        fail_with(build, STOPPED, error).await?;
+        Ok(Ok(()))
+    })
+    .await;
+    match out {
+        Err(e) if e.is::<laravel::cache::LockTimeout>() => {
+            Ok(Err("a run is processing the build: try again once it ends, or once its worker's lock lapses".into()))
+        }
+        Err(e) => Err(e),
+        Ok(Err(why)) => Ok(Err(why)),
+        Ok(Ok(())) => {
+            Box::pin(crate::events::BuildChanged { build_id }.dispatch().into_future()).await?;
+            Ok(Ok(Build::find_or_fail(build_id).await?))
+        }
+    }
+}
+
 /// A receiving build's CI job is still working on it (`POST /api/v1/builds/{id}/alive`): its timeout counts from now.
 /// A build in any other state is left as it is. Returns the build as it is now.
 ///

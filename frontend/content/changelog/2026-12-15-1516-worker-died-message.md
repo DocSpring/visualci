@@ -1,0 +1,1 @@
+**Builds that ran VisualCI out of memory say so:** a build VisualCI stopped after running out of memory three times now says that plainly, with error_code `worker_died`, and tells you to re-run the CI job.
