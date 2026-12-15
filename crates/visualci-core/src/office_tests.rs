@@ -71,6 +71,46 @@ mod archives {
         assert_eq!(fingerprint(&first), fingerprint(&reordered));
     }
 
+    fn fixture(name: &str) -> Vec<u8> {
+        std::fs::read(format!("{}/tests/fixtures/office/{name}", env!("CARGO_MANIFEST_DIR"))).expect("the fixture")
+    }
+
+    /// This part of `bytes`'s archive replaced with what `edit` makes of it.
+    fn with_part(bytes: &[u8], name: &str, edit: impl Fn(String) -> String) -> Vec<u8> {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).unwrap();
+            let part = entry.name().unwrap().to_string();
+            let mut contents = Vec::new();
+            std::io::Read::read_to_end(&mut entry, &mut contents).unwrap();
+            if part == name {
+                contents = edit(String::from_utf8(contents).unwrap()).into_bytes();
+            }
+            out.start_file(part, zip::write::SimpleFileOptions::default()).unwrap();
+            out.write_all(&contents).unwrap();
+        }
+        out.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_deck_and_a_letter_libreoffice_saved_twice_keep_one_fingerprint() {
+        // The renderer's LibreOffice (26.8) exported tests/fixtures/office's pairs from the renderer's deck.fodp and
+        // letter.fodt twice (sc-12780). The deck's slide-number fields got new IDs, and the letter's settings a new
+        // editing session ID.
+        for (once, again, part, from, to) in [
+            ("deck-saved-once.pptx", "deck-saved-again.pptx", "ppt/slides/slide1.xml", "<a:t>", "<a:t>Edited "),
+            ("letter-saved-once.odt", "letter-saved-again.odt", "settings.xml", ">false<", ">true<"),
+        ] {
+            let (once, again) = (fixture(once), fixture(again));
+            assert_ne!(once, again);
+            assert_eq!(fingerprint(&once), fingerprint(&again));
+            // An edit to the slide's text, or to one of the letter's other settings, still changes it
+            let edited = with_part(&once, part, |xml| xml.replacen(from, to, 1));
+            assert_ne!(fingerprint(&edited), fingerprint(&once), "{part}");
+        }
+    }
+
     #[test]
     fn an_archive_that_cant_be_read_has_its_bytes_hash() {
         let broken = b"PK\x03\x04 not really an archive".to_vec();
