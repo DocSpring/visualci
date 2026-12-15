@@ -81,3 +81,24 @@ export async function loadImages(page) {
   if (pending.length) throw new Error(`images still loading after 10s: ${pending.join(', ')}`)
   await decodeImages(page)
 }
+
+/** For a full-page shot of a page with iframes below the first screen: the viewport made as tall as the page, so every
+ * frame is drawn. A sandboxed frame (the staff emails page's previews, `sandbox=""`) runs in a process of its own, and
+ * a full-page shot draws such a frame only inside the viewport: every preview below the first screen came out empty,
+ * and at 2x the page once went blank from one of them down (15 Dec 2026, build 6490). For a page that's shot and closed
+ * (capture.mjs): the viewport isn't put back. */
+export async function frameViewport(page) {
+  const below = await page.evaluate(() =>
+    [...document.querySelectorAll('iframe')].some(
+      (f) => f.getClientRects().length && f.getBoundingClientRect().bottom > window.innerHeight,
+    ),
+  )
+  const was = page.viewportSize()
+  if (!below || !was) return
+  await Promise.all(page.frames().map((frame) => frame.waitForLoadState('load').catch(() => {})))
+  const height = await page.evaluate(() => Math.ceil(document.documentElement.scrollHeight))
+  await page.setViewportSize({ width: was.width, height })
+  // The page's frames, not each iframe's: a throttled frame's requestAnimationFrame may never run, and waiting on it
+  // hung the capture
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 250)))))
+}
