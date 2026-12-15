@@ -28,25 +28,22 @@ pub struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
-    /// `None` for anything but such a PNG, or one past core's sides or [`MAX_PIXELS`].
+    /// `None` for anything but such a PNG (an animated one too), or one past core's sides or [`MAX_PIXELS`].
     fn open(bytes: &'a [u8]) -> Option<Self> {
-        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return None;
-        }
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
         decoder.set_transformations(png::Transformations::EXPAND);
         let reader = decoder.read_info().ok()?;
-        let info = reader.info();
+        let (info, (color, depth)) = (reader.info(), reader.output_color_type());
         let (width, height) = (info.width, info.height);
-        let pixels = u64::from(width) * u64::from(height);
-        if info.interlaced || width > MAX_WIDTH || height > MAX_HEIGHT || pixels > MAX_PIXELS {
-            return None;
-        }
-        let (color, depth) = reader.output_color_type();
-        if depth != png::BitDepth::Eight || color == png::ColorType::Indexed {
-            return None;
-        }
-        Some(Self { reader: Box::new(reader), color, width, height, row: vec![0; width as usize * 4] })
+        let fits = width <= MAX_WIDTH && height <= MAX_HEIGHT && u64::from(width) * u64::from(height) <= MAX_PIXELS;
+        let plain = !info.interlaced && info.animation_control.is_none() && depth == png::BitDepth::Eight;
+        (fits && plain && color != png::ColorType::Indexed).then(|| Self {
+            reader: Box::new(reader),
+            color,
+            width,
+            height,
+            row: vec![0; width as usize * 4],
+        })
     }
 
     pub fn width(&self) -> u32 {
