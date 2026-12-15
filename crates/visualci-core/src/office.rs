@@ -79,9 +79,10 @@ const METADATA: [&str; 3] = ["docProps/core.xml", "docProps/app.xml", "meta.xml"
 const MAX_UNPACKED: u64 = 1024 * 1024 * 1024;
 
 /// An Office file's content fingerprint: the SHA-256 of its parts' names and contents, in name order, leaving out
-/// the parts that change on every save ([`METADATA`] and `Thumbnails/`). A document saved again with nothing changed
-/// leaves its fingerprint as it was, so its run needs no upload and no render. An archive that can't be read, or
-/// expands past [`MAX_UNPACKED`], has the SHA-256 of its bytes: the renderer then reports what's wrong with it.
+/// the parts that change on every save ([`METADATA`] and `Thumbnails/`) and the values LibreOffice writes afresh in
+/// others ([`office_volatile`]). A document saved again with nothing changed leaves its fingerprint as it was, so its
+/// run needs no upload and no render. An archive that can't be read, or expands past [`MAX_UNPACKED`], has the SHA-256
+/// of its bytes: the renderer then reports what's wrong with it.
 #[cfg(feature = "office")]
 #[must_use]
 pub fn fingerprint(bytes: &[u8]) -> String {
@@ -109,13 +110,17 @@ fn parts_fingerprint(bytes: &[u8], limit: u64) -> Option<String> {
         return None;
     }
     let mut hash = Sha256::new();
+    // Still version 1 with the blanked values (sc-12780). Blanking changes the fingerprint only of a document that held
+    // one of them, whose fingerprint was never stable; every other document keeps the fingerprint its renders and
+    // blobs are stored under.
     hash.update(b"visualci office 1\0");
     let mut left = limit;
     for name in names {
         let entry = archive.by_name(&name).ok()?;
-        let mut part = Hashing(Sha256::new(), 0);
-        std::io::copy(&mut entry.take(left + 1), &mut part).ok()?;
-        left = left.checked_sub(part.1)?;
+        let mut blanking = office_volatile::Blanking::new(Hashing(Sha256::new(), 0));
+        std::io::copy(&mut entry.take(left + 1), &mut blanking).ok()?;
+        left = left.checked_sub(blanking.read)?;
+        let part = blanking.finish().ok()?;
         hash.update((name.len() as u64).to_le_bytes());
         hash.update(name.as_bytes());
         hash.update(part.1.to_le_bytes());
@@ -140,6 +145,10 @@ impl std::io::Write for Hashing {
         Ok(())
     }
 }
+
+#[cfg(feature = "office")]
+#[path = "office_volatile.rs"]
+mod office_volatile;
 
 #[cfg(test)]
 #[path = "office_tests.rs"]
