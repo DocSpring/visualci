@@ -308,6 +308,9 @@ gallery:
     "screenshots/app/project/empty/*":
       title: "No builds yet"
       description: "An admin's setup checklist."
+    "screenshots/app/project/sent-by-hand/*":
+      title: "Builds sent by hand"
+      description: "CI is still the next step."
     "screenshots/app/project/empty/self-hosted/*":
       title: "First build, self-hosted"
       description: "The CI snippet with the self-hosted API's address to set."
