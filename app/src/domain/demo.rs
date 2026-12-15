@@ -385,6 +385,8 @@ impl Seeder<'_> {
             parent_commits: parents.iter().map(ToString::to_string).collect(),
             config,
             environment: Some("ci".to_string()),
+            // From CI, as the CLI sends a build there: the setup checklist and project page count only those
+            environment_info: Some(serde_json::json!({ "provider": "github" })),
             ..CreateParams::default()
         };
         let build = outcome(super::builds::create(project, &params, None).await)?;

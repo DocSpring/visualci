@@ -51,6 +51,8 @@ export function projectShots() {
     // (`patch`): no builds yet, as an admin with a token and as a member; no tokens; a member's settings and tokens
     ['app/project/empty', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) } }],
     ['app/project/empty-member', '/acme/web', MEMBER_EMAIL, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) } }],
+    // Builds sent by hand only (an agent's first build over MCP): CI is still the next step, under them
+    ['app/project/sent-by-hand', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: d.builds.slice(0, 1), ci_build_seen: false }) } }],
     // A self-hosted install's API: the CI snippet says to set VISUALCI_API_URL (capture.mjs `hosts`)
     ['app/project/empty/self-hosted', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: [] }) }, hosts: { api: 'https://visualci.example.com', mcp: 'https://visualci.example.com' } }],
     // A GitLab project with a token and no build yet: the token's lost, then a new one shown once

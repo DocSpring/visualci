@@ -114,6 +114,7 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
                 Vec::new()
             };
             let seen_in_ci = if member { projects::repository_seen_in_ci(project).await? } else { None };
+            let ci_build_seen = member && crate::auth::setup::ci_build_seen_in(None, Some(project.id)).await?;
             // A linked GitLab project's webhook: its URL, and its secret for admins (made the first time one looks). None
             // while it isn't linked (a link a sync lost, or waiting for the bot): it couldn't be added then
             let linked = project.forge_installation.is_some();
@@ -145,6 +146,8 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
                 "project": Settings::shown_to(project, member).await?, "builds": builds, "tokens": tokens, "role": role,
                 "member": member, "public": project.public,
                 "repository_seen_in_ci": seen_in_ci,
+                // False while every build was sent by hand (an agent over MCP, a laptop): the page still offers CI
+                "ci_build_seen": ci_build_seen,
                 "has_documents": has_documents(project).await?,
                 "gitlab_webhook": gitlab_webhook,
                 "forgejo_webhook": forgejo_webhook,
