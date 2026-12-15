@@ -37,6 +37,7 @@ mod drift;
 pub mod environments;
 pub mod feedback;
 pub mod feedback_events;
+mod file_rows;
 pub mod flaky;
 pub mod gallery;
 pub mod gallery_cache;

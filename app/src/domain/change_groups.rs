@@ -28,7 +28,10 @@ const KEY_VERSION: &[u8] = b"vci-change-1";
 const MARK_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// A diff's change by content: `None` when it has nothing to compare by (no regions and nothing moved) or either file
-/// isn't an image, or a region reaches past its edge. The size changed: the caller doesn't ask.
+/// isn't an image, or a region reaches past its edge. The size changed: the caller doesn't ask. The files are read a
+/// row at a time, three times (where each region's pixels differ, then the old pixels, then the new), so a tall page's
+/// changes cost a row of memory, not their pixels: a 2880 x 30366 screenshot's copied regions took 222 MB, and two at
+/// once took a worker's memory (build 6524).
 #[must_use]
 pub fn key_in_files(
     base: &[u8],
@@ -36,43 +39,40 @@ pub fn key_in_files(
     regions: &[Region],
     moved: &[visualci_core::moves::Moved],
 ) -> Option<String> {
+    use super::file_rows::fold_region_rows;
     if regions.is_empty() && moved.is_empty() {
         return None;
     }
-    let old = super::matching::pixels_in(base, regions)?;
-    let mut rects = regions.to_vec();
-    rects.extend(moved.iter().map(|m| Region { x: m.x, y: m.y, width: m.width, height: m.height }));
-    let new = super::matching::pixels_in(head, &rects)?;
-    // Each part hashed on its own and sorted: the same changes in another order (another layout) are the same change.
-    let mut parts: Vec<Vec<u8>> = regions
-        .iter()
-        .zip(old.iter().zip(&new))
-        .filter_map(|(r, (o, n))| {
-            let (w, h, o, n) = tight(r.width, o, n)?;
-            let mut hash = Sha256::new();
-            hash.update(b"region");
-            for v in [w, h] {
-                hash.update(v.to_le_bytes());
-            }
-            hash.update(o);
-            hash.update(n);
-            Some(hash.finalize().to_vec())
-        })
-        .collect();
-    for (m, pixels) in moved.iter().zip(&new[regions.len()..]) {
-        let mut h = Sha256::new();
-        h.update(b"moved");
-        for v in [m.width, m.height] {
-            h.update(v.to_le_bytes());
+    // Each region cut down to the box around the pixels that differ: a region is whole tiles
+    // ([`visualci_core::diff`]), so the same change at another height starts at another row of its tile. A region where
+    // none differ (a mask covered it) has no part.
+    let tight: Vec<Region> = differing_boxes(base, head, regions)?.into_iter().flatten().collect();
+    // Each part hashed on its own: its kind and size, then its old pixels and its new ones (a moved block: its shift
+    // and its pixels where it is now)
+    let start = |kind: &[u8], width: u32, height: u32| {
+        let mut hash = Sha256::new();
+        hash.update(kind);
+        for v in [width, height] {
+            hash.update(v.to_le_bytes());
         }
+        hash
+    };
+    let parts: Vec<Sha256> = tight.iter().map(|r| start(b"region", r.width, r.height)).collect();
+    let mut parts = fold_region_rows(base, &tight, &parts, |h, i, row| h[i].update(row))?;
+    let mut rects = tight;
+    for m in moved {
+        let mut h = start(b"moved", m.width, m.height);
         h.update(m.dy.to_le_bytes());
         h.update(m.fraction.unwrap_or(0).to_le_bytes());
-        h.update(pixels);
-        parts.push(h.finalize().to_vec());
+        parts.push(h);
+        rects.push(Region { x: m.x, y: m.y, width: m.width, height: m.height });
     }
+    let parts = fold_region_rows(head, &rects, &parts, |h, i, row| h[i].update(row))?;
     if parts.is_empty() {
         return None;
     }
+    // Sorted: the same changes in another order (another layout) are the same change.
+    let mut parts: Vec<Vec<u8>> = parts.into_iter().map(|h| h.finalize().to_vec()).collect();
     parts.sort_unstable();
     let mut h = Sha256::new();
     h.update(KEY_VERSION);
@@ -82,29 +82,32 @@ pub fn key_in_files(
     Some(hex::encode(h.finalize()))
 }
 
-/// A region's pixels (`width` wide, RGBA) cut down to the box around the pixels that differ, with its size: a region
-/// is whole tiles ([`visualci_core::diff`]), so the same change at another height starts at another row of its tile.
-/// `None` when no pixel differs (a mask covered it).
-fn tight(width: u32, old: &[u8], new: &[u8]) -> Option<(u32, u32, Vec<u8>, Vec<u8>)> {
-    let row = width as usize * 4;
-    if row == 0 || old.len() != new.len() {
-        return None;
-    }
-    let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
-    for (i, (a, b)) in old.as_chunks::<4>().0.iter().zip(new.as_chunks::<4>().0.iter()).enumerate() {
-        if a != b {
-            let (x, y) = (i % (row / 4), i / (row / 4));
-            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+/// Each region's box around the pixels that differ between the two files, in the page's pixels; `None` for a region
+/// where none differ. `None` overall when either isn't an image or a region reaches past either one's edge.
+fn differing_boxes(base: &[u8], head: &[u8], regions: &[Region]) -> Option<Vec<Option<Region>>> {
+    super::file_rows::read_pair(base, head, |a, b| {
+        let bottom = regions.iter().map(|r| r.y.saturating_add(r.height)).max().unwrap_or(0);
+        let past = |w: u32, h: u32| bottom > h || regions.iter().any(|r| r.x.saturating_add(r.width) > w);
+        if past(a.width(), a.height()) || past(b.width(), b.height()) {
+            return Ok(None);
         }
-    }
-    if x0 == usize::MAX {
-        return None;
-    }
-    let cut = |pixels: &[u8]| -> Vec<u8> {
-        (y0..=y1).flat_map(|y| pixels[y * row + x0 * 4..y * row + (x1 + 1) * 4].iter().copied()).collect()
-    };
-    let size = |a: usize, b: usize| u32::try_from(b - a + 1).unwrap_or(u32::MAX);
-    Some((size(x0, x1), size(y0, y1), cut(old), cut(new)))
+        let mut boxes: Vec<Option<[u32; 4]>> = vec![None; regions.len()];
+        for y in 0..bottom {
+            let (old, new) = (a.next_row()?, b.next_row()?);
+            for (found, r) in boxes.iter_mut().zip(regions).filter(|(_, r)| y >= r.y && y < r.y + r.height) {
+                let span = r.x as usize * 4..(r.x + r.width) as usize * 4;
+                let (old, new) = (old[span.clone()].as_chunks::<4>().0, new[span].as_chunks::<4>().0);
+                for (x, _) in (r.x..).zip(old.iter().zip(new)).filter(|(_, (o, n))| o != n) {
+                    let [x0, y0, x1, y1] = found.get_or_insert([x, y, x, y]);
+                    (*x0, *y0, *x1, *y1) = ((*x0).min(x), (*y0).min(y), (*x1).max(x), (*y1).max(y));
+                }
+            }
+        }
+        let boxes = boxes
+            .into_iter()
+            .map(|b| b.map(|[x0, y0, x1, y1]| Region { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }));
+        Ok(Some(boxes.collect()))
+    })
 }
 
 /// Work out the change key of each changed page's diff in this build that has none yet. Returns how many were stored.

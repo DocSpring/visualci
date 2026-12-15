@@ -63,6 +63,20 @@ fn nothing_to_compare_by_has_no_key() {
     assert_eq!(key_in_files(b"not a png", &encoded(&same), &[region], &[]), None);
 }
 
+/// Keys are stored on diffs and compared with later builds' keys, so a key is worked out the same way in every release:
+/// these are the keys the first one stored.
+#[test]
+fn keys_are_the_ones_stored_before() {
+    let regions = [Region { x: 8, y: 8, width: 32, height: 16 }, Region { x: 40, y: 40, width: 16, height: 16 }];
+    let mut head = page(64, 10, RED);
+    head.put_pixel(45, 50, BLACK);
+    head.put_pixel(50, 47, Rgba([0, 0, 200, 255]));
+    let moved = [visualci_core::moves::Moved { x: 2, y: 28, width: 60, height: 8, dy: 3, fraction: Some(-2) }];
+    let key = |moved: &[_]| key_in_files(&encoded(&page(64, 10, BLACK)), &encoded(&head), &regions, moved);
+    assert_eq!(key(&[]).as_deref(), Some("da7f9328f0fe4e4e0fa4d841195158e89f024a3ccc0009274a4ec4cdf63592bd"));
+    assert_eq!(key(&moved).as_deref(), Some("53f8ad751aaac37d04de6468f89d06e4587ed64e298d6d36c5cc88d722911de3"));
+}
+
 fn member(name: &str, keys: &[&str], unkeyed: bool) -> Member {
     Member {
         name: name.into(),

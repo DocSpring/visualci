@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use laravel::db;
 use visualci_core::diff::{DiffResult, Region};
-use visualci_core::image_hash::{Rows, RowsFailed, lock_whole_decodes};
+use visualci_core::image_hash::{Rows, RowsFailed};
 
 use crate::models::{Build, Diff, Snapshot, SnapshotPage};
 use crate::storage::BlobStore;
@@ -100,7 +100,7 @@ impl<'a> Images<'a> {
 /// difference). False when either isn't an image. Read a row at a time ([`Rows`]), down to the lowest region.
 #[must_use]
 pub fn same_in_files(a: &[u8], b: &[u8], regions: &[Region]) -> bool {
-    let compare = |a: &mut Rows<'_>, b: &mut Rows<'_>| -> Result<bool, RowsFailed> {
+    let compare = |a: &mut Rows<'_>, b: &mut Rows<'_>| -> Result<Option<bool>, RowsFailed> {
         let bottom = regions.iter().map(|r| r.y.saturating_add(r.height)).max().unwrap_or(0);
         let (aw, bw) = (a.width() as usize, b.width() as usize);
         for y in 0..bottom {
@@ -111,26 +111,14 @@ pub fn same_in_files(a: &[u8], b: &[u8], regions: &[Region]) -> bool {
                     let pa = ra.filter(|_| x < aw).map(|row| &row[x * 4..x * 4 + 4]);
                     let pb = rb.filter(|_| x < bw).map(|row| &row[x * 4..x * 4 + 4]);
                     if pa != pb {
-                        return Ok(false);
+                        return Ok(Some(false));
                     }
                 }
             }
         }
-        Ok(true)
+        Ok(Some(true))
     };
-    // A file that won't stream is decoded whole by `Rows::open`.
-    let whole = (!Rows::streams(a) || !Rows::streams(b)).then(lock_whole_decodes);
-    let (Ok(mut ra), Ok(mut rb)) = (Rows::open(a), Rows::open(b)) else { return false };
-    match compare(&mut ra, &mut rb) {
-        Ok(same) => same,
-        // The streaming decoder gave up part-way through a file: decode both whole, as before.
-        Err(RowsFailed) => {
-            drop((ra, rb));
-            let _whole = whole.unwrap_or_else(lock_whole_decodes);
-            let (Ok(mut ra), Ok(mut rb)) = (Rows::decoded(a), Rows::decoded(b)) else { return false };
-            compare(&mut ra, &mut rb).unwrap_or(false)
-        }
-    }
+    super::file_rows::read_pair(a, b, compare).unwrap_or(false)
 }
 
 /// Whether every region of `ours` is a region `theirs` changed, from the same old pixels to the same new ones.
@@ -144,57 +132,28 @@ async fn covered(images: &mut Images<'_>, ours: &PageChange, theirs: &PageChange
     same_pixels(images, ours, theirs, &ours.regions).await
 }
 
-/// Each region's pixels in an image file, read a row at a time; `None` when it isn't an image or a region reaches past
-/// its edge.
-pub(super) fn pixels_in(file: &[u8], regions: &[Region]) -> Option<Vec<Vec<u8>>> {
-    let read = |rows: &mut Rows<'_>| -> Result<Option<Vec<Vec<u8>>>, RowsFailed> {
-        let bottom = regions.iter().map(|r| r.y.saturating_add(r.height)).max().unwrap_or(0);
-        if bottom > rows.height() || regions.iter().any(|r| r.x.saturating_add(r.width) > rows.width()) {
-            return Ok(None);
-        }
-        let mut out = vec![Vec::new(); regions.len()];
-        for y in 0..bottom {
-            let row = rows.next_row()?;
-            for (pixels, r) in out.iter_mut().zip(regions).filter(|(_, r)| y >= r.y && y < r.y + r.height) {
-                pixels.extend_from_slice(&row[r.x as usize * 4..(r.x + r.width) as usize * 4]);
-            }
-        }
-        Ok(Some(out))
-    };
-    let whole = (!Rows::streams(file)).then(lock_whole_decodes);
-    let mut rows = Rows::open(file).ok()?;
-    match read(&mut rows) {
-        Ok(found) => found,
-        Err(RowsFailed) => {
-            drop(rows);
-            let _whole = whole.unwrap_or_else(lock_whole_decodes);
-            read(&mut Rows::decoded(file).ok()?).ok().flatten()
-        }
-    }
+/// Each region's pixels in an image file, as a SHA-256 ([`super::file_rows::fold_region_rows`]).
+fn region_digests(file: &[u8], regions: &[Region]) -> Option<Vec<Vec<u8>>> {
+    use sha2::{Digest, Sha256};
+    let hashes =
+        super::file_rows::fold_region_rows(file, regions, &vec![Sha256::new(); regions.len()], |h, i, row| {
+            h[i].update(row)
+        })?;
+    Some(hashes.into_iter().map(|h| h.finalize().to_vec()).collect())
 }
 
 /// A hash of each pixel row of an image file, read a row at a time; `None` when it isn't an image.
 fn row_hashes(file: &[u8]) -> Option<Vec<u64>> {
     use std::hash::{Hash, Hasher};
-    let read = |rows: &mut Rows<'_>| -> Result<Vec<u64>, RowsFailed> {
+    super::file_rows::read_rows(file, |rows| {
         let mut out = Vec::with_capacity(rows.height() as usize);
         for _ in 0..rows.height() {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             rows.next_row()?.hash(&mut h);
             out.push(h.finish());
         }
-        Ok(out)
-    };
-    let whole = (!Rows::streams(file)).then(lock_whole_decodes);
-    let mut rows = Rows::open(file).ok()?;
-    match read(&mut rows) {
-        Ok(hashes) => Some(hashes),
-        Err(RowsFailed) => {
-            drop(rows);
-            let _whole = whole.unwrap_or_else(lock_whole_decodes);
-            read(&mut Rows::decoded(file).ok()?).ok()
-        }
-    }
+        Ok(Some(out))
+    })
 }
 
 /// How long aligning two pages' rows may take before the diff settles for a rougher answer (fewer rows matched).
@@ -236,12 +195,13 @@ pub(super) async fn moved_rows(
 }
 
 /// For each pair of same-sized regions, whether `a`'s pixels in the first are `b`'s in the second: a block that moved
-/// between the two files (a line added above it) compared where it is in each.
+/// between the two files (a line added above it) compared where it is in each, by a SHA-256 of its pixels: a block can
+/// be most of a tall page, so neither copy is held.
 #[must_use]
 pub fn same_moved_in_files(a: &[u8], b: &[u8], pairs: &[(Region, Region)]) -> Vec<bool> {
     let firsts: Vec<Region> = pairs.iter().map(|p| p.0).collect();
     let seconds: Vec<Region> = pairs.iter().map(|p| p.1).collect();
-    match (pixels_in(a, &firsts), pixels_in(b, &seconds)) {
+    match (region_digests(a, &firsts), region_digests(b, &seconds)) {
         (Some(pa), Some(pb)) => pa.iter().zip(&pb).map(|(x, y)| x == y).collect(),
         _ => vec![false; pairs.len()],
     }
