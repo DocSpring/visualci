@@ -50,7 +50,7 @@ Documents are compared exactly by default: any changed pixel is a change.
 
 LibreOffice lays out a document much as Word, Excel or PowerPoint would, but not always line for line. A font it doesn't have, or a page break, can land somewhere else. Both sides of a comparison are drawn by the same LibreOffice, so a change in your document still shows up as one.
 
-The CLI fingerprints an Office document by its contents. It leaves out what every save rewrites: when the file was saved, by whom, its preview picture, and the random IDs LibreOffice gives a deck's slide-number fields and a document's editing session. So a document your tests write again unchanged isn't uploaded or converted again.
+The CLI fingerprints an Office document by its contents. It leaves out what every save rewrites: when the file was saved, by whom, its preview picture, and the random IDs LibreOffice gives a deck's slide-number fields and a document's editing session. So a document your tests write again unchanged isn't uploaded or converted again. The CLI leaves out the LibreOffice IDs from version 0.2.103.
 
 Macros never run, and links to other files are never updated. LibreOffice has no network, so nothing a document links to on the web is fetched. A local run (`visualci verify`) leaves Office documents out and says so: only VisualCI's renderer converts them.
 
