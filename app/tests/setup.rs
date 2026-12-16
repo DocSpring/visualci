@@ -75,13 +75,26 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     // Complete: hidden by default, every step ticked, and an admin can show it again
     db::query!("UPDATE organizations SET setup_shown = NULL WHERE id = {org}").update().await?;
     let project: i64 = db::query!("SELECT id FROM projects WHERE organization_id = {org}").scalar().await?.unwrap();
-    let build: i64 = db::query!(
-        "INSERT INTO builds (pid, project_id, number, mode, branch, commit_sha, created_at, updated_at) \
-         VALUES (gen_random_uuid(), {project}, 1, 'ci', 'main', 'abc', now(), now()) RETURNING id"
-    )
-    .scalar()
-    .await?
-    .unwrap();
+    let send = |number: i32, info: serde_json::Value| async move {
+        db::query!(
+            "INSERT INTO builds (pid, project_id, number, mode, branch, commit_sha, environment_info, created_at, \
+               updated_at) VALUES (gen_random_uuid(), {project}, {number}, 'ci', 'main', 'abc', {info}, now(), now()) \
+             RETURNING id"
+        )
+        .scalar::<i64>()
+        .await
+        .map(Option::unwrap)
+    };
+    // A build sent by hand isn't CI, though its mode says ci: an agent's over MCP (no environment_info), and
+    // `visualci publish --mode ci` on a laptop (the user and machine)
+    send(1, json!({})).await?;
+    send(2, json!({ "user": "ada", "machine": "ada-laptop", "dirty": false })).await?;
+    let state = app::auth::setup::state(org, Some(ada.pid)).await?;
+    assert_eq!((&state["steps"][2]["done"], &state["next"]), (&json!(false), &json!("add_to_ci")), "{state}");
+    assert!(!app::auth::setup::ci_build_seen(org).await?);
+    // From CI, as the CLI sends it there: a provider, null when only CI=true said so
+    let build = send(3, json!({ "provider": null, "job_url": null, "repository_url": null })).await?;
+    assert!(app::auth::setup::ci_build_seen(org).await?);
     // Added to CI without a coding agent (nobody's view has none): the review is next, not the skipped agent step
     let state = app::auth::setup::state(org, None).await?;
     assert_eq!(state["steps"][1]["done"], false);

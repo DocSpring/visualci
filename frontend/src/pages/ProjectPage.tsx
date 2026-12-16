@@ -279,7 +279,10 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
       </Empty>
     )
   }
+  // Every build so far was sent by hand (an agent over MCP, a laptop): CI is still the next step, below them
+  const byHand = data.role === 'admin' && !data.ci_build_seen
   return (
+    <>
     <div className="table-wrap">
       <table className="tbl build-rows">
         <thead>
@@ -329,6 +332,13 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
         </tbody>
       </table>
     </div>
+    {byHand && (
+      <Empty title="Next: add VisualCI to CI" wide>
+        <p className="muted">These builds were sent by hand. Add VisualCI to this project’s CI, and every change is compared with them.</p>
+        <EmptyProjectSetup org={org} project={project} hasToken={data.tokens.length > 0} />
+      </Empty>
+    )}
+    </>
   )
 }
 

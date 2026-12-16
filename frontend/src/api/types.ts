@@ -310,6 +310,7 @@ export type ProjectData = {
   public?: boolean
   /** The repository the newest CI build came from, to suggest a link. */
   repository_seen_in_ci: string | null
+  ci_build_seen?: boolean // false while every build was sent by hand: the page still offers CI
   /** Whether any build has had a PDF (the header shows PDF settings only then). */
   has_documents: boolean
   /** A GitLab project's webhook: its URL, and its secret for admins (null for others). */

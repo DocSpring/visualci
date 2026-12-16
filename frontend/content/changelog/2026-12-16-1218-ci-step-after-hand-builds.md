@@ -1,0 +1,1 @@
+A build your coding agent sends by hand no longer ticks “Add VisualCI to CI”. Until a build comes from CI, the setup checklist and the project page show how to add it, and the agent is told it’s the next step.

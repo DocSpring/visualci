@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { deflateSync, crc32 } from 'node:zlib'
 import { request } from 'playwright'
-import { APP, connectWithOAuth, expect, finished, tool } from './journeys-mcp.mjs'
+import { API, APP, connectWithOAuth, expect, finished, json, tool } from './journeys-mcp.mjs'
 
 // The budgets: today's counts. Lower these as the first run gets shorter, never raise them without saying why in the
 // PR. A person's step is one thing they do (a click, a pick, a paste, opening a link, a step on GitHub or in their
@@ -86,7 +86,15 @@ async function twoBuilds({ api, token, project, defaultBranch, count }) {
     return tool(api, token, name, project ? { project, ...args } : args)
   }
   const send = async (args, content) => {
-    const build = await call('create_build', args)
+    // Created through the CI API as the CLI does in GitHub Actions, naming its CI: MCP's create_build is an agent's
+    // build sent by hand, which leaves "Add VisualCI to CI" undone
+    const made = await api.post(`${API}/api/v1/builds`, {
+      data: { mode: 'ci', environment: 'ci', environment_info: { provider: 'github' }, ...args },
+      headers: { authorization: `Bearer ${token}` },
+      failOnStatusCode: false,
+    })
+    const build = await json(made, 'POST /api/v1/builds')
+    count?.call('create_build')
     await call('upload_snapshots', {
       build: build.number,
       files: [{ name: 'home', platform: 'chrome-linux', filename: 'home.png', content_base64: content }],

@@ -4,6 +4,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
 const MCP = 'https://mcp.visualci.test'
+/** The CI API's host, where the CLI creates builds. */
+export const API = 'https://api.visualci.test'
 export const APP = 'https://app.visualci.test'
 
 export function expect(condition, message) {

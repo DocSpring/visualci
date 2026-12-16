@@ -1,0 +1,32 @@
+{
+  "arguments": {
+    "build": "1",
+    "files": [
+      {
+        "content_base64": "aGVsbG8=",
+        "filename": "greeting.txt",
+        "name": "greeting"
+      }
+    ],
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"build\":1,\"snapshots\":[{\"name\":\"greeting\",\"platform\":\"\",\"stored\":true}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "build": 1,
+      "snapshots": [
+        {
+          "name": "greeting",
+          "platform": "",
+          "stored": true
+        }
+      ]
+    }
+  }
+}

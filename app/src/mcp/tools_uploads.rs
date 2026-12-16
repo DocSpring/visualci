@@ -172,7 +172,11 @@ impl VisualCi {
             crate::events::BuildChanged { build_id: build.id }.dispatch().await.map_err(internal)?;
         }
         // The build as finalizing left it (`processing`): agents poll get_build, whether or not the job has run yet.
-        Ok(structured(Self::build_json(&project, &build, true).await?))
+        let mut answer = Self::build_json(&project, &build, true).await?;
+        if !crate::auth::setup::ci_build_seen(project.organization_id).await.map_err(internal)? {
+            answer["next"] = not_from_ci();
+        }
+        Ok(structured(answer))
     }
 
     #[tool(
@@ -226,4 +230,22 @@ impl VisualCi {
             Err(e) => Ok(tool_error(e.to_string())),
         }
     }
+}
+
+/// The next step after a build sent by hand while the organization has none from CI (`add_to_ci`): an agent that
+/// sent a first build over MCP otherwise stops there, and nothing compares the next change with it.
+fn not_from_ci() -> serde_json::Value {
+    let config = laravel::config();
+    let site = Some(config.section::<crate::config::HostUrls>().site())
+        .filter(|s| !s.is_empty())
+        .map_or_else(app_url, str::to_string);
+    json!({
+        "step": "add_to_ci",
+        "how": format!(
+            "This build was sent by hand, and no build has come from CI yet, so nothing compares the next change with \
+             it. Add VisualCI to the repository's CI: get_skill has the setup for each CI, such as \
+             visualci-github-actions, visualci-gitlab or visualci-circleci. The quick start shows the steps: \
+             {site}/docs/quick-start/#3-add-visualci-to-ci"
+        ),
+    })
 }

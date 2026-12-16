@@ -64,8 +64,6 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
              AS install_github_app, \
            EXISTS (SELECT 1 FROM projects WHERE organization_id = {org_id} AND forge = 'gitlab') AS add_gitlab_project, \
            EXISTS (SELECT 1 FROM projects WHERE organization_id = {org_id} AND forge = 'forgejo') AS add_forgejo_project, \
-           EXISTS (SELECT 1 FROM builds b JOIN projects p ON p.id = b.project_id \
-                   WHERE p.organization_id = {org_id} AND b.mode = 'ci') AS add_to_ci, \
            EXISTS (SELECT 1 FROM reviews r JOIN builds b ON b.id = r.build_id JOIN projects p ON p.id = b.project_id \
                    WHERE p.organization_id = {org_id} AND r.action = 'approve') AS review_changes, \
            (SELECT setup_shown FROM organizations WHERE id = {org_id}) AS shown, \
@@ -98,7 +96,8 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
     let mut steps = Vec::new();
     for key in STEPS {
         let key = if *key == "install_github_app" { first } else { *key };
-        steps.push((key, row.try_get::<bool>(key)?));
+        let done = if key == "add_to_ci" { ci_build_seen(org_id).await? } else { row.try_get::<bool>(key)? };
+        steps.push((key, done));
     }
     // The first step left, except the coding agent's once a later step is done: someone who added VisualCI to CI
     // themselves goes on to the review, and the agent step stays offered without holding it back
@@ -153,6 +152,33 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
         setup[field] = json!(format!("{}/{slug}/repositories", crate::http::api::builds::app_url()));
     }
     Ok(setup)
+}
+
+/// Whether the organization has a build that came from CI (`add_to_ci`): [`ci_build_seen_in`] its projects.
+///
+/// # Errors
+/// On a database error.
+pub async fn ci_build_seen(org_id: i64) -> laravel::Result<bool> {
+    ci_build_seen_in(Some(org_id), None).await
+}
+
+/// Whether a build came from CI in the organization, or in the one project. A build's `mode` isn't enough: MCP's
+/// `create_build` makes `ci` builds by default, and `visualci publish --mode ci` can run on a laptop. What CI sends
+/// is a `provider` in `environment_info`: the CLI names it whenever it runs in CI (null when only `CI=true` says so),
+/// and the fork and OIDC endpoints name `github`. Outside CI the CLI sends the user and machine instead, and an agent
+/// over MCP sends nothing. A project whose builds were all sent by hand still shows how to add VisualCI to CI.
+///
+/// # Errors
+/// On a database error.
+pub async fn ci_build_seen_in(org_id: Option<i64>, project_id: Option<i64>) -> laravel::Result<bool> {
+    let seen: Option<bool> = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM builds b JOIN projects p ON p.id = b.project_id \
+           WHERE (p.organization_id = {org_id} OR p.id = {project_id}) AND b.mode = 'ci' \
+             AND b.environment_info -> 'provider' IS NOT NULL)"
+    )
+    .scalar()
+    .await?;
+    Ok(seen.unwrap_or(false))
 }
 
 #[laravel::input]
