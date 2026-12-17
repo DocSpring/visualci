@@ -27,6 +27,11 @@ ARG LIBC_VERSION=2.41-12+deb13u6
 # loads it, so it can't move a PDF's pixels.
 ARG DBUS_SNAPSHOT=20261208T175404Z
 ARG DBUS_VERSION=1.16.6-0+deb13u1
+# passwd and login.defs alone from a later snapshot, for CVE-2026-150246 (fixed in 1:4.17.5-0+deb13u1, 15 Dec 2026).
+# They manage users and passwords, and nothing that draws a page reads them, so the pixels can't move and the renderer
+# version stays.
+ARG SHADOW_SNAPSHOT=20261215T210359Z
+ARG SHADOW_VERSION=1:4.17.5-0+deb13u1
 
 FROM rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS build
 WORKDIR /src
@@ -99,6 +104,8 @@ ARG LIBC_SNAPSHOT
 ARG LIBC_VERSION
 ARG DBUS_SNAPSHOT
 ARG DBUS_VERSION
+ARG SHADOW_SNAPSHOT
+ARG SHADOW_VERSION
 RUN printf '%s\n' \
       'Types: deb' "URIs: http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}" 'Suites: trixie trixie-updates' \
       'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' '' \
@@ -126,6 +133,14 @@ RUN printf '%s\n' \
  && apt-get -o Acquire::Retries=5 update \
  && apt-get -o Acquire::Retries=5 install -y --no-install-recommends --only-upgrade "libdbus-1-3=${DBUS_VERSION}" \
  && rm /etc/apt/sources.list.d/dbus.sources \
+ && printf '%s\n' \
+      'Types: deb' "URIs: http://snapshot.debian.org/archive/debian-security/${SHADOW_SNAPSHOT}" 'Suites: trixie-security' \
+      'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
+      > /etc/apt/sources.list.d/shadow.sources \
+ && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends --only-upgrade \
+      "passwd=${SHADOW_VERSION}" "login.defs=${SHADOW_VERSION}" \
+ && rm /etc/apt/sources.list.d/shadow.sources \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=pdfbox /opt/pdfbox /opt/pdfbox
 
