@@ -92,7 +92,8 @@ async fn the_scheduled_tasks_fit_the_schedulers_pool(app: Application) -> larave
     assert_eq!(pool(2, "schedule:work"), (None, 2));
     assert_eq!(pool(2, "queue:work"), (None, 2));
     assert_eq!(pool(2, "serve"), (None, 2));
-    // `schedule:run` waits longer for a connection than the web's 5 seconds; another process keeps its wait.
+    // `schedule:run` and the workers wait longer for a connection than the web's 5 seconds; another process keeps its
+    // wait.
     let wait = |had: u64, command: &str| {
         let mut database = laravel::config().database.clone();
         let connection = database.connections.get_mut(&database.default).expect("the default connection");
@@ -102,7 +103,9 @@ async fn the_scheduled_tasks_fit_the_schedulers_pool(app: Application) -> larave
     };
     assert_eq!(wait(5, "schedule:run"), ACQUIRE_TIMEOUT);
     assert_eq!(wait(60, "schedule:run"), std::time::Duration::from_secs(60), "a longer wait is kept");
+    assert_eq!(wait(5, "queue:work"), ACQUIRE_TIMEOUT, "a worker's jobs connect afresh too");
     assert_eq!(wait(5, "serve"), std::time::Duration::from_secs(5));
+    assert_eq!(wait(5, "schedule:work"), std::time::Duration::from_secs(5));
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;
