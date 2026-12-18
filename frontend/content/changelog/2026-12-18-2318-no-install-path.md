@@ -1,0 +1,1 @@
+Before the GitHub App is installed, the setup checklist links to a demo build and to Local VisualCI, for anyone not ready to install. The App's help now says it doesn't copy your code, and that you can uninstall it at any time.
