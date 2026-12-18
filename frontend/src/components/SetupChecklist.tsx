@@ -91,8 +91,8 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
           {offers.length || results.length ? 'Install on another account' : 'Install on GitHub'}
         </a>
         <Help>
-          It posts a check and one comment on each pull request. It doesn't copy your code. Uninstall it on GitHub at any
-          time.
+          It posts a check on each pull request, and one comment when something changes. It doesn't copy your code.
+          Uninstall it on GitHub any time.
         </Help>
       </div>
       {!offers.length && !results.length && setup.github.length === 0 && (
