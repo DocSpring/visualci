@@ -9,6 +9,7 @@ import { Button, CodeBlock, CopyButton, Help } from './ui'
 import { RequestBox } from './RequestBox'
 import { Select } from './Select'
 import { GithubSyncNotice } from './GithubSyncNotice'
+import { demoUrl } from '../lib/demo'
 import githubActions from '../../content/docs/ci/github-actions.md?raw'
 import circleci from '../../content/docs/ci/circleci.md?raw'
 import gitlab from '../../content/docs/ci/gitlab.md?raw'
@@ -90,10 +91,16 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
           {offers.length || results.length ? 'Install on another account' : 'Install on GitHub'}
         </a>
         <Help>
-          Each repository you pick becomes a project with pull request checks. VisualCI opens its files only to read the
-          licence, for open-source credits.
+          It posts a check on each pull request, and one comment when something changes. It doesn't copy your code.
+          Uninstall it on GitHub any time.
         </Help>
       </div>
+      {!offers.length && !results.length && setup.github.length === 0 && (
+        <p className="muted">
+          Not ready to install? <a className="link-btn" href={demoUrl()}>See a demo build</a>, or{' '}
+          <a className="link-btn" href={siteUrl('/docs/local/')}>run VisualCI locally</a>.
+        </p>
+      )}
       {setup.github.length > 0 && (
         <p className="muted">
           <Link to="/$org/settings" params={{ org }} hash="github">
