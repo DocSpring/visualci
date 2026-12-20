@@ -73,6 +73,15 @@ pub fn hashed(name: &str) -> bool {
         && base.split_once('-').is_some_and(|(stem, hash)| !stem.is_empty() && hash.len() >= 8)
 }
 
+/// Whether a 404 for this name counts as a missing asset (and can fire `VisualCIAssetsMissing`): a build's file, other
+/// than a source map. Only bigger scripts get a map, and stylesheets none, so a scanner that asks for `<file>.map` for
+/// each asset gets 404s with nothing missing (20 Dec 2026: six such 404s in a second fired the alert). A page never
+/// loads a map, so a missing one breaks nothing. Maps are still looked for in the store, for Sentry during a rollout.
+#[must_use]
+pub fn counts_as_missing(name: &str) -> bool {
+    hashed(name) && !name.ends_with(".map")
+}
+
 /// The content type for an asset's name, by its extension.
 #[must_use]
 pub fn content_type(name: &str) -> &'static str {
@@ -200,7 +209,7 @@ pub async fn from_store(name: &str) -> laravel::Result<laravel::http::Response> 
         None => None,
     };
     let Some(bytes) = found else {
-        if !hashed(name) {
+        if !counts_as_missing(name) {
             return Err(laravel::abort(404));
         }
         MISSING.fetch_add(1, Ordering::Relaxed);

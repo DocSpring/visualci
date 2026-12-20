@@ -78,5 +78,9 @@ fn only_a_build_files_name_is_a_key() {
     for name in ["{forge.pr_url}", "signIn", "webhooks.js", "-CTUOUXBp.js", "Landing-abc.js", "Landing-CTUOUXBp"] {
         assert!(!assets::hashed(name), "{name}");
     }
+    assert!(assets::counts_as_missing("shared-0a1b2c3d.js"));
+    for name in ["shared-BLXQ4ufn.js.map", "Landing-DCx1D60u.css.map", "signIn"] {
+        assert!(!assets::counts_as_missing(name), "{name}");
+    }
     assert_eq!(assets::content_type("font.WOFF2"), "font/woff2");
 }
