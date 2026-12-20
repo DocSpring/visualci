@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { getRouteApi, useNavigate } from '@tanstack/react-router'
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ArrowSquareOutIcon, GithubLogoIcon } from '@phosphor-icons/react'
 import { errorMessage } from '../api/client'
 import { useLeaveOrg, useOrg, useUpdateOrg, useUpdateSetup } from '../api/hooks'
@@ -201,7 +201,19 @@ function Github({ org, admin }: { org: Org; admin: boolean }) {
         )}
       </div>
       {installs.length === 0 ? (
-        <p className="muted">The GitHub App isn’t installed for this organization.</p>
+        <p className="muted">
+          The GitHub App isn’t installed for this organization.
+          {admin && (
+            <>
+              {' '}
+              No App?{' '}
+              <Link to="/$org" params={{ org: org.slug }} search={{ create: true }} className="link-btn">
+                Create a project by hand
+              </Link>
+              .
+            </>
+          )}
+        </p>
       ) : (
         <div className="table-wrap">
           <table className="tbl">

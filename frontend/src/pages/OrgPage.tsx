@@ -45,11 +45,11 @@ const FORGE_FIRST = {
 
 export function OrgPage() {
   const { org } = route.useParams()
-  const { setup: focus, installation } = route.useSearch()
+  const { setup: focus, installation, create: openCreate } = route.useSearch()
   const q = useOrg(org)
   const create = useCreateProject(org)
   const navigate = useNavigate()
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(openCreate === true)
   const me = useMe()
   const setupLoaded = useLoaded(setupModule, q.data?.setup.shown ?? false)
 
@@ -119,7 +119,7 @@ export function OrgPage() {
           </div>
         </div>
 
-        {creating && (
+        {creating && canCreate && (
           <div className="panel">
             <CreateForm
               idPrefix="project"
@@ -139,7 +139,7 @@ export function OrgPage() {
           </div>
         )}
 
-        {o.projects.length === 0 && !creating ? (
+        {o.projects.length === 0 && !(creating && canCreate) ? (
           // The GitHub App makes the projects: the empty state points at the same step as the checklist, and the
           // hand-made path stays a small link (in the checklist's first step, or here when the checklist is hidden)
           <Empty title="No projects yet">
@@ -174,7 +174,7 @@ export function OrgPage() {
             )}
             {canCreate && !showSetup && !forgeFirst && (
               <p className="muted">
-                Not on GitHub?{' '}
+                Rather not install the App?{' '}
                 <button type="button" className="link-btn" onClick={() => setCreating(true)}>
                   Create a project by hand
                 </button>

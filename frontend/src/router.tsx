@@ -76,9 +76,11 @@ const orgRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$org',
   component: OrgPage,
-  // The GitHub App's Setup URL lands here with the next step open and the installation it set up
-  validateSearch: (search: Record<string, unknown>): { setup?: SetupStepKey; installation?: string } => ({
+  // The GitHub App's Setup URL lands here with the next step open and the installation it set up; Settings' "Create a
+  // project by hand" with the form open (`create`)
+  validateSearch: (search: Record<string, unknown>): { setup?: SetupStepKey; installation?: string; create?: true } => ({
     ...(SETUP_STEPS.includes(search.setup as SetupStepKey) ? { setup: search.setup as SetupStepKey } : {}),
+    ...(search.create ? { create: true as const } : {}),
     ...(search.installation != null && /^\d{1,20}$/.test(String(search.installation)) ? { installation: String(search.installation) } : {}),
   }),
 })
