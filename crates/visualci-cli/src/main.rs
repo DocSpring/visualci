@@ -39,7 +39,9 @@ use crate::client::{Client, Snapshot};
 use crate::compare::{compare_runs, diff_images, fingerprint, truncate_bytes};
 use crate::login::login;
 use crate::tool_output::{download_summary, print_tool_result, without_nulls};
-use crate::uploads::{build_id, configured_uploads, describe_paths, snapshots_for, warn_unmatched_rules};
+use crate::uploads::{
+    build_id, configured_uploads, describe_paths, snapshots_for, upload_snapshots, warn_unmatched_rules,
+};
 
 /// The exit status when a build can't be compared because its organization is out of credits.
 pub(crate) const BLOCKED: i32 = 4;
@@ -233,11 +235,7 @@ fn run() -> Result<()> {
         }
         Command::Upload { paths, manifest, build, allow_empty, snapshot, connection } => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
-            let mut snapshots = if paths.is_empty() && manifest.is_none() {
-                configured_uploads(&snapshot)?
-            } else {
-                snapshots_for(&paths, &snapshot)?
-            };
+            let mut snapshots = upload_snapshots(&client, build.as_deref(), &paths, manifest.is_some(), &snapshot)?;
             if let Some(manifest) = manifest {
                 snapshots.extend(manifest::read(&manifest)?);
             }

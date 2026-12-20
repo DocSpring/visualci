@@ -2,13 +2,33 @@
 
 use super::*;
 
+/// Read one request from a test server's connection: its request line (`POST /api/v1/... HTTP/1.1`) and its body.
+pub(crate) fn read_request(stream: &std::net::TcpStream) -> (String, Vec<u8>) {
+    use std::io::{BufRead, BufReader, Read};
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let (mut request, mut length) = (String::new(), 0);
+    reader.read_line(&mut request).unwrap();
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = v.trim().parse().unwrap();
+        }
+        if line == "\r\n" || line.is_empty() {
+            break;
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    (request, body)
+}
+
 /// A server for one test: reads each request (its headers and body), then hands its stream to `answer` with the next
 /// status in `statuses` (then 200). Returns its address and the count of requests so far.
 pub(super) fn counting_server(
     statuses: Vec<u16>,
     answer: impl Fn(std::net::TcpStream, u16) + Send + 'static,
 ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
-    use std::io::{BufRead, BufReader, Read};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -16,20 +36,7 @@ pub(super) fn counting_server(
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let stream = stream.unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = v.trim().parse().unwrap();
-                }
-                if line == "\r\n" || line.is_empty() {
-                    break;
-                }
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
+            read_request(&stream);
             let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             answer(stream, statuses.get(n).copied().unwrap_or(200));
         }
@@ -199,7 +206,7 @@ fn api_calls_give_up_after_ten_tries_and_never_retry_a_server_error() {
     assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
-pub(super) fn api_client(url: &str) -> Client {
+pub(crate) fn api_client(url: &str) -> Client {
     Client { api_url: url.to_string(), token: "vci_test".into(), project: None, http: reqwest::blocking::Client::new() }
 }
 
