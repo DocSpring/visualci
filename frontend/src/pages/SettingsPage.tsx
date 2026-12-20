@@ -206,9 +206,9 @@ function Github({ org, admin }: { org: Org; admin: boolean }) {
           {admin && (
             <>
               {' '}
-              No App?{' '}
+              Or{' '}
               <Link to="/$org" params={{ org: org.slug }} search={{ create: true }} className="link-btn">
-                Create a project by hand
+                create a project by hand
               </Link>
               .
             </>
