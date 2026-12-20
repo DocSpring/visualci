@@ -1,15 +1,16 @@
 //! Which files a run sends (the paths given, else visualci.yml's uploads, each found file a snapshot), and which
 //! build they go to.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use visualci_core::adapters::Framework;
 use visualci_core::snapshot_text::Format;
 
 use crate::build_ids;
+use crate::builds::closing_on_error;
 use crate::cli::SnapshotOptions;
-use crate::client::{self, Snapshot};
+use crate::client::{self, Client, Snapshot};
 use crate::config_file;
 
 /// The snapshots the `uploads` in visualci.yml list, with paths relative to the file.
@@ -95,7 +96,76 @@ pub(crate) fn build_id(arg: Option<String>) -> Result<String> {
     build_ids::checked(arg.or_else(|| std::env::var("VISUALCI_BUILD_ID").ok()))
 }
 
+/// A path to upload that doesn't exist. Its message says what to check, and names the folders beside it: the usual
+/// cause is tests that write somewhere else (a new user's first build failed on `apps/site/test-results/visual` with
+/// only "No such file or directory", 21 Dec 2026).
+#[derive(Debug)]
+pub(crate) struct MissingPath(String);
+
+impl std::fmt::Display for MissingPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for MissingPath {}
+
+/// The most folders [`missing_path`] names.
+const FOLDERS_NAMED: usize = 5;
+
+/// The error for a path that doesn't exist, naming the folders in its parent when that exists.
+pub(crate) fn missing_path(path: &Path) -> MissingPath {
+    let mut message =
+        format!("No snapshots: {} doesn't exist. Check that the tests ran and that they write there.", path.display());
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+    let mut folders: Vec<String> = std::fs::read_dir(parent.unwrap_or(Path::new(".")))
+        .into_iter()
+        .flatten()
+        .filter_map(std::result::Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    folders.sort();
+    if !folders.is_empty() {
+        let more = folders.len().saturating_sub(FOLDERS_NAMED);
+        folders.truncate(FOLDERS_NAMED);
+        let mut list = folders.join(", ");
+        if more > 0 {
+            list.push_str(&format!(" and {more} more"));
+        }
+        match parent {
+            Some(parent) => message.push_str(&format!(" {} has: {list}.", parent.display())),
+            None => message.push_str(&format!(" This folder has: {list}.")),
+        }
+    }
+    MissingPath(message)
+}
+
+/// The snapshots `visualci upload` sends: the paths given, else visualci.yml's uploads. A path that doesn't exist
+/// closes the build as failed with [`missing_path`]'s message, so the build page says what to check too. Finding no
+/// files leaves the build open, since another upload may still send some.
+pub(crate) fn upload_snapshots(
+    client: &Client,
+    build: Option<&str>,
+    paths: &[PathBuf],
+    manifest: bool,
+    options: &SnapshotOptions,
+) -> Result<Vec<Snapshot>> {
+    let found = if paths.is_empty() && !manifest { configured_uploads(options) } else { snapshots_for(paths, options) };
+    if let Err(e) = &found
+        && e.chain().any(|cause| cause.is::<MissingPath>())
+        && let Ok(id) = build_id(build.map(str::to_owned))
+    {
+        let _ = closing_on_error(client, &id, || Err::<(), _>(anyhow::anyhow!("{e:#}")));
+    }
+    found
+}
+
 pub(crate) fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Snapshot>> {
+    if let Some(path) = paths.iter().find(|p| std::fs::symlink_metadata(p).is_err()) {
+        return Err(missing_path(path).into());
+    }
     if let Some(f) = &options.format
         && Format::parse(f).is_none()
     {
@@ -170,3 +240,7 @@ pub(crate) fn skipped_warning(first: &std::path::Path, count: usize) -> String {
         first.display()
     )
 }
+
+#[cfg(test)]
+#[path = "uploads_tests.rs"]
+mod tests;

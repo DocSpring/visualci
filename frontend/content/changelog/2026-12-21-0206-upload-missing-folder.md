@@ -1,0 +1,1 @@
+When a folder you pass to `visualci upload` doesn't exist, the error now says what to check and names the folders beside it, so a test run that writes somewhere else is quick to spot. The build page shows the same message.

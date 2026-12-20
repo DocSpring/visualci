@@ -496,4 +496,4 @@ use retry::{backoff, gateway_retryable, jitter, ray, retry_after, retryable};
 
 #[cfg(test)]
 #[path = "client_test.rs"]
-mod tests;
+pub(crate) mod tests;
