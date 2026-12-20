@@ -193,7 +193,7 @@ export function OrgPage() {
               </p>
             )}
           </Empty>
-        ) : (
+        ) : o.projects.length > 0 ? (
           <div className="table-wrap">
             <table className="tbl build-rows">
               <thead>
@@ -249,7 +249,7 @@ export function OrgPage() {
               </tbody>
             </table>
           </div>
-        )}
+        ) : null}
       </section>
 
       {/* "How did you hear about VisualCI?" below the projects, once the GitHub App is installed (the first step comes
