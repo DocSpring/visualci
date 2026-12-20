@@ -126,7 +126,7 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
       )}
       {onCreateProject && (
         <p className="muted">
-          Not on GitHub?{' '}
+          Rather not install the App?{' '}
           <button type="button" className="link-btn" onClick={onCreateProject}>
             Create a project by hand
           </button>

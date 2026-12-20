@@ -728,6 +728,9 @@ gallery:
     "screenshots/app/org/not-installed/*":
       title: "Organization, no GitHub App"
       description: "How to install it."
+    "screenshots/app/org/create-by-hand/*":
+      title: "Create a project by hand"
+      description: "Settings' link opens the form, for anyone who'd rather not install the App."
     "screenshots/app/orgs/first/*":
       title: "No organization yet"
       description: "Create the first one."

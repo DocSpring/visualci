@@ -86,6 +86,8 @@ export function orgShots() {
     // hidden; no organization yet; an invitation sent, with one waiting; the App's installations, one on a personal
     // account and suspended, then none; and a plan with no credit limit
     ['app/org/not-installed', '/katherine', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...d, setup: { ...d.setup, shown: false, github: [] } }) } }],
+    // Settings' "Create a project by hand" (no App installed) lands with the form open
+    ['app/org/create-by-hand', '/katherine?create=1', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...d, setup: { ...d.setup, github_sync: 'done', installations: [], github: [], steps: d.setup.steps.map((st) => (st.key === 'install_github_app' ? { ...st, done: false } : st)), next: 'install_github_app' } }) } }],
     ['app/orgs/first', '/', true, ALL, { patch: { '/api/ui/me': (d) => ({ ...d, organizations: [] }) } }],
     ['app/org/settings/invited', '/acme/settings', true, ALL, { patch: { [ACME]: (d) => ({ ...d, invitations: [{ id: '9', invitee: 'hedy@example.com', role: 'member', created_at: '2026-11-20T13:00:00Z' }] }) }, fill: { 'Email address or GitHub login': 'margaret' }, answer: { [`POST ${ACME}/invitations`]: [201, {}] }, clicks: ['Invite'] }],
     ['app/org/settings/installations', '/acme/settings', true, ALL, { patch: { [ACME]: (d) => ({ ...d, github_installations: [...d.github_installations, { installation_id: '98', account_login: 'ada', account_type: 'User', suspended: true, repositories: 1 }] }) } }],
