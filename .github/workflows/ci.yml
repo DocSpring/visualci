@@ -146,7 +146,7 @@ jobs:
           tar czf "$GITHUB_WORKSPACE/tmp/app-profiles.tgz" -- *.profraw
           ls -lh "$GITHUB_WORKSPACE/tmp/app-profiles.tgz"
       - if: matrix.part == 2
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: ./.github/actions/upload-artifact
         with:
           name: app-profiles
           path: tmp/app-profiles.tgz
@@ -176,7 +176,7 @@ jobs:
         run: docker logs "s3-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB" 2>&1 | tail -n 300
       # Each part's emails, from the email tests of tests/all.rs it ran, which may be none; `visual` sends them all and
       # fails when there are none
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: ./.github/actions/upload-artifact
         with:
           name: email-snapshots-${{ matrix.part }}
           path: tmp/email-snapshots
@@ -561,7 +561,7 @@ jobs:
       - if: matrix.scale == 2
         run: tar czf tmp/visual-capture.tgz tmp/visual/screenshots
       - run: ls -lh tmp/visual-capture.tgz
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: ./.github/actions/upload-artifact
         with:
           name: visual-capture-${{ matrix.scale }}x
           path: tmp/visual-capture.tgz
@@ -620,7 +620,7 @@ jobs:
           find frontend/src -path '*/__snapshots__/*' -type f >tmp/vitest-snapshots
           tar czf tmp/visual-gallery.tgz tmp/visual -T tmp/vitest-snapshots
           ls -lh tmp/visual-gallery.tgz
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: ./.github/actions/upload-artifact
         with:
           name: visual-gallery
           path: tmp/visual-gallery.tgz
@@ -1014,7 +1014,7 @@ jobs:
             --remap "^https?://(www\.)?visualci\.com/([^#]+\.md)#.*\$ file://$site/\$2" \
             --remap "^https?://(www\.)?visualci\.com/?(.*)\$ file://$site/\$2" \
             "$site/**/*.html" "$site/**/*.md" "$site/llms.txt" "$site/llms-full.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: ./.github/actions/upload-artifact
         with:
           name: dist-site
           path: frontend/dist-site
@@ -1065,7 +1065,7 @@ jobs:
             echo "::notice::Not deployed: the site runs $deployed, which this commit doesn't come after"; exit 0
           fi
           printf '%s\n' "$GITHUB_SHA" > ../dist-site/site-commit.txt
-          npx --yes wrangler@4.168.0 deploy
+          "$GITHUB_WORKSPACE/scripts/ci/wrangler_deploy.sh"
 
   # /screenshots/ is prerendered in `clients` from the gallery manifest, before this commit's VisualCI build (`visual`)
   # has published, so it showed the previous build's screens, titles and descriptions until the next merge (10 Dec 2026,
@@ -1113,7 +1113,7 @@ jobs:
             echo "::notice::Not deployed: the site runs ${deployed:-nothing readable}, not this commit"; exit 0
           fi
           printf '%s\n' "$GITHUB_SHA" > ../dist-site/site-commit.txt
-          npx --yes wrangler@4.168.0 deploy
+          "$GITHUB_WORKSPACE/scripts/ci/wrangler_deploy.sh"
 
   # The app's and the renderer's release binaries, built with the compile cache in the rust image the Dockerfiles use
   # (so the same Debian and glibc as the runtime images), for `images` to put in the images. Starts with the run, in
@@ -1147,7 +1147,7 @@ jobs:
       # Built on its own, as its Dockerfile does, so the app's dependency features don't reach it.
       - run: cargo build --release --locked -p visualci-renderer
       - run: mkdir -p tmp/bin && cp target/release/visualci-app target/release/visualci-renderer tmp/bin/
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: ./.github/actions/upload-artifact
         with:
           name: release-bins
           path: tmp/bin

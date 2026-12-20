@@ -43,6 +43,7 @@ check copy-tests python3 -m unittest scripts/ci/test_check_copy.py
 check doc-versions scripts/ci/check_doc_versions.py "$base"
 check doc-versions-tests python3 -m unittest scripts/ci/test_check_doc_versions.py
 check zizmor-online-tests python3 -m unittest scripts/ci/test_zizmor_online.py
+check wrangler-deploy-tests python3 -m unittest scripts/ci/test_wrangler_deploy.py
 check apt-archive-tests python3 -m unittest scripts/ci/test_apt_ubuntu_archive.py
 check design-review-tests python3 -m unittest scripts/ci/test_design_review.py
 check md-width scripts/ci/check_md_width.py
