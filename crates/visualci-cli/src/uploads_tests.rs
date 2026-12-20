@@ -38,14 +38,28 @@ fn a_missing_path_names_the_folders_beside_it() {
     }
     assert!(missing_path(&missing).to_string().ends_with(" has: a, b, c, d, screenshots and 1 more."));
 
-    // No parent to look in: only what to check
-    let nowhere = dir.path().join("nowhere/visual");
+    // A missing parent too: said, then the folders of the nearest folder that exists
+    let site = dir.path().join("apps/site");
+    std::fs::create_dir_all(site.join("src")).unwrap();
+    std::fs::create_dir(site.join("e2e")).unwrap();
+    let deep = site.join("test-results/run-1/visual");
     assert_eq!(
-        missing_path(&nowhere).to_string(),
+        missing_path(&deep).to_string(),
         format!(
-            "No snapshots: {} doesn't exist. Check that the tests ran and that they write there.",
-            nowhere.display()
+            "No snapshots: {} doesn't exist. Check that the tests ran and that they write there. {} doesn't exist \
+             either, so the tests probably didn't run or failed first. {} has: e2e, src.",
+            deep.display(),
+            site.join("test-results/run-1").display(),
+            site.display()
         )
+    );
+
+    // Nothing to name: only what to check
+    let empty = tempfile::tempdir().unwrap();
+    let alone = empty.path().join("visual");
+    assert_eq!(
+        missing_path(&alone).to_string(),
+        format!("No snapshots: {} doesn't exist. Check that the tests ran and that they write there.", alone.display())
     );
 }
 

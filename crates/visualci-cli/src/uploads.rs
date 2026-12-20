@@ -113,12 +113,27 @@ impl std::error::Error for MissingPath {}
 /// The most folders [`missing_path`] names.
 const FOLDERS_NAMED: usize = 5;
 
-/// The error for a path that doesn't exist, naming the folders in its parent when that exists.
+/// The error for a path that doesn't exist, naming the folders in the nearest folder above it that does. When its
+/// parent is missing too, it says so: the tests most likely never ran.
 pub(crate) fn missing_path(path: &Path) -> MissingPath {
     let mut message =
         format!("No snapshots: {} doesn't exist. Check that the tests ran and that they write there.", path.display());
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
-    let mut folders: Vec<String> = std::fs::read_dir(parent.unwrap_or(Path::new(".")))
+    // The nearest folder above the path that exists; `None` is the current folder
+    let mut existing = path.parent().filter(|p| !p.as_os_str().is_empty());
+    if let Some(parent) = existing
+        && std::fs::symlink_metadata(parent).is_err()
+    {
+        message.push_str(&format!(
+            " {} doesn't exist either, so the tests probably didn't run or failed first.",
+            parent.display()
+        ));
+        while let Some(folder) = existing
+            && std::fs::symlink_metadata(folder).is_err()
+        {
+            existing = folder.parent().filter(|p| !p.as_os_str().is_empty());
+        }
+    }
+    let mut folders: Vec<String> = std::fs::read_dir(existing.unwrap_or(Path::new(".")))
         .into_iter()
         .flatten()
         .filter_map(std::result::Result::ok)
@@ -134,8 +149,8 @@ pub(crate) fn missing_path(path: &Path) -> MissingPath {
         if more > 0 {
             list.push_str(&format!(" and {more} more"));
         }
-        match parent {
-            Some(parent) => message.push_str(&format!(" {} has: {list}.", parent.display())),
+        match existing {
+            Some(folder) => message.push_str(&format!(" {} has: {list}.", folder.display())),
             None => message.push_str(&format!(" This folder has: {list}.")),
         }
     }
