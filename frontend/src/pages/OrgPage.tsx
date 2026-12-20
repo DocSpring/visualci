@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GearSixIcon, PlusIcon } from '@phosphor-icons/react'
 import { useCreateProject, useMe, useOrg } from '../api/hooks'
@@ -8,6 +8,7 @@ import { HeardAboutCard } from '../components/HeardAboutCard'
 import { roleLabel } from '../components/roles'
 import { eager, soon, useLoaded } from '../lib/eager'
 import { isSetUp, markSetUp, offersLinkHint } from '../lib/newcomer'
+import { type CreateFormSource, trackCreateFormOpened } from '../lib/track'
 import { QueryState } from '../components/QueryState'
 import { OrgSkeleton } from '../components/PageSkeletons'
 import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
@@ -50,6 +51,14 @@ export function OrgPage() {
   const create = useCreateProject(org)
   const navigate = useNavigate()
   const [creating, setCreating] = useState(openCreate === true)
+  const openForm = (source: CreateFormSource) => {
+    setCreating(true)
+    trackCreateFormOpened(source)
+  }
+  // Settings' "create a project by hand" lands here with the form open
+  useEffect(() => {
+    if (openCreate) trackCreateFormOpened('settings')
+  }, [openCreate])
   const me = useMe()
   const setupLoaded = useLoaded(setupModule, q.data?.setup.shown ?? false)
 
@@ -91,7 +100,7 @@ export function OrgPage() {
           data={o}
           focus={focus}
           installation={installation}
-          onCreateProject={canCreate ? () => setCreating(true) : undefined}
+          onCreateProject={canCreate ? () => openForm('checklist') : undefined}
         />
       )}
 
@@ -105,7 +114,7 @@ export function OrgPage() {
               </Link>
             )}
             {canCreate && !creating && o.projects.length > 0 && (
-              <Button size="sm" variant="ghost" onClick={() => setCreating(true)}>
+              <Button size="sm" variant="ghost" onClick={() => openForm('new-project')}>
                 <PlusIcon size={14} weight="bold" /> New project
               </Button>
             )}
@@ -175,7 +184,7 @@ export function OrgPage() {
             {canCreate && !showSetup && !forgeFirst && (
               <p className="muted">
                 Rather not install the App?{' '}
-                <button type="button" className="link-btn" onClick={() => setCreating(true)}>
+                <button type="button" className="link-btn" onClick={() => openForm('empty-state')}>
                   Create a project by hand
                 </button>
                 .
