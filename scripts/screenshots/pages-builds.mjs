@@ -229,7 +229,7 @@ export function buildShots() {
     ['app/build/auto-approved', '/acme/web/builds/3', true, WIDE, { patch: { [BUILD3]: sentNothing }, hover: '.pill:has-text("auto-approved")' }],
     ['app/build/superseded', '/acme/web/builds/3', true, WIDE, { ...build3As({ review_state: 'superseded' }), hover: '.pill:has-text("superseded")' }],
     // An older build nobody reviewed, behind a newer one on its branch: covered by it, which waits in its place
-    ['app/build/covered', '/acme/web/builds/3', true, ALL, { ...build3As({ review_state: 'pending', replaced_by: 4 }), hover: '.pill:has-text("covered by")' }],
+    ['app/build/covered', '/acme/web/builds/3', true, ALL, build3As({ review_state: 'pending', replaced_by: 4 })],
     ['app/build/closed', '/acme/web/builds/3', true, WIDE, { ...build3As({ review_state: 'closed' }), hover: '.pill:has-text("closed")' }],
     ['app/build/timed-out', '/acme/web/builds/3', true, WIDE, { patch: { [BUILD3]: timedOut }, hover: '.pill:has-text("timed out")' }],
     ['app/build/baseline/hover', '/acme/web/builds/1', true, WIDE, { hover: '.result .pill:has-text("baseline")' }],

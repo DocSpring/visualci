@@ -78,7 +78,7 @@ export function ReviewPill({ review }: { review: ReviewState | SnapshotReview })
 }
 
 /** What a reviewer wants to know about a build in one or two pills. */
-export function BuildResult({ build }: { build: BuildSummary }) {
+export function BuildResult({ build, page }: { build: BuildSummary; page?: boolean }) {
   if (build.state === 'receiving' || build.state === 'processing') {
     return (
       <span className="result">
@@ -121,7 +121,7 @@ export function BuildResult({ build }: { build: BuildSummary }) {
   if (build.review_state === 'pending' && build.replaced_by) {
     return (
       <span className="result">
-        <Pill hint="A newer build on this branch waits in its place. Approving it settles this one">
+        <Pill hint={page ? undefined : 'A newer build on this branch waits in its place. Approving it settles this one'}>
           covered by #{build.replaced_by}
         </Pill>
       </span>

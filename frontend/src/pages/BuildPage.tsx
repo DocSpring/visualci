@@ -88,10 +88,13 @@ export function BuildPage() {
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} skeleton={<BuildSkeleton number={number} />} />
   const { build } = q.data
   const canReviewBuild = build.review_state === 'pending' && q.data.can_review !== false && !q.data.review_refused
+  // A newer build of its branch waits in its place: its notice links there, and only a note can be left here
+  const covered = !build.follows && build.review_state === 'pending' && build.replaced_by
+  const canApprove = canReviewBuild && !covered
   // The branch's open review notes (sc-11779): shown above the snapshots, and Approve resolves them with it.
   const noted = !!build.review_notes?.length
   // Each snapshot's own buttons: hidden for someone the project's approver lists leave out (review_refused says why)
-  const canReviewSnapshots = q.data.can_review !== false && !q.data.review_refused
+  const canReviewSnapshots = q.data.can_review !== false && !q.data.review_refused && !covered
   const configItems = q.data.snapshots.filter(isConfigItem)
   const onMain = q.data.snapshots.filter((s) => s.already_on_main && !isConfigItem(s))
   const item = (s: SnapshotRow) => (
@@ -124,26 +127,30 @@ export function BuildPage() {
             {LOCAL ? <LocalTitle build={build} /> : <>Build <span className="mono">#{build.number}</span></>}
             {build.name !== 'default' && !LOCAL && <span className="mono muted build-name"> {build.name}</span>}
           </h1>
-          <BuildResult build={build} />
+          <BuildResult build={build} page />
         </div>
         {canReviewBuild && (
           <div className={noted ? 'build-actions noted' : 'build-actions'}>
             <ReviewNoteButton note={note} />
-            <Button
-              variant="danger"
-              loading={review.isPending && review.variables?.action === 'reject' && !review.variables.snapshot_ids && !review.variables.only}
-              onClick={() => send({ action: 'reject' })}
-            >
-              <XIcon size={15} weight="bold" /> Reject
-            </Button>
-            <Button
-              variant="approve"
-              loading={review.isPending && review.variables?.action === 'approve' && !review.variables.snapshot_ids && !review.variables.only}
-              onClick={() => send({ action: 'approve', resolve: noted })}
-            >
-              <CheckIcon size={15} weight="bold" /> {noted ? 'Resolve and approve' : 'Approve all'}
-            </Button>
-            <Help>{LOCAL ? LOCAL_APPROVE_HELP : `Approved snapshots become the baseline for later builds on ${build.branch}.`}</Help>
+            {canApprove && (
+              <>
+                <Button
+                  variant="danger"
+                  loading={review.isPending && review.variables?.action === 'reject' && !review.variables.snapshot_ids && !review.variables.only}
+                  onClick={() => send({ action: 'reject' })}
+                >
+                  <XIcon size={15} weight="bold" /> Reject
+                </Button>
+                <Button
+                  variant="approve"
+                  loading={review.isPending && review.variables?.action === 'approve' && !review.variables.snapshot_ids && !review.variables.only}
+                  onClick={() => send({ action: 'approve', resolve: noted })}
+                >
+                  <CheckIcon size={15} weight="bold" /> {noted ? 'Resolve and approve' : 'Approve all'}
+                </Button>
+                <Help>{LOCAL ? LOCAL_APPROVE_HELP : `Approved snapshots become the baseline for later builds on ${build.branch}.`}</Help>
+              </>
+            )}
           </div>
         )}
         {canReviewBuild && <ReviewNoteField note={note} />}
@@ -166,17 +173,7 @@ export function BuildPage() {
       )}
       {build.rejected && <RejectedNotice rejected={build.rejected} />}
       {build.follows && <FollowsNotice org={org} project={project} build={build} follows={build.follows} />}
-      {!build.follows && build.review_state === 'pending' && build.replaced_by ? (
-        // One child: the notice is a flex row, which would space the link out from the words around it.
-        <p className="notice">
-          <span>
-            <Link to="/$org/$project/builds/$number" params={{ org, project, number: build.replaced_by }}>
-              Build #{build.replaced_by}
-            </Link>{' '}
-            is newer on this branch and waits for review in this one&rsquo;s place. Approving it settles this build too.
-          </span>
-        </p>
-      ) : null}
+      {covered ? <Later show={(m) => <m.CoveredNotice org={org} project={project} by={covered} />} /> : null}
       {build.warnings?.length ? (
         <Later show={(m) => <m.BuildWarnings org={org} project={project} warnings={build.warnings} />} />
       ) : null}
@@ -269,7 +266,7 @@ export function BuildPage() {
               </h2>
               {/* One cluster at the row's end, Download last: the approve buttons come and go without moving it. */}
               <div className="group-actions">
-                {canReviewBuild && !noted && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
+                {canApprove && !noted && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -279,7 +276,7 @@ export function BuildPage() {
                     <CheckIcon size={14} weight="bold" /> Approve all {g.state}
                   </Button>
                 )}
-                {canReviewBuild && !noted && g.state === 'changed' && list.filter((s) => s.matches && !s.review).length > 1 && (
+                {canApprove && !noted && g.state === 'changed' && list.filter((s) => s.matches && !s.review).length > 1 && (
                   <Tooltip
                     content={`Approve every snapshot whose change is made only of changes already approved in ${changeRequestWords(build.forge?.label).many} that have merged.`}
                   >
