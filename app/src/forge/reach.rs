@@ -39,8 +39,9 @@ pub struct Reach {
     pub behind: usize,
     /// GitHub repository IDs whose answer is past [`HARD_MAX_AGE`]: they grant nobody anything, and unlink nothing.
     pub expired: HashSet<String>,
-    /// The first error GitHub answered with for a repository (other than a rate limit, which fails the run): the
-    /// others were still asked about, and that repository's stored answer stands until it's too old.
+    /// The first error GitHub answered with for a repository (other than a rate limit, which fails the run) that is
+    /// worth reporting ([`worth_reporting`]): the others were still asked about, and that repository's stored answer
+    /// stands until it's too old.
     pub failed: Option<laravel::Error>,
 }
 
@@ -69,6 +70,32 @@ pub const MAX_AGE: Duration = Duration::from_secs(3600);
 /// runs had no time left for it) the repository grants nobody anything until GitHub answers again: access fails
 /// closed. Its links aren't unlinked for it, which needs an answer saying the linker lost access.
 pub const HARD_MAX_AGE: Duration = Duration::from_secs(6 * 3600);
+
+/// How old a stored answer is when GitHub failing for its repository is reported: the hourly sync asks again once an
+/// answer is [`MAX_AGE`] old, so by now GitHub failed for it on two runs in a row, and [`HARD_MAX_AGE`] is hours off.
+pub const REPORT_AGE: Duration = Duration::from_secs(2 * 3600);
+
+/// How long [`reach`] waits before asking again about a repository GitHub failed to answer for for a moment.
+const RETRY_WAIT: Duration = Duration::from_secs(1);
+
+/// Whether GitHub failing like this is likely gone a moment later: no answer at all (the connection failed, dropped
+/// or timed out), or a 5xx (VISUALCI-PROD-SERVER-Y: one 502 on `GET /repositories/{id}`).
+fn transient(e: &laravel::Error) -> bool {
+    use laravel::http::client::Error;
+    if e.chain().any(|cause| matches!(cause.downcast_ref::<Error>(), Some(Error::Connection(_)))) {
+        return true;
+    }
+    let e = e.to_string();
+    e.starts_with("GitHub: ") && e.split(": HTTP ").nth(1).is_some_and(|status| status.starts_with('5'))
+}
+
+/// Whether GitHub failing for a repository whose stored answer is `age` seconds old (`None`: it has none) is reported
+/// in [`Reach::failed`], which fails the run and its heartbeat. A transient failure ([`transient`]) isn't, until the
+/// answer is [`REPORT_AGE`] old; a repository never answered is, since nobody's access is applied without it.
+fn worth_reporting(e: &laravel::Error, age: Option<i64>) -> bool {
+    let report_age = i64::try_from(REPORT_AGE.as_secs()).unwrap_or(i64::MAX);
+    !transient(e) || age.is_none_or(|age| age >= report_age)
+}
 
 /// How many repositories [`reach`] asks GitHub about at once: well inside its secondary rate limit on concurrent
 /// requests.
@@ -127,29 +154,47 @@ pub async fn reach(app: &GithubApp, until: Instant, refresh: Refresh) -> laravel
     due.sort();
     let mut tokens: HashMap<String, String> = HashMap::new();
     let mut asks = Vec::new();
-    for (_, _, (repository_id, installation)) in &due {
+    for (_, _, pair @ (repository_id, installation)) in &due {
         if Instant::now() >= until {
             break;
         }
         if !tokens.contains_key(installation) {
             tokens.insert(installation.clone(), github_app::installation_token(app, installation).await?);
         }
-        asks.push((repository_id.clone(), installation.clone(), tokens[installation].clone()));
+        let age = stored.get(*pair).map(|s| s.age);
+        asks.push((repository_id.clone(), installation.clone(), tokens[installation].clone(), age));
     }
     // A rate limit stops the run (the next one carries on); another failure is the repository's alone, whose stored
-    // answer stands until it's too old ([`HARD_MAX_AGE`])
+    // answer stands until it's too old ([`HARD_MAX_AGE`]). A transient one is asked again once, and reported only
+    // when it goes on ([`worth_reporting`])
     let answers: Vec<_> =
-        futures_util::stream::iter(asks.into_iter().map(|(repository_id, installation, token)| async move {
+        futures_util::stream::iter(asks.into_iter().map(|(repository_id, installation, token, age)| async move {
             if Instant::now() >= until {
                 return Ok(None);
             }
-            let asked: Option<String> = db::query!("SELECT clock_timestamp()::text").scalar().await?;
-            let answer = match ask(&token, &repository_id).await {
+            let mut asked: Option<String> = db::query!("SELECT clock_timestamp()::text").scalar().await?;
+            let mut answer = ask(&token, &repository_id).await;
+            if answer.as_ref().is_err_and(transient) && Instant::now() + RETRY_WAIT < until {
+                tokio::time::sleep(RETRY_WAIT).await;
+                asked = db::query!("SELECT clock_timestamp()::text").scalar().await?;
+                answer = ask(&token, &repository_id).await;
+            }
+            let answer = match answer {
                 Ok(answer) => answer,
                 Err(e) if github_app::rate_limited(&e) => return Err(e),
-                Err(e) => {
+                Err(e) if worth_reporting(&e, age) => {
                     tracing::error!(repository_id, installation, error = %e, "GitHub didn't answer for a repository");
-                    return Ok(Some(Err(e)));
+                    return Ok(Some(Err((repository_id, installation, Some(e)))));
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        repository_id,
+                        installation,
+                        age,
+                        error = %e,
+                        "GitHub didn't answer for a repository for a moment; its stored answer stands"
+                    );
+                    return Ok(Some(Err((repository_id, installation, None))));
                 }
             };
             save(&repository_id, &installation, &answer, asked).await?;
@@ -158,12 +203,17 @@ pub async fn reach(app: &GithubApp, until: Instant, refresh: Refresh) -> laravel
         .buffered(REACH_CALLS)
         .try_collect()
         .await?;
+    // Answered, or asked about and failed: either way not left for lack of time
     let mut fresh = HashSet::new();
+    let mut tried = HashSet::new();
     for answer in answers.into_iter().flatten() {
         let (repository_id, installation, answer) = match answer {
             Ok(answer) => answer,
-            Err(e) => {
-                reach.failed.get_or_insert(e);
+            Err((repository_id, installation, e)) => {
+                if let Some(e) = e {
+                    reach.failed.get_or_insert(e);
+                }
+                tried.insert((repository_id, installation));
                 continue;
             }
         };
@@ -174,7 +224,7 @@ pub async fn reach(app: &GithubApp, until: Instant, refresh: Refresh) -> laravel
         stored.insert(pair.clone(), Stored { answer, stale: false, age: 0 });
         fresh.insert(pair);
     }
-    reach.behind = due.iter().filter(|(_, _, pair)| !fresh.contains(*pair)).count();
+    reach.behind = due.iter().filter(|(_, _, pair)| !fresh.contains(*pair) && !tried.contains(*pair)).count();
     if reach.behind > 0 {
         tracing::info!(
             behind = reach.behind,

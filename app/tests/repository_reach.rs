@@ -352,3 +352,82 @@ async fn a_rate_limited_sync_still_drops_access_past_the_hard_maximum_age(_app: 
     assert_eq!(r.expired.len(), 2);
     Ok(())
 }
+
+/// GitHub, where every repository answers with `fake` (a status, a failed connection).
+fn github_failing(fake: impl Into<laravel::http::client::FakeHandler>) -> HttpFake {
+    laravel::http::client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/*", fake)
+        .prevent_stray_requests()
+}
+
+/// Ages both stored answers to `secs` seconds.
+async fn age_answers(secs: i64) -> laravel::Result<()> {
+    db::query!("UPDATE repository_reach SET checked_at = now() - make_interval(secs => {secs})").update().await?;
+    Ok(())
+}
+
+/// One 502 from GitHub (VISUALCI-PROD-SERVER-Y, 21 Dec 2026) is asked again within the run, and the answer it then
+/// gives is stored as any other.
+#[laravel::test]
+async fn a_moments_failure_is_asked_again_in_the_run(_app: Application) -> laravel::Result<()> {
+    let (_, ada) = linked().await?;
+    let app = github_app();
+    let github = laravel::http::client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with(
+            "api.github.com/repositories/42",
+            laravel::http::client::sequence()
+                .push(laravel::http::client::response().status(502).json(json!({})))
+                .push(json!({ "id": 42, "full_name": "acme/web" })),
+        )
+        .with("api.github.com/repositories/43", json!({ "id": 43, "full_name": "acme/docs" }))
+        .with("api.github.com/repositories/*/collaborators*", json!([{ "id": 1001, "role_name": "maintain" }]))
+        .prevent_stray_requests();
+    let r = reach(&app, later(), Refresh::Due).await?;
+    assert!(r.failed.is_none(), "{:?}", r.failed);
+    assert_eq!((r.unanswered, r.behind), (0, 0));
+    assert_eq!(github.sent().iter().filter(|q| q.url().ends_with("/repositories/42")).count(), 2);
+    assert_eq!(r.repositories.len(), 2);
+    apply_reach(&r, &[ada]).await?;
+    Ok(())
+}
+
+/// GitHub failing for a moment (a 5xx, or no answer at all) on an answer younger than REPORT_AGE is a warning: the
+/// stored answer stands, and the hourly sync and its heartbeat stay healthy. Once the answer is REPORT_AGE old (GitHub
+/// failed on runs in a row), it's reported. Any other failure is reported straight away.
+#[laravel::test]
+async fn a_transient_failure_is_reported_only_when_it_goes_on(_app: Application) -> laravel::Result<()> {
+    let (org, ada) = linked().await?;
+    let app = github_app();
+    let github = fake_github();
+    apply_reach(&reach(&app, later(), Refresh::Due).await?, &[ada]).await?;
+    drop(github);
+    let hour = i64::try_from(app::forge::reach::MAX_AGE.as_secs()).unwrap();
+    let report_age = i64::try_from(app::forge::reach::REPORT_AGE.as_secs()).unwrap();
+    for quiet in [
+        laravel::http::client::FakeHandler::from(laravel::http::client::response().status(502).json(json!({}))),
+        laravel::http::client::failed_connection(),
+    ] {
+        age_answers(hour + 60).await?;
+        let github = github_failing(quiet);
+        let r = reach(&app, later(), Refresh::Due).await?;
+        assert!(r.failed.is_none(), "{:?}", r.failed);
+        assert_eq!((r.behind, r.expired.len(), r.repositories.len()), (0, 0, 2));
+        assert_eq!(github.sent().iter().filter(|q| q.url().ends_with("/repositories/42")).count(), 2, "asked again");
+        app::forge::sync::sync_github(&app).await?;
+        assert_eq!(role(org, ada).await?.as_deref(), Some("admin"), "the stored answer stands");
+        drop(github);
+    }
+    // Still failing once the answer is REPORT_AGE old: reported, and the sync fails
+    age_answers(report_age + 60).await?;
+    let github = github_failing(laravel::http::client::response().status(502).json(json!({})));
+    assert!(reach(&app, later(), Refresh::Due).await?.failed.is_some());
+    assert!(app::forge::sync::sync_github(&app).await.is_err());
+    drop(github);
+    // A refusal that isn't a rate limit is reported however young the answer
+    age_answers(hour + 60).await?;
+    let _github = github_failing(laravel::http::client::response().status(403).json(json!({ "message": "Forbidden" })));
+    assert!(reach(&app, later(), Refresh::Due).await?.failed.is_some());
+    Ok(())
+}
