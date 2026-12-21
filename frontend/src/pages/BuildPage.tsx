@@ -166,6 +166,17 @@ export function BuildPage() {
       )}
       {build.rejected && <RejectedNotice rejected={build.rejected} />}
       {build.follows && <FollowsNotice org={org} project={project} build={build} follows={build.follows} />}
+      {!build.follows && build.review_state === 'pending' && build.replaced_by ? (
+        // One child: the notice is a flex row, which would space the link out from the words around it.
+        <p className="notice">
+          <span>
+            <Link to="/$org/$project/builds/$number" params={{ org, project, number: build.replaced_by }}>
+              Build #{build.replaced_by}
+            </Link>{' '}
+            is newer on this branch and waits for review in this one&rsquo;s place. Approving it settles this build too.
+          </span>
+        </p>
+      ) : null}
       {build.warnings?.length ? (
         <Later show={(m) => <m.BuildWarnings org={org} project={project} warnings={build.warnings} />} />
       ) : null}

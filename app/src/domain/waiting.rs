@@ -29,3 +29,33 @@ pub async fn replaced(builds: &[Build]) -> laravel::Result<std::collections::Has
     .await
     .map(|ids| ids.into_iter().collect())
 }
+
+/// Of these builds, the pending ones a newer build replaced ([`replaced`], reruns aside), each with the number of the
+/// newest completed build of its suite on its branch: the one that waits in its place. Approving that build settles
+/// the older ones on its history (`reviews::supersede_older`), so the build list shows "covered by #N" rather than a
+/// row of "needs review" (netizencrane's main builds 5, 7 and 9 behind 11, all against baseline 4, 21 Dec 2026).
+///
+/// # Errors
+/// On a database error.
+pub async fn replaced_by(builds: &[Build]) -> laravel::Result<std::collections::HashMap<i64, i32>> {
+    let ids: Vec<i64> = builds
+        .iter()
+        .filter(|b| b.review_state == "pending" && b.covered_by_build_id.is_none())
+        .map(|b| b.id)
+        .collect();
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let rows = db::query!(
+        "SELECT b.id, n.number FROM builds b CROSS JOIN LATERAL (SELECT n.number FROM builds n \
+           WHERE n.project_id = b.project_id AND n.branch = b.branch AND n.name = b.name \
+             AND n.environment = b.environment AND n.mode = b.mode AND n.id > b.id AND n.state = 'completed' \
+             AND n.covered_by_build_id IS NULL \
+             AND (b.mode <> 'local' OR n.created_by_user_id IS NOT DISTINCT FROM b.created_by_user_id) \
+           ORDER BY n.id DESC LIMIT 1) n \
+         WHERE b.id IN ({...ids})"
+    )
+    .select()
+    .await?;
+    Ok(rows.iter().filter_map(|r| Some((r.try_get::<i64>("id").ok()?, r.try_get::<i32>("number").ok()?))).collect())
+}

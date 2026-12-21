@@ -91,10 +91,16 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
             // Someone looking at a public project they don't belong to sees its builds, not its tokens.
             let viewer = viewer_project(user.as_ref(), &org, &project).await?;
             let (project, member, role) = (&viewer.project, viewer.member, viewer.role);
-            let builds: Vec<Value> = crate::domain::builds::recent(project.id, None, false, 100)
-                .await?
+            let recent = crate::domain::builds::recent(project.id, None, false, 100).await?;
+            // An older build still pending that a newer one on its branch replaced: "covered by #N", not "needs review"
+            let replaced = crate::domain::waiting::replaced_by(&recent).await?;
+            let builds: Vec<Value> = recent
                 .iter()
-                .map(|b| build_summary(b, member))
+                .map(|b| {
+                    let mut summary = build_summary(b, member);
+                    summary["replaced_by"] = json!(replaced.get(&b.id));
+                    summary
+                })
                 .collect();
             let tokens: Vec<Value> = if member {
                 ProjectToken::query()

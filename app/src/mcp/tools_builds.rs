@@ -69,7 +69,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, result (where it stands: approved, needs_review, unchanged, baseline, rejected, failed, receiving, processing…), conclusion (what the comparison found: unchanged, changes or failed, which stays changes once approved), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and as numbers (`stats`), `blocked` when it's out of credits, `error_code` when it failed as a whole (`timed_out: true` when nothing arrived for the project's receive timeout, so its CI job most likely stopped before finalizing), and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review. state: only builds that are receiving, processing, completed, failed (as a whole, not counting timed out) or timed_out.",
+        description = "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, result (where it stands: approved, needs_review, unchanged, baseline, rejected, failed, receiving, processing…), conclusion (what the comparison found: unchanged, changes or failed, which stays changes once approved), review state, whether it waits for your review (an older pending build a newer one on its branch replaced doesn't: its result is `covered` and `covered_by` names the newer build, whose approval settles it), its changes in a few words (`2 changed, 1 added`) and as numbers (`stats`), `blocked` when it's out of credits, `error_code` when it failed as a whole (`timed_out: true` when nothing arrived for the project's receive timeout, so its CI job most likely stopped before finalizing), and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review. state: only builds that are receiving, processing, completed, failed (as a whole, not counting timed out) or timed_out.",
         annotations(title = "List builds", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn list_builds(
@@ -89,12 +89,21 @@ impl VisualCi {
         let builds = domain::builds::recent_in_state(project.id, args.branch.as_deref(), waiting, state, scan)
             .await
             .map_err(internal)?;
+        // An older build still pending that a newer one on its branch replaced waits for nobody: that build waits in its
+        // place, and approving it settles this one.
+        let replaced = domain::waiting::replaced_by(&builds).await.map_err(internal)?;
         for b in builds {
-            let waits = domain::builds::waits_for(&b, user);
+            let covered = replaced.get(&b.id).copied();
+            let waits = domain::builds::waits_for(&b, user) && covered.is_none();
             if waiting && !waits {
                 continue;
             }
-            list.push(Self::build_line(&organization, &project, &b, waits).await?);
+            let mut line = Self::build_line(&organization, &project, &b, waits).await?;
+            if let Some(n) = covered {
+                line["result"] = json!("covered");
+                line["covered_by"] = json!(n);
+            }
+            list.push(line);
             if list.len() >= limit {
                 break;
             }

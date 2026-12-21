@@ -1,0 +1,1 @@
+An older build that nobody reviewed now shows "covered by #N" when a newer build on its branch is waiting, so only the newest one asks for a review. Its page links to that build. Approving the newest build settles the older ones, as before.

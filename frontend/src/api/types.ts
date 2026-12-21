@@ -226,6 +226,8 @@ export type BuildSummary = {
   error_code?: string | null
   stats: Stats
   created_at: string
+  /** Pending, but a newer build of its branch waits in its place: that build's number. */
+  replaced_by?: number | null
 }
 
 export type UsageEntry = {
@@ -383,8 +385,7 @@ export type SnapshotRow = {
   unstable_fix?: string | null
   /** A change back to the content this earlier build had: a revert, or a flip the history can't tell from one. */
   same_as_build?: number
-  /** It switches between two versions reviewers approved in turn: the build that last approved this one. In place of
-   * `flaky` and `same_as_build`. */
+  /** Switches between two versions reviewers approved in turn: the build that last approved it (in place of flaky). */
   flip_of_build?: number
   /** The change group it's in: other snapshots of the build changed in exactly the same way (`change_groups`). */
   change_group?: string | null
@@ -394,8 +395,7 @@ export type SnapshotRow = {
 export type ChangeGroup = { id: string; count: number; unreviewed: number }
 
 export type BuildDetail = BuildSummary & {
-  /** `visualci review`'s run only: the references folder, whether the working tree had uncommitted changes, and the
-   * files approving has staged under the references. */
+  /** `visualci review`'s run only: the references folder, whether the tree was dirty, and the files approving staged. */
   local?: { references: string; against: string; dirty: boolean; staged: string[] }
   /** The repository's forge and the build's pull (merge) request and commit pages there; null without a repository. */
   forge: { label: string; pr_url: string | null; commit_url: string | null } | null
