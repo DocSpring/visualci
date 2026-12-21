@@ -379,8 +379,18 @@ async fn covered_by_newest(app: Application) -> laravel::Result<()> {
     let ada = reviewer(&w).await?;
     w.build(&app, "m0", "main", &[], &[("web/home", RED)]).await;
     let m1 = w.build(&app, "m1", "main", &["m0"], &[("web/home", GREEN)]).await;
-    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", BLUE)]).await;
-    assert_eq!((m1.review_state.as_str(), m2.review_state.as_str()), ("pending", "pending"));
+    assert_eq!(m1.review_state, "pending");
+    // A newer build whose snapshots failed asks nobody for a review: it doesn't take m1's place
+    let failed = w.build(&app, "m1b", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    let failed = failed.id;
+    laravel::db::query!(
+        "UPDATE builds SET conclusion = 'failed', review_state = 'none', updated_at = now() WHERE id = {failed}"
+    )
+    .update()
+    .await?;
+    assert_eq!(app::domain::waiting::replaced_by(std::slice::from_ref(&m1)).await?.get(&m1.id), None);
+    let m2 = w.build(&app, "m2", "main", &["m1b", "m1", "m0"], &[("web/home", BLUE)]).await;
+    assert_eq!(m2.review_state, "pending");
     let covered = app::domain::waiting::replaced_by(&[m1.clone(), m2.clone()]).await?;
     assert_eq!(covered.get(&m1.id), Some(&m2.number), "{covered:?}");
     assert_eq!(covered.get(&m2.id), None, "the newest waits for review itself");
