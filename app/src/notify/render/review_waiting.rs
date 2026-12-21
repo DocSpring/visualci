@@ -3,6 +3,19 @@
 
 use super::{About, n};
 
+/// A paragraph that starts with this opens with a link, `link:[label](url) and the rest`: the label links to the URL in
+/// the HTML, and the text gives the URL after the paragraph. The label comes first, so nothing after it (a branch name)
+/// is read as a link.
+pub(super) const LINK: &str = "link:";
+
+/// A [`LINK`] paragraph's label, URL and the rest; `None` for any other paragraph.
+pub(super) fn linked(p: &str) -> Option<(&str, &str, &str)> {
+    let rest = p.strip_prefix(LINK)?.strip_prefix('[')?;
+    let (label, rest) = rest.split_once("](")?;
+    let (url, rest) = rest.split_once(')')?;
+    Some((label, url, rest))
+}
+
 /// One build a review reminder names: the newest is the email's own fields, the rest its `more`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct WaitingBuild {
@@ -61,10 +74,11 @@ pub(super) fn render(
             Some(pr) => format!("pull request #{pr} ({})", b.branch),
             None => b.branch.clone(),
         };
+        let url = format!("{}/{slug}/{}/builds/{}", about.app_url, b.project, b.build_number);
         format!(
-            "{slug}/{}, {place}: build #{}, {}, finished on {}.",
-            b.project,
+            "{LINK}[Build #{}]({url}) of {slug}/{}, {place}: {}, finished on {}.",
             b.build_number,
+            b.project,
             what(b.changes),
             b.since
         )

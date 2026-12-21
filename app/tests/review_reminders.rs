@@ -218,10 +218,15 @@ async fn one_slack_post_per_pull_request_and_one_email_per_person_a_day(_app: Ap
     let email = app::notify::render(&serde_json::from_value(data)?, &about);
     assert_eq!(email.subject, "3 builds wait for your review in acme");
     assert!(
-        email.text.contains("acme/web, pull request #6 (other): build #3, 3 changes, finished on "),
+        email.text.contains("Build #3 of acme/web, pull request #6 (other): 3 changes, finished on "),
         "{}",
         email.text
     );
+    assert!(email.text.contains(" UTC. https://app.visualci.test/acme/web/builds/3\n"), "{}", email.text);
+    // Each build's number links to it in the HTML
+    let link =
+        "<a href=\"https://app.visualci.test/acme/web/builds/3\" style=\"color:#2563eb\">Build #3</a> of acme/web";
+    assert!(email.html.contains(link), "{}", email.html);
     assert!(
         email.text.contains("Review the newest build: https://app.visualci.test/acme/web/builds/4"),
         "{}",

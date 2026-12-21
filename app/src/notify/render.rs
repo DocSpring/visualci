@@ -4,6 +4,7 @@
 use crate::billing::CREDIT_PACK;
 
 mod review_waiting;
+use review_waiting::linked;
 mod samples;
 pub use review_waiting::WaitingBuild;
 pub use samples::samples;
@@ -252,7 +253,16 @@ fn html(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
                 escape(line)
             ),
             None => {
-                format!("<p style=\"margin:0 0 16px;font-size:15px;line-height:1.5;color:#1f2937\">{}</p>", escape(p))
+                let inner = match linked(p) {
+                    Some((label, url, rest)) => format!(
+                        "<a href=\"{}\" style=\"color:#2563eb\">{}</a>{}",
+                        escape(url),
+                        escape(label),
+                        escape(rest)
+                    ),
+                    None => escape(p),
+                };
+                format!("<p style=\"margin:0 0 16px;font-size:15px;line-height:1.5;color:#1f2937\">{inner}</p>")
             }
         })
         .collect();
@@ -276,7 +286,13 @@ fn html(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
 }
 
 fn text(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
-    let lines: Vec<&str> = paragraphs.iter().map(|p| p.strip_prefix(COPY).unwrap_or(p)).collect();
+    let lines: Vec<String> = paragraphs
+        .iter()
+        .map(|p| match linked(p) {
+            Some((label, url, rest)) => format!("{label}{rest} {url}"),
+            None => p.strip_prefix(COPY).unwrap_or(p).to_string(),
+        })
+        .collect();
     let mut out = lines.join("\n\n");
     out.push_str(&format!("\n\n{}: {}\n", button.0, button.1));
     if footer {

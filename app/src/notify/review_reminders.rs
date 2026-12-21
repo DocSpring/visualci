@@ -149,40 +149,69 @@ pub async fn email_due(newest: &[&Build]) -> laravel::Result<usize> {
             owed.entry((project.organization_id, *person)).or_default().push((build, project.slug.clone()));
         }
     }
+    // Most runs after a person's email find it sent lately: one query leaves them out before anything is read for them
+    let people: Vec<i64> = owed.keys().map(|(_, person)| *person).collect();
+    if people.is_empty() {
+        return Ok(0);
+    }
+    let gap = GAP_HOURS;
+    let lately = db::query!(
+        "SELECT DISTINCT organization_id, user_id FROM emails WHERE kind = 'review_waiting' \
+           AND user_id IN ({...people}) AND created_at > now() - make_interval(hours => {gap}::int)"
+    )
+    .select()
+    .await?;
+    for row in &lately {
+        if let (Ok(Some(org)), Ok(Some(person))) =
+            (row.try_get::<Option<i64>>("organization_id"), row.try_get::<Option<i64>>("user_id"))
+        {
+            owed.remove(&(org, person));
+        }
+    }
+    // When each build named finished, read once for all of them
+    let mut ids: Vec<i64> = owed.values().flatten().map(|(b, _)| b.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let since: std::collections::HashMap<i64, String> = db::query!(
+        "SELECT id, to_char(completed_at AT TIME ZONE 'UTC', 'FMDD FMMonth YYYY \"at\" HH24:MI \"UTC\"') AS since \
+         FROM builds WHERE id IN ({...ids})"
+    )
+    .select()
+    .await?
+    .iter()
+    .filter_map(|r| Some((r.try_get::<i64>("id").ok()?, r.try_get::<Option<String>>("since").ok()??)))
+    .collect();
     let mut queued = 0;
     for ((org_id, person), builds) in owed {
-        queued += email(org_id, person, &builds).await?;
+        let items: Vec<(i64, WaitingBuild)> = builds
+            .iter()
+            .map(|(build, project)| {
+                (
+                    build.id,
+                    WaitingBuild {
+                        project: project.clone(),
+                        build_number: build.number,
+                        branch: build.branch.clone(),
+                        pr_number: build.pr_number,
+                        changes: i64::try_from(builds::stats(build).changes()).unwrap_or(i64::MAX),
+                        since: since.get(&build.id).cloned().unwrap_or_default(),
+                    },
+                )
+            })
+            .collect();
+        queued += email(org_id, person, &items).await?;
     }
     Ok(queued)
 }
 
-/// One person's email for one organization, unless they had one for it in the last [`GAP_HOURS`]: the builds that still
-/// wait when it's recorded (a review or a newer push since the look takes a build off), under a lock so two runs at
-/// once record one.
-async fn email(org_id: i64, person: i64, builds: &[(&Build, String)]) -> laravel::Result<usize> {
-    let ids: Vec<i64> = builds.iter().map(|(b, _)| b.id).collect();
-    let mut items = Vec::new();
-    for (build, project) in builds {
-        let id = build.id;
-        let since: String = db::query!(
-            "SELECT to_char(completed_at AT TIME ZONE 'UTC', 'FMDD FMMonth YYYY \"at\" HH24:MI \"UTC\"') \
-             FROM builds WHERE id = {id}"
-        )
-        .scalar()
-        .await?
-        .unwrap_or_default();
-        items.push((
-            build.id,
-            WaitingBuild {
-                project: project.clone(),
-                build_number: build.number,
-                branch: build.branch.clone(),
-                pr_number: build.pr_number,
-                changes: i64::try_from(builds::stats(build).changes()).unwrap_or(i64::MAX),
-                since,
-            },
-        ));
-    }
+/// One person's email for one organization, unless they had one for it in the last [`GAP_HOURS`] (checked again under
+/// a lock, so two runs at once record one): the builds that still wait when it's recorded (a review or a newer push
+/// since the look takes a build off).
+async fn email(org_id: i64, person: i64, items: &[(i64, WaitingBuild)]) -> laravel::Result<usize> {
+    let ids: Vec<i64> = items.iter().map(|(id, _)| *id).collect();
     let gap = GAP_HOURS;
     db::transaction(async |tx| {
         let lock = format!("review_waiting_email:{org_id}:{person}");
