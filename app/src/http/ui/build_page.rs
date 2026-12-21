@@ -121,6 +121,9 @@ pub async fn show_build(
                 summary[key] = mine[key].clone();
             }
             summary["base_build_number"] = json!(base_number);
+            // A newer build of its branch waits in its place: the page links to it
+            summary["replaced_by"] =
+                json!(domain::waiting::replaced_by(std::slice::from_ref(&build)).await?.get(&build.id));
             // The forge's pages for its pull request and commit, with the build: the header draws them at once, not
             // after the project's own read (which drew it twice: plain "#1", then "#1 on GitHub")
             summary["forge"] = forge_links(project, mine["pr_number"].as_i64(), mine["commit_sha"].as_str());

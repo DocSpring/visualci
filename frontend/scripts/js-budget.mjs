@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 
 /** Each page's budget, in KB gzipped: the app's pages, the landing page and the docs, by their entry in the build. */
-const BUDGETS = { 'index.html': 257, 'landing.html': 122, 'docs.html': 124 }
+const BUDGETS = { 'index.html': 258, 'landing.html': 122, 'docs.html': 124 }
 
 const dist = process.argv[2] ?? 'dist'
 const manifestPath = join(dist, '.vite', 'manifest.json')

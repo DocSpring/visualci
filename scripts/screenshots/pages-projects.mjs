@@ -2,7 +2,7 @@
 // pages.mjs describes each entry's fields.
 
 import { forgeShots } from './pages-forges.mjs'
-import { ALL, MEMBER_EMAIL, NEWCOMER_EMAIL, NOW, WEB } from './pages-common.mjs'
+import { ALL, MEMBER_EMAIL, NEWCOMER_EMAIL, NOW, WEB, WIDE } from './pages-common.mjs'
 
 const PICKER = '/api/ui/orgs/acme/repositories'
 
@@ -73,6 +73,8 @@ export function projectShots() {
     ['app/project/notice', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, project: { ...d.project, notice: 'The repository for web is private now, so its builds are no longer public.' } }) } }],
     ['app/project/settings/seen-in-ci', '/acme/web?tab=settings', true, ALL, { patch: { [WEB]: (d) => ({ ...d, repository_seen_in_ci: 'https://github.com/acme/web', project: { ...d.project, repository_url: null } }) } }],
     // A local build's pill, its hint open
+    // An older build nobody reviewed, behind a newer one on its branch: "covered by", with its hint
+    ['app/project/covered-build', '/acme/web', true, WIDE, { patch: { [WEB]: (d) => ({ ...d, builds: d.builds.map((b, i) => (i === 1 ? { ...b, review_state: 'pending', replaced_by: d.builds[0].number } : b)) }) }, hover: '.pill:has-text("covered by")' }],
     ['app/project/local-build', '/acme/web', true, ALL, { patch: { [WEB]: (d) => ({ ...d, builds: d.builds.map((b, i) => (i === 0 ? { ...b, mode: 'local' } : b)) }) }, hover: '.bt-sub .pill' }],
     // The gallery's public list: off, unreadable, and with released versions (the blog's, the seed's one gallery)
     ['app/project/settings/gallery-off', '/side-project/blog?tab=settings', true, ALL, { answer: { [`${BLOG}/gallery`]: [200, { enabled: false, items: [], versions: [] }] } }],

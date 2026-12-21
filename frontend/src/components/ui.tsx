@@ -78,7 +78,7 @@ export function ReviewPill({ review }: { review: ReviewState | SnapshotReview })
 }
 
 /** What a reviewer wants to know about a build in one or two pills. */
-export function BuildResult({ build }: { build: BuildSummary }) {
+export function BuildResult({ build, page }: { build: BuildSummary; page?: boolean }) {
   if (build.state === 'receiving' || build.state === 'processing') {
     return (
       <span className="result">
@@ -117,6 +117,16 @@ export function BuildResult({ build }: { build: BuildSummary }) {
   // Held for a review with no change of its own (an earlier build's unreviewed changes it can't see, or a merge it
   // took without waiting): only the review pill says so. Once its changes are approved, "approved" is where it stands
   // and the counts beside it say what changed (the API's `result`).
+  // An older build a newer one on its branch replaced: that build asks for the review, and approving it settles this one.
+  if (build.review_state === 'pending' && build.replaced_by) {
+    return (
+      <span className="result">
+        <Pill hint={page ? undefined : 'A newer build on this branch waits in its place. Approving it settles this one'}>
+          covered by #{build.replaced_by}
+        </Pill>
+      </span>
+    )
+  }
   const { changed, added, removed, config } = build.stats
   const held = changed + added + removed + config === 0
   const settled = build.review_state === 'approved' || build.review_state === 'auto_approved'

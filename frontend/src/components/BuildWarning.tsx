@@ -93,3 +93,18 @@ export { ReviewNotes } from './ReviewNotes'
 export function BuildWarnings({ org, project, warnings }: { org: string; project: string; warnings?: string[] }) {
   return warnings?.map((w) => <BuildWarning key={w} org={org} project={project} text={w} />)
 }
+
+/** One line on a build a newer build of its branch replaced: that build waits for review in its place. */
+export function CoveredNotice({ org, project, by }: { org: string; project: string; by: number }) {
+  return (
+    // One child: the notice is a flex row, which would space the link out from the words around it.
+    <p className="notice">
+      <span>
+        <Link to="/$org/$project/builds/$number" params={{ org, project, number: by }}>
+          Build #{by}
+        </Link>{' '}
+        is newer on this branch and waits for review in this one&rsquo;s place. Approving it settles this build too.
+      </span>
+    </p>
+  )
+}

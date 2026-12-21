@@ -188,6 +188,12 @@ gallery:
     "screenshots/app/build/superseded/*":
       title: "Build, superseded"
       description: "A later build covered its changes."
+    "screenshots/app/project/covered-build/*":
+      title: "Project, a build covered by a newer one"
+      description: "The pill's hint says the newer build waits in its place."
+    "screenshots/app/build/covered/*":
+      title: "Build, covered by a newer one"
+      description: "A newer build on its branch waits for review in its place."
     "screenshots/app/build/closed/*":
       title: "Build, closed"
       description: "Its pull request closed without merging."

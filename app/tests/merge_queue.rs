@@ -367,6 +367,42 @@ async fn replaced(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Main's builds nobody reviewed, each against the first one: the older ones read as covered by the newest, which waits
+/// in their place, and approving it settles them (netizencrane's main builds 5, 7 and 9 behind 11, 21 Dec 2026).
+#[laravel::test]
+async fn older_unreviewed_builds_read_as_covered_by_the_newest(app: Application) -> laravel::Result<()> {
+    Box::pin(covered_by_newest(app)).await
+}
+
+async fn covered_by_newest(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let ada = reviewer(&w).await?;
+    w.build(&app, "m0", "main", &[], &[("web/home", RED)]).await;
+    let m1 = w.build(&app, "m1", "main", &["m0"], &[("web/home", GREEN)]).await;
+    assert_eq!(m1.review_state, "pending");
+    // A newer build whose snapshots failed asks nobody for a review: it doesn't take m1's place
+    let failed = w.build(&app, "m1b", "main", &["m1", "m0"], &[("web/home", GREEN)]).await;
+    let failed = failed.id;
+    laravel::db::query!(
+        "UPDATE builds SET conclusion = 'failed', review_state = 'none', updated_at = now() WHERE id = {failed}"
+    )
+    .update()
+    .await?;
+    assert_eq!(app::domain::waiting::replaced_by(std::slice::from_ref(&m1)).await?.get(&m1.id), None);
+    let m2 = w.build(&app, "m2", "main", &["m1b", "m1", "m0"], &[("web/home", BLUE)]).await;
+    assert_eq!(m2.review_state, "pending");
+    let covered = app::domain::waiting::replaced_by(&[m1.clone(), m2.clone()]).await?;
+    assert_eq!(covered.get(&m1.id), Some(&m2.number), "{covered:?}");
+    assert_eq!(covered.get(&m2.id), None, "the newest waits for review itself");
+    // Approved as the web app and the MCP server do: the review, then the older builds it covers
+    let m2 = review_as(m2, Some(ada.id), "approve", &[]).await?;
+    assert_eq!(app::domain::reviews::supersede_older(&m2).await?, [m1.id]);
+    let m1 = Build::find_or_fail(m1.id).await?;
+    assert_eq!(m1.review_state, "superseded");
+    assert!(app::domain::waiting::replaced_by(&[m1]).await?.is_empty(), "a settled build isn't covered");
+    Ok(())
+}
+
 /// A queue into another branch than the default one compares with that branch (the CLI sends no pull request or base
 /// branch for a merge group's run, so the queue branch's name says it).
 #[laravel::test]
