@@ -226,19 +226,7 @@ async fn email(org_id: i64, person: i64, items: &[(i64, WaitingBuild)]) -> larav
         if lately.is_some() {
             return Ok(0);
         }
-        let still: Vec<i64> = db::query!(
-            tx,
-            "SELECT b.id FROM builds b WHERE b.id IN ({...ids}) AND b.state = 'completed' \
-               AND b.review_state = 'pending' AND b.covered_by_build_id IS NULL \
-               AND NOT EXISTS (SELECT 1 FROM builds n WHERE n.project_id = b.project_id AND n.branch = b.branch \
-                 AND n.name = b.name AND n.environment = b.environment AND n.mode = b.mode AND n.id > b.id \
-                 AND n.covered_by_build_id IS NULL \
-                 AND (n.state IN ('receiving', 'processing') OR (n.state = 'completed' \
-                   AND n.review_state IN ('pending', 'approved', 'auto_approved', 'rejected')))) \
-             FOR UPDATE OF b"
-        )
-        .select_as::<i64>()
-        .await?;
+        let still = still_waiting(tx, &ids).await?;
         let mut waiting = items.iter().filter(|(id, _)| still.contains(id)).map(|(_, w)| w.clone());
         let Some(newest) = waiting.next() else { return Ok(0) };
         let kind = Kind::ReviewWaiting {
@@ -253,6 +241,26 @@ async fn email(org_id: i64, person: i64, items: &[(i64, WaitingBuild)]) -> larav
         let key = format!("review_waiting:{org_id}:{person}:{}", laravel::str::uuid7().simple());
         queue_in(tx, &kind, To::User(person), Some(org_id), &key).await
     })
+    .await
+}
+
+/// Of these builds, the ones that still wait for a review, locked (`FOR UPDATE`) so a review waits for the reminder's
+/// transaction: completed and pending, not a rerun that follows another build, and with no newer build of the suite on
+/// the branch that takes its place (one still running, or one that asks for a review or settled it; one whose
+/// snapshots failed asks nobody, as in `waiting::replaced`).
+async fn still_waiting(tx: &mut db::AnyTransaction<'_>, ids: &[i64]) -> laravel::Result<Vec<i64>> {
+    db::query!(
+        tx,
+        "SELECT b.id FROM builds b WHERE b.id IN ({...ids}) AND b.state = 'completed' \
+           AND b.review_state = 'pending' AND b.covered_by_build_id IS NULL \
+           AND NOT EXISTS (SELECT 1 FROM builds n WHERE n.project_id = b.project_id AND n.branch = b.branch \
+             AND n.name = b.name AND n.environment = b.environment AND n.mode = b.mode AND n.id > b.id \
+             AND n.covered_by_build_id IS NULL \
+             AND (n.state IN ('receiving', 'processing') OR (n.state = 'completed' \
+               AND n.review_state IN ('pending', 'approved', 'auto_approved', 'rejected')))) \
+         FOR UPDATE OF b"
+    )
+    .select_as::<i64>()
     .await
 }
 
@@ -323,19 +331,7 @@ pub async fn remind(build: &Build) -> laravel::Result<bool> {
             .await?;
         // Still waiting, with its row locked so a review waits for this to commit: approved, rejected, closed or
         // replaced since the look, it gets none
-        let waits: Option<i64> = db::query!(
-            tx,
-            "SELECT b.id FROM builds b WHERE b.id = {id} AND b.state = 'completed' AND b.review_state = 'pending' \
-               AND b.covered_by_build_id IS NULL \
-               AND NOT EXISTS (SELECT 1 FROM builds n WHERE n.project_id = b.project_id AND n.branch = b.branch \
-                 AND n.name = b.name AND n.environment = b.environment AND n.mode = b.mode AND n.id > b.id \
-                 AND n.covered_by_build_id IS NULL \
-                 AND (n.state IN ('receiving', 'processing') OR (n.state = 'completed' \
-                   AND n.review_state IN ('pending', 'approved', 'auto_approved', 'rejected')))) \
-             FOR UPDATE OF b"
-        )
-        .scalar()
-        .await?;
+        let waits = still_waiting(tx, &[id]).await?.first().copied();
         let lately: Option<i64> = db::query!(
             tx,
             "SELECT id FROM review_reminders WHERE about = {about} \

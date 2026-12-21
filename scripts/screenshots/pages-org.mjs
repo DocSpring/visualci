@@ -117,6 +117,8 @@ export function orgShots() {
     ['app/staff/signups/empty', '/staff', STAFF_EMAIL, ALL, { answer: { '/api/ui/staff/signups': [200, { signups: [], waitlist: { total: 0, signed_up_since: 0, entries: [] } }] } }],
     ['app/staff/feedback', '/staff/feedback', STAFF_EMAIL, ALL],
     ['app/staff/feedback/empty', '/staff/feedback', STAFF_EMAIL, ALL, { answer: { '/api/ui/staff/feedback': [200, { feedback: [] }] } }],
-    ['app/staff/emails', '/staff/emails', STAFF_EMAIL, ALL, { patch: { '/api/ui/staff/emails': (d) => ({ ...d, failed: [{ id: 1, kind: 'build_failed', recipient: 'ada@example.com', org: 'acme', attempts: 5, last_error: '550 Mailbox unavailable', created_at: '2026-11-20T13:00:00Z', failed_at: '2026-11-20T14:00:00Z' }] }) } }],
+    // The page's layout with two samples, one people can turn off and one they can't: every email has its own snapshot
+    // (emails/*.html), and with all of them the page outgrew VisualCI's largest image at 2x (31,462 px tall with #940's)
+    ['app/staff/emails', '/staff/emails', STAFF_EMAIL, ALL, { patch: { '/api/ui/staff/emails': (d) => ({ ...d, emails: [d.emails.find((e) => e.can_turn_off), d.emails.find((e) => !e.can_turn_off)], failed: [{ id: 1, kind: 'build_failed', recipient: 'ada@example.com', org: 'acme', attempts: 5, last_error: '550 Mailbox unavailable', created_at: '2026-11-20T13:00:00Z', failed_at: '2026-11-20T14:00:00Z' }] }) } }],
   ]
 }
