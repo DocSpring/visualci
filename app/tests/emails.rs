@@ -30,6 +30,26 @@ fn the_credit_override_reminder_asks_for_a_reply_once() {
     }
 }
 
+/// A paragraph that starts with words someone wrote (here the name of who changed the approvers) can spell a `link:`
+/// paragraph: only a link to the app's own pages is drawn, and anything else stays plain text.
+#[test]
+fn a_paragraph_link_goes_only_to_the_apps_own_pages() {
+    let about = notify::About { org_name: "Acme", org_slug: "acme", app_url: "https://app.visualci.test" };
+    let by =
+        |by: &str| Kind::ApprovalChanged { project: "web".into(), can_review: false, by: by.into(), who: "Ada".into() };
+    for url in ["javascript:alert(1)", "https://evil.example/acme", "https://app.visualci.test.evil.example/x"] {
+        let r = notify::render(&by(&format!("link:[Open]({url})")), &about);
+        assert!(!r.html.contains(&format!("href=\"{url}")), "{url}: {}", r.html);
+        assert!(r.html.contains("link:[Open]("), "{url} stays plain text: {}", r.html);
+    }
+    let r = notify::render(&by("link:[Open](https://app.visualci.test/acme/web)"), &about);
+    assert!(
+        r.html.contains("<a href=\"https://app.visualci.test/acme/web\" style=\"color:#2563eb\">Open</a>"),
+        "{}",
+        r.html
+    );
+}
+
 /// With `VISUALCI_EMAIL_SNAPSHOTS=<dir>` (VisualCI's own CI), every email as HTML and text, for its visual job.
 fn write_the_emails_for_visualcis_own_review() {
     let Ok(dir) = std::env::var("VISUALCI_EMAIL_SNAPSHOTS") else { return };

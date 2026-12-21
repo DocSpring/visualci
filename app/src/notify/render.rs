@@ -242,7 +242,7 @@ pub const AGENT_PROMPT: &str = "Fetch https://visualci.com/install.md and follow
 
 /// The email's HTML: its paragraphs and one button, in a plain single column, and with `footer` the "Questions? Reply
 /// to this email." line under it.
-fn html(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
+fn html(paragraphs: &[String], button: (&str, &str), footer: bool, about: &About<'_>) -> String {
     let body: String = paragraphs
         .iter()
         .map(|p| match p.strip_prefix(COPY) {
@@ -253,7 +253,7 @@ fn html(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
                 escape(line)
             ),
             None => {
-                let inner = match linked(p) {
+                let inner = match linked(p, about.app_url) {
                     Some((label, url, rest)) => format!(
                         "<a href=\"{}\" style=\"color:#2563eb\">{}</a>{}",
                         escape(url),
@@ -285,10 +285,10 @@ fn html(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
     )
 }
 
-fn text(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
+fn text(paragraphs: &[String], button: (&str, &str), footer: bool, about: &About<'_>) -> String {
     let lines: Vec<String> = paragraphs
         .iter()
-        .map(|p| match linked(p) {
+        .map(|p| match linked(p, about.app_url) {
             Some((label, url, rest)) => format!("{label}{rest} {url}"),
             None => p.strip_prefix(COPY).unwrap_or(p).to_string(),
         })
@@ -584,7 +584,7 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
         }
     };
     let button = (button.0.as_str(), button.1.as_str());
-    Rendered { text: text(&paragraphs, button, footer), html: html(&paragraphs, button, footer), subject }
+    Rendered { text: text(&paragraphs, button, footer, about), html: html(&paragraphs, button, footer, about), subject }
 }
 
 /// "Its repository is private." as part of a sentence: "its repository is private".

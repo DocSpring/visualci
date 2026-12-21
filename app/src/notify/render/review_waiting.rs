@@ -8,12 +8,15 @@ use super::{About, n};
 /// is read as a link.
 pub(super) const LINK: &str = "link:";
 
-/// A [`LINK`] paragraph's label, URL and the rest; `None` for any other paragraph.
-pub(super) fn linked(p: &str) -> Option<(&str, &str, &str)> {
+/// A [`LINK`] paragraph's label, URL and the rest, when the URL is one of the app's own (`app`, the app's URL): a
+/// paragraph that starts with words someone wrote (a note, a branch name) could spell a link to anywhere, a
+/// `javascript:` one included, so any other URL leaves the paragraph plain text. `None` for any other paragraph.
+pub(super) fn linked<'a>(p: &'a str, app: &str) -> Option<(&'a str, &'a str, &'a str)> {
     let rest = p.strip_prefix(LINK)?.strip_prefix('[')?;
     let (label, rest) = rest.split_once("](")?;
     let (url, rest) = rest.split_once(')')?;
-    Some((label, url, rest))
+    let own = url.strip_prefix(app.trim_end_matches('/')).is_some_and(|path| path.is_empty() || path.starts_with('/'));
+    own.then_some((label, url, rest))
 }
 
 /// One build a review reminder names: the newest is the email's own fields, the rest its `more`.
