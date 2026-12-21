@@ -1,6 +1,6 @@
 //! Every email template with sample data ([`samples`]), for the staff preview page and the snapshot tests.
 
-use super::{Kind, Paused};
+use super::{Kind, Paused, WaitingBuild};
 
 /// Every template with sample data, for the staff preview page and the snapshot tests.
 #[must_use]
@@ -102,6 +102,7 @@ pub fn samples() -> Vec<(&'static str, Kind)> {
             pr_number: Some(42),
             changes: 3,
             since: "11 December 2026 at 14:05 UTC".into(),
+            more: vec![],
         }),
         ("Review waiting (branch)", Kind::ReviewWaiting {
             project: "web".into(),
@@ -110,6 +111,33 @@ pub fn samples() -> Vec<(&'static str, Kind)> {
             pr_number: None,
             changes: 1,
             since: "11 December 2026 at 14:05 UTC".into(),
+            more: vec![],
+        }),
+        ("Reviews waiting (several builds)", Kind::ReviewWaiting {
+            project: "web".into(),
+            build_number: 131,
+            branch: "main".into(),
+            pr_number: None,
+            changes: 30,
+            since: "12 December 2026 at 09:12 UTC".into(),
+            more: vec![
+                WaitingBuild {
+                    project: "web".into(),
+                    build_number: 130,
+                    branch: "search-filters".into(),
+                    pr_number: Some(44),
+                    changes: 12,
+                    since: "12 December 2026 at 08:40 UTC".into(),
+                },
+                WaitingBuild {
+                    project: "docs".into(),
+                    build_number: 57,
+                    branch: "pricing-table".into(),
+                    pr_number: Some(9),
+                    changes: 2,
+                    since: "11 December 2026 at 22:15 UTC".into(),
+                },
+            ],
         }),
         ("CLI signed in", Kind::DeviceSignIn {
             client: "visualci CLI on ada-laptop".into(),

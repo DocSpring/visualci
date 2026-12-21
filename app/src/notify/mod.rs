@@ -15,7 +15,7 @@ pub mod render;
 pub mod review_reminders;
 
 pub use outbox::{DeliverEmails, To, queue, queue_in};
-pub use render::{About, Kind, Paused, Preference, Rendered, render};
+pub use render::{About, Kind, Paused, Preference, Rendered, WaitingBuild, render};
 
 use laravel::event::{Event, listener};
 

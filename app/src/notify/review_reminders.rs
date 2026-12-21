@@ -1,5 +1,5 @@
 //! Review reminders (sc-12356): a build whose changes have waited for a review for [`WAIT_MINUTES`] is named to the
-//! people who can approve in its project, by email ([`Kind::ReviewWaiting`]) and in the project's Slack channel
+//! people who can approve in its project, by email ([`Kind::ReviewWaiting`], one a day per person) and in the project's Slack channel
 //! (`domain::slack`). Agents review most builds within minutes, so the wait is what keeps this quiet.
 //!
 //! A build is due one when it finished with changes waiting for review (`build.waiting`'s condition: completed, its
@@ -11,13 +11,18 @@
 //! branch is `gh-readonly-queue/…`, or a snapshot of it was settled by composition): its pull requests were reviewed,
 //! and what it still waits for shows on them (`forge::queue_notice`).
 //!
-//! One reminder per pull request (or branch, without one) in any [`GAP_HOURS`], naming its newest due build. Each is a
-//! row in `review_reminders`, recorded in one transaction with its emails and Slack delivery (queued under
+//! Slack gets one post per pull request (or branch, without one) in any [`GAP_HOURS`], naming its newest due build.
+//! Each post is a row in `review_reminders`, recorded in one transaction with its Slack delivery (queued under
 //! `review_waiting:<its id>`), after checking again, with the build's row locked, that the build still waits: a review
 //! that lands between the look and the reminder means none. The transaction holds a lock on the pull request, so two
-//! runs at once record one. Emails go to the members with Write or Admin whom the project's approver rules let approve
-//! (`approvers::allowed`; someone who approves only through a GitHub team isn't emailed, since telling takes a call to
-//! GitHub), each unless they turned these emails off (`users.email_review_waiting`, through the outbox).
+//! runs at once record one.
+//!
+//! Email goes to each person at most once in [`GAP_HOURS`] for each organization ([`email_due`]): one email naming the
+//! newest due build of every pull request or branch there that waits for them, newest first. One email per pull
+//! request sent netizencrane's only member five in ten hours (20 Dec 2026). It goes to the members with Write or Admin
+//! whom the project's approver rules let approve (`approvers::allowed`; someone who approves only through a GitHub team
+//! isn't emailed, since telling takes a call to GitHub), each unless they turned these emails off
+//! (`users.email_review_waiting`, through the outbox).
 //!
 //! Run by [`super::DeliverEmails`] before each delivery (every five minutes at least), so a failure here fails the
 //! emails heartbeat. Slack posts are retried by the project webhook deliveries and don't hold up the emails.
@@ -26,7 +31,7 @@ use std::collections::HashSet;
 
 use laravel::db;
 
-use super::{Kind, To, queue_in};
+use super::{Kind, To, WaitingBuild, queue_in};
 use crate::domain::{approvers, builds, merge_queue, slack, waiting};
 use crate::models::{Build, Organization, Project};
 
@@ -109,14 +114,117 @@ pub async fn queue_due() -> laravel::Result<usize> {
     let due = Build::query().filter(Build::id.is_in(ids)).order_by(Build::id.desc()).get().await?;
     let gone = waiting::replaced(&due).await?;
     let mut seen = HashSet::new();
-    let mut sent = 0;
     // Newest first: the first of each pull request or branch is the one its reminder names
-    for build in due.iter().filter(|b| !gone.contains(&b.id)) {
-        if seen.insert(about(build)) {
-            sent += usize::from(remind(build).await?);
+    let newest: Vec<&Build> = due
+        .iter()
+        .filter(|b| !gone.contains(&b.id) && merge_queue::queued_pr(&b.branch).is_none() && seen.insert(about(b)))
+        .collect();
+    let mut sent = 0;
+    for build in &newest {
+        sent += usize::from(remind(build).await?);
+    }
+    email_due(&newest).await?;
+    Ok(sent)
+}
+
+/// Email each person who can approve in these builds' projects, at most once in [`GAP_HOURS`] for each organization:
+/// one email naming every build of the organization that waits for them, newest first. Five emails in ten hours, one
+/// per pull request and one for main, reached netizencrane's only member, whose agents opened a pull request an hour
+/// (20 Dec 2026). Returns how many emails were queued.
+///
+/// # Errors
+/// On a database error.
+pub async fn email_due(newest: &[&Build]) -> laravel::Result<usize> {
+    let mut projects = std::collections::HashMap::new();
+    // (organization, person) to their builds, newest first
+    let mut owed: std::collections::BTreeMap<(i64, i64), Vec<(&Build, String)>> = std::collections::BTreeMap::new();
+    for build in newest {
+        if let std::collections::hash_map::Entry::Vacant(e) = projects.entry(build.project_id) {
+            let project = Project::find_or_fail(build.project_id).await?;
+            let people = reviewers(&project).await?;
+            e.insert((project, people));
+        }
+        let (project, people) = &projects[&build.project_id];
+        for person in people {
+            owed.entry((project.organization_id, *person)).or_default().push((build, project.slug.clone()));
         }
     }
-    Ok(sent)
+    let mut queued = 0;
+    for ((org_id, person), builds) in owed {
+        queued += email(org_id, person, &builds).await?;
+    }
+    Ok(queued)
+}
+
+/// One person's email for one organization, unless they had one for it in the last [`GAP_HOURS`]: the builds that still
+/// wait when it's recorded (a review or a newer push since the look takes a build off), under a lock so two runs at
+/// once record one.
+async fn email(org_id: i64, person: i64, builds: &[(&Build, String)]) -> laravel::Result<usize> {
+    let ids: Vec<i64> = builds.iter().map(|(b, _)| b.id).collect();
+    let mut items = Vec::new();
+    for (build, project) in builds {
+        let id = build.id;
+        let since: String = db::query!(
+            "SELECT to_char(completed_at AT TIME ZONE 'UTC', 'FMDD FMMonth YYYY \"at\" HH24:MI \"UTC\"') \
+             FROM builds WHERE id = {id}"
+        )
+        .scalar()
+        .await?
+        .unwrap_or_default();
+        items.push((
+            build.id,
+            WaitingBuild {
+                project: project.clone(),
+                build_number: build.number,
+                branch: build.branch.clone(),
+                pr_number: build.pr_number,
+                changes: i64::try_from(builds::stats(build).changes()).unwrap_or(i64::MAX),
+                since,
+            },
+        ));
+    }
+    let gap = GAP_HOURS;
+    db::transaction(async |tx| {
+        let lock = format!("review_waiting_email:{org_id}:{person}");
+        db::query!(tx, "SELECT 1 FROM pg_advisory_xact_lock(hashtext({lock}))").scalar::<i32>().await?;
+        let lately: Option<i64> = db::query!(
+            tx,
+            "SELECT id FROM emails WHERE kind = 'review_waiting' AND user_id = {person} \
+               AND organization_id = {org_id} AND created_at > now() - make_interval(hours => {gap}::int) LIMIT 1"
+        )
+        .scalar()
+        .await?;
+        if lately.is_some() {
+            return Ok(0);
+        }
+        let still: Vec<i64> = db::query!(
+            tx,
+            "SELECT b.id FROM builds b WHERE b.id IN ({...ids}) AND b.state = 'completed' \
+               AND b.review_state = 'pending' AND b.covered_by_build_id IS NULL \
+               AND NOT EXISTS (SELECT 1 FROM builds n WHERE n.project_id = b.project_id AND n.branch = b.branch \
+                 AND n.name = b.name AND n.environment = b.environment AND n.mode = b.mode AND n.id > b.id \
+                 AND n.covered_by_build_id IS NULL \
+                 AND (n.state IN ('receiving', 'processing') OR (n.state = 'completed' \
+                   AND n.review_state IN ('pending', 'approved', 'auto_approved', 'rejected')))) \
+             FOR UPDATE OF b"
+        )
+        .select_as::<i64>()
+        .await?;
+        let mut waiting = items.iter().filter(|(id, _)| still.contains(id)).map(|(_, w)| w.clone());
+        let Some(newest) = waiting.next() else { return Ok(0) };
+        let kind = Kind::ReviewWaiting {
+            project: newest.project,
+            build_number: newest.build_number,
+            branch: newest.branch,
+            pr_number: newest.pr_number,
+            changes: newest.changes,
+            since: newest.since,
+            more: waiting.collect(),
+        };
+        let key = format!("review_waiting:{org_id}:{person}:{}", laravel::str::uuid7().simple());
+        queue_in(tx, &kind, To::User(person), Some(org_id), &key).await
+    })
+    .await
 }
 
 /// The members who can approve in the project (Write or Admin, and its approver rules let them), by user ID.
@@ -168,24 +276,8 @@ pub async fn remind(build: &Build) -> laravel::Result<bool> {
     }
     let project = Project::find_or_fail(build.project_id).await?;
     let org = Organization::find_or_fail(project.organization_id).await?;
-    let people = reviewers(&project).await?;
     let id = build.id;
-    let since: String = db::query!(
-        "SELECT to_char(completed_at AT TIME ZONE 'UTC', 'FMDD FMMonth YYYY \"at\" HH24:MI \"UTC\"') \
-         FROM builds WHERE id = {id}"
-    )
-    .scalar()
-    .await?
-    .unwrap_or_default();
     let changes = i64::try_from(builds::stats(build).changes()).unwrap_or(i64::MAX);
-    let kind = Kind::ReviewWaiting {
-        project: project.slug.clone(),
-        build_number: build.number,
-        branch: build.branch.clone(),
-        pr_number: build.pr_number,
-        changes,
-        since,
-    };
     let path = format!("{}/{}", org.slug, project.slug);
     let app_url = laravel::config().section::<crate::config::HostUrls>().app_url().trim_end_matches('/').to_string();
     let url = format!("{app_url}/{path}/builds/{}", build.number);
@@ -193,7 +285,7 @@ pub async fn remind(build: &Build) -> laravel::Result<bool> {
         .slack_webhook_enc
         .is_some()
         .then(|| slack::message(&path, build.number, &build.branch, build.pr_number, changes, &url));
-    let (project_id, org_id) = (project.id, org.id);
+    let project_id = project.id;
     let gap = GAP_HOURS;
     let recorded = db::transaction(async |tx| {
         // One run at a time per pull request, so two can't both find no reminder and each record one
@@ -208,7 +300,9 @@ pub async fn remind(build: &Build) -> laravel::Result<bool> {
                AND b.covered_by_build_id IS NULL \
                AND NOT EXISTS (SELECT 1 FROM builds n WHERE n.project_id = b.project_id AND n.branch = b.branch \
                  AND n.name = b.name AND n.environment = b.environment AND n.mode = b.mode AND n.id > b.id \
-                 AND n.covered_by_build_id IS NULL AND n.state IN ('receiving', 'processing', 'completed')) \
+                 AND n.covered_by_build_id IS NULL \
+                 AND (n.state IN ('receiving', 'processing') OR (n.state = 'completed' \
+                   AND n.review_state IN ('pending', 'approved', 'auto_approved', 'rejected')))) \
              FOR UPDATE OF b"
         )
         .scalar()
@@ -231,13 +325,9 @@ pub async fn remind(build: &Build) -> laravel::Result<bool> {
         .scalar()
         .await?
         .ok_or_else(|| laravel::Error::msg("no id for the reminder"))?;
-        // Its own key: after 24 hours the next reminder's emails aren't taken for this one's
+        // Its own key: after 24 hours the next reminder's post isn't taken for this one's
         let key = format!("review_waiting:{reminder}");
         let key = key.as_str();
-        let mut emails = 0;
-        for person in &people {
-            emails += queue_in(tx, &kind, To::User(*person), Some(org_id), key).await?;
-        }
         let mut posted = false;
         if let Some(body) = &slack_body {
             let event = slack::EVENT;
@@ -250,10 +340,7 @@ pub async fn remind(build: &Build) -> laravel::Result<bool> {
             .await?;
             posted = queued.is_some();
         }
-        let count = i32::try_from(emails).unwrap_or(i32::MAX);
-        db::query!(tx, "UPDATE review_reminders SET emails = {count}, slack = {posted} WHERE id = {reminder}")
-            .update()
-            .await?;
+        db::query!(tx, "UPDATE review_reminders SET slack = {posted} WHERE id = {reminder}").update().await?;
         Ok(Some(posted))
     })
     .await?;
