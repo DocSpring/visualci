@@ -1,6 +1,6 @@
 //! Review reminders (`notify::review_reminders`, sc-12356): a build whose changes have waited 15 minutes for a review is
-//! named to the people who can approve it, by email (each can turn it off) and in the project's Slack channel, at most
-//! once in 24 hours per pull request, and never for a build that was reviewed, approved on its own, replaced or closed,
+//! named to the people who can approve it, by email (each can turn it off; one a day per person, naming every build
+//! that waits for them) and in the project's Slack channel (once in 24 hours per pull request), and never for a build that was reviewed, approved on its own, replaced or closed,
 //! a merge queue's, or in a project with reminders off. A Slack post that fails is tried again, and the emails go
 //! anyway.
 
@@ -113,7 +113,11 @@ async fn after_15_minutes_the_people_who_can_approve_are_emailed_once(_app: Appl
     assert_eq!(email.subject, "3 changes wait for your review in acme/web, pull request #42");
     assert!(email.text.contains("Review the build: https://app.visualci.test/acme/web/builds/4"), "{}", email.text);
     assert!(email.text.contains("for pull request #42 (checkout), finished on "), "{}", email.text);
-    assert!(email.text.contains("at most once every 24 hours for each pull request."), "{}", email.text);
+    assert!(
+        email.text.contains("It comes at most once a day, naming every build that waits for you in Acme."),
+        "{}",
+        email.text
+    );
     // A build with no pull request counts by its branch, and says so
     let branch = app::notify::Kind::ReviewWaiting {
         project: "web".into(),
@@ -122,11 +126,12 @@ async fn after_15_minutes_the_people_who_can_approve_are_emailed_once(_app: Appl
         pr_number: None,
         changes: 1,
         since: "11 December 2026 at 14:05 UTC".into(),
+        more: vec![],
     };
     let email = app::notify::render(&branch, &about);
     assert_eq!(email.subject, "1 change waits for your review in acme/web, main");
     assert!(email.text.contains("for the main branch, finished on "), "{}", email.text);
-    assert!(email.text.contains("at most once every 24 hours for this branch."), "{}", email.text);
+
     assert_eq!(kind.preference(), Some(app::notify::Preference::ReviewWaiting));
     assert_eq!(review_reminders::reviewers(&t.project).await?, [t.ada.id, t.bea.id, di.id]);
     Ok(())
@@ -183,13 +188,13 @@ async fn reviewed_approved_replaced_closed_and_old_builds_get_none(_app: Applica
 }
 
 #[laravel::test(app = reminding)]
-async fn one_reminder_per_pull_request_in_24_hours_naming_its_newest_build(_app: Application) -> laravel::Result<()> {
+async fn one_slack_post_per_pull_request_and_one_email_per_person_a_day(_app: Application) -> laravel::Result<()> {
     let t = team().await?;
     let p = &t.project;
     // Pushed twice before anyone looked: the newer build replaced the older
     waiting(p, 1, "feat", Some(5), 50).await?;
     let newest = waiting(p, 2, "feat", Some(5), 20).await?;
-    // Another pull request, and a branch with none, each get their own
+    // Another pull request, and a branch with none, each get their own post
     waiting(p, 3, "other", Some(6), 20).await?;
     waiting(p, 4, "main", None, 20).await?;
     assert_eq!(queue_due().await?, 3);
@@ -203,33 +208,86 @@ async fn one_reminder_per_pull_request_in_24_hours_naming_its_newest_build(_app:
             .scalar()
             .await?;
     assert_eq!(main, Some(format!("{pid}:branch-main")));
-    let mut ada: Vec<i64> =
-        emailed().await?.into_iter().filter(|(to, _)| *to == t.ada.email).map(|(_, build)| build).collect();
-    ada.sort_unstable();
-    assert_eq!(ada, [2, 3, 4]);
+    // One email each, naming the newest build of each, newest first
+    assert_eq!(emailed().await?, [(t.ada.email.clone(), 4), (t.bea.email.clone(), 4)]);
+    let named = named_in(&t.ada.email).await?;
+    assert_eq!(named, [vec![4, 3, 2]]);
+    let about = app::notify::About { org_name: "Acme", org_slug: "acme", app_url: "https://app.visualci.test" };
+    let data: serde_json::Value =
+        db::query!("SELECT data FROM emails WHERE kind = 'review_waiting' LIMIT 1").scalar().await?.expect("an email");
+    let email = app::notify::render(&serde_json::from_value(data)?, &about);
+    assert_eq!(email.subject, "3 builds wait for your review in acme");
+    assert!(
+        email.text.contains("Build #3 of acme/web, pull request #6 (other): 3 changes, finished on "),
+        "{}",
+        email.text
+    );
+    assert!(email.text.contains(" UTC. https://app.visualci.test/acme/web/builds/3\n"), "{}", email.text);
+    // Each build's number links to it in the HTML
+    let link =
+        "<a href=\"https://app.visualci.test/acme/web/builds/3\" style=\"color:#2563eb\">Build #3</a> of acme/web";
+    assert!(email.html.contains(link), "{}", email.html);
+    assert!(
+        email.text.contains("Review the newest build: https://app.visualci.test/acme/web/builds/4"),
+        "{}",
+        email.text
+    );
 
-    // Pushed again after the reminder: the new build waits too, but the pull request heard of it lately
+    // Pushed again after the reminder: the new build waits too, but the pull request and its people heard lately
     let pushed = waiting(p, 5, "feat", Some(5), 16).await?;
     assert_eq!(queue_due().await?, 0);
-    assert_eq!(emailed().await?.len(), 6, "two people, three reminders");
+    assert_eq!(emailed().await?.len(), 2, "two people, one email each");
 
-    // 24 hours, not a calendar day: 23 hours after the reminder, still none; 25 hours after, the newest build's
-    db::query!("UPDATE review_reminders SET created_at = now() - interval '23 hours' WHERE about LIKE '%:pr-5'")
+    // 24 hours, not a calendar day: 23 hours after, still none; 25 hours after, the newest build's post, and an email
+    // naming what still waits
+    for hours in [23, 25] {
+        db::query!(
+            "UPDATE review_reminders SET created_at = now() - make_interval(hours => {hours}::int) \
+             WHERE about LIKE '%:pr-5'"
+        )
         .update()
         .await?;
-    assert_eq!(queue_due().await?, 0, "23 hours later");
-    db::query!("UPDATE review_reminders SET created_at = now() - interval '25 hours' WHERE about LIKE '%:pr-5'")
-        .update()
-        .await?;
-    assert_eq!(queue_due().await?, 1, "25 hours later");
+        db::query!("UPDATE emails SET created_at = now() - make_interval(hours => {hours}::int)").update().await?;
+        assert_eq!(queue_due().await?, usize::from(hours == 25), "{hours} hours later");
+    }
     let latest: Option<i64> =
         db::query!("SELECT build_id FROM review_reminders WHERE about LIKE '%:pr-5' ORDER BY id DESC LIMIT 1")
             .scalar()
             .await?;
     assert_eq!(latest, Some(pushed));
-    // Its emails have keys of their own, so they're queued, not taken for the first reminder's
-    let to_ada = emailed().await?.into_iter().filter(|(to, build)| *to == t.ada.email && *build == 5).count();
-    assert_eq!(to_ada, 1);
+    assert_eq!(named_in(&t.ada.email).await?, [vec![4, 3, 2], vec![5, 4, 3]]);
+    Ok(())
+}
+
+/// Each email to this address, oldest first: the builds it names, newest first.
+async fn named_in(to: &str) -> laravel::Result<Vec<Vec<i64>>> {
+    let rows: Vec<serde_json::Value> =
+        db::query!("SELECT data FROM emails WHERE kind = 'review_waiting' AND recipient = {to} ORDER BY id")
+            .select_as()
+            .await?;
+    Ok(rows
+        .iter()
+        .map(|d| {
+            let w = &d["ReviewWaiting"];
+            let more = w["more"].as_array().cloned().unwrap_or_default();
+            std::iter::once(w["build_number"].as_i64().unwrap_or(0))
+                .chain(more.iter().map(|m| m["build_number"].as_i64().unwrap_or(0)))
+                .collect()
+        })
+        .collect())
+}
+
+/// A build whose newer push failed still waits: the failed build asks nobody for a review, so the email names the
+/// older one.
+#[laravel::test(app = reminding)]
+async fn a_newer_build_that_failed_leaves_the_older_one_waiting(_app: Application) -> laravel::Result<()> {
+    let t = team().await?;
+    let p = &t.project;
+    waiting(p, 1, "feat", Some(5), 30).await?;
+    let failed = waiting(p, 2, "feat", Some(5), 20).await?;
+    db::query!("UPDATE builds SET conclusion = 'failed', review_state = 'none' WHERE id = {failed}").update().await?;
+    assert_eq!(queue_due().await?, 1);
+    assert_eq!(named_in(&t.ada.email).await?, [vec![1]]);
     Ok(())
 }
 

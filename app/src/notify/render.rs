@@ -3,7 +3,10 @@
 
 use crate::billing::CREDIT_PACK;
 
+mod review_waiting;
+use review_waiting::linked;
 mod samples;
+pub use review_waiting::WaitingBuild;
 pub use samples::samples;
 
 /// Why automatic packs stopped.
@@ -98,9 +101,10 @@ pub enum Kind {
         by: String,
         who: String,
     },
-    /// A build's changes have waited 15 minutes or more for a review (`review_reminders`), to the people who can approve
-    /// in its project: at most once in 24 hours per pull request (or branch), naming its newest waiting build. `changes`: changed,
-    /// added and removed snapshots; `since`: when it finished, as `11 December 2026 at 14:05 UTC`.
+    /// Builds' changes have waited 15 minutes or more for a review (`review_reminders`), to a person who can approve in
+    /// their projects: at most once in 24 hours per person and organization, naming the newest waiting build of each
+    /// pull request (or branch). The fields are the newest build's, `more` the others', newest first. `changes`:
+    /// changed, added and removed snapshots; `since`: when it finished, as `11 December 2026 at 14:05 UTC`.
     ReviewWaiting {
         project: String,
         build_number: i32,
@@ -108,6 +112,8 @@ pub enum Kind {
         pr_number: Option<i32>,
         changes: i64,
         since: String,
+        #[serde(default)]
+        more: Vec<WaitingBuild>,
     },
     /// `client` is how the CLI names itself: `visualci CLI on ada-laptop`.
     DeviceSignIn {
@@ -236,7 +242,7 @@ pub const AGENT_PROMPT: &str = "Fetch https://visualci.com/install.md and follow
 
 /// The email's HTML: its paragraphs and one button, in a plain single column, and with `footer` the "Questions? Reply
 /// to this email." line under it.
-fn html(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
+fn html(paragraphs: &[String], button: (&str, &str), footer: bool, about: &About<'_>) -> String {
     let body: String = paragraphs
         .iter()
         .map(|p| match p.strip_prefix(COPY) {
@@ -247,7 +253,16 @@ fn html(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
                 escape(line)
             ),
             None => {
-                format!("<p style=\"margin:0 0 16px;font-size:15px;line-height:1.5;color:#1f2937\">{}</p>", escape(p))
+                let inner = match linked(p, about.app_url) {
+                    Some((label, url, rest)) => format!(
+                        "<a href=\"{}\" style=\"color:#2563eb\">{}</a>{}",
+                        escape(url),
+                        escape(label),
+                        escape(rest)
+                    ),
+                    None => escape(p),
+                };
+                format!("<p style=\"margin:0 0 16px;font-size:15px;line-height:1.5;color:#1f2937\">{inner}</p>")
             }
         })
         .collect();
@@ -270,8 +285,14 @@ fn html(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
     )
 }
 
-fn text(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
-    let lines: Vec<&str> = paragraphs.iter().map(|p| p.strip_prefix(COPY).unwrap_or(p)).collect();
+fn text(paragraphs: &[String], button: (&str, &str), footer: bool, about: &About<'_>) -> String {
+    let lines: Vec<String> = paragraphs
+        .iter()
+        .map(|p| match linked(p, about.app_url) {
+            Some((label, url, rest)) => format!("{label}{rest} {url}"),
+            None => p.strip_prefix(COPY).unwrap_or(p).to_string(),
+        })
+        .collect();
     let mut out = lines.join("\n\n");
     out.push_str(&format!("\n\n{}: {}\n", button.0, button.1));
     if footer {
@@ -515,35 +536,16 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
             ],
             (format!("Open {project}"), format!("{}/{}/{project}", about.app_url, about.org_slug)),
         ),
-        Kind::ReviewWaiting { project, build_number, branch, pr_number, changes, since } => {
-            let path = format!("{}/{project}", about.org_slug);
-            let what = match changes {
-                1 => "1 change waits".to_string(),
-                count => format!("{} changes wait", n(*count)),
+        Kind::ReviewWaiting { project, build_number, branch, pr_number, changes, since, more } => {
+            let newest = WaitingBuild {
+                project: project.clone(),
+                build_number: *build_number,
+                branch: branch.clone(),
+                pr_number: *pr_number,
+                changes: *changes,
+                since: since.clone(),
             };
-            let place = match pr_number {
-                Some(pr) => format!("pull request #{pr} ({branch})"),
-                None => format!("the {branch} branch"),
-            };
-            (
-                match pr_number {
-                    Some(pr) => format!("{what} for your review in {path}, pull request #{pr}"),
-                    None => format!("{what} for your review in {path}, {branch}"),
-                },
-                vec![
-                    format!(
-                        "Build #{build_number} of {path}, for {place}, finished on {since}, and nobody has approved or \
-                         rejected its changes yet."
-                    ),
-                    format!(
-                        "You get this because you can approve in {path}. It comes at most once every 24 hours for {}. \
-                         Turn these emails off on your account page, or an admin can turn reminders off in the \
-                         project's settings.",
-                        if pr_number.is_some() { "each pull request" } else { "this branch" }
-                    ),
-                ],
-                ("Review the build".into(), format!("{}/{path}/builds/{build_number}", about.app_url)),
-            )
+            review_waiting::render(&newest, more, about)
         }
         Kind::DeviceSignIn { client, at } => (
             "The VisualCI CLI signed in as you".to_string(),
@@ -582,7 +584,7 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
         }
     };
     let button = (button.0.as_str(), button.1.as_str());
-    Rendered { text: text(&paragraphs, button, footer), html: html(&paragraphs, button, footer), subject }
+    Rendered { text: text(&paragraphs, button, footer, about), html: html(&paragraphs, button, footer, about), subject }
 }
 
 /// "Its repository is private." as part of a sentence: "its repository is private".
