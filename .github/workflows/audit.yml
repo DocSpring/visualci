@@ -99,10 +99,11 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: lychee
-      # The pages from the live sitemap. GITHUB_TOKEN keeps lychee's github.com checks inside the API's rate limit.
+      # The pages from the live sitemap; the links that fail are checked again a minute later (links_live.sh).
+      # GITHUB_TOKEN keeps lychee's github.com checks inside the API's rate limit.
       - env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           curl -fsS --retry 3 --max-time 20 https://visualci.com/sitemap.xml | grep -o '<loc>[^<]*' | cut -c6- >pages.txt
           [ -s pages.txt ] || { echo "::error::no pages in https://visualci.com/sitemap.xml"; exit 1; }
-          lychee --format compact --files-from pages.txt
+          scripts/ci/links_live.sh pages.txt
