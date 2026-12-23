@@ -20,7 +20,9 @@
 //!   repository id. Never the name: a repository deleted and made again under the same name has another id. Then, on
 //!   every event, GitHub is asked through the project's App installation for that repository by its id: the
 //!   installation must see it and its owner must be `repository_owner_id`, or the token is refused. A repository
-//!   transferred to another owner keeps its id, and a link made by name can outlive the owner's login.
+//!   transferred to another owner keeps its id, and a link made by name can outlive the owner's login. With no project
+//!   linked yet, a run that passes every other check makes its project, as the repository picker would
+//!   (`forge::oidc_projects`).
 //! - `event_name` is one of [`EVENTS`]: push, pull_request, merge_group, workflow_dispatch and schedule, which only
 //!   people who can write to the repository (or GitHub itself) start. Every other event is refused: issue_comment,
 //!   issues, discussion, watch and the rest run on the default branch for anyone who can comment or star, and a fresh
@@ -42,12 +44,10 @@
 //! attempt makes at most [`Settings::builds_per_run`] builds, so a leaked ID token can't make more. Exchanges are
 //! counted per repository an hour.
 
-use laravel::db;
 use serde_json::Value;
 
 use super::github_app;
 use crate::config::GithubApp;
-use crate::models::Project;
 
 /// GitHub Actions' OIDC issuer: the only `iss` taken.
 pub const ISSUER: &str = "https://token.actions.githubusercontent.com";
@@ -88,7 +88,7 @@ pub struct Settings {
 
 /// Why a token or its build was refused: the message the CLI prints.
 pub use super::fork_uploads::Refused;
-use super::fork_uploads::{pick_linked, refused};
+use super::fork_uploads::refused;
 
 /// What a verified ID token says about its run.
 #[derive(Debug, Clone)]
@@ -316,60 +316,6 @@ fn check_claims(audience: &str, claims: &Value, now: i64) -> Result<Claims, Refu
     })
 }
 
-/// The live GitHub project linked to the token's repository, by its id: the only one, or the one `named`
-/// (`org/project`) among several. Checks the project's App installation sees the repository by its id, and that its
-/// owner is the token's `repository_owner_id`.
-///
-/// # Errors
-/// On a database error, or when GitHub can't be reached.
-pub async fn project_for(
-    app: &GithubApp,
-    claims: &Claims,
-    named: Option<&str>,
-) -> laravel::Result<Result<Project, Refused>> {
-    let id = claims.repository_id.clone();
-    let rows = db::query!(
-        "SELECT id FROM projects WHERE forge = 'github' AND deleted_at IS NULL AND repository_id = {id} \
-         ORDER BY id LIMIT 20"
-    )
-    .select()
-    .await?;
-    let repository = &claims.repository;
-    let hint = format!(
-        " (GitHub repository id {}): install VisualCI's GitHub App on it, or pass a project token",
-        claims.repository_id
-    );
-    let project = match pick_linked(&rows, named, repository, &hint).await? {
-        Ok(project) => project,
-        Err(refused) => return Ok(Err(refused)),
-    };
-    let Some(installation) =
-        project.forge_installation.clone().filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))
-    else {
-        return Ok(refused(format!("VisualCI's GitHub App isn't installed on {repository}: install it again")));
-    };
-    let account: Option<String> =
-        db::query!("SELECT account_id FROM github_installations WHERE installation_id = {installation}")
-            .scalar()
-            .await?;
-    // Asked of GitHub every time: the installation's row may be missing, and a transferred repository keeps its id
-    let seen = remembered(app, &installation, &format!("/repositories/{id}"), 300).await?.unwrap_or(Value::Null);
-    let id_of = |v: &Value| v.as_u64().map(|n| n.to_string());
-    if id_of(&seen["id"]).as_deref() != Some(id.as_str()) {
-        return Ok(refused(format!(
-            "VisualCI's GitHub App can't see {repository} (GitHub repository id {id}) for this project: install it on \
-             the repository again"
-        )));
-    }
-    let owner = &claims.repository_owner_id;
-    if account.is_some_and(|a| a != *owner) || id_of(&seen["owner"]["id"]).as_ref() != Some(owner) {
-        return Ok(refused(format!(
-            "{repository}'s owner isn't the account VisualCI's GitHub App is installed on for this project"
-        )));
-    }
-    Ok(Ok(project))
-}
-
 /// The commit, branch, pull request and base branch the build must have, from the token's claims (and for a pull
 /// request, GitHub's answers about it).
 #[derive(Debug, PartialEq, Eq)]
@@ -381,7 +327,12 @@ pub struct Bound {
 }
 
 /// A GitHub answer through the project's installation, remembered for `seconds`: a run's jobs ask the same questions.
-async fn remembered(app: &GithubApp, installation: &str, path: &str, seconds: i64) -> laravel::Result<Option<Value>> {
+pub(crate) async fn remembered(
+    app: &GithubApp,
+    installation: &str,
+    path: &str,
+    seconds: i64,
+) -> laravel::Result<Option<Value>> {
     use laravel::time::ToSpan;
     let key = format!("oidc-github:{installation}:{path}");
     if let Some(text) = laravel::cache::get::<String>(&key).await? {
@@ -400,7 +351,7 @@ async fn remembered(app: &GithubApp, installation: &str, path: &str, seconds: i6
 /// When GitHub can't be reached or refuses.
 pub async fn bind(
     app: &GithubApp,
-    project: &Project,
+    installation: &str,
     claims: &Claims,
     sent: &crate::domain::builds::CreateParams,
 ) -> laravel::Result<Result<Bound, Refused>> {
@@ -460,9 +411,8 @@ pub async fn bind(
             sent.pr_number.map(|n| format!(", pull request #{n}")).unwrap_or_default()
         )));
     }
-    let installation = project.forge_installation.clone().unwrap_or_default();
     let repo_api = format!("/repositories/{}", claims.repository_id);
-    let pr = remembered(app, &installation, &format!("{repo_api}/pulls/{number}"), 30).await?.unwrap_or(Value::Null);
+    let pr = remembered(app, installation, &format!("{repo_api}/pulls/{number}"), 30).await?.unwrap_or(Value::Null);
     let id_of = |v: &Value| v.as_u64().map(|id| id.to_string());
     if id_of(&pr["base"]["repo"]["id"]).as_deref() != Some(claims.repository_id.as_str()) {
         return Ok(refused(format!(
@@ -477,7 +427,7 @@ pub async fn bind(
         )));
     }
     // The merge commit the run was made for: its second parent is the pull request's head as of the run
-    let merge = remembered(app, &installation, &format!("{repo_api}/commits/{}", claims.sha), 3600)
+    let merge = remembered(app, installation, &format!("{repo_api}/commits/{}", claims.sha), 3600)
         .await?
         .unwrap_or(Value::Null);
     let head_commit = merge["parents"].get(1).and_then(|p| p["sha"].as_str()).unwrap_or_default();

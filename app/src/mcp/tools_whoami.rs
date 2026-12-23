@@ -152,9 +152,10 @@ fn for_repository(name: &str, orgs: &[(Organization, serde_json::Value, Vec<Proj
     let org = entries.iter().find(on_owner).or(if entries.len() == 1 { entries.first() } else { None });
     let how = match org.and_then(|e| e["slug"].as_str()) {
         Some(slug) => format!(
-            "It isn't a VisualCI project yet. Ask the person to pick it under Add repositories ({}/{slug}/repositories): \
-             that makes the project and links it to the repository. Not on GitHub: create_project, then update_project \
-             with repository_url.",
+            "It isn't a VisualCI project yet. In GitHub Actions, its first run with VisualCI's action makes the \
+             project: set the workflow up (get_skill visualci-github-actions). Elsewhere, ask the person to pick it \
+             under Add repositories ({}/{slug}/repositories), which makes the project and links it to the repository. \
+             Not on GitHub: create_project, then update_project with repository_url.",
             app_url()
         ),
         None => "It isn't a VisualCI project yet, and no organization here has the GitHub App on its owner: send the \

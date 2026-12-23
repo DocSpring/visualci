@@ -102,6 +102,7 @@ mod merge_queue;
 mod not_carried;
 mod oauth;
 mod oidc_builds;
+mod oidc_first_run;
 mod on_main;
 mod onboarding;
 mod open_source_gitlab;

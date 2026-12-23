@@ -27,7 +27,7 @@ fn configured(exchanges: &str) -> Application {
         .create()
 }
 
-fn with_github() -> Application {
+pub(crate) fn with_github() -> Application {
     configured("100")
 }
 
@@ -36,7 +36,7 @@ fn with_few_exchanges() -> Application {
 }
 
 /// A push run's claims on acme/site (42, owned by 7), run 99, now.
-fn push_claims() -> Value {
+pub(crate) fn push_claims() -> Value {
     let now = laravel::now().timestamp().as_second();
     json!({
         "iss": ISSUER, "aud": DEFAULT_AUDIENCE, "iat": now, "nbf": now - 5, "exp": now + 300,
@@ -48,7 +48,7 @@ fn push_claims() -> Value {
 }
 
 /// A pull request run's claims: pull request #7 from `feature` into main, run on GitHub's merge commit.
-fn pr_claims() -> Value {
+pub(crate) fn pr_claims() -> Value {
     let mut c = push_claims();
     c["event_name"] = json!("pull_request");
     c["ref"] = json!("refs/pull/7/merge");
@@ -69,13 +69,13 @@ fn signed_with(claims: &Value, key: &str, alg: jsonwebtoken::Algorithm) -> Strin
     jsonwebtoken::encode(&header, claims, &key).expect("signed")
 }
 
-fn token(claims: &Value) -> String {
+pub(crate) fn token(claims: &Value) -> String {
     signed_with(claims, app_key(), jsonwebtoken::Algorithm::RS256)
 }
 
 /// GitHub: the JWKS, acme/site as installation 70 sees it (`repository`), and its pull request #7 from the repository
 /// itself (`head_repo` changes it), whose merge commit [`MERGE`] has [`HEAD`] as its second parent.
-fn github_seeing(repository: impl Into<laravel::http::client::FakeHandler>, head_repo: u64) -> HttpFake {
+pub(crate) fn github_seeing(repository: impl Into<laravel::http::client::FakeHandler>, head_repo: u64) -> HttpFake {
     check_and_comment(
         laravel::http::client::fake()
             .with(JWKS_URL, jwks())
@@ -102,11 +102,11 @@ fn acme_site() -> Value {
     json!({ "id": 42, "full_name": "acme/site", "owner": { "id": 7, "login": "acme" } })
 }
 
-fn github_with(head_repo: u64) -> HttpFake {
+pub(crate) fn github_with(head_repo: u64) -> HttpFake {
     github_seeing(acme_site(), head_repo)
 }
 
-fn github() -> HttpFake {
+pub(crate) fn github() -> HttpFake {
     github_with(42)
 }
 
@@ -131,20 +131,20 @@ async fn project() -> laravel::Result<i64> {
 }
 
 /// What the CLI sends for a push run's build of [`HEAD`] on main.
-fn push_build() -> Value {
+pub(crate) fn push_build() -> Value {
     json!({ "build": { "commit": HEAD, "branch": "main", "name": "default", "environment_info": { "provider": "github" } } })
 }
 
-fn pr_build() -> Value {
+pub(crate) fn pr_build() -> Value {
     json!({ "build": { "commit": HEAD, "branch": "feature", "pr_number": 7, "base_branch": "main", "name": "default" } })
 }
 
 /// Exchange `id_token` with `body`: the answer.
-async fn exchange(app: &Application, id_token: &str, body: Value) -> laravel::testing::TestResponse {
+pub(crate) async fn exchange(app: &Application, id_token: &str, body: Value) -> laravel::testing::TestResponse {
     app.post("/api/v1/builds/oidc").header("authorization", format!("Bearer {id_token}")).json(body).await
 }
 
-fn refused_with(answer: &laravel::testing::TestResponse, status: u16, says: &str) {
+pub(crate) fn refused_with(answer: &laravel::testing::TestResponse, status: u16, says: &str) {
     answer.assert_status(status);
     assert!(answer.text().contains(says), "expected {says:?} in {}", answer.text());
 }
