@@ -1,3 +1,39 @@
 # Trivy ignores, for CI's audit job (dependency lockfiles) and the image scan. Each entry says why it doesn't apply
 # and expires within six months (expired_at), when it fails again and gets another look.
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-145158
+    paths: [clients/gallery/pnpm-lock.yaml]
+    purls: [pkg:npm/domutils@3.2.2]
+    expired_at: 2027-01-22
+    statement: >-
+      domutils 3.2.2 under cheerio 1.0.0-rc.12, which Docusaurus 3.10.2 (the latest) pins in plugin-content-blog, a dependency of theme-classic. Its cheerio-select 2.1.0 (also the latest) needs css-select 5, which calls domutils 3's isTag, so that chain stays on domutils 3.2.2. The gallery's example site turns the blog off (blog: false), and cheerio would only run at build time on our own docs. Everything else in the lockfile is on domutils 4.1 (pnpm-workspace.yaml's overrides).
+  - id: CVE-2026-145164
+    paths: [clients/gallery/pnpm-lock.yaml]
+    purls: [pkg:npm/domutils@3.2.2]
+    expired_at: 2027-01-22
+    statement: >-
+      domutils 3.2.2 under cheerio 1.0.0-rc.12, which Docusaurus 3.10.2 (the latest) pins in plugin-content-blog, a dependency of theme-classic. Its cheerio-select 2.1.0 (also the latest) needs css-select 5, which calls domutils 3's isTag, so that chain stays on domutils 3.2.2. The gallery's example site turns the blog off (blog: false), and cheerio would only run at build time on our own docs. Everything else in the lockfile is on domutils 4.1 (pnpm-workspace.yaml's overrides).
+  - id: CVE-2026-145165
+    paths: [clients/gallery/pnpm-lock.yaml]
+    purls: [pkg:npm/domutils@3.2.2]
+    expired_at: 2027-01-22
+    statement: >-
+      domutils 3.2.2 under cheerio 1.0.0-rc.12, which Docusaurus 3.10.2 (the latest) pins in plugin-content-blog, a dependency of theme-classic. Its cheerio-select 2.1.0 (also the latest) needs css-select 5, which calls domutils 3's isTag, so that chain stays on domutils 3.2.2. The gallery's example site turns the blog off (blog: false), and cheerio would only run at build time on our own docs. Everything else in the lockfile is on domutils 4.1 (pnpm-workspace.yaml's overrides).
+  - id: CVE-2026-145166
+    paths: [clients/gallery/pnpm-lock.yaml]
+    purls: [pkg:npm/domutils@3.2.2]
+    expired_at: 2027-01-22
+    statement: >-
+      domutils 3.2.2 under cheerio 1.0.0-rc.12, which Docusaurus 3.10.2 (the latest) pins in plugin-content-blog, a dependency of theme-classic. Its cheerio-select 2.1.0 (also the latest) needs css-select 5, which calls domutils 3's isTag, so that chain stays on domutils 3.2.2. The gallery's example site turns the blog off (blog: false), and cheerio would only run at build time on our own docs. Everything else in the lockfile is on domutils 4.1 (pnpm-workspace.yaml's overrides).
+  - id: CVE-2026-145167
+    paths: [clients/gallery/pnpm-lock.yaml]
+    purls: [pkg:npm/domutils@3.2.2]
+    expired_at: 2027-01-22
+    statement: >-
+      domutils 3.2.2 under cheerio 1.0.0-rc.12, which Docusaurus 3.10.2 (the latest) pins in plugin-content-blog, a dependency of theme-classic. Its cheerio-select 2.1.0 (also the latest) needs css-select 5, which calls domutils 3's isTag, so that chain stays on domutils 3.2.2. The gallery's example site turns the blog off (blog: false), and cheerio would only run at build time on our own docs. Everything else in the lockfile is on domutils 4.1 (pnpm-workspace.yaml's overrides).
+  - id: CVE-2026-145168
+    paths: [clients/gallery/pnpm-lock.yaml]
+    purls: [pkg:npm/domutils@3.2.2]
+    expired_at: 2027-01-22
+    statement: >-
+      domutils 3.2.2 under cheerio 1.0.0-rc.12, which Docusaurus 3.10.2 (the latest) pins in plugin-content-blog, a dependency of theme-classic. Its cheerio-select 2.1.0 (also the latest) needs css-select 5, which calls domutils 3's isTag, so that chain stays on domutils 3.2.2. The gallery's example site turns the blog off (blog: false), and cheerio would only run at build time on our own docs. Everything else in the lockfile is on domutils 4.1 (pnpm-workspace.yaml's overrides).
