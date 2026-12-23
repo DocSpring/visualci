@@ -14,7 +14,9 @@ packages:
 # which pin css-what 6 (and svgo 4's css-select 6 pins css-what 7): css-what 8.1.0 fixes CVE-2026-141399, -141400 and
 # -141401, and its API is 6.2's (7.0 re-released 6.2; 8.0 only became ESM-only, which Node 24 loads with require).
 # Docusaurus 3's blog plugin pins cheerio 1.0.0-rc.12, which pins parse5 7: parse5 8.1.1 fixes CVE-2026-133245, and
-# is ESM-only too.
+# is ESM-only too. domutils 4.1 fixes CVE-2026-145158 and -145164 to -145168, but it dropped isTag, which css-select up
+# to 6 calls: css-select 7 (renderkid 3's, svgo 3's and 4's) takes it. cheerio-select 2.1 (cheerio rc.12's) needs css-select
+# 5, so that chain stays on domutils 3.2.2, in .trivyignore.yaml until Docusaurus moves off cheerio rc.12.
 # Drop each override when its parent moves past it.
 overrides:
   tinypool@1: ^2.1.2
@@ -24,3 +26,9 @@ overrides:
   vite@5: ^6.4.4
   css-what@<8.1.0: ^8.1.0
   parse5@<8.1.1: ^8.1.1
+  css-select@<7: ^7.0.0
+  domutils@<4.1.0: ^4.1.0
+  cheerio>domutils: 3.2.2
+  cheerio-select>domutils: 3.2.2
+  cheerio-select>css-select: 5.2.2
+  css-select@5>domutils: 3.2.2
