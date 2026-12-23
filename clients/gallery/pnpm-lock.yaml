@@ -14,7 +14,7 @@ overrides:
   parse5@<8.1.1: ^8.1.1
   css-select@<7: ^7.0.0
   domutils@<4.1.0: ^4.1.0
-  cheerio>domutils: 3.2.2
+  cheerio>domutils: 4.1.0
   cheerio-select>domutils: 3.2.2
   cheerio-select>css-select: 5.2.2
   css-select@5>domutils: 3.2.2
@@ -4101,6 +4101,10 @@ packages:
 
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
+
+  domutils@4.1.0:
+    resolution: {integrity: sha512-2j2Mg7u7z5tx9Ib2er82239ScSssxVTk5xcRpjXUoohgWuroi7azJ7w7DmBaFlEUmKRX1OGHFei2aym+EO5l6g==}
+    engines: {node: '>=20.19.0'}
 
   domutils@4.1.2:
     resolution: {integrity: sha512-oSgrKh9KaGyxAsJSThQksmgAExC1H+pns6jiR63KYshmOIO96L5mt77RwcjsVT9SyRH/AyjLOVqORK49HQ+XAg==}
@@ -13143,7 +13147,7 @@ snapshots:
       cheerio-select: 2.1.0
       dom-serializer: 2.0.0
       domhandler: 5.0.3
-      domutils: 3.2.2
+      domutils: 4.1.0
       htmlparser2: 8.0.2
       parse5: 8.1.1
       parse5-htmlparser2-tree-adapter: 7.1.0
@@ -13636,6 +13640,12 @@ snapshots:
       dom-serializer: 2.0.0
       domelementtype: 2.3.0
       domhandler: 5.0.3
+
+  domutils@4.1.0:
+    dependencies:
+      dom-serializer: 3.2.0
+      domelementtype: 3.0.0
+      domhandler: 6.0.1
 
   domutils@4.1.2:
     dependencies:
