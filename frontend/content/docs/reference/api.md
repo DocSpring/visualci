@@ -121,7 +121,7 @@ A rerun that creates its build with the same nonce reopens a timed-out build ins
 | `review_state` | `pending`, `approved`, `auto_approved` or `rejected`, or `none` for local builds. |
 | `ci_mode` | The project's CI mode. |
 | `passed` | Whether CI should pass under that mode. `null` while running, or while waiting for review in `wait` mode. |
-| `stats` | Counts: `total`, `unchanged`, `changed`, `added`, `removed`, `ignored`, `failed`, `pending`. |
+| `stats` | Counts: `total`, `unchanged`, `changed`, `added`, `removed`, `ignored`, `failed`, `pending`. `pending` counts snapshots not compared yet, so it's 0 once the build completes. It never means changes waiting for a review: `review_state` `pending` says the build waits for one. |
 | `error` | Why the build failed, when it did. |
 | `error_code` | What kind of failure: `timed_out` (nothing arrived for the project's receive timeout), `aborted` (its CI job closed it), `out_of_credits`, `config_invalid`, `bundle_refused`, `gallery_untitled` (`gallery.strict` found screenshots the gallery publishes with no title), `worker_died` (VisualCI ran out of memory processing it, three times) or `stopped` (VisualCI's team stopped it). `null` otherwise. |
 | `blocked` | Set when the build can't be compared because the organization is out of credits: `reason` (`out_of_credits`), `credits_used`, `credits_limit`, `pack_credits`, `renews_at`, `fixes` (each an `action` such as `upgrade`, `buy_pack` or `turn_on_auto_buy`, a `label` and the billing `url`) and `message`, one line to show a person. On a build still receiving files too. `resolved: true` once the organization has credits again. |
