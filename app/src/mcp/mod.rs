@@ -584,7 +584,7 @@ impl VisualCi {
             (stats.added, "added"),
             (stats.removed, "removed"),
             (stats.failed, "failed"),
-            (stats.pending, "pending"),
+            (stats.pending, "comparing"),
         ];
         let mut parts: Vec<String> =
             counts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
@@ -699,6 +699,10 @@ impl VisualCi {
         v["created_at"] = json!(build.created_at.to_string());
         // Who reviewed it and how: a person in the web app, or an agent for its person, or a project token.
         v["reviews"] = json!(domain::reviews::shown(build.id, 10).await.map_err(internal)?);
+        // `pending`: changes still waiting for a review, as `review: "pending"` lists them. The stored count of that
+        // name is snapshots not compared yet, read as "nothing to review" (build 6757): it's `comparing` here.
+        v["stats"]["comparing"] = v["stats"]["pending"].take();
+        v["stats"]["pending"] = json!(snaps::unreviewed(build).await.map_err(internal)?);
         // A large suite's groups (sc-8868): which matched their baselines' files; never `groups`, a paged rollup.
         if let Some(g) = domain::groups::summary(build).await.map_err(internal)? {
             v["suite_groups"] = json!({ "whole_suite_same_files": g["manifest_matched"], "same_files_as_base":

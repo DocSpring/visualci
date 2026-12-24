@@ -169,6 +169,33 @@ pub async fn of_build(build_id: i64) -> laravel::Result<Vec<Snapshot>> {
         .await
 }
 
+/// Whether the build's unreviewed changes still wait for a review: it finished comparing and is pending (or rejected,
+/// whose other changes wait too). A baseline or an approved build waits for nobody, whatever its snapshots' reviews.
+#[must_use]
+pub fn awaits_review(build: &crate::models::Build) -> bool {
+    build.state == "completed" && matches!(build.review_state.as_str(), "pending" | "rejected")
+}
+
+/// How many of the build's changes wait for a review in it: changed, added or removed, and neither approved nor
+/// rejected in this build, while the build waits for one ([`awaits_review`]). The same snapshots `get_build`
+/// lists with `review: "pending"`, the visualci.yml item included.
+///
+/// # Errors
+/// On a database error.
+pub async fn unreviewed(build: &crate::models::Build) -> laravel::Result<i64> {
+    if !awaits_review(build) {
+        return Ok(0);
+    }
+    let build_id = build.id;
+    let n = db::query!(
+        "SELECT COUNT(*)::BIGINT FROM effective_snapshots WHERE build_id = {build_id} \
+         AND state IN ('changed', 'added', 'removed') AND review IS NULL"
+    )
+    .scalar::<i64>()
+    .await?;
+    Ok(n.unwrap_or(0))
+}
+
 /// A build's snapshot by pid: one of its own, or one it reads from another build.
 ///
 /// # Errors

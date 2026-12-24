@@ -17,10 +17,11 @@ pub enum ReviewFilter {
 }
 
 impl ReviewFilter {
-    /// Whether `snapshot` has this review.
-    pub(super) fn lists(self, snapshot: &Snapshot) -> bool {
+    /// Whether `snapshot` has this review. `waits`: its build waits for a review (`snapshots::awaits_review`); a
+    /// baseline's or an approved build's unreviewed changes wait for nobody, as `stats.pending` counts.
+    pub(super) fn lists(self, waits: bool, snapshot: &Snapshot) -> bool {
         match self {
-            Self::Pending => snaps::is_change(snapshot) && snapshot.review.is_none(),
+            Self::Pending => waits && snaps::is_change(snapshot) && snapshot.review.is_none(),
             Self::Approved => snapshot.review.as_deref() == Some("approved"),
             Self::Rejected => snapshot.review.as_deref() == Some("rejected"),
         }

@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"c2\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"next\":{\"how\":\"This build was sent by hand, and no build has come from CI yet, so nothing compares the next change with it. Add VisualCI to the repository's CI: get_skill has the setup for each CI, such as visualci-github-actions, visualci-gitlab or visualci-circleci. The quick start shows the steps: https://app.visualci.test/docs/quick-start/#3-add-visualci-to-ci\",\"step\":\"add_to_ci\"},\"number\":2,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"result\":\"processing\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"state\":\"processing\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
+        "text": "{\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"c2\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"error_code\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"next\":{\"how\":\"This build was sent by hand, and no build has come from CI yet, so nothing compares the next change with it. Add VisualCI to the repository's CI: get_skill has the setup for each CI, such as visualci-github-actions, visualci-gitlab or visualci-circleci. The quick start shows the steps: https://app.visualci.test/docs/quick-start/#3-add-visualci-to-ci\",\"step\":\"add_to_ci\"},\"number\":2,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"result\":\"processing\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"state\":\"processing\",\"stats\":{\"added\":0,\"changed\":0,\"comparing\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
         "type": "text"
       }
     ],
@@ -40,6 +40,7 @@
       "stats": {
         "added": 0,
         "changed": 0,
+        "comparing": 0,
         "config": 0,
         "failed": 0,
         "ignored": 0,
