@@ -10,8 +10,8 @@
 //!   a new one named after it, slug the lowercased login (or `<login>-github` when that's taken), with the person as
 //!   its admin. The other people with access join through the hourly forge sync.
 //!
-//! Repositories the person can't maintain are listed with why, not made into projects. Once set up, repositories added
-//! to the installation on GitHub become projects in its organization too.
+//! Repositories the person can't maintain are listed with why, not made into projects. Once set up, a GitHub Actions
+//! run's first upload without a token makes its repository's project in the organization (`oidc_projects`).
 
 use laravel::db;
 use laravel::queue::{Queueable, job};
@@ -993,7 +993,11 @@ async fn finish(id: i64, error: Option<&str>) -> laravel::Result<()> {
 
 /// Make one repository into a project of the organization, linked through `link_repository`'s checks (the person's
 /// permission, the installation): `Ok(Ok)` with the project (or the one already linked), `Ok(Err)` with why not.
-async fn add_one(organization_id: i64, by: &User, repository: &Repository) -> laravel::Result<Result<Linked, Skipped>> {
+pub(crate) async fn add_one(
+    organization_id: i64,
+    by: &User,
+    repository: &Repository,
+) -> laravel::Result<Result<Linked, Skipped>> {
     let path = repository.path.clone();
     if let Some(project) = linked_here(repository, organization_id).await? {
         return Ok(Ok(Linked { project, repository: path }));

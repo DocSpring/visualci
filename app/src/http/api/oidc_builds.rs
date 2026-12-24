@@ -1,8 +1,8 @@
 //! `POST /api/v1/builds/oidc`: a build from a GitHub Actions run with no VisualCI token, by its OIDC ID token
 //! (`forge::github_oidc`, sc-12401). The ID token is the bearer token; the body is the build, as `POST /api/v1/builds`
-//! takes it, and optionally the project (`org/project`) when several are linked to the repository. The answer is the
-//! build (made, or joined by the run's other jobs with the same suite name) and a token for that build's uploads
-//! alone.
+//! takes it, and optionally the project (`org/project`) when several are linked to the repository. A repository with
+//! no project yet gets one on its first run (`forge::oidc_projects`). The answer is the build (made, or joined by the
+//! run's other jobs with the same suite name) and a token for that build's uploads alone.
 
 use axum::response::Response;
 use laravel::db;
@@ -12,6 +12,7 @@ use super::ApiError;
 use super::builds::{BuildResponse, respond};
 use crate::domain::builds::{self as domain, CreateParams};
 use crate::forge::github_oidc::{self, Settings};
+use crate::forge::oidc_projects::{self, Target};
 use crate::forge::upload_tokens::{self, Kind};
 use crate::models::Organization;
 
@@ -87,14 +88,24 @@ pub async fn create(
             if exchanges > i64::from(settings.exchanges_per_repository) {
                 return Err(too_many(format!("too many ID tokens exchanged for {} this hour", claims.repository)));
             }
-            let project =
-                match crate::domain::boxed(|| github_oidc::project_for(&app, &claims, named.as_deref())).await? {
-                    Ok(project) => project,
+            let target =
+                match crate::domain::boxed(|| oidc_projects::project_for(&app, &claims, named.as_deref())).await? {
+                    Ok(target) => target,
                     Err(refused) => return Err(ApiError::forbidden(refused.0)),
                 };
-            let bound = match crate::domain::boxed(|| github_oidc::bind(&app, &project, &claims, &sent)).await? {
+            let installation = target.installation().to_string();
+            let bound = match crate::domain::boxed(|| github_oidc::bind(&app, &installation, &claims, &sent)).await? {
                 Ok(bound) => bound,
                 Err(refused) => return Err(ApiError::forbidden(refused.0)),
+            };
+            // A first run's project, made only now the run is bound: never for a fork or an outsider's event
+            let project = match target {
+                Target::Linked(project) => *project,
+                Target::FirstRun(first) => match crate::domain::boxed(|| oidc_projects::create(&first, &claims)).await?
+                {
+                    Ok(project) => project,
+                    Err(refused) => return Err(ApiError::forbidden(refused.0)),
+                },
             };
             // The action's own nonce, so every job of the run attempt with this suite name joins one build, made by
             // the server from the token's claims alone

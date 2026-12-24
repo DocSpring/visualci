@@ -68,9 +68,10 @@ pub const BUDGETS: &[(&str, &str, u32, &str)] = &[
     (
         "POST",
         "/api/v1/builds/oidc",
-        6,
+        6 + LINK_BUDGET,
         "a GitHub Actions ID token's build checks the repository and its owner through the App (a token and the \
-         repository), on a pull request its fork status and merge commit, and the new build posts its check (two)",
+         repository), on a pull request its fork status and merge commit, and the new build posts its check (two). On \
+         a repository's first run, its new project is linked as one admin, as the picker links it",
     ),
 ];
 
@@ -194,6 +195,6 @@ mod tests {
         assert_eq!(budget("POST", "/github/setup").0, DEFAULT_BUDGET);
         assert_eq!(budget("POST", "/mcp").0, LINK_BUDGET);
         assert_eq!(budget("POST", "/mcp/admin").0, LINK_BUDGET, "recheck_project checks a repository live");
-        assert_eq!(budget("POST", "/api/v1/builds/oidc").0, 6);
+        assert_eq!(budget("POST", "/api/v1/builds/oidc").0, 6 + LINK_BUDGET, "a first run links its new project");
     }
 }

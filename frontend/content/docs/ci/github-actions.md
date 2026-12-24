@@ -6,8 +6,9 @@ skill_description: Sets up VisualCI in GitHub Actions, including Blacksmith and 
 ---
 
 Install the VisualCI GitHub App on the repository ([Quick start](/docs/quick-start/#1-install-the-github-app)). It
-signs you in and makes the repository's project. Then add VisualCI's action to the job that runs your tests, after
-them. There's no secret to add:
+signs you in and sets up your VisualCI organization. Then add VisualCI's action to the job that runs your tests, after
+them. There's no secret to add, and no project to make first: the first run makes the repository's project
+([First run](#first-run)).
 
 ```yaml
 name: CI
@@ -100,6 +101,19 @@ install) and sends it to VisualCI. VisualCI checks:
 
 Any workflow in the linked repository with `id-token: write` and one of those events can send builds to the project:
 linking a repository to a project trusts the workflows its writers add.
+
+### First run
+
+When no project is linked to the repository yet, a run that passes the other checks makes one. The GitHub App's
+installation on the repository's owner must be set up for one VisualCI organization and must see the repository. The
+project goes in that organization, made as the repository picker makes one, with the organization's defaults. It's
+linked as an admin there who maintains the repository on GitHub and has signed in to VisualCI. A fork's pull request
+never makes one.
+
+When any of that doesn't hold, the run is refused with what to do next and a link to the repository picker. The
+installation may not be set up for an organization yet, several organizations may use it, or no admin who maintains
+the repository has signed in. If GitHub's installation can't see the repository, add it to the App's repositories on
+GitHub.
 
 Then it makes the run's build, billed to the project's organization as any build is, and gives the job a token for
 that build alone, good for six hours, to upload to and finalize it. That token can't approve changes, read other

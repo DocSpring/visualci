@@ -19,7 +19,7 @@ To see what a review looks like first, open the [demo build](https://app.visualc
 
 Which VisualCI organization you get depends on where you install the App. On your own account, it's your personal organization. On a GitHub organization, it's a VisualCI organization named after it, and your teammates join it when they sign in, with access that follows their permission on the repositories. See [Roles and permissions](https://visualci.com/docs/reference/access.md), which also covers narrowing who approves a project.
 
-You can pick repositories you maintain or administer on GitHub; the others say why not. **Add repositories** on the organization's page picks more later.
+You can pick repositories you maintain or administer on GitHub; the others say why not. **Add repositories** on the organization's page picks more later. In GitHub Actions you can skip the pick: a repository's first run with VisualCI's action makes its project ([First run](https://visualci.com/docs/ci/github-actions.md#first-run)).
 
 Not on GitHub? Create a project by hand from the organization's page, or let a coding agent do it over MCP with `create_project` and `create_project_token`. See [Coding agents](https://visualci.com/docs/agents.md).
 

@@ -38,6 +38,7 @@ pub mod licence_preamble;
 pub mod licence_words;
 pub mod link;
 pub mod link_lost;
+pub mod oidc_projects;
 pub mod open_source;
 pub mod open_source_grant;
 pub mod open_source_notes;
