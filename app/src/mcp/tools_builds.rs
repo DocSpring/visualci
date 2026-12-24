@@ -135,7 +135,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and the snapshots that need attention (changed, added, removed, failed), largest change first (`order: name` sorts by name), 30 at a time (`offset` and `limit`; long lists are also grouped in `groups`; fewer come when that many wouldn't fit your context: `listed_note`). Each says how many pages changed. Unchanged snapshots are only counted unless `include_unchanged` is set. `legend` explains each flag (`flaky`, `matches` and the rest): read it before approving. A build that failed as a whole has `error` and `error_code`.",
+        description = "A build's status and the snapshots that need attention (changed, added, removed, failed), largest change first (`order: name` sorts by name), 30 at a time (`offset` and `limit`; long lists are also grouped in `groups`; fewer come when that many wouldn't fit your context: `listed_note`). Each says how many pages changed. Unchanged snapshots are only counted unless `include_unchanged` is set. `stats.pending`: changes waiting for a review. `legend` explains each flag (`flaky`, `matches` and the rest): read it before approving. A build that failed as a whole has `error` and `error_code`.",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = true)
     )]
     async fn get_build(
@@ -151,6 +151,7 @@ impl VisualCi {
         let build_url = format!("{project_url}/builds/{}", build.number);
         let states = args.states.as_deref().map(comma_list);
         let fields = args.fields.as_deref().map(comma_list);
+        let waits = snaps::awaits_review(&build);
         let mut listed: Vec<Snapshot> = snaps::of_build(build.id)
             .await
             .map_err(internal)?
@@ -159,7 +160,7 @@ impl VisualCi {
                 Some(states) => states.contains(&s.state),
                 None => args.include_unchanged || snaps::is_change(s) || s.state == "failed",
             })
-            .filter(|s| args.review.is_none_or(|r| r.lists(s)))
+            .filter(|s| args.review.is_none_or(|r| r.lists(waits, s)))
             .collect();
         let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
         detail::sort_for_review(&mut listed, &sizes, args.order);
@@ -404,13 +405,14 @@ impl VisualCi {
         let states = comma_list(args.states.as_deref().unwrap_or("changed,added"));
         let links = args.images.as_deref() == Some("links");
         let names = args.names.as_ref().filter(|n| !n.is_empty());
+        let waits = snaps::awaits_review(&build);
         let mut all: Vec<Snapshot> = snaps::of_build(build.id)
             .await
             .map_err(internal)?
             .into_iter()
             .filter(|s| s.kind != "text" && !snaps::is_config_item(s))
             .filter(|s| names.map_or(states.contains(&s.state), |n| n.contains(&s.name)))
-            .filter(|s| args.review.is_none_or(|r| r.lists(s)))
+            .filter(|s| args.review.is_none_or(|r| r.lists(waits, s)))
             .collect();
         let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
         detail::sort_for_review(&mut all, &sizes, args.order);

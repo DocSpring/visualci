@@ -1,0 +1,1 @@
+In the MCP server's build answers, `stats.pending` is now the number of changes still waiting for a review. It matches what `get_build` lists with `review: "pending"`. It used to count snapshots not compared yet, so a build with two changes left to review read `pending: 0`. That count is now `stats.comparing`. A baseline or an approved build has nothing pending.
