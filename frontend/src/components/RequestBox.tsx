@@ -4,7 +4,7 @@ import { errorMessage } from '../api/client'
 import { Button } from './ui'
 
 /** "What do you need from VisualCI?": a plain text box the team reads and answers by email. */
-export function RequestBox({ title = 'What do you need from VisualCI?' }: { title?: string }) {
+export function RequestBox({ title = 'What do you need from VisualCI?', autoFocus = false }: { title?: string; autoFocus?: boolean }) {
   const id = useId()
   const send = useSendRequest()
   const [text, setText] = useState('')
@@ -28,7 +28,7 @@ export function RequestBox({ title = 'What do you need from VisualCI?' }: { titl
         <label htmlFor={id}>{title}</label>
       </h3>
       <p className="muted">Your CI, your test tools, anything missing. We’ll work with you and build it.</p>
-      <textarea id={id} className="input" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea id={id} className="input" rows={3} autoFocus={autoFocus} value={text} onChange={(e) => setText(e.target.value)} />
       {send.isError && <p className="field-error">{errorMessage(send.error)}</p>}
       <div className="request-actions">
         <Button type="submit" variant="primary" size="sm" loading={send.isPending} disabled={!text.trim()}>
@@ -36,5 +36,18 @@ export function RequestBox({ title = 'What do you need from VisualCI?' }: { titl
         </Button>
       </div>
     </form>
+  )
+}
+
+/** "Tell us what you need": a small link below the setup steps, which opens the request box in its place. */
+export function RequestLink() {
+  const [open, setOpen] = useState(false)
+  if (open) return <RequestBox autoFocus />
+  return (
+    <p className="muted">
+      <button type="button" className="link-btn" onClick={() => setOpen(true)}>
+        Tell us what you need
+      </button>
+    </p>
   )
 }

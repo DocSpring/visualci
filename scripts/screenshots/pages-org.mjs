@@ -15,6 +15,9 @@ const DEVICE_WAITING = { state: 'pending', client: 'visualci CLI on ada-laptop',
 
 const ACME = '/api/ui/orgs/acme'
 
+/** Katherine's organization before the GitHub App is installed anywhere she can reach. */
+const NOT_INSTALLED = (d) => ({ ...d, setup: { ...d.setup, github_sync: 'done', installations: [], github: [], steps: d.setup.steps.map((st) => (st.key === 'install_github_app' ? { ...st, done: false } : st)), next: 'install_github_app' } })
+
 const CARDS = [
   { id: 'pm_1', type: 'card', brand: 'visa', last4: '4242', exp_month: 8, exp_year: 2028, default: true },
   { id: 'pm_2', type: 'card', brand: 'mastercard', last4: '5100', exp_month: 1, exp_year: 2027, default: false },
@@ -39,14 +42,17 @@ export function orgShots() {
     ['app/org/setup/installations', `/katherine?setup=install_github_app&installation=3`, NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...d, setup: { ...d.setup, github_sync: 'done', installations: [{ installation_id: '71', account_login: 'katherine-labs', account_type: 'Organization', organization: null }, { installation_id: '72', account_login: 'side-project', account_type: 'Organization', organization: 'side-project' }], github: [{ installation_id: '3', account_login: 'katherine', result: { installation_id: '3', account_login: 'katherine', organization: 'katherine', organization_created: false, note: null } }] } }) } }],
     ['app/org/setup/installations/help', `/katherine?setup=install_github_app&installation=3`, NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...d, setup: { ...d.setup, github_sync: 'done', installations: [{ installation_id: '71', account_login: 'katherine-labs', account_type: 'Organization', organization: null }, { installation_id: '72', account_login: 'side-project', account_type: 'Organization', organization: 'side-project' }], github: [{ installation_id: '3', account_login: 'katherine', result: { installation_id: '3', account_login: 'katherine', organization: 'katherine', organization_created: false, note: null } }] } }) }, hover: '.setup-row .help-btn' }],
     ['app/org/setup/not-installed', '/katherine?setup=install_github_app', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...d, setup: { ...d.setup, github_sync: 'done', installations: [], github: [], steps: d.setup.steps.map((st) => (st.key === 'install_github_app' ? { ...st, done: false } : st)), next: 'install_github_app' } }) } }],
+    // "Tell us what you need" below the steps, opened; then setup after a project made by hand, with no App: the step
+    // after the install opens, and installing is no longer the primary button
+    ['app/org/setup/request', '/katherine?setup=install_github_app', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': NOT_INSTALLED }, clicks: ['Tell us what you need'] }],
+    ['app/org/setup/after-by-hand', '/katherine', NEWCOMER_EMAIL, ALL, { patch: { '/api/ui/orgs/katherine': (d) => ({ ...NOT_INSTALLED(d), projects: [{ slug: 'pdf-acceptance', name: 'PDF acceptance', last_build: null }] }) } }],
     // The CI step with no project yet, and the review step with no coding agent connected
     ['app/org/setup/ci-no-project', '/katherine?setup=add_to_ci', NEWCOMER_EMAIL, ALL],
     ['app/org/setup/review', '/katherine?setup=review_changes', NEWCOMER_EMAIL, ALL],
-    // A GitLab newcomer's: a GitLab project first, never the GitHub App, and the line for someone who already uses
-    // VisualCI with another sign-in, closed and tapped open as on a phone (tabbing to it there scrolls the page, which
-    // closes a hint as it opens)
+    // A GitLab newcomer's: a GitLab project first, never the GitHub App; and the account menu, with "Link another
+    // sign-in" for someone who may already use VisualCI with another sign-in
     ['app/org/gitlab-newcomer', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL],
-    ['app/org/gitlab-newcomer/link-hint', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL, { tap: 'Already use VisualCI with another sign-in?' }],
+    ['app/org/gitlab-newcomer/account-menu', '/dorothy', GITLAB_NEWCOMER_EMAIL, ALL, { clicks: ['Account'] }],
     // The organization's settings, for its admin and (read-only) for a member whose access follows GitHub
     ['app/org/settings', '/acme/settings', true, ALL],
     // A field's hint, open: the slug's

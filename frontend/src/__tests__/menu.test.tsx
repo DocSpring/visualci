@@ -15,7 +15,7 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('../api/hooks', () => ({
   useMe: () => ({
     data: {
-      user: { name: 'Ada', email: 'ada@example.com', login: 'ada', avatar_url: null },
+      user: { name: 'Ada', email: 'ada@example.com', login: 'ada', avatar_url: null, identities: [{ forge: 'github' }] },
       organizations: [
         { slug: 'acme', name: 'Acme', role: 'admin' },
         { slug: 'other', name: 'Other', role: 'member' },
@@ -36,7 +36,7 @@ describe('the account menu', () => {
     const menu = container.querySelector('details.menu') as HTMLDetailsElement
     const items = Array.from(container.querySelectorAll('.menu-item'))
     expect(items.map((i) => i.textContent?.trim())).toEqual(
-      expect.arrayContaining(['Acme', 'Other', 'All organizations', 'Add a GitHub organization', 'Account and tokens', 'Billing', 'Settings', 'Sign out']),
+      expect.arrayContaining(['Acme', 'Other', 'All organizations', 'Add a GitHub organization', 'Account and tokens', 'Link another sign-in', 'Billing', 'Settings', 'Sign out']),
     )
     for (const item of items) {
       menu.open = true

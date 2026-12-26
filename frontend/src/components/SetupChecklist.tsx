@@ -6,7 +6,7 @@ import type { InstallationSetUp, Org, SetupStepKey } from '../api/types'
 import { apiUrl, mcpUrl, siteUrl } from '../lib/hosts'
 import { claudeConnect, setupPrompt } from '../lib/agentPrompts'
 import { Button, CodeBlock, CopyButton, Help } from './ui'
-import { RequestBox } from './RequestBox'
+import { RequestLink } from './RequestBox'
 import { Select } from './Select'
 import { GithubSyncNotice } from './GithubSyncNotice'
 import { demoUrl } from '../lib/demo'
@@ -25,7 +25,6 @@ const TITLES: Record<SetupStepKey, string> = {
   review_changes: 'Review your first changes',
 }
 
-/** "Set up for acme: 3 projects." */
 /** An installation set up for this organization: its repositories are picked in the repository picker. */
 function SetUpResult({ org, result }: { org: string; result: InstallationSetUp }) {
   return (
@@ -40,7 +39,9 @@ function SetUpResult({ org, result }: { org: string; result: InstallationSetUp }
   )
 }
 
-function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: Org; onCreateProject?: () => void }) {
+/** `creating`: the by-hand form is open below, and its Create project is the page's one primary button. */
+function InstallGithubApp(props: { org: string; data: Org; onCreateProject?: () => void; creating?: boolean }) {
+  const { org, data, onCreateProject, creating } = props
   const setup = data.setup
   const navigate = useNavigate()
   const setUp = useSetUpInstallation()
@@ -48,6 +49,9 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
   const offers = setup.installations.filter((i) => i.organization === null)
   const elsewhere = setup.installations.filter((i) => i.organization !== null && i.organization !== org)
   const results = setup.github.flatMap((g) => (g.result ? [g.result] : []))
+  // Installing stops being the primary action once something else is: an installation to set up, one just set up, the
+  // by-hand form open, or a project made by hand
+  const primary = !offers.length && !results.length && !creating && data.projects.length === 0
   const go = (id: string) => {
     setPending(id)
     setUp.mutate(id, {
@@ -85,7 +89,7 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
       )}
       <div className="setup-row">
         <a
-          className={offers.length || results.length ? 'btn btn-sm' : 'btn btn-sm btn-primary'}
+          className={primary ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
           href={offers.length || results.length ? '/github/install/another' : setup.install_url}
         >
           {offers.length || results.length ? 'Install on another account' : 'Install on GitHub'}
@@ -137,7 +141,6 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
   )
 }
 
-/** The first step for someone signed in only with GitLab: the Add repositories page is GitLab's for them. */
 /** The first step for someone signed in only with GitLab, or only with Codeberg: the Add repositories page. */
 function AddForgeProject({ org, codeberg }: { org: string; codeberg?: boolean }) {
   const [thing, checks] = codeberg ? ['repository', 'pull request'] : ['project', 'merge request']
@@ -399,12 +402,15 @@ export function SetupChecklist({
   org,
   data,
   onCreateProject,
+  creating,
   focus,
   installation,
 }: {
   org: string
   data: Org
   onCreateProject?: () => void
+  /** The by-hand create form is open below. */
+  creating?: boolean
   /** The step to open; else the next one. */
   focus?: SetupStepKey
   /** The installation just set up, to say what it did. */
@@ -412,13 +418,18 @@ export function SetupChecklist({
 }) {
   const update = useUpdateSetup(org)
   const setup = data.setup
-  const [open, setOpen] = useState<SetupStepKey | null>(focus ?? setup.next)
+  // A project made by hand needs no App: the step after it opens, not the install
+  const byHandNext =
+    setup.next === 'install_github_app' && data.projects.length > 0
+      ? setup.steps.find((s) => s.key !== 'install_github_app' && !s.done)?.key
+      : undefined
+  const [open, setOpen] = useState<SetupStepKey | null>(focus ?? byHandNext ?? setup.next)
   // Skipping the coding agent opens the CI step on its hand setup: someone without an agent has nothing to paste a prompt into
   // (also when the CI step is asked for straight away by someone with no agent connected)
   const [byHand, setByHand] = useState(focus === 'add_to_ci' && !setup.steps.find((s) => s.key === 'connect_agent')?.done)
   const just = installation ? setup.github.find((g) => g.installation_id === installation)?.result : undefined
   const body: Record<SetupStepKey, ReactNode> = {
-    install_github_app: <InstallGithubApp org={org} data={data} onCreateProject={onCreateProject} />,
+    install_github_app: <InstallGithubApp org={org} data={data} onCreateProject={onCreateProject} creating={creating} />,
     add_gitlab_project: <AddForgeProject org={org} />,
     add_forgejo_project: <AddForgeProject org={org} codeberg />,
     connect_agent: (
@@ -475,7 +486,7 @@ export function SetupChecklist({
           )
         })}
       </ol>
-      <RequestBox />
+      <RequestLink />
     </section>
   )
 }
