@@ -26,6 +26,8 @@ Creates a build and prints its id. Export it as `VISUALCI_BUILD_ID`.
 
 It reads the commit, branch and pull request from the environment; see [Other CI providers](/docs/ci/other/#environment-variables). It sends the repository's [`visualci.yml`](/docs/reference/config/) with the build, and stops with the file's error when the file is invalid.
 
+Signed in with a GitHub Actions ID token, it exits 5 when no VisualCI project is linked to the repository and none can be made for it. The GitHub Action skips the rest in a fork when that happens, and fails anywhere else.
+
 ## visualci upload
 
 Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, and any text file (`.txt`, `.json`, `.html`, `.md`, `.yaml`, `.xml`, `.csv`, `.svg`, source code and so on). In a directory, binary files of other types and hidden files are skipped, and the CLI lists each with the reason. Snapshot names come from the file paths, relative to a directory argument, without the extension. Files VisualCI already has aren't uploaded again. With no paths and no `--manifest`, it sends the `uploads` listed in [`visualci.yml`](/docs/reference/config/).

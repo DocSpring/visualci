@@ -42,7 +42,7 @@ inputs:
       when the job has `permissions: id-token: write` (no secret needed). Without any of them the step fails, except
       where GitHub passes no repository secrets. A fork's pull request on a public repository whose project is open
       source is sent without one (VisualCI checks the run with GitHub); anywhere else (a private repository, a run in a
-      fork, Dependabot's pull requests) it's skipped with a notice
+      fork with nothing set up, Dependabot's pull requests) it's skipped with a notice
       (visualci.com/docs/ci/github-actions/#pull-requests-from-forks).
     required: false
     default: ""
@@ -86,7 +86,7 @@ inputs:
       The visualci CLI release to install. Default: the release this tag of the action came with, so @v0 installs the
       newest. Pin it to keep a release from changing a build.
     required: false
-    default: "0.2.104"
+    default: "0.2.105"
   cli:
     description: A visualci binary to use instead of installing a release (VisualCI's own CI tests its latest CLI).
     required: false
@@ -116,7 +116,7 @@ outputs:
     description: >
       true when VisualCI was skipped for lack of secrets (a fork's pull request VisualCI couldn't take, a run in a fork,
       or Dependabot's).
-    value: ${{ (steps.token.outputs.fork == 'true' && steps.build.outputs.proof-artifact == '') && 'true' || steps.token.outputs.skipped }}
+    value: ${{ (steps.token.outputs.fork == 'true' && steps.build.outputs.proof-artifact == '') && 'true' || steps.build.outputs.skipped || steps.token.outputs.skipped }}
 
 runs:
   using: composite
@@ -149,27 +149,30 @@ runs:
         fi
         # A token wins. Without one, the run's own GitHub OIDC ID token (a job with `permissions: id-token: write`),
         # on the events VisualCI takes it for (push, pull_request, merge_group, workflow_dispatch and schedule, which
-        # only people who can write to the repository start), never on a fork's pull request. Skipped only where GitHub
-        # passes no repository secrets: a fork's pull request (its head repository differs, or was deleted), a run in a
-        # fork itself, and Dependabot's own events (Dependabot secrets only). Everywhere else, a missing token is a
-        # mistake and fails.
+        # only people who can write to the repository start), never on a fork's pull request. A repository GitHub
+        # calls a fork may have VisualCI set up (openhtmltopdf/openhtmltopdf still forks danfickle's), so it signs in
+        # the same way, and the server decides; nothing set up there skips at the build step. Then a public
+        # repository's fork pull request, sent without a token. Skipped only where GitHub passes no repository
+        # secrets: a private repository's fork pull request (its head repository differs, or was deleted), a run in a
+        # fork without an ID token, and Dependabot's own events (Dependabot secrets only). Everywhere else, a missing
+        # token is a mistake and fails.
         from_fork=false
         if [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]; then from_fork=true; fi
         oidc_event=false
         case "$EVENT" in push | pull_request | merge_group | workflow_dispatch | schedule) oidc_event=true ;; esac
         if [ -n "$TOKEN" ]; then
           echo "skipped=false" >> "$GITHUB_OUTPUT"
-        elif [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] && [ "$IS_FORK" != true ] &&
+        elif [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] &&
           [ "$from_fork" = false ] && [ "$oidc_event" = true ]; then
           echo "skipped=false" >> "$GITHUB_OUTPUT"
           echo "oidc=true" >> "$GITHUB_OUTPUT"
-        elif [ "$IS_FORK" = true ]; then
-          echo "::notice title=VisualCI skipped::No VisualCI token: this workflow runs in a fork, which has no VisualCI token. Its pull request is sent from the upstream repository."
-          echo "skipped=true" >> "$GITHUB_OUTPUT"
         elif [ "$EVENT" = pull_request ] && [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" != "$REPO" ] && [ "$PRIVATE" = false ]; then
           # A public repository's fork pull request: sent without a token, once VisualCI checks the run with GitHub
           echo "skipped=false" >> "$GITHUB_OUTPUT"
           echo "fork=true" >> "$GITHUB_OUTPUT"
+        elif [ "$IS_FORK" = true ] && [ "$from_fork" = false ]; then
+          echo "::notice title=VisualCI skipped::No VisualCI token: this workflow runs in a fork, which has no VisualCI token. Its pull request is sent from the upstream repository. If VisualCI is set up for this repository, give the job \`permissions: id-token: write\`."
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
         elif [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]; then
           echo "::notice title=VisualCI skipped::No VisualCI token: GitHub passes no secrets to a pull request from a fork. Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#pull-requests-from-forks"
           echo "skipped=true" >> "$GITHUB_OUTPUT"
@@ -297,6 +300,7 @@ runs:
         NAME: ${{ inputs.name }}
         FORK: ${{ steps.token.outputs.fork }}
         OIDC: ${{ steps.token.outputs.oidc }}
+        IS_FORK: ${{ github.event.repository.fork }}
         SKIP_REASON: ${{ inputs.skip-reason }}
         JOBS: ${{ strategy.job-total }}
         SPLIT: ${{ inputs.finalize != 'true' || inputs.finalize-only == 'true' }}
@@ -334,7 +338,15 @@ runs:
           rm -f "$dir/token"
           subset=()
           [ -z "$SKIP_REASON" ] || subset=(--subset)
-          id=$(visualci build create --token-file "$dir/token" --name "$NAME" --nonce "$nonce" "${subset[@]}")
+          status=0
+          id=$(visualci build create --token-file "$dir/token" --name "$NAME" --nonce "$nonce" "${subset[@]}") || status=$?
+          # 5: no VisualCI project is linked to this repository. In someone's own fork that's expected, not a failure
+          if [ "$status" = 5 ] && [ "$IS_FORK" = true ]; then
+            echo "::notice title=VisualCI skipped::This workflow runs in a fork, and no VisualCI project is linked to it (the reason is in this step's log). Its pull request is sent from the upstream repository."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [ "$status" = 0 ] || exit "$status"
           echo "::add-mask::$(cat "$dir/token")"
           echo "id=$id" >> "$GITHUB_OUTPUT"
           echo "token-dir=$dir" >> "$GITHUB_OUTPUT"
