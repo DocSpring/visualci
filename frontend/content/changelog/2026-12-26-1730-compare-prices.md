@@ -1,0 +1,1 @@
+The Argos and Happo comparisons have Argos's and Happo's current prices. Argos's extra screenshots now cost $0.003 each, down from $0.004. Happo's pay as you go now includes 5,000 free snapshots a month, so the 35,000-snapshot example costs $120 there, down from $140.
