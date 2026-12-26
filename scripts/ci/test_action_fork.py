@@ -16,8 +16,8 @@ ACTION = pathlib.Path(__file__).resolve().parents[2] / "clients" / "github-actio
 # The CLI's fork calls as the server answers them: the first call writes the suite's challenge to --proof-file and
 # prints its artifact; a call whose proof file holds another suite's challenge is refused (exit 3, as a 403 is); the
 # second call writes the suite's token to --token-file, removes the spent proof and prints the build's id. Without
-# --proof-file (signing in with the OIDC ID token), the one call writes the token and prints the id. Uploads and
-# finalize log the token they were given.
+# --proof-file (signing in with the OIDC ID token), the one call writes the token and prints the id, or exits with
+# OIDC_EXIT when it's set (5: no project is linked). Uploads and finalize log the token they were given.
 FAKE_CLI = textwrap.dedent(
     """\
     #!/usr/bin/env bash
@@ -33,6 +33,7 @@ FAKE_CLI = textwrap.dedent(
       shift
     done
     if [ -z "$proof" ]; then
+      [ -z "${OIDC_EXIT:-}" ] || { echo "403: no VisualCI project is linked to someone/site" >&2; exit "$OIDC_EXIT"; }
       echo "oidc-token-$name" > "$token"
       echo "build-$name"
       exit 0
@@ -201,3 +202,55 @@ class OidcSignIn(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepositoryGitHubCallsAFork(unittest.TestCase):
+    """openhtmltopdf/openhtmltopdf is still a fork of danfickle/openhtmltopdf to GitHub, and has VisualCI set up: its
+    runs sign in like any other repository's, and the server decides. Someone's own fork with nothing set up skips."""
+
+    def test_its_own_runs_sign_in_with_the_id_token_on_every_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for event in ["push", "pull_request", "merge_group", "workflow_dispatch", "schedule"]:
+                env = token_step_env(tmp, EVENT=event, HEAD_REPO="acme/site", IS_FORK="true", PRIVATE="false")
+                self.assertEqual(run_step(steps()["token"], env), {"skipped": "false", "oidc": "true"}, event)
+
+    def test_a_contributor_s_pull_request_takes_the_fork_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = token_step_env(tmp, EVENT="pull_request", HEAD_REPO="someone/site", IS_FORK="true", PRIVATE="false")
+            self.assertEqual(run_step(steps()["token"], env), {"skipped": "false", "fork": "true"})
+            private = {**env, "PRIVATE": "true"}
+            self.assertEqual(run_step(steps()["token"], private), {"skipped": "true"}, "GitHub passes it no secrets")
+
+    def test_without_an_id_token_a_run_in_a_fork_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for event in ["push", "pull_request_target", "workflow_run"]:
+                env = token_step_env(
+                    tmp, EVENT=event, IS_FORK="true", ACTIONS_ID_TOKEN_REQUEST_URL="", ACTIONS_ID_TOKEN_REQUEST_TOKEN=""
+                )
+                self.assertEqual(run_step(steps()["token"], env), {"skipped": "true"}, event)
+
+    def build_env(self, tmp, bin_dir, **overrides):
+        env = {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "RUNNER_TEMP": tmp,
+            "GITHUB_RUN_ID": "99",
+            "GITHUB_RUN_ATTEMPT": "1",
+            "OIDC": "true",
+            "NAME": "web",
+            "OIDC_EXIT": "5",
+        }
+        env.update(overrides)
+        return env
+
+    def test_nothing_linked_skips_in_a_fork_and_fails_elsewhere(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir, _ = fake_cli(tmp)
+            built = run_step(steps()["build"], self.build_env(tmp, bin_dir, IS_FORK="true"))
+            self.assertEqual(built, {"skipped": "true"}, "no build id, so nothing is uploaded or finalized")
+            for is_fork, code in [("false", "5"), ("true", "2")]:
+                env = self.build_env(tmp, bin_dir, IS_FORK=is_fork, OIDC_EXIT=code)
+                with self.assertRaises(subprocess.CalledProcessError, msg=f"fork {is_fork}, exit {code}") as failed:
+                    run_step(steps()["build"], env)
+                self.assertEqual(failed.exception.returncode, int(code))
+            linked = run_step(steps()["build"], self.build_env(tmp, bin_dir, IS_FORK="true", OIDC_EXIT=""))
+            self.assertEqual(linked["id"], "build-web")

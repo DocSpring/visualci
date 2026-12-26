@@ -13,6 +13,11 @@ use crate::builds::fork_pr::ForkArgs;
 use crate::cli::{BuildOptions, Connection};
 use crate::client::{self, Client};
 
+/// The exit status when VisualCI refuses the ID token because no VisualCI project is linked to the run's repository,
+/// and a first run can't make one. The GitHub Action skips with a notice in a repository GitHub calls a fork (someone's
+/// own fork, with nothing set up), and fails anywhere else.
+pub(crate) const NOT_LINKED_EXIT: i32 = 5;
+
 /// How `build create` signs in: a token always wins, then a fork pull request's proof asked for by name, then GitHub's
 /// ID token.
 #[derive(Debug, PartialEq, Eq)]
@@ -78,8 +83,22 @@ pub(crate) fn create(options: &BuildOptions, connection: Connection, fork: &Fork
     let mut params = client::git_context(options.environment.as_deref());
     crate::builds::with_options(&mut params, options, "ci".into());
     let client = Client::without_token(Some(api_url))?;
-    let answer = client.post_oidc(&id_token, &body(params, project, found.as_ref())?)?;
+    let answer = match client.post_oidc(&id_token, &body(params, project, found.as_ref())?) {
+        Err(e) if not_linked(&e) => {
+            eprintln!("visualci: {e}");
+            std::process::exit(NOT_LINKED_EXIT);
+        }
+        answer => answer?,
+    };
     built(answer, fork.token_file.as_deref())
+}
+
+/// Whether VisualCI refused the ID token because nothing is set up for the repository: no project is linked to it,
+/// and none can be made for it (`forge::oidc_projects`). Other refusals (a fork's pull request, an outsider's event, a
+/// project the App can't see) say something else.
+fn not_linked(e: &anyhow::Error) -> bool {
+    let e = e.to_string();
+    e.contains("HTTP 403") && e.contains("no VisualCI project is linked to")
 }
 
 /// What `create` sends: the build with the repository's visualci.yml, as a token's build has it (without it, its
@@ -126,6 +145,19 @@ mod tests {
         assert_eq!(sign_in(false, true, true), SignIn::ForkPr, "--fork-pr is asked for by name");
         assert_eq!(sign_in(false, false, true), SignIn::ForkPr);
         assert_eq!(sign_in(false, false, false), SignIn::Token, "which says what's missing");
+    }
+
+    #[test]
+    fn only_a_refusal_for_a_repository_with_nothing_set_up_is_not_linked() {
+        let refusal = |m: &str| anyhow::anyhow!("/api/v1/builds/oidc: HTTP 403 Forbidden: {m}");
+        assert!(not_linked(&refusal(
+            "no VisualCI project is linked to someone/site (GitHub repository id 7) yet, and VisualCI's GitHub App isn't \
+             installed on its owner"
+        )));
+        assert!(!not_linked(&refusal("pull request #4 comes from a fork, which gets no build for an ID token")));
+        assert!(!not_linked(&anyhow::anyhow!(
+            "/api/v1/builds/oidc: HTTP 401 Unauthorized: no VisualCI project is linked to someone/site"
+        )));
     }
 
     #[test]

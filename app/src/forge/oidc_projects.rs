@@ -121,6 +121,7 @@ pub async fn project_for(
 /// is set up for, when GitHub says that installation sees the repository. Otherwise refused, saying what to do.
 async fn first_run(app: &GithubApp, claims: &Claims) -> laravel::Result<Result<FirstRun, Refused>> {
     let (repository, id, owner) = (&claims.repository, &claims.repository_id, &claims.repository_owner_id);
+    // The CLI exits 5 on this text (`NOT_LINKED_EXIT`), which the GitHub Action skips in a repository that's a fork
     let none = format!("no VisualCI project is linked to {repository} (GitHub repository id {id}) yet");
     let rows = db::query!(
         "SELECT g.installation_id, g.organization_id, g.account_login, g.account_type, o.slug FROM github_installations g \

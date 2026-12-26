@@ -5606,7 +5606,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-cli"
-version = "0.2.104"
+version = "0.2.105"
 dependencies = [
  "anyhow",
  "axum",
@@ -5633,7 +5633,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-core"
-version = "0.2.104"
+version = "0.2.105"
 dependencies = [
  "crc32fast",
  "fdeflate",
@@ -5659,7 +5659,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-renderer"
-version = "0.2.104"
+version = "0.2.105"
 dependencies = [
  "anyhow",
  "image",
@@ -5675,7 +5675,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-report"
-version = "0.2.104"
+version = "0.2.105"
 dependencies = [
  "hex",
  "image",
@@ -5690,7 +5690,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-wasm"
-version = "0.2.104"
+version = "0.2.105"
 dependencies = [
  "image",
  "serde",
