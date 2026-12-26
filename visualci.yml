@@ -233,9 +233,9 @@ gallery:
     "screenshots/app/org/gitlab-newcomer/*":
       title: "New organization, GitLab"
       description: "It starts with a GitLab project."
-    "screenshots/app/org/gitlab-newcomer/link-hint/*":
-      title: "Link another sign-in"
-      description: "For someone who already uses VisualCI."
+    "screenshots/app/org/gitlab-newcomer/account-menu/*":
+      title: "Account menu"
+      description: "With Link another sign-in, for someone who may already use VisualCI."
     "screenshots/app/staff/signups/*":
       title: "Staff: sign-ups"
       description: "Who signed up, and the waitlist."
@@ -281,6 +281,12 @@ gallery:
     "screenshots/app/org/setup/not-installed/*":
       title: "Setup, nothing installed"
       description: "The first step before the GitHub App is installed."
+    "screenshots/app/org/setup/request/*":
+      title: "Setup, telling us what you need"
+      description: "The request box, opened from the link below the steps."
+    "screenshots/app/org/setup/after-by-hand/*":
+      title: "Setup after a project made by hand"
+      description: "The next step opens, with no GitHub App needed."
     "screenshots/app/org/setup/ci-no-project/*":
       title: "Setup, CI with no project"
       description: "The CI step before any repository is picked."

@@ -231,3 +231,47 @@ async fn an_organization_stuck_with_several_projects_is_one_post(_app: Applicati
     assert_eq!(http.recorded().len(), before, "once per organization");
     Ok(())
 }
+
+/// Signed up with GitHub an hour ago, no project, and no GitHub App installation they can reach.
+async fn stuck_on_github(name: &str, email: &str, github_id: &str) -> laravel::Result<app::models::User> {
+    let user = person(name, email, false).await?;
+    let id = user.id;
+    db::query!("UPDATE users SET created_at = now() - interval '1 hour' WHERE id = {id}").update().await?;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({id}, 'github', '', {github_id}, {name}, now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok(user)
+}
+
+/// Users 22 and 23 stopped at the setup screen (26 Dec 2026), and the alert couldn't say whether they ever went to
+/// GitHub. Install on GitHub is recorded once per person, and the stuck alert says which it was. Staff record nothing.
+#[laravel::test(app = with_webhook)]
+async fn the_stuck_alert_says_whether_install_on_github_was_clicked(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("hooks.visualci.test/*", json!({}));
+    let eve = stuck_on_github("eve", "eve@example.com", "501").await?;
+    let fay = stuck_on_github("fay", "fay@example.com", "502").await?;
+    let staff = person("Sam", "sam@visualci.com", true).await?;
+    for user in [&eve, &eve, &staff] {
+        let r = app.get("/github/install").acting_as(user).await;
+        r.assert_status(302);
+        assert!(r.header("location").unwrap_or_default().starts_with("https://github.com/apps/"), "on to GitHub");
+    }
+    let clicks: Vec<String> = keys().await?.into_iter().filter(|k| k.starts_with("install_clicked:")).collect();
+    assert_eq!(clicks, [format!("install_clicked:{}", eve.id)], "once, and never for staff");
+
+    PostOnboardingEvents.dispatch().await?;
+    let says = |id: i64| async move {
+        let key = format!("stuck_no_project:{id}");
+        db::query!("SELECT summary FROM onboarding_events WHERE key = {key}").scalar::<String>().await
+    };
+    let eve_says = says(eve.id).await?.expect("Eve is stuck");
+    assert!(eve_says.ends_with("clicked Install on GitHub, then stopped on GitHub"), "{eve_says}");
+    let fay_says = says(fay.id).await?.expect("Fay is stuck");
+    assert!(fay_says.ends_with("never clicked Install on GitHub"), "{fay_says}");
+    let posted: Vec<serde_json::Value> = http.recorded().iter().map(|(r, _)| r.json().unwrap()).collect();
+    assert!(posted.iter().any(|b| b["event"] == "install_clicked" && b["subject"] == format!("user:{}", eve.id)));
+    Ok(())
+}

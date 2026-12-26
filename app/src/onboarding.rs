@@ -6,10 +6,11 @@
 //! whichever way it was taken: the web app, the API, the CLI or MCP), each under a key that makes it once only, then
 //! posts what the webhook hasn't taken yet. The steps: a sign-up, the GitHub App installed, suspended or removed, a
 //! project made, a token made, a project's first build, a failed or rejected build or failed snapshots on a project
-//! under 30 days old, and a project's first review. Someone looks stuck when they signed up 30 minutes ago and have no
-//! project, when an organization's first project is two hours old and none of its projects has a build yet (one post
-//! for the organization, naming its projects, however many it linked), or when a build has been processing for 15
-//! minutes or receiving for an hour.
+//! under 30 days old, a project's first review, and Install on GitHub clicked ([`install_clicked`]). Someone looks
+//! stuck when they signed up 30 minutes ago and have no project (saying whether they clicked Install on GitHub), when
+//! an organization's first project is two hours old and none of its projects has a build yet (one post for the
+//! organization, naming its projects, however many it linked), or when a build has been processing for 15 minutes or
+//! receiving for an hour.
 //!
 //! Only organizations with a member outside VisualCI's team count: staff accounts and the demo send nothing. The text
 //! names organizations and projects, never a person's name or email address: a user is `user:<id>`.
@@ -21,6 +22,27 @@ use laravel::schedule::{self, Schedule};
 use serde_json::json;
 
 use crate::config::Team;
+
+/// Someone signed in clicked Install on GitHub (`GET /github/install` on its way to GitHub): recorded once per person,
+/// so the stuck alert can tell "never clicked" from "clicked, then stopped on GitHub's page". Staff and the demo record
+/// nothing.
+///
+/// # Errors
+/// On a database error.
+pub async fn install_clicked(user_id: i64) -> laravel::Result<()> {
+    db::query!(
+        "INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'install_clicked:' || u.id, 'install_clicked', 'user:' || u.id, \
+           'User ' || u.id || ' clicked Install on GitHub' \
+           || COALESCE(' (organizations: ' || (SELECT string_agg(o.slug, ', ' ORDER BY o.id) FROM memberships m \
+                JOIN organizations o ON o.id = m.organization_id WHERE m.user_id = u.id) || ')', '') \
+         FROM users u WHERE u.id = {user_id} AND NOT u.staff AND u.email <> 'demo@visualci.com' \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .statement()
+    .await
+    .map(|_| ())
+}
 
 /// How far back a step is looked for. Keys make each one once, so a longer gap after an outage only loses steps
 /// older than this.
@@ -193,7 +215,10 @@ pub async fn collect() -> laravel::Result<u64> {
                 WHEN 'gitlab' THEN 'GitLab' ELSE i.forge END, ' and ') FROM identities i WHERE i.user_id = u.id), '') \
            || CASE WHEN NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.forge = 'github') THEN '' \
              WHEN EXISTS (SELECT 1 FROM user_installations ui WHERE ui.user_id = u.id) \
-             THEN ', can reach a GitHub App installation' ELSE ', no GitHub App installation' END \
+             THEN ', can reach a GitHub App installation' \
+             WHEN EXISTS (SELECT 1 FROM onboarding_events e WHERE e.key = 'install_clicked:' || u.id) \
+             THEN ', no GitHub App installation: clicked Install on GitHub, then stopped on GitHub' \
+             ELSE ', no GitHub App installation: never clicked Install on GitHub' END \
          FROM users u \
          WHERE u.created_at < now() - interval '30 minutes' AND u.created_at > now() - interval '3 days' \
            AND NOT u.staff AND u.email <> 'demo@visualci.com' \

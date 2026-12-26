@@ -7,14 +7,13 @@ import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
 import { roleLabel } from '../components/roles'
 import { eager, soon, useLoaded } from '../lib/eager'
-import { isSetUp, markSetUp, offersLinkHint } from '../lib/newcomer'
+import { isSetUp, markSetUp } from '../lib/newcomer'
 import { type CreateFormSource, trackCreateFormOpened } from '../lib/track'
 import { QueryState } from '../components/QueryState'
 import { OrgSkeleton } from '../components/PageSkeletons'
 import { Ago, BuildResult, Button, Empty, StatCounts } from '../components/ui'
-import { Hint, Tooltip } from '../components/Tooltip'
+import { Tooltip } from '../components/Tooltip'
 import { BranchName } from '../components/BranchName'
-import { forgeLabel } from '../lib/forges'
 import { QuotaChip } from '../components/Quotas'
 import '../components/build-rows.css'
 
@@ -78,8 +77,6 @@ export function OrgPage() {
     : o.setup.steps.some((s) => s.key === 'add_forgejo_project')
       ? FORGE_FIRST.forgejo
       : null
-  const identities = me.data?.user.identities ?? []
-  const linkHint = me.data != null && offersLinkHint(identities.length, me.data.organizations.length, o.projects.length)
 
   return (
     <div className="page">
@@ -101,6 +98,7 @@ export function OrgPage() {
           focus={focus}
           installation={installation}
           onCreateProject={canCreate ? () => openForm('checklist') : undefined}
+          creating={creating && canCreate}
         />
       )}
 
@@ -171,8 +169,8 @@ export function OrgPage() {
                 </Link>
               </>
             ) : showSetup ? (
-              // The checklist's first step already offers the install: one action on the page
-              <p className="muted">Pick repositories after installing the GitHub App.</p>
+              // The checklist's first step already offers the install: one action on the page, and no repeat of it here
+              <p className="muted">Your projects show up here.</p>
             ) : (
               <>
                 <p className="muted">Install the GitHub App, then pick the repositories to test: each one becomes a project.</p>
@@ -188,17 +186,6 @@ export function OrgPage() {
                   Create a project by hand
                 </button>
                 .
-              </p>
-            )}
-            {linkHint && (
-              <p className="muted">
-                <Hint
-                  className="link-btn"
-                  label="Already use VisualCI with another sign-in?"
-                  content={`Sign out, sign in the way you did before, then link this ${forgeLabel(identities[0].forge)} account on your account page. Everything stays in one account.`}
-                >
-                  Already use VisualCI with another sign-in?
-                </Hint>
               </p>
             )}
           </Empty>

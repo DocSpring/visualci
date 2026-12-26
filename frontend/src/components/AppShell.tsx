@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router'
-import { ChatTextIcon, CheckCircleIcon, CreditCardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, PaperPlaneTiltIcon, SignOutIcon, UsersIcon } from '@phosphor-icons/react'
+import { ChatTextIcon, CheckCircleIcon, CreditCardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, LinkIcon, PaperPlaneTiltIcon, SignOutIcon, UsersIcon } from '@phosphor-icons/react'
 import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
 import { useSnapshotHistory } from '../api/history'
 import { errorMessage } from '../api/client'
@@ -89,6 +89,12 @@ export function UserMenu() {
         <Link to="/account" className="menu-item">
           <KeyIcon size={15} aria-hidden /> Account and tokens
         </Link>
+        {/* Someone with one sign-in may have an older account under another one: the account page says how to link */}
+        {me.user.identities.length === 1 && (
+          <Link to="/account" hash="sign-ins" className="menu-item">
+            <LinkIcon size={15} aria-hidden /> Link another sign-in
+          </Link>
+        )}
         {me.cigen_passes && (
           <Link to="/account/cigen" className="menu-item">
             <CheckCircleIcon size={15} aria-hidden /> cigen passes

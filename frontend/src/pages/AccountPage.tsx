@@ -61,13 +61,13 @@ export function AccountPage() {
         </section>
 
         {me && (
-          <section>
+          <section id="sign-ins">
             <div className="section-head">
               <h2>
                 Sign-in accounts{' '}
                 <Help>
-                  Your access to an organization follows your permission on its repositories there. Link every account
-                  you work with.
+                  Your access follows your permission on each organization's repositories. Used VisualCI with another
+                  sign-in? Sign out, sign in that way, then link this one here.
                 </Help>
               </h2>
               {me.forges.length > 0 && (
