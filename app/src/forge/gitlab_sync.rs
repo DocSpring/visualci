@@ -20,9 +20,9 @@
 //! minute however many projects there are, and the next carries on. Projects on the GitLabs organizations added run in
 //! their own job ([`SyncGitlabInstances`], [`sync_instances`]), each with its own token, so a slow one never takes the
 //! minute gitlab.com's need.
-//! `VISUALCI_GITLAB_SYNC_HEARTBEAT` fails when GitLab or the database can't answer, or the bot isn't configured, and
-//! from [`BOT_TOKEN_WARN_DAYS`] before the bot's token expires (GitLab caps a personal access token at a year, and an
-//! expired one stops every status and note): `docs/deploy.md` says how to make a new one.
+//! `VISUALCI_GITLAB_SYNC_HEARTBEAT` fails when the database can't answer, GitLab refuses or fails two runs in a row, or
+//! the bot isn't configured, and from [`BOT_TOKEN_WARN_DAYS`] before the bot's token expires (GitLab caps a personal
+//! access token at a year, and an expired one stops every status and note): `docs/deploy.md` says how to make one.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -405,6 +405,8 @@ pub async fn bot_token_problem(base: &str, token: &str) -> laravel::Result<Optio
     let expires = match gitlab::token_expires_at(base.trim_end_matches('/'), token).await {
         Ok(Some(expires)) => expires,
         Ok(None) => return Ok(None),
+        // GitLab failing for a moment says nothing about the token: the next run asks again
+        Err(e) if super::retries::transient(&e) => return Ok(None),
         Err(e) => return Ok(Some(format!("the GitLab bot's token: {e}"))),
     };
     let days: Option<i32> = db::query!("SELECT {expires}::date - current_date").scalar().await?;
@@ -432,28 +434,30 @@ impl SyncGitlab {
         };
         let result = super::calls::in_job("SyncGitlab", sync(&gitlab.url, token)).await;
         let expiring = bot_token_problem(&gitlab.url, token).await.unwrap_or_else(|e| Some(e.to_string()));
-        let health = match &result {
-            Err(e) => Err(e.to_string()),
-            Ok(s) => {
-                tracing::info!(
-                    people = s.people,
-                    changed = s.changed,
-                    unlinked = s.unlinked,
-                    merged = s.merged,
-                    branches_closed = s.branches_closed,
-                    "gitlab sync"
-                );
+        if let Ok(s) = &result {
+            let (people, changed, unlinked, merged, closed) =
+                (s.people, s.changed, s.unlinked, s.merged, s.branches_closed);
+            tracing::info!(people, changed, unlinked, merged, branches_closed = closed, "gitlab sync");
+        }
+        // GitLab failing for a moment (a 5xx, no answer) is left to the next run, and two in a row alert
+        // (VISUALCI-PROD-SERVER-10: one 502 on GET /user paged). Anything else alerts at once, and so does a token
+        // about to expire, even when the run went well: that's the month to replace it in
+        let passing = result.as_ref().is_err_and(super::retries::transient) && expiring.is_none();
+        let health = match (&result, expiring) {
+            (Ok(_), None) => Ok(()),
+            (Ok(_), Some(problem)) => Err(problem),
+            (Err(e), None) => Err(e.to_string()),
+            (Err(e), Some(problem)) => Err(format!("{e}; {problem}")),
+        };
+        crate::heartbeat::push_after(heartbeat, health, if passing { 2 } else { 1 }).await;
+        match result {
+            // A warning, not an error, so Sentry doesn't hear of it: Gatus does once it goes on
+            Err(e) if passing => {
+                tracing::warn!(error = %e, "gitlab sync: GitLab failed for a moment");
                 Ok(())
             }
-        };
-        // A token about to expire fails the heartbeat even when the run went well: that's the month to replace it in
-        let health = match (health, expiring) {
-            (Ok(()), Some(problem)) => Err(problem),
-            (Err(e), Some(problem)) => Err(format!("{e}; {problem}")),
-            (health, None) => health,
-        };
-        crate::heartbeat::push(heartbeat, health).await;
-        result.map(|_| ())
+            result => result.map(|_| ()),
+        }
     }
 }
 

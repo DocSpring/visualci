@@ -37,3 +37,17 @@ pub fn status_or(error: &client::Error) -> String {
         None => error.to_string(),
     }
 }
+
+/// Whether a forge failing like this is likely gone a moment later: no answer at all (the connection failed, dropped
+/// or timed out), or a 5xx from GitHub or GitLab, whose messages end `HTTP 502` (VISUALCI-PROD-SERVER-Y: one 502 on
+/// GitHub's `GET /repositories/{id}`; VISUALCI-PROD-SERVER-10: one on GitLab's `GET /user`). A 4xx isn't: a refused
+/// or revoked token stays refused.
+#[must_use]
+pub fn transient(e: &laravel::Error) -> bool {
+    if e.chain().any(|cause| matches!(cause.downcast_ref::<client::Error>(), Some(client::Error::Connection(_)))) {
+        return true;
+    }
+    let e = e.to_string();
+    (e.starts_with("GitHub: ") || e.starts_with("GitLab "))
+        && e.split(": HTTP ").nth(1).is_some_and(|status| status.starts_with('5'))
+}

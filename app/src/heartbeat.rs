@@ -92,7 +92,7 @@ pub async fn push(heartbeat: Heartbeat, result: Result<(), String>) {
 /// Push a run's result, a failure only once `runs` runs in a row have failed: one passing failure (a timeout) doesn't
 /// alert, and the next run that works clears the count. The runs in between push nothing, so the endpoint's heartbeat
 /// interval has to cover them (`runs` x the schedule) for a run that never happens to still alert. When the count
-/// can't be kept, the failure is pushed.
+/// can't be kept, the failure is pushed. `runs` 1 pushes every failure, as [`push`] does, and still counts it.
 pub async fn push_after(heartbeat: Heartbeat, result: Result<(), String>, runs: i64) {
     use laravel::time::ToSpan;
     let key = format!("heartbeat:failed-runs:{heartbeat:?}");
@@ -115,6 +115,7 @@ pub async fn push_after(heartbeat: Heartbeat, result: Result<(), String>, runs: 
                 "a run failed; the heartbeat alerts once {runs} in a row do"
             );
         }
+        Ok(1) => push(heartbeat, Err(error)).await,
         Ok(failed) => push(heartbeat, Err(format!("{error} ({failed} runs in a row failed)"))).await,
         Err(e) => {
             tracing::warn!(?heartbeat, error = %e, "couldn't count the heartbeat's failed runs");
@@ -219,7 +220,7 @@ pub struct Heartbeats {
     /// The webhook deliveries' token.
     #[env("VISUALCI_PROJECT_WEBHOOKS_HEARTBEAT_TOKEN", secret)]
     pub project_webhooks_token: Option<String>,
-    /// The hourly GitLab sync (fails when GitLab or the database can't answer, or the bot isn't configured).
+    /// The hourly GitLab sync (fails on a database error, a GitLab refusal, two GitLab failures in a row, or no bot).
     #[env("VISUALCI_GITLAB_SYNC_HEARTBEAT_URL")]
     pub gitlab_sync_url: Option<String>,
     /// The GitLab sync's token.
