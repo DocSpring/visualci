@@ -3,7 +3,7 @@ title: VisualCI vs Argos
 description: VisualCI and Argos compared, two open-source visual testing services, covering screenshots, text snapshots, PDFs, agent review over MCP, CI behaviour and prices, with sources.
 ---
 
-_Checked against each product's own pages on 1 December 2026._
+_Checked against each product's own pages on 1 December 2026; prices rechecked on 26 December 2026._
 
 Argos and VisualCI are both open-source visual testing services, and both let coding agents approve or reject changes
 over MCP. Neither runs AI to decide what changed: both use deterministic pixel and text diffs. Argos has a mature
@@ -37,12 +37,12 @@ per changed text snapshot, and {{pricing.credits_rendered_page}} per PDF page dr
 {{pricing.team_credits}} credits, with packs of {{pricing.pack_credits}} credits for {{pricing.pack_price}}. Public open source projects get {{pricing.open_source_pool}} credits a
 month free, on any plan.
 
-**Argos** charges per screenshot. Hobby is free for 5,000 a month. Pro is $100 a month for 35,000, then $0.004 each
+**Argos** charges per screenshot. Hobby is free for 5,000 a month. Pro is $100 a month for 35,000, then $0.003 each
 ($0.0015 for Storybook screenshots), with a 14-day trial. Enterprise is priced by quote. Agent use isn't charged
 separately.
 
 For 35,000 screenshots a month with 2,000 changes, VisualCI uses at most {{pricing.screenshot_credits:35000:2000}} credits (less when a run of 500 or more sends only the groups that changed), which fits the {{pricing.team_price}} Team plan. Argos
-Pro covers the same month for $100. Prices as of 1 December 2026.
+Pro covers the same month for $100. Prices as of 26 December 2026.
 
 ## When to choose Argos
 
