@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use laravel::db;
 
 use super::github_app;
+use super::retries::transient;
 use super::{ForgeKind, Permission, Repository};
 use crate::config::GithubApp;
 
@@ -77,17 +78,6 @@ pub const REPORT_AGE: Duration = Duration::from_secs(2 * 3600);
 
 /// How long [`reach`] waits before asking again about a repository GitHub failed to answer for for a moment.
 const RETRY_WAIT: Duration = Duration::from_secs(1);
-
-/// Whether GitHub failing like this is likely gone a moment later: no answer at all (the connection failed, dropped
-/// or timed out), or a 5xx (VISUALCI-PROD-SERVER-Y: one 502 on `GET /repositories/{id}`).
-fn transient(e: &laravel::Error) -> bool {
-    use laravel::http::client::Error;
-    if e.chain().any(|cause| matches!(cause.downcast_ref::<Error>(), Some(Error::Connection(_)))) {
-        return true;
-    }
-    let e = e.to_string();
-    e.starts_with("GitHub: ") && e.split(": HTTP ").nth(1).is_some_and(|status| status.starts_with('5'))
-}
 
 /// Whether GitHub failing for a repository whose stored answer is `age` seconds old (`None`: it has none) is reported
 /// in [`Reach::failed`], which fails the run and its heartbeat. A transient failure ([`transient`]) isn't, until the

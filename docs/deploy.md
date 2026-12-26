@@ -285,8 +285,10 @@ Fields with no alert, and why:
   - hourly, the GitLab sync (`GITLAB_SYNC`, "VisualCI / GitLab sync", `forge::gitlab_sync`): recomputes every
     GitLab-derived membership from each bot-linked project's members, unlinks projects whose bot or linker lost access,
     dispatches merges whose webhook was missed and closes deleted branches. It changes nobody's access unless every
-    project answered, and fails when GitLab or the database can't answer or `VISUALCI_GITLAB_BOT_TOKEN` is unset, and
-    from 30 days before the bot's token expires (see [Rotating the GitLab bot's token](#rotating-the-gitlab-bots-token));
+    project answered. It fails on a database error, when GitLab refuses or `VISUALCI_GITLAB_BOT_TOKEN` is unset, and
+    from 30 days before the bot's token expires (see [Rotating the GitLab bot's token](#rotating-the-gitlab-bots-token)).
+    A 5xx or no answer from GitLab is left to the next run, and two in a row fail it: Gatus allows 3 hours between
+    pushes for this;
   - hourly at :45, the Forgejo sync (`FORGEJO_SYNC`, "VisualCI / Forgejo sync", `forge::forgejo_sync`): queues a
     recheck for each Codeberg sign-in on the `low` queue, spread over the next 50 minutes (each one refreshes that
     person's token and recomputes their Forgejo memberships; Codeberg takes about 8 s to list their repositories), follows each bot-linked

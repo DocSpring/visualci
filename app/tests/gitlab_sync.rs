@@ -1,6 +1,7 @@
 //! The hourly GitLab sync (sc-11969): access lost or gained in GitLab reaches people's roles within the hour, a project
 //! whose bot or linker lost access is unlinked, nothing changes when GitLab fails for a project, a merge whose webhook
-//! was missed still dispatches its event, and a deleted branch's waiting builds are closed.
+//! was missed still dispatches its event, and a deleted branch's waiting builds are closed. A passing GitLab failure
+//! alerts only when the next run fails too.
 
 use app::forge::events::{BranchClosed, PullRequestMerged};
 use app::forge::gitlab_sync::{merged_event, sync};
@@ -289,5 +290,59 @@ async fn the_heartbeat_warns_a_month_before_the_bots_token_expires(_app: Applica
         .prevent_stray_requests();
     let problem = bot_token_problem(BASE, "bot-token").await?.expect("revoked");
     assert!(problem.contains("revoked"), "{problem}");
+    Ok(())
+}
+
+const GATUS: &str = "https://gatus.test/api/v1/endpoints/visualci_gitlab-sync/external";
+
+fn heartbeat_app() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("VISUALCI_GITLAB_BOT_TOKEN", "bot-token".to_string()),
+            ("VISUALCI_GITLAB_SYNC_HEARTBEAT_URL", GATUS.to_string()),
+            ("VISUALCI_GITLAB_SYNC_HEARTBEAT_TOKEN", "token".to_string()),
+        ])
+        .create()
+}
+
+/// One 502 from gitlab.com (VISUALCI-PROD-SERVER-10, 26 Dec 2026: `GET /user`, once) paged through Gatus. A 5xx is now
+/// left to the next run, as a warning Sentry doesn't hear of, and the heartbeat fails when the next run fails too. A
+/// refusal (401) fails it at once, and a 5xx on the token check isn't a problem with the token.
+#[laravel::test(app = heartbeat_app)]
+async fn a_passing_gitlab_failure_alerts_only_when_the_next_run_fails_too(_app: Application) -> laravel::Result<()> {
+    use app::forge::gitlab_sync::SyncGitlab;
+    let bad_gateway = || client::response().status(502).json(json!({}));
+    let token = || client::response().json(json!({ "active": true, "revoked": false, "expires_at": null }));
+    let fake = client::fake()
+        .with("gatus.test/*", 200)
+        .with(
+            "gitlab.com/api/v4/user",
+            client::sequence()
+                .push(bad_gateway())
+                .push(bad_gateway())
+                .push(client::response().json(json!({ "id": 1001 })))
+                .push(client::response().status(401).json(json!({ "message": "401 Unauthorized" })))
+                .push(client::response().json(json!({ "id": 1001 }))),
+        )
+        .with(
+            "gitlab.com/api/v4/personal_access_tokens/self",
+            client::sequence().push(token()).push(token()).push(token()).push(token()).push(bad_gateway()),
+        )
+        .prevent_stray_requests();
+    let pushed = |fake: &client::HttpFake| -> Vec<String> {
+        let pushes = fake.sent().into_iter().filter(|r| r.url().contains("gatus.test"));
+        pushes.map(|r| if r.url().contains("success=true") { "ok".into() } else { "failed".into() }).collect()
+    };
+
+    SyncGitlab.dispatch_sync().await?;
+    assert!(pushed(&fake).is_empty(), "one 502 is left to the next run, and the job doesn't fail");
+    SyncGitlab.dispatch_sync().await?;
+    assert_eq!(pushed(&fake), ["failed"], "two in a row alert");
+    SyncGitlab.dispatch_sync().await?;
+    assert_eq!(pushed(&fake), ["failed", "ok"]);
+    assert!(SyncGitlab.dispatch_sync().await.is_err(), "a refused token is an error");
+    assert_eq!(pushed(&fake), ["failed", "ok", "failed"], "and alerts at once");
+    SyncGitlab.dispatch_sync().await?;
+    assert_eq!(pushed(&fake), ["failed", "ok", "failed", "ok"], "a 502 on the token check says nothing about it");
     Ok(())
 }
