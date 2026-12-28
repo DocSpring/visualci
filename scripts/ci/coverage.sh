@@ -46,6 +46,15 @@ fi
 # A toolchain installed before rust-toolchain.toml listed llvm-tools gets it without a question (cargo-llvm-cov asks
 # outside CI, and on-dev's output hides a prompt with no newline).
 export CARGO_LLVM_COV_SETUP=yes
+# app/'s test threads get 1.75 MiB of stack here, a quarter MiB less than `cargo test` gives them, so a test that grows
+# toward the 2 MiB limit fails CI with room to spare and names itself ("thread '<test>' has overflowed its stack").
+# Three times a test crept up to the limit and aborted the whole binary on a dependency bump (#558, #662, #961). The fix
+# is to build the step that grew in a frame of its own (`domain::boxed`). The stack is set through the runner, so it
+# reaches only the test binaries: RUST_MIN_STACK in the environment also shrinks rustc's own stack.
+if [ "$suite" = app ]; then
+  host=$(rustc -vV | sed -n 's/^host: //p' | tr 'a-z-' 'A-Z_')
+  export "CARGO_TARGET_${host}_RUNNER=env RUST_MIN_STACK=1835008"
+fi
 # app/'s own test binaries (app/Cargo.toml's [[test]] other than `app`, tests/all.rs) each run in a process of their own,
 # most of them a memory test whose allocator counts the whole process, and nearly all on one thread. cargo runs test
 # binaries one after another, which left 3 of the runner's 4 CPUs idle for their 3.6 minutes after tests/all.rs (9 Dec
