@@ -8,6 +8,7 @@
 use laravel::queue::{Attempt, Queueable, job};
 
 use super::report::{self, Check, RateLimited};
+use crate::domain::boxed;
 use crate::domain::build_settings::{self, BuildSettings};
 use crate::domain::builds::stats;
 use crate::domain::processing::TIMED_OUT;
@@ -117,7 +118,7 @@ pub async fn check_for(build: &Build, project: &Project, org: &Organization) -> 
     if let Some(done) = &empty {
         // sc-12195: a build that never received a snapshot (another branch's run at the same commit, superseded and
         // timed out) shows the completed build's check, never a failure over it
-        let mut check = Box::pin(own_check(done, project, org)).await?;
+        let mut check = boxed(|| own_check(done, project, org)).await?;
         check.title = format!("{} (build #{})", check.title, done.number).chars().take(120).collect();
         check.summary = format!(
             "Build #{} received no snapshots, and build #{} already completed this suite for this commit, so this \
@@ -129,7 +130,7 @@ pub async fn check_for(build: &Build, project: &Project, org: &Organization) -> 
         return Ok(check);
     }
     let shown = earlier.as_ref().unwrap_or(build);
-    let mut check = Box::pin(own_check(shown, project, org)).await?;
+    let mut check = boxed(|| own_check(shown, project, org)).await?;
     if let Some(earlier) = &earlier {
         check.title = format!("{} (build #{})", check.title, earlier.number).chars().take(120).collect();
         let why = if earlier.commit_sha == build.commit_sha {
@@ -325,7 +326,7 @@ impl ReportCheck {
         // transaction and holds no database connection or lock while it waits for GitHub.
         let posted = laravel::cache::lock(&format!("forge.check:{build_id}"), HOLD_SECONDS.seconds())?
             .block(10.seconds())
-            .get(|| super::calls::in_job("forge.check", post(build_id)))
+            .get(|| boxed(|| super::calls::in_job("forge.check", post(build_id))))
             .await;
         match posted {
             // Another post of this build is still going: try again once it's done
