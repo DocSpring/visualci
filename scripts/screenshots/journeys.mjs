@@ -56,8 +56,7 @@ async function journey(name, steps) {
   // `syncing`: the shot is of the GitHub listing still loading. Every other shot waits for it to finish first: it runs in
   // a queued job after each sign-in, and a shot that catches it loading depends on timing (4 Dec 2026, build 517).
   // `{ fullPage: false }` for a modal: a full-page shot puts the fixed overlay and sticky header halfway down.
-  // A shot is named by its step alone, never by a running number, so adding a step renames no other shot (5 Dec 2026:
-  // #275 added two shots and every later one in its journey changed name); a step's name is used once per journey.
+  // A shot is named by its step alone (once per journey), never a running number: adding a step renames no other (#275)
   // `mask`: locators painted over as solid boxes, for a value that differs every run (a token shown once).
   const shot = async (step, { syncing = false, fullPage = true, mask = [] } = {}) => {
     if (taken.has(step)) throw new Error(`${name} shoots "${step}" twice: give each step its own name`)
@@ -65,11 +64,12 @@ async function journey(name, steps) {
     await page.waitForLoadState('networkidle').catch(() => {})
     if (!syncing) await page.locator('.github-sync[aria-live]').first().waitFor({ state: 'detached', timeout: 30000 })
     await page.addStyleTag({ content: NO_MOTION }).catch(() => {})
+    // The mouse off every control: left where it clicked, it gave a button its hover fill in some runs (build 6836)
+    await page.mouse.move(0, 0)
     await page.evaluate(() => document.fonts.ready).catch(() => {})
-    // Sticky and fixed bars out of the way first (a full-page shot drew the Save bar mid-page, over the danger zone,
-    // 9 Dec 2026), then the lazy figures below the fold brought on screen, or they come out as empty frames (as capture)
+    // Sticky and fixed bars out of the way first (a full-page shot drew the Save bar mid-page, 9 Dec 2026), then the
+    // lazy figures below the fold on screen (or they're empty frames), then two frames for the last re-render to paint
     if (fullPage) await unstick(page).then(() => paint(page))
-    // Two frames, so a re-render the last request caused (a refetch after a finished import) has painted
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {})
     await mkdir(`${out}/${name}`, { recursive: true })
     await page.screenshot({ path: `${out}/${name}/${step}.png`, fullPage, mask })
