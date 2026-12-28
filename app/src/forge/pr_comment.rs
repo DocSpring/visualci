@@ -19,6 +19,7 @@ use laravel::queue::{Attempt, Queueable, job};
 use super::ForgeKind;
 use super::pr_comment_images::{PageImages, embed, images};
 use super::report::{self, RateLimited, Refused};
+use crate::domain::boxed;
 use crate::domain::builds::stats;
 use crate::domain::changeset::{self, Target};
 use crate::domain::reviews;
@@ -151,7 +152,7 @@ impl PostPrComment {
         let posted =
             laravel::cache::lock(&format!("forge.pr_comment:{project_id}:{pr_number}"), HOLD_SECONDS.seconds())?
                 .block(10.seconds())
-                .get(|| super::calls::in_job("forge.pr_comment", post(project_id, pr_number, build_id)))
+                .get(|| boxed(|| super::calls::in_job("forge.pr_comment", post(project_id, pr_number, build_id))))
                 .await;
         match posted {
             // Another post to this pull request is still going: try again once it's done
