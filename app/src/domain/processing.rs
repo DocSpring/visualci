@@ -85,10 +85,11 @@ async fn charge_before_run(id: i64) -> laravel::Result<Option<Build>> {
     if build.state != "processing" {
         return Ok(None);
     }
-    Box::pin(charge(&build)).await?;
+    boxed(|| charge(&build)).await?;
     // Out of credits part-way (a large build's pages): stop here rather than draw the rest. Outside any transaction,
     // so billing's listeners (an automatic reload charges the card) run on committed data.
-    Ok(Some(stop_if_out_of_credits(Build::find_or_fail(id).await?).await?))
+    let build = Build::find_or_fail(id).await?;
+    Ok(Some(boxed(|| stop_if_out_of_credits(build)).await?))
 }
 
 /// [`process`] the build under [`exclusive`]: whether it concluded. When another run holds it, leave a note and try
@@ -997,17 +998,17 @@ async fn settle(
         .scalar()
         .await?
         .unwrap_or(0);
-        groups::source_unchanged(&build).await?;
+        boxed(|| groups::source_unchanged(&build)).await?;
         // Changes this branch already approved in an earlier build, content for content (after a rebase).
-        super::carried_approvals::apply(&build, base_build_id).await?;
+        boxed(|| super::carried_approvals::apply(&build, base_build_id)).await?;
         // Then changes main approved since the branch left it, as main's (wired here for the #675 review)
-        Box::pin(super::on_main::settle(&build)).await?;
+        boxed(|| super::on_main::settle(&build)).await?;
         // Then a pull request's changes made only of a merged pull request's approved change, as that one's
-        super::matched::settle(&build).await?;
+        boxed(|| super::matched::settle(&build)).await?;
         // Then a merge queue build's changes made of its pull requests' approved parts
-        super::composition::apply(&build).await?;
+        boxed(|| super::composition::apply(&build)).await?;
         // Then pictures of approved snapshots (`derived`)
-        super::derived::apply(&build).await?;
+        boxed(|| super::derived::apply(&build)).await?;
         let warnings = warnings.clone();
         update!(build { warnings }).await?;
         let build = boxed(|| conclude(build, default_branch, base_build_id, has_base, sent, hold)).await?;

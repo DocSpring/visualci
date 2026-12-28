@@ -22,6 +22,7 @@ use super::github_app;
 use super::{Installation, Permission, Reachable, Repository};
 use crate::auth::Role;
 use crate::config::GithubApp;
+use crate::domain::boxed;
 use crate::models::{Membership, Organization, Project, User};
 use crate::models::{slug_base, valid_slug};
 
@@ -892,7 +893,7 @@ pub struct ImportRepositories {
 impl ImportRepositories {
     async fn handle(self) -> laravel::Result<()> {
         use laravel::time::ToSpan;
-        let more = super::calls::in_job("ImportRepositories", import_batch(self.import_id)).await?;
+        let more = boxed(|| super::calls::in_job("ImportRepositories", import_batch(self.import_id))).await?;
         if more {
             ImportRepositories { import_id: self.import_id }.dispatch().delay(IMPORT_PAUSE_SECONDS.seconds()).await?;
         }
@@ -950,7 +951,7 @@ pub async fn import_batch(id: i64) -> laravel::Result<bool> {
             save_progress(id, &linked, &skipped).await?;
             continue;
         };
-        match add_one(organization_id, &user, &repository).await {
+        match boxed(|| add_one(organization_id, &user, &repository)).await {
             Ok(Ok(l)) => linked.push(l),
             Ok(Err(s)) => skipped.push(s),
             Err(e) => {
@@ -1007,7 +1008,7 @@ pub(crate) async fn add_one(
         return Ok(Err(Skipped { repository: path, reason: "no free project slug".into() }));
     };
     let (project_id, slug) = (project.id, project.slug.clone());
-    match super::link::link_repository(project, by, &repository.url, None, false).await {
+    match boxed(|| super::link::link_repository(project, by, &repository.url, None, false)).await {
         Ok(_) => Ok(Ok(Linked { project: slug, repository: path })),
         Err(e) if e.status().is_client_error() => {
             db::query!("DELETE FROM projects WHERE id = {project_id}").delete().await?;

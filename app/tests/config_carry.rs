@@ -324,7 +324,7 @@ async fn a_pull_requests_approved_visualci_yml_carries_to_its_merge_queue_build(
             body["pr_number"] = json!(pr);
             body["base_branch"] = json!("main");
         }
-        run_with(&app, &token, body, &[("a.png", RED)]).await
+        app::domain::boxed(|| run_with(&app, &token, body, &[("a.png", RED)])).await
     };
     let item = async |build: &Build| -> laravel::Result<Option<Option<String>>> {
         let found = Snapshot::query()
