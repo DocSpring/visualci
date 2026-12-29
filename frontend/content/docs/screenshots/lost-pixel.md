@@ -3,7 +3,7 @@ title: Moving from Lost Pixel
 description: Move a Lost Pixel setup to VisualCI. Keep Lost Pixel's engine for screenshots, import your baselines as the first build, and match its thresholds in visualci.yml.
 ---
 
-Lost Pixel announced on [22 April 2026](https://lost-pixel.com/blog/lost-pixel-team-is-joining-figma) that its team
+Lost Pixel announced on [22 April 2026](https://web.archive.org/web/20260828130454/https://www.lost-pixel.com/blog/lost-pixel-team-is-joining-figma) that its team
 is joining Figma and the product is being sunset. Its repository is archived. Lost Pixel hasn't announced an end date
 for its hosted platform. Its engine is MIT-licensed and still installs from npm, so you can keep it for taking
 screenshots and use VisualCI to compare and review them.

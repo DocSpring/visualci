@@ -7,7 +7,7 @@ _Checked against Lost Pixel's repository (v3.22.0, its last release) and its sit
 
 Lost Pixel takes screenshots of your Storybook, Ladle or Histoire stories, or of a list of pages, and compares them with
 baseline images. Its open-source engine keeps baselines in your repository; its hosted platform added a review UI.
-On [22 April 2026](https://lost-pixel.com/blog/lost-pixel-team-is-joining-figma) Lost Pixel announced that its team is
+On [22 April 2026](https://web.archive.org/web/20260828130454/https://www.lost-pixel.com/blog/lost-pixel-team-is-joining-figma) Lost Pixel announced that its team is
 joining Figma and the product is being sunset, and its repository is archived. It hasn't announced an end date for
 the hosted platform.
 
@@ -58,5 +58,5 @@ the baseline.
 
 ## Sources
 
-- [Lost Pixel's announcement](https://lost-pixel.com/blog/lost-pixel-team-is-joining-figma), [repository](https://github.com/lost-pixel/lost-pixel) and [site](https://lost-pixel.com)
+- [Lost Pixel's announcement](https://web.archive.org/web/20260828130454/https://www.lost-pixel.com/blog/lost-pixel-team-is-joining-figma), [repository](https://github.com/lost-pixel/lost-pixel) and [site (archived)](https://web.archive.org/web/20260828130438/https://www.lost-pixel.com/)
 - [VisualCI screenshots](/docs/screenshots/), [visualci.yml](/docs/reference/config/) and [credits and plans](/docs/reference/credits/)
