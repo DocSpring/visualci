@@ -426,9 +426,8 @@ jobs:
       - id: version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/snapshot-diff/Cargo.toml | head -1)
-          code=$(curl -s -o /dev/null -w '%{http_code}' -A 'snapshot-diff release (github.com/DocSpring/visualci)' \
-            "https://crates.io/api/v1/crates/snapshot-diff/$version")
-          if [ "$code" = 200 ]; then
+          published=$(scripts/release/crate_published.sh snapshot-diff "$version")
+          if [ "$published" = yes ]; then
             echo "snapshot-diff $version is already on crates.io"
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
@@ -467,9 +466,8 @@ jobs:
               continue
             fi
             version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$manifest" | head -1)
-            code=$(curl -s -o /dev/null -w '%{http_code}' -A 'envschema release (github.com/DocSpring/visualci)' \
-              "https://crates.io/api/v1/crates/$crate/$version")
-            if [ "$code" = 200 ]; then
+            published=$(scripts/release/crate_published.sh "$crate" "$version")
+            if [ "$published" = yes ]; then
               echo "$crate $version is already on crates.io"
             else
               publish="$publish $crate"
