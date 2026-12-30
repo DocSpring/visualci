@@ -484,7 +484,8 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     )
     .await;
     assert!(!err && raised["allowance"] == 3_000_000, "{raised}");
-    // By the id onboarding events name her by, with her latest session
+    // By the id onboarding events name her by, last seen when her newest session was written. A write within five
+    // minutes of that changes nothing (no write per request), and the daily sweep deleting her sessions forgets nothing
     let ada_pid = ada.pid;
     for (sid, at) in [("old", "2026-12-28 09:00:00"), ("new", "2026-12-29 10:30:00")] {
         db::query!(
@@ -493,6 +494,8 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
         .insert()
         .await?;
     }
+    db::query!("UPDATE sessions SET last_activity = '2026-12-29 10:34:00' WHERE id = 'new'").update().await?;
+    db::query!("DELETE FROM sessions WHERE user_id = {ada_pid}").delete().await?;
     let (err, users) = call(&app, TEST, &token, "find_user", json!({ "query": format!("user:{ada_id}") })).await;
     assert!(
         !err && users["users"][0]["id"] == ada_id && users["users"][0]["last_activity_at"] == "2026-12-29T10:30:00Z"
