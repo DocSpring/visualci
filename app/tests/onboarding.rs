@@ -268,10 +268,68 @@ async fn the_stuck_alert_says_whether_install_on_github_was_clicked(app: Applica
         db::query!("SELECT summary FROM onboarding_events WHERE key = {key}").scalar::<String>().await
     };
     let eve_says = says(eve.id).await?.expect("Eve is stuck");
-    assert!(eve_says.ends_with("clicked Install on GitHub, then stopped on GitHub"), "{eve_says}");
+    assert!(eve_says.contains("clicked Install on GitHub, then stopped on GitHub;"), "{eve_says}");
     let fay_says = says(fay.id).await?.expect("Fay is stuck");
-    assert!(fay_says.ends_with("never clicked Install on GitHub"), "{fay_says}");
+    assert!(fay_says.contains("never clicked Install on GitHub;"), "{fay_says}");
     let posted: Vec<serde_json::Value> = http.recorded().iter().map(|(r, _)| r.json().unwrap()).collect();
     assert!(posted.iter().any(|b| b["event"] == "install_clicked" && b["subject"] == format!("user:{}", eve.id)));
+    Ok(())
+}
+
+/// User 24 stopped at the setup screen without clicking Install either (30 Dec 2026), and nothing said what else they
+/// did. The demo, the create form and the run-locally link are each recorded once per person, and the stuck alert
+/// names them. Staff record nothing.
+#[laravel::test(app = with_webhook)]
+async fn the_stuck_alert_names_the_demo_the_create_form_and_the_local_docs(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("hooks.visualci.test/*", json!({}));
+    let gil = stuck_on_github("gil", "gil@example.com", "601").await?;
+    let hal = stuck_on_github("hal", "hal@example.com", "602").await?;
+    let staff = person("Sam", "sam@visualci.com", true).await?;
+    let demo = organization("visualci").await?;
+    let demo_id = project(&demo, "demo").await?.id;
+    db::query!("UPDATE projects SET public = true WHERE id = {demo_id}").update().await?;
+    for user in [&gil, &gil, &staff] {
+        let r = app.get("/cli/local").acting_as(user).await;
+        r.assert_status(302);
+        assert!(r.header("location").unwrap_or_default().ends_with("/docs/local/"), "on to the docs");
+        app.post("/api/ui/me/create-form-opened").acting_as(user).await.assert_status(200);
+        app.get("/api/ui/orgs/visualci/projects/demo").acting_as(user).await.assert_status(200);
+    }
+    // Signed out, the link still goes on to the docs
+    let r = app.get("/cli/local").await;
+    r.assert_status(302);
+    assert!(r.header("location").unwrap_or_default().ends_with("/docs/local/"));
+    let mut steps: Vec<String> = keys()
+        .await?
+        .into_iter()
+        .filter(|k| ["demo_opened:", "create_form_opened:", "docs_opened:"].iter().any(|p| k.starts_with(p)))
+        .collect();
+    steps.sort();
+    let gil_id = gil.id;
+    assert_eq!(
+        steps,
+        [format!("create_form_opened:{gil_id}"), format!("demo_opened:{gil_id}"), format!("docs_opened:{gil_id}")],
+        "once each, and never for staff"
+    );
+
+    PostOnboardingEvents.dispatch().await?;
+    let says = |id: i64| async move {
+        let key = format!("stuck_no_project:{id}");
+        db::query!("SELECT summary FROM onboarding_events WHERE key = {key}").scalar::<String>().await
+    };
+    let gil_says = says(gil_id).await?.expect("Gil is stuck");
+    assert!(
+        gil_says.ends_with(
+            "never clicked Install on GitHub; opened the create-project form, the demo build, the run-locally docs"
+        ),
+        "{gil_says}"
+    );
+    let hal_says = says(hal.id).await?.expect("Hal is stuck");
+    assert!(
+        hal_says.ends_with("; never opened the demo build, the create-project form or the run-locally docs"),
+        "{hal_says}"
+    );
+    let posted: Vec<serde_json::Value> = http.recorded().iter().map(|(r, _)| r.json().unwrap()).collect();
+    assert!(posted.iter().any(|b| b["event"] == "demo_opened" && b["subject"] == format!("user:{gil_id}")));
     Ok(())
 }

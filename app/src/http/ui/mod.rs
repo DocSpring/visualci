@@ -110,6 +110,16 @@ async fn signed_in(auth: &Auth<User>) -> Result<Option<User>> {
     Ok(auth.user().await?)
 }
 
+/// For the stuck alert: someone signed in loading the demo project or one of its builds.
+async fn note_demo(user: Option<&User>, org: &str, project: &str) {
+    if let Some(user) = user
+        && org == crate::domain::demo::ORG
+        && project == crate::domain::demo::PROJECT
+    {
+        crate::onboarding::note(user.id, crate::onboarding::Step::DemoOpened).await;
+    }
+}
+
 /// The signed-in person, or a 401.
 async fn required(auth: &Auth<User>) -> Result<User> {
     signed_in(auth).await?.ok_or_else(UiError::unauthorized)

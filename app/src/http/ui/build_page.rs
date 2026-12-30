@@ -77,6 +77,7 @@ pub async fn show_build(
     respond(
         async {
             let user = signed_in(&auth).await?;
+            super::note_demo(user.as_ref(), &org, &project).await;
             let viewer = viewer_project(user.as_ref(), &org, &project).await?;
             let (project, member, role) = (&viewer.project, viewer.member, viewer.role);
             let own = build_by_number(project, number).await?;

@@ -102,7 +102,7 @@ function InstallGithubApp(props: { org: string; data: Org; onCreateProject?: () 
       {!offers.length && !results.length && setup.github.length === 0 && (
         <p className="muted">
           Not ready to install? <a className="link-btn" href={demoUrl()}>See a demo build</a>, or{' '}
-          <a className="link-btn" href={siteUrl('/docs/local/')}>run VisualCI locally</a>.
+          <a className="link-btn" href="/cli/local">run VisualCI locally</a>.
         </p>
       )}
       {setup.github.length > 0 && (
