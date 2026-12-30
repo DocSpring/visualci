@@ -16,7 +16,7 @@ const MERGE: &str = "fedcba9876543210fedcba9876543210fedcba98";
 const JWKS_URL: &str = "https://oidc.github.test/.well-known/jwks";
 
 fn configured(exchanges: &str) -> Application {
-    app::testing::configure()
+    let app = app::testing::configure()
         .with_envs([
             ("VISUALCI_GITHUB_APP_ID", "1"),
             ("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", app_key()),
@@ -24,7 +24,10 @@ fn configured(exchanges: &str) -> Application {
             ("VISUALCI_GITHUB_OIDC_EXCHANGES_PER_REPOSITORY", exchanges),
             ("VISUALCI_GITHUB_OIDC_BUILDS_PER_RUN", "2"),
         ])
-        .create()
+        .create();
+    // Exchanges are counted per clock hour: a test running across the hour would start counting again partway
+    app.freeze_time();
+    app
 }
 
 pub(crate) fn with_github() -> Application {

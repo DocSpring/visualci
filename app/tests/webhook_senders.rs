@@ -8,9 +8,12 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
 fn github() -> Application {
-    app::testing::configure()
+    let app = app::testing::configure()
         .with_envs([("VISUALCI_GITHUB_WEBHOOK_SECRET", "github-webhook-test"), ("VISUALCI_GITHUB_APP_ID", "4242")])
-        .create()
+        .create();
+    // Refusals are marked per clock hour: a test running across the hour would look in the next hour's key
+    app.freeze_time();
+    app
 }
 
 const GITHUB: [u8; 4] = [192, 30, 252, 10];
