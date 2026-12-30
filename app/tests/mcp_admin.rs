@@ -341,8 +341,19 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     assert!(users["users"][0]["last_activity_at"].is_null(), "no session yet: {users}");
     let (err, orgs) = call(&app, TEST, &token, "find_org", json!({ "query": "ACME" })).await;
     assert!(!err && orgs["organizations"][0]["members"] == 1, "{orgs}");
+    // One installation set up for Acme, and one Ada can reach that nobody has set up
+    db::query!(
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type, organization_id, \
+           set_up_by, repository_selection) VALUES ('71', '1001', 'ada-gh', 'User', {acme_id}, {ada_id}, 'selected'), \
+           ('72', '2002', 'acme-gh', 'Organization', NULL, NULL, 'all')"
+    )
+    .insert()
+    .await?;
+    db::query!("INSERT INTO user_installations (user_id, installation_id) VALUES ({ada_id}, '72')").insert().await?;
     let (err, org) = call(&app, TEST, &token, "get_org", json!({ "org": "acme" })).await;
     assert!(!err && org["projects"][0]["latest_build"]["number"] == 2, "{org}");
+    let set_up: Vec<_> = org["github_installations"].as_array().unwrap().iter().map(|i| &i["set_up"]).collect();
+    assert_eq!(set_up, [true, false], "{org}");
     let (err, _) = call(&app, TEST, &token, "get_org", json!({ "org": "nope" })).await;
     assert!(err);
     let (err, failures) = call(&app, TEST, &token, "recent_failures", json!({})).await;

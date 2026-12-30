@@ -329,6 +329,20 @@ async fn the_setup_url_signs_in_refreshes_once_and_lands_on_the_organization(app
     assert!(out.header("location").unwrap_or_default().starts_with("https://github.com/apps/"), "signed out");
     // No installation ID: an owner still has to approve it
     app.get("/github/setup?setup_action=request").acting_as(&ada).await.assert_ok().assert_see("Waiting for GitHub");
+
+    // Each way out was recorded once for the stuck alert, named after what she saw
+    let ada_id = ada.id;
+    let seen = db::query!(
+        "SELECT key, summary FROM onboarding_events WHERE kind = 'setup_page' AND subject = 'user:' || {ada_id} \
+         ORDER BY key"
+    )
+    .select()
+    .await?;
+    let keys: Vec<String> = seen.iter().map(|r| r.try_get("key")).collect::<laravel::Result<_>>()?;
+    let expected = ["approval", "error", "org_page", "set_up", "sign_in_again"].map(|k| format!("setup_{k}:{ada_id}"));
+    assert_eq!(keys, expected);
+    let error: String = seen[1].try_get("summary")?;
+    assert!(error.ends_with("(installation 7): saw an error: That installation isn't yours"), "{error}");
     Ok(())
 }
 

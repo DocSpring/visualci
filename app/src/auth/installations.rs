@@ -31,6 +31,7 @@ use crate::forge::installations::{self, SetUp};
 use crate::forge::sign_in_sync::{self, State};
 use crate::http::panel::Panel;
 use crate::models::User;
+use crate::onboarding::{self, SetupOutcome as Outcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/github/install", install);
@@ -118,7 +119,8 @@ fn through_sign_in(installation_id: &str, state: Option<&str>) -> Redirect {
     Redirect::to(sign_in_url(installation_id, state))
 }
 
-/// `GET /github/setup`: GitHub's redirect after someone installs the App.
+/// `GET /github/setup`: GitHub's redirect after someone installs the App. Where it leaves someone signed in is
+/// recorded for the stuck alert ([`Outcome`]).
 pub async fn setup_page(
     auth: Auth<User>,
     app: laravel::config::Section<GithubApp>,
@@ -129,6 +131,9 @@ pub async fn setup_page(
     let Some(id) =
         q.installation_id.filter(|i| !i.is_empty() && i.len() <= 20 && i.bytes().all(|b| b.is_ascii_digit()))
     else {
+        if let Some(user) = auth.user().await? {
+            onboarding::setup_reached(user.id, None, &Outcome::Approval).await;
+        }
         return Ok(page(
             "Waiting for GitHub",
             "GitHub hasn't installed the VisualCI GitHub App yet: an owner of the organization may need to approve \
@@ -143,8 +148,13 @@ pub async fn setup_page(
     // for it while it hasn't found this one yet
     if q.refreshed.is_some() && !(known && installations::knows_repositories(user.id, &id).await?) {
         match sign_in_sync::state(user.id).await? {
-            State::Syncing => return Ok(waiting_page()),
+            State::Syncing => {
+                onboarding::setup_reached(user.id, Some(&id), &Outcome::Listing).await;
+                return Ok(waiting_page());
+            }
             State::Failed | State::SignInAgain => {
+                let error = Outcome::Error("Couldn't read your GitHub repositories".into());
+                onboarding::setup_reached(user.id, Some(&id), &error).await;
                 let again = sign_in_url(&id, q.state.as_deref());
                 return Ok(Panel::new("Couldn't read your GitHub repositories")
                     .message("GitHub didn't list your installations of the VisualCI GitHub App this time.")
@@ -157,12 +167,15 @@ pub async fn setup_page(
     }
     // Reachable only through the `installation` webhook (they installed it): sign in once more for its repositories
     if known && q.refreshed.is_none() && !installations::knows_repositories(user.id, &id).await? {
+        onboarding::setup_reached(user.id, Some(&id), &Outcome::SignInAgain).await;
         return Ok(laravel::http::Response::new(through_sign_in(&id, q.state.as_deref())));
     }
     if !known {
         if q.refreshed.is_none() {
+            onboarding::setup_reached(user.id, Some(&id), &Outcome::SignInAgain).await;
             return Ok(laravel::http::Response::new(through_sign_in(&id, q.state.as_deref())));
         }
+        onboarding::setup_reached(user.id, Some(&id), &Outcome::Error("That installation isn't yours".into())).await;
         return Ok(page(
             "That installation isn't yours",
             "Your GitHub account can't reach this installation of the VisualCI GitHub App. Sign in to VisualCI with \
@@ -179,12 +192,19 @@ pub async fn setup_page(
         .scalar()
         .await?;
         let to = personal.map_or_else(|| "/".to_string(), |slug| format!("/{slug}?setup=install_github_app"));
+        onboarding::setup_reached(user_id, Some(&id), &Outcome::OrgPage).await;
         return Ok(laravel::http::Response::new(Redirect::to(to)));
     }
     match installations::set_up(&app, &user, &id).await {
-        Ok(outcome) => Ok(laravel::http::Response::new(Redirect::to(landing(&outcome)))),
-        Err(e) if e.status().is_client_error() => Ok(page("Couldn't set VisualCI up", &e.to_string())),
-        Err(e) => Err(e),
+        Ok(outcome) => {
+            onboarding::setup_reached(user.id, Some(&id), &Outcome::SetUp).await;
+            Ok(laravel::http::Response::new(Redirect::to(landing(&outcome))))
+        }
+        Err(e) => {
+            let error = Outcome::Error(format!("Couldn't set VisualCI up: {e}"));
+            onboarding::setup_reached(user.id, Some(&id), &error).await;
+            if e.status().is_client_error() { Ok(page("Couldn't set VisualCI up", &e.to_string())) } else { Err(e) }
+        }
     }
 }
 

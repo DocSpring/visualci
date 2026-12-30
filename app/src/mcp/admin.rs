@@ -380,7 +380,7 @@ impl VisualCiAdmin {
     }
 
     #[tool(
-        description = "An organization: plan and usage, billing state (Stripe customer and subscription, payment problems, automatic reloads), members (role, and where each one's access came from: a forge such as `github` following their repository permission, `invite`, `staff` or `created`) and projects (linked repository) with their latest build; a deleted project waiting for its purge has `deleted_at` (restore_project brings it back).",
+        description = "An organization: plan and usage, billing state (Stripe customer and subscription, payment problems, automatic reloads), members (role, and where each one's access came from: a forge such as `github` following their repository permission, `invite`, `staff` or `created`), projects (linked repository) with their latest build, and GitHub App installations (set up for it, or reachable by a member and not set up yet: `set_up` false); a deleted project waiting for its purge has `deleted_at` (restore_project brings it back).",
         annotations(title = "Get organization", read_only_hint = true, open_world_hint = false)
     )]
     async fn get_org(&self, Parameters(a): Parameters<OrgArgs>) -> Result<CallToolResult, ErrorData> {
@@ -415,6 +415,22 @@ impl VisualCiAdmin {
         .select()
         .await
         .map_err(internal)?;
+        // Its GitHub App installations, and those its members can reach that nobody has set up yet
+        let installations = db::query!(
+            "SELECT json_build_object('installation_id', g.installation_id, 'set_up', g.organization_id IS NOT NULL, \
+               'account', json_build_object('untrusted_customer_data', g.account_login), \
+               'account_type', g.account_type, \
+               'repository_selection', g.repository_selection, 'set_up_by', 'user:' || g.set_up_by, \
+               'created_at', to_char(g.created_at AT TIME ZONE 'UTC', {TIME}), \
+               'suspended_at', to_char(g.suspended_at AT TIME ZONE 'UTC', {TIME}), \
+               'deleted_at', to_char(g.deleted_at AT TIME ZONE 'UTC', {TIME}))::text AS j \
+             FROM github_installations g WHERE g.organization_id = {id} OR (g.organization_id IS NULL AND EXISTS ( \
+               SELECT 1 FROM user_installations ui JOIN memberships m ON m.user_id = ui.user_id \
+               WHERE ui.installation_id = g.installation_id AND m.organization_id = {id})) ORDER BY g.id"
+        )
+        .select()
+        .await
+        .map_err(internal)?;
         let time = |t: Option<&laravel::time::Timestamp>| t.map(ToString::to_string);
         Ok(structured(json!({
             "slug": org.slug,
@@ -431,6 +447,7 @@ impl VisualCiAdmin {
             },
             "members": json_rows(&members)?,
             "projects": json_rows(&projects)?,
+            "github_installations": json_rows(&installations)?,
             "created_at": org.created_at.to_string(),
         })))
     }
