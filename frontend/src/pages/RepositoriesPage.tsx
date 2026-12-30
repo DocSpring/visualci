@@ -59,14 +59,22 @@ function GithubPicker({ withGitlab, withForgejo }: { withGitlab: boolean; withFo
 
   // An installation that covers only the repositories picked on GitHub's install page: they come ticked, once, so
   // nobody picks the same ones twice (sc-11286). An "All repositories" installation is a real choice: nothing's ticked.
+  // The one repository of a picker that lists only one comes ticked too, from any link, so the only step left is Add
+  // (user 25, 30 Dec 2026, came back to it from the organization's page)
   const [ticked, setTicked] = useState<string | null>(null)
-  const tick = search.installation && !search.q && !search.page ? search.installation : null
+  const [tickedOnly, setTickedOnly] = useState<string | null>(null)
+  const first = !search.q && !search.page
+  const tick = first && search.installation ? search.installation : null
   const listed = picker.data
+  const only = first && listed?.total === 1 && listed.repositories[0]?.can_add ? listed.repositories[0] : null
   if (listed && tick && ticked !== tick && listed.installations.find((i) => i.installation_id === tick)?.selected) {
     setTicked(tick)
     const next = new Map(picked)
     for (const r of listed.repositories) if (r.can_add && next.size < PICK_LIMIT) next.set(r.repository_id, r.full_name)
     setPicked(next)
+  } else if (only && tickedOnly !== only.repository_id) {
+    setTickedOnly(only.repository_id)
+    if (!picked.has(only.repository_id)) setPicked(new Map(picked).set(only.repository_id, only.full_name))
   }
 
   // The search box updates the URL a moment after typing stops, back to the first page

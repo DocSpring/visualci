@@ -7,10 +7,11 @@
 //! posts what the webhook hasn't taken yet. The steps: a sign-up, the GitHub App installed, suspended or removed, a
 //! project made, a token made, a project's first build, a failed or rejected build or failed snapshots on a project
 //! under 30 days old, a project's first review, and the steps someone takes before a project ([`Step`]: Install on
-//! GitHub, the demo, the create form, the run-locally docs). Someone looks stuck when they signed up 30 minutes ago
-//! and have no project (saying which of those steps they took), when an organization's first project is two hours old
-//! and none of its projects has a build yet (one post for the organization, naming its projects, however many it
-//! linked), or when a build has been processing for 15 minutes or receiving for an hour.
+//! GitHub, the demo, the create form, the run-locally docs; [`SetupOutcome`]: where GitHub's setup redirect left
+//! them). Someone looks stuck when they signed up 30 minutes ago and have no project (saying which of those steps they
+//! took), when an organization's first project is two hours old and none of its projects has a build yet (one post for
+//! the organization, naming its projects, however many it linked), or when a build has been processing for 15 minutes
+//! or receiving for an hour.
 //!
 //! Only organizations with a member outside VisualCI's team count: staff accounts and the demo send nothing. The text
 //! names organizations and projects, never a person's name or email address: a user is `user:<id>`.
@@ -84,6 +85,66 @@ pub async fn note(user_id: i64, step: Step) {
     }
 }
 
+/// Where `/github/setup` (GitHub's redirect after an install) left someone signed in, named after what they saw.
+/// Recorded once per person and outcome ([`setup_reached`]); the stuck alert lists them in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetupOutcome {
+    /// Set up: sent on to the installation's repository picker.
+    SetUp,
+    /// Sent through GitHub's sign-in again, so it lists the installation's repositories.
+    SignInAgain,
+    /// The "Finding your GitHub repositories…" page, while that listing runs.
+    Listing,
+    /// No `state` from this browser's install: sent to their organization's page, to set it up with a click.
+    OrgPage,
+    /// No installation ID: "Waiting for GitHub", an organization owner still has to approve the install.
+    Approval,
+    /// A page saying it went wrong, with its text.
+    Error(String),
+}
+
+impl SetupOutcome {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::SetUp => "set_up",
+            Self::SignInAgain => "sign_in_again",
+            Self::Listing => "listing",
+            Self::OrgPage => "org_page",
+            Self::Approval => "approval",
+            Self::Error(_) => "error",
+        }
+    }
+
+    fn saw(&self) -> String {
+        match self {
+            Self::SetUp => "reached the repository picker".into(),
+            Self::SignInAgain => "was sent through GitHub's sign-in again to list its repositories".into(),
+            Self::Listing => "waited while their GitHub repositories were listed".into(),
+            Self::OrgPage => "was sent to their organization's page to set it up with a click".into(),
+            Self::Approval => "saw \"Waiting for GitHub\": an organization owner has to approve the install".into(),
+            Self::Error(text) => format!("saw an error: {}", text.chars().take(300).collect::<String>()),
+        }
+    }
+}
+
+/// Record where `/github/setup` left the user, once per outcome. Logged on failure, never in the way of the page.
+pub async fn setup_reached(user_id: i64, installation_id: Option<&str>, outcome: &SetupOutcome) {
+    let (kind, saw) = (outcome.kind(), outcome.saw());
+    let installation = installation_id.map_or_else(|| "none".to_string(), str::to_string);
+    let recorded = db::query!(
+        "INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'setup_' || {kind} || ':' || u.id, 'setup_page', 'user:' || u.id, \
+           'User ' || u.id || ' on the GitHub App setup page (installation ' || {installation} || '): ' || {saw} \
+         FROM users u WHERE u.id = {user_id} AND NOT u.staff AND u.email <> 'demo@visualci.com' \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .statement()
+    .await;
+    if let Err(e) = recorded {
+        tracing::warn!(error = %e, outcome = kind, "couldn't record the setup page's outcome");
+    }
+}
+
 /// How far back a step is looked for. Keys make each one once, so a longer gap after an outage only loses steps
 /// older than this.
 const WINDOW_HOURS: i32 = 3;
@@ -135,6 +196,23 @@ pub async fn collect() -> laravel::Result<u64> {
          FROM changes c LEFT JOIN outside o ON o.id = c.organization_id \
          WHERE c.at > now() - make_interval(hours => {hours}::int) \
            AND (c.organization_id IS NULL OR o.id IS NOT NULL) \
+           AND (c.kind <> 'app_installed' OR c.organization_id IS NOT NULL OR c.at < now() - interval '5 minutes') \
+         ON CONFLICT (key) DO NOTHING"
+    )
+    .update()
+    .await?;
+
+    // Set up after its install was posted as "not set up yet" (a click on the checklist later): say so
+    added += db::query!(
+        "INSERT INTO onboarding_events (key, kind, subject, summary) \
+         SELECT 'app_set_up:' || g.installation_id || ':' || o.id, 'app_set_up', o.slug, \
+           'GitHub App installation ' || g.installation_id || ' now set up for ' || o.slug \
+         FROM github_installations g JOIN organizations o ON o.id = g.organization_id \
+         WHERE g.updated_at > now() - make_interval(hours => {hours}::int) AND o.slug <> 'visualci' AND EXISTS ( \
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+           WHERE m.organization_id = o.id AND NOT u.staff AND u.email <> 'demo@visualci.com') AND EXISTS ( \
+           SELECT 1 FROM onboarding_events e WHERE e.key LIKE 'app_installed:' || g.installation_id || ':%' \
+             AND e.summary LIKE '%, not set up yet') \
          ON CONFLICT (key) DO NOTHING"
     )
     .update()
@@ -254,6 +332,13 @@ pub async fn collect() -> laravel::Result<u64> {
            || COALESCE(', signed in with ' || (SELECT string_agg(DISTINCT CASE i.forge WHEN 'github' THEN 'GitHub' \
                 WHEN 'gitlab' THEN 'GitLab' ELSE i.forge END, ' and ') FROM identities i WHERE i.user_id = u.id), '') \
            || CASE WHEN NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.forge = 'github') THEN '' \
+             WHEN EXISTS (SELECT 1 FROM onboarding_events e WHERE e.key = 'setup_set_up:' || u.id) \
+             THEN ', installed the GitHub App and reached the repository picker; chose no repositories' \
+             WHEN EXISTS (SELECT 1 FROM onboarding_events e \
+                          WHERE e.kind = 'setup_page' AND e.subject = 'user:' || u.id) \
+             THEN ', reached the GitHub App setup page: ' || (SELECT string_agg( \
+                substr(e.summary, strpos(e.summary, '): ') + 3), ', then ' ORDER BY e.created_at, e.key) \
+                FROM onboarding_events e WHERE e.kind = 'setup_page' AND e.subject = 'user:' || u.id) \
              WHEN EXISTS (SELECT 1 FROM user_installations ui WHERE ui.user_id = u.id) \
              THEN ', can reach a GitHub App installation' \
              WHEN EXISTS (SELECT 1 FROM onboarding_events e WHERE e.key = 'install_clicked:' || u.id) \

@@ -333,3 +333,99 @@ async fn the_stuck_alert_names_the_demo_the_create_form_and_the_local_docs(app: 
     assert!(posted.iter().any(|b| b["event"] == "demo_opened" && b["subject"] == format!("user:{gil_id}")));
     Ok(())
 }
+
+/// User 25 installed the App, reached the repository picker and chose nothing (30 Dec 2026), and the stuck alert
+/// couldn't say so. Where GitHub's setup redirect left someone is recorded, and the alert says it.
+#[laravel::test(app = with_webhook)]
+async fn the_stuck_alert_says_where_the_setup_page_left_them(app: Application) -> laravel::Result<()> {
+    use app::onboarding::{SetupOutcome, setup_reached};
+    let http = client::fake().with("hooks.visualci.test/*", json!({}));
+    let ivy = stuck_on_github("ivy", "ivy@example.com", "701").await?;
+    let jo = stuck_on_github("jo", "jo@example.com", "702").await?;
+    // Back from the sign-in that lists her installations, while the listing runs: the waiting page
+    let ivy_id = ivy.id;
+    db::query!("UPDATE users SET github_sync_requested_at = now() WHERE id = {ivy_id}").update().await?;
+    for _ in 0..2 {
+        let r = app.get("/github/setup?installation_id=9&refreshed=1").acting_as(&ivy).await;
+        r.assert_ok().assert_see("Finding your GitHub repositories");
+    }
+    setup_reached(jo.id, Some("9"), &SetupOutcome::SignInAgain).await;
+    setup_reached(jo.id, Some("9"), &SetupOutcome::SetUp).await;
+
+    PostOnboardingEvents.dispatch().await?;
+    let says = |id: i64| async move {
+        let key = format!("stuck_no_project:{id}");
+        db::query!("SELECT summary FROM onboarding_events WHERE key = {key}").scalar::<String>().await
+    };
+    let ivy_says = says(ivy_id).await?.expect("Ivy is stuck");
+    assert!(
+        ivy_says.contains(", reached the GitHub App setup page: waited while their GitHub repositories were listed;"),
+        "{ivy_says}"
+    );
+    let jo_says = says(jo.id).await?.expect("Jo is stuck");
+    assert!(
+        jo_says.contains(", installed the GitHub App and reached the repository picker; chose no repositories;"),
+        "{jo_says}"
+    );
+    let posted: Vec<serde_json::Value> = http.recorded().iter().map(|(r, _)| r.json().unwrap()).collect();
+    let listing: Vec<_> = posted.iter().filter(|b| b["key"] == format!("setup_listing:{ivy_id}")).collect();
+    assert_eq!(listing.len(), 1, "once, however often the waiting page reloads");
+    assert_eq!(listing[0]["subject"], format!("user:{ivy_id}"));
+    Ok(())
+}
+
+/// The installation's post went out 5 seconds before user 25's set-up finished, saying "not set up yet" for good. It
+/// waits 5 minutes for the set-up now, and one set up after it was posted gets a post saying so.
+#[laravel::test(app = with_webhook)]
+async fn an_installation_is_posted_once_set_up_or_corrected_after(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("hooks.visualci.test/*", json!({}));
+    let kim = person("Kim", "kim@example.com", false).await?;
+    let org = app::models::Organization::create_personal(&kim).await?;
+    for (id, set_up) in [("77", false), ("78", true)] {
+        let org_id = set_up.then_some(org.id);
+        db::query!(
+            "INSERT INTO github_installations (installation_id, account_id, account_login, account_type, organization_id) \
+             VALUES ({id}, '801', 'kim', 'User', {org_id})"
+        )
+        .insert()
+        .await?;
+    }
+    let installed = || async {
+        let keys = keys().await?;
+        Ok::<_, laravel::Error>(keys.into_iter().filter(|k| k.starts_with("app_")).collect::<Vec<_>>())
+    };
+    PostOnboardingEvents.dispatch().await?;
+    let found = installed().await?;
+    assert_eq!(found.len(), 1, "only the one set up: {found:?}");
+    assert!(found[0].starts_with("app_installed:78:"), "{found:?}");
+
+    // Still not set up after 5 minutes: posted as it is
+    db::query!(
+        "UPDATE github_installations SET created_at = now() - interval '6 minutes' WHERE installation_id = '77'"
+    )
+    .update()
+    .await?;
+    PostOnboardingEvents.dispatch().await?;
+    let summary: Option<String> =
+        db::query!("SELECT summary FROM onboarding_events WHERE key LIKE 'app_installed:77:%'").scalar().await?;
+    assert!(summary.expect("posted").ends_with(", not set up yet"));
+    // Set up later: one post saying so
+    let org_id = org.id;
+    for _ in 0..2 {
+        db::query!(
+            "UPDATE github_installations SET organization_id = {org_id}, updated_at = now() WHERE installation_id = '77'"
+        )
+        .update()
+        .await?;
+        PostOnboardingEvents.dispatch().await?;
+    }
+    let corrected: Option<String> = db::query!(
+        "SELECT summary FROM onboarding_events WHERE kind = 'app_set_up' AND key = 'app_set_up:77:' || {org_id}"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(corrected.as_deref(), Some(format!("GitHub App installation 77 now set up for {}", org.slug).as_str()));
+    let corrections = installed().await?.into_iter().filter(|k| k.starts_with("app_set_up:")).count();
+    assert_eq!(corrections, 1, "none for 78, posted as set up");
+    Ok(())
+}

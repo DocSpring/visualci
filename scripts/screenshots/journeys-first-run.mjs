@@ -309,6 +309,26 @@ export async function firstRunJourneys({ journey, out, stub, signInAs }) {
     count.check()
   })
 
+  // One repository listed: it comes ticked, so the only step left is "Add 1 repository". User 25 (30 Dec 2026) reached
+  // the picker with one repository and left without ticking it. It's ticked on the way back from the organization's
+  // page too, whose link names no installation, and on an "All repositories" installation
+  await journey('setup-with-one-repository-comes-ticked', async ({ page, shot }) => {
+    const who = { id: 610003, login: 'journey-single', name: 'Sid Single', email: 'single@journeys.test' }
+    await signInAs(page, shot, who)
+    await stub(page, '/_stub/target', { account: { id: who.id, login: who.login, type: 'User' }, selection: 'all', count: 1 })
+    await page.getByRole('link', { name: 'Install on GitHub' }).first().click()
+    await onPicker(page)
+    const org = new URL(page.url()).pathname.split('/')[1]
+    await page.getByText('1–1 of 1').waitFor()
+    expect(await page.getByRole('checkbox', { name: `${who.login}/repo-001` }).isChecked(), 'the one repository ticked')
+    await page.getByRole('button', { name: /^Add 1 repositor/ }).waitFor()
+    await shot('one-repository-picker')
+    // The organization page's link to the picker names no installation
+    await page.goto(`${APP}/${org}/repositories`)
+    await page.getByText('1–1 of 1').waitFor()
+    expect(await page.getByRole('checkbox', { name: `${who.login}/repo-001` }).isChecked(), 'ticked from the org page')
+  })
+
   if (counts.length) {
     const summary = Object.fromEntries(
       counts.map((c) => [c.name, { person_steps: c.person.length, agent_calls: c.agent.length, waits: c.waits, steps: c.person, calls: c.agent }]),
