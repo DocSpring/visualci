@@ -231,8 +231,6 @@ pub async fn collect() -> laravel::Result<u64> {
                 ORDER BY e.key) FROM onboarding_events e \
                 WHERE e.key IN ('demo_opened:' || u.id, 'create_form_opened:' || u.id, 'docs_opened:' || u.id)), \
                 '; never opened the demo build, the create-project form or the run-locally docs') \
-           || CASE WHEN EXISTS (SELECT 1 FROM onboarding_events e WHERE e.key = 'prompt_copied:' || u.id) \
-             THEN '; copied the setup prompt' ELSE '; never copied the setup prompt' END \
          FROM users u \
          WHERE u.created_at < now() - interval '30 minutes' AND u.created_at > now() - interval '3 days' \
            AND NOT u.staff AND u.email <> 'demo@visualci.com' \

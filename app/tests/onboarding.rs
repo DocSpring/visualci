@@ -283,7 +283,8 @@ async fn the_stuck_alert_says_whether_install_on_github_was_clicked(app: Applica
 
 /// User 24 stopped at the setup screen without clicking Install either (30 Dec 2026), and nothing said what else they
 /// did. The demo, the create form, the run-locally link and the setup prompt's copy are each recorded once per person,
-/// and the stuck alert names them. Staff record nothing.
+/// and the stuck alert names the first three (the prompt needs a project, which nobody in this alert has). Staff record
+/// nothing.
 #[laravel::test(app = with_webhook)]
 async fn the_stuck_alert_names_the_steps_taken_on_the_way(app: Application) -> laravel::Result<()> {
     let http = client::fake().with("hooks.visualci.test/*", json!({}));
@@ -333,16 +334,13 @@ async fn the_stuck_alert_names_the_steps_taken_on_the_way(app: Application) -> l
     let gil_says = says(gil_id).await?.expect("Gil is stuck");
     assert!(
         gil_says.ends_with(
-            "never clicked Install on GitHub; opened the create-project form, the demo build, the run-locally docs; \
-             copied the setup prompt"
+            "never clicked Install on GitHub; opened the create-project form, the demo build, the run-locally docs"
         ),
         "{gil_says}"
     );
     let hal_says = says(hal.id).await?.expect("Hal is stuck");
     assert!(
-        hal_says.ends_with(
-            "; never opened the demo build, the create-project form or the run-locally docs; never copied the setup prompt"
-        ),
+        hal_says.ends_with("; never opened the demo build, the create-project form or the run-locally docs"),
         "{hal_says}"
     );
     let posted: Vec<serde_json::Value> = http.recorded().iter().map(|(r, _)| r.json().unwrap()).collect();
