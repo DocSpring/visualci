@@ -7,8 +7,8 @@
 //! posts what the webhook hasn't taken yet. The steps: a sign-up, the GitHub App installed, suspended or removed, a
 //! project made, a token made, a project's first build, a failed or rejected build or failed snapshots on a project
 //! under 30 days old, a project's first review, and the steps someone takes before a project ([`Step`]: Install on
-//! GitHub, the demo, the create form, the run-locally docs; [`SetupOutcome`]: where GitHub's setup redirect left
-//! them). Someone looks stuck when they signed up 30 minutes ago and have no project (saying which of those steps they
+//! GitHub, the demo, the create form, the run-locally docs, the setup prompt copied; [`SetupOutcome`]: where GitHub's
+//! setup redirect left them). Someone looks stuck when they signed up 30 minutes ago and have no project (saying which of those steps they
 //! took), when an organization's first project is two hours old and none of its projects has a build yet (one post for
 //! the organization, naming its projects, however many it linked), or when a build has been processing for 15 minutes
 //! or receiving for an hour.
@@ -24,126 +24,8 @@ use serde_json::json;
 
 use crate::config::Team;
 
-/// A step someone signed in takes before they have a project, recorded once per person (by [`record`]) so the stuck
-/// alert can say what they did besides not installing. Staff and the demo record nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    /// Install on GitHub (`GET /github/install` on its way to GitHub), so the alert can tell "never clicked" from
-    /// "clicked, then stopped on GitHub's page".
-    InstallClicked,
-    /// The demo project or one of its builds, loaded signed in.
-    DemoOpened,
-    /// The create-a-project-by-hand form, opened (the app posts it).
-    CreateFormOpened,
-    /// The setup checklist's "run VisualCI locally" link (`GET /cli/local` on its way to the docs).
-    DocsOpened,
-}
-
-impl Step {
-    fn kind(self) -> &'static str {
-        match self {
-            Self::InstallClicked => "install_clicked",
-            Self::DemoOpened => "demo_opened",
-            Self::CreateFormOpened => "create_form_opened",
-            Self::DocsOpened => "docs_opened",
-        }
-    }
-
-    fn did(self) -> &'static str {
-        match self {
-            Self::InstallClicked => "clicked Install on GitHub",
-            Self::DemoOpened => "opened the demo build",
-            Self::CreateFormOpened => "opened the create-project form",
-            Self::DocsOpened => "opened the run-locally docs",
-        }
-    }
-}
-
-/// Record `step` for the user, once per person. Staff and the demo record nothing.
-///
-/// # Errors
-/// On a database error.
-pub async fn record(user_id: i64, step: Step) -> laravel::Result<()> {
-    let (kind, did) = (step.kind(), step.did());
-    db::query!(
-        "INSERT INTO onboarding_events (key, kind, subject, summary) \
-         SELECT {kind} || ':' || u.id, {kind}, 'user:' || u.id, 'User ' || u.id || ' ' || {did} \
-           || COALESCE(' (organizations: ' || (SELECT string_agg(o.slug, ', ' ORDER BY o.id) FROM memberships m \
-                JOIN organizations o ON o.id = m.organization_id WHERE m.user_id = u.id) || ')', '') \
-         FROM users u WHERE u.id = {user_id} AND NOT u.staff AND u.email <> 'demo@visualci.com' \
-         ON CONFLICT (key) DO NOTHING"
-    )
-    .statement()
-    .await
-    .map(|_| ())
-}
-
-/// [`record`] from a request on its way somewhere else: a failure is logged, never in the way.
-pub async fn note(user_id: i64, step: Step) {
-    if let Err(e) = record(user_id, step).await {
-        tracing::warn!(error = %e, step = step.kind(), "couldn't record an onboarding step");
-    }
-}
-
-/// Where `/github/setup` (GitHub's redirect after an install) left someone signed in, named after what they saw.
-/// Recorded once per person and outcome ([`setup_reached`]); the stuck alert lists them in order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SetupOutcome {
-    /// Set up: sent on to the installation's repository picker.
-    SetUp,
-    /// Sent through GitHub's sign-in again, so it lists the installation's repositories.
-    SignInAgain,
-    /// The "Finding your GitHub repositories…" page, while that listing runs.
-    Listing,
-    /// No `state` from this browser's install: sent to their organization's page, to set it up with a click.
-    OrgPage,
-    /// No installation ID: "Waiting for GitHub", an organization owner still has to approve the install.
-    Approval,
-    /// A page saying it went wrong, with its text.
-    Error(String),
-}
-
-impl SetupOutcome {
-    fn kind(&self) -> &'static str {
-        match self {
-            Self::SetUp => "set_up",
-            Self::SignInAgain => "sign_in_again",
-            Self::Listing => "listing",
-            Self::OrgPage => "org_page",
-            Self::Approval => "approval",
-            Self::Error(_) => "error",
-        }
-    }
-
-    fn saw(&self) -> String {
-        match self {
-            Self::SetUp => "reached the repository picker".into(),
-            Self::SignInAgain => "was sent through GitHub's sign-in again to list its repositories".into(),
-            Self::Listing => "waited while their GitHub repositories were listed".into(),
-            Self::OrgPage => "was sent to their organization's page to set it up with a click".into(),
-            Self::Approval => "saw \"Waiting for GitHub\": an organization owner has to approve the install".into(),
-            Self::Error(text) => format!("saw an error: {}", text.chars().take(300).collect::<String>()),
-        }
-    }
-}
-
-/// Record where `/github/setup` left the user, once per outcome. Logged on failure, never in the way of the page.
-pub async fn setup_reached(user_id: i64, installation_id: Option<&str>, outcome: &SetupOutcome) {
-    let (kind, saw) = (outcome.kind(), outcome.saw());
-    let installation = installation_id.map_or_else(|| "none".to_string(), str::to_string);
-    let recorded = db::query!(
-        "INSERT INTO onboarding_events (key, kind, subject, summary) \
-         SELECT 'setup_' || {kind} || ':' || u.id, 'setup_page', 'user:' || u.id, \
-           'User ' || u.id || ' on the GitHub App setup page (installation ' || {installation} || '): ' || {saw} \
-         FROM users u WHERE u.id = {user_id} AND NOT u.staff AND u.email <> 'demo@visualci.com' \
-         ON CONFLICT (key) DO NOTHING"
-    )
-    .statement()
-    .await;
-    if let Err(e) = recorded {
-        tracing::warn!(error = %e, outcome = kind, "couldn't record the setup page's outcome");
-    }
-}
+mod steps;
+pub use steps::{SetupOutcome, Step, note, record, setup_reached};
 
 /// How far back a step is looked for. Keys make each one once, so a longer gap after an outage only loses steps
 /// older than this.
@@ -372,7 +254,10 @@ pub async fn collect() -> laravel::Result<u64> {
              || CASE WHEN count(*) > 10 THEN ' and ' || (count(*) - 10) || ' more' ELSE '' END AS names, \
              count(*) FILTER (WHERE p.forge_installation IS NOT NULL) AS linked, \
              (SELECT count(*) FROM project_tokens t JOIN projects p2 ON p2.id = t.project_id \
-              WHERE p2.organization_id = o.id AND p2.deleted_at IS NULL) AS tokens \
+              WHERE p2.organization_id = o.id AND p2.deleted_at IS NULL) AS tokens, \
+             (SELECT string_agg('user:' || m.user_id, ', ' ORDER BY m.user_id) FROM memberships m \
+              WHERE m.organization_id = o.id AND EXISTS (SELECT 1 FROM onboarding_events e \
+                WHERE e.key = 'prompt_copied:' || m.user_id)) AS copied \
            FROM projects p JOIN outside o ON o.id = p.organization_id \
            WHERE p.deleted_at IS NULL \
            GROUP BY o.id, o.slug \
@@ -389,6 +274,7 @@ pub async fn collect() -> laravel::Result<u64> {
                 || ' to GitHub' \
              WHEN w.linked = 0 THEN 'not linked to a forge' \
              ELSE w.linked || ' of ' || w.projects || ' linked to GitHub' END \
+           || COALESCE('; the setup prompt copied by ' || w.copied, '; nobody copied the setup prompt') \
          FROM waiting w \
          WHERE w.since < now() - interval '2 hours' AND w.since > now() - interval '3 days' \
          ON CONFLICT (key) DO NOTHING"

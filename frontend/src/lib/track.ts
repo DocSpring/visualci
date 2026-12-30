@@ -18,3 +18,9 @@ export function trackCreateFormOpened(source: CreateFormSource): void {
   plausible?.('Create form opened', { props: { source } })
   post('/api/ui/me/create-form-opened').catch(() => {})
 }
+
+/** The setup prompt for a coding agent was copied: the server's onboarding step (once per person, for the stuck
+ * alerts). Never in the way. */
+export function trackPromptCopied(): void {
+  post('/api/ui/me/prompt-copied').catch(() => {})
+}

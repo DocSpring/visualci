@@ -162,7 +162,7 @@ async fn someone_stuck_is_posted_once_and_a_refused_post_is_retried(_app: Applic
     assert_eq!(
         stuck["summary"],
         "Stuck? docs-co has 1 project and no build yet: site (the first made 3 hours ago), no tokens, \
-         not linked to a forge"
+         not linked to a forge; nobody copied the setup prompt"
     );
     PostOnboardingEvents.dispatch().await?;
     assert_eq!(http.recorded().len(), sent.len(), "once only");
@@ -170,12 +170,14 @@ async fn someone_stuck_is_posted_once_and_a_refused_post_is_retried(_app: Applic
 }
 
 #[laravel::test(app = with_webhook)]
-async fn an_organization_stuck_with_several_projects_is_one_post(_app: Application) -> laravel::Result<()> {
+async fn an_organization_stuck_with_several_projects_is_one_post(app: Application) -> laravel::Result<()> {
     let http = client::fake().with("hooks.visualci.test/*", json!({}));
-    // Three repositories linked at once, none built
+    // Three repositories linked at once, none built, and Dee copied the setup prompt (one of two members)
     let dee = person("Dee", "dee@example.com", false).await?;
     let many = organization("many-repos").await?;
     member(&many, &dee, "admin").await?;
+    member(&many, &person("Fin", "fin@example.com", false).await?, "member").await?;
+    app.post("/api/ui/me/prompt-copied").acting_as(&dee).await.assert_status(200);
     for (slug, hours) in [("app", 5), ("api", 4), ("docs", 3)] {
         let id = project(&many, slug).await?.id;
         if slug == "app" {
@@ -217,8 +219,11 @@ async fn an_organization_stuck_with_several_projects_is_one_post(_app: Applicati
     assert_eq!(stuck[0]["subject"], "many-repos");
     assert_eq!(
         stuck[0]["summary"],
-        "Stuck? many-repos has 3 projects and no build yet: app, api, docs (the first made 5 hours ago), \
-         1 token, not linked to a forge"
+        format!(
+            "Stuck? many-repos has 3 projects and no build yet: app, api, docs (the first made 5 hours ago), \
+         1 token, not linked to a forge; the setup prompt copied by user:{}",
+            dee.id
+        )
     );
 
     // A fourth project later adds no second post
@@ -277,10 +282,11 @@ async fn the_stuck_alert_says_whether_install_on_github_was_clicked(app: Applica
 }
 
 /// User 24 stopped at the setup screen without clicking Install either (30 Dec 2026), and nothing said what else they
-/// did. The demo, the create form and the run-locally link are each recorded once per person, and the stuck alert
-/// names them. Staff record nothing.
+/// did. The demo, the create form, the run-locally link and the setup prompt's copy are each recorded once per person,
+/// and the stuck alert names the first three (the prompt needs a project, which nobody in this alert has). Staff record
+/// nothing.
 #[laravel::test(app = with_webhook)]
-async fn the_stuck_alert_names_the_demo_the_create_form_and_the_local_docs(app: Application) -> laravel::Result<()> {
+async fn the_stuck_alert_names_the_steps_taken_on_the_way(app: Application) -> laravel::Result<()> {
     let http = client::fake().with("hooks.visualci.test/*", json!({}));
     let gil = stuck_on_github("gil", "gil@example.com", "601").await?;
     let hal = stuck_on_github("hal", "hal@example.com", "602").await?;
@@ -293,6 +299,7 @@ async fn the_stuck_alert_names_the_demo_the_create_form_and_the_local_docs(app: 
         r.assert_status(302);
         assert!(r.header("location").unwrap_or_default().ends_with("/docs/local/"), "on to the docs");
         app.post("/api/ui/me/create-form-opened").acting_as(user).await.assert_status(200);
+        app.post("/api/ui/me/prompt-copied").acting_as(user).await.assert_status(200);
         app.get("/api/ui/orgs/visualci/projects/demo").acting_as(user).await.assert_status(200);
     }
     // Signed out, the link still goes on to the docs
@@ -302,13 +309,20 @@ async fn the_stuck_alert_names_the_demo_the_create_form_and_the_local_docs(app: 
     let mut steps: Vec<String> = keys()
         .await?
         .into_iter()
-        .filter(|k| ["demo_opened:", "create_form_opened:", "docs_opened:"].iter().any(|p| k.starts_with(p)))
+        .filter(|k| {
+            ["demo_opened:", "create_form_opened:", "docs_opened:", "prompt_copied:"].iter().any(|p| k.starts_with(p))
+        })
         .collect();
     steps.sort();
     let gil_id = gil.id;
     assert_eq!(
         steps,
-        [format!("create_form_opened:{gil_id}"), format!("demo_opened:{gil_id}"), format!("docs_opened:{gil_id}")],
+        [
+            format!("create_form_opened:{gil_id}"),
+            format!("demo_opened:{gil_id}"),
+            format!("docs_opened:{gil_id}"),
+            format!("prompt_copied:{gil_id}")
+        ],
         "once each, and never for staff"
     );
 
