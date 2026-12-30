@@ -5,7 +5,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"users\":[{\"created_at\":\"<time:1>\",\"id\":2,\"organizations\":[{\"org\":\"acme\",\"plan\":\"free\",\"role\":\"admin\",\"source\":\"created\",\"synced_at\":null}],\"profile\":{\"untrusted_customer_data\":{\"email\":\"ada@acme.test\",\"identities\":[{\"forge\":\"github\",\"login\":\"ada-gh\"}],\"name\":\"Ada\"}},\"staff\":false}]}",
+        "text": "{\"users\":[{\"created_at\":\"<time:1>\",\"id\":2,\"last_activity_at\":null,\"organizations\":[{\"org\":\"acme\",\"plan\":\"free\",\"role\":\"admin\",\"source\":\"created\",\"synced_at\":null}],\"profile\":{\"untrusted_customer_data\":{\"email\":\"ada@acme.test\",\"identities\":[{\"forge\":\"github\",\"login\":\"ada-gh\"}],\"name\":\"Ada\"}},\"staff\":false}]}",
         "type": "text"
       }
     ],
@@ -15,6 +15,7 @@
         {
           "created_at": "<time:1>",
           "id": 2,
+          "last_activity_at": null,
           "organizations": [
             {
               "org": "acme",

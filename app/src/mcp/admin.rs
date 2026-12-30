@@ -324,16 +324,21 @@ impl VisualCiAdmin {
     }
 
     #[tool(
-        description = "Users whose email, name or GitHub login contains the query, with their organizations and roles.",
+        description = "Users whose email, name or GitHub login contains the query, or whose id it is (`24` or `user:24`, \
+            as onboarding events name them), with their organizations and roles, and when they were last active \
+            (their latest sign-in session; null once every session has ended).",
         annotations(title = "Find user", read_only_hint = true, open_world_hint = false)
     )]
     async fn find_user(&self, Parameters(a): Parameters<QueryArgs>) -> Result<CallToolResult, ErrorData> {
         let Some(pattern) = contains(&a.query) else {
             return Ok(tool_error("give a query: part of an email address, name, login or slug"));
         };
+        let id = a.query.trim().trim_start_matches("user:").parse::<i64>().ok();
         let rows = db::query!(
             "SELECT json_build_object('id', u.id, 'staff', u.staff, \
                'created_at', to_char(u.created_at AT TIME ZONE 'UTC', {TIME}), \
+               'last_activity_at', (SELECT to_char(max(s.last_activity) AT TIME ZONE 'UTC', {TIME}) FROM sessions s \
+                 WHERE s.user_id = u.pid), \
                'organizations', COALESCE(json_agg(json_build_object('org', o.slug, 'plan', o.plan, 'role', m.role, \
                    'source', m.source, 'synced_at', to_char(m.synced_at AT TIME ZONE 'UTC', {TIME}))) \
                  FILTER (WHERE o.id IS NOT NULL), '[]'), \
@@ -342,7 +347,7 @@ impl VisualCiAdmin {
                    'login', i.login) ORDER BY i.id) FROM identities i WHERE i.user_id = u.id), '[]'))))::text AS j \
              FROM users u LEFT JOIN memberships m ON m.user_id = u.id \
                LEFT JOIN organizations o ON o.id = m.organization_id \
-             WHERE lower(u.email) LIKE {pattern} OR lower(u.name) LIKE {pattern} \
+             WHERE u.id = {id} OR lower(u.email) LIKE {pattern} OR lower(u.name) LIKE {pattern} \
                OR EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND lower(i.login) LIKE {pattern}) \
              GROUP BY u.id ORDER BY u.id DESC LIMIT 20"
         )

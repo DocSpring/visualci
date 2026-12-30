@@ -23,6 +23,7 @@ pub mod platforms;
 pub mod setup;
 pub mod sign_in;
 pub mod staff;
+pub mod steps;
 pub mod tokens;
 
 use axum::extract::FromRequestParts;
@@ -350,6 +351,7 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     route.post("/auth/logout", sign_in::logout);
     setup::routes(route);
     installations::routes(route);
+    steps::routes(route);
     crate::forge::instances::routes(route);
     // `/` is a route of its own: the static files would otherwise answer it with public/index.html before any route
     // runs, so a signed-out visitor got the page instead of the site

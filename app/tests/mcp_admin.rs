@@ -338,6 +338,7 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     assert!(!err && fb["feedback"]["untrusted_customer_data"].as_array().map(Vec::len) == Some(1), "{fb}");
     let (err, users) = call(&app, TEST, &token, "find_user", json!({ "query": "ada-gh" })).await;
     assert!(!err && users["users"][0]["organizations"][0]["org"] == "acme", "{users}");
+    assert!(users["users"][0]["last_activity_at"].is_null(), "no session yet: {users}");
     let (err, orgs) = call(&app, TEST, &token, "find_org", json!({ "query": "ACME" })).await;
     assert!(!err && orgs["organizations"][0]["members"] == 1, "{orgs}");
     let (err, org) = call(&app, TEST, &token, "get_org", json!({ "org": "acme" })).await;
@@ -483,6 +484,19 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     )
     .await;
     assert!(!err && raised["allowance"] == 3_000_000, "{raised}");
+    // By the id onboarding events name her by, with her latest session
+    let ada_pid = ada.pid;
+    for (sid, at) in [("old", "2026-12-28 09:00:00"), ("new", "2026-12-29 10:30:00")] {
+        db::query!(
+            "INSERT INTO sessions (id, user_id, payload, last_activity) VALUES ({sid}, {ada_pid}, '', {at}::timestamp)"
+        )
+        .insert()
+        .await?;
+    }
+    let (err, users) = call(&app, TEST, &token, "find_user", json!({ "query": format!("user:{ada_id}") })).await;
+    assert!(
+        !err && users["users"][0]["id"] == ada_id && users["users"][0]["last_activity_at"] == "2026-12-29T10:30:00Z"
+    );
     let audited: Option<i64> = db::query!(
         "SELECT new_allowance FROM credit_override_audit WHERE organization_id = {acme_id} ORDER BY id DESC LIMIT 1"
     )
@@ -548,6 +562,7 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
             "retolerate_build",
             "set_credit_override",
             "set_credit_override",
+            "find_user",
             "set_credit_override",
         ],
         "{audit:?}"

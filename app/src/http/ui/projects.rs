@@ -88,6 +88,7 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
     respond(
         async {
             let user = signed_in(&auth).await?;
+            super::note_demo(user.as_ref(), &org, &project).await;
             // Someone looking at a public project they don't belong to sees its builds, not its tokens.
             let viewer = viewer_project(user.as_ref(), &org, &project).await?;
             let (project, member, role) = (&viewer.project, viewer.member, viewer.role);

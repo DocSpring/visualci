@@ -6,11 +6,11 @@
 //! whichever way it was taken: the web app, the API, the CLI or MCP), each under a key that makes it once only, then
 //! posts what the webhook hasn't taken yet. The steps: a sign-up, the GitHub App installed, suspended or removed, a
 //! project made, a token made, a project's first build, a failed or rejected build or failed snapshots on a project
-//! under 30 days old, a project's first review, and Install on GitHub clicked ([`install_clicked`]). Someone looks
-//! stuck when they signed up 30 minutes ago and have no project (saying whether they clicked Install on GitHub), when
-//! an organization's first project is two hours old and none of its projects has a build yet (one post for the
-//! organization, naming its projects, however many it linked), or when a build has been processing for 15 minutes or
-//! receiving for an hour.
+//! under 30 days old, a project's first review, and the steps someone takes before a project ([`Step`]: Install on
+//! GitHub, the demo, the create form, the run-locally docs). Someone looks stuck when they signed up 30 minutes ago
+//! and have no project (saying which of those steps they took), when an organization's first project is two hours old
+//! and none of its projects has a build yet (one post for the organization, naming its projects, however many it
+//! linked), or when a build has been processing for 15 minutes or receiving for an hour.
 //!
 //! Only organizations with a member outside VisualCI's team count: staff accounts and the demo send nothing. The text
 //! names organizations and projects, never a person's name or email address: a user is `user:<id>`.
@@ -23,17 +23,50 @@ use serde_json::json;
 
 use crate::config::Team;
 
-/// Someone signed in clicked Install on GitHub (`GET /github/install` on its way to GitHub): recorded once per person,
-/// so the stuck alert can tell "never clicked" from "clicked, then stopped on GitHub's page". Staff and the demo record
-/// nothing.
+/// A step someone signed in takes before they have a project, recorded once per person (by [`record`]) so the stuck
+/// alert can say what they did besides not installing. Staff and the demo record nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Install on GitHub (`GET /github/install` on its way to GitHub), so the alert can tell "never clicked" from
+    /// "clicked, then stopped on GitHub's page".
+    InstallClicked,
+    /// The demo project or one of its builds, loaded signed in.
+    DemoOpened,
+    /// The create-a-project-by-hand form, opened (the app posts it).
+    CreateFormOpened,
+    /// The setup checklist's "run VisualCI locally" link (`GET /cli/local` on its way to the docs).
+    DocsOpened,
+}
+
+impl Step {
+    fn kind(self) -> &'static str {
+        match self {
+            Self::InstallClicked => "install_clicked",
+            Self::DemoOpened => "demo_opened",
+            Self::CreateFormOpened => "create_form_opened",
+            Self::DocsOpened => "docs_opened",
+        }
+    }
+
+    fn did(self) -> &'static str {
+        match self {
+            Self::InstallClicked => "clicked Install on GitHub",
+            Self::DemoOpened => "opened the demo build",
+            Self::CreateFormOpened => "opened the create-project form",
+            Self::DocsOpened => "opened the run-locally docs",
+        }
+    }
+}
+
+/// Record `step` for the user, once per person. Staff and the demo record nothing.
 ///
 /// # Errors
 /// On a database error.
-pub async fn install_clicked(user_id: i64) -> laravel::Result<()> {
+pub async fn record(user_id: i64, step: Step) -> laravel::Result<()> {
+    let (kind, did) = (step.kind(), step.did());
     db::query!(
         "INSERT INTO onboarding_events (key, kind, subject, summary) \
-         SELECT 'install_clicked:' || u.id, 'install_clicked', 'user:' || u.id, \
-           'User ' || u.id || ' clicked Install on GitHub' \
+         SELECT {kind} || ':' || u.id, {kind}, 'user:' || u.id, 'User ' || u.id || ' ' || {did} \
            || COALESCE(' (organizations: ' || (SELECT string_agg(o.slug, ', ' ORDER BY o.id) FROM memberships m \
                 JOIN organizations o ON o.id = m.organization_id WHERE m.user_id = u.id) || ')', '') \
          FROM users u WHERE u.id = {user_id} AND NOT u.staff AND u.email <> 'demo@visualci.com' \
@@ -42,6 +75,13 @@ pub async fn install_clicked(user_id: i64) -> laravel::Result<()> {
     .statement()
     .await
     .map(|_| ())
+}
+
+/// [`record`] from a request on its way somewhere else: a failure is logged, never in the way.
+pub async fn note(user_id: i64, step: Step) {
+    if let Err(e) = record(user_id, step).await {
+        tracing::warn!(error = %e, step = step.kind(), "couldn't record an onboarding step");
+    }
 }
 
 /// How far back a step is looked for. Keys make each one once, so a longer gap after an outage only loses steps
@@ -219,6 +259,11 @@ pub async fn collect() -> laravel::Result<u64> {
              WHEN EXISTS (SELECT 1 FROM onboarding_events e WHERE e.key = 'install_clicked:' || u.id) \
              THEN ', no GitHub App installation: clicked Install on GitHub, then stopped on GitHub' \
              ELSE ', no GitHub App installation: never clicked Install on GitHub' END \
+           || COALESCE('; opened ' || (SELECT string_agg(CASE e.kind WHEN 'demo_opened' THEN 'the demo build' \
+                WHEN 'create_form_opened' THEN 'the create-project form' ELSE 'the run-locally docs' END, ', ' \
+                ORDER BY e.key) FROM onboarding_events e \
+                WHERE e.key IN ('demo_opened:' || u.id, 'create_form_opened:' || u.id, 'docs_opened:' || u.id)), \
+                '; never opened the demo build, the create-project form or the run-locally docs') \
          FROM users u \
          WHERE u.created_at < now() - interval '30 minutes' AND u.created_at > now() - interval '3 days' \
            AND NOT u.staff AND u.email <> 'demo@visualci.com' \

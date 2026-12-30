@@ -70,10 +70,8 @@ pub async fn install(auth: Auth<User>, session: Session) -> laravel::Result<Redi
         if let Some(to) = already_installed(user.id, &session).await? {
             return Ok(Redirect::to(to));
         }
-        // For the stuck alert: on to GitHub's page. Never in the way of the redirect
-        if let Err(e) = crate::onboarding::install_clicked(user.id).await {
-            tracing::warn!(error = %e, "couldn't record Install on GitHub clicked");
-        }
+        // For the stuck alert: on to GitHub's page
+        crate::onboarding::note(user.id, crate::onboarding::Step::InstallClicked).await;
     }
     Ok(install_another(session).await)
 }
