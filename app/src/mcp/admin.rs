@@ -325,8 +325,8 @@ impl VisualCiAdmin {
 
     #[tool(
         description = "Users whose email, name or GitHub login contains the query, or whose id it is (`24` or `user:24`, \
-            as onboarding events name them), with their organizations and roles, and when they were last active \
-            (their latest sign-in session; null once every session has ended).",
+            as onboarding events name them), with their organizations and roles, and when they were last seen signed \
+            in (to within five minutes; null if never since this was recorded).",
         annotations(title = "Find user", read_only_hint = true, open_world_hint = false)
     )]
     async fn find_user(&self, Parameters(a): Parameters<QueryArgs>) -> Result<CallToolResult, ErrorData> {
@@ -337,8 +337,7 @@ impl VisualCiAdmin {
         let rows = db::query!(
             "SELECT json_build_object('id', u.id, 'staff', u.staff, \
                'created_at', to_char(u.created_at AT TIME ZONE 'UTC', {TIME}), \
-               'last_activity_at', (SELECT to_char(max(s.last_activity) AT TIME ZONE 'UTC', {TIME}) FROM sessions s \
-                 WHERE s.user_id = u.pid), \
+               'last_activity_at', to_char(u.last_seen_at AT TIME ZONE 'UTC', {TIME}), \
                'organizations', COALESCE(json_agg(json_build_object('org', o.slug, 'plan', o.plan, 'role', m.role, \
                    'source', m.source, 'synced_at', to_char(m.synced_at AT TIME ZONE 'UTC', {TIME}))) \
                  FILTER (WHERE o.id IS NOT NULL), '[]'), \
