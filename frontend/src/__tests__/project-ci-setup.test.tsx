@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProjectCiSetup, ProjectCiSnippet, ReviewChanges } from '../components/SetupChecklist'
+
+const post = vi.hoisted(() => vi.fn(() => Promise.resolve({})))
+vi.mock('../api/client', async (actual) => ({ ...(await actual<object>()), post }))
 
 describe('ProjectCiSetup', () => {
   afterEach(cleanup)
@@ -12,6 +15,19 @@ describe('ProjectCiSetup', () => {
     expect(getByText(/Set up VisualCI for the project acme\/web/)).toBeTruthy()
     fireEvent.click(getByRole('button', { name: 'I’ll set it up myself' }))
     expect(setManual).toHaveBeenCalledWith(true)
+  })
+
+  it('tells the server when the prompt is copied, with the Copy button or by selecting it', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.assign(navigator, { clipboard: { writeText } })
+    const { getByRole, getByText } = render(<ProjectCiSetup org="acme" project="web" manual={false} setManual={vi.fn()} />)
+    fireEvent.click(getByRole('button', { name: 'Copy' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/ui/me/prompt-copied'))
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Set up VisualCI for the project acme/web'))
+    post.mockClear()
+    fireEvent.copy(getByText(/Set up VisualCI for the project acme\/web/))
+    expect(post).toHaveBeenCalledExactlyOnceWith('/api/ui/me/prompt-copied')
+    post.mockClear()
   })
 
   it('leads back from the manual way to the coding agent', () => {

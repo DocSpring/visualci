@@ -325,8 +325,10 @@ impl VisualCiAdmin {
 
     #[tool(
         description = "Users whose email, name or GitHub login contains the query, or whose id it is (`24` or `user:24`, \
-            as onboarding events name them), with their organizations and roles, and when they were last seen signed \
-            in (to within five minutes; null if never since this was recorded).",
+            as onboarding events name them), with their organizations and roles, when they were last seen signed in (to \
+            within five minutes; null if never since this was recorded), and the onboarding steps they took before a \
+            project, oldest first (install_clicked, demo_opened, create_form_opened, docs_opened, prompt_copied, and \
+            setup_<outcome> for where GitHub's setup redirect left them).",
         annotations(title = "Find user", read_only_hint = true, open_world_hint = false)
     )]
     async fn find_user(&self, Parameters(a): Parameters<QueryArgs>) -> Result<CallToolResult, ErrorData> {
@@ -338,6 +340,10 @@ impl VisualCiAdmin {
             "SELECT json_build_object('id', u.id, 'staff', u.staff, \
                'created_at', to_char(u.created_at AT TIME ZONE 'UTC', {TIME}), \
                'last_activity_at', to_char(u.last_seen_at AT TIME ZONE 'UTC', {TIME}), \
+               'onboarding_steps', COALESCE((SELECT json_agg(json_build_object('step', split_part(e.key, ':', 1), \
+                   'at', to_char(e.created_at AT TIME ZONE 'UTC', {TIME})) ORDER BY e.created_at, e.key) \
+                 FROM onboarding_events e WHERE e.subject = 'user:' || u.id AND e.kind IN ('install_clicked', \
+                   'demo_opened', 'create_form_opened', 'docs_opened', 'prompt_copied', 'setup_page')), '[]'), \
                'organizations', COALESCE(json_agg(json_build_object('org', o.slug, 'plan', o.plan, 'role', m.role, \
                    'source', m.source, 'synced_at', to_char(m.synced_at AT TIME ZONE 'UTC', {TIME}))) \
                  FILTER (WHERE o.id IS NOT NULL), '[]'), \

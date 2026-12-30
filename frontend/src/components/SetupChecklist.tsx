@@ -10,6 +10,7 @@ import { RequestLink } from './RequestBox'
 import { Select } from './Select'
 import { GithubSyncNotice } from './GithubSyncNotice'
 import { demoUrl } from '../lib/demo'
+import { trackPromptCopied } from '../lib/track'
 import githubActions from '../../content/docs/ci/github-actions.md?raw'
 import circleci from '../../content/docs/ci/circleci.md?raw'
 import gitlab from '../../content/docs/ci/gitlab.md?raw'
@@ -322,7 +323,12 @@ export function ProjectCiSetup({
   }
   return (
     <>
-      <CodeBlock code={setupPrompt(`${org}/${project}`, apiUrl(), mcpUrl())} label="Paste this into your coding agent" wrap />
+      <CodeBlock
+        code={setupPrompt(`${org}/${project}`, apiUrl(), mcpUrl())}
+        label="Paste this into your coding agent"
+        wrap
+        onCopy={trackPromptCopied}
+      />
       <button type="button" className="link-btn setup-manual-link" onClick={() => setManual(true)}>
         I’ll set it up myself
       </button>

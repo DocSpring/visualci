@@ -507,10 +507,19 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     }
     db::query!("UPDATE sessions SET last_activity = '2026-12-29 10:34:00' WHERE id = 'new'").update().await?;
     db::query!("DELETE FROM sessions WHERE user_id = {ada_pid}").delete().await?;
+    // And the onboarding steps she took, oldest first
+    app::onboarding::setup_reached(ada_id, Some("7"), &app::onboarding::SetupOutcome::SetUp).await;
+    app::onboarding::record(ada_id, app::onboarding::Step::PromptCopied).await?;
+    db::query!("UPDATE onboarding_events SET created_at = created_at - interval '1 minute' WHERE kind = 'setup_page'")
+        .update()
+        .await?;
     let (err, users) = call(&app, TEST, &token, "find_user", json!({ "query": format!("user:{ada_id}") })).await;
     assert!(
         !err && users["users"][0]["id"] == ada_id && users["users"][0]["last_activity_at"] == "2026-12-29T10:30:00Z"
     );
+    let steps: Vec<&str> =
+        users["users"][0]["onboarding_steps"].as_array().unwrap().iter().map(|s| s["step"].as_str().unwrap()).collect();
+    assert_eq!(steps, ["setup_set_up", "prompt_copied"], "{users}");
     let audited: Option<i64> = db::query!(
         "SELECT new_allowance FROM credit_override_audit WHERE organization_id = {acme_id} ORDER BY id DESC LIMIT 1"
     )

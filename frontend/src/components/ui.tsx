@@ -245,8 +245,9 @@ export function SteadyLabel({ text, reserve }: { text: string; reserve: string[]
   )
 }
 
-/** `name`: what a screen reader hears when the visible label alone is ambiguous (two Copy buttons side by side). */
-export function CopyButton({ text, label = 'Copy', name }: { text: string; label?: string; name?: string }) {
+/** `name`: what a screen reader hears when the visible label alone is ambiguous (two Copy buttons side by side).
+ * `onCopy`: called once the text is on the clipboard. */
+export function CopyButton({ text, label = 'Copy', name, onCopy }: { text: string; label?: string; name?: string; onCopy?: () => void }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -258,6 +259,7 @@ export function CopyButton({ text, label = 'Copy', name }: { text: string; label
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text)
+          onCopy?.()
           setCopied(true)
           window.clearTimeout(timer.current)
           timer.current = window.setTimeout(() => setCopied(false), 1600)
@@ -272,12 +274,13 @@ export function CopyButton({ text, label = 'Copy', name }: { text: string; label
   )
 }
 
-export function CodeBlock({ code, label, wrap }: { code: string; label?: string; wrap?: boolean }) {
+/** `onCopy`: called when the code is copied, with its Copy button or by selecting it. */
+export function CodeBlock({ code, label, wrap, onCopy }: { code: string; label?: string; wrap?: boolean; onCopy?: () => void }) {
   return (
-    <figure className={wrap ? 'code code-wrap' : 'code'}>
+    <figure className={wrap ? 'code code-wrap' : 'code'} onCopy={onCopy}>
       <div className="code-head">
         <span>{label ?? 'shell'}</span>
-        <CopyButton text={code.replace(/^\$ /gm, '')} />
+        <CopyButton text={code.replace(/^\$ /gm, '')} onCopy={onCopy} />
       </div>
       <pre>
         <code>
