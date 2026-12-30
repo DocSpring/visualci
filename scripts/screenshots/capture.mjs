@@ -24,6 +24,7 @@ import { busy, settler } from './settle.mjs'
 import { SAMPLE_SHOTS, isSample, writeSamples } from './sample-gallery.mjs'
 import { SAMPLE_PDFS } from './sample-pdfs.mjs'
 import { unstick } from './unstick.mjs'
+import { refuseCrashed } from './crashed.mjs'
 import { answerKey, routeReads } from './shot-reads.mjs'
 
 const GALLERY_PATH = new URL(GALLERY).pathname
@@ -470,6 +471,7 @@ async function main() {
       await loadImages(page)
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     }
+    await refuseCrashed(page, `${name}/${variant}`)
     const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
     await mkdir(dirname(file), { recursive: true })
     const fullPage = !shot.hint && !shot.tap && !shot.hover && !shot.action && !shot.clicks
