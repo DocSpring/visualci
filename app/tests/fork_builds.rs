@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
 fn with_github() -> Application {
-    app::testing::configure()
+    let app = app::testing::configure()
         .with_envs([
             ("VISUALCI_GITHUB_APP_ID", "1"),
             ("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", app_key()),
@@ -27,7 +27,12 @@ fn with_github() -> Application {
             ("VISUALCI_FORK_BUILDS_PER_ORGANIZATION_MONTH", "15"),
             ("VISUALCI_FORK_BUILDS_PER_AUTHOR_MONTH", "4"),
         ])
-        .create()
+        .create();
+    // The hourly limits count in clock hours (`add_n` in http/api/fork_builds.rs). A test running across the hour
+    // started its counts again partway: merge queue run 52698352978 crossed 07:00Z, so the fourth build passed the
+    // pull request's hourly limit and met the fork's monthly one instead
+    app.freeze_time();
+    app
 }
 
 /// GitHub, where antvis/L7 (42) is public and someone's fork has pull request #7 open at [`SHA`], with run 99 in
