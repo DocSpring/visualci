@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// The messages name the day the allowance renews ("until 1 January 2027"), which moves with the clock: the tests that
+/// record them run on a fixed day. It's in the past, so the rows the database dates with its own `now()` still fall in
+/// this month's period.
+fn mid_december(app: &Application) {
+    app.travel_to("2026-12-15T12:00:00Z".parse::<laravel::time::Timestamp>().expect("a valid time"));
+}
+
 async fn set_plan(organization_id: i64, plan: &str) -> laravel::Result<()> {
     db::query!("UPDATE organizations SET plan = {plan} WHERE id = {organization_id}").update().await?;
     Ok(())
@@ -14,6 +21,7 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
 ) -> laravel::Result<()> {
     const TEST: &str = "a_free_organization_over_its_allowance_gets_a_failed_build_that_says_why";
     use app::domain::credits;
+    mid_december(&app);
     let f = fixture().await?;
     credits::spend(f.organization_id, 25_000, "build", Some("earlier builds"), None, None).await?;
     let t = &f.project_token;
@@ -80,6 +88,7 @@ async fn team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run
 ) -> laravel::Result<()> {
     const TEST: &str = "team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run_out";
     use app::domain::credits;
+    mid_december(&app);
     let f = fixture().await?;
     let id = f.organization_id;
     set_plan(id, "team").await?;
