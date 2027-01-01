@@ -177,6 +177,51 @@ async fn the_server_fingerprints_a_new_image_and_a_later_run_matches_it_by_hash(
     Ok(())
 }
 
+/// A phone's full-page screenshot, 375 x 71,067 (user:20's build 151): a page of grey stripes, with a band near the
+/// bottom in red when `changed`.
+fn phone_page(changed: bool) -> Vec<u8> {
+    let image =
+        image::RgbImage::from_fn(375, 71_067, |x, y| match (changed && (70_000..70_040).contains(&y), y % 40) {
+            (true, _) if x < 200 => image::Rgb([220, 30, 30]),
+            (_, 0..=9) => image::Rgb([90, 90, 90]),
+            _ => image::Rgb([255, 255, 255]),
+        });
+    let mut bytes = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
+    bytes
+}
+
+/// Taller than JPEG's 65,535 a side but far inside the pixel limit: fingerprinted, then compared with the next run's.
+#[laravel::test]
+async fn a_phone_screenshot_taller_than_jpeg_allows_is_compared(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (page, changed) = (phone_page(false), phone_page(true));
+    let id = create(&app, &token, "c1", "c0").await;
+    register(&app, &token, &id, vec![image_by_sha("home", &page)]).await;
+    let first = finalize(&app, &token, &id).await;
+    assert_eq!(first["state"], "completed", "{first}");
+    let home = snapshot(1, "home").await?;
+    assert_eq!((home.state.as_str(), home.error), ("added", None));
+    assert_eq!(home.source_fingerprint, pixel_fingerprint(&page));
+
+    let id = create(&app, &token, "c2", "c1").await;
+    register(&app, &token, &id, vec![image_by_sha("home", &changed)]).await;
+    let second = finalize(&app, &token, &id).await;
+    assert_eq!((second["state"].as_str(), second["conclusion"].as_str()), (Some("completed"), Some("changes")));
+    let home = snapshot(2, "home").await?;
+    assert_eq!((home.state.as_str(), home.error), ("changed", None));
+    let page = app::models::SnapshotPage::query()
+        .filter(app::models::SnapshotPage::snapshot_id.eq(home.id))
+        .first()
+        .await?
+        .expect("its page");
+    let diff = app::models::Diff::find_or_fail(page.diff_id.expect("a diff")).await?;
+    assert_eq!(diff.changed_pixels, 200 * 40, "the red band near the bottom");
+    assert!(diff.overlay_blob.is_some(), "an overlay to show");
+    Ok(())
+}
+
 #[laravel::test]
 async fn a_reencoded_image_is_its_own_blob_with_the_same_fingerprint(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;

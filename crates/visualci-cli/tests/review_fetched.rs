@@ -235,7 +235,7 @@ fn files_the_run_cant_vouch_for_are_refused() {
         }),
         ("larger than a fetched image may be", |m, root| {
             let path = root.join(".visualci/files/0001/1-new.png");
-            image::RgbImage::new(20_000, 1).save(&path).unwrap();
+            image::RgbImage::new(65_536, 1).save(&path).unwrap();
             let sha = visualci_core::sha256_hex(&std::fs::read(&path).unwrap());
             entry(m, "refs/home")["source_sha256"] = json!(sha);
         }),

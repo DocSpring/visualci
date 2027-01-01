@@ -11,7 +11,7 @@
 
 use image::RgbaImage;
 use visualci_core::diff::Region;
-use visualci_core::image_hash::{MAX_HEIGHT, MAX_PIXELS, MAX_WIDTH, decode};
+use visualci_core::image_hash::{MAX_PIXELS, MAX_WIDTH, decode};
 
 /// The file failed part-way through.
 #[derive(Debug)]
@@ -28,14 +28,14 @@ pub struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
-    /// `None` for anything but such a PNG (an animated one too), or one past core's sides or [`MAX_PIXELS`].
+    /// `None` for anything but such a PNG (an animated one too), or one past core's width or [`MAX_PIXELS`].
     fn open(bytes: &'a [u8]) -> Option<Self> {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
         decoder.set_transformations(png::Transformations::EXPAND);
         let reader = decoder.read_info().ok()?;
         let (info, (color, depth)) = (reader.info(), reader.output_color_type());
         let (width, height) = (info.width, info.height);
-        let fits = width <= MAX_WIDTH && height <= MAX_HEIGHT && u64::from(width) * u64::from(height) <= MAX_PIXELS;
+        let fits = width <= MAX_WIDTH && u64::from(width) * u64::from(height) <= MAX_PIXELS;
         let plain = !info.interlaced && info.animation_control.is_none() && depth == png::BitDepth::Eight;
         (fits && plain && color != png::ColorType::Indexed).then(|| Self {
             reader: Box::new(reader),

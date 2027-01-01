@@ -1,0 +1,1 @@
+Full-page screenshots taller than 65,535 pixels are compared now. A phone's long page of 375 × 71,067 pixels failed with "an image may be at most 65535 pixels on a side", though it's only 26.6 million pixels. Height has no limit of its own now: an image may have up to 89.5 million pixels, and be up to 65,535 wide. CLI 0.2.106 reviews a fetched run's tall images too.
