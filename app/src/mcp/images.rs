@@ -54,8 +54,12 @@ pub fn within(region: Region, width: u32, height: u32) -> Option<Region> {
 /// is 96 MB, so with the decoded original an answer's image work stays near 360 MB at the very worst, inside a web pod.
 pub const MAX_OUTPUT_PIXELS: u64 = 24_000_000;
 
-/// The size an image of `width` × `height` goes out at: at most `max_width` wide (never wider than it is) and at most
-/// [`MAX_OUTPUT_PIXELS`], keeping its proportions.
+/// The tallest image in an answer: JPEG's limit, so a large one can still go out as JPEG (a phone's full-page
+/// screenshot can be 71,067 tall).
+pub const MAX_OUTPUT_HEIGHT: u64 = 65_535;
+
+/// The size an image of `width` × `height` goes out at: at most `max_width` wide (never wider than it is), at most
+/// [`MAX_OUTPUT_PIXELS`] and at most [`MAX_OUTPUT_HEIGHT`] tall, keeping its proportions.
 #[must_use]
 pub fn output_size(width: u32, height: u32, max_width: u32) -> (u32, u32) {
     let (w, h) = (u64::from(width.max(1)), u64::from(height.max(1)));
@@ -67,6 +71,10 @@ pub fn output_size(width: u32, height: u32, max_width: u32) -> (u32, u32) {
         let (w0, h0) = (out_w, out_h);
         out_w = (w0 * MAX_OUTPUT_PIXELS / h0).isqrt().max(1);
         out_h = (h0 * MAX_OUTPUT_PIXELS / w0).isqrt().max(1);
+    }
+    if out_h > MAX_OUTPUT_HEIGHT {
+        out_w = (out_w * MAX_OUTPUT_HEIGHT / out_h).max(1);
+        out_h = MAX_OUTPUT_HEIGHT;
     }
     (u32::try_from(out_w).unwrap_or(u32::MAX), u32::try_from(out_h).unwrap_or(u32::MAX))
 }
@@ -374,6 +382,20 @@ mod tests {
         let crop = image::load_from_memory(&crop_png(&bytes, &[Region { x: 0, y: 0, width: 10, height: 10 }]).unwrap())
             .unwrap();
         assert_eq!((crop.width(), crop.height()), (42, 42));
+    }
+
+    #[test]
+    fn a_phone_screenshot_taller_than_jpeg_allows_goes_out_within_it() {
+        // user:20's build 151: 375 x 71,067, 26.6 million pixels.
+        let bytes = png(375, 71_067);
+        assert_eq!(output_size(375, 71_067, 1200), (344, 65_535));
+        let prepared = prepare(&bytes, None, 1200);
+        assert_eq!(prepared.scaled_from, Some((375, 71_067)));
+        let img = image::load_from_memory(&prepared.bytes).unwrap();
+        assert_eq!((img.width(), img.height()), (344, 65_535));
+        let regions = vec![Region { x: 10, y: 70_000, width: 100, height: 50 }];
+        let cut = image::load_from_memory(&prepare(&bytes, Some(&Crop::Changed(regions)), 1200).bytes).unwrap();
+        assert_eq!((cut.width(), cut.height()), (142, 114), "the change near the bottom, at full size");
     }
 
     #[test]

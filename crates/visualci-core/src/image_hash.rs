@@ -16,10 +16,11 @@ pub fn fingerprint_rgba(image: &RgbaImage) -> String {
     hex::encode(h.finalize())
 }
 
-/// The longest side decoded, either way: JPEG's own limit. Not what bounds an image's cost: [`MAX_PIXELS`] does, so a
-/// one-line music score 23,528 pixels wide and 500 tall (12 million pixels) is fine, and a full-page screenshot as tall.
+/// The widest image decoded: JPEG's own limit. A row is read and held whole, so this bounds a row's memory (a PNG can
+/// declare a billion pixels in one row). No height limit: [`MAX_PIXELS`] bounds an image's cost, so a phone's full-page
+/// screenshot 375 x 71,067 (26.6 million pixels) is fine, and a one-line music score 24,000 wide and 500 tall. A JPEG
+/// or WebP header can't declare more than its format's own limit (65,535 and 16,383 a side).
 pub const MAX_WIDTH: u32 = 65_535;
-pub const MAX_HEIGHT: u32 = 65_535;
 /// The most a decoder may allocate. A small file can declare a huge image, and decoding it would exhaust the server.
 pub const MAX_ALLOC: u64 = 256 * 1024 * 1024;
 /// The most pixels decoded: [`MAX_ALLOC`] at 3 bytes a pixel, about 89.5 million, which is what the decoder's
@@ -33,9 +34,9 @@ pub const MAX_PIXELS: u64 = MAX_ALLOC / 3;
 /// A comparison streams rows, so this bounds its time and its overlay's size, not its memory.
 pub const MAX_COMPARE_PIXELS: u64 = 20_000 * 60_000;
 
-/// Whether an image this size is decoded: within [`MAX_WIDTH`], [`MAX_HEIGHT`] and [`MAX_PIXELS`].
+/// Whether an image this size is decoded: within [`MAX_WIDTH`] and [`MAX_PIXELS`].
 pub fn size_allowed(width: u32, height: u32) -> bool {
-    width <= MAX_WIDTH && height <= MAX_HEIGHT && u64::from(width) * u64::from(height) <= MAX_PIXELS
+    width <= MAX_WIDTH && u64::from(width) * u64::from(height) <= MAX_PIXELS
 }
 
 /// Why an image file was refused, for a person: the decoder's own error, or for one over the limits, its size and
@@ -60,8 +61,8 @@ pub fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 /// Why an image this size isn't decoded, or `None` when it is ([`size_allowed`]).
 pub fn size_refusal(width: u32, height: u32) -> Option<String> {
     let millions = |n: u64| format!("{:.1}", n as f64 / 1e6);
-    if width > MAX_WIDTH || height > MAX_HEIGHT {
-        Some(format!("{width}x{height} pixels: an image may be at most {MAX_WIDTH} pixels on a side"))
+    if width > MAX_WIDTH {
+        Some(format!("{width}x{height} pixels: an image may be at most {MAX_WIDTH} pixels wide"))
     } else if u64::from(width) * u64::from(height) > MAX_PIXELS {
         Some(format!(
             "{width}x{height} pixels ({} million): an image may have at most {} million",
@@ -73,7 +74,7 @@ pub fn size_refusal(width: u32, height: u32) -> Option<String> {
     }
 }
 
-/// Decode an image file (PNG, JPEG, WebP) within [`MAX_WIDTH`], [`MAX_HEIGHT`], [`MAX_PIXELS`] and [`MAX_ALLOC`]:
+/// Decode an image file (PNG, JPEG, WebP) within [`MAX_WIDTH`], [`MAX_PIXELS`] and [`MAX_ALLOC`]:
 /// anything bigger is refused from its header, before it's decompressed.
 pub fn decode(bytes: &[u8]) -> Result<image::DynamicImage, image::ImageError> {
     let reader = || image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format();
@@ -84,7 +85,6 @@ pub fn decode(bytes: &[u8]) -> Result<image::DynamicImage, image::ImageError> {
     let mut reader = reader()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_WIDTH);
-    limits.max_image_height = Some(MAX_HEIGHT);
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
     reader.decode()
@@ -307,7 +307,7 @@ mod tests {
         let mut png = Vec::new();
         wide.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         let e = info(&png).unwrap_err();
-        assert_eq!(describe_error(&png, &e), "65536x1 pixels: an image may be at most 65535 pixels on a side");
+        assert_eq!(describe_error(&png, &e), "65536x1 pixels: an image may be at most 65535 pixels wide");
         let ok = image::RgbaImage::new(100, 100);
         let mut png = Vec::new();
         ok.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
@@ -359,6 +359,8 @@ mod tests {
         assert!(!size_allowed(10_000, 10_000) && size_allowed(24_000, 500) && size_allowed(1_000, 65_535));
         // A tall RGB full-page screenshot that was compared before this limit still is: 1440 x 55,000 is 79 million.
         assert!(size_allowed(1_440, 55_000));
+        // A phone's full-page screenshot: taller than JPEG allows, far inside the pixel limit (user:20's build 151).
+        assert!(size_allowed(375, 71_067) && size_allowed(1, 89_000_000) && !size_allowed(65_536, 1));
         // Within the size limits, the decoder's own memory refusal (an RGBA or 16-bit image past MAX_ALLOC) is said as
         // that, not blamed on the pixel count.
         let mut png = Vec::new();
@@ -455,9 +457,9 @@ mod tests {
             let cut = &png[..png.len() - cut];
             assert_eq!(info(cut).unwrap_err().to_string(), decode(cut).unwrap_err().to_string());
         }
-        let tall = RgbaImage::new(1, MAX_HEIGHT + 1);
+        let wide = RgbaImage::new(MAX_WIDTH + 1, 1);
         let mut png = Vec::new();
-        tall.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
+        wide.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         assert!(!Rows::streams(&png));
         assert_eq!(info(&png).unwrap_err().to_string(), decode(&png).unwrap_err().to_string());
     }

@@ -1,6 +1,7 @@
-//! The fork question: what it asks, and what it says when the person can't answer or answers no.
+//! The fork question: what it asks, and what it says when the person can't answer or answers no. And which images a
+//! fetched run may bring.
 
-use super::ask;
+use super::{ask, fits};
 
 fn asked(documents: usize, terminal: bool, input: &str) -> (Result<(), String>, String) {
     let mut question = Vec::new();
@@ -34,4 +35,17 @@ fn without_a_terminal_it_refuses_and_says_who_decides() {
     assert!(error.contains("its 1 new document wasn't drawn here: anyone may have made it."), "{error}");
     let (result, _) = asked(2, false, "");
     assert!(result.unwrap_err().contains("its 2 new documents weren't drawn here: anyone may have made them."));
+}
+
+#[test]
+fn a_phone_screenshot_taller_than_jpeg_allows_is_taken_and_a_too_wide_image_isnt() {
+    let png = |w, h| {
+        let mut out = Vec::new();
+        let img = image::GrayImage::new(w, h);
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    };
+    assert!(fits("home", &png(375, 71_067)).is_ok());
+    let wide = fits("home", &png(65_536, 1)).unwrap_err().to_string();
+    assert_eq!(wide, "home: its new image is 65536×1, larger than a fetched image may be");
 }

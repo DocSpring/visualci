@@ -26,8 +26,8 @@ const MAX_DOCUMENTS: usize = 200;
 const MAX_TIME: Duration = Duration::from_secs(20 * 60);
 /// The largest new file taken from a fetched run.
 const MAX_BYTES: u64 = 64 << 20;
-/// The largest image taken from a fetched run: its longest side, and its pixels.
-const MAX_SIDE: u32 = 16_384;
+/// The most pixels an image taken from a fetched run may have. Its width is within core's limit, and its height is
+/// any (a phone's full-page screenshot can be 375 x 71,067).
 const MAX_PIXELS: u64 = 80_000_000;
 
 /// How to review a fetched run, for `visualci review` and `visualci report`.
@@ -295,7 +295,7 @@ pub fn read_copy(results: &Path, path: &Path, sha: &str) -> Result<Vec<u8>> {
 fn fits(name: &str, bytes: &[u8]) -> Result<()> {
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
     let (w, h) = reader.into_dimensions().with_context(|| format!("{name}: its new file isn't an image"))?;
-    if w.max(h) > MAX_SIDE || u64::from(w) * u64::from(h) > MAX_PIXELS {
+    if w > visualci_core::image_hash::MAX_WIDTH || u64::from(w) * u64::from(h) > MAX_PIXELS {
         bail!("{name}: its new image is {w}×{h}, larger than a fetched image may be");
     }
     Ok(())
