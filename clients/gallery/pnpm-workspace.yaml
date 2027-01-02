@@ -29,6 +29,6 @@ overrides:
   css-select@<7: ^7.0.0
   domutils@<4.1.0: ^4.1.0
   cheerio>domutils: 3.2.2
-  cheerio-select>domutils: 3.2.2
+  cheerio-select>domutils: 4.1.0
   cheerio-select>css-select: 5.2.2
   css-select@5>domutils: 3.2.2
